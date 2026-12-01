@@ -13,7 +13,6 @@
 // goroutine per connection.
 
 import core
-import fstest
 import os
 
 // ListenFailed is the failure of an address that could not be bound: one
@@ -266,14 +265,14 @@ func denyDial(addr string) bool needs loopbackNetwork {
 
 func loopbackLawOnly(_ Host) {}
 
-let onTestHost = context needs fstest.TestLoopback { Network, loopbackNetwork: NewTestHost() }
+let onTestHost = context needs os.TestLoopback { Network, loopbackNetwork: NewTestHost() }
 
 // NewHost is the host's Network and UnixNetwork. It needs Ambient: only the
 // entry, or a function main gives Ambient to, reaches the host's sockets.
 func NewHost() Host needs os.Ambient { Host{tcp: true, loopback: false, unix: true, root: ""} }
 
 // NewTestHost supplies TCP on the two literal loopback addresses.
-func NewTestHost() Host needs fstest.TestLoopback { Host{tcp: true, loopback: true, unix: false, root: ""} }
+func NewTestHost() Host needs os.TestLoopback { Host{tcp: true, loopback: true, unix: false, root: ""} }
 
 func Listen(h Host, addr string) Listener fails ListenFailed | Denied {
 	if !h.tcp { return Denied{Addr: addr} }

@@ -1,6 +1,5 @@
 import exec
 import fs
-import fstest
 import hex
 import os
 import sha1dc
@@ -8,7 +7,7 @@ import slices
 import strings
 import github.com/cevr/ergo/modules/git/oracle
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),

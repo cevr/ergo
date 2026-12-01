@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/graph
 import github.com/cevr/ergo/modules/git/oid
@@ -14,27 +13,27 @@ import os
 import strconv
 import strings
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	os.Process:  os.NewTestHost(),
 }
 
-let onOracleSha1 = context needs fstest.TestAmbient {
+let onOracleSha1 = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	os.Process:  os.NewTestHost(),
-	CommitDAG:   NewStoreDAG(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), []string{}, true, fs.NewTestHost()),
+	CommitDAG:   NewStoreDAG(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo-sha1", ".git", "objects"}), []string{}, true, fs.NewTestHost()),
 }
 
-let onOracleSha256 = context needs fstest.TestAmbient {
+let onOracleSha256 = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	os.Process:  os.NewTestHost(),
-	CommitDAG:   NewStoreDAG(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, true, fs.NewTestHost()),
+	CommitDAG:   NewStoreDAG(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, true, fs.NewTestHost()),
 }
 
 func makeSynthOID(format oid.Format, label string) oid.OID {
@@ -98,8 +97,8 @@ func makeLawStoreDAG(objectsDir string, host fs.Host) StoreDAG fails pack.Corrup
 	NewStoreDAG(oid.Sha1, objectsDir, []string{}, false, host)
 }
 
-let onStoreSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.IOFailed needs fstest.TestAmbient {
-	CommitDAG: try makeLawStoreDAG(filepath.Join([]string{fstest.TestFolder(), "law-store-dag-objects"}), fs.NewTestHost()),
+let onStoreSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.IOFailed needs os.TestAmbient {
+	CommitDAG: try makeLawStoreDAG(filepath.Join([]string{os.TestFolder(), "law-store-dag-objects"}), fs.NewTestHost()),
 }
 
 func parseGitOIDLines(format oid.Format, raw string) []oid.OID fails oid.BadHex | oid.WrongLength {

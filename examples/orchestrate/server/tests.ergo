@@ -1,4 +1,3 @@
-import fstest
 import github.com/cevr/ergo/modules/orchestrate/memory
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
@@ -11,6 +10,7 @@ import mcp/httpmcp
 import mcpmem mcp/memory
 import net
 import option
+import os
 import os/host
 import rand
 import strings
@@ -572,7 +572,7 @@ func RunCheck(p loopbackSSEProvider) bool {
 	strings.Contains(received.Get(), "loopback-pushed")
 }
 
-func makeLoopbackProvider() loopbackSSEProvider fails http.InvalidClient | http.InvalidLimits needs fstest.TestLoopback {
+func makeLoopbackProvider() loopbackSSEProvider fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
 	let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 65536, IdleTimeout: 5s, ReadHeaderTimeout: 5s, ReadBodyTimeout: 5s}
 	loopbackSSEProvider{
 		netHost:   net.NewTestHost(),
@@ -581,6 +581,6 @@ func makeLoopbackProvider() loopbackSSEProvider fails http.InvalidClient | http.
 	}
 }
 
-let overLoopbackSSE = context fails http.InvalidClient | http.InvalidLimits needs fstest.TestLoopback {
+let overLoopbackSSE = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
 	sseLoopbackContract: try makeLoopbackProvider(),
 }

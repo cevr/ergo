@@ -16,6 +16,7 @@ const fsEntryNativeTestSrc = `import fs
 import fs/mapped
 import fstest
 import net
+import os
 import time
 
 type hostBox {
@@ -43,7 +44,7 @@ func Host(b realHostBox) fs.Host { b.h }
 
 func Net(b realHostBox) net.Host { b.n }
 
-let onDiskEntries = context needs fstest.TestAmbient {
+let onDiskEntries = context needs os.TestAmbient {
 	fs.Files:   fs.NewTestHost(),
 	fs.Writes:  fs.NewTestHost(),
 	fs.Entries: fs.NewTestHost(),

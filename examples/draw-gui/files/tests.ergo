@@ -6,7 +6,7 @@
 
 import github.com/cevr/ergo/examples/drawgui/canvas
 import fs
-import fstest
+import os
 
 // onTestHost binds the store to a Disk over the test's folder.
-let onTestHost = context needs fstest.TestAmbient { canvas.Store: New(fs.NewTestHost()) }
+let onTestHost = context needs os.TestAmbient { canvas.Store: New(fs.NewTestHost()) }

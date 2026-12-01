@@ -261,8 +261,8 @@ func TestNetLaws(t *testing.T) {
 	}, netLawsProbe, stdout))
 }
 
-const netUnixConfinedProbe = `import fstest
-import net
+const netUnixConfinedProbe = `import net
+import os
 
 type tcpCheck {
 	TCPDenied() bool,
@@ -274,7 +274,7 @@ func TCPDenied(u tcpCheckHost) bool {
 	denyTCPListen(u.host, "127.0.0.1:0") && denyTCPDial(u.host, "127.0.0.1:0")
 }
 
-let onUnixHost = context needs fstest.TestAmbient { net.UnixNetwork: net.NewTestUnixHost(), tcpCheck: tcpCheckHost{host: net.NewTestUnixHost()} }
+let onUnixHost = context needs os.TestAmbient { net.UnixNetwork: net.NewTestUnixHost(), tcpCheck: tcpCheckHost{host: net.NewTestUnixHost()} }
 
 func denyUnixListen(path string) bool needs net.UnixNetwork {
 	let l = net.UnixNetwork.ListenUnix(path) catch {
@@ -340,7 +340,7 @@ test NetUnixHostConfined {
 `
 
 // TestNetUnixConfined verifies NewTestUnixHost path confinement and TCP denial
-// natively under fstest.TestAmbient.
+// natively under os.TestAmbient.
 func TestNetUnixConfined(t *testing.T) {
 	needsBuild(t)
 	exes := tableExes(t, "netunixconfined")

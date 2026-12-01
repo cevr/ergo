@@ -2,8 +2,7 @@
 import compiler/obs
 import exec
 import fs
-import fstest
 import os
 import profile
 
-let onHost = context needs fstest.TestAmbient { obs.Recorder: New("store", fs.NewTestHost(), os.NewTestHost(), exec.NewTestHost(), profile.NewTestHost()) }
+let onHost = context needs os.TestAmbient { obs.Recorder: New("store", fs.NewTestHost(), os.NewTestHost(), exec.NewTestHost(), profile.NewTestHost()) }

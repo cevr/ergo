@@ -1,0 +1,44 @@
+{
+  "about": "Mutants of std ui/raster, each killed by a law beside the code it changes (UI-SCENE-RASTER).",
+  "mutants": [
+    {
+      "name": "uisr-clear-writes-the-whole-frame",
+      "origin": "wf10 UI-SCENE-RASTER",
+      "file": "std/ui/raster/raster.ergo",
+      "decl": "clear",
+      "from": "for y in r.Y0..r.Y1 {\n\t\tlet mut p = 4 * (y*f.W + r.X0)\n\t\tfor _ in r.X0..r.X1 {",
+      "to": "for y in 0..f.H {\n\t\tlet mut p = 4 * (y*f.W)\n\t\tfor _ in 0..f.W {",
+      "rule": "A paint of an area writes no pixel outside it, so tiles compose into the whole frame.",
+      "killers": [
+        "std/ui/raster:law:TilesEqualWhole"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "uisr-clip-ignored",
+      "origin": "wf10 UI-SCENE-RASTER",
+      "file": "std/ui/raster/raster.ergo",
+      "decl": "PaintArea",
+      "from": "\t\t\tf.cx = f.cx.Append(s.X[i])\n\t\t\tf.cy = f.cy.Append(s.Y[i])\n\t\t\tf.cw = f.cw.Append(s.W[i])\n\t\t\tf.ch = f.ch.Append(s.H[i])\n\t\t\tb = cut(b, scene.Bounds(s, i))\n",
+      "to": "",
+      "rule": "A Clip holds the ops after it inside its rectangle.",
+      "killers": [
+        "std/ui/raster:law:ClipNeverWritesOutside"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "uisr-alpha-over-256",
+      "origin": "wf10 UI-SCENE-RASTER",
+      "file": "std/ui/raster/raster.ergo",
+      "decl": "premul",
+      "from": "let a = float32((c >> uint32(0)) & uint32(255)) / 255",
+      "to": "let a = float32((c >> uint32(0)) & uint32(255)) / 256",
+      "rule": "An opaque colour stays opaque: a pixel-aligned opaque rectangle paints its colour exactly.",
+      "killers": [
+        "std/ui/raster:law:OpaqueRectIsExact"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

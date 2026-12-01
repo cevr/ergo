@@ -3,7 +3,6 @@
 // predictable. Go keeps the two apart as crypto/rand and math/rand/v2;
 // Effect has one Random, so a token drawn from it is guessable.
 
-import fstest
 import os
 
 // Secure draws bytes no one can predict: SecureHost is the operating
@@ -30,9 +29,9 @@ type SecureHost { live hostOnly } implements Secure
 func NewSecureHost() SecureHost needs os.Ambient { SecureHost{live: hostOnly} }
 
 // testSecure tests the length of a host draw without asserting its bytes.
-func testSecure() SecureHost needs fstest.TestAmbient { SecureHost{live: hostOnly} }
+func testSecure() SecureHost needs os.TestAmbient { SecureHost{live: hostOnly} }
 
-let onTestSecure = context needs fstest.TestAmbient { Secure: testSecure() }
+let onTestSecure = context needs os.TestAmbient { Secure: testSecure() }
 
 // Bytes is n bytes of the host's secure source (Go's crypto/rand.Read).
 func Bytes(_ SecureHost, n int) string { secureBytes(n) }

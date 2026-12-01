@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import os
 import strconv
 
@@ -17,7 +16,7 @@ func makePoisonedEnv(base Map[string, string], cfgPath string) Map[string, strin
 	env
 }
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
@@ -25,7 +24,7 @@ let onOracle = context needs fstest.TestAmbient {
 	Symlinks:    NewHostSymlinks(fs.NewTestHost()),
 }
 
-let onPoisonedOracle = context fails os.NoWorkdir needs fstest.TestAmbient {
+let onPoisonedOracle = context fails os.NoWorkdir needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(makePoisonedEnv(os.NewTestHost().Environ(), filepath.Join([]string{try os.NewTestHost().Getwd(), ".gitconfig"}))),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
