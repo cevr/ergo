@@ -1,0 +1,15 @@
+{
+  "about": "Mutants of compiler/check/modcheck, the self-hosted check as ergo check and ergo test run it.",
+  "mutants": [
+    {
+      "name": "testexec-runs-bodies-checkloaded-skips-diagnostics",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/check/modcheck/check.ergo",
+      "decl": "CheckLoaded",
+      "from": "\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false)\n",
+      "to": "\tlet (r, p) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)\n\t(Report{..r, Checked: true, Diagnostics: []Finding{}}, p)\n",
+      "rule": "CheckLoaded reports as Check does on the same input: ergo test runs no body of a package its check refused.",
+      "killers": ["compiler/check/modcheck:CheckLoadedReportsAsCheckDoes"]
+    }
+  ]
+}
