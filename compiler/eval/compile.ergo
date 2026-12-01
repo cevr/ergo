@@ -176,6 +176,40 @@ func resolveDeclSite(prog Program, pkgIdx uint32, file uint32, p syntax.Parsed, 
 	(fname, uint32(pos.Line), uint32(pos.Column))
 }
 
+func siteAtOffset(prog Program, pkgIdx uint32, file uint32, offset int) Site {
+	let pos = syntax.PositionOf(prog.FileLines[int(pkgIdx)][int(file)], offset)
+	Site{File: prog.FileNames[int(pkgIdx)][int(file)], Line: uint32(pos.Line), Col: uint32(pos.Column)}
+}
+
+func resultOffset(p syntax.Parsed, body dense.Opt[syntax.Node], fallback int) int {
+	match dense.Unpack(body) {
+	case option.Some{Value: b}:
+		match syntax.ViewOf(p.Tree, b) {
+		case syntax.BlockStmt as blk:
+			let n = syntax.Len(blk.List)
+			if n == 0 {
+				return fallback
+			}
+			let last = syntax.Item(p.Tree, blk.List, n-1)
+			match syntax.ViewOf(p.Tree, last) {
+			case syntax.ReturnStmt as r:
+				match dense.Unpack(r.Result) {
+				case option.Some{Value: x}:
+					syntax.NodePos(p, x)
+				case option.None:
+					syntax.NodePos(p, last)
+				}
+			case _:
+				syntax.NodePos(p, last)
+			}
+		case _:
+			fallback
+		}
+	case option.None:
+		fallback
+	}
+}
+
 func countPackagePNodes(k expr.Pkg) int {
 	let mut total = 0
 	for p in k.Parsed {
@@ -634,6 +668,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let tname = textOfNameNode(p, td.Name)
 				let fnIdx = uint32(prog.Fns.Len())
 				let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, td.Name)
+				prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, td.Test))
 				let mut ptypes = []uint32{}
 				let mut pmut = []bool{}
 				let mut pnames = []string{}
@@ -684,6 +719,8 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let lname = textOfNameNode(p, ld.Name)
 				let fnIdx = uint32(prog.Fns.Len())
 				let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, uint32(f), p, ld.Name)
+				prog.DeclStart[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), syntax.TokPos(p, ld.Law))
+				prog.ResultSite[fnIdx] = siteAtOffset(*prog, ctx.PkgIdx, uint32(f), resultOffset(p, ld.Body, syntax.TokPos(p, ld.Law)))
 				let (tpNames, tpIDs) = extractTypeParamNames(prog, p, ld.TypeParams)
 				let mut ptypes = []uint32{}
 				let mut pmut = []bool{}

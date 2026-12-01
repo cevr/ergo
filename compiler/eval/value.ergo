@@ -976,6 +976,58 @@ func StringifyVal(tp TypePool, arena ValArena, v Val) string {
 	DescribeVal(tp, arena, v)
 }
 
+// FailureText formats the failure value v as the compiled test runner
+// reports a failure that escaped a test (its Error method,
+// internal/sketch/lower/text.go): the type's name, then each field as
+// Label:value separated by spaces, a string unquoted, a list as [a b], a
+// nested record without its name, a float and a duration as Go writes them.
+func FailureText(tp TypePool, arena ValArena, v Val) string {
+	let name = if int(v.Type) < tp.Name.Len() { tp.Name[int(v.Type)] } else { "" }
+	name + failureFieldText(tp, arena, v)
+}
+
+func failureFieldText(tp TypePool, arena ValArena, v Val) string {
+	if v.Tag == TagStr {
+		return ReadStr(arena, v)
+	}
+	if v.Tag == TagInt && UnderlyingKind(tp, v.Type) == KindDuration {
+		return DurationText(Int64FromBits(v.Data))
+	}
+	if v.Tag == TagFloat {
+		let u = UnwrapType(tp, v.Type)
+		let w = if int(u) < tp.Width.Len() && tp.Width[int(u)] == uint8(32) { uint8(32) } else { uint8(64) }
+		return formatFloat(math.Float64frombits(v.Data), w)
+	}
+	if v.Tag == TagSlice || v.Tag == TagArray {
+		let n = int(ReadSliceLen(arena, v))
+		let mut parts = slices.WithCapacity[string](n)
+		for i in 0..n {
+			parts = parts.Append(failureFieldText(tp, arena, ReadSliceElem(arena, v, uint32(i))))
+		}
+		return "[" + strings.Join(parts, " ") + "]"
+	}
+	if v.Tag == TagRecord {
+		let n = int(PackLen(arena, v))
+		let u = UnwrapType(tp, v.Type)
+		let fStart = int(tp.Aux[int(u)])
+		let fCount = int(tp.Count[int(u)])
+		let mut parts = slices.WithCapacity[string](n)
+		for i in 0..n {
+			let label = if i < fCount { tp.FieldName[fStart+i] + ":" } else { "" }
+			parts = parts.Append(label + failureFieldText(tp, arena, ReadPackElem(arena, v, uint32(i))))
+		}
+		return "{" + strings.Join(parts, " ") + "}"
+	}
+	if v.Tag == TagNativeObj || v.Tag == TagOperation {
+		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "native" }
+		return "<" + tname + ">"
+	}
+	if v.Tag == TagFunc {
+		return "<func>"
+	}
+	DescribeVal(tp, arena, v)
+}
+
 // DescribeVal formats a runtime value for diagnostics, diffs, and inspect output.
 func DescribeVal(tp TypePool, arena ValArena, v Val) string {
 	if v.Tag == TagUnit {

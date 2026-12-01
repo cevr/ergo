@@ -1502,8 +1502,8 @@ test Round2PureNatives {
 					mismatches++
 				}
 				wantLine, wantOk := eval.VerdictLine(gr, "")
-				if wantOk && glv.VerdictLine == "" {
-					t.Errorf("case %s [%s]: empty VerdictLine while Go VerdictLine=%q", c.Name, gr.Name, wantLine)
+				if wantOk && glv.VerdictLine != wantLine {
+					t.Errorf("case %s [%s]: VerdictLine mismatch:\n  compiler/eval: %q\n  go eval:       %q", c.Name, gr.Name, glv.VerdictLine, wantLine)
 					mismatches++
 				}
 			}
