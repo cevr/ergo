@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/driver
 import compiler/evict
 import compiler/nativelower
@@ -81,16 +82,10 @@ func importsOf(src nativelower.Source) []string {
 	bind.Imports(files)
 }
 
-// programSources is the program whose root is store's first package: the
+// programPackages is the program whose root is store's first package: the
 // root first, then every package its imports reach, from the module or
-// std. An import no folder holds is left out: the native route's check
-// refuses it by name.
-func programSources(store driver.PkgStore, workDir string, stdDir string) []nativelower.Source fails nativeplan.NotLowered needs fs.Files {
-	let (srcs, _) = try programPackages(store, workDir, stdDir)
-	srcs
-}
-
-// programPackages is programSources with the folder of each package.
+// std, each with its folder. An import no folder holds is left out: the
+// check refuses it by name.
 func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativelower.Source, []string) fails nativeplan.NotLowered needs fs.Files {
 	if driver.PackageCount(store) == uint32(0) {
 		return nativeplan.Refuse("read", "package", "no package to build")
@@ -137,11 +132,12 @@ func programTargets(store driver.PkgStore, workDir string) []string fails native
 	out
 }
 
-// programObjects checks and lowers the program of store natively
-// (nativelower.BuildProgram): one ELF64 object per package, the root's
-// with the C-ABI main of its entry.
-func programObjects(store driver.PkgStore, workDir string, stdDir string) [][]byte fails nativeplan.NotLowered needs fs.Files {
-	try nativelower.BuildProgram(try programSources(store, workDir, stdDir))
+// programObjects lowers the program the build's check loaded (loaded,
+// the root at import path root) natively (nativelower.BuildChecked): one
+// ELF64 object per package, the root's with the C-ABI main of its entry.
+// The front takes the check's program and runs no check of its own.
+func programObjects(loaded load.Program, root string) [][]byte fails nativeplan.NotLowered {
+	try nativelower.BuildChecked(loaded, root)
 }
 
 func envValue(environ []string, name string) string {
@@ -279,12 +275,12 @@ func runtimeObjects(environ []string, workDir string, envMap Map[string, string]
 
 // nativeEmitted is the digest of the objects the native route lowers the
 // program of store to: what a build links, before the runtime joins it.
-func nativeEmitted(store driver.PkgStore, workDir string, platform string) string fails nativeplan.NotLowered needs fs.Files {
+func nativeEmitted(loaded load.Program, root string, platform string) string fails nativeplan.NotLowered {
 	if platform != nativePlatform {
 		return nativeplan.Refuse("link", "platform", "the native route links \(nativePlatform) only, not \(platform)")
 	}
 	let mut files = []testexec.EmittedFile{}
-	for i, o in try programObjects(store, workDir, resolveStdDir("", store.Root, workDir)) {
+	for i, o in try programObjects(loaded, root) {
 		files = files.Append(testexec.EmittedFile{Path: "\(i).o", Content: o.Text()})
 	}
 	testexec.EmittedDigest(files)
@@ -294,11 +290,11 @@ func nativeEmitted(store driver.PkgStore, workDir string, platform string) strin
 // writes it to out: lowered (programObjects), linked in process with the
 // runtime's objects (nativelower.LinkProgram) and written only when every
 // stage built it. A refusal writes nothing.
-func nativeExecutable(store driver.PkgStore, workDir string, environ []string, platform string, out string, st evict.Store) fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
+func nativeExecutable(loaded load.Program, root string, workDir string, environ []string, platform string, out string, st evict.Store) fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
 	if platform != nativePlatform {
 		return nativeplan.Refuse("link", "platform", "the native route links \(nativePlatform) only, not \(platform)")
 	}
-	let objs = try programObjects(store, workDir, resolveStdDir("", store.Root, workDir))
+	let objs = try programObjects(loaded, root)
 	let rt = try runtimeObjects(environ, workDir, envListToMap(testexec.BoundedChildEnv(environ, uint64(0))), st)
 	let image = try nativelower.LinkProgram(objs, rt)
 	fs.Writes.MkdirAll(filepath.Dir(out)) catch {

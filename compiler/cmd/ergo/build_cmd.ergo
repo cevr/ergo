@@ -291,7 +291,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 		}
 	}
 
-	let checkRep = executeCheck(CheckOptions{
+	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
 		Paths:     checkPaths,
 		Strict:    false,
 		Json:      opts.Json,
@@ -337,7 +337,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	}
 
 	if opts.Emitted && !opts.Lib {
-		let digest = nativeEmitted(store, workDir, plan.Platform) catch {
+		let digest = nativeEmitted(loaded, pkgPath, plan.Platform) catch {
 		case nativeplan.NotLowered as n:
 			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 			return 1
@@ -390,7 +390,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 		filepath.Join([]string{workDir, plan.OutputPath})
 	}
 	let st = nativeStore(environ, disk)
-	nativeExecutable(store, workDir, environ, plan.Platform, absOut, st) catch {
+	nativeExecutable(loaded, pkgPath, workDir, environ, plan.Platform, absOut, st) catch {
 	case nativeplan.NotLowered as n:
 		saySaid(evict.Drain(st), opts.Json)
 		emitBuildError(cmdName, opts.Json, 1, refusalText(n))
@@ -520,7 +520,7 @@ func RunRunExec(args []string, workDir string, environ []string, disk evict.Disk
 		emitBuildError("run", opts.Json, 1, refusalText(n))
 		return 1
 	}
-	let checkRep = executeCheck(CheckOptions{
+	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
 		Paths:     checkPaths,
 		Strict:    false,
 		Json:      opts.Json,
@@ -566,7 +566,7 @@ func RunRunExec(args []string, workDir string, environ []string, disk evict.Disk
 	}
 
 	let st = nativeStore(environ, disk)
-	nativeExecutable(store, workDir, environ, plan.Platform, runBin, st) catch {
+	nativeExecutable(loaded, pkgPath, workDir, environ, plan.Platform, runBin, st) catch {
 	case nativeplan.NotLowered as n:
 		saySaid(evict.Drain(st), opts.Json)
 		emitBuildError("run", opts.Json, 1, refusalText(n))
@@ -709,15 +709,23 @@ func nativeLawProgram(k uint32) string {
 }
 
 // nativeVerdictOf is the refusal a build of target on a host with no C
-// compiler prints, from the native route itself: its lowering's refusal,
-// or else the runtime's; "" when the target does not load.
+// compiler prints, from the native route itself: its lowering's refusal of the
+// program the check loaded, or else the runtime's; "" when the target does
+// not load or check.
 func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 	let store = driver.Discover(workDir, []string{target}) catch {
 	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return ""
 	}
-	let srcs = programSources(store, workDir, "") catch { case nativeplan.NotLowered: return "" }
-	let _ = nativelower.BuildProgram(srcs) catch { case nativeplan.NotLowered as n: return refusalText(n) }
+	let paths = programTargets(store, workDir) catch { case nativeplan.NotLowered: return "" }
+	let (rep, loaded) = executeCheckLoaded(CheckOptions{Paths: paths, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: false, Seed: 1, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, workDir, []string{}) catch {
+	case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	if !rep.Checked {
+		return ""
+	}
+	let _ = nativelower.BuildChecked(loaded, driver.PackagePath(store, uint32(0))) catch { case nativeplan.NotLowered as n: return refusalText(n) }
 	refusalText(nativeplan.Refuse("runtime", "cc", "the native runtime is compiled by a C compiler, and no cc is on the PATH"))
 }
 

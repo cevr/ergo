@@ -72,6 +72,12 @@ type Form { Key string, Kind string }
 // (the IR head's alias types).
 type AliasDecl { Name string, Of string }
 
+// PkgAlias is the prefix the IR gives an imported package's members
+// (alias__Name), pkgAlias's spelling of its path.
+func PkgAlias(path string) string { pkgAlias(path) }
+
+// pkgAlias spells path with '_', '/', '.' and '-' as "_u", "_s", "_d" and
+// "_h", and "ergo" itself as "ergo_e".
 func pkgAlias(path string) string {
 	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
 	if out == "ergo" { "ergo_e" } else { out }

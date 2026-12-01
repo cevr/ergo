@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of compiler/cmd/checkdump, the Ergo-written checker's dump that internal/selfhostcheck's agreement tests read (CHECK-SELFHOST-CUTOVER-R3). Under CRUNCH (common.md, 2026-11-23) the ledger is named, not run: not-run-crunch.",
+  "mutants": [
+    {"name":"r9-checkdump-outside-resources","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 9","file":"compiler/cmd/checkdump/main.ergo","from":"\t\t\t\tresDeps[path] = r\n","to":"","rule":"checkdump -corpus, stepped by waves, reads the resources of the packages outside the run as the whole path does: a held task of std task is no unused local (testdata/agree/task-held, with ERGO_AGREE_ONLY naming it).","killers":["internal/selfhostcheck:TestCompilerCheckAgrees"],"anchor":{"tests":["internal/selfhostcheck:TestCompilerCheckAgrees"]},"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]},"gap":"not-run-crunch"}
+  ]
+}
