@@ -2,7 +2,7 @@ package check
 
 import (
 	"fmt"
-	"slices"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -191,10 +191,6 @@ func (c *checker) checkGoImports() {
 	}
 }
 
-// movedTestGrants left fstest for os, beside os.Ambient (2026-12-01): a
-// leftover fstest.X names the fix (fix.Grants).
-var movedTestGrants = []string{"TestAmbient", "TestDirectory", "TestLoopback", "TestFolder", "TestFolderHandle"}
-
 // unknownMember reports pkg.Name that names no exported declaration. For a
 // Go package whose binding refuses Name, the diagnostic is S109 with the
 // binding's reason, at this use: one unmappable declaration never blocks
@@ -210,8 +206,8 @@ func (c *checker) unknownMember(x *syntax.SelectorExpr, pn *PkgName) {
 		c.errorf(x.Sel, CodeUnknown, "%s.%s is retired: write %s.%s, the declaration that replaces it (its doc says ergo:was %s)", pn.Name, x.Sel.Name, pn.Name, to, x.Sel.Name)
 		return
 	}
-	if pn.Pkg.Path == "fstest" && slices.Contains(movedTestGrants, x.Sel.Name) {
-		c.errorf(x.Sel, CodeUnknown, "%s.%s moved to os: write os.%s; ergo fix rewrites it", pn.Name, x.Sel.Name, x.Sel.Name)
+	if to := MovedTo(pn.Pkg, x.Sel.Name); to != "" {
+		c.errorf(x.Sel, CodeUnknown, "%s.%s moved to %s: write %s.%s; ergo fix rewrites it", pn.Name, x.Sel.Name, to, path.Base(to), x.Sel.Name)
 		return
 	}
 	c.errorf(x.Sel, CodeUnknown, "%s.%s is not an exported declaration of package %s", pn.Name, x.Sel.Name, pn.Pkg.Path)

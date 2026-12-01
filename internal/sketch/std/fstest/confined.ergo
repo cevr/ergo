@@ -48,6 +48,16 @@ type Confined {
 	},
 }
 
+// The test grants live in os, beside os.Ambient: this package holds the
+// providers that need them, so a production package that names a grant
+// links no test provider.
+//
+// ergo:moved TestAmbient os
+// ergo:moved TestDirectory os
+// ergo:moved TestLoopback os
+// ergo:moved TestFolder os
+// ergo:moved TestFolderHandle os
+
 // Folder is the file system fs.NewTestHost gives, with its folder, as a
 // Confined. Its fields give this package the construction authority, so
 // only NewFolder makes one, and its files are never the host's own,

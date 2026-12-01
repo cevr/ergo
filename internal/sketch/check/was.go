@@ -34,6 +34,35 @@ func Replacement(pkg *Package, old string) string {
 	return ""
 }
 
+// movedMarker starts a line `// ergo:moved Name path` in a package's
+// file: its former exported declaration Name now lives in the package at
+// path, under the same name (std fstest's test grants, now in os). A use
+// of pkg.Name is then one S104 that names path.Name and `ergo fix`. Any
+// package may write the line; the checker reads no table of names.
+const movedMarker = "// ergo:moved "
+
+// MovedTo is the import path a line `// ergo:moved name path` of pkg's
+// files gives for name, or "" when none does.
+func MovedTo(pkg *Package, name string) string {
+	if pkg == nil {
+		return ""
+	}
+	for _, f := range pkg.Files() {
+		for _, g := range f.Comments {
+			for _, cm := range g.List {
+				rest, ok := strings.CutPrefix(strings.TrimSpace(cm.Text), movedMarker)
+				if !ok {
+					continue
+				}
+				if fields := strings.Fields(rest); len(fields) == 2 && fields[0] == name {
+					return fields[1]
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // wasNamed reports whether doc holds the line `// ergo:was old`.
 func wasNamed(doc *syntax.CommentGroup, old string) bool {
 	if doc == nil {
