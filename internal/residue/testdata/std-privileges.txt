@@ -115,9 +115,10 @@ debt	internal/sketch/check/die.go:checker.defectPayloadWalk	flag	"isAmbient"	che
 debt	internal/sketch/check/discard.go:checker.raisesByName	flag	"IsUnreachable"	checker.raisesByName: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/durable.go:pureSeer.step	name	"Step"	Machine, a machine literal whose Step a pure parameter sees	-
 language	internal/sketch/check/durable.go:pureSeer.stepValue	name	"Step"	Machine's Step	-
-language	internal/sketch/check/entry.go:checker.checkEntry	mark	"stdlib.PreludePath"	Console and Ambient, the entry host's capabilities, by declaration	-
-language	internal/sketch/check/entry.go:checker.checkEntry	name	"Ambient"	Console and Ambient, the entry host's capabilities, by declaration	-
-language	internal/sketch/check/entry.go:checker.checkEntry	name	"Console"	Console and Ambient, the entry host's capabilities, by declaration	-
+language	internal/sketch/check/entry.go:HostProvides	mark	"stdlib.PreludePath"	Console and Ambient, the entry host's capabilities, by declaration	-
+language	internal/sketch/check/entry.go:HostProvides	name	"Ambient"	Console and Ambient, the entry host's capabilities, by declaration	-
+language	internal/sketch/check/entry.go:HostProvides	name	"Console"	Console and Ambient, the entry host's capabilities, by declaration	-
+language	internal/sketch/check/entry.go:checker.checkEntry	flag	"HostProvides"	the entry's S109, asking HostProvides	-
 language	internal/sketch/check/entry.go:checker.checkErrorMethods	name	"Error"	Error, the method of a failure type	-
 language	internal/sketch/check/entry.go:isPreludeMachine	mark	"stdlib.PreludePath"	Machine, by declaration (the prelude's own check reaches it)	-
 language	internal/sketch/check/entry.go:isPreludeMachine	name	"Machine"	Machine, by declaration (the prelude's own check reaches it)	-
