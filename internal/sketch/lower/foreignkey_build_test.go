@@ -11,7 +11,9 @@ import (
 //   - The runtime is the compiler's own Go: a function whose body is one
 //     file on linux and another on darwin (exchangePaths) names the
 //     target's platform; one every platform compiles alike
-//     (ConfigFlagName) names none.
+//     (digest.HexEncode) names none. Every runtime/v1 function names it:
+//     the package's init in process_linux.go, process_other.go on
+//     darwin (c9b034f4c6), runs wherever the package links.
 //   - A required module from go.sum is not read, and third-party Go has
 //     no contract that every build runs one body: its key names every
 //     variant's tag.
@@ -19,9 +21,8 @@ import (
 //     platform of one Go version.
 //
 // Mutants (lower mutants.json): lbk-runtime-every-file,
-// lbk-sum-shared, lbk-pull-linkname-widens (ConfigFlagName: darwin's
-// exchange_darwin.go pulls syscall.syscall, and a pull widening the
-// package would key every runtime/v1 function by platform).
+// lbk-sum-shared, lbk-pull-linkname-widens (TestLinknameWidens kills it: since
+// c9b034f4c6 no runtime/v1 function is platform-free to show it here).
 func TestForeignKeysNameTheirBuild(t *testing.T) {
 	linux := GoTarget{GOOS: "linux", GOARCH: "amd64"}
 	src := ForeignKeySource{
@@ -41,7 +42,8 @@ func TestForeignKeysNameTheirBuild(t *testing.T) {
 	v1 := runtimefiles.Module + "/runtime/v1."
 	for _, c := range []struct{ target, want, why string }{
 		{v1 + "exchangePaths", "linux/amd64", "its body is exchange_linux.go here and exchange_darwin.go on darwin"},
-		{v1 + "ConfigFlagName", "", "every platform compiles the declarations it reaches"},
+		{v1 + "ConfigFlagName", "linux/amd64", "it reaches the package's init, process_linux.go here and process_other.go on darwin"},
+		{runtimefiles.Module + "/runtime/v1/digest.HexEncode", "", "every platform compiles the declarations it reaches"},
 		{"example.com/lib/text.Twice", "linux/amd64", "a go.sum module is not read"},
 		{"strings.Count", "", "Go's standard library holds on every platform of one Go version"},
 	} {

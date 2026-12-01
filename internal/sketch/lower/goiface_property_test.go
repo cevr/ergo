@@ -3,6 +3,7 @@ package lower
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,7 +188,10 @@ func TestValuesIntoGoInterfaces(t *testing.T) {
 			refused++
 			if c.rule == goIfaceAdapted {
 				t.Errorf("%s: refused, but its functions provide the Go interface's operations: %v\n%s\n%s", c.name, o.diags, numbered(c.src), replay)
-			} else if d := o.diags[0]; d.Code != "S108" || !cannotUse.MatchString(d.Message) {
+			} else if !slices.ContainsFunc(o.diags, func(d check.Diagnostic) bool { return d.Code == "S108" && cannotUse.MatchString(d.Message) }) {
+				// Any of them: since fe57b08628 a sealed generic's own
+				// parameter is first refused by its drop (#197 Gap 42).
+
 				t.Errorf("%s: refused with no reason: %v\n%s\n%s", c.name, o.diags, numbered(c.src), replay)
 			}
 		case o.panicked != nil:

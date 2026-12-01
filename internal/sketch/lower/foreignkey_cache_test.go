@@ -312,7 +312,9 @@ func TestForeignKeyCacheRuntimeRoundTripAndCorruptRejection(t *testing.T) {
 	runtimeKeys.Delete(memo)
 
 	k1 := src.Keys()(target)
-	if !strings.HasPrefix(k1.Key, "closure ") || k1.Build != "" {
+	// Its build is the platform: it reaches runtime/v1's init, a
+	// per-platform file since c9b034f4c6.
+	if !strings.HasPrefix(k1.Key, "closure ") || k1.Build != "linux/amd64" {
 		t.Fatalf("unexpected runtime key: %+v", k1)
 	}
 

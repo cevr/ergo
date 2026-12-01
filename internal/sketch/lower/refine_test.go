@@ -8,8 +8,9 @@ import "testing"
 // and returned it as the Port result, so the Go did not type-check
 // (examples/confparse). Mutant: drop the prelude's error-type mark of
 // Unsatisfied.
+// The library is `ports`, not `net`: std has its own net since c2091df385.
 func TestRefinedParseLowersAsFailure(t *testing.T) {
-	lib := checkPackage(t, "net", []pkgSource{{"/ergo-test/net/port.ergo", `type Port int where 1 <= it && it <= 65535
+	lib := checkPackage(t, "ports", []pkgSource{{"/ergo-test/ports/port.ergo", `type Port int where 1 <= it && it <= 65535
 
 func Or(n int, d Port) Port {
 	ParsePort(n) catch {
@@ -18,17 +19,17 @@ func Or(n int, d Port) Port {
 	}
 }
 `}}, nil)
-	main := checkPackage(t, "main", []pkgSource{{"/ergo-test/main/main.ergo", `import net
+	main := checkPackage(t, "main", []pkgSource{{"/ergo-test/main/main.ergo", `import ports
 
 func main() needs Console {
-	let p = net.ParsePort(8080) catch {
+	let p = ports.ParsePort(8080) catch {
 	case Unsatisfied as u:
 		Console.Println(u.Where)
-		net.Or(0, 80)
+		ports.Or(0, 80)
 	}
 	Console.Println("\(int(p))")
 }
-`}}, pkgImporter{"net": lib.Package})
+`}}, pkgImporter{"ports": lib.Package})
 	main.Imports = []Unit{lib}
 	typecheckGo(t, []*lowered{mustLowerUnit(t, "refined", main, false)})
 }
