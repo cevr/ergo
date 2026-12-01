@@ -152,3 +152,18 @@ func PortS4r3FoldSum(x int) int { PortS4r3Seven() + x }
 func PortS4r3FoldGreet() string { PortS4r3Greet("there") }
 
 func PortS4r3FoldKept(x int) int { PortS4r3Ten(0) + x }
+
+func PortS4r3NoArgs() int fails PortS4r3Bad {
+	let v = 6
+	if v%4 != 0 {
+		return PortS4r3Bad{Code: v}
+	}
+	v
+}
+
+func PortS4r3NoArgsUnit() fails PortS4r3Bad {
+	let v = 5
+	if v > 4 {
+		return PortS4r3Bad{Code: v}
+	}
+}
