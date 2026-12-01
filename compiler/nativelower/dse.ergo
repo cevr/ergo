@@ -12,21 +12,11 @@ import slices
 // that holds a counted value are kept: their writes are read through
 // memory or by the reference-count plan.
 
-// deadStores is f without its dead Zero and Const ops, until none is
-// left (dropping one can leave the one before it dead).
+// deadStores is f without its dead Zero and Const ops. One pass leaves
+// none: a dropped op reads no slot, and its slot is dead after it and so
+// dead before it, so no other op's liveness changes (law
+// StoresDroppedAreUnread checks a second pass drops nothing).
 func deadStores(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
-	let mut g = f
-	for {
-		let h = deadStoresOnce(p, g)
-		if h.Ops.Len() == g.Ops.Len() {
-			return g
-		}
-		g = h
-	}
-	g
-}
-
-func deadStoresOnce(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
 	let after = nativeobj.LiveAfter(f)
 	let taken = nativeobj.AddressTaken(f)
 	let pinned = nativeplan.PinnedSlots(p, f)
@@ -119,5 +109,6 @@ law StoresDroppedAreUnread(codes []int) {
 	ops = ops.Append(nativeobj.Return{[]int{2, 3}})
 	let p = nativeobj.Package{..nativeobj.Tiny(1, 2, nativeobj.SampleDep()), Types: []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.PtrType(0)}}
 	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{0, 0}, Slots: []int{0, 0, 0, 0, 1, 1}, Ops: ops, Lines: []int{}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
-	evalStores(deadStores(p, f)) == evalStores(f)
+	let g = deadStores(p, f)
+	evalStores(g) == evalStores(f) && deadStores(p, g).Ops.Len() == g.Ops.Len()
 }
