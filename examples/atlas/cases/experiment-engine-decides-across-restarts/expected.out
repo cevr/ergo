@@ -1,0 +1,48 @@
+init: segment 1
+init: exit 0
+step 1: run 1 keep: 100
+step 1: state: kept: run 1
+step 1: tree: baseline
+step 1: exit 0
+step 2: run 2 keep: 90, confidence 10 over floor 1
+step 2: state: kept: run 2
+step 2: tree: cache the parse
+step 2: exit 0
+step 3: run 3 discard (noise): 89.2, confirm 95, confidence 0.7999999999999972 over floor 1; learned: noise: confidence 0.7999999999999972 under bar 2, confirm 95 did not clear best 90
+step 3: state: discarded: run 3: noise
+step 3: tree: cache the parse
+step 3: exit 0
+step 4: run 4 checks failed (exit 1): 80, confidence 10 over floor 1; learned: checks exited 1
+step 4: state: checks failed: run 4
+step 4: tree: cache the parse
+step 4: exit 0
+step 5: run 5 crash (exit 3): 0; learned: the measure exited 3: the bench overheated
+step 5: state: crashed: run 5
+step 5: tree: cache the parse
+step 5: exit 0
+step 6: 
+step 6: exit 137
+step 7: settled a run a stopped engine left open
+step 7: run 7 keep: 85, confidence 5 over floor 1
+step 7: state: budget spent: runs 7 of 7
+step 7: tree: batch the reads
+step 7: exit 0
+step 8: refused: budget spent: runs 7 of 7
+step 8: exit 0
+log: segment 1: measure measure.sh (e86651b9dae1f4cf), checks checks.sh, metric ms in ms, lower is better, margin 0.5, bar 2, floor 1, host drill-host, load quiet
+log: run 1 begun: baseline
+log: run 1 keep: 100
+log: run 2 begun: cache the parse
+log: run 2 keep: 90, confidence 10 over floor 1
+log: run 3 begun: inline the hot loop
+log: run 3 discard (noise): 89.2, confirm 95, confidence 0.7999999999999972 over floor 1; learned: noise: confidence 0.7999999999999972 under bar 2, confirm 95 did not clear best 90
+log: run 4 begun: skip validation
+log: run 4 checks failed (exit 1): 80, confidence 10 over floor 1; learned: checks exited 1
+log: run 5 begun: unroll the loop
+log: run 5 crash (exit 3): 0; learned: the measure exited 3: the bench overheated
+log: run 6 begun: batch the writes
+log: run 6 crash (exit -1): 0; learned: the engine stopped mid-run (a restart); the run's result is unknown, so it is not kept
+log: run 7 begun: batch the reads
+log: run 7 keep: 85, confidence 5 over floor 1
+log: status: budget spent: runs 7 of 7
+log: exit 0

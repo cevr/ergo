@@ -363,9 +363,10 @@ func emitSchedMain(o mut objfmt.Object, count bool) fails nativeplan.NotLowered 
 // failure is reported by; then a record without one is not reported.
 type EntrySpec { Func string, EnvWords int, Fails bool, Count bool, Exit ExitSpec, Texts option.Option[[]RecordText] }
 
-// RecordText is the text of the record Type (a type of p): its fields
-// in the text's order, each its label and its field's index.
-type RecordText { Type int, Fields []TextField }
+// RecordText is the report of the record Type (a type of p): Name, the
+// name it prints (the IR head's Ergo name), and its fields in the text's
+// order, each its label and its field's index.
+type RecordText { Type int, Name string, Fields []TextField }
 
 // TextField is one field of a record's text.
 type TextField { Label string, Field int }
@@ -561,28 +562,28 @@ func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Pa
 			seen = seen.Append(TypeWord(p, t))
 			let text = match texts {
 			case option.Some[[]RecordText] as ts:
-				let mut found option.Option[[]TextField] = option.None
+				let mut found option.Option[RecordText] = option.None
 				for rt in ts.Value {
 					if rt.Type == t {
-						found = option.Some[[]TextField]{Value: rt.Fields}
+						found = option.Some{rt}
 					}
 				}
 				match found {
-				case option.Some[[]TextField] as f:
+				case option.Some[RecordText] as f:
 					f.Value
 				case option.None:
 					continue
 				}
 			case option.None:
-				declaredText(td)
+				RecordText{Type: t, Name: td.Name, Fields: declaredText(td)}
 			}
 			let next = objfmt.NewLabel(a)
 			objfmt.LoadMem(a, rax, objfmt.X64Rbp, -8)
 			objfmt.MovImm64(a, rcx, uint64(TypeWord(p, t)))
 			objfmt.CmpRR(a, rax, rcx)
 			objfmt.Jne(a, next)
-			writeConst(a, o, 2, "error: "+td.Name+"{")
-			for i, f in text {
+			writeConst(a, o, 2, "error: "+text.Name+"{")
+			for i, f in text.Fields {
 				writeConst(a, o, 2, (if i > 0 { " " } else { "" })+f.Label+":")
 				try writeField(a, o, p, t, f.Field)
 			}

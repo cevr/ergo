@@ -252,16 +252,40 @@ func fieldCounts(diffs []string) string {
 }
 
 // recordGraph records every object reachable from root. Syntax nodes,
-// which no check writes, and the importers are named, not walked.
-func recordGraph(root any) *graph {
-	d := &grapher{g: &graph{fields: map[string]string{}, where: map[string]string{}}, seen: map[string]bool{}}
+// which no check writes, the importers, and every package other than root
+// and its checker are named, not walked (foreign): another package's
+// objects are walked as root's types and facts reach them, never its whole
+// scope or checker. Each package of the program is a root of its own; a
+// std type's lazy checker otherwise reached all of std once per program
+// package, and the test passed 8 GB once the examples gained their laws
+// (batch 29z, 212693d304: 1.5 GB to 3 GB, then on with std).
+func recordGraph(root *check.Package) *graph {
+	d := &grapher{g: &graph{fields: map[string]string{}, where: map[string]string{}}, seen: map[string]bool{}, root: root}
 	d.walk(reflect.ValueOf(root), "root", "pkg")
 	return d.g
+}
+
+var packageType = reflect.TypeOf((*check.Package)(nil))
+
+// foreign reports a pointer to another package than root, or to the
+// checker of one (the lazy state a std type keeps): named, not walked.
+func (d *grapher) foreign(v reflect.Value) bool {
+	root := reflect.ValueOf(d.root).Pointer()
+	if v.Type() == packageType {
+		return v.Pointer() != root
+	}
+	el := v.Type().Elem()
+	if el.Kind() != reflect.Struct || el.Name() != "checker" || el.PkgPath() != packageType.Elem().PkgPath() {
+		return false
+	}
+	pkg := v.Elem().FieldByName("pkg")
+	return pkg.IsValid() && pkg.Type() == packageType && pkg.Pointer() != root
 }
 
 type grapher struct {
 	g    *graph
 	seen map[string]bool
+	root *check.Package
 }
 
 const syntaxPkg = "ergo.local/prototype/internal/sketch/syntax"
@@ -291,6 +315,9 @@ func (d *grapher) walk(v reflect.Value, path, where string) {
 		}
 		n := name(v)
 		out[path] = "&" + n
+		if d.foreign(v) {
+			return
+		}
 		if d.seen[n] || opaque(v.Type()) {
 			return
 		}

@@ -1,0 +1,146 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
+import option
+import signal
+import strings
+
+// End is why a daemon stops serving: the owner ended it (Ctrl-C), its terminal went away or asked it to end (SIGHUP, SIGTERM, a stop atlas does not end its terminal's record for), or a successor took its place.
+type End = EndedByOwner{} | EndedWithTerminal{} | HandedOver{}
+
+// EndOf is the end a stop signal makes: SIGINT is the owner's; every other stop is the terminal's or the system's, the case the resume page keeps the record for.
+func EndOf(s signal.Stop) End {
+	match s {
+	case signal.Interrupt:
+		EndedByOwner
+	case signal.Terminate, signal.Hangup, signal.User1, signal.User2:
+		EndedWithTerminal
+	}
+}
+
+// Ending is what a daemon tells its terminal as it ends: a resume report, if any, and its root record, if it changes.
+type Ending {
+	Resume option.Option[Restart],
+	Root   option.Option[Record],
+}
+
+// AtEnd is what the daemon pid tells its terminal at time (Unix seconds) as it ends by e. The owner's end and a handover forget it (clear=1: nothing should bring it back) and rest the root, as Program Status asks of a cancelled program ("report idle"); an end with its terminal tells nothing, since Program Resume says "A program MUST NOT send clear when it exits because of SIGHUP, SIGTERM, or the loss of its terminal" and the terminal drops working and blocked records itself.
+func AtEnd(e End, pid int, time int64) Ending {
+	let forget = option.Some[Restart]{Forget{Pid: pid, Time: time}}
+	let rest = func(line string) option.Option[Record] { option.Some[Record]{Record{ID: "", App: App(), Title: "", State: Idle, Msg: line}} }
+	match e {
+	case EndedByOwner:
+		Ending{Resume: forget, Root: rest("stopped by the owner")}
+	case HandedOver:
+		Ending{Resume: forget, Root: rest("handed over to its successor")}
+	case EndedWithTerminal:
+		Ending{Resume: option.None, Root: option.None}
+	}
+}
+
+// AnEndBySignalNeverClears: SIGTERM and SIGHUP (and the user signals) tell the terminal nothing, so its resume record stays; SIGINT and a handover send clear=1 for this very process, sealed, and rest the root.
+law AnEndBySignalNeverClears(pid int, time int64) {
+	let p = if pid < 1 { 1 } else { pid }
+	let t = if time < int64(1) { int64(1) } else { time }
+	let token = TokenOf(option.Some[string]{"law-token-0123456789abcdef"}) catch {
+	case NoToken:
+		return false
+	}
+	let said = func(e End) string {
+		match AtEnd(e, p, t).Resume {
+		case option.Some[Restart] as r:
+			Resume(r.Value, option.Some[Token]{token})
+		case option.None:
+			""
+		}
+	}
+	let rests = func(e End) bool {
+		match AtEnd(e, p, t).Root {
+		case option.Some[Record] as r:
+			r.Value.State == Idle && r.Value.ID == ""
+		case option.None:
+			false
+		}
+	}
+	let clears = func(e End) bool { strings.Contains(said(e), ":clear=1:") && strings.Contains(said(e), "pid=\(p):") }
+	let quiet = func(s signal.Stop) bool {
+		let e = EndOf(s)
+		AtEnd(e, p, t).Resume == option.None && AtEnd(e, p, t).Root == option.None
+	}
+		quiet(signal.Terminate) && quiet(signal.Hangup) && quiet(signal.User1) && quiet(signal.User2) &&
+		clears(EndOf(signal.Interrupt)) && rests(EndOf(signal.Interrupt)) &&
+		clears(HandedOver) && rests(HandedOver)
+}
+
+// Watch is what a daemon's terminal was last shown of its work, by record id.
+type Watch { shown Map[string, Record] }
+
+// NewWatch is a watch that has shown nothing.
+func NewWatch() Watch { Watch{Map[string, Record]{}} }
+
+// Step is what the terminal is shown when the worker sees s, with the open questions open and the root's line line: the piece's record when it changes, then the root (working while any shown work is working or blocked); nothing when nothing changes. It gives the watch with the record kept.
+func Step(w Watch, s host.Saw, open []memory.AsyncQuestion, line string) (Watch, []Record) {
+	let id = match s {
+	case host.SawTakenUp as u:
+		u.ID
+	case host.SawPlan as p:
+		p.ID
+	case host.SawRun as r:
+		r.ID
+	}
+	match Of(s, open, w.shown.Get(id)) {
+	case option.None:
+		(w, []Record{})
+	case option.Some[Record] as r:
+		if w.shown.Get(id) == (option.Some[Record]{r.Value}) {
+			return (w, []Record{})
+		}
+		let mut next = w.shown
+		next[id] = r.Value
+		let mut all = []Record{}
+		for _, each in next {
+			all = all.Append(each)
+		}
+		(Watch{next}, []Record{r.Value, Root(all, line)})
+	}
+}
+
+func lawRunState(seed int, id string) unitrun.RunState {
+	match ((seed % 4) + 4) % 4 {
+	case 0:
+		unitrun.RunStopped{Run: id, Next: "act \(seed)"}
+	case 1:
+		unitrun.RunWaiting{Run: id, Why: "waits \(seed)"}
+	case 2:
+		unitrun.RunHeld{Run: id, Hold: lawHold(), Next: "check"}
+	case _:
+		unitrun.RunEnded{Run: id, Outcome: memory.UnitReady{Head: "h\(seed)", Checks: []string{}}}
+	}
+}
+
+// EveryStateIsShown: as the worker leaves runs in a sequence of states (several runs, interleaved), each new state of a run is shown at once, as that run's record, followed by the root; the root is working exactly while some run shown last is working or blocked; a state already shown shows nothing.
+law EveryStateIsShown(seed int, steps int) {
+	let n = 1 + ((steps%12)+12)%12
+	let mut w = NewWatch()
+	let mut last = Map[string, Record]{}
+	let mut ok = true
+	for i in 0..n {
+		let id = "unit-\((seed + i*7) % 3)"
+		let state = lawRunState(seed/(i+1)+i, id)
+		let want = OfRun(id, state, []memory.AsyncQuestion{})
+		let (next, shown) = Step(w, host.SawRun{ID: id, State: state}, []memory.AsyncQuestion{}, "serving")
+		let changed = last.Get(id) != option.Some[Record]{want}
+		if changed {
+			last[id] = want
+			let mut all = []Record{}
+			for _, r in last {
+				all = all.Append(r)
+			}
+			ok = ok && shown.Len() == 2 && shown[0] == want && shown[1] == Root(all, "serving")
+		} else {
+			ok = ok && shown.Len() == 0
+		}
+		w = next
+	}
+	ok
+}

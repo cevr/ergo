@@ -907,6 +907,9 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 	mod := filepath.Join(tmp, "goroute")
 	var imports, cases strings.Builder
 	var fails []string
+	// A failure of a std package (fs.NotFound) in a program's row needs its
+	// package imported by the main that names it.
+	std := []string{"io", "os"}
 	for _, e := range entries {
 		writeGoRoutePackages(t, mod, corpus, e)
 		fmt.Fprintf(&imports, "import agree/%s\n", e.Name)
@@ -915,6 +918,10 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 			call := e.Name + ".Run()"
 			if row, ok := mainFailRow(src); ok {
 				for _, ty := range row {
+					if pkg, _, ok := strings.Cut(ty, "."); ok && !slices.Contains(std, pkg) {
+						std = append(std, pkg)
+						fmt.Fprintf(&imports, "import %s\n", pkg)
+					}
 					if !strings.Contains(ty, ".") {
 						ty = e.Name + "." + ty
 					}
