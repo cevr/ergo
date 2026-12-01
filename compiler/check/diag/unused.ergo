@@ -20,8 +20,9 @@ import strings
 //     or catch arm's first pattern binds that no row reads: "write _ in
 //     its place", "drop `as NAME`" for an as-pattern's name, "write case
 //     _" for a catch arm's rest (`case err:`); a capitalised name adds
-//     that no type is so named. A case's later patterns bind the same
-//     names, and a read through any of them reads the first's.
+//     that no type is so named. A case's later patterns, and an
+//     or-pattern's later alternatives (in a case, a let or a for), bind
+//     the same names, and a read through any of them reads the first's.
 //   - "package NAME is imported and not used" at an import: a name the
 //     import binds that no row of its file reads. An import reaches only
 //     its own file (the Go checker's file scope). An import of a path in
@@ -183,6 +184,14 @@ func binderOf(files []bind.File, ps bind.Parents, n dense.ID[store.PNode]) Binde
 			}
 			if k == syntax.KAsPattern {
 				named = named || syntax.AsPatternOf(t, id).Name == syntax.NodeAt(t, nrow)
+			}
+			if k == syntax.KOrPattern {
+				// A later alternative binds the first's names: a read
+				// through either reads the first's.
+				let (_, prow) = bind.RowOf(ps, from)
+				if syntax.Item(t, syntax.OrPatternOf(t, id).Alts, 0) != syntax.NodeAt(t, prow) {
+					return Unreported
+				}
 			}
 			if k == syntax.KCaseClause || k == syntax.KCatchArm {
 				let pats = if k == syntax.KCaseClause { syntax.CaseClauseOf(t, id).List } else { syntax.CatchArmOf(t, id).Types }

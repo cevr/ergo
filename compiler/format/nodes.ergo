@@ -1257,6 +1257,22 @@ law CaseBarRoundTrips(n int) {
 	got == src(want) && CheckLaws(src(tight)) == "ok\n"
 }
 
+// LetBarRoundTrips: a let's and a for's alternatives, at the top or nested,
+// print with one space around each |, and the printed source formats to
+// itself.
+law LetBarRoundTrips(n int) {
+	let k = 2 + ((n%3)+3)%3
+	let mut tight = ""
+	let mut want = ""
+	for i in 0..k {
+		tight = tight + (if i == 0 { "" } else { "|" }) + "V" + strconv.Itoa(i) + "{x}"
+		want = want + (if i == 0 { "" } else { " | " }) + "V" + strconv.Itoa(i) + "{x}"
+	}
+	let src = func(alts string) string { "func f(u U, us []U) int {\n\tlet " + alts + " = u\n\tlet (" + alts + ", m) = (u, 1)\n\tfor " + alts + " in us {\n\t\tg(x)\n\t}\n\tx + m\n}\n" }
+	let got = Source(src(tight), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	got == src(want) && CheckLaws(src(tight)) == "ok\n"
+}
+
 func casePatterns(p mut Printer, xs syntax.List) {
 	let mut broken = false
 	for i in 0..syntax.Len(xs) {
