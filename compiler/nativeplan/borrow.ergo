@@ -182,3 +182,12 @@ law LentParamsAreReadOnly(k int) {
 	}
 	modes && s.Drops == 0 && s.Dups == 0 && t.Dups == 0 && t.Drops == 0 && owned.Dups == 1
 }
+
+func RcAt(m Map[int, []RCOp], k int) []RCOp {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		[]RCOp{}
+	}
+}

@@ -133,15 +133,6 @@ func paramNames(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.Opt[syntax.No
 	out
 }
 
-func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	match syntax.ViewOf(p.Tree, x) {
-	case syntax.ParenExpr as pe:
-		unparen(p, pe.X)
-	case _:
-		x
-	}
-}
-
 // declOf is the index in fns of the function whose name node is at, -1
 // when none is.
 func declOf(fns []Fn, file int, at dense.ID[syntax.Node]) int {
@@ -159,7 +150,7 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.UnaryExpr as u:
 		let op = syntax.TokKind(p, u.Op)
-		let y = unparen(p, u.X)
+		let y = syntax.Unparen(p, u.X)
 		if (op == syntax.Sub || op == syntax.Add) && syntax.KindOf(p.Tree, y) == syntax.KBasicLit {
 			let k = syntax.TokKind(p, syntax.BasicLitOf(p.Tree, y).Tok)
 			if k == syntax.Int || k == syntax.Float || k == syntax.Duration {
@@ -262,11 +253,11 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				continue
 			}
 			// The callee: a name, or a name with written type arguments.
-			let mut fun = unparen(p, call.Fun)
+			let mut fun = syntax.Unparen(p, call.Fun)
 			let mut written = []dense.ID[syntax.Node]{}
 			match syntax.ViewOf(p.Tree, fun) {
 			case syntax.IndexExpr as ix:
-				fun = unparen(p, ix.X)
+				fun = syntax.Unparen(p, ix.X)
 				for j in 0..syntax.Len(ix.Indices) {
 					written = written.Append(syntax.Item(p.Tree, ix.Indices, j))
 				}
@@ -334,7 +325,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				if !known {
 					break
 				}
-				let x = unparen(p, syntax.Item(p.Tree, call.Args, j))
+				let x = syntax.Unparen(p, syntax.Item(p.Tree, call.Args, j))
 				if syntax.KindOf(p.Tree, x) == syntax.KIdent {
 					let mut t = -1
 					match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, fi, x)) {

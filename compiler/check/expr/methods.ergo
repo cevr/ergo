@@ -70,12 +70,6 @@ func operation(files []bind.File, f Fn) bool {
 	name == "builtin.ergo" || strings.HasSuffix(name, "/builtin.ergo")
 }
 
-// receiverBase is t with its marks and one pointer taken off.
-func receiverBase(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
-	let u = infer.Unmarked(s, t)
-	if store.KindOfType(s, u) == store.KPointer { store.OperandsOf(s, u)[0] } else { u }
-}
-
 // sameHead is whether the first parameter's base p names base's type:
 // the same named type, the same origin (a generic first parameter's
 // arguments are f's own parameters, which the call binds), or for the
@@ -159,7 +153,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 		if ops.Len() > 3 && isClaimFn(d.K, f) {
 			match port(s, k, d, f.Sig) {
 			case option.Some{Value: sig}:
-				let pBase = receiverBase(*s, store.OperandsOf(*s, sig)[0])
+				let pBase = infer.ReceiverBase(*s, store.OperandsOf(*s, sig)[0])
 				let arrayLen = bk == store.KArray && store.KindOfType(*s, pBase) == store.KSlice && isGoLenFn(d.K, f)
 				if sameHead(*s, pBase, base) || arrayLen {
 					let mut out = f
@@ -179,7 +173,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 // signature in s's pool; none when the package that declares the type
 // declares no such function, or its signature does not port.
 func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) option.Option[Fn] {
-	let base = receiverBase(*s, xt)
+	let base = infer.ReceiverBase(*s, xt)
 	let owner = ownerOf(*s, k, base)
 	if owner == -2 {
 		return coreClaimMethod(s, k, t, base, name)
@@ -195,7 +189,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 			t.steps = t.steps + 1
 			let f = k.Fns[i]
 			let ops = store.OperandsOf(*s, f.Sig)
-			if ops.Len() > 3 && (!unnamed || operation(k.Files, f)) && sameHead(*s, receiverBase(*s, ops[0]), base) {
+			if ops.Len() > 3 && (!unnamed || operation(k.Files, f)) && sameHead(*s, infer.ReceiverBase(*s, ops[0]), base) {
 				return option.Some{Value: f}
 			}
 			i = k.sameName[i]
@@ -211,7 +205,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 		if ops.Len() > 3 && (!unnamed || operation(d.K.Files, f)) {
 			match port(s, k, d, f.Sig) {
 			case option.Some{Value: sig}:
-				if sameHead(*s, receiverBase(*s, store.OperandsOf(*s, sig)[0]), base) {
+				if sameHead(*s, infer.ReceiverBase(*s, store.OperandsOf(*s, sig)[0]), base) {
 					let mut out = f
 					out.Sig = sig
 					out.fromDep = owner

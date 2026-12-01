@@ -1,3 +1,4 @@
+import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
@@ -133,7 +134,7 @@ func sortClaimCandidates(xs []claimCandidate) []claimCandidate {
 }
 
 func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) claimResult {
-	let recv = receiverBase(*s, xt)
+	let recv = infer.ReceiverBase(*s, xt)
 	if store.KindOfType(*s, recv) == store.KParam || store.FunctionClaimCount(*s) == 0 {
 		return ClaimNone
 	}
@@ -289,7 +290,7 @@ func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name str
 		for i >= 0 {
 			let ops = store.OperandsOf(s, k.Fns[i].Sig)
 			if ops.Len() > 3 {
-				let p = receiverBase(s, ops[0])
+				let p = infer.ReceiverBase(s, ops[0])
 				if sameNamedHead(s, p, base) {
 					return true
 				}
@@ -318,7 +319,7 @@ func sameNamedHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TK
 }
 
 func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
-	let base = receiverBase(s, xt)
+	let base = infer.ReceiverBase(s, xt)
 	let bk = store.KindOfType(s, base)
 	if bk == store.KParam || bk == store.KSelf || bk == store.KReapplied || bk == store.KForeign {
 		return option.None

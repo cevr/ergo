@@ -226,21 +226,9 @@ type pkgSpec { Path string, Files []string, Sources []string }
 
 type compiledDep { Unit native.Unit, Built nativeobj.Built, Imp native.ImportUnit }
 
-func hasSources(dep expr.Dep) bool {
-	if dep.K.Parsed.Len() == 0 {
-		return false
-	}
-	for parsed in dep.K.Parsed {
-		if parsed.Failed {
-			return false
-		}
-	}
-	true
-}
-
 func rootImportsFor(p load.Program, unit int, available Map[string, int]) option.Option[[]expr.Dep] {
 	let first = p.Loaded[unit]
-	if !hasSources(first) {
+	if !expr.HasSources(first) {
 		return option.None
 	}
 	let mut paths = store.ImportPaths(first.S)
@@ -263,7 +251,7 @@ func rootImportsFor(p load.Program, unit int, available Map[string, int]) option
 		case option.None:
 			return option.None
 		}
-		if at < 0 || !hasSources(p.Loaded[at]) {
+		if at < 0 || !expr.HasSources(p.Loaded[at]) {
 			return option.None
 		}
 		let dep = p.Loaded[at]
@@ -278,7 +266,7 @@ func rootImportsFor(p load.Program, unit int, available Map[string, int]) option
 func shapeImportsFor(p load.Program, unit int, available Map[string, int]) Map[string, expr.Dep] {
 	let source = p.Loaded[unit]
 	let mut deps = Map[string, expr.Dep]{}
-	if !hasSources(source) {
+	if !expr.HasSources(source) {
 		return deps
 	}
 	let mut paths = store.ImportPaths(source.S)
@@ -295,7 +283,7 @@ func shapeImportsFor(p load.Program, unit int, available Map[string, int]) Map[s
 		case option.None:
 			-1
 		}
-		if at < 0 || !hasSources(p.Loaded[at]) {
+		if at < 0 || !expr.HasSources(p.Loaded[at]) {
 			continue
 		}
 		let dep = p.Loaded[at]

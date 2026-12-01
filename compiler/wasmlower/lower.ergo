@@ -745,15 +745,15 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	}
 	for i, o in f.Ops {
 		c.at = i
-		try emitRC(&c, *g, rcAt(plan.Before, i))
+		try emitRC(&c, *g, nativeplan.RcAt(plan.Before, i))
 		if structured {
 			openAt(&c, i)
 		}
-		c.taken = rcAt(plan.Taken, i)
+		c.taken = nativeplan.RcAt(plan.Taken, i)
 		try emitOp(&c, g, o)
-		try emitRC(&c, *g, rcAt(plan.After, i))
+		try emitRC(&c, *g, nativeplan.RcAt(plan.After, i))
 	}
-	try emitRC(&c, *g, rcAt(plan.Before, f.Ops.Len()))
+	try emitRC(&c, *g, nativeplan.RcAt(plan.Before, f.Ops.Len()))
 	if structured {
 		openAt(&c, f.Ops.Len())
 	}

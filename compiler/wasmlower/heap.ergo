@@ -39,15 +39,6 @@ func lendsOf(pkgs []nativeobj.Package) nativeplan.Lends {
 	nativeplan.Lends{Params: params, Runtime: false}
 }
 
-func rcAt(m Map[int, []nativeplan.RCOp], k int) []nativeplan.RCOp {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		[]nativeplan.RCOp{}
-	}
-}
-
 func rcCall(c mut fnCtx, s int, w int, fn uint32) {
 	get(c, s, w)
 	op(c, wasm.OpI32WrapI64)

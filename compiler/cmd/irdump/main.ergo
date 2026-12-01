@@ -25,6 +25,7 @@
 // manifest order. -type-counts also prints "@typed INDEX COUNT" in the
 // actual typing order. It is the Ergo side of TestCompilerIRAgreesWithBuilder.
 
+import compiler/check/expr
 import compiler/check/bind
 import compiler/check/load
 import compiler/foldfacts
@@ -169,7 +170,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		let mode = if testMode { lower.Test } else { lower.Production }
 		let plan = lower.PlanGeneratedBodies(d.K, mode, root)
 		let out = lower.PackageInProgram(d.S, d.K, d.T, units[ui].Paths, std, units[ui].Path, root, program.Imports, program.Root, depFacts, shapeImports(p, i, shapeUnits), plan, folds)
-		if j < order.Ready && exactLoadedUnit(exact, p.Loaded[i].Path) == i && hasSources(p.Loaded[i]) && lower.HasCallFacts(out.CallFacts) {
+		if j < order.Ready && exactLoadedUnit(exact, p.Loaded[i].Path) == i && expr.HasSources(p.Loaded[i]) && lower.HasCallFacts(out.CallFacts) {
 			summaries[i] = option.Some[lower.CallFacts]{Value: out.CallFacts}
 		}
 		blocks[i] = write(ui, units[ui], out)

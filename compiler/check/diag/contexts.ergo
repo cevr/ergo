@@ -21,7 +21,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 			continue
 		}
 		let mut funcs = Map[string, bool]{}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
 				let fd = syntax.FuncDeclOf(p.Tree, d)
 				if !has(fd.Extern) && !has(fd.Recv) {
