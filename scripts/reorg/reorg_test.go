@@ -41,14 +41,16 @@ func fixture(t *testing.T, extra map[string]string) string {
 		"old/lib/lib_test.go":               "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestRead(t *testing.T) {\n\t_, _ = os.ReadFile(\"../../docs/x.md\")\n\t_, _ = os.ReadFile(\"../../nothere/x.md\")\n}\n",
 		"old/lib/inner/i.go":                "package inner\n",
 		"elib/oldq/q.ergo":                  "func F() int { 1 }\n",
-		"app/main.ergo":                     "import elib/oldq\n\nfunc main() {\n\tlet r = R{..oldq.Zero(), A: oldq.F()}\n\tlet d = filepath.Join([]string{root, \"old\", \"lib\", \"inner\"})\n}\n",
+		"sub/ergo.mod":                      "module sub\n",
+		"sub/cmd/olddump/main.ergo":         "func main() {}\n",
+		"app/main.ergo":                     "import elib/oldq\n\nfunc main() {\n\tlet r = R{..oldq.Zero(), A: oldq.F()}\n\tlet d = filepath.Join([]string{root, \"old\", \"lib\", \"inner\"})\n\tlet b = build(\"./cmd/olddump\")\n}\n",
 		"bind/old.local/x/old/lib/lib.ergo": "extern go F func F() string\n",
 		"old/libfront/f.go":                 "package libfront\n\n// G is old/libfront's.\nfunc G() string { return \"g\" }\n\nconst gen = \"package libfront\\n\"\n",
 		"main.go":                           "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
-		"docs/x.md":                         "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n",
+		"docs/x.md":                         "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n`libfront.G` lives in libfront.go.\n",
 		"docs/decisions.md":                 "2026: old/lib was the library.\n",
 		"testdata/notes.json":               "{\"x\": \"a\\told/lib/lib.go\", \"y\": \"[\\\"old\\\", \\\"lib\\\"]\"}\n",
-		"tools/t.go":                        "package tools\n\nimport \"path/filepath\"\n\nvar P = filepath.Join(\"..\", \"old\", \"lib\")\n",
+		"tools/t.go":                        "package tools\n\nimport \"path/filepath\"\n\nvar P = filepath.Join(\"..\", \"old\", \"lib\")\n\n// Q builds with libfront.G in mind (libfront.go).\nvar Q = []string{\"./old/libfront\", \"./cmd/olddump\"}\n",
 		"tools/u.go":                        "package tools\n\nimport \"old.local/x/old/libfront\"\n\nfunc U() string {\n\tfront := libfront.G()\n\treturn front\n}\n",
 		"testdata/mutants.json":             "{\"mutants\": [\n  {\"name\": \"g\", \"file\": \"main.go\", \"from\": \"println(lib.F(), libfront.G())\", \"to\": \"println(lib.F())\", \"killers\": [\"old/libfront:TestG\"]}\n]}\n",
 		"reorg.table": `module old.local/x new.example/x
@@ -56,6 +58,7 @@ path old/lib lib
 path old/lib/inner lib/core
 path old/libfront front
 path elib/oldq elib/newq
+path sub/cmd/olddump sub/cmd/newdump
 ergopackage elib/newq oldq newq
 gopackage front libfront front frontpkg
 keep docs/decisions.md
@@ -105,15 +108,15 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 		"go.mod":                          {"module new.example/x\n"},
 		"lib/lib.go":                      {"// F is lib's function."},
 		"lib/core/i.go":                   {"package inner\n"},
-		"app/main.ergo":                   {"import elib/newq\n", "R{..newq.Zero(), A: newq.F()}", `[]string{root, "lib", "core"}`},
+		"app/main.ergo":                   {"import elib/newq\n", "R{..newq.Zero(), A: newq.F()}", `[]string{root, "lib", "core"}`, `build("./cmd/newdump")`},
 		"bind/new.example/x/lib/lib.ergo": {"extern go F"},
 		"lib/lib_test.go":                 {`"../docs/x.md"`, `"../../nothere/x.md"`},
 		"front/f.go":                      {"package front\n", "// G is front's.", `const gen = "package front\n"`},
 		"main.go":                         {`"new.example/x/lib"`, `"new.example/x/front"`, `filepath.Join("lib", "x")`, "front.G()"},
-		"docs/x.md":                       {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go"},
+		"docs/x.md":                       {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go", "`front.G` lives in libfront.go."},
 		"docs/decisions.md":               {"old/lib was"},
 		"testdata/notes.json":             {`a\tlib/lib.go`, `\"lib\"]`},
-		"tools/t.go":                      {`filepath.Join("..", "lib")`},
+		"tools/t.go":                      {`filepath.Join("..", "lib")`, `"./front", "./cmd/newdump"`, "Q builds with front.G in mind (libfront.go)."},
 		"tools/u.go":                      {`frontpkg "new.example/x/front"`, "front := frontpkg.G()"},
 		"testdata/mutants.json":           {`"from": "println(lib.F(), front.G())"`, `"./front:TestG"`},
 		"retired.txt":                     {"\nelib/oldq\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},

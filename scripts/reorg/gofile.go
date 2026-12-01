@@ -252,6 +252,12 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 					c.add("go climbing path", 1)
 					return true
 				}
+				if out, ok := t.moduleRelative(v); ok {
+					edits = append(edits, edit{at, end, strconv.Quote(out)})
+					subs = append(subs, sub{old: lit.Value, new: strconv.Quote(out)})
+					c.add("go module-relative path", 1)
+					return true
+				}
 			}
 		}
 		if imports[lit] {
@@ -277,7 +283,17 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 	})
 	for _, g := range f.Comments {
 		for _, cm := range g.List {
-			text(off(cm.Pos()), off(cm.End()), "go comment", false)
+			at, end := off(cm.Pos()), off(cm.End())
+			out, n, hz := t.rewriteText(src[at:end])
+			for _, h := range hz {
+				hazards = append(hazards, at+h)
+			}
+			c.add("go comment", n)
+			out, q := t.renameQualifiers(out)
+			c.add("go comment qualifier", q)
+			if n+q > 0 {
+				edits = append(edits, edit{at, end, out})
+			}
 		}
 	}
 	for _, p := range t.gopkgs {

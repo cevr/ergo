@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -117,6 +118,69 @@ func (t table) unambiguousKillers(s string) (string, int) {
 		}
 	}
 	return s, total
+}
+
+// renameQualifiers renames each package row's qualifier (old. to new.) in
+// prose: a Go comment or Markdown naming sketchfront.ProofKey.
+func (t table) renameQualifiers(s string) (string, int) {
+	total := 0
+	for _, rows := range [][]pkgRename{t.gopkgs, t.ergopkg} {
+		for _, p := range rows {
+			// Only an exported name: sketchfront.go is a file, not a qualifier.
+			re := regexp.MustCompile(`(^|[^A-Za-z0-9_./-])` + regexp.QuoteMeta(p.old) + `\.([A-Z])`)
+			s = re.ReplaceAllStringFunc(s, func(m string) string {
+				total++
+				return strings.Replace(m, p.old+".", p.new+".", 1)
+			})
+		}
+	}
+	return s, total
+}
+
+// moduleRelative rewrites "./REST", a path relative to the root of the
+// module a command runs in (go build ./cmd/x in compiler/), when exactly
+// one module folder M makes M/REST a moved path and its new place stays in
+// M.
+func (t table) moduleRelative(v string) (string, bool) {
+	rest, ok := strings.CutPrefix(v, "./")
+	if !ok || rest == "" {
+		return "", false
+	}
+	var out string
+	hits := 0
+	for _, m := range t.modules {
+		// The module folder may move too (std): REST is read against
+		// its new place.
+		newM, mapped := t.mapPath(m), t.mapPath(path.Join(m, rest))
+		r := mapped
+		if newM != "." {
+			var ok bool
+			if r, ok = strings.CutPrefix(mapped, newM+"/"); !ok {
+				continue
+			}
+		}
+		if r == rest {
+			continue
+		}
+		hits++
+		out = "./" + r
+	}
+	return out, hits == 1
+}
+
+var dotSlash = regexp.MustCompile(`"\./[A-Za-z0-9_./\-]+"`)
+
+// rewriteDotSlash applies moduleRelative to every quoted "./REST" in text.
+func (t table) rewriteDotSlash(s string) (string, int) {
+	n := 0
+	out := dotSlash.ReplaceAllStringFunc(s, func(q string) string {
+		if next, ok := t.moduleRelative(q[1 : len(q)-1]); ok {
+			n++
+			return `"` + next + `"`
+		}
+		return q
+	})
+	return out, n
 }
 
 // segmentRun is a run of two or more quoted path segments separated by

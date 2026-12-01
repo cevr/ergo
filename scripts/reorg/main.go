@@ -97,6 +97,9 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 	}
 	tracked := map[string]bool{}
 	for _, f := range files {
+		if b := path.Base(f); b == "ergo.mod" || b == "go.mod" {
+			t.modules = append(t.modules, path.Dir(f))
+		}
 		tracked[f] = true
 		for d := path.Dir(f); d != "."; d = path.Dir(d) {
 			tracked[d] = true
@@ -135,7 +138,12 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 	for _, old := range t.oldPaths() {
 		if i := strings.LastIndex(old, "/"); i >= 0 {
 			last := old[i+1:]
-			tokens = append(tokens, `"`+last+`"`, last+`\"`)
+			tokens = append(tokens, `"`+last+`"`, last+`\"`, "/"+last+`"`)
+		}
+	}
+	for _, rows := range [][]pkgRename{t.gopkgs, t.ergopkg} {
+		for _, p := range rows {
+			tokens = append(tokens, p.old+".")
 		}
 	}
 	written := map[string]string{}
@@ -189,12 +197,20 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 			next, n, hz = t.rewriteText(src)
 			c.add(path.Base(f)+" line", n)
 		default:
-			var n, r int
+			var n, r, d int
 			next, r = t.rewriteRuns(src)
 			c.add(textKind(f)+" segment run", r)
+			next, d = t.rewriteDotSlash(next)
+			c.add(textKind(f)+" module-relative path", d)
 			next, n, hz = t.rewriteText(next)
 			c.add(textKind(f), n)
-			n += r
+			if strings.HasSuffix(f, ".md") {
+				var q int
+				next, q = t.renameQualifiers(next)
+				c.add(textKind(f)+" qualifier", q)
+				n += q
+			}
+			n += r + d
 			if strings.HasSuffix(f, "mutants.json") && n > 0 {
 				var q int
 				next, q = t.unambiguousKillers(next)

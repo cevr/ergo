@@ -34,6 +34,8 @@ type table struct {
 	list    string
 	// root is the repository being moved (set by run).
 	root string
+	// modules are the folders of the tracked ergo.mod and go.mod files.
+	modules []string
 }
 
 // parseTable reads the table: one row per line, # starts a comment.
