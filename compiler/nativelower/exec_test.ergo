@@ -751,14 +751,14 @@ test NativeRefusesWhatItDoesNotLower {
 		row = n.Stage + " " + n.Kind
 		[]byte{}
 	}
-	assert row == "check capability-row"
+	assert row == "lower capability-row"
 	let mut missing = ""
 	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/gone\n\nfunc main() {\n\tgone.F()\n}\n"}}}) catch {
 	case nativeplan.NotLowered as n:
-		missing = n.Stage + " " + n.Kind
+		missing = n.Stage
 		[][]byte{}
 	}
-	assert missing == "check import"
+	assert missing == "check"
 	let rec = "type P { X int, S string }\n\nfunc Main(argc int) int {\n\tlet xs = []P{P{X: 1, S: \"a\"}}\n\targc + len(xs)\n}\n"
 	let mut refused = ""
 	let _ = Build("prog", "prog.ergo", rec) catch {

@@ -1,17 +1,22 @@
-import compiler/check/bind
 import compiler/check/expr
 import compiler/check/infer
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
-import compiler/check/types
+import compiler/driver
 import compiler/lower
 import compiler/native
 import compiler/nativeobj
+import compiler/nativelower/agree
 import compiler/nativeplan
 import compiler/syntax
 import dense
+import filepath
+import fs
+import fstest
 import option
 import slices
+import strings
 
 // Source is one package of a program: its import path and its files, each
 // a name and its text.
@@ -75,11 +80,11 @@ func sigAt(owner string, own bool, d load.Typed, site lower.Site) native.Sig fai
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
 		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
-			return nativeplan.Refuse("check", "signature", "function at \(site.At) has no signature")
+			return nativeplan.Refuse("lower", "signature", "function at \(site.At) has no signature")
 		}
 		let n = ops.Len() - 3
 		if !emptyRow(d.S, ops[n+2]) {
-			return nativeplan.Refuse("check", "capability-row", "function at \(site.At) needs capabilities: contexts and providers are not lowered yet")
+			return nativeplan.Refuse("lower", "capability-row", "function at \(site.At) needs capabilities: contexts and providers are not lowered yet")
 		}
 		let mut params = []string{}
 		for i in 0..n {
@@ -91,7 +96,7 @@ func sigAt(owner string, own bool, d load.Typed, site lower.Site) native.Sig fai
 		}
 		return native.Sig{Params: params, Results: results}
 	}
-	nativeplan.Refuse("check", "declaration", "function at \(site.At) has no checked declaration")
+	nativeplan.Refuse("lower", "declaration", "function at \(site.At) has no checked declaration")
 }
 
 func recordDecls(owner string, own bool, d load.Typed) []native.RecordDecl {
@@ -148,38 +153,25 @@ func unionDecls(d load.Typed) []native.UnionDecl {
 	out
 }
 
-func loadUnit(src Source) load.Unit fails nativeplan.NotLowered {
-	if src.Files.Len() == 0 || src.Files.Len() != src.Texts.Len() {
-		return nativeplan.Refuse("parse", "files", "package \(src.Path) has no files or a file with no text")
-	}
-	let mut parsed = slices.WithCapacity[bind.File](src.Files.Len())
-	for i, text in src.Texts {
-		let pf = syntax.Parse(text)
-		if pf.Failed {
-			return nativeplan.Refuse("parse", "syntax", "parse error in \(src.Files[i])")
-		}
-		parsed = parsed.Append(bind.File{Name: src.Files[i], Parsed: pf})
-	}
-	let mut u = load.UnitOf(load.TablesOf("", ""), parsed, src.Files)
-	u.Path = src.Path
-	u
-}
-
 func typeError(d load.Typed, file string) nativeplan.NotLowered {
 	if d.T.Diags.Len() > 0 && d.T.Diags[0].Fn >= 0 && d.T.Diags[0].Fn < d.K.Fns.Len() {
 		let f = d.K.Fns[d.T.Diags[0].Fn]
 		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
 		case syntax.Name as nm:
-			return nativeplan.Refuse("check", "type-error", "type error in \(file), in func "+syntax.TokText(d.K.Parsed[f.File], nm.Tok))
+			return nativeplan.Refuse("lower", "untyped", "type error in \(file), in func "+syntax.TokText(d.K.Parsed[f.File], nm.Tok))
 		case _:
 		}
 	}
-	nativeplan.Refuse("check", "type-error", "type error in \(file)")
+	nativeplan.Refuse("lower", "untyped", "type error in \(file)")
 }
 
-func fingerprint(src Source) string {
+func fingerprint(d expr.Dep) string {
+	let mut texts = slices.WithCapacity[string](d.K.Parsed.Len() + 1)
+	for pf in d.K.Parsed {
+		texts = texts.Append(syntax.SourceOf(pf))
+	}
 	let mut h = 2166136261
-	for t in src.Texts.Append(src.Path) {
+	for t in texts.Append(d.Path) {
 		for i in 0..t.Len() {
 			h = ((h ^ int(t[i])) * 16777619) % 4294967296
 		}
@@ -187,8 +179,8 @@ func fingerprint(src Source) string {
 	let digits = "0123456789abcdef"
 	let mut out = ""
 	for i in 0..8 {
-		let d = (h >> (28 - 4*i)) & 15
-		out = out + digits[d:d+1]
+		let x = (h >> (28 - 4*i)) & 15
+		out = out + digits[x:x+1]
 	}
 	out
 }
@@ -215,12 +207,14 @@ func depsOf(p load.Program, at int, index Map[string, int]) []expr.Dep {
 	deps
 }
 
-func importOrder(p load.Program, index Map[string, int]) []int fails nativeplan.NotLowered {
+// importOrder is the loaded packages starts reach by their imports, each
+// after the packages it imports (the last start's reach last).
+func importOrder(p load.Program, index Map[string, int], starts []int) []int fails nativeplan.NotLowered {
 	let n = p.Loaded.Len()
 	let mut state = slices.Repeat[int]([]int{0}, n)
 	let mut order = []int{}
 	let mut stack = []int{}
-	for start in 0..n {
+	for start in starts {
 		if state[start] != 0 {
 			continue
 		}
@@ -236,13 +230,13 @@ func importOrder(p load.Program, index Map[string, int]) []int fails nativeplan.
 					match index.Get(imp) {
 					case option.Some as j:
 						if state[j.Value] == 1 {
-							return nativeplan.Refuse("check", "import", "\(p.Loaded[cur].Path) and \(imp) import each other")
+							return nativeplan.Refuse("order", "cycle", "\(p.Loaded[cur].Path) and \(imp) import each other")
 						}
 						if state[j.Value] == 0 {
 							stack = stack.Append(j.Value)
 						}
 					case option.None:
-						return nativeplan.Refuse("check", "import", "\(p.Loaded[cur].Path) imports \(imp), which is not a package of the program")
+						return nativeplan.Refuse("order", "import", "\(p.Loaded[cur].Path) imports \(imp), which is not a package of the program")
 					}
 				}
 			} else {
@@ -257,36 +251,238 @@ func importOrder(p load.Program, index Map[string, int]) []int fails nativeplan.
 	order
 }
 
+// indexOf is the loaded package of each import path of p: the first one
+// loaded at that path.
+func indexOf(p load.Program) Map[string, int] {
+	let mut index = Map[string, int]{}
+	for i, dep in p.Loaded {
+		if index.Get(dep.Path) == option.None {
+			index = index.Put(dep.Path, i)
+		}
+	}
+	index
+}
+
 // CheckedProgram parses, checks and lowers every package of a program to
 // compiler/ir, as the native units compiler/native reads: in import order,
 // so each unit follows the units it imports, and each names those units'
 // exported functions and records. Every import resolves to a package of
-// pkgs: a standard package is one more Source, lowered as any other.
+// pkgs: a standard package is one more Source, lowered as any other. A
+// program on disk is lowered from the check's own program (ProgramOf).
 func CheckedProgram(pkgs []Source) []native.Unit fails nativeplan.NotLowered {
-	let mut units = slices.WithCapacity[load.Unit](pkgs.Len())
+	let p = try CheckSources(pkgs)
+	let index = indexOf(p)
+	let mut starts = slices.WithCapacity[int](pkgs.Len())
 	for src in pkgs {
-		units = units.Append(try loadUnit(src))
-	}
-	let p = load.LoadAll(units, []types.Iface{}, 1)
-	let mut index = Map[string, int]{}
-	for i, dep in p.Loaded {
-		index = index.Put(dep.Path, i)
-	}
-	for src in pkgs {
-		if index.Get(src.Path) == option.None {
-			return nativeplan.Refuse("check", "load", "\(src.Path) did not load")
+		match index.Get(src.Path) {
+		case option.Some as at:
+			starts = starts.Append(at.Value)
+		case option.None:
+			return nativeplan.Refuse("lower", "load", "\(src.Path) did not load")
 		}
 	}
-	let order = try importOrder(p, index)
+	try lowerLoaded(p, index, try importOrder(p, index, starts))
+}
+
+// sourceRoot is the folder CheckSources writes an in-memory program to.
+let sourceRoot = "/prog"
+
+// moduleOf is the module an in-memory program's packages are in: the
+// shortest of their paths that each path is, or is below.
+func moduleOf(pkgs []Source) string fails nativeplan.NotLowered {
+	let mut m = ""
+	for src in pkgs {
+		if m == "" || src.Path.Len() < m.Len() {
+			m = src.Path
+		}
+	}
+	for src in pkgs {
+		if src.Path != m && !strings.HasPrefix(src.Path, m+"/") {
+			return nativeplan.Refuse("read", "module", "package \(src.Path) is not in module \(m)")
+		}
+	}
+	m
+}
+
+// CheckSources is the program compiler/check checks and loads for the
+// in-memory packages pkgs, made as `ergo check` makes one on disk
+// (modcheck.CheckLoaded with no std folder): each package written to its
+// folder below sourceRoot in a module named for the root's path, found by
+// driver.Discover and checked with the bootstrap tables and the real
+// package names and paths. A diagnostic is the check's refusal (stage
+// check, its code as the kind), never the front's.
+func CheckSources(pkgs []Source) load.Program fails nativeplan.NotLowered {
+	if pkgs.Len() == 0 {
+		return nativeplan.Refuse("read", "package", "no package to build")
+	}
+	let module = try moduleOf(pkgs)
+	let mem = fstest.NewMemory()
+	let mut targets = []string{}
+	mem.MkdirAll(sourceRoot) catch {
+	case fs.Denied, fs.Failed:
+		return nativeplan.Refuse("read", "package", "cannot make \(sourceRoot) in memory")
+	}
+	mem.WriteFile(filepath.Join([]string{sourceRoot, "ergo.mod"}), "module \(module)\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return nativeplan.Refuse("read", "file", "cannot write ergo.mod in memory")
+	}
+	for src in pkgs {
+		if src.Files.Len() == 0 || src.Files.Len() != src.Texts.Len() {
+			return nativeplan.Refuse("parse", "files", "package \(src.Path) has no files or a file with no text")
+		}
+		let rel = if src.Path == module { "." } else { "./" + src.Path[module.Len()+1:src.Path.Len()] }
+		let dir = filepath.Join([]string{sourceRoot, rel})
+		mem.MkdirAll(dir) catch {
+		case fs.Denied, fs.Failed:
+			return nativeplan.Refuse("read", "package", "cannot make \(dir) in memory")
+		}
+		for i, f in src.Files {
+			mem.WriteFile(filepath.Join([]string{dir, f}), src.Texts[i]) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return nativeplan.Refuse("read", "file", "cannot write \(f) in memory")
+			}
+		}
+		targets = targets.Append(rel)
+	}
+	let (r, p) = with context { fs.Files: mem } {
+		let store = driver.Discover(sourceRoot, targets) catch {
+		case driver.DiscoverError as e:
+			return nativeplan.Refuse("check", "discover", e.Path+": "+e.Reason)
+		case driver.ParseError as e:
+			return nativeplan.Refuse("check", "parse", driver.FormatParseError(e))
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return nativeplan.Refuse("read", "package", "cannot read the program in memory")
+		}
+		modcheck.CheckLoaded(store, sourceRoot, "", false, []string{}, 1) catch {
+		case driver.CycleError as e:
+			return nativeplan.Refuse("check", "cycle", driver.FormatCycle(e))
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return nativeplan.Refuse("read", "package", "cannot read the program in memory")
+		}
+	}
+	if !r.Checked {
+		let d = r.Diagnostics[0]
+		return nativeplan.Refuse("check", d.Code, "\(d.File):\(d.Line):\(d.Column): \(d.Message)")
+	}
+	p
+}
+
+// ProgramOf lowers the program compiler/check loaded and checked
+// (modcheck.CheckLoaded: the checked packages, the bootstrap std and the
+// std packages their imports reach, each with its tables): the packages
+// the root, the package at import path root, reaches by its Ergo imports,
+// each after those it imports and the root last. It types each with the
+// check's load.TypeAt, so the front and the check never disagree on what
+// a program is.
+func ProgramOf(p load.Program, root string) []native.Unit fails nativeplan.NotLowered {
+	let index = indexOf(p)
+	match index.Get(root) {
+	case option.Some as r:
+		try lowerLoaded(p, index, try importOrder(p, index, []int{r.Value}))
+	case option.None:
+		nativeplan.Refuse("lower", "load", "\(root) did not load")
+	}
+}
+
+// FrontLowersWhatTheCheckAccepted: for the oracle's source-route programs
+// (agree's kinds, func mains and the imports program), the check accepts
+// each, and what ProgramOf lowers from the check's program is that
+// program: the packages its root reaches by its imports, each after the
+// packages it imports and the root last, and the root's Main (or main)
+// with the signature the program declares. A refusal is a lowering stop
+// (stage lower), never a check of the front's own.
+law FrontLowersWhatTheCheckAccepted(k uint16) {
+	let kinds = agree.Kinds().Concat(agree.Mains()).Concat(agree.Programs())
+	let kind = kinds[int(k)%kinds.Len()]
+	let seed = int(k) / kinds.Len()
+	let mut pkgs = []Source{}
+	let mut params = []string{"int"}
+	let mut results = []string{}
+	if slices.Contains(agree.Programs(), kind) {
+		for pk in agree.Program(kind, seed) {
+			pkgs = pkgs.Append(Source{Path: pk.Path, Files: []string{"prog.ergo"}, Texts: []string{pk.Text}})
+		}
+		results = []string{"int"}
+	} else if slices.Contains(agree.Mains(), kind) {
+		pkgs = []Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{agree.MainKindSource(kind, seed)}}}
+		params = []string{}
+		results = if kind == "fail" { []string{"error"} } else { []string{} }
+	} else {
+		let src = agree.Source(kind, seed)
+		pkgs = []Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}
+		results = []string{agree.ResultOf(src)}
+	}
+	let p = CheckSources(pkgs) catch {
+	case nativeplan.NotLowered:
+		return false
+	}
+	let units = ProgramOf(p, "prog") catch {
+	case nativeplan.NotLowered as n:
+		return n.Stage == "lower"
+	}
+	let index = indexOf(p)
+	let mut reach = []string{"prog"}
+	let mut i = 0
+	for i < reach.Len() {
+		match index.Get(reach[i]) {
+		case option.Some as at:
+			for imp in store.ImportPaths(p.Loaded[at.Value].S) {
+				if imp != "prelude" && !slices.Contains(reach, imp) {
+					reach = reach.Append(imp)
+				}
+			}
+		case option.None:
+			return false
+		}
+		i = i + 1
+	}
+	if units.Len() != reach.Len() || units[units.Len()-1].Path != "prog" {
+		return false
+	}
+	let mut done = []string{}
+	for u in units {
+		if !slices.Contains(reach, u.Path) || slices.Contains(done, u.Path) {
+			return false
+		}
+		match index.Get(u.Path) {
+		case option.Some as at:
+			for imp in store.ImportPaths(p.Loaded[at.Value].S) {
+				if imp != "prelude" && !slices.Contains(done, imp) {
+					return false
+				}
+			}
+		case option.None:
+			return false
+		}
+		done = done.Append(u.Path)
+	}
+	let root = units[units.Len()-1]
+	for fi, f in root.IR.Funcs {
+		let name = root.IR.Strs[int(f.Name)]
+		if name == "Main" || name == "main" {
+			return root.Sigs[fi].Params == params && root.Sigs[fi].Results == results
+		}
+	}
+	false
+}
+
+// lowerLoaded lowers the loaded packages of p at order, in that order.
+func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.Unit fails nativeplan.NotLowered {
 	let mut facts = slices.Repeat[option.Option[lower.CallFacts]]([]option.Option[lower.CallFacts]{option.None}, p.Loaded.Len())
 	let mut peers = Map[string, native.ImportUnit]{}
 	let mut out = slices.WithCapacity[native.Unit](order.Len())
 	for at in order {
-		let src = pkgs[p.Units[at]]
-		let path = src.Path
+		let path = p.Loaded[at].Path
 		let d = load.TypeAt(p, at)
+		let mut files = slices.WithCapacity[string](d.K.Files.Len())
+		for f in d.K.Files {
+			files = files.Append(f.Name)
+		}
+		if files.Len() == 0 {
+			return nativeplan.Refuse("parse", "files", "package \(path) has no files")
+		}
 		if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
-			return typeError(d, src.Files[0])
+			return typeError(d, files[0])
 		}
 		let mut direct = []lower.ImportCallFacts{}
 		let mut imps = []native.ImportUnit{}
@@ -311,7 +507,7 @@ func CheckedProgram(pkgs []Source) []native.Unit fails nativeplan.NotLowered {
 			}
 		}
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
-		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, src.Files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
+		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
 		if lowered.Stops.Len() > 0 {
 			let s = lowered.Stops[0]
 			return nativeplan.Refuse("lower", "stop", "the lowering stops at offset \(s.At): \(s.Cause)")
@@ -324,8 +520,8 @@ func CheckedProgram(pkgs []Source) []native.Unit fails nativeplan.NotLowered {
 			peerFuncs = peerFuncs.Append(native.ImportFunc{Name: name, Sig: try sigAt(path, false, d, site)})
 		}
 		facts[at] = if lower.HasCallFacts(lowered.CallFacts) { option.Some[lower.CallFacts]{Value: lowered.CallFacts} } else { option.None }
-		peers = peers.Put(path, native.ImportUnit{Path: path, Name: base(path), Fingerprint: fingerprint(src), HasInit: false, Records: recordDecls(path, false, d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: peerFuncs})
-		out = out.Append(native.Unit{Path: path, Name: base(path), File: src.Files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps, Aliases: []native.AliasDecl{}, Forms: []native.Form{}})
+		peers = peers.Put(path, native.ImportUnit{Path: path, Name: base(path), Fingerprint: fingerprint(p.Loaded[at]), HasInit: false, Records: recordDecls(path, false, d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: peerFuncs})
+		out = out.Append(native.Unit{Path: path, Name: base(path), File: files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps, Aliases: []native.AliasDecl{}, Forms: []native.Form{}})
 	}
 	out
 }
@@ -361,4 +557,16 @@ func CheckedPackages(pkgs []Source) []nativeobj.Package fails nativeplan.NotLowe
 		out = out.Append(try packageOf(u))
 	}
 	out
+}
+
+// BuildChecked is BuildProgram of the program compiler/check checked
+// (ProgramOf's p, the root at import path root): what a build on disk
+// lowers, with no check of its own.
+func BuildChecked(p load.Program, root string) [][]byte fails nativeplan.NotLowered {
+	let units = try ProgramOf(p, root)
+	let mut ps = slices.WithCapacity[nativeobj.Package](units.Len())
+	for u in units {
+		ps = ps.Append(try packageOf(u))
+	}
+	try packageObjects(ps, true)
 }

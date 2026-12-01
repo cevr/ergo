@@ -1214,6 +1214,26 @@
       "to": "\tobjfmt.LoadMem(a, d, ra, 0)",
       "rule": "A field read through an element's address reads at the field's own word. Unjudged (crunch): nbody reads X for every field.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-front-order-lowers-a-package-twice",
+      "origin": "nativelower front (one check)",
+      "file": "compiler/nativelower/front.ergo",
+      "decl": "importOrder",
+      "from": "\t\t\t\tstate[cur] = 1\n",
+      "to": "\t\t\t\tstate[cur] = 1\n\t\t\t\torder = order.Append(cur)\n",
+      "rule": "ProgramOf lowers each package the root reaches once, after the packages it imports, the root last (FrontLowersWhatTheCheckAccepted).",
+      "killers": ["compiler/nativelower:law:FrontLowersWhatTheCheckAccepted"]
+    },
+    {
+      "name": "nativelower-front-takes-an-unchecked-program",
+      "origin": "nativelower front (one check)",
+      "file": "compiler/nativelower/front.ergo",
+      "decl": "CheckSources",
+      "from": "\tif !r.Checked {\n",
+      "to": "\tif false && !r.Checked {\n",
+      "rule": "An in-memory program the check refuses is the check's refusal (stage check), never lowered past it (NativeRefusesWhatItDoesNotLower: a missing import).",
+      "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
     }
   ]
 }
