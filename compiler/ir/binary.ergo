@@ -553,7 +553,7 @@ func readHead(f binFile) Head fails Corrupt {
 			let code = try hText(f, &c)
 			exit = option.Some[HeadExit]{Value: HeadExit{Type: ty, Code: code, Message: try hText(f, &c)}}
 		}
-		h.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit, Failures: try hTexts(f, &c)}}
+		h.Entry = option.Some{HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit, Failures: try hTexts(f, &c)}}
 	}
 	for _ in 0..try hCount(&c) {
 		let fn = try hText(f, &c)

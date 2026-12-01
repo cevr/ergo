@@ -124,7 +124,7 @@ func lawRead(text string) option.Option[string] {
 	case InvalidInput:
 		return option.None
 	}
-	option.Some[string]{Value: stmt}
+	option.Some[string]{stmt}
 }
 
 func isSpace(ch byte) bool {

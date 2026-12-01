@@ -31,17 +31,17 @@ func connectionPaths(path string) (string, string) {
 func openReader(uri string) sqlite.DB fails orchestrate.StoreFailed needs go.Foreign {
 	sqlite.OpenWith(uri, sqlite.Options{BusyTimeoutMs: 5000, WAL: false, ForeignKeys: false, Synchronous: ""}) catch {
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "open reader unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"open reader unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "open reader busy: " + e.Message}
+		return orchestrate.StoreFailed{"open reader busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "open reader deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"open reader deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "open reader timeout: " + e.Message}
+		return orchestrate.StoreFailed{"open reader timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "open reader closed: " + e.Message}
+		return orchestrate.StoreFailed{"open reader closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "open reader failed: " + e.Message}
+		return orchestrate.StoreFailed{"open reader failed: " + e.Message}
 	}
 }
 
@@ -90,17 +90,17 @@ func readerRows(reader option.Option[sqlite.DB], err string, stmt string) []sql.
 		if code%256 == 1 || code%256 == 8 {
 			return orchestrate.InvalidInput{Field: "sql", Why: e.Message}
 		}
-		return orchestrate.StoreFailed{Reason: "query failed (" + e.Code + "): " + e.Message}
+		return orchestrate.StoreFailed{"query failed (" + e.Code + "): " + e.Message}
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "query unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"query unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "query busy: " + e.Message}
+		return orchestrate.StoreFailed{"query busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "query deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"query deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "query timeout: " + e.Message}
+		return orchestrate.StoreFailed{"query timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "query closed: " + e.Message}
+		return orchestrate.StoreFailed{"query closed: " + e.Message}
 	}
 }
 
@@ -109,17 +109,17 @@ func cellOf(v sql.Value) orchestrate.Cell {
 	case sql.Null:
 		orchestrate.CellNull
 	case sql.Int as n:
-		orchestrate.CellInt{Value: n.N}
+		orchestrate.CellInt{n.N}
 	case sql.Float as f:
-		orchestrate.CellReal{Value: f.F}
+		orchestrate.CellReal{f.F}
 	case sql.Bool as b:
-		orchestrate.CellInt{Value: if b.B { int64(1) } else { int64(0) }}
+		orchestrate.CellInt{if b.B { int64(1) } else { int64(0) }}
 	case sql.Text as t:
-		orchestrate.CellText{Value: t.S}
+		orchestrate.CellText{t.S}
 	case sql.Bytes as b:
-		orchestrate.CellBlob{Hex: hex.Encode(strings.FromBytes(b.B))}
+		orchestrate.CellBlob{hex.Encode(strings.FromBytes(b.B))}
 	case sql.Stamp as s:
-		orchestrate.CellText{Value: s.At.Format(time.RFC3339)}
+		orchestrate.CellText{s.At.Format(time.RFC3339)}
 	}
 }
 
@@ -210,15 +210,15 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 	case _:
 		return false
 	}
-	let listed = svc.UnitList(orchestrate.UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "q"}, Status: json.Absent, Limit: json.Absent, Offset: json.Absent}) catch {
+	let listed = svc.UnitList(orchestrate.UnitListInput{Repo: json.Present{"repo"}, Run: json.Present{"q"}, Status: json.Absent, Limit: json.Absent, Offset: json.Absent}) catch {
 	case _:
 		return false
 	}
 	let mut same = selected.Columns == []string{"repo", "run", "id", "title"} && selected.Rows.Len() == listed.Items.Len() && !selected.Truncated
 	for i, item in listed.Items {
-		same = same && i < selected.Rows.Len() && selected.Rows[i] == []orchestrate.Cell{orchestrate.CellText{Value: item.Key.Repo}, orchestrate.CellText{Value: item.Key.Run}, orchestrate.CellText{Value: item.Key.ID}, orchestrate.CellText{Value: item.Title}}
+		same = same && i < selected.Rows.Len() && selected.Rows[i] == []orchestrate.Cell{orchestrate.CellText{item.Key.Repo}, orchestrate.CellText{item.Key.Run}, orchestrate.CellText{item.Key.ID}, orchestrate.CellText{item.Title}}
 	}
-	let capped = svc.Query(orchestrate.QueryInput{SQL: "SELECT id FROM units WHERE run = 'q' ORDER BY id", Limit: json.Present[int]{Value: 2}}) catch {
+	let capped = svc.Query(orchestrate.QueryInput{SQL: "SELECT id FROM units WHERE run = 'q' ORDER BY id", Limit: json.Present{2}}) catch {
 	case _:
 		return false
 	}
@@ -251,11 +251,11 @@ func Session(w WALStore, id string) option.Option[orchestrate.Session] fails orc
 }
 
 func querySessionTx(id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT session_json FROM sessions WHERE id = ?", []sql.Value{sql.Text{S: id}})
+	let rows = try queryTx("SELECT session_json FROM sessions WHERE id = ?", []sql.Value{sql.Text{id}})
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[orchestrate.Session]{Value: try decodeSession(try textAt(rows[0], 0, "session_json"))}
+	option.Some[orchestrate.Session]{try decodeSession(try textAt(rows[0], 0, "session_json"))}
 }
 
 func querySessionsTx() Map[string, orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
@@ -270,15 +270,15 @@ func querySessionsTx() Map[string, orchestrate.Session] fails orchestrate.StoreF
 func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs sql.Tx {
 	let roundVal = match s.Round {
 	case option.Some[int] as n:
-		sql.Int{N: int64(n.Value)}
+		sql.Int{int64(n.Value)}
 	case option.None:
 		sql.Null
 	}
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO sessions (id, rev, repo, run, unit_id, role, round, parent, agent, model, host, started, ended, outcome, verdict, file, head, session_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: s.ID},
-			sql.Int{N: int64(s.Rev)},
+			sql.Text{s.ID},
+			sql.Int{int64(s.Rev)},
 			optTextVal(s.Repo),
 			optTextVal(s.Run),
 			optTextVal(s.Unit),
@@ -294,7 +294,7 @@ func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs s
 			optTextVal(s.Verdict),
 			optTextVal(s.File),
 			optTextVal(s.Head),
-			sql.Text{S: json.Encode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, s)},
+			sql.Text{json.Encode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, s)},
 		},
 	)
 }
@@ -302,6 +302,6 @@ func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs s
 func decodeSession(text string) orchestrate.Session fails orchestrate.StoreFailed {
 	json.Decode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return orchestrate.StoreFailed{Reason: "corrupt session json"}
+		return orchestrate.StoreFailed{"corrupt session json"}
 	}
 }

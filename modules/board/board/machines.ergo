@@ -275,7 +275,7 @@ func accessInitial() AccessWorld {
 	let memberGrant = Grant{
 		ID:         "",
 		Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
-		Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{Perms: []Permission{PermRead, PermPost}}}},
+		Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{[]Permission{PermRead, PermPost}}}},
 		CreatedBy:  "",
 		CreatedAt:  0,
 		Revision:   1,
@@ -326,7 +326,7 @@ func accessStep(s AccessWorld, act AccessAct) machines.Decision[AccessWorld, str
 		let allowGrant = Grant{
 			ID:         "g5",
 			Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
-			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{Perms: []Permission{PermRead, PermPost}}}},
+			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{[]Permission{PermRead, PermPost}}}},
 			CreatedBy:  "google:admin",
 			CreatedAt:  102,
 			Revision:   1,

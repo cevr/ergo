@@ -239,7 +239,7 @@ func Serve(
 	}
 	let addr = s.identity.Admit(checked) catch {
 	case identity.ListenerRefused as e:
-		return ServeBindRefused{Err: BindRefused{Addr: e.Addr, Reason: e.Reason}}
+		return ServeBindRefused{BindRefused{Addr: e.Addr, Reason: e.Reason}}
 	}
 	let writerReady = sync.NewLatch()
 	let hubReady = sync.NewLatch()

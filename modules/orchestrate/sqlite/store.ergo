@@ -38,7 +38,7 @@ func Open(path string) Store fails orchestrate.StoreFailed needs go.Foreign {
 		sqlite.CloseQuietly(db)
 		return e
 	}
-	Store{..st, reader: option.Some[sqlite.DB]{Value: reader}}
+	Store{..st, reader: option.Some[sqlite.DB]{reader}}
 }
 
 // OpenMemory opens a private in-memory SQLite orchestrate Store.
@@ -117,7 +117,7 @@ func initStore(db sqlite.DB) Store fails orchestrate.StoreFailed needs go.Foreig
 		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init failed: " + e.Message}
 	}
-	Store{db: option.Some[sqlite.DB]{Value: db}, reader: option.None, err: ""}
+	Store{db: option.Some[sqlite.DB]{db}, reader: option.None, err: ""}
 }
 
 func executeOn(opt option.Option[sqlite.DB], err string, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {

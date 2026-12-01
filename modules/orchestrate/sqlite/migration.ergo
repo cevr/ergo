@@ -645,7 +645,7 @@ func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs
 }
 
 func migReport(id string, rev int) orchestrate.ReportSession {
-	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "mig"}, Unit: option.Some[string]{Value: "u1"}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: 1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "box"}, Started: option.Some[string]{Value: "2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
+	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some{"repo"}, Run: option.Some{"mig"}, Unit: option.Some{"u1"}, Role: option.Some{"implementor"}, Round: option.Some{1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"box"}, Started: option.Some{"2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
 }
 
 func migDowngrade(st Store, to int) bool needs go.Foreign {

@@ -161,13 +161,13 @@ func undescribed(v json.Value) json.Value {
 				members = members.Append(json.Member{Key: m.Key, Value: undescribed(m.Value)})
 			}
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Array as a:
 		let mut items = []json.Value{}
 		for item in a.Items {
 			items = items.Append(undescribed(item))
 		}
-		json.Array{Items: items}
+		json.Array{items}
 	case _:
 		v
 	}

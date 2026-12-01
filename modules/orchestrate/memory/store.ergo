@@ -210,7 +210,7 @@ func RunPlan(s Store, repo string, run string) orchestrate.RunPlanView fails orc
 
 // Query is refused: the memory store keeps no SQL tables.
 func Query(_ Store, _ string, _ int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed {
-	orchestrate.QueryUnsupported{Store: "memory"}
+	orchestrate.QueryUnsupported{"memory"}
 }
 
 let overMemoryStore = context { orchestrate.Store: New() }
