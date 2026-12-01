@@ -243,13 +243,13 @@ func externDecl(st fnb) bool fails Unported {
 // UnreachedExternsChangeNothing: a package lowers to the same IR file and
 // the same stops with or without extern declarations no function calls.
 law UnreachedExternsChangeNothing(k uint8) {
-	let n = int(k % 4) + 1
+	let n = int(k%4) + 1
 	let body = "func f(a int, b int) int {\n\ta*\(n) + b\n}\n\nfunc g(x bool) bool {\n\t!x\n}\n"
 	let targets = []string{"strconv.Itoa func itoa", "strings.ToUpper func upper", "ergo.local/prototype/runtime/v1.StrconvAtoi func atoi"}
 	let sigs = []string{"(v int) string", "(s string) string", "(s string) int"}
 	let mut decls = ""
 	for i in 0..n {
-		let t = (int(k / 4) + i) % 3
+		let t = (int(k/4) + i) % 3
 		decls = decls + "\nextern go \(targets[t])\(i)\(sigs[t])\n"
 	}
 	let (a, sa) = lawLowered(body)
@@ -270,10 +270,7 @@ func lawLowered(src string) (string, []string) {
 	for s in out.Stops {
 		causes = causes.Append(s.Cause)
 	}
-	let text = ir.Write(out.File) catch {
-	case ir.Malformed as m:
-		"malformed: " + m.Why
-	}
+	let text = ir.Write(out.File) catch { case ir.Malformed as m: "malformed: " + m.Why }
 	(text, causes)
 }
 
