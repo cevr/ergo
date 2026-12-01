@@ -183,7 +183,7 @@ func siteAtOffset(prog Program, pkgIdx uint32, file uint32, offset int) Site {
 
 func resultOffset(p syntax.Parsed, body dense.Opt[syntax.Node], fallback int) int {
 	match dense.Unpack(body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		match syntax.ViewOf(p.Tree, b) {
 		case syntax.BlockStmt as blk:
 			let n = syntax.Len(blk.List)
@@ -194,7 +194,7 @@ func resultOffset(p syntax.Parsed, body dense.Opt[syntax.Node], fallback int) in
 			match syntax.ViewOf(p.Tree, last) {
 			case syntax.ReturnStmt as r:
 				match dense.Unpack(r.Result) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					syntax.NodePos(p, x)
 				case option.None:
 					syntax.NodePos(p, last)
