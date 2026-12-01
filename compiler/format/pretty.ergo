@@ -11,10 +11,23 @@ import strings
 
 // Canonical formats src by RULESET v1: one layout per tree, width 100.
 func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
-	// A literal, as PrintParsed's: a mutable binding of a call's result is
-	// lowered to a deep copy of it, its Layout's buffers included.
+	try canonicalOf(syntax.Parse(src), src, limit)
+}
+
+// failureOf is the failed parse's first diagnostic.
+func failureOf(parsed syntax.Parsed) SyntaxFailure {
+	SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
+}
+
+// canonicalOf is Canonical of src whose parse is parsed. The printer is a
+// literal of the parameter, as PrintParsed's: a mutable binding of a call's
+// result is lowered to a deep copy of it, the tree and the Layout included.
+func canonicalOf(parsed syntax.Parsed, src string, limit int) string fails SyntaxFailure | OutputLimit {
+	if parsed.Failed {
+		return failureOf(parsed)
+	}
 	let mut p = Printer{
-		P:            syntax.Parse(src),
+		P:            parsed,
 		Src:          src,
 		EOF:          0,
 		Lines:        syntax.LinesOf(""),
@@ -38,10 +51,6 @@ func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
 		ListIndented: false,
 		D:            newDoc(src),
 		Blank:        -1,
-	}
-	if p.P.Failed {
-		let f = p.P
-		return SyntaxFailure{Code: f.Code, Message: f.Message, Offset: f.Offset, Length: f.Length, Line: f.Line, Column: f.Column}
 	}
 	p.load()
 	p.rsFile()
