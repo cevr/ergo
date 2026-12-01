@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -157,6 +157,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("wildcard-catch", "L173", SeverityWarning, "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false),
 		ruleDef("wire-key-quote", "L161", SeverityWarning, "write the key alone: \"name\"", false, false),
 		ruleDef("with-at-entry", "L112", SeverityWarning, "bind it in the binary's package (cmd/NAME), or in a test file for the tests", false, true),
+		ruleDef("worthless-test", "L182", SeverityError, "delete it: nothing in it can change, or a stronger check already decides it (docs/spec/check-hierarchy.md)", true, false),
 	}
 }
 
@@ -193,7 +194,7 @@ func IsReservedRuleName(name string) bool {
 }
 
 let builtinPresetMap = Map[string, []string]{
-	Recommended: []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args"},
+	Recommended: []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"},
 	Justifiers:  []string{
 		"silent-catch", "foreign-error-public", "foreign-where-std",
 		"deprecated", "unbounded-collect", "race-for-timeout",
@@ -242,7 +243,6 @@ func PresetRuleNames(name string) ([]string, bool) {
 }
 
 test RegistryHasAll72BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 79
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)

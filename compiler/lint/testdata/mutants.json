@@ -28,8 +28,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/reach.ergo",
       "decl": "storedRules",
-      "from": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
-      "to": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\"}",
+      "from": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\", \"worthless-test\"}",
+      "to": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"worthless-test\"}",
       "rule": "The recommended preset reads only copies: each of its rules declares Stored.",
       "killers": ["compiler/lint:law:ReadsOnlyCopiesIsWhatTheRulesDeclare"],
       "gap": "not-run-crunch"
@@ -50,6 +50,12 @@
     {"name": "rsi-compact-catch-ignores-comment", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "catchSites", "from": "|| commentBetween(p, lbrace, rbrace) {", "to": "{", "rule": "A catch with a comment between its braces is not joined: the fix would lose the comment's line.", "killers": ["compiler/lint:CompactCatchFixRechecksClean"], "gap": "not-run-crunch"},
     {"name": "rsi-compact-catch-joins-match", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "catchSites", "from": "|| breaksLine(t, s, &stack) {", "to": "{", "rule": "A statement holding what the formatter breaks is not joined.", "killers": ["compiler/lint:CompactCatchFixRechecksClean"], "gap": "not-run-crunch"},
     {"name": "rsi-compact-catch-stored-sites-ignored", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "CheckCompactCatch", "from": "\t\tcase option.Some{c}:\n\t\t\tc.Catches\n", "to": "\t\tcase option.Some{c}:\n\t\t\tcatchSitesOf(inp.Units[wp.Unit])\n", "rule": "A package that carries its PackageCopies is read by its Catches: its trees may be gone.", "killers": ["compiler/lint:law:CopiesStandInForTrees"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-call-folds-true", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless.ergo", "decl": "foldWorth", "from": "\tcase syntax.CallExpr as v:\n\t\tcallWorth(env, fIdx, locals, v, u)\n", "to": "\tcase syntax.CallExpr:\n\t\twtBool{true}\n", "rule": "A call can observe the package, so an assert of a call is never constant: test Calls stays.", "killers": ["compiler/lint:WorthlessTestFixDeletesOnlyTheWorthless"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-let-mut-folds", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless.ergo", "decl": "worthlessAsserts", "from": "let one = vd.Mut < 0 && syntax.Len(vs.Names) == 1", "to": "let one = syntax.Len(vs.Names) == 1", "rule": "A let mut may change after it binds, so an assert that reads it is never constant.", "killers": ["compiler/lint:WorthlessAssertsAreTheFoldedOnes"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-local-unbound", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless.ergo", "decl": "worthlessWhy", "from": "\t\t\tlocals[NodeText(p, syntax.Item(t, vs.Names, 0))] = v\n", "to": "\t\t\tlocals[\"_\"] = v\n", "rule": "A test's let shadows a package let of its name: test Shadowed folds its own Limit.", "killers": ["compiler/lint:WorthlessTestFixDeletesOnlyTheWorthless"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-golden-unclassed", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless.ergo", "decl": "nameWorth", "from": "\t\tif known(v) {\n\t\t\tu.pkgLet = true\n\t\t}\n", "to": "\t\tif known(v) {\n\t\t}\n", "rule": "A fold that reads a package let is a golden of a declaration, and its finding says so.", "killers": ["compiler/lint:WorthlessTestFixDeletesOnlyTheWorthless"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-stored-facts-dropped", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless.ergo", "decl": "CheckWorthlessTests", "from": "\t\tcase option.Some{c}:\n\t\t\tc.Worth\n", "to": "\t\tcase option.Some{c}:\n\t\t\t[]WorthFact{}\n", "rule": "A run that keeps a package's PackageCopies in place of its trees finds the worthless tests the trees do.", "killers": ["compiler/lint:law:CopiesStandInForTrees"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-copies-text-drops-message", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/copiestext.ergo", "decl": "EncodePackageCopies", "from": "\t\tPutField(&b, x.message)\n", "to": "\t\tPutField(&b, \"\")\n", "rule": "The copies text gives back the WorthFacts PackageCopiesOf computed.", "killers": ["compiler/lint:law:CopiesTextRoundTrips"], "gap": "not-run-crunch"},
     {"name": "rsi-one-field-key-fix-keeps-key", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/one_field_key.ergo", "decl": "oneFieldKey", "from": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: k.at.end - k.at.at, Text: \"\"},", "to": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: 0, Text: \"\"},", "rule": "The fix deletes the key and its colon, so the fixed program holds no finding.", "killers": ["compiler/lint:OneFieldKeyFixRechecksClean"], "gap": "not-run-crunch"},
     {
       "name": "lint-selfhost-byte-mask-lookup",
@@ -366,8 +372,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
-      "to": "\tRecommended: []string{\"compact-catch\", \"one-field-key\", \"redundant-type-args\"},\n",
+      "from": "\tRecommended: []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\", \"worthless-test\"},\n",
+      "to": "\tRecommended: []string{\"compact-catch\", \"one-field-key\", \"redundant-type-args\", \"worthless-test\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
@@ -590,6 +596,7 @@
       "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
     },
+    {"name": "std-short-path-any-folder", "origin": "wf10 REPO-RENAME-SKETCH-PREP", "file": "compiler/lint/rules_semantic.ergo", "decl": "stdShortPath", "from": "\tif strings.HasPrefix(path, stdModule+\"/\") {\n\t\treturn path[stdModule.Len()+1 : path.Len()]\n\t}\n", "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5:path.Len()]\n\t}\n", "rule": "A package is std's only under std's module path; a folder named std elsewhere is not the standard library.", "killers": ["compiler/lint:StdShortPathTakesOnlyStdsModule"], "gap": "not-run-crunch"},
     {
       "name": "hoist-leaves-third-copy",
       "origin": "wf10 CHECK-ALL-IN-ONE r2",
