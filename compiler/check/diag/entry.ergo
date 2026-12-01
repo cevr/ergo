@@ -1,3 +1,6 @@
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -72,6 +75,74 @@ func Entry(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// EntryNeeds is S109 at main's name for each capability its needs row
+// lists that the host does not provide: the host provides the prelude's
+// Console and Ambient, and the build go.Foreign (the Go checker's
+// checkEntry; rows.md, Capability rows 4).
+func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if has(fd.Recv) || textAt(p, fd.Name) != "main" {
+				continue
+			}
+			let clause = match syntax.ViewOf(p.Tree, fd.Type) {
+			case syntax.FuncType as ft:
+				ft.Needs
+			case _:
+				continue
+			}
+			let n = match dense.Unpack(clause) {
+			case option.Some{n}:
+				n
+			case option.None:
+				continue
+			}
+			if syntax.KindOf(p.Tree, n) != syntax.KNeedsClause {
+				continue
+			}
+			let env = types.NewEnv(s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+			let mut st = s
+			let caps = syntax.NeedsClauseOf(p.Tree, n).Names
+			for i in 0..syntax.Len(caps) {
+				let t = types.Resolve(&st, env, syntax.Item(p.Tree, caps, i))
+				if !hostProvides(st, k, t) {
+					let at = syntax.NodePos(p, fd.Name)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(st, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
+				}
+			}
+		}
+	}
+	out
+}
+
+// hostProvides is whether the entry's host provides the capability t: the
+// prelude's Console or Ambient, or go.Foreign. A type that did not resolve
+// is reported where it is written.
+func hostProvides(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic && store.ArgOf(s, t) == 0 {
+		return true
+	}
+	if kind != store.KForeign {
+		return false
+	}
+	let fi = store.ArgOf(s, t)
+	if fi < 0 || fi >= k.Foreign.Len() {
+		return false
+	}
+	let fr = k.Foreign[fi]
+	(fr.Qual == "go" && fr.Name == "Foreign") || ((fr.Path == "prelude" || fr.Path == "-") && (fr.Name == "Console" || fr.Name == "Ambient"))
 }
 
 func entryAt(f int, p syntax.Parsed, x dense.ID[syntax.Node], message string) Diag {
