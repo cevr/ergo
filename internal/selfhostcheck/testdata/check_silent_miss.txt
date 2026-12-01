@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 239 groups, 488 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 235 groups, 480 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
 #      6 S104 decl.go:2474 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
@@ -38,7 +38,6 @@
 #      3 S108 call.go:286 "a trailing block is a function-literal argument, but the final parameter has type %s"
 #      3 S108 call.go:295 "this block cannot be %s: %s"
 #      3 S108 call.go:398 "%s takes %d type arguments, not %d"
-#      3 S108 context.go:582 "the entries of context %s need each other (%s), so none can be built first (rows.md, Context 4 and 5)"
 #      3 S108 decl.go:1134 "type parameter %s is declared twice"
 #      3 S108 decl.go:1707 "%s has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T %s] (types.md, Generics 2)"
 #      3 S108 decl.go:1739 "%s is not a generic type"
@@ -72,7 +71,6 @@
 #      3 S110 stmt.go:259 "the conversion to %s is not used"
 #      3 S113 expr.go:514 "main is called only by the host, so it is not a value (rows.md, Capability rows 4)"
 #      2 S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)"
-#      2 S102 rows.go:124 "%s requires %s while it is built, which its header's needs row does not list: write needs %s in its header (rows.md, Context 4)"
 #      2 S106 functionclaims.go:689 "%s does not implement %s: %s"
 #      2 S106 implements.go:545 "%s implements %s, and %s's %s must satisfy %s: %s"
 #      2 S107 call.go:1137 "%s returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
@@ -80,7 +78,6 @@
 #      2 S108 arrays.go:49 "a literal of %s lists its %d elements: %s has no zero value"
 #      2 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      2 S108 call.go:622 "the argument has type %s, which does not match %s: %s binds an error row parameter, and no error row or catch arm of this package names %s, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)"
-#      2 S108 context.go:704 "a context entry names a capability, not a row parameter"
 #      2 S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)"
 #      2 S108 decl.go:1394 "method %s is declared twice"
 #      2 S108 decl.go:1469 "a union's variants are records of its package; wrap %s: type %s = … | %s{ Cause %s }"
@@ -161,7 +158,6 @@
 #      1 S108 call.go:71 "error is not a conversion"
 #      1 S108 call.go:861 "this function literal cannot be %s: %s"
 #      1 S108 context.go:227 "%s names %s here, which hides the package context %s and is not a with operand: a with operand resolves lexically first (runtime.md, G1); rename the context or the local"
-#      1 S108 contextvalue.go:57 "with takes a context or a context value, and %s is neither: %s (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)"
 #      1 S108 contextvalues.go:182 "a Context value cannot hold context %s, which needs %s: %s; bind it with with in a test (rows.md, %s)"
 #      1 S108 decl.go:1128 "type parameter %s is used both as a type and as a row (types.md, Generics 1)"
 #      1 S108 decl.go:1175 "%s is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
@@ -268,8 +264,8 @@
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 rewrite.go:127 "a rewrite law's guard is R() == C, R an operation of %s with no parameters that reads one value"
 #      2 S108 stmt.go:190 "a condition must be a bool, not %s"
-# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 65 sites
-#     51 S110 (Ergo-only)
+# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 63 sites
+#     49 S110 (Ergo-only)
 #     12 S108 (Ergo-only)
 #      2 S104 (Ergo-only)
 # STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 20 groups, 43 sites
@@ -739,22 +735,6 @@
 2026-11-30 silent miss: S108 missing in neg calls seed 6: p.ergo 2:18+13: S108 gq1 takes 1 type arguments, not 2
 2026-11-30 silent miss: S108 missing in neg declarations seed 15: p.ergo 2:12+15: S108 Bq4ox takes 1 type arguments, not 2
 
-# == S108 context.go:582 "the entries of context %s need each other (%s), so none can be built first (rows.md, Context 4 and 5)": 3 sites; smallest program, neg contexts seed 4:
-#   type Sq1 { Gq1() int }
-#   type Tq1 { Hq1() int }
-#   type Mq1 { t Tq1 } implements Sq1
-#   type Nq1 { s Sq1 } implements Tq1
-#   func Gq1(m Mq1) int { 1 }
-#   func Hq1(n Nq1) int { 1 }
-#   func mq1k() Mq1 needs Tq1 { Mq1{t: Nq1{s: Mq1{t: Nq1{s: Mq1}}}} }
-#   func mq1n() Nq1 needs Sq1 { Nq1{s: Mq1} }
-#   let cq1 = context { Sq1: mq1k(), Tq1: mq1n() }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg contexts seed 10: p.ergo 9:21+3: S108 the entries of context cq2 need each other (Sq2 -> Tq2 -> Sq2), so none can be built first (rows.md, Context 4 and 5)
-2026-11-30 silent miss: S108 missing in neg contexts seed 12: p.ergo 19:22+4: S108 the entries of context cq14 need each other (Sq14 -> Tq14 -> Sq14), so none can be built first (rows.md, Context 4 and 5)
-2026-11-30 silent miss: S108 missing in neg contexts seed 4: p.ergo 9:21+3: S108 the entries of context cq1 need each other (Sq1 -> Tq1 -> Sq1), so none can be built first (rows.md, Context 4 and 5)
-
 # == S108 decl.go:1134 "type parameter %s is declared twice": 3 sites; smallest program, neg declarations seed 4:
 #   type Bq1ox[T, T] { V T }
 #   
@@ -1128,17 +1108,6 @@
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 12: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 1: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
 
-# == S102 rows.go:124 "%s requires %s while it is built, which its header's needs row does not list: write needs %s in its header (rows.md, Context 4)": 2 sites; smallest program, neg contexts seed 8:
-#   type Sq7 { Gq7() int }
-#   type Mq7 {} implements Sq7
-#   func Gq7(m Mq7) int { 1 }
-#   func mq7k() Mq7 needs Console { Mq7 }
-#   let cq7 = context { Sq7: mq7k() }
-#   
-#   func main() {}
-2026-11-30 silent miss: S102 missing in neg contexts seed 11: p.ergo 5:26+6: S102 context cq0 requires Console while it is built, which its header's needs row does not list: write needs Console in its header (rows.md, Context 4)
-2026-11-30 silent miss: S102 missing in neg contexts seed 8: p.ergo 5:26+6: S102 context cq7 requires Console while it is built, which its header's needs row does not list: write needs Console in its header (rows.md, Context 4)
-
 # == S106 functionclaims.go:689 "%s does not implement %s: %s": 2 sites; smallest program, neg resources seed 1:
 #   type Eq7 {}
 #   type Rq7 { n int } implements Closer
@@ -1229,16 +1198,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
-
-# == S108 context.go:704 "a context entry names a capability, not a row parameter": 2 sites; smallest program, neg contexts seed 5:
-#   func fq2[R]() int needs R {
-#   	let c = context { R: 1 }
-#   	0
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg contexts seed 13: p.ergo 2:20+1: S108 a context entry names a capability, not a row parameter
-2026-11-30 silent miss: S108 missing in neg contexts seed 5: p.ergo 2:20+1: S108 a context entry names a capability, not a row parameter
 
 # == S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 4:
 #   type A { Get() int }
@@ -2254,21 +2213,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 3: p.ergo 12:23+1: S108 W names a type parameter here, which hides the package context W and is not a with operand: a with operand resolves lexically first (runtime.md, G1); rename the context or the local
-
-# == S108 contextvalue.go:57 "with takes a context or a context value, and %s is neither: %s (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)": 1 sites; smallest program, neg contexts seed 2:
-#   type Sq8 { Gq8() int }
-#   type Mq8 {} implements Sq8
-#   func Gq8(m Mq8) int { 1 }
-#   let cq8 = context { Sq8: Mq8 }
-#   func fq8() int {
-#   	let cq8 = 3
-#   	with cq8 {
-#   		1
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg contexts seed 2: p.ergo 7:7+3: S108 with takes a context or a context value, and int is neither: int is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)
 
 # == S108 contextvalues.go:182 "a Context value cannot hold context %s, which needs %s: %s; bind it with with in a test (rows.md, %s)": 1 sites; smallest program, neg contextvalues seed 5:
 #   import fs
@@ -3498,13 +3442,11 @@
 
 # ==== EXTRAS: the Ergo-written checker reports where the Go checker does not
 
-# == S110 (Ergo-only): 51 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S110 (Ergo-only): 49 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S110 extra in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:6+1: S110 v is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 1: p.ergo 2:6+1: S110 e is declared and not used
-2026-11-30 silent miss: S110 extra in neg contexts seed 13: p.ergo 2:6+1: S110 c is declared and not used
-2026-11-30 silent miss: S110 extra in neg contexts seed 5: p.ergo 2:6+1: S110 c is declared and not used
 2026-11-30 silent miss: S110 extra in neg contextvalues seed 11: p.ergo 5:6+1: S110 w is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 16: p.ergo 3:6+1: S110 b is declared and not used
