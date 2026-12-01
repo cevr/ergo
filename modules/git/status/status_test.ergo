@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import strings
@@ -47,8 +46,8 @@ func verifyPorcelainMatchesGit(repoDir string, layout root.Layout, opts StatusOp
 	}
 }
 
-let onRepoStatusSha1 = context fails oracle.Mismatch | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs fstest.TestAmbient {
-	StatusReader: try makeLawRepoStatus(fstest.TestFolder(), fs.NewTestHost(), exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())), exec.PathOf(os.NewTestHost().Environ())),
+let onRepoStatusSha1 = context fails oracle.Mismatch | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs os.TestAmbient {
+	StatusReader: try makeLawRepoStatus(os.TestFolder(), fs.NewTestHost(), exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())), exec.PathOf(os.NewTestHost().Environ())),
 }
 
 func makeLawRepoStatus(dir string, host fs.Host, runner exec.Host, pathEnv Map[string, string]) RepoStatus fails oracle.Mismatch | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed {
@@ -188,7 +187,7 @@ func Get(b testHostBox) fs.Host {
 	b.host
 }
 
-let onOracleWithHost = context needs fstest.TestAmbient {
+let onOracleWithHost = context needs os.TestAmbient {
 	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:        fs.NewTestHost(),
 	fs.Writes:       fs.NewTestHost(),

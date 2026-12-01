@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/checkout
 import github.com/cevr/ergo/modules/git/diff
 import github.com/cevr/ergo/modules/git/local
@@ -34,11 +33,11 @@ func Host(b realHostBox) fs.Host {
 	b.h
 }
 
-let onHostGitRepo = context needs fstest.TestAmbient {
-	GitRepo: NewHostGitRepo(filepath.Join([]string{fstest.TestFolder(), "law-host-git-repo"}), fs.NewTestHost()),
+let onHostGitRepo = context needs os.TestAmbient {
+	GitRepo: NewHostGitRepo(filepath.Join([]string{os.TestFolder(), "law-host-git-repo"}), fs.NewTestHost()),
 }
 
-let onOracleWithHost = context needs fstest.TestAmbient {
+let onOracleWithHost = context needs os.TestAmbient {
 	exec.Runner:   exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),

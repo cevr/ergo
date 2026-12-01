@@ -18,7 +18,6 @@
 // WireWrongKind whose Path names the key and the source.
 
 import fs
-import fstest
 import maps
 import option
 import os
@@ -157,13 +156,13 @@ func hostOver(env os.Host, files fs.Host) Host {
 
 // testHost builds Host from the providers that take the test runner's
 // authority rather than the process's Ambient.
-func testHost() Host needs fstest.TestAmbient {
+func testHost() Host needs os.TestAmbient {
 	hostOver(os.NewTestHost(), fs.NewTestHost())
 }
 
 // onTestHost is the context Config's laws run Host under (types.md, Laws
 // 10).
-let onTestHost = context needs fstest.TestAmbient { Config: testHost() }
+let onTestHost = context needs os.TestAmbient { Config: testHost() }
 
 // Lookup is the host's variable name, as os.Getenv reads it.
 func Lookup(h Host, name string) option.Option[string] { h.lookup(name) }

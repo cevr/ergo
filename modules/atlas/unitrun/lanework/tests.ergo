@@ -2,16 +2,15 @@
 
 import exec
 import fs
-import fstest
 import os
 import github.com/cevr/ergo/modules/atlas/unitrun
 
-let onScript = context needs fstest.TestAmbient { unitrun.Workspace: scriptedLanes() }
+let onScript = context needs os.TestAmbient { unitrun.Workspace: scriptedLanes() }
 
 // StandIn is the stand-in for lanework.sh the laws run.
 let StandIn = "set -e\n[ \"$1\" = create ] || exit 2\ndst=\"lanes/$2\"\nmkdir -p \"$dst.partial/.git\"\ncp -R \"$ERGO_WORK_SOURCE/.\" \"$dst.partial/\"\nmv \"$dst.partial\" \"$dst\"\nprintf '%s\\n' \"$dst\"\n"
 
-func scriptedLanes() LaneWorkspaces needs fstest.TestAmbient {
+func scriptedLanes() LaneWorkspaces needs os.TestAmbient {
 	let host = fs.NewTestHost()
 	with context { fs.Writes: host } {
 		fs.Writes.MkdirAll("origin/src") catch {

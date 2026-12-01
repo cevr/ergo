@@ -1,6 +1,6 @@
 import fs
-import fstest
 import github.com/cevr/ergo/modules/atlas/turn
+import os
 
 // MaxImage is the largest image Open maps, in bytes.
 let MaxImage = 1 << 32
@@ -48,9 +48,9 @@ type Host { files fs.Host } implements Images
 func NewHost(h fs.Host) Host { Host{files: h} }
 
 // NewTestHost is the Images of the case's folder.
-func NewTestHost() Host needs fstest.TestAmbient { NewHost(fs.NewTestHost()) }
+func NewTestHost() Host needs os.TestAmbient { NewHost(fs.NewTestHost()) }
 
-let onTestHost = context needs fstest.TestAmbient { Images: NewTestHost() }
+let onTestHost = context needs os.TestAmbient { Images: NewTestHost() }
 
 func Put(h Host, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.WriteFile(h.files, path, text) }
 

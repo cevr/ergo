@@ -112,7 +112,7 @@ func Wait(g Gate, n int) fails jobs.Stopped needs go.Foreign {
 <!-- shows site/examples/testdata/refused/go-error -->
 ```console
 $ ergo diagnostics semaphore
-semaphore/semaphore.ergo:45:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign
+semaphore/semaphore.ergo:48:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign
 ```
 
 ## TypeScript reads Ergo types

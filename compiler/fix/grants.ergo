@@ -1,0 +1,146 @@
+import slices
+import strings
+
+// GrantsResult is the grants pass's output: the new text and the rewrites.
+type GrantsResult {
+	Out   string,
+	Count int,
+}
+
+// movedGrants are the test grants that left fstest for os, beside
+// os.Ambient (SKETCH-CHECK-REDS, 2026-12-01): fstest holds the providers,
+// os the grants, so a production package that names a grant links no test
+// provider. Longest first, so TestFolderHandle is never read as TestFolder.
+func movedGrants() []string {
+	[]string{"TestFolderHandle", "TestDirectory", "TestLoopback", "TestAmbient", "TestFolder"}
+}
+
+// GrantsSource rewrites each fstest.X of a moved grant X to os.X, in code
+// and in comments, adds `import os` in its sorted place among the plain
+// imports when the file has none, and drops `import fstest` when no
+// fstest. is left. A file without `import fstest`, or one that names os
+// otherwise (`import go os`, an alias), is returned as it was. Its output
+// names no fstest grant, so a second run changes nothing. It is
+// internal/stage0/fix's Grants, line for line.
+func GrantsSource(src string) GrantsResult {
+	let lines = strings.Split(src, "\n")
+	if !slices.Contains(lines, "import fstest") {
+		return GrantsResult{Out: src, Count: 0}
+	}
+	for l in lines {
+		let f = strings.Fields(l)
+		if f.Len() >= 3 && f[0] == "import" && (f[1] == "os" || f[2] == "os") {
+			return GrantsResult{Out: src, Count: 0}
+		}
+	}
+	let mut b = strings.NewBuilder()
+	let mut n = 0
+	let mut i = 0
+	let marker = "fstest."
+	for i < src.Len() {
+		let j = strings.Index(src[i:src.Len()], marker)
+		if j < 0 {
+			b.WriteString(src[i:src.Len()])
+			i = src.Len()
+		} else {
+			let at = i + j
+			b.WriteString(src[i:at])
+			let name = grantAt(src, at)
+			if name == "" {
+				b.WriteString(marker)
+				i = at + marker.Len()
+			} else {
+				b.WriteString("os." + name)
+				i = at + marker.Len() + name.Len()
+				n = n + 1
+			}
+		}
+	}
+	if n == 0 {
+		return GrantsResult{Out: src, Count: 0}
+	}
+	let out = b.String()
+	let mut kept = []string{}
+	let dropFstest = !strings.Contains(out, marker)
+	for l in strings.Split(out, "\n") {
+		if !(dropFstest && l == "import fstest") {
+			kept = kept.Append(l)
+		}
+	}
+	if !slices.Contains(kept, "import os") {
+		let mut at = -1
+		let mut last = -1
+		for k, l in kept {
+			let p = plainImport(l)
+			if p != "" {
+				last = k
+				if at < 0 && p > "os" {
+					at = k
+				}
+			}
+		}
+		if at < 0 {
+			at = last + 1
+		}
+		if last < 0 {
+			at = firstImport(kept)
+		}
+		kept = slices.Insert(kept, at, []string{"import os"})
+	}
+	GrantsResult{Out: strings.Join(kept, "\n"), Count: n}
+}
+
+// grantAt is the moved grant named at src[at:] after "fstest.", or "" when
+// the text there is not one: a longer identifier, or fstest the tail of
+// another name.
+func grantAt(src string, at int) string {
+	if at > 0 && identByte(src[at-1]) {
+		return ""
+	}
+	let rest = src[at+"fstest.".Len():src.Len()]
+	for g in movedGrants() {
+		if strings.HasPrefix(rest, g) && (rest.Len() == g.Len() || !identByte(rest[g.Len()])) {
+			return g
+		}
+	}
+	""
+}
+
+func identByte(c byte) bool {
+	c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// plainImport is the path of an `import P` line, P not a Go package, or "".
+func plainImport(l string) string {
+	let f = strings.Fields(l)
+	if f.Len() != 2 || f[0] != "import" || f[1] == "go" || !strings.HasPrefix(l, "import ") {
+		return ""
+	}
+	f[1]
+}
+
+// firstImport is the index of the file's first import line, or 0.
+func firstImport(lines []string) int {
+	for k, l in lines {
+		if strings.HasPrefix(l, "import ") {
+			return k
+		}
+	}
+	0
+}
+
+// GrantsMoveToOs: the pass over a file that names every moved grant
+// through fstest gives one that names them through os, imports os where
+// the sorted imports put it, drops fstest when nothing else uses it, and
+// changes nothing on a second run or in a file without a grant use.
+law GrantsMoveToOs(keep bool, header bool) {
+	let head = if header { "// doc\n\n" } else { "" }
+	let keepDecl = if keep { "func m() fstest.Memory { fstest.NewMemory() }\n" } else { "" }
+	let src = head + "import filepath\nimport fstest\nimport strings\n\nfunc a() string needs fstest.TestAmbient { fstest.TestFolder() }\nfunc b() fstest.TestDirectory needs fstest.TestAmbient { fstest.TestFolderHandle() }\nlet c = context needs fstest.TestLoopback { }\n" + keepDecl
+	let r = GrantsSource(src)
+	let imports = if keep { "import filepath\nimport fstest\nimport os\nimport strings\n" } else { "import filepath\nimport os\nimport strings\n" }
+	let want = head + imports + "\nfunc a() string needs os.TestAmbient { os.TestFolder() }\nfunc b() os.TestDirectory needs os.TestAmbient { os.TestFolderHandle() }\nlet c = context needs os.TestLoopback { }\n" + (if keep { "func m() fstest.Memory { fstest.NewMemory() }\n" } else { "" })
+	let again = GrantsSource(r.Out)
+	let plain = "import fstest\n\nfunc m() fstest.Memory { fstest.NewMemory() }\n"
+	r.Out == want && r.Count == 6 && again.Count == 0 && again.Out == r.Out && GrantsSource(plain).Out == plain
+}

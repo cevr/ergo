@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import slices
@@ -48,8 +47,8 @@ func makeLawDiskCheckouter(repoDir string, host fs.Host) DiskCheckouter {
 	NewDiskCheckouter(layout, host)
 }
 
-let onDiskSha1 = context needs fstest.TestAmbient {
-	Checkouter: makeLawDiskCheckouter(filepath.Join([]string{fstest.TestFolder(), "law-disk-checkout"}), fs.NewTestHost()),
+let onDiskSha1 = context needs os.TestAmbient {
+	Checkouter: makeLawDiskCheckouter(filepath.Join([]string{os.TestFolder(), "law-disk-checkout"}), fs.NewTestHost()),
 }
 
 func runGitRaw(dir string, args []string, pathEnv Map[string, string], step int) (int, string, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
@@ -76,7 +75,7 @@ type hostWrap { host fs.Host } implements hostBox
 
 func Get(w hostWrap) fs.Host { w.host }
 
-let onOracleWithHost = context needs fstest.TestAmbient {
+let onOracleWithHost = context needs os.TestAmbient {
 	exec.Runner:   exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),

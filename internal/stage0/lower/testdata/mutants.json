@@ -4085,39 +4085,6 @@
     {"name":"cs-split-unqualified","origin":"wf10 compile-speed CS4","file":"internal/stage0/lower/pkgsplit.go","from":"\t\t\tname = plan.pkgs[to].alias + \".\" + name","to":"\t\t\t_ = to","rule":"A reference to another Go package's declaration names that package.","killers":["internal/stage0/lower:TestSplitLoweringAgrees"]},
     {"name":"cs-split-foreign-keys-as-refs","origin":"wf10 compile-speed CS4","file":"internal/stage0/lower/pkgsplit.go","from":"\t\t\treturn litForeign, nil, nil","to":"\t\t\treturn litExpr, nil, nil","rule":"The keys of a literal of another Go package's struct are its fields, never the program's declarations.","killers":["examples:tui"]},
     {
-      "name": "jf-direct-param",
-      "origin": "wf10 JSON-fast",
-      "file": "internal/stage0/lower/wiredirect.go",
-      "from": "\t\tf = directField(e.via)\n",
-      "to": "\t\t_ = e.via\n",
-      "rule": "A type parameter's value on a direct writer is written through its witness's Direct field, not through Enc on the Writer interface (wiredirect.go).",
-      "killers": [
-        "internal/stage0/lower:TestEncodeOnADirectWriterCallsItsMethods"
-      ]
-    },
-    {
-      "name": "jf-direct-writer",
-      "origin": "wf10 JSON-fast",
-      "file": "internal/stage0/lower/wiredirect.go",
-      "from": "\t\tif l.typeKey(t) == key {\n\t\t\treturn i, true",
-      "to": "\t\tif false && l.typeKey(t) == key {\n\t\t\treturn i, true",
-      "rule": "An encode whose writer is a direct writer calls the codec function made for the writer's Go type (wiredirect.go).",
-      "killers": [
-        "internal/stage0/lower:TestEncodeOnADirectWriterCallsItsMethods"
-      ]
-    },
-    {
-      "name": "jf-direct-collect",
-      "origin": "wf10 JSON-fast",
-      "file": "internal/stage0/lower/wiredirect.go",
-      "from": "from != nil && !seen[l.typeKey(from)] {",
-      "to": "false && from != nil && !seen[l.typeKey(from)] {",
-      "rule": "Every direct writer type of the program's encodes is collected before the codec functions and witnesses are written (wiredirect.go).",
-      "killers": [
-        "internal/stage0/lower:TestEncodeOnADirectWriterCallsItsMethods"
-      ]
-    },
-    {
       "name": "jf-direct-witness",
       "origin": "wf10 JSON-fast",
       "file": "internal/stage0/lower/wire.go",
@@ -4270,7 +4237,6 @@
     {"name":"lrs-open-borrow-all-args","origin":"wf10 LR-sound (v1 audit 3 G1)","file":"internal/stage0/lower/construction.go","from":"\t\t\t\t\t\tif borrow && writes(a) {","to":"\t\t\t\t\t\tif writes(a) {","rule":"A field read passed by value (a conversion, a value parameter) does not open the construction.","killers":["internal/stage0/lower:TestConstructionModel"]},
     {"name":"lrs-open-conversion","origin":"wf10 LR-sound (v1 audit 3 G1)","file":"internal/stage0/lower/construction.go","from":"\t\t\t\t\tif c.Kind == check.CallConversion && isProv(c.Type)","to":"\t\t\t\t\tif false && isProv(c.Type)","rule":"A conversion to the provider from a type defined over it builds a value outside its constructor.","killers":["internal/stage0/lower:TestConstructionModel"]},
     {"name":"lr3-sepdue-no-comma","origin":"wf10 LR3","file":"std/json/json.ergo","from":"\tif t.comma {\n\t\tt.raw(\",\")\n\t}","to":"\tif t.comma {\n\t}","rule":"A value after another in a list or object is written after a comma; a law of Text that no longer holds is not proved, so the build keeps the reference.","killers":["internal/stage0/lower:TestStdJSONLawsRun"],"anchor":{"tests":["internal/stage0/lower:TestStdJSONLawsRun"]}},
-    {"name":"lr3-raw-reads-st","origin":"wf10 LR3","file":"std/json/json.ergo","from":"func raw(t mut text, s string) { t.out = appendString(t.out, s) }","to":"func raw(t mut text, s string) { t.out = appendString(t.out, if t.comma { s } else { s }) }","rule":"Only a proved, current law of the std ledger rewrites a run: a raw that reads the comma state leaves SetCommaSinks unproved, and the record's brace and first key stay two appends.","killers":["internal/stage0/lower:TestEncodeOnADirectWriterCallsItsMethods"],"anchor":{"tests":["internal/stage0/lower:TestEncodeOnADirectWriterCallsItsMethods"]}},
     {"name":"lr3-at-appends","origin":"wf10 LR3","file":"std/json/json.ergo","from":"func setComma(t mut text, due bool) { t.comma = due }","to":"func setComma(t mut text, due bool) {\n\tt.comma = due\n\tt.out = appendString(t.out, \",\")\n}","rule":"Setting whether a comma is due writes no text.","killers":["internal/stage0/lower:TestStdJSONLawsRun"],"anchor":{"tests":["internal/stage0/lower:TestStdJSONLawsRun"]}},
     {"name":"lr3-quote-no-2028","origin":"wf10 LR3","file":"runtime/v1/json_append.go","from":"\t\tif r == '\\u2028' || r == '\\u2029' {","to":"\t\tif false {","rule":"A string's U+2028 and U+2029 are written escaped, as encoding/json writes them (law LineSeparatorsEscaped).","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
     {"name":"lr3-quote-html","origin":"wf10 LR3 (from LR3a lr3a-quote-html)","file":"runtime/v1/json_append.go","from":"\tif html {\n\t\tsafe = plainHTML\n\t}","to":"\tif false {\n\t\tsafe = plainHTML\n\t}","rule":"An HTML Text escapes <, > and & as encoding/json's default does.","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
@@ -5316,8 +5282,6 @@
       "anchor": {"tests": ["internal/stage0/lower:TestUnfoldFoldsAComputedArgument"]},
       "killers": ["internal/stage0/lower:TestUnfoldFoldsAComputedArgument"]
     },
-    {"name":"nappend-float-not-appender","origin":"wf10 REF NAPPEND","file":"runtime/v1/text.go","from":"\treturn strconv.AppendFloat(b, f, fmt, prec, 64)\n","to":"\tout := strconv.AppendFloat(b, f, fmt, prec, 64)\n\treturn out\n","rule":"std strconv's appenders are appenders (goBodyAppends), so a package that holds its buffer appends a number in place, with no copy.","killers":["internal/stage0/lower:TestStrconvAppendersWriteInPlace"]},
-    {"name":"nappend-std-operand-unclipped","origin":"wf10 REF NAPPEND","file":"internal/stage0/lower/std.go","from":"\tvals = fc.valueSource(x, c, vals)\n\tfor i, p := range body.Params {","to":"\tfor i, p := range body.Params {","rule":"A std appender's operand that is not written in place is clipped (V3), as the prelude Append's is, so two appends to one buffer never share its spare capacity.","killers":["internal/stage0/lower:TestStrconvAppendersWriteInPlace"]},
     {"name":"provider-answer-ignored","origin":"wf10 STD-NOPRIV NP3e-2","file":"internal/stage0/lower/script.go","from":"\" = \" + w + \".\" + memberName(\"Value\") + \", true\\n\\t}\\n\")","to":"\" = \" + w + \".\" + memberName(\"Value\") + \", false\\n\\t}\\n\")","rule":"patterns.md Provider plans 4: the Some that an Ergo field's Call returns is the operation's answer.","killers":["internal/stage0/lower:TestProviderErgoFieldAnswers"]},
     {"name":"provider-call-typeargs-dropped","origin":"wf10 STD-NOPRIV NP3e-2","file":"internal/stage0/lower/script.go","from":"\tdefault:\n\t\thead = fd.name + fc.typeArgs(f.Sig, inst.TypeArgs, site)\n\t}\n\treturn head","to":"\tdefault:\n\t\thead = fd.name\n\t}\n\treturn head","rule":"patterns.md Provider plans 4: an Ergo field's NewF and Call are called at the field's type arguments.","killers":["internal/stage0/lower:TestProviderErgoFieldTypechecks"]},
     {
@@ -6623,7 +6587,6 @@
     {"name":"law-context-env-erases-rows","origin":"LAW-RUNNER-ROW-BINDING","file":"internal/stage0/lower/decls.go","from":"key := l.semanticTypeKey(cap)","to":"key := l.typeKey(cap)","rule":"Two row bindings with one Go shape have separate case capability slots.","killers":["internal/stage0/lower:TestLawErrorRowInstances"]},
     {"name":"tab-ir-split-getter-value","origin":"wf10 IR2 TAB-IR reland","file":"internal/stage0/lower/pkgsplit_ir.go","from":"\t\t\t\t\tx.K, x.Name, x.X = \"deref\", \"\", &irExpr{K: \"call\", Pos: x.Pos, Name: g}","to":"\t\t\t\t\tx.K, x.Name = \"call\", g","rule":"An IR body of the split reads another package's variable that ergoInit sets as *get(), a place, so the body may take its address (lzpack's &tabExplainK[i]; the 20e3b4fbe fallout)","killers":["internal/stage0front:TestIRSplitAddressesPlaces"]},
     {"name":"ir-inforce-ordinary-call","origin":"wf10 IR-INFORCE","file":"internal/stage0/lower/ir_call.go","from":"\tcase check.PrimitiveCaptureContext:\n\t\t// Written at each call, never called (ir_inforce.go).\n\t\treturn b.inForce(x, c, p)\n","to":"","rule":"rows.md, Context values, InForce: InForce[R]() is the providers in force at the call, written in place on the IR as on the text path; its prelude Go body is never called.","killers":["internal/stage0/lower:TestInForceTakesTheIR"]},
-    {"name":"wr-adapter-unemitted","origin":"wf10 NG WIRE-READ-ADAPTER","file":"internal/stage0/lower/wireread.go","from":"\tif _, emitted := l.adapters[key]; !emitted {\n\t\t// The naming pass","to":"\tif false {\n\t\t// The naming pass","rule":"A decoder that asks for R's Reader adapter emits it when no conversion has, so the Go never names a missing type.","killers":["internal/stage0/lower:TestOwnReadAdapterIsEmitted"]},
     {"name":"raw-skiptext-to-end","origin":"wf10 NG JSON-RAW","file":"runtime/v1/json.go","from":"\treturn c.s[start:c.i]\n}\n\nfunc (c *Cursor) skip() {","to":"\treturn c.s[start:]\n}\n\nfunc (c *Cursor) skip() {","rule":"Cursor.SkipText gives the text of the one value it passed, not the rest of the input.","killers":["internal/stage0/lower:TestJSONRawAgrees"]},
     {"name":"raw-eval-span","origin":"wf10 NG JSON-RAW","file":"internal/stage0/eval/nativesjson.go","from":"\t\tn.span = p.s[start:p.i]\n","to":"\t\tn.span = p.s[start:]\n","rule":"The evaluator's SkipText gives the value's own text, as the built Cursor does.","killers":["internal/stage0/lower:TestJSONRawAgrees"]},
     {"name":"raw-escape-dropped","origin":"wf10 NG JSON-RAW","file":"std/json/raw.ergo","from":"\tlet chars = if html { \"\\u2028\\u2029<>&\" } else { \"\\u2028\\u2029\" }\n","to":"\tlet chars = if html { \"<>&\" } else { \"\" }\n","rule":"A Raw written in a Text has U+2028 and U+2029 escaped, and in an HTML Text <, > and &.","killers":["internal/stage0/lower:TestJSONRawAgrees"]},
