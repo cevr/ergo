@@ -443,6 +443,12 @@ func opName(op nativeobj.Op) string {
 		"Index"
 	case nativeobj.SetIndex:
 		"SetIndex"
+	case nativeobj.ElemAddr:
+		"ElemAddr"
+	case nativeobj.ElemGet:
+		"ElemGet"
+	case nativeobj.ElemSet:
+		"ElemSet"
 	case nativeobj.SliceLit:
 		"SliceLit"
 	case nativeobj.GetGlobal:

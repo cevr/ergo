@@ -1144,6 +1144,76 @@
       "to": "\t\tobjfmt.MovRR(a, rax, ri)",
       "rule": "Element i of a slice of ew-word records starts at word i*ew. Unjudged (crunch): nbody's bodies would overlap.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-elem-addr-ignores-index-writes",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/elemaddr.ergo",
+      "decl": "elemAddrs",
+      "from": "\t\t\t\tif slices.Contains(ds, xs) || slices.Contains(ds, ix) {",
+      "to": "\t\t\t\tif slices.Contains(ds, xs) {",
+      "rule": "Two accesses share xs[i]'s address only while i is unwritten: after i + 1 the address is another element's.",
+      "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
+    },
+    {
+      "name": "nativelower-elem-addr-ignores-slice-writes",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/elemaddr.ergo",
+      "decl": "elemAddrs",
+      "from": "\t\t\t\tif slices.Contains(ds, xs) || slices.Contains(ds, ix) {",
+      "to": "\t\t\t\tif slices.Contains(ds, ix) {",
+      "rule": "Two accesses share xs[i]'s address only while xs is unwritten: a new slice value has another block.",
+      "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
+    },
+    {
+      "name": "nativelower-elem-addr-crosses-label",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/elemaddr.ergo",
+      "decl": "elemAddrs",
+      "from": "\t\t\tcase nativeobj.Label, nativeobj.Jump, nativeobj.Return, nativeobj.Trap:",
+      "to": "\t\t\tcase nativeobj.Jump, nativeobj.Return, nativeobj.Trap:",
+      "rule": "An address is shared only in its straight run: a Label is another way in, where ElemAddr did not run.",
+      "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
+    },
+    {
+      "name": "nativelower-elem-addr-any-slice",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/elemaddr.ergo",
+      "decl": "elemAddrs",
+      "from": "\t\t\t\t\tif pxs == xs && pix == ix {",
+      "to": "\t\t\t\t\tif pxs >= 0 && pix == ix {",
+      "rule": "Only accesses of the same slice at the same index share an address.",
+      "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
+    },
+    {
+      "name": "nativelower-elem-addr-lone-access",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/elemaddr.ergo",
+      "decl": "elemAddrs",
+      "from": "\t\tlet grouped = lead[k] >= 0 && size[lead[k]] >= 2",
+      "to": "\t\tlet grouped = lead[k] >= 0",
+      "rule": "A lone access keeps its Index or SetIndex: an address for one access costs an op and a register for nothing.",
+      "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
+    },
+    {
+      "name": "nativelower-elem-addr-stride-one-word",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "emitElemAddr",
+      "from": "\tobjfmt.ImulImm(a, d, ri, 8*ew)",
+      "to": "\tobjfmt.ImulImm(a, d, ri, 8)",
+      "rule": "Element i of a slice of ew-word records is at byte 8*ew*i of the block. Unjudged (crunch): nbody reads the wrong body.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-elem-get-field-offset-dropped",
+      "origin": "NB-FLOAT-LOOPS r2",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "emitElemGet",
+      "from": "\tobjfmt.LoadMem(a, d, ra, 8*off)",
+      "to": "\tobjfmt.LoadMem(a, d, ra, 0)",
+      "rule": "A field read through an element's address reads at the field's own word. Unjudged (crunch): nbody reads X for every field.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }
