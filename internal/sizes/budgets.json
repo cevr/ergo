@@ -23,9 +23,9 @@
       ],
       "packages": [
         "context",
-        "ergo.local/prototype/runtime/rt",
-        "ergo.local/prototype/runtime/rt/rttrace",
-        "ergo.local/prototype/runtime/v1",
+        "github.com/cevr/ergo/runtime/rt",
+        "github.com/cevr/ergo/runtime/rt/rttrace",
+        "github.com/cevr/ergo/runtime/v1",
         "errors",
         "internal/abi",
         "internal/bytealg",
@@ -94,10 +94,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4844,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "syscall.read +229"
               ]
             },
@@ -105,31 +105,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 597,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
                 "runtime.Caller +382",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180"
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -147,10 +147,10 @@
               "owner": "the program's own code and the runtime's start and exit path: batch-19/20 lowering and example changes and the exit flush (main's declarations moved into std and shared packages net out)",
               "bytes": 598,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.(*Task).exitOf +195",
-                "ergo.local/prototype/runtime/rt.Run[go.shape.struct {}] +181",
-                "ergo.local/prototype/runtime/v1.runMain +174",
-                "ergo.local/prototype/runtime/v1.Console.Println -142",
+                "github.com/cevr/ergo/runtime/rt.(*Task).exitOf +195",
+                "github.com/cevr/ergo/runtime/rt.Run[go.shape.struct {}] +181",
+                "github.com/cevr/ergo/runtime/v1.runMain +174",
+                "github.com/cevr/ergo/runtime/v1.Console.Println -142",
                 "main.init.0 -113"
               ]
             }
@@ -184,9 +184,9 @@
       ],
       "packages": [
         "context",
-        "ergo.local/prototype/runtime/rt",
-        "ergo.local/prototype/runtime/rt/rttrace",
-        "ergo.local/prototype/runtime/v1",
+        "github.com/cevr/ergo/runtime/rt",
+        "github.com/cevr/ergo/runtime/rt/rttrace",
+        "github.com/cevr/ergo/runtime/v1",
         "errors",
         "internal/abi",
         "internal/bytealg",
@@ -255,10 +255,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4844,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "syscall.read +229"
               ]
             },
@@ -266,31 +266,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 597,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
                 "runtime.Caller +382",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180"
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -308,10 +308,10 @@
               "owner": "the program's own code and the runtime's start and exit path: batch-19/20 lowering and example changes and the exit flush (main's declarations moved into std and shared packages net out)",
               "bytes": 598,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.(*Task).exitOf +195",
-                "ergo.local/prototype/runtime/rt.Run[go.shape.struct {}] +181",
-                "ergo.local/prototype/runtime/v1.runMain +174",
-                "ergo.local/prototype/runtime/v1.Console.Println -142",
+                "github.com/cevr/ergo/runtime/rt.(*Task).exitOf +195",
+                "github.com/cevr/ergo/runtime/rt.Run[go.shape.struct {}] +181",
+                "github.com/cevr/ergo/runtime/v1.runMain +174",
+                "github.com/cevr/ergo/runtime/v1.Console.Println -142",
                 "main.init.0 -113"
               ]
             }
@@ -348,9 +348,9 @@
       ],
       "packages": [
         "context",
-        "ergo.local/prototype/runtime/rt",
-        "ergo.local/prototype/runtime/rt/rttrace",
-        "ergo.local/prototype/runtime/v1",
+        "github.com/cevr/ergo/runtime/rt",
+        "github.com/cevr/ergo/runtime/rt/rttrace",
+        "github.com/cevr/ergo/runtime/v1",
         "errors",
         "internal/abi",
         "internal/bytealg",
@@ -419,10 +419,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4844,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "syscall.read +229"
               ]
             },
@@ -430,31 +430,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 597,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
                 "runtime.Caller +382",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180"
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -472,10 +472,10 @@
               "owner": "the program's own code and the runtime's start and exit path: batch-19/20 lowering and example changes and the exit flush (main's declarations moved into std and shared packages net out)",
               "bytes": 598,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.(*Task).exitOf +195",
-                "ergo.local/prototype/runtime/rt.Run[go.shape.struct {}] +181",
-                "ergo.local/prototype/runtime/v1.runMain +174",
-                "ergo.local/prototype/runtime/v1.Console.Println -142",
+                "github.com/cevr/ergo/runtime/rt.(*Task).exitOf +195",
+                "github.com/cevr/ergo/runtime/rt.Run[go.shape.struct {}] +181",
+                "github.com/cevr/ergo/runtime/v1.runMain +174",
+                "github.com/cevr/ergo/runtime/v1.Console.Println -142",
                 "main.init.0 -113"
               ]
             }
@@ -536,10 +536,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4844,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "syscall.read +229"
               ]
             },
@@ -547,31 +547,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 597,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
                 "runtime.Caller +382",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180"
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -676,10 +676,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4615,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "runtime.gcWaitOnMark +174"
               ]
             },
@@ -687,31 +687,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 215,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180",
-                "ergo.local/prototype/runtime/v1.jsonSafeHTML -128"
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180",
+                "github.com/cevr/ergo/runtime/v1.jsonSafeHTML -128"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -826,10 +826,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4615,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "runtime.gcWaitOnMark +174"
               ]
             },
@@ -837,31 +837,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 215,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180",
-                "ergo.local/prototype/runtime/v1.jsonSafeHTML -128"
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180",
+                "github.com/cevr/ergo/runtime/v1.jsonSafeHTML -128"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -879,11 +879,11 @@
               "owner": "the program's own code and the runtime's start and exit path: batch-19/20 lowering and example changes and the exit flush (main's declarations moved into std and shared packages net out)",
               "bytes": -2059,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.JSONAppendQuoted +1876",
-                "ergo.local/prototype/runtime/v1.jsonAppendString -1836",
+                "github.com/cevr/ergo/runtime/v1.JSONAppendQuoted +1876",
+                "github.com/cevr/ergo/runtime/v1.jsonAppendString -1836",
                 "internal/runtime/maps.(*Iter).Next -1651",
-                "ergo.local/prototype/runtime/v1.(*lineReader).take -1221",
-                "ergo.local/prototype/runtime/v1.(*lineReader).readAll +930"
+                "github.com/cevr/ergo/runtime/v1.(*lineReader).take -1221",
+                "github.com/cevr/ergo/runtime/v1.(*lineReader).readAll +930"
               ]
             }
           ],
@@ -971,10 +971,10 @@
               "owner": "PACE1: the pacer, the cgroup memory limit and the GC knobs",
               "bytes": 4615,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.cgroupMemoryLimit +1310",
-                "ergo.local/prototype/runtime/rt.readSmall +1082",
-                "ergo.local/prototype/runtime/rt.(*pacer).cycle +627",
-                "ergo.local/prototype/runtime/rt.Pace +347",
+                "github.com/cevr/ergo/runtime/rt.cgroupMemoryLimit +1310",
+                "github.com/cevr/ergo/runtime/rt.readSmall +1082",
+                "github.com/cevr/ergo/runtime/rt.(*pacer).cycle +627",
+                "github.com/cevr/ergo/runtime/rt.Pace +347",
                 "runtime.gcWaitOnMark +174"
               ]
             },
@@ -982,31 +982,31 @@
               "owner": "IO1: buffered standard output, one write per flush, direct on a terminal",
               "bytes": 2486,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.writeStdout +553",
+                "github.com/cevr/ergo/runtime/v1.writeStdout +553",
                 "internal/poll.(*FD).RawControl +330",
-                "ergo.local/prototype/runtime/v1.(*stdoutState).decide +241",
-                "ergo.local/prototype/runtime/v1.fileIsTerminal +201",
-                "ergo.local/prototype/runtime/v1.flushStdout +182"
+                "github.com/cevr/ergo/runtime/v1.(*stdoutState).decide +241",
+                "github.com/cevr/ergo/runtime/v1.fileIsTerminal +201",
+                "github.com/cevr/ergo/runtime/v1.flushStdout +182"
               ]
             },
             {
               "owner": "agent debugging tools, defect positions: the source map's registration finds the source directory by runtime.Caller",
               "bytes": 597,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.registerCompact +485",
-                "ergo.local/prototype/runtime/v1.init -466",
+                "github.com/cevr/ergo/runtime/v1.registerCompact +485",
+                "github.com/cevr/ergo/runtime/v1.init -466",
                 "runtime.Caller +382",
-                "ergo.local/prototype/runtime/v1.ergoStack +256",
-                "ergo.local/prototype/runtime/v1.sourceFile +180"
+                "github.com/cevr/ergo/runtime/v1.ergoStack +256",
+                "github.com/cevr/ergo/runtime/v1.sourceFile +180"
               ]
             },
             {
               "owner": "MAPPED: the mapped-file fault value, reached lazily",
               "bytes": 100,
               "symbols": [
-                "ergo.local/prototype/runtime/rt.FaultValue +84",
-                "ergo.local/prototype/runtime/rt.mappingsLive +8",
-                "ergo.local/prototype/runtime/rt.faultValueOf +8"
+                "github.com/cevr/ergo/runtime/rt.FaultValue +84",
+                "github.com/cevr/ergo/runtime/rt.mappingsLive +8",
+                "github.com/cevr/ergo/runtime/rt.faultValueOf +8"
               ]
             },
             {
@@ -1024,11 +1024,11 @@
               "owner": "the program's own code and the runtime's start and exit path: batch-19/20 lowering and example changes and the exit flush (main's declarations moved into std and shared packages net out)",
               "bytes": 4696,
               "symbols": [
-                "ergo.local/prototype/runtime/v1.(*Actor[go.shape.interface { main.isFlow() },go.shape.inte… +2856",
-                "ergo.local/prototype/runtime/v1.(*Actor[go.shape.interface { main.isFlow() },go.shape.inte… -2792",
+                "github.com/cevr/ergo/runtime/v1.(*Actor[go.shape.interface { main.isFlow() },go.shape.inte… +2856",
+                "github.com/cevr/ergo/runtime/v1.(*Actor[go.shape.interface { main.isFlow() },go.shape.inte… -2792",
                 "main.launch[go.shape.interface { main.isFlow() },go.shape.interface { main.isSignal() },go… -2032",
-                "ergo.local/prototype/runtime/v1.machineStart[go.shape.interface { main.isFlow() },go.shape… +2021",
-                "ergo.local/prototype/runtime/v1.machineStart[go.shape.interface { main.isFlow() },go.shape… -1997"
+                "github.com/cevr/ergo/runtime/v1.machineStart[go.shape.interface { main.isFlow() },go.shape… +2021",
+                "github.com/cevr/ergo/runtime/v1.machineStart[go.shape.interface { main.isFlow() },go.shape… -1997"
               ]
             }
           ],

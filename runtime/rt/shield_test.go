@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // within runs f on its own goroutine and fails the test if f has not returned

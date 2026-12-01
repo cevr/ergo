@@ -1,6 +1,6 @@
 // The board: twelve panels, a source task for each, and the frame loop.
 
-import ergo.local/prototype/examples/dashgui/panel
+import github.com/cevr/ergo/examples/dashgui/panel
 import machines
 import option
 import queue

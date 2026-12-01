@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestMailboxRendezvousAllocatesNothing: an Ask of an actor whose inbox

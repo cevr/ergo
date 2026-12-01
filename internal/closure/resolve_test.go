@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // The operations of an entry. A test log records open, stat and chdir; the

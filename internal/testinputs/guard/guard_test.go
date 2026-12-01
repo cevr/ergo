@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
 
-const testinputsPath = "ergo.local/prototype/internal/testinputs"
+const testinputsPath = "github.com/cevr/ergo/internal/testinputs"
 
 // exempt are the test packages that run without Main, with the reason.
 var exempt = map[string]string{
@@ -96,8 +96,8 @@ func moduleRoot(t *testing.T) string {
 	}
 	for {
 		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-			if !strings.Contains(string(data), "module ergo.local/prototype\n") {
-				t.Fatalf("%s/go.mod is not the ergo.local/prototype module", dir)
+			if !strings.Contains(string(data), "module github.com/cevr/ergo\n") {
+				t.Fatalf("%s/go.mod is not the github.com/cevr/ergo module", dir)
 			}
 			return dir
 		}

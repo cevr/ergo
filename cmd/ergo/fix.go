@@ -12,12 +12,12 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/linked/code"
-	"ergo.local/prototype/internal/report"
-	ckpkg "ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/fix"
-	"ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/linked/code"
+	"github.com/cevr/ergo/internal/report"
+	ckpkg "github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/fix"
+	"github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const fixUsage = "usage: ergo fix [--check] [--json] [--fresh] [PATH...]"
@@ -346,7 +346,7 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if recursivePattern(path) {
 			// DIR/... is every package DiscoverPackages selects there:
 			// at a workspace root, every member's.
-			if targets, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(path))); err == nil {
+			if targets, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(path))); err == nil {
 				for _, tgt := range targets {
 					add(tgt.Dir)
 				}
@@ -364,7 +364,7 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if targets, err := sketchfront.DiscoverPackages(path); err == nil {
+		if targets, err := stage0front.DiscoverPackages(path); err == nil {
 			for _, tgt := range targets {
 				add(tgt.Dir)
 			}

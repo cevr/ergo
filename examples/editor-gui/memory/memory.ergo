@@ -1,7 +1,7 @@
 // Package memory is a Store provider over documents held in memory, for
 // tests. Every copy of a Shelf is the same store.
 
-import ergo.local/prototype/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/edit
 import option
 import sync
 

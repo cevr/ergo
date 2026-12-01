@@ -4,7 +4,7 @@
 // benchmarks/mexpr/KIND):
 //   - computed: the machine's step is computed, step: Both(left, right),
 //     a generic builder whose body is one literal (its entry copy,
-//     internal/sketch/lower/entrycopy.go);
+//     internal/stage0/lower/entrycopy.go);
 //   - named: the same product written by hand as a named step;
 //   - fold: no machine, the hand fold of machines.Next in a loop.
 //

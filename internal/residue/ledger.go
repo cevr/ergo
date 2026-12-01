@@ -3,10 +3,10 @@ package residue
 import (
 	"bytes"
 	"encoding/json"
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/scripts/mutants/anchor"
-	"ergo.local/prototype/scripts/mutants/suitename"
 	"fmt"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 	"io/fs"
 	"os"
 	"path"

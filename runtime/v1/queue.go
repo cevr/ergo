@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Queue is queue.Queue[T], the body of the std package queue

@@ -455,7 +455,7 @@
     {
       "name": "ws0-json-failure-empty-message",
       "origin": "wf10/semws WS0",
-      "file": "internal/sketch/std/api/api.ergo",
+      "file": "std/api/api.ergo",
       "from": "\tif o.Err == \"\" {\n",
       "to": "\tif false {\n",
       "rule": "With --json a failure is its JSON on standard output, and standard error says so, not a bare \"ergo work: \" line (an os.Exit always writes its Message and a line feed): the json-noinit case.",

@@ -1,5 +1,5 @@
 // Package testplan computes checked, target-independent test and law case
-// plans matching Go's internal/sketch/testplan and test/law planning rules.
+// plans matching Go's internal/stage0/testplan and test/law planning rules.
 
 import compiler/check/facts
 import slices
@@ -25,7 +25,7 @@ let KTSig = uint8(9)
 let KTPointer = uint8(10)
 let KTParam = uint8(11)
 
-// Basic type ordinals matching compiler/check/store and internal/sketch/check.
+// Basic type ordinals matching compiler/check/store and internal/stage0/check.
 let BInvalid = uint8(0)
 let BBool = uint8(1)
 let BString = uint8(2)

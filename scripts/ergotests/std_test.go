@@ -17,7 +17,7 @@ import (
 // Mutants (testdata/mutants.json): stdlaw-std-as-folder,
 // stdlaw-undecided-std-asks-ergo.
 func TestStdLawsRunInPackage(t *testing.T) {
-	json := filepath.Join("..", "..", "internal", "sketch", "std", "json")
+	json := filepath.Join("..", "..", "std", "json")
 	var out strings.Builder
 	if code := runKiller(&out, []string{json}, "law:RoundTrips", ""); code != 0 {
 		t.Errorf("-killer law:RoundTrips %s: exit %d, want 0 (it holds in-package)\n%s", json, code, out.String())

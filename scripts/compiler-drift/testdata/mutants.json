@@ -38,7 +38,7 @@
       "decl": "isGoCompilerRuleFile",
       "from": "\tif strings.HasSuffix(base, \"_test.go\") || strings.HasSuffix(base, \"_gen.go\") {\n\t\treturn \"\", false\n\t}",
       "to": "\tif strings.HasSuffix(base, \"_gen.go\") {\n\t\treturn \"\", false\n\t}",
-      "rule": "Go test files (*_test.go) under internal/sketch/ are excluded from the compiler rule drift gate.",
+      "rule": "Go test files (*_test.go) under internal/stage0/ are excluded from the compiler rule drift gate.",
       "killers": ["scripts/compiler-drift:TestIsGoCompilerRuleFileExclusions", "scripts/compiler-drift:TestCheckDriftEndToEndGitRepo"]
     },
     {

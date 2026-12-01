@@ -15,9 +15,9 @@
 
 import actor
 import core
-import ergo.local/prototype/examples/editorgui/edit
-import ergo.local/prototype/examples/editorgui/piece
-import ergo.local/prototype/examples/editorgui/screen
+import github.com/cevr/ergo/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/piece
+import github.com/cevr/ergo/examples/editorgui/screen
 import io
 import machines
 import option

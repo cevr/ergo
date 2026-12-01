@@ -3,7 +3,7 @@ package policy
 import (
 	"fmt"
 
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/lint"
 )
 
 // ProviderBoundary restricts a configured provider to the configured

@@ -20,7 +20,7 @@ import (
 // TestMain gives the ergo commands the tests start an emission cache of
 // their own, whatever ERGO_CACHE the caller set, and removes it and the
 // folder builtErgo built into. Under a Go test, ergo refuses the user's
-// cache (internal/sketch/build.DefaultRoot), and a caller's cache would
+// cache (internal/stage0/build.DefaultRoot), and a caller's cache would
 // make a verdict depend on what an earlier run left there. The commands
 // build with the go command on PATH, as check.sh's gate does, so the fresh
 // cache never installs ergo's pinned Go (ERGO_GO). That go is the pinned

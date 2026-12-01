@@ -29,13 +29,13 @@ var goCompilerPackages = []struct {
 	dir   string
 	stage int
 }{
-	{"internal/sketch/format", 1},
-	{"internal/sketch/syntax", 4}, // S2 leaves a generated decoder for the Go checker; S4 deletes it
-	{"internal/sketch/check", 4},
-	{"internal/sketch/lower", 4},
-	{"internal/sketch/machinegraph", 4},
-	{"internal/sketch/build", 6},
-	{"internal/sketchfront", 6},
+	{"internal/stage0/format", 1},
+	{"internal/stage0/syntax", 4}, // S2 leaves a generated decoder for the Go checker; S4 deletes it
+	{"internal/stage0/check", 4},
+	{"internal/stage0/lower", 4},
+	{"internal/stage0/machinegraph", 4},
+	{"internal/stage0/build", 6},
+	{"internal/stage0front", 6},
 	{"internal/gobind", 6},
 	{"internal/bindc", 6},
 	{"internal/report", 6},

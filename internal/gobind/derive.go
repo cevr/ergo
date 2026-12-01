@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/gofacts"
+	"github.com/cevr/ergo/internal/gofacts"
 )
 
 // Derived foreign facts (LAWFFI LF0; docs/spec/interop.md, Foreign facts).

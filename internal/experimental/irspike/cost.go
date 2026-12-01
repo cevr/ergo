@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // The IR format as the derivative's decoder reads it (a mirror of lower's

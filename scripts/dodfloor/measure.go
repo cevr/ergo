@@ -19,12 +19,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/experimental/irspike"
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 type SourceTarget struct {
@@ -139,7 +139,7 @@ func discoverSourceTargets(root string) ([]SourceTarget, error) {
 		name string
 		dir  string
 	}{
-		{"internal/sketch/std", filepath.Join(root, "internal/sketch/std")},
+		{"std", filepath.Join(root, "std")},
 		{"compiler", filepath.Join(root, "compiler")},
 	} {
 		t, err := collect(fixed.name, fixed.dir)
@@ -669,7 +669,7 @@ func summarizeTargets(label string, off, gc []WorkerResult) (RollupSummary, Roll
 	}
 
 	buckets := []RollupSummary{
-		bucketFilter("internal/sketch/std", func(n string) bool { return n == "internal/sketch/std" }),
+		bucketFilter("std", func(n string) bool { return n == "std" }),
 		bucketFilter("compiler", func(n string) bool { return n == "compiler" }),
 		bucketFilter("examples", func(n string) bool { return strings.HasPrefix(n, "examples/") }),
 	}
@@ -790,7 +790,7 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 		return RollupSummary{}, RollupSummary{}, RollupSummary{}, err
 	}
 
-	stdDir := filepath.Join(root, "internal/sketch/std")
+	stdDir := filepath.Join(root, "std")
 
 	checkSum, err := runCLIRounds("checkdump", corpusFiles, corpusBytes, "source bytes", rounds, func(gcEnv string) *exec.Cmd {
 		c := exec.Command(checkdumpBin, "-std", stdDir, "-threads", "1", "-corpus", manifest)

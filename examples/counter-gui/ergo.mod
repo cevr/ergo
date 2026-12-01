@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/countergui
+module github.com/cevr/ergo/examples/countergui

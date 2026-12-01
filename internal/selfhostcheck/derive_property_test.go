@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	_ "ergo.local/prototype/internal/sketch/contentmap"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	_ "github.com/cevr/ergo/internal/stage0/contentmap"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // derivePattern is a seeded regular expression from a small grammar of
@@ -66,7 +66,7 @@ func deriveSource(pat string) string {
 // derivePattern draws, the self-hosted expander
 // (compiler/contentmap.ExpandUnit, through checkdump -derived) generates
 // the same Ergo source as the Go expander
-// (internal/sketch/contentmap.ExpandInlineDerives), the reference. A
+// (internal/stage0/contentmap.ExpandInlineDerives), the reference. A
 // failing seed prints the source, both outputs and the replay command.
 // ERGO_DERIVE_SEED and ERGO_DERIVE_CASES pick the draws (default 1, 8).
 //

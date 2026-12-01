@@ -5,16 +5,16 @@ import (
 	"path"
 	"strings"
 
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/testplan"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/testplan"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // stdTargetPrefix spells a std package as ergo test's target: `ergo test
 // std:rand` builds std rand's own laws and tests, the package checked as
-// std is (sketchfront.CheckStd), into a test binary and runs it, as `ergo
+// std is (stage0front.CheckStd), into a test binary and runs it, as `ergo
 // test DIR` runs a user package's (NATIVE-LAWS slice 2). A std folder does
 // not check as a folder: its declarations need std's authority (S108).
 const stdTargetPrefix = "std:"
@@ -115,7 +115,7 @@ func stdTestPackage(opts fileOptions) error {
 // package's files under it.
 func loadStd(spelled, target string) (loaded, error) {
 	importPath := strings.TrimPrefix(spelled, stdTargetPrefix)
-	analysis, plan, err := sketchfront.CheckStd(importPath)
+	analysis, plan, err := stage0front.CheckStd(importPath)
 	if err != nil {
 		return loaded{}, fmt.Errorf("%s: %w", spelled, err)
 	}

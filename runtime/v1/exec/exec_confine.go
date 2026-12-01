@@ -1,6 +1,6 @@
 package exec
 
-import v1 "ergo.local/prototype/runtime/v1"
+import v1 "github.com/cevr/ergo/runtime/v1"
 
 // The confinement of exec.NewTestHost's commands (docs/spec/rows.md,
 // Test's ambient; runtime/v1 testhost.go resolves the paths).

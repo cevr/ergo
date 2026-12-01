@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // TestReleaseBuildUsesTheProfile: `ergo build --release DIR` compiles

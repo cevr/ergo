@@ -5,7 +5,7 @@ package check
 // node (exact, ~, inferred, union, through an embedded constraint, by
 // value), and E2c round 1 review o2's named pointer term.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 type retypeRaw syntax.Ident // want `type retypeRaw has the layout of syntax.Ident`
 

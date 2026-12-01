@@ -13,9 +13,9 @@
 // files for the documents, a seeded generator for gen.
 
 import actor
-import ergo.local/prototype/examples/editorgui/edit
-import ergo.local/prototype/examples/editorgui/files
-import ergo.local/prototype/examples/editorgui/script
+import github.com/cevr/ergo/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/files
+import github.com/cevr/ergo/examples/editorgui/script
 import flag
 import fs
 import io

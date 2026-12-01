@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/bindc"
+	"github.com/cevr/ergo/internal/bindc"
 )
 
 // Source returns the Go binding that bindc writes for the header and the

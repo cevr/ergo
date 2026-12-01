@@ -950,7 +950,7 @@
       "to": "\t\t\tp.unionType(spec)\n\t\t\treturn\n\t\t} else {\n",
       "rule": "A union declaration still prints its where and implements clauses.",
       "killers": [
-        "internal/sketch/syntax:TestFormatIsTheCorpusFixpoint"
+        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
       ],
       "gap": "survived at its named Go killer (scripts/mutants -run, 2026-11-19, SELFHOST-MERGE x batch 23): the killer runs the linked Go of compiler/, which the runner does not regenerate from the mutated .ergo; it needs an Ergo-test killer (ergotests) or a regenerate step (follow-up, every compiler/ row)"
     },
@@ -962,7 +962,7 @@
       "to": "\t\tif f.Dots >= 0 {\n\t\t\treturn\n\t\t}\n",
       "rule": "An operation type's includes (..I) are printed among its members in source order.",
       "killers": [
-        "internal/sketch/syntax:TestFormatIsTheCorpusFixpoint"
+        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
       ],
       "gap": "survived at its named Go killer (scripts/mutants -run, 2026-11-19, SELFHOST-MERGE x batch 23): the killer runs the linked Go of compiler/, which the runner does not regenerate from the mutated .ergo; it needs an Ergo-test killer (ergotests) or a regenerate step (follow-up, every compiler/ row)"
     },
@@ -1564,7 +1564,7 @@
       "to": "b = b.Append(\"\\(p.Len()):\" + p)",
       "rule": "A framed key writes NUL after each part, as the test-result and warm keys do in Go.",
       "killers": [
-        "internal/sketch/lawcache:TestKeysAgreeWithErgo"
+        "internal/stage0/lawcache:TestKeysAgreeWithErgo"
       ],
       "regenerate": {
         "dir": ".",
@@ -1602,7 +1602,7 @@
       "to": "all = all.Append(\"experiments \")",
       "rule": "The warm key covers the Go experiments, which choose a module's Go files (AnswerIsFresh).",
       "killers": [
-        "internal/sketchfront:TestWarmKeyAgreesWithErgo"
+        "internal/stage0front:TestWarmKeyAgreesWithErgo"
       ],
       "regenerate": {
         "dir": ".",
@@ -1616,7 +1616,7 @@
     {
       "name": "snap-decode-skips-segment",
       "origin": "wf10/selfhost/S3-SNAP",
-      "file": "internal/sketch/check/snapshot/packages.go",
+      "file": "internal/stage0/check/snapshot/packages.go",
       "from": "for i := 1; i < len(s.segs); i++ {",
       "to": "for i := 2; i < len(s.segs); i++ {",
       "rule": "The snapshot agreement compares every std package of the export: a package the decode leaves out is a listed package that no longer agrees.",
@@ -2674,7 +2674,7 @@
       "decl": "recordMethodInfo",
       "from": "\tcase syntax.VariantSpec as variant:\n\t\tif dense.Unpack(variant.TypeArgs) != option.None {\n\t\t\treturn option.None\n\t\t}",
       "to": "\tcase syntax.VariantSpec:\n\t\treturn option.None",
-      "rule": "Local non-generic KVariantSpec record parameters receive Go methods matching internal/sketch/lower.",
+      "rule": "Local non-generic KVariantSpec record parameters receive Go methods matching internal/stage0/lower.",
       "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
       "killers": ["internal/selfhostcheck:TestIRS4R1Cutover"]
     },
@@ -2738,7 +2738,7 @@
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R2",
       "file": "compiler/lower/go_leaf.ergo",
       "decl": "pcallOf",
-      "from": "\tif target == \"ergo.local/prototype/runtime/v1.StringsJoin\" && !to.Recv && syntax.Len(ce.Args) == 2 {",
+      "from": "\tif target == \"github.com/cevr/ergo/runtime/v1.StringsJoin\" && !to.Recv && syntax.Len(ce.Args) == 2 {",
       "to": "\tif false {",
       "rule": "Pure leaf extern calls to runtime/v1.StringsJoin lower to pcall rows (RuntimeJoin).",
       "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
@@ -3139,7 +3139,7 @@
     {
       "name": "ir-head-shared-type-params-once",
       "origin": "NB-4 r5 head contents",
-      "file": "internal/sketch/lower/ir_head.go",
+      "file": "internal/stage0/lower/ir_head.go",
       "decl": "headList",
       "from": "\t\tn := max(len(f.Names), 1)\n",
       "to": "\t\tn := 1\n",

@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"time"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 func main() {

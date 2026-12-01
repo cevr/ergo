@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestFrameStoresOneReleaseList reproduces the escaping Scope in

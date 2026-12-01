@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // TestCheckReplayReplays holds the replay line of an obligation ergo

@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/scripts/gate/replay"
-	"ergo.local/prototype/scripts/mutants/anchor"
-	"ergo.local/prototype/scripts/mutants/covfile"
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 // The coverage store's backtest (CS-ROUND): the round tier's selection,

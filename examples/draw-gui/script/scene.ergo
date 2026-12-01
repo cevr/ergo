@@ -9,8 +9,8 @@
 
 import actor
 import core
-import ergo.local/prototype/examples/drawgui/canvas
-import ergo.local/prototype/examples/drawgui/window
+import github.com/cevr/ergo/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/window
 import io
 import machines
 import option

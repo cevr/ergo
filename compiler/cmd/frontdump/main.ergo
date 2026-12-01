@@ -383,12 +383,12 @@ func main() fails os.Exit needs os.Ambient {
 
 test FrontdumpModesWorkInMemory {
 	let m = fstest.NewMemory()
-	try m.MkdirAll("/repo/internal/sketch/std/strings")
+	try m.MkdirAll("/repo/std/strings")
 	try m.MkdirAll("/repo/modA/cmd")
 	try m.MkdirAll("/repo/modA/lib")
-	try m.WriteFile("/repo/internal/sketch/std/ergo.mod", "module std\n")
-	try m.WriteFile("/repo/internal/sketch/std/builtin.ergo", "func nop() {}\n")
-	try m.WriteFile("/repo/internal/sketch/std/strings/strings.ergo", "func S() {}\n")
+	try m.WriteFile("/repo/std/ergo.mod", "module std\n")
+	try m.WriteFile("/repo/std/builtin.ergo", "func nop() {}\n")
+	try m.WriteFile("/repo/std/strings/strings.ergo", "func S() {}\n")
 	try m.WriteFile("/repo/ergo.work", "version 2\n")
 	try m.WriteFile("/repo/modA/ergo.mod", "module app\n")
 	try m.WriteFile("/repo/modA/lib/lib.ergo", "func X() int { 1 }\n")

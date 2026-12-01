@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 const dirLockVariable = "ERGO_RUNTIME_V1_DIRLOCK"

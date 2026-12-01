@@ -4,7 +4,7 @@ Measured at `wf10/ir-red-1` 2e7a7bbdb (batch 21's integrated head 361ec4fb1 plus
 
 ## How it was measured
 
-`internal/sketch/lower` has 116 Go product files. The IR builder is the 16 `ir*.go` files. This map classifies the other 100.
+`internal/stage0/lower` has 116 Go product files. The IR builder is the 16 `ir*.go` files. This map classifies the other 100.
 
 - The tool (scratch, not committed) parses the package's product files and builds a graph between its top-level declarations by name. A method name refers to every method of that name, so the graph over-approximates.
 - The roots are every declaration of an `ir*.go` file. The walk follows references from the roots. It stops at any declaration that writes Go text (a `.line`, `WriteString` or `WriteByte` selector in its body): that is an emitter. When the builder calls one, the emitter is marked `!`. Those are the builder's fallback seams, such as handing a body back to the emitter.
@@ -29,8 +29,8 @@ Because of the name-based graph, a percentage is an upper bound on how much the 
 
 These must move to the IR (or to its text view) before FLIP takes the emitter off the product path.
 
-1. **`ergo lib`**: `internal/sketchfront/sketchfront.go:300` calls `lower.LowerLibrary` (library.go, text-only).
-2. **`internal/linked`** (SEM1, `wf10/sem1` 63a4a0ed1; on no batch head yet): `internal/linked/linked.go:93` calls `sketchfront.Library`, the same `lower.LowerLibrary` path. `scripts/linked` writes its output into `internal/linked/<name>/<name>.go`.
+1. **`ergo lib`**: `internal/stage0front/sketchfront.go:300` calls `lower.LowerLibrary` (library.go, text-only).
+2. **`internal/linked`** (SEM1, `wf10/sem1` 63a4a0ed1; on no batch head yet): `internal/linked/linked.go:93` calls `stage0front.Library`, the same `lower.LowerLibrary` path. `scripts/linked` writes its output into `internal/linked/<name>/<name>.go`.
 
    For both, capstone §12 decided that after FLIP the Go text is the IR's text view (TXT, `-go-text`, which TestIRTextChecks type-checks and vets) plus the declaration file.
 

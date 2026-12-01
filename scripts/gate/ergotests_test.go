@@ -37,7 +37,7 @@ func TestStdLawsInPlaceStep(t *testing.T) {
 	if step := stdLawsInPlace(root); step != nil {
 		t.Errorf("no std sources: step %+v; want none", step)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "internal", "sketch", "std"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "std"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	step := stdLawsInPlace(root)

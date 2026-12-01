@@ -8,7 +8,7 @@
 //     sketch types today (docs/spec/types.md, Basic types 2).
 //   - defect: check, then panic. A defect is not in any error row
 //     (docs/spec/rows.md, rule 6); the prototype emitter lowers a failure in
-//     a frame that cannot fail to panic (internal/sketch/proto/emit.go, fail).
+//     a frame that cannot fail to panic (internal/stage0/proto/emit.go, fail).
 //   - fail: check, then a typed failure. A function with error[Overflow]
 //     lowers to a Go (T, error) result; the error type is a value struct
 //     with a value-receiver Error method, and a fallible call is followed by

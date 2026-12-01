@@ -31,12 +31,12 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/cligen"
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/cligen"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // Package is one Ergo module the binary links.
@@ -81,7 +81,7 @@ var Packages = []Package{
 }
 
 // Module is the Go module path of the repository.
-const Module = "ergo.local/prototype"
+const Module = "github.com/cevr/ergo"
 
 // Dir is the folder of p, from the repository root.
 func (p Package) Dir() string { return path.Join("internal/linked", p.Name) }
@@ -172,8 +172,8 @@ func Generate(root string, p Package) (map[string][]byte, error) {
 
 // irText is the patched compile's Go text of a lowered through the IR,
 // and the assets it embeds.
-func irText(a sketchfront.Analysis, p Package) ([]byte, []lower.File, error) {
-	unit, err := sketchfront.IRSpikeUnit(a, "")
+func irText(a stage0front.Analysis, p Package) ([]byte, []lower.File, error) {
+	unit, err := stage0front.IRSpikeUnit(a, "")
 	if err != nil {
 		return nil, nil, fmt.Errorf("linked %s: %w", p.Name, err)
 	}
@@ -196,8 +196,8 @@ func irText(a sketchfront.Analysis, p Package) ([]byte, []lower.File, error) {
 
 // libraryText is the Go of a as `ergo lib` lowers it (lower.LowerLibrary),
 // and the assets it embeds.
-func libraryText(a sketchfront.Analysis, p Package) ([]byte, []lower.File, error) {
-	files, err := sketchfront.Library(a, "", path.Join(Module, p.Dir()), p.Name)
+func libraryText(a stage0front.Analysis, p Package) ([]byte, []lower.File, error) {
+	files, err := stage0front.Library(a, "", path.Join(Module, p.Dir()), p.Name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("linked %s: %w", p.Name, err)
 	}

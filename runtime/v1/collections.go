@@ -199,7 +199,7 @@ func SlicesFill[T any](out []T, xs []T) []T {
 func SlicesSlice[T any](xs []T, i int, j int) []T { return xs[i:j:j] }
 
 // SliceOfLen is a slice of n zero values, empty when n is negative: the
-// IR's presized fill (internal/sketch/lower ir_fill.go) makes a count
+// IR's presized fill (internal/stage0/lower ir_fill.go) makes a count
 // loop's slice at its final length, then fills it by index, where the
 // source appends one value per iteration to an empty slice. Small enough
 // for Go to inline, so a constant n is the slice's length where it is

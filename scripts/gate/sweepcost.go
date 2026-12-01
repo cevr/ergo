@@ -21,7 +21,7 @@ import (
 // for the sweep step's weight and timeout (sweepWeight). A swept run starts
 // from an empty Go build cache, so a test that builds Go takes far more
 // there than in the warm go test durations.json records:
-// internal/sketchfront recorded 2 s of test time and swept in 16 to 30
+// internal/stage0front recorded 2 s of test time and swept in 16 to 30
 // minutes, so its runs' deadline was the 30 minute floor, which three
 // sweeps of batch 18 passed under load. `-record-durations -sweeps`
 // writes it (writeSweepCosts).

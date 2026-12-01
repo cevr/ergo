@@ -26,7 +26,7 @@ const wallClockFloor = 10 * time.Second
 // floor: a test there compares no measured duration with any constant
 // (AGENTS.md, Tests: a growth or complexity guard counts work; it never
 // times).
-const sketchTests = "internal/sketch/"
+const sketchTests = "internal/stage0/"
 
 // floorOf is the shortest constant duration a test of the file name may
 // compare a measured duration with; 0 refuses every nonzero constant.
@@ -44,7 +44,7 @@ const wallClockAllow = "testdata/wallclock-allow.txt"
 // outside a benchmark compares a measured duration (time.Since, a
 // one-argument Sub, and what is computed from them in the same function)
 // with another measured duration (a ratio of two timings) or with a
-// constant duration under wallClockFloor, or, in internal/sketch, with any
+// constant duration under wallClockFloor, or, in internal/stage0, with any
 // nonzero constant (ts-test-rule, T7). Such a comparison passes on a
 // quiet host and fails on a loaded one. A row of the allow list admits one
 // function of one file and says why; a row that admits nothing fails too.

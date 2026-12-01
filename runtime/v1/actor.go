@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The body of the std package actor (docs/spec/runtime.md, Machines and

@@ -3,7 +3,7 @@ package v1
 import (
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Ref is sync.Ref[T], the body of the std package sync (docs/spec/stdlib.md,

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // GoHanded runs before an Ergo function value is handed to Go as an

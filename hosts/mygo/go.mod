@@ -1,4 +1,4 @@
-module ergo.local/prototype/hosts/mygo
+module github.com/cevr/ergo/hosts/mygo
 
 go 1.27.3
 
@@ -37,22 +37,22 @@ replace github.com/egoist/mygo/drawing => ./drawing
 // Ergo modules this one requires (grammar.md, Required
 // modules), from their folders in this repository.
 require (
-	ergo.local/prototype/examples/countergui v0.0.0
-	ergo.local/prototype/examples/editorgui v0.0.0
-	ergo.local/prototype/examples/dashgui v0.0.0
-	ergo.local/prototype/examples/drawgui v0.0.0
-	ergo.local/prototype/examples/starsgui v0.0.0
-	ergo.local/prototype/examples/todogui v0.0.0
+	github.com/cevr/ergo/examples/countergui v0.0.0
+	github.com/cevr/ergo/examples/editorgui v0.0.0
+	github.com/cevr/ergo/examples/dashgui v0.0.0
+	github.com/cevr/ergo/examples/drawgui v0.0.0
+	github.com/cevr/ergo/examples/starsgui v0.0.0
+	github.com/cevr/ergo/examples/todogui v0.0.0
 )
 
-replace ergo.local/prototype/examples/countergui => ../../examples/counter-gui
+replace github.com/cevr/ergo/examples/countergui => ../../examples/counter-gui
 
-replace ergo.local/prototype/examples/todogui => ../../examples/todo-gui
+replace github.com/cevr/ergo/examples/todogui => ../../examples/todo-gui
 
-replace ergo.local/prototype/examples/starsgui => ../../examples/stars-gui
+replace github.com/cevr/ergo/examples/starsgui => ../../examples/stars-gui
 
-replace ergo.local/prototype/examples/editorgui => ../../examples/editor-gui
+replace github.com/cevr/ergo/examples/editorgui => ../../examples/editor-gui
 
-replace ergo.local/prototype/examples/drawgui => ../../examples/draw-gui
+replace github.com/cevr/ergo/examples/drawgui => ../../examples/draw-gui
 
-replace ergo.local/prototype/examples/dashgui => ../../examples/dash-gui
+replace github.com/cevr/ergo/examples/dashgui => ../../examples/dash-gui

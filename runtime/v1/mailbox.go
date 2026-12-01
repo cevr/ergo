@@ -4,7 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // mailbox is an actor's inbox (MU18): Queue's contract (queue.go) for one

@@ -31,7 +31,7 @@ func render(s *Surface, prev []Form) string {
 	for _, m := range s.Measures {
 		fmt.Fprintf(&b, "| %s | %d | %s |\n", m.Name, m.Count, codeList(m.Names))
 	}
-	fmt.Fprintf(&b, "\nUses count tokens, so neither a comment nor a string, in the %d `.ergo` files under `examples/`, `internal/sketch/std/` and `modules/` (testdata left out; %d that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under %d uses at two counts in a row is for the owner: delete or teach.\n\n", s.Files, s.Skipped, probation)
+	fmt.Fprintf(&b, "\nUses count tokens, so neither a comment nor a string, in the %d `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; %d that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under %d uses at two counts in a row is for the owner: delete or teach.\n\n", s.Files, s.Skipped, probation)
 	b.WriteString("| Form | Kind | Uses | Names | Previous | Note |\n| --- | --- | --- | --- | --- | --- |\n")
 	for _, f := range s.Forms {
 		previous, note := "", ""

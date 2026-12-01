@@ -89,7 +89,7 @@ func importedRecord(owner fnb, t dense.ID[store.TKey]) option.Option[importedRec
 
 // runtimeDefinedType is the Go spelling of name when it is a defined
 // scalar type bound to a runtime/v1 type (os's `extern go
-// ergo.local/prototype/runtime/v1.Code type Code int where …`): its target,
+// github.com/cevr/ergo/runtime/v1.Code type Code int where …`): its target,
 // as Go's builder writes it (a refinement is checked at construction, not
 // a type of its own); "" for any other declaration.
 func runtimeDefinedType(owner fnb, name string) string {
@@ -127,7 +127,7 @@ func runtimeDefinedType(owner fnb, name string) string {
 		return ""
 	}
 	let path = target[:dot]
-	let rt = "ergo.local/prototype/runtime/v1"
+	let rt = "github.com/cevr/ergo/runtime/v1"
 	if path == rt || strings.HasPrefix(path, rt+"/") { target } else { "" }
 }
 
@@ -169,7 +169,7 @@ func runtimeRecordType(owner fnb, name string) string {
 		return ""
 	}
 	let path = target[:dot]
-	let rt = "ergo.local/prototype/runtime/v1"
+	let rt = "github.com/cevr/ergo/runtime/v1"
 	if path == rt || strings.HasPrefix(path, rt+"/") { target } else { "" }
 }
 
@@ -244,7 +244,7 @@ func runtimeTypeDecl(owner fnb, name string) (string, bool, bool) {
 		return ("", false, false)
 	}
 	let path = target[:dot]
-	let rt = "ergo.local/prototype/runtime/v1"
+	let rt = "github.com/cevr/ergo/runtime/v1"
 	if path != rt && !strings.HasPrefix(path, rt+"/") {
 		return ("", false, false)
 	}
@@ -356,7 +356,7 @@ func hostShapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 		let f = st.k.Foreign[i]
 		if f.Qual == "go" && f.Arity == 0 {
 			if f.Name == "Error" {
-				return "ergo.local/prototype/runtime/v1.GoError"
+				return "github.com/cevr/ergo/runtime/v1.GoError"
 			}
 			if f.Name == "Any" {
 				return "any"

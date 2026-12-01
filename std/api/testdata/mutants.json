@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std api, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-jsonfirst-past-dashdash",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/api/cli.ergo",
+      "decl": "JSONFirst",
+      "from": "\t\tif a == \"--\" {\n\t\t\treturn args",
+      "to": "\t\tif a == \"--\" {\n\t\t\tcontinue",
+      "rule": "A --json after -- is a word, not the flag.",
+      "killers": [
+        "std/api:law:JSONFirstMakesTheFlagGlobal"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-jsonfirst-drops-command",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/api/cli.ergo",
+      "decl": "JSONFirst",
+      "from": ".Concat(args[0:i]).Concat(args[i+1:])",
+      "to": ".Concat(args[i+1:])",
+      "rule": "The words before the flag stay, in order.",
+      "killers": [
+        "std/api:law:JSONFirstMakesTheFlagGlobal"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

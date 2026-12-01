@@ -27,7 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/experimental/irspike"
 )
 
 func main() {

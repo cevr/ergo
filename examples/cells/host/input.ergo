@@ -5,7 +5,7 @@
 // other key goes to the view's OnKey.
 
 import actor
-import ergo.local/prototype/examples/cells/grid
+import github.com/cevr/ergo/examples/cells/grid
 import option
 import queue
 import term

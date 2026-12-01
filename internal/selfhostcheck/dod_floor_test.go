@@ -16,11 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // TestCompilerDoDFloor enforces the compiler's static Data-Oriented Design

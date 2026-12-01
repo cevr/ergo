@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 // A package's mutants are judged in bounded work (GT-BOUND: the runner ran
-// out of its 90 minutes on internal/sketch/check in the coverage pass, which
+// out of its 90 minutes on internal/stage0/check in the coverage pass, which
 // measured every test of five suites before it judged one row).
 //
 // Phase A needs no coverage. Each test a selected row names (its killers,

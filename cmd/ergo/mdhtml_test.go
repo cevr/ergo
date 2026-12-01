@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestMdhtmlAgreesWithControl is the correctness property of

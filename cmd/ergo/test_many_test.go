@@ -16,7 +16,7 @@ import (
 // Each prints under its own package line, B's failure does not stop A,
 // and the run exits 1; a pattern among the targets tests each package
 // below it. A target named twice is a usage error. Mutant
-// test-many-stops-at-a-failure (internal/sketch/lower/testdata/mutants.json).
+// test-many-stops-at-a-failure (internal/stage0/lower/testdata/mutants.json).
 func TestTestTakesSeveralTargets(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{

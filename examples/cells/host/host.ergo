@@ -15,7 +15,7 @@
 
 import actor
 import arena
-import ergo.local/prototype/examples/cells/grid
+import github.com/cevr/ergo/examples/cells/grid
 import option
 import queue
 import strings

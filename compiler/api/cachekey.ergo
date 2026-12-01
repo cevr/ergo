@@ -1,8 +1,8 @@
 import compiler/cachekey
 
 // The driver's cache keys (compiler/cachekey) for a Go host. The agreement
-// properties TestKeysAgreeWithErgo (internal/sketch/lawcache) and
-// TestActionKeysAgreeWithErgo (internal/sketch/build) compare them with the
+// properties TestKeysAgreeWithErgo (internal/stage0/lawcache) and
+// TestActionKeysAgreeWithErgo (internal/stage0/build) compare them with the
 // Go keys on the same parts.
 
 // KeyFields is cachekey.Fields of names[i], values[i] pairs, or "" when

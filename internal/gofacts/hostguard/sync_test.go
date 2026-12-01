@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestSyncCallbacksHold is the guard of v1.GoSyncCallbacks(): every row has

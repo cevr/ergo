@@ -126,15 +126,15 @@ var Hosts = []Effect{
 	// bound to these (gobind.ValueResults), which read Go's interface
 	// result once, on the implementation os returns, into a struct the
 	// caller owns; so no row vouches for an interface method.
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.Stat", Reason: "it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct", Source: "07a2c004939a"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.Lstat", Reason: "it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct", Source: "b90166fec086"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.ReadDir", Reason: "it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice", Source: "66ec26573280"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.Stat", Reason: "it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct", Source: "07a2c004939a"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.Lstat", Reason: "it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct", Source: "b90166fec086"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.ReadDir", Reason: "it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice", Source: "66ec26573280"},
 	// The targets of (*os.File).Stat, ReadDir and Readdir's bindings
 	// (S2-FILE-B): each calls the method once on the caller's handle and
 	// copies its values; none keeps the handle.
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.FileStat", Reason: "it calls Stat on its open file's handle and copies the five values of its result into a new struct", Source: "9d2c981cc12d"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.FileReadDir", Reason: "it calls ReadDir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's name, kind and type into a new slice", Source: "3fb32a005db0"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.FileReaddir", Reason: "it calls Readdir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's five values into a new slice", Source: "334a0ad29d37"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.FileStat", Reason: "it calls Stat on its open file's handle and copies the five values of its result into a new struct", Source: "9d2c981cc12d"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir", Reason: "it calls ReadDir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's name, kind and type into a new slice", Source: "3fb32a005db0"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir", Reason: "it calls Readdir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's five values into a new slice", Source: "334a0ad29d37"},
 	// The open files (HOST-ROW-3 slice 2): Open, Create and OpenFile
 	// return the one handle they open, which the caller owns (a go.Ref
 	// resource: its Close takes it); each method reads or changes the
@@ -167,8 +167,8 @@ var Hosts = []Effect{
 	// Host process and filesystem metrics (std/host).
 	{Target: "runtime.NumCPU", Reason: "it returns the number of logical CPUs reported by the operating system at process startup", Source: "9ef49458017b"},
 	{Target: "os.Getpagesize", Reason: "it returns the operating system's memory page size", Source: "e147c7c13ec8"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.Statfs", Reason: "it calls syscall.Statfs on one path and copies the volume total, free and available byte counts into a new struct", Source: "73314a4cd754"},
-	{Target: "ergo.local/prototype/runtime/v1/hostfs.Getfsstat", Reason: "it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere)", Source: "072e63cf1ed8"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.Statfs", Reason: "it calls syscall.Statfs on one path and copies the volume total, free and available byte counts into a new struct", Source: "73314a4cd754"},
+	{Target: "github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat", Reason: "it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere)", Source: "072e63cf1ed8"},
 }
 
 // HostOf is the host row of target, if it has one.

@@ -30,10 +30,10 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/hostsyntax"
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/sketchtest"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/hostsyntax"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 func main() {
@@ -138,14 +138,14 @@ func sources(seed uint64) []string {
 			return err
 		}))
 	}
-	positive, err := sketchtest.Positive()
+	positive, err := fixtures.Positive()
 	check(err)
 	for _, in := range positive {
 		inputs = append(inputs, in.Src)
 	}
 	r := rand.New(rand.NewPCG(seed, 0x5e1f))
 	for i, src := range inputs[:len(inputs):len(inputs)] {
-		if p, ok := sketchtest.Perturb(src, seed+uint64(i)); ok {
+		if p, ok := fixtures.Perturb(src, seed+uint64(i)); ok {
 			inputs = append(inputs, p)
 		}
 		inputs = append(inputs, edit(r, src))
@@ -157,7 +157,7 @@ func sources(seed uint64) []string {
 		}
 		inputs = append(inputs, string(b))
 	}
-	_, superseded, err := sketchtest.Corpus()
+	_, superseded, err := fixtures.Corpus()
 	check(err)
 	for _, in := range superseded {
 		inputs = append(inputs, in.Src)
@@ -198,7 +198,7 @@ func sources(seed uint64) []string {
 	for i := range 400 {
 		src := generate(g)
 		inputs = append(inputs, src)
-		if p, ok := sketchtest.Perturb(src, seed+uint64(i)); ok {
+		if p, ok := fixtures.Perturb(src, seed+uint64(i)); ok {
 			inputs = append(inputs, p)
 		}
 		inputs = append(inputs, edit(g, src))

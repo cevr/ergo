@@ -26,7 +26,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/cases"
+	"github.com/cevr/ergo/internal/cases"
 )
 
 func main() {

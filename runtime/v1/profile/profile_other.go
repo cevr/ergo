@@ -5,7 +5,7 @@ package profile
 import (
 	"runtime"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // ProfileRead refuses: the counters are read through perf_event_open,

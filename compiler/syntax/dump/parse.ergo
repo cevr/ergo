@@ -1,6 +1,6 @@
 // Package dump writes the canonical dumps of compiler/syntax's scan and
 // parse of one source: the text the agreement tests compare with the Go
-// scanner's and parser's (internal/sketch/syntax), and the output of
+// scanner's and parser's (internal/stage0/syntax), and the output of
 // cmd/scandump and cmd/parsedump. It is the root of the linked package
 // internal/linked/compiler, through compiler/api: Go calls Parse and Scan. Every function is pure.
 
@@ -464,7 +464,7 @@ func guard(d mut dumper, depth int, id dense.ID[syntax.Node]) {
 // Parse is the canonical dump of one parse of src: "G pos end n" per
 // comment group and a line per node ("depth Kind pos end fields"), or
 // the diagnostic "E code offset length line column msg". The decoder
-// property (internal/sketch/syntax, TestDecodeAgreesWithView) prints the
+// property (internal/stage0/syntax, TestDecodeAgreesWithView) prints the
 // decoded Go tree in the same form.
 func Parse(src string) string {
 	let p = syntax.Parse(src)

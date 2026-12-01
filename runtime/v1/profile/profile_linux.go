@@ -19,7 +19,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // perfAttr is the kernel's struct perf_event_attr up to sample_max_stack

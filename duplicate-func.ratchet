@@ -1,6 +1,6 @@
 . exact 122 similar 110
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
-. group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/sketchfront/tree.ergo:isRootID
+. group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/stage0front/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
 . group exact compiler/build/input.ergo:emptyBuckets compiler/build/pin.ergo:emptyPinBuckets compiler/fingerprint/fingerprint.ergo:zeroBuckets compiler/format/align.ergo:allocZero32 compiler/graphrows/graphrows.ergo:seedEmptyBucket
 . group exact compiler/build/input.ergo:fnvHash compiler/fingerprint/fingerprint.ergo:hashStr compiler/graphrows/graphrows.ergo:hashStr compiler/objfmt/buf.ergo:fnvHashStr
@@ -60,9 +60,9 @@
 . group exact compiler/mutants/ledger.ergo:jsonKind examples/jsonv/json/value.ergo:Kind
 . group exact compiler/nativelower/lower.ergo:rcAt compiler/wasmlower/heap.ergo:rcAt
 . group exact compiler/producer/codesign.ergo:bytesEqual compiler/toolchain/sumdb.ergo:bytesEq
-. group exact compiler/sketchfront/evaluate.ergo:u64DecimalStr compiler/testexec/harness.ergo:u64Decimal
-. group exact compiler/sketchtest/rng.ergo:IntN compiler/uiskipgen/pcg.ergo:IntN
-. group exact compiler/sketchtest/rng.ergo:NextUint64 compiler/uiskipgen/pcg.ergo:NextUint64
+. group exact compiler/stage0front/evaluate.ergo:u64DecimalStr compiler/testexec/harness.ergo:u64Decimal
+. group exact compiler/fixtures/rng.ergo:IntN compiler/uiskipgen/pcg.ergo:IntN
+. group exact compiler/fixtures/rng.ergo:NextUint64 compiler/uiskipgen/pcg.ergo:NextUint64
 . group exact compiler/tsffi/contract.ergo:IsIdent examples/jsonv/schema/validate.ergo:isWord
 . group exact compiler/uiskipgen/uiskipgen.ergo:writeIndent examples/twig/syntax/print.ergo:indent
 . group exact docs/specs/atlas/models/boardhost/boardhost.ergo:hi modules/board/models/tasks/tasks.ergo:wi
@@ -128,11 +128,11 @@
 . group similar compiler/build/toolchain.ergo:TargetLevel examples/tn1/suite/score.ergo:Least modules/image/raster/image.ergo:SampleBytes
 . group similar compiler/check/bind/collect.ergo:text compiler/eval/compile.ergo:textOfNameNode
 . group similar compiler/check/expr/pkg.ergo:shaped compiler/check/types/kinds.ergo:funcs
-. group similar compiler/cmd/bindcdump/main.ergo:main compiler/cmd/binddump/main.ergo:main compiler/cmd/checkdump/main.ergo:main compiler/cmd/exprdump/main.ergo:main compiler/cmd/folddump/main.ergo:main compiler/cmd/footdump/main.ergo:main compiler/cmd/gobinddump/main.ergo:main compiler/cmd/hashdump/main.ergo:main compiler/cmd/incdump/main.ergo:main compiler/cmd/inferdump/main.ergo:main compiler/cmd/irdump/main.ergo:main compiler/cmd/lintdump/main.ergo:main compiler/cmd/parsedump/main.ergo:main compiler/cmd/rccost/main.ergo:main compiler/cmd/scandump/main.ergo:main compiler/cmd/sketchfrontdump/main.ergo:main compiler/cmd/tooldump/main.ergo:main compiler/cmd/typedump/main.ergo:main examples/confparse/cmd/confparse/main.ergo:main examples/csvreport/cmd/csvreport/main.ergo:main examples/deps/cmd/deps/main.ergo:main examples/toktree/cmd/toktree/main.ergo:main
+. group similar compiler/cmd/bindcdump/main.ergo:main compiler/cmd/binddump/main.ergo:main compiler/cmd/checkdump/main.ergo:main compiler/cmd/exprdump/main.ergo:main compiler/cmd/folddump/main.ergo:main compiler/cmd/footdump/main.ergo:main compiler/cmd/gobinddump/main.ergo:main compiler/cmd/hashdump/main.ergo:main compiler/cmd/incdump/main.ergo:main compiler/cmd/inferdump/main.ergo:main compiler/cmd/irdump/main.ergo:main compiler/cmd/lintdump/main.ergo:main compiler/cmd/parsedump/main.ergo:main compiler/cmd/rccost/main.ergo:main compiler/cmd/scandump/main.ergo:main compiler/cmd/stage0frontdump/main.ergo:main compiler/cmd/tooldump/main.ergo:main compiler/cmd/typedump/main.ergo:main examples/confparse/cmd/confparse/main.ergo:main examples/csvreport/cmd/csvreport/main.ergo:main examples/deps/cmd/deps/main.ergo:main examples/toktree/cmd/toktree/main.ergo:main
 . group similar compiler/cmd/binddump/main.ergo:read compiler/cmd/checkdump/main.ergo:read compiler/cmd/evaldump/main.ergo:readFileText compiler/cmd/exprdump/main.ergo:read compiler/cmd/folddump/main.ergo:read compiler/cmd/footdump/main.ergo:read compiler/cmd/inferdump/main.ergo:read compiler/cmd/irdump/main.ergo:read compiler/cmd/lintdump/main.ergo:read compiler/cmd/parsedump/main.ergo:read compiler/cmd/scandump/main.ergo:read compiler/cmd/testplandump/main.ergo:readFileText compiler/cmd/typedump/main.ergo:read examples/extract/cmd/extract/main.ergo:load
 . group similar compiler/cmd/exprdump/main.ergo:unitOf compiler/cmd/footdump/main.ergo:unitOf
 . group similar compiler/cmd/gendump/main.ergo:main examples/clientgen/cmd/clientgen/main.ergo:main examples/fieldnotes/cmd/fieldnotes/main.ergo:main examples/ssg/cmd/ssg/main.ergo:main
-. group similar compiler/cmd/gobinddump/main.ergo:readFileText compiler/cmd/sketchfrontdump/main.ergo:readFileOrExit
+. group similar compiler/cmd/gobinddump/main.ergo:readFileText compiler/cmd/stage0frontdump/main.ergo:readFileOrExit
 . group similar compiler/cmd/ledgerdump/main.ergo:readText compiler/cmd/nativebuild/main.ergo:read compiler/cmd/nativeobj/main.ergo:read
 . group similar compiler/cmd/nativeab/capture.ergo:flagOf compiler/cmd/nativebuild/main.ergo:flag
 . group similar compiler/cmd/nativeagree/main.ergo:write examples/tn1-lint/cmd/tn1-lint/main.ergo:write
@@ -146,7 +146,7 @@
 . group similar compiler/graphrows/graphrows.ergo:NodeKindName compiler/machinegraph/graph.ergo:DecisionName compiler/receipt/access.ergo:kindName
 . group similar compiler/graphrows/workspace.ergo:defaultAlias compiler/testexec/discover.ergo:baseIdent
 . group similar compiler/lawfix/graph.ergo:IsExported compiler/testplan/package.ergo:isUnexportedName
-. group similar compiler/lint/types.ergo:SeverityName compiler/sketchfront/graph.ergo:DeclKindName compiler/sketchfront/graph.ergo:NodeKindName
+. group similar compiler/lint/types.ergo:SeverityName compiler/stage0front/graph.ergo:DeclKindName compiler/stage0front/graph.ergo:NodeKindName
 . group similar compiler/obs/obsapi/api.ergo:OpOf examples/pipeline/pipeline/pipelineapi/api.ergo:OpOf
 . group similar compiler/obs/segment.ergo:crcText modules/atlas/stateimage/crc.ergo:crcText
 . group similar compiler/obs/segment.ergo:ieeeTable modules/atlas/stateimage/crc.ergo:crcTable

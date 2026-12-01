@@ -16,8 +16,8 @@ import (
 	"slices"
 	"sync"
 
-	"ergo.local/prototype/internal/gofacts"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/gofacts"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // Seed is the seed of the pure guard's drawn arguments.

@@ -9,7 +9,7 @@ decide when a request is answered without doing the work again.
 
 A request that changed nothing since its last answer is answered from the
 store: it parses, checks, lowers, compiles, links and starts nothing
-(compile-speed plan CS2, and CS8 for `ergo test`; `internal/sketchfront/warm.go`,
+(compile-speed plan CS2, and CS8 for `ergo test`; `internal/stage0front/warm.go`,
 `cmd/ergo/warm.go`).
 
 1. **The request key.** A request is its command (`build`, `run`, `check`
@@ -26,7 +26,7 @@ store: it parses, checks, lowers, compiles, links and starts nothing
    `GOEXPERIMENT` turns on, from the environment or the go env file, since
    they choose a module's Go body files (docs/spec/interop.md, Trusted Go
    3). The output path is not part of it. A table classifies the
-   variables (`warmEnv`, `internal/sketchfront/warm.go`). An answer
+   variables (`warmEnv`, `internal/stage0front/warm.go`). An answer
    variable is in the key: the target, the Go build's flags, the toolchain
    and the checker's switches. A location variable is left out: caches,
    temporary folders (the run budget gives each run its own `GOTMPDIR`),
@@ -175,7 +175,7 @@ imported package outside a sub-folder request). After every edit it checks:
 
 What a pin compiles the same way on every machine ships built, so a cold
 build downloads it instead of compiling it (compile-speed plan §3.3, CS3;
-`internal/pinset`, `internal/sketch/build/pin.go`,
+`internal/pinset`, `internal/stage0/build/pin.go`,
 `internal/toolchain/pin.go`). A pin is the Go release, the IR patch digest
 (`toolchain/ir/lock`) and the flags a build compiles with.
 
@@ -244,7 +244,7 @@ build downloads it instead of compiling it (compile-speed plan §3.3, CS3;
 After an edit, a package whose check would come out as it did last time need
 not be checked again: its source is the same and so is everything it sees of
 its imports. Three fingerprints per package decide it (compile-speed plan
-§5.3, CS5a; `internal/sketch/check/fingerprint.go` computes them, `internal/sketch/fingerprint` compares them). Today they decide only.
+§5.3, CS5a; `internal/stage0/check/fingerprint.go` computes them, `internal/stage0/fingerprint` compares them). Today they decide only.
 The check still runs every package: a package's snapshot names its imports'
 objects by global id, so it cannot outlive a new check of an import, and
 reuse waits on references by name (CS5b).
@@ -315,13 +315,13 @@ A workspace is the modules below one folder, its root (MONOREPO WS1). A
 command that names `DIR/...` (`check`, `test`, `fmt`, `lint`, `graph
 export`) runs over the workspace at `DIR` when `DIR` holds an `ergo.work`
 or no module holds `DIR`; inside a module it takes that module's packages
-below `DIR`, as before. `internal/sketchfront.DiscoverWorkspace` finds it.
+below `DIR`, as before. `internal/stage0front.DiscoverWorkspace` finds it.
 Inside a module, `DIR/...` uses the same admission rule as discovery: it
 leaves out `testdata`, hidden and `_` folders and, since WS1, also
 `node_modules` and `vendor`, and `ergo.bind`, the module's Go bindings,
 which `import go` reads and no walk checks as a package
 ([interop](interop.md#go-modules) 2). It is one rule,
-`sketchfront.AdmitFolder`, for every walk: `check`, `test`, `fmt`,
+`stage0front.AdmitFolder`, for every walk: `check`, `test`, `fmt`,
 `lint`, the task runner's members and the gate task's key (which still hashes
 the root's `ergo.bind` files, as inputs). A package named by its folder
 (`ergo check app/vendor/x`) still checks: the rule chooses what a

@@ -319,7 +319,7 @@
 // # The Ergo text
 //
 // ErgoText emits the Ergo signatures of the Go package (<header>.ergo). The
-// text is provisional: it parses with internal/sketch/syntax and is in
+// text is provisional: it parses with internal/stage0/syntax and is in
 // canonical internal/hostsyntax form, and the checker does not read it
 // yet. It holds:
 //

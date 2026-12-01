@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/experimental/irspike"
 )
 
 // declRow is the DECL receipt of one program (plan-tier q134): the work of

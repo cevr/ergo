@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // ExecReplace is the body of exec.Replace: this process becomes the

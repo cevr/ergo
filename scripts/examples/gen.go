@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/genmark"
+	"github.com/cevr/ergo/internal/genmark"
 )
 
 // generated is the kind and argument of `ergo gen KIND --check` for one

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	kp "ergo.local/prototype/internal/experimental/kernelprobe"
+	kp "github.com/cevr/ergo/internal/experimental/kernelprobe"
 )
 
 type engineSpec struct {
