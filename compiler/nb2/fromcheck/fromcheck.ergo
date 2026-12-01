@@ -54,22 +54,22 @@ type loop { brk int, cont int }
 
 // Fb is one function's lowering.
 type Fb {
-	pkg     int,
-	d       load.Typed,
-	file    int,
-	p       syntax.Parsed,
-	types   dense.Side[store.PNode, dense.Opt[store.TKey]],
-	callAt  dense.Side[store.PNode, int],
-	instAt  dense.Side[store.PNode, int],
-	subst   []int,
-	code    []mir.Ins,
-	locals  []int,
-	labels  int,
-	vars    Map[int, int],
-	loops   []loop,
-	result  int,
-	failset []int,
-	params  int,
+	pkg      int,
+	d        load.Typed,
+	file     int,
+	p        syntax.Parsed,
+	types    dense.Side[store.PNode, dense.Opt[store.TKey]],
+	callAt   dense.Side[store.PNode, int],
+	instAt   dense.Side[store.PNode, int],
+	subst    []int,
+	code     []mir.Ins,
+	locals   []int,
+	labels   int,
+	vars     Map[int, int],
+	loops    []loop,
+	result   int,
+	failset  []int,
+	params   int,
 	handlers []handler,
 }
 
@@ -218,7 +218,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	try lowerBody(pb, &fb, body)
 	let mut muts = []bool{}
 	for i in 0..n {
-		muts = muts.Append(i < f.Rows.Len() && false)
+		muts = muts.Append(store.KindOfType(s, ops[i]) == store.KPointer)
 	}
 	mir.Func{Name: pb.paths[pkg] + "." + nameText(p, f.Name), Params: n, Locals: fb.locals, Result: fb.result, Fails: fb.failset, Code: fb.code, Labels: fb.labels, MutArgs: muts}
 }

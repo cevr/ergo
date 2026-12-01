@@ -51,6 +51,8 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
 		try lowerExpr(pb, fb, pe.X, want)
+	case syntax.StarExpr as st:
+		try lowerExpr(pb, fb, st.X, want)
 	case syntax.BasicLit as bl:
 		try basicLit(pb, fb, n, bl, want)
 	case syntax.Name as nm:
@@ -189,11 +191,11 @@ func parseInt(raw string) int fails Refused {
 	let mut v = 0
 	for i in 0..body.Len() {
 		let c = body[i]
-		let dg = if c >= '0' && c <= '9' { int(c - '0') } else if c >= 'a' && c <= 'f' { int(c - 'a') + 10 } else if c >= 'A' && c <= 'F' { int(c - 'A') + 10 } else { 99 }
+		let dg = if c >= '0' && c <= '9' { int(c - '0') } else if c >= 'a' && c <= 'f' { int(c-'a') + 10 } else if c >= 'A' && c <= 'F' { int(c-'A') + 10 } else { 99 }
 		if dg >= base {
 			return refuse("literal: integer \(raw)")
 		}
-		v = v * base + dg
+		v = v*base + dg
 	}
 	v
 }
@@ -309,12 +311,15 @@ func binOp(tk uint8) int {
 
 func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, want int) int fails Refused {
 	let tk = syntax.TokKind(fb.p, u.Op)
+	if tk == syntax.And {
+		return try mutPlace(pb, fb, u.X)
+	}
 	let t = try litType(pb, *fb, n, want, -1)
 	if tk == syntax.Sub {
 		match syntax.ViewOf(fb.p.Tree, u.X) {
 		case syntax.BasicLit as bl:
 			if syntax.TokKind(fb.p, bl.Tok) == syntax.Int && t >= 0 && pb.tab.Types[t].Kind != mir.KFloat {
-				return constInt(fb, t, 0 - (try parseInt(syntax.TokText(fb.p, bl.Tok))))
+				return constInt(fb, t, 0-(try parseInt(syntax.TokText(fb.p, bl.Tok))))
 			}
 		case _:
 		}

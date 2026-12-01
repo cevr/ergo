@@ -14,8 +14,10 @@ import strings
 type V { N int, F float64, S string, Xs []V }
 
 // Result is how a run ended: a value, a failure (Fail the index into the
-// function's failure set, V its value) or a defect (Msg its report line).
-type Result { Kind int, V V, Fail int, Msg string }
+// function's failure set, V its value) or a defect (Msg its report line);
+// Muts holds the function's parameters as they ended when it has a mut
+// one (core.ergo: mutsOut), none otherwise.
+type Result { Kind int, V V, Fail int, Msg string, Muts []V }
 
 let RValue = 0
 let RFail = 1
@@ -48,7 +50,7 @@ func New(p mir.Program, steps int) Machine {
 	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps}
 }
 
-func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg} }
+func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
 
 // wrap is n as the integer type ty holds it: truncated to its width,
 // sign-extended when signed.
@@ -129,6 +131,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if r.Kind == RDefect {
 				return r
 			}
+			writeBack(&ls, ins.Xs, m.P.Funcs[ins.A], r)
 			if r.Kind == RFail {
 				if ins.B < 0 {
 					return defect("nb2 interp: unhandled failure")
@@ -212,9 +215,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OBranch {
 			pc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
 		} else if op == mir.ORet {
-			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: ""}
+			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls)}
 		} else if op == mir.OFail {
-			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: ""}
+			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls)}
 		} else if op == mir.ODefect {
 			return defect(m.P.Strs[ins.A])
 		} else if op == mir.OFuncRef {
@@ -235,7 +238,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			return defect("nb2 interp: unknown op \(op)")
 		}
 	}
-	Result{Kind: RValue, V: unit(), Fail: -1, Msg: ""}
+	Result{Kind: RValue, V: unit(), Fail: -1, Msg: "", Muts: mutsOut(f, ls)}
 }
 
 // Defect is a run's defect raised inside an operation.

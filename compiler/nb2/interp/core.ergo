@@ -1,0 +1,28 @@
+import compiler/nb2/mir
+
+// mutsOut is the parameters of f as they ended (ls its locals) when f has
+// a mut parameter, none when it has none: what a call writes back.
+func mutsOut(f mir.Func, ls []V) []V {
+	for m in f.MutArgs {
+		if m {
+			return ls[0:f.Params]
+		}
+	}
+	[]V{}
+}
+
+// writeBack gives each mut argument of a call of callee (xs the caller's
+// argument locals) the value the callee's parameter ended with, after the
+// call's value exit and after its failure exit alike: a mut parameter is
+// exclusive access to the caller's place, so copying in and out is the
+// same as passing the place's address.
+func writeBack(ls mut []V, xs []int, callee mir.Func, r Result) {
+	if r.Muts.Len() == 0 {
+		return
+	}
+	for i, m in callee.MutArgs {
+		if m && i < xs.Len() {
+			(*ls)[xs[i]] = r.Muts[i]
+		}
+	}
+}

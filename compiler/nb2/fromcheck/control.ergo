@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -238,14 +239,9 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
 			return
 		}
-		let l = try varOf(*fb, a.Lhs)
-		let t = fb.locals[l]
-		let v = try exprTo(pb, fb, a.Rhs, if op == mir.BShl || op == mir.BShr { -1 } else { t })
-		if op == 0 {
-			emit(fb, ins(mir.OMove, l, v, -1, -1))
-		} else {
-			emit(fb, ins(mir.OBin, l, l, v, op))
-		}
+		try assignLocal(pb, fb, try varOf(*fb, a.Lhs), a.Rhs, op)
+	case syntax.StarExpr:
+		try assignLocal(pb, fb, try placeOf(pb, fb, a.Lhs), a.Rhs, op)
 	case syntax.SelectorExpr as se:
 		let base = try placeOf(pb, fb, se.X)
 		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
@@ -280,6 +276,47 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 	}
 }
 
+// argTo is the local a call passes for the argument an of the parameter
+// whose type is pk in the caller's pool (pt its mir type): for a mut
+// parameter the place's own local, which the call writes back (mutsOut).
+func argTo(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], pk dense.ID[store.TKey], pt int) int fails Refused {
+	if store.KindOfType(fb.d.S, pk) == store.KPointer {
+		return try mutPlace(pb, fb, an)
+	}
+	try exprTo(pb, fb, an, pt)
+}
+
+// mutPlace is the local a mut argument (&x, or a receiver x) names: a
+// local variable or a mut parameter, passed as itself.
+func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.ParenExpr as pe:
+		try mutPlace(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try mutPlace(pb, fb, st.X)
+	case syntax.UnaryExpr as u:
+		if syntax.TokKind(fb.p, u.Op) != syntax.And {
+			return refuse("mut: an argument that is no place")
+		}
+		try mutPlace(pb, fb, u.X)
+	case syntax.Name:
+		try varOf(*fb, n)
+	case _:
+		refuse("mut: a nested place as a mut argument")
+	}
+}
+
+// assignLocal stores rhs (op it with the old value unless op is 0) in l.
+func assignLocal(pb mut Pb, fb mut Fb, l int, rhs dense.ID[syntax.Node], op int) fails Refused {
+	let t = fb.locals[l]
+	let v = try exprTo(pb, fb, rhs, if op == mir.BShl || op == mir.BShr { -1 } else { t })
+	if op == 0 {
+		emit(fb, ins(mir.OMove, l, v, -1, -1))
+	} else {
+		emit(fb, ins(mir.OBin, l, l, v, op))
+	}
+}
+
 // placeOf is the local an assignment's base names: a local variable
 // (one level: a.F = v, xs[i] = v).
 func placeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
@@ -288,6 +325,8 @@ func placeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		try varOf(*fb, n)
 	case syntax.ParenExpr as pe:
 		try placeOf(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try placeOf(pb, fb, st.X)
 	case _:
 		refuse("assign: a nested place")
 	}
