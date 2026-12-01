@@ -804,7 +804,59 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		CompileExprNode(prog, ctx, fb, syntax.StarExprOf(p.Tree, u).X, TypeVoid, false)
 		return
 	}
+	if placeRootedInLocal(*ctx, *fb, u) {
+		let t = ResolveExprType(prog, ctx, *fb, u, TypeVoid)
+		CompileExprNode(prog, ctx, fb, u, t, false)
+		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), t, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, fullNode)
+		EmitOp(prog, OpAddrLocal, uint8(0), tmp, uint32(0), InternPointer(&prog.Types, t), fb.File, fullNode)
+		fb.Writebacks = fb.Writebacks.Append(Writeback{Slot: tmp, Place: u})
+		return
+	}
 	CompileExprNode(prog, ctx, fb, target, TypeVoid, false)
+}
+
+// placeRootedInLocal reports whether u is a field or index place (p.f,
+// xs[i], p.f[i].g) whose root is a local or a captured variable.
+func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) bool {
+	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let mut cur = u
+	let mut steps = 0
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else {
+			break
+		}
+		steps = steps + 1
+	}
+	if steps == 0 || syntax.KindOf(tr, cur) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)) {
+	case bind.Declared as d:
+		let lk = LocalDefKey(d.At)
+		fb.LocalByDef.Get(lk) != option.None || fb.CapByDef.Get(lk) != option.None
+	case _:
+		false
+	}
+}
+
+// flushWritebacks copies each borrowed place's slot from the from-th on
+// back into its place, after the call that borrowed them.
+func flushWritebacks(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, from int, callNode dense.ID[syntax.Node]) {
+	if fb.Writebacks.Len() <= from {
+		return
+	}
+	let pending = fb.Writebacks[from:fb.Writebacks.Len()]
+	fb.Writebacks = fb.Writebacks[0:from]
+	for w in pending {
+		compilePlaceChainAssign(prog, ctx, fb, w.Place, w.Place, uint8(0), callNode, int64(w.Slot))
+	}
 }
 
 func compileUnaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -1379,6 +1431,12 @@ func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileCallExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
+	let from = fb.Writebacks.Len()
+	compileCallExprBody(prog, ctx, fb, id, wantType)
+	flushWritebacks(prog, ctx, fb, from, id)
+}
+
+func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
@@ -1557,6 +1615,18 @@ func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list sy
 		return store.KindOfName(ctx.S, nm) == 3
 	}
 	false
+}
+
+// The smallest repro of the parser's lost tree (wf10 TESTEXEC-RUNS-BODIES:
+// syntax.Parse gave a tree of 0 nodes in the self-built evaluator, and a
+// compiler/lint test failed that bin/ergo passes): a borrow of a field or
+// an element, &p.tree or &xs[i], passed a copy, so the callee's writes
+// were lost.
+test BorrowOfAPlaceReachesThePlace {
+	let src = "type Tree { n int, kind []int }\n\ntype Parser { tree Tree, i int }\n\nfunc row(t mut Tree, k int) int {\n\tlet i = t.n\n\tt.kind = t.kind.Append(k)\n\tt.n = i + 1\n\ti\n}\n\nfunc rec(t mut Tree, k int) int {\n\trow(t, k)\n}\n\nfunc step(p mut Parser) {\n\tlet _ = rec(&p.tree, 7)\n\tp.i = p.i + 1\n}\n\nfunc bump(n mut int) {\n\t*n = *n + 1\n}\n\ntest Borrows {\n\tlet mut p = Parser{tree: Tree{n: 0, kind: []int{}}, i: 0}\n\tstep(&p)\n\tstep(&p)\n\tlet mut xs = []int{1, 2}\n\tbump(&xs[1])\n\tassert p.tree.n == 2 && p.tree.kind.Len() == 2 && p.i == 2 && xs[1] == 3\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Borrows"
 }
 
 // The smallest repro of "unsupported binary operator 13 on () and int"

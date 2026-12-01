@@ -479,10 +479,10 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		EmitOp(prog, OpStoreDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		return
 	}
-	compilePlaceChainAssign(prog, ctx, fb, lhs, a.Rhs, binOp, id)
+	compilePlaceChainAssign(prog, ctx, fb, lhs, a.Rhs, binOp, id, int64(-1))
 }
 
-func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], binOp uint8, assignNode dense.ID[syntax.Node]) {
+func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], binOp uint8, assignNode dense.ID[syntax.Node], fromSlot int64) {
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let mut revNodes = []dense.ID[syntax.Node]{}
@@ -577,6 +577,8 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { curT }
 		CompileExprNode(prog, ctx, fb, rhs, rhsW, false)
 		EmitOp(prog, OpBinary, binOp, curT, uint32(0), uint32(0), fb.File, assignNode)
+	} else if fromSlot >= 0 {
+		EmitOp(prog, OpLoadLocal, uint8(0), uint32(fromSlot), uint32(0), uint32(0), fb.File, lhs)
 	} else {
 		CompileExprNode(prog, ctx, fb, rhs, curT, false)
 	}
