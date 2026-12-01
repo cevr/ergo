@@ -1,0 +1,240 @@
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// failsOf is the closed failure set of a fails row (the types it lists,
+// in order) of package at.
+func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	if store.KindOfType(d.S, row) != store.KRow {
+		return refuse("fails: row of kind \(store.KindOfType(d.S, row))")
+	}
+	let mut out = []int{}
+	for t in store.OperandsOf(d.S, row) {
+		out = out.Append(try typeIn(pb, at, t, subst))
+	}
+	out
+}
+
+// handler is where a call's failure goes: the try or catch around the
+// call node, its label, and (once the call is lowered) the local holding
+// the failure and the callee's failure set.
+type handler { node int, label int, local int, failset []int }
+
+// failUnion is the union of a failure set: the type of a local a caught
+// failure lands in (its tag the index into the set).
+func failUnion(pb mut Pb, failset []int) int {
+	let mut ks = []string{}
+	for f in failset {
+		ks = ks.Append(pb.tab.Types[f].Key)
+	}
+	let key = "fails{" + strings.Join(ks, "|") + "}"
+	match mir.Find(pb.tab, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: "fails", Variants: failset})
+	i
+}
+
+// handlerFor is the handler of the call n of a callee failing with fails:
+// the innermost try or catch around n.
+func handlerFor(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) handler fails Refused {
+	let at = pnodeIx(*fb, n)
+	let mut j = fb.handlers.Len() - 1
+	for j >= 0 {
+		if fb.handlers[j].node == at {
+			let l = newLocal(fb, failUnion(pb, failset))
+			fb.handlers[j] = handler{..fb.handlers[j], local: l, failset: failset}
+			return fb.handlers[j]
+		}
+		j = j - 1
+	}
+	refuse("call: a fallible call with no try or catch around it")
+}
+
+func unparen(fb Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.ParenExpr as pe:
+		unparen(fb, pe.X)
+	case _:
+		n
+	}
+}
+
+// guarded lowers the call x with a handler and gives its value and the
+// handler as the call left it.
+func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, handler) fails Refused {
+	let c = unparen(*fb, x)
+	match syntax.ViewOf(fb.p.Tree, c) {
+	case syntax.CallExpr:
+	case _:
+		return refuse("try: of no call")
+	}
+	fb.handlers = fb.handlers.Append(handler{node: pnodeIx(*fb, c), label: newLabel(fb), local: -1, failset: []int{}})
+	let v = try lowerExpr(pb, fb, c, want)
+	let h = fb.handlers[fb.handlers.Len()-1]
+	fb.handlers = fb.handlers[0 : fb.handlers.Len()-1]
+	(v, h)
+}
+
+// tryExpr is try f(…): f's failure is the function's own, each widened to
+// the member of its fails row it is.
+func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, want int) int fails Refused {
+	let (v, h) = try guarded(pb, fb, te.X, want)
+	if h.local < 0 {
+		return v
+	}
+	let end = newLabel(fb)
+	jump(fb, end)
+	label(fb, h.label)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	for i, ft in h.failset {
+		let mut j = -1
+		for k, own in fb.failset {
+			if own == ft || variantIndexOf(*pb, own, ft) >= 0 {
+				j = k
+			}
+		}
+		if j < 0 {
+			return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
+		}
+		let iv = constInt(fb, mir.TInt, i)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+		let hit = newLabel(fb)
+		let miss = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, hit, miss))
+		label(fb, hit)
+		let p = newLocal(fb, ft)
+		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+		let w = try coerce(pb, fb, p, fb.failset[j])
+		emit(fb, ins(mir.OFail, -1, w, j, -1))
+		label(fb, miss)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: try: no failure matched"), -1, -1))
+	label(fb, end)
+	v
+}
+
+func variantIndexOf(pb Pb, u int, v int) int {
+	if pb.tab.Types[u].Kind != mir.KUnion {
+		return -1
+	}
+	for i, x in pb.tab.Types[u].Variants {
+		if x == v {
+			return i
+		}
+	}
+	-1
+}
+
+// catchExpr is f(…) catch { case T as e: … }: the call's value, or the
+// arm of its failure's type; the arms' values join the call's.
+func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExpr, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let d = joinLocal(pb, fb, n, want)
+	let (v, h) = try guarded(pb, fb, ce.X, fb.locals[d])
+	if fb.locals[d] < 0 {
+		fb.locals[d] = fb.locals[v]
+	}
+	if fb.locals[d] != mir.TUnit {
+		let c = try coerce(pb, fb, v, fb.locals[d])
+		emit(fb, ins(mir.OMove, d, c, -1, -1))
+	}
+	let end = newLabel(fb)
+	jump(fb, end)
+	if h.local < 0 {
+		label(fb, end)
+		return d
+	}
+	label(fb, h.label)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	for a in 0..syntax.Len(ce.Arms) {
+		let arm = match syntax.ViewOf(tr, syntax.Item(tr, ce.Arms, a)) {
+		case syntax.CatchArm as ca:
+			ca
+		case _:
+			return refuse("catch: arm kind")
+		}
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		let k = syntax.Len(arm.Types)
+		for j in 0..k {
+			let p = syntax.Item(tr, arm.Types, j)
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			try failTest(pb, fb, p, h, tag, miss)
+			jump(fb, body)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, body)
+		try armList(pb, fb, d, arm.Body)
+		jump(fb, end)
+		label(fb, next)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
+	label(fb, end)
+	d
+}
+
+// failTest tests a catch arm's pattern (T, T as e, _, a | list) against
+// the caught failure: falls through on a match, else jumps to no.
+func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int) fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.AsPattern as ap:
+		let i = try failIndex(*pb, *fb, h, patName(*fb, ap.X))
+		try tagIs(fb, tag, i, no)
+		if text(*fb, ap.Name) != "_" {
+			let b = newLocal(fb, h.failset[i])
+			emit(fb, ins(mir.OPayload, b, h.local, -1, -1))
+			fb.vars = fb.vars.Put(pnodeIx(*fb, ap.Name), b)
+		}
+	case syntax.OrPattern as op:
+		let hit = newLabel(fb)
+		let k = syntax.Len(op.Alts)
+		for j in 0..k {
+			let miss = if j == k-1 { no } else { newLabel(fb) }
+			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss)
+			jump(fb, hit)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, hit)
+	case _:
+		let name = patName(*fb, p)
+		if name == "_" {
+			return
+		}
+		let i = try failIndex(*pb, *fb, h, name)
+		try tagIs(fb, tag, i, no)
+	}
+}
+
+func failIndex(pb Pb, fb Fb, h handler, name string) int fails Refused {
+	for i, f in h.failset {
+		if pb.tab.Types[f].Name == name {
+			return i
+		}
+	}
+	refuse("catch: \(name) is not a failure of the call")
+}
+
+func tagIs(fb mut Fb, tag int, i int, no int) fails Refused {
+	let iv = constInt(fb, mir.TInt, i)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, no))
+	label(fb, hit)
+}

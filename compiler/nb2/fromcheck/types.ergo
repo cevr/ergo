@@ -1,0 +1,192 @@
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/load
+import compiler/check/store
+import compiler/nb2/mir
+import dense
+import option
+import strings
+
+// basicType is the mir type of the checker's basic type n
+// (types.BasicName's order).
+func basicType(pb mut Pb, n int) int fails Refused {
+	if n == 1 {
+		return mir.TBool
+	}
+	if n == 2 {
+		return mir.TString
+	}
+	if n == 3 || n == 7 || n == 18 {
+		return mir.TInt
+	}
+	if n >= 4 && n <= 6 {
+		return mir.Int(&pb.tab, 1 << (n - 4), true)
+	}
+	if n == 8 || n == 12 || n == 13 {
+		return mir.Int(&pb.tab, 8, false)
+	}
+	if n >= 9 && n <= 11 {
+		return mir.Int(&pb.tab, 1 << (n - 9), false)
+	}
+	if n == 14 {
+		return mir.Float(&pb.tab, 4)
+	}
+	if n == 15 {
+		return mir.Float(&pb.tab, 8)
+	}
+	refuse("type: basic \(n)")
+}
+
+// typeIn is the mir type of the checker's type t of the package at, whose
+// type parameters stand for subst.
+func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
+	let d = try typedAt(pb, at)
+	let s = d.S
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return try basicType(pb, store.ArgOf(s, t))
+	}
+	if kind == store.KOwn || kind == store.KEntry {
+		return try typeIn(pb, at, store.OperandsOf(s, t)[0], subst)
+	}
+	if kind == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i < subst.Len() {
+			return subst[i]
+		}
+		return mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KParam, Name: "P\(i)", Key: "param\(i)"})
+	}
+	if kind == store.KTuple {
+		let mut ts = []int{}
+		for o in store.OperandsOf(s, t) {
+			ts = ts.Append(try typeIn(pb, at, o, subst))
+		}
+		return mir.TupleOf(&pb.tab, ts)
+	}
+	if kind == store.KSlice {
+		return mir.SliceOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, t)[0], subst))
+	}
+	if kind == store.KMap {
+		let ops = store.OperandsOf(s, t)
+		return mir.MapOf(&pb.tab, try typeIn(pb, at, ops[0], subst), try typeIn(pb, at, ops[1], subst))
+	}
+	if kind == store.KSig {
+		let ops = store.OperandsOf(s, t)
+		let n = ops.Len() - 3
+		let mut ps = []int{}
+		for i in 0..n {
+			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
+		}
+		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), !emptyRow(s, ops[n+1]))
+	}
+	let mut sm = s
+	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		let key = pb.paths[at] + "." + name + argKey(*pb, subst)
+		if vs.Len() > 0 {
+			return try unionOf(pb, at, key, name, vs, subst)
+		}
+		for r in d.K.Recs {
+			if r.Name == name && !r.Op {
+				return try recordOf(pb, at, key, name, r.Fields, subst)
+			}
+		}
+		return refuse("type: named type \(name) is no record or union")
+	}
+	if kind == store.KForeign || kind == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if name == "" {
+			return refuse("type: imported type of kind \(kind)")
+		}
+		let mut args = []int{}
+		for a in targs {
+			args = args.Append(try typeIn(pb, at, a, subst))
+		}
+		let key = path + "." + name + argKey(*pb, args)
+		if vs.Len() > 0 {
+			return try unionOf(pb, at, key, name, vs, subst)
+		}
+		let dep = try pkgIndex(*pb, path)
+		let dd = try typedAt(pb, dep)
+		for r in dd.K.Recs {
+			if r.Name == name && !r.Op {
+				return try recordOf(pb, dep, key, name, r.Fields, args)
+			}
+		}
+		return refuse("type: imported \(path).\(name) is no record")
+	}
+	refuse("type: kind \(kind)")
+}
+
+func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
+
+func argKey(pb Pb, args []int) string {
+	if args.Len() == 0 {
+		return ""
+	}
+	let mut ks = []string{}
+	for a in args {
+		ks = ks.Append(pb.tab.Types[a].Key)
+	}
+	"[" + strings.Join(ks, ",") + "]"
+}
+
+// recordOf is the record type key of fields (types of package at, its
+// parameters standing for subst), reserved first so a record that holds
+// itself through a slice ends.
+func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, subst []int) int fails Refused {
+	match mir.Find(pb.tab, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	let mut fs = []mir.Field{}
+	for f in fields {
+		fs = fs.Append(mir.Field{Name: f.Name, T: try typeIn(pb, at, f.T, subst), Off: 0})
+	}
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+	i
+}
+
+// unionOf is the union type key of the variants vs (types of package at).
+func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKey], subst []int) int fails Refused {
+	match mir.Find(pb.tab, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	let mut ts = []int{}
+	for v in vs {
+		ts = ts.Append(try typeIn(pb, at, v, subst))
+	}
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: name, Variants: ts})
+	i
+}
+
+func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
+}
+
+// typedAt is the checker's typing of the loaded package at, typed once.
+func typedAt(pb mut Pb, at int) load.Typed fails Refused {
+	match pb.typed[at] {
+	case option.Some as d:
+		return d.Value
+	case option.None:
+	}
+	let d = load.TypeAt(pb.prog, at)
+	pb.typed[at] = option.Some[load.Typed]{Value: d}
+	d
+}
+
+func pkgIndex(pb Pb, path string) int fails Refused {
+	match pb.index.Get(path) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	refuse("package \(path) is not loaded")
+}
