@@ -15,6 +15,10 @@
 // Every function is pure.
 
 import compiler/syntax
+import dense
+import slices
+import strconv
+import strings
 
 // SyntaxFailure is a source that does not parse: the parser's first
 // diagnostic, located.
@@ -25,6 +29,108 @@ type SyntaxFailure { Code string, Message string, Offset int, Length int, Line i
 func Source(src string, limit int) string fails SyntaxFailure | OutputLimit {
 	let r = try Print(src, limit)
 	r.Text
+}
+
+// OneLayoutPerTree: the author's line breaks do not decide the layout; a
+// generated program and any re-breaking of its free gaps format alike.
+law OneLayoutPerTree(seed int) {
+	let x = genProgram(seed)
+	let want = Source(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let got = Source(rebreak(x, seed), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	got == want
+}
+
+// Idempotent: the layout of a generated program, re-broken, formats to
+// itself.
+law Idempotent(seed int) {
+	let out = Source(rebreak(genProgram(seed), seed), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let again = Source(out, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	again == out
+}
+
+// TreePreserved: the layout parses to the program's tree, parentheses and
+// the order of imports aside, with its comments in order.
+law TreePreserved(seed int) {
+	let x = rebreak(genProgram(seed), seed)
+	let out = Source(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let before = syntax.Parse(x)
+	let after = syntax.Parse(out)
+	!before.Failed && !after.Failed && treeKey(before) == treeKey(after) && Comments(before) == Comments(after)
+}
+
+// treeKey is a parse's tree as TreePreserved compares it: the kinds of
+// its nodes in preorder with their children in brackets, a parenthesis
+// node left out and its child in its place, an import left out; then its
+// tokens but parentheses, commas and semicolons, the imports' sorted first.
+func treeKey(p syntax.Parsed) string {
+	let mut b = strings.NewBuilder()
+	let mut kids = []uint32{}
+	keyOf(p, syntax.Root(p.Tree), &b, &kids)
+	b.WriteString("|")
+	let src = syntax.SourceOf(p)
+	let s = syntax.Scan(src)
+	let mut imports = []string{}
+	let mut rest = strings.NewBuilder()
+	let mut cur = strings.NewBuilder()
+	let mut inImport = false
+	for i in 0..syntax.NumToks(s.Toks) {
+		let id = syntax.TokAt(s.Toks, i)
+		let k = syntax.Kind(s.Toks, id)
+		if k == syntax.Import {
+			inImport = true
+		}
+		if k == syntax.Semicolon {
+			if inImport {
+				imports = imports.Append(cur.String())
+				cur = strings.NewBuilder()
+				inImport = false
+			}
+			continue
+		}
+		if k == syntax.LParen || k == syntax.RParen || k == syntax.Comma {
+			continue
+		}
+		let text = src[syntax.Start(s.Toks, id):syntax.TokEndOf(s.Toks, id)]
+		if inImport {
+			cur.WriteString(text)
+			cur.WriteByte(' ')
+		} else {
+			rest.WriteString(text)
+			rest.WriteByte(' ')
+		}
+	}
+	for imp in slices.Sort(imports) {
+		b.WriteString(imp)
+		b.WriteByte(';')
+	}
+	b.WriteString(rest.String())
+	b.String()
+}
+
+func keyOf(p syntax.Parsed, id dense.ID[syntax.Node], b mut strings.Builder, kids mut []uint32) {
+	let k = syntax.KindOf(p.Tree, id)
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	if k == syntax.KParenExpr {
+		for ci in start..end {
+			keyOf(p, syntax.NodeAt(p.Tree, int((*kids)[ci])), b, kids)
+		}
+		*kids = (*kids)[:start]
+		return
+	}
+	if k == syntax.KImportDecl {
+		*kids = (*kids)[:start]
+		return
+	}
+	b.WriteString(strconv.Itoa(int(k)))
+	b.WriteByte('[')
+	for ci in start..end {
+		keyOf(p, syntax.NodeAt(p.Tree, int((*kids)[ci])), b, kids)
+		b.WriteByte(',')
+	}
+	*kids = (*kids)[:start]
+	b.WriteByte(']')
 }
 
 // Printed is a formatted text and the printer's work counter: the walks
