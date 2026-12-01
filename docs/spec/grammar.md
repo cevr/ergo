@@ -207,6 +207,11 @@ Status: **implemented** for rules 2 and 3 on fields, operations and construction
 3. Outside its package, a record type with an unexported field has no composite literal, not even `Quantity{}`, no record update and no implicit zero value (S114; [types.md](types.md#zero-values-and-definite-initialisation), rule 6). It can be built there only through the functions its package exports.
 4. There is no `pub` keyword.
 5. Exported functions spell their rows ([rows.md](rows.md#capability-rows)).
+6. **A former name says where it went.** A package says what happened to an exported name it no longer declares, so that a use of the old name gets one S104 that names the replacement. There are two forms, and any package may write either:
+   - **Renamed in the same package.** The replacing declaration's doc carries `// ergo:was Old`. The S104 says to write `pkg.New`.
+   - **Moved to another package, under the same name.** A line `// ergo:moved Name path`, in any of the package's files, says that Name now lives in the package at `path` (std fstest: `// ergo:moved TestAmbient os`). The S104 reads "fstest.TestAmbient moved to os: write os.TestAmbient; ergo fix rewrites it". `ergo fix` rewrites the uses of std's moved test grants.
+
+   The checker reads these lines only. It keeps no table of names.
 
 *Prior art:* Go exports by capitalisation, which this rule copies; Gleam, Rust and MoonBit use a `pub` keyword; Elixir uses `def` against `defp`.
 
