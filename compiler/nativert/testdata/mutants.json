@@ -151,6 +151,78 @@
       "to": "    uint8_t *m = ergo_alloc(total == 0 ? 16u : total);\n",
       "rule": "The process's arguments and environment are static storage, never a block the leak check counts (host_test.c, StaticArgsAreNoLeak).",
       "killers": ["make:compiler/nativert:test-host"]
+    },
+    {
+      "name": "map-put-existing-appends",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_map.c",
+      "from": "    if (i >= 0) {\n        ergo_desc_drop(m->key, (void *)(uintptr_t)key);",
+      "to": "    if (false && i >= 0) {\n        ergo_desc_drop(m->key, (void *)(uintptr_t)key);",
+      "rule": "Putting a key already present replaces its value in place: one entry per key, at its first place in the order.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "map-delete-without-copy",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_map.c",
+      "from": "    m = map_unique(m);\n    int64_t i = map_lookup(m, key, h);",
+      "to": "    int64_t i = map_lookup(m, key, h);",
+      "rule": "A delete on a map another reference holds copies it first: the other reference still sees the key.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "map-copy-shares-arrays",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_map.c",
+      "from": "map_rebuild(c, map_need(m->len), true);",
+      "to": "map_rebuild(c, map_need(m->len), false);",
+      "rule": "A copy for writing owns new arrays and a reference to each key and value; the original keeps its own.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "slice-append-in-place-when-shared",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "bool unique = s.ptr != NULL && ergo_rc_is_unique(s.ptr);",
+      "to": "bool unique = s.ptr != NULL;",
+      "rule": "Append writes a block in place only when the slice holds its only reference; another view keeps its values.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "slice-sub-cap-not-gos",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "    r.len = j - i;\n    r.cap = c;",
+      "to": "    r.len = j - i;\n    r.cap = j - i;",
+      "rule": "cap(s[i:j]) is cap(s) - i, as in Go.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "slice-append-overwrites-without-drop",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "            ergo_desc_drop(elem, at + (uint64_t)k * size);",
+      "to": "            (void)at;",
+      "rule": "A slot past the length that a longer, dropped view left a value in is dropped before append writes it.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "desc-drop-skips-box",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "                ergo_rc_drop_elems(desc_word(v, ref->offset + 8u), (const ErgoTypeDesc *)w);",
+      "to": "                (void)w;",
+      "rule": "Dropping a value drops its interface's box through the descriptor in the box's word 0, and what the box holds.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "desc-share-skips-elements",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "    if (elem != NULL && elem->nrefs != 0u) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
+      "to": "    if (false) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
+      "rule": "Sharing a cell walks the counted values it holds: a box's string is marked shared with the box.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
     }
   ]
 }
