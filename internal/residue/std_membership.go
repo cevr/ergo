@@ -1207,7 +1207,7 @@ func stdPrivilegeProblems(hits map[privKey]bool, rows map[privKey]stdPrivilegeRo
 	for _, k := range keys {
 		row := rows[k]
 		if !hits[k] {
-			out = append(out, fmt.Sprintf("testdata/std-privileges.txt lists %s (%s), which the function no longer holds: drop the row (go run ./scripts/residue drops it)", k, row.category))
+			out = append(out, fmt.Sprintf("testdata/std-privileges.txt lists %s (%s), which the function no longer holds: drop the row (go run ./scripts/residue -fix drops it)", k, row.category))
 		}
 		file, _, _ := strings.Cut(k.fn, ":")
 		switch row.category {
@@ -1238,7 +1238,7 @@ func stdPrivilegeProblems(hits map[privKey]bool, rows map[privKey]stdPrivilegeRo
 	}
 	for _, a := range append(slices.Clone(baseline), boundary...) {
 		if !used[a] {
-			out = append(out, fmt.Sprintf("%s admits %s, which no row of its category uses: drop it (go run ./scripts/residue drops it)", stdBaselineFile, a))
+			out = append(out, fmt.Sprintf("%s admits %s, which no row of its category uses: drop it (go run ./scripts/residue -fix drops it)", stdBaselineFile, a))
 		}
 	}
 	for _, f := range sortedKeys(seam) {
