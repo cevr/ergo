@@ -380,7 +380,7 @@ func (d *rowDecoder) node(r uint32) Node {
 			Implements:    list[Expr](d, r, 0, d.items(r, 10)),
 		}
 	case kFuncDecl:
-		w := 9
+		w := 11
 		f := &FuncDecl{
 			Doc:           d.doc(d.fixed(r, w, 0)),
 			Extern:        opt[*ExternSpec](d, d.fixed(r, w, 1)),
@@ -392,6 +392,11 @@ func (d *rowDecoder) node(r uint32) Node {
 			Body:          opt[*BlockStmt](d, d.fixed(r, w, 6)),
 			ImplementsPos: d.zpos(d.fixed(r, w, 7)),
 			Implements:    opt[Expr](d, d.fixed(r, w, 8)),
+			UpdatesPos:    d.zpos(d.fixed(r, w, 9)),
+			Updates:       opt[*Ident](d, d.fixed(r, w, 10)),
+		}
+		if f.Updates != nil {
+			f.Body = updatesBody(f)
 		}
 		return f
 	case kContextDecl:

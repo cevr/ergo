@@ -1051,6 +1051,15 @@ func (pv *pkgVar) bodySize() int {
 }
 
 func (c *checker) checkFuncBody(f *Func) bool {
+	if f.Decl.Updates != nil {
+		saved := c.cur
+		c.cur = f.file
+		holds := c.updatesHolds(f)
+		c.cur = saved
+		if !holds {
+			return false
+		}
+	}
 	c.workNodes += f.bodySize()
 	defer c.beginBodyCheck(f)()
 	defer c.beginDeps(f)()

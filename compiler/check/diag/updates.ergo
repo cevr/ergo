@@ -1,0 +1,147 @@
+// Updates functions (grammar.md, Declarations 19): `func F(p mut X, a A)
+// updates G` means `*p = (*p).G(a)`, so G is a function on X that X's dot
+// call reaches and that takes X by value, its parameters after the first
+// are F's, its one result is X, and it fails and needs nothing. The Go
+// checker's updatesHolds (check/updates.go) reports the first rule G
+// breaks, at G, with these texts. A generic G is checked only by its name,
+// its receiver and its rows here: its parameters and result are in terms
+// of its own type parameters, which the Go checker binds from X.
+
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Updates is the diagnostics of the updates functions of k.
+func Updates(s mut store.Store, k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	for f, file in k.Files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, id) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, id)
+			match dense.Unpack(fd.Updates) {
+			case option.Some{Value: g}:
+				match updatesBreaks(s, k, f, id, g) {
+				case option.Some{Value: d}:
+					out = out.Append(d)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// updatesBreaks is the diagnostic of the first rule the updates function
+// decl of file f breaks, at its G, or none.
+func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.Node], g dense.ID[syntax.Node]) option.Option[Diag] {
+	let mut fi = -1
+	for j, fn in k.Fns {
+		if fn.File == f && fn.Decl == decl {
+			fi = j
+			break
+		}
+	}
+	if fi < 0 {
+		return option.None
+	}
+	let fn = k.Fns[fi]
+	let p = k.Parsed[f]
+	let ops = store.OperandsOf(*s, fn.Sig)
+	let n = ops.Len() - 3
+	if n < 1 {
+		return option.None
+	}
+	let first = infer.Unmarked(*s, ops[0])
+	if store.KindOfType(*s, first) != store.KPointer {
+		return option.None // the parser refused it (updatesShape)
+	}
+	let x = store.OperandsOf(*s, first)[0]
+	let names = types.Names{Params: fn.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let fname = types.NameText(p, fn.Name)
+	let gname = types.NameText(p, g)
+	let at = func(code string, message string) option.Option[Diag] {
+		let offset = syntax.NodePos(p, g)
+		option.Some{Value: Diag{File: f, Offset: offset, Length: syntax.NodeEnd(p, g) - offset, Code: code, Message: message}}
+	}
+	let gf = match expr.MethodFor(s, k, x, gname) {
+	case option.Some{Value: m}:
+		m
+	case option.None:
+		return at("S104", "\(fname) updates with \(gname), and \(types.Text(*s, names, x)) has no function \(gname) (grammar.md, Declarations 19)")
+	}
+	let gops = store.OperandsOf(*s, gf.Sig)
+	let gn = gops.Len() - 3
+	if gn < 1 {
+		return option.None
+	}
+	if store.KindOfType(*s, infer.Unmarked(*s, gops[0])) == store.KPointer {
+		return at("S108", "\(gname) takes mut \(types.Text(*s, names, x)) and writes it itself: an updates function names a function that returns the new value (grammar.md, Declarations 19)")
+	}
+	if !emptyRow(*s, gops[gn+1]) || !emptyRow(*s, gops[gn+2]) {
+		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 19)")
+	}
+	let mut generic = false
+	for t in gops {
+		if mentionsParam(*s, t) {
+			generic = true
+		}
+	}
+	if generic {
+		return option.None
+	}
+	let mut same = gn == n
+	for j in 1..n {
+		if same && infer.Unmarked(*s, ops[j]) != infer.Unmarked(*s, gops[j]) {
+			same = false
+		}
+	}
+	if !same {
+		return at("S108", "\(fname) updates with \(gname), whose parameters after the first are (\(typesText(*s, names, gops, 1, gn))), and \(fname)'s are (\(typesText(*s, names, ops, 1, n))) (grammar.md, Declarations 19)")
+	}
+	let res = gops[gn]
+	if res != x {
+		let text = if store.KindOfType(*s, res) == store.KTuple && store.OperandsOf(*s, res).Len() == 0 { "nothing" } else { types.Text(*s, names, res) }
+		return at("S108", "\(fname) updates with \(gname), whose result is \(text), not the \(types.Text(*s, names, x)) it updates (grammar.md, Declarations 19)")
+	}
+	option.None
+}
+
+// emptyRow is whether the row t lists nothing.
+func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) == store.KRow && store.OperandsOf(s, t).Len() == 0
+}
+
+// mentionsParam is whether t holds a type parameter.
+func mentionsParam(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KParam {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if mentionsParam(s, o) {
+			return true
+		}
+	}
+	false
+}
+
+// typesText is the types ts[from:to], as a parameter list writes them.
+func typesText(s store.Store, names types.Names, ts []dense.ID[store.TKey], from int, to int) string {
+	let mut out = []string{}
+	for j in from..to {
+		out = out.Append(types.Text(s, names, infer.Unmarked(s, ts[j])))
+	}
+	strings.Join(out, ", ")
+}

@@ -247,13 +247,13 @@ func children(t Tree, x uint32, out []uint32) []uint32 {
 
 // fixedWords is the count of fixed words that end a record of kind k.
 func fixedWords(k uint8) int {
-	if k == KField {
+	if k == KField || k == KFuncDecl {
 		return 11
 	}
 	if k == KTypeDecl || k == KLawDecl {
 		return 10
 	}
-	if k == KFuncDecl || k == KFuncType {
+	if k == KFuncType {
 		return 9
 	}
 	if k == KContextDecl {
@@ -339,7 +339,7 @@ func optionalMask(k uint8) int {
 		return 2 | 8 | 16 | 64 | 256
 	}
 	if k == KFuncDecl {
-		return 2 | 4 | 16 | 64 | 256
+		return 2 | 4 | 16 | 64 | 256 | 1024
 	}
 	if k == KContextDecl {
 		return 8 | 16 | 32

@@ -948,11 +948,50 @@ func parseFuncDecl(p mut parser, doc uint32) uint32 {
 	}
 	let ty = parseSignature(p, none, ctxDecl, false)
 	let impl = parseFunctionClaim(p)
+	if isWord(p, "updates") {
+		let updPos = someTok(p.i)
+		next(p)
+		if p.tk != Ident {
+			expected(p, "expected the name of the function it updates with after updates, found ")
+		}
+		let g = parseIdent(p)
+		updatesShape(p, ty, uint32(updPos))
+		return mkFuncDecl(&p.t, mark(p.t), doc, none, fn, none, name, tparams, ty, none, impl.Pos, impl.Type, updPos, some(g))
+	}
 	if p.tk != LBrace {
 		expected(p, "expected the function body \"{\", found ")
 	}
 	let body = parseBlock(p)
-	mkFuncDecl(&p.t, mark(p.t), doc, none, fn, none, name, tparams, ty, some(body), impl.Pos, impl.Type)
+	mkFuncDecl(&p.t, mark(p.t), doc, none, fn, none, name, tparams, ty, some(body), impl.Pos, impl.Type, none, none)
+}
+
+// updatesShape refuses an updates function (grammar.md, Declarations 19)
+// whose signature cannot be the update of its first parameter: that
+// parameter is mut, and the function has no result, fails nothing and
+// needs nothing, since it writes the place only with G's value.
+func updatesShape(p mut parser, ty uint32, at uint32) {
+	let first = firstParamType(p.t, ty)
+	if first == none || kindAt(p, first-uint32(1)) != KStarExpr || p.toks.kind[int(p.t.tok[int(first-uint32(1))])] != Mut {
+		errorAt(p, tpos(p, int(at)-1), 7, "an updates function takes the place it updates as its first parameter, written mut T")
+		return
+	}
+	if fixed(p.t, ty, 9, 4) != none {
+		errorAt(p, tpos(p, int(at)-1), 7, "an updates function has no result and fails nothing: it writes its first parameter with the value of the function it updates with")
+		return
+	}
+	if fixed(p.t, ty, 9, 5) != none {
+		errorAt(p, tpos(p, int(at)-1), 7, "an updates function needs nothing: it writes its first parameter with the value of the function it updates with")
+	}
+}
+
+// firstParamType is the word of the type of the first parameter of the
+// function type ty, or none.
+func firstParamType(t Tree, ty uint32) uint32 {
+	let params = fixed(t, ty, 9, 3)
+	if params == none || items(t, params-uint32(1), 2) == 0 {
+		return none
+	}
+	fixed(t, item(t, params-uint32(1), 0), 11, 1)
 }
 
 type functionClaim { Pos uint32, Type uint32 }
@@ -1082,7 +1121,7 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	}
 	let ty = parseSignature(p, none, ctxDecl, false)
 	let impl = parseFunctionClaim(p)
-	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
+	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type, none, none)
 }
 
 // parseTestDecl parses `test Name { … }` or `test Name(x T) { … }`.

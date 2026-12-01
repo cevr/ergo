@@ -525,6 +525,8 @@ func (e *encoder) encFieldsFuncDecl(v *FuncDecl) {
 	e.encPos(v.ImplementsPos)
 	e.encExpr(v.Implements)
 	e.encPtrTypeDecl(v.Derived)
+	e.encPos(v.UpdatesPos)
+	e.encPtrIdent(v.Updates)
 }
 
 func (e *encoder) encFuncDecl(v FuncDecl) { e.encFieldsFuncDecl(&v) }
@@ -2461,6 +2463,8 @@ func (d *decoder) decFieldsFuncDecl(v *FuncDecl) {
 	v.ImplementsPos = d.decPos()
 	v.Implements = d.decExpr()
 	v.Derived = d.decPtrTypeDecl()
+	v.UpdatesPos = d.decPos()
+	v.Updates = d.decPtrIdent()
 }
 
 func (d *decoder) decFuncDecl() (v FuncDecl) {

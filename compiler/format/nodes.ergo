@@ -88,6 +88,12 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 			p.space()
 			p.expr(the(x.Implements))
 		}
+		if some(x.Updates) {
+			p.space()
+			p.token(p.tp(x.UpdatesPos), "updates")
+			p.space()
+			p.expr(the(x.Updates))
+		}
 		if some(x.Body) {
 			let body = the(x.Body)
 			if p.blockOneLine(body) {
@@ -1271,6 +1277,16 @@ law LetBarRoundTrips(n int) {
 	let src = func(alts string) string { "func f(u U, us []U) int {\n\tlet " + alts + " = u\n\tlet (" + alts + ", m) = (u, 1)\n\tfor " + alts + " in us {\n\t\tg(x)\n\t}\n\tx + m\n}\n" }
 	let got = Source(src(tight), 0) catch { case SyntaxFailure, OutputLimit: return false }
 	got == src(want) && CheckLaws(src(tight)) == "ok\n"
+}
+
+// UpdatesRoundTrips: an updates function prints on one line, `updates G`
+// after its signature with one space on each side, whatever spacing it
+// was written with, and the printed source formats to itself.
+law UpdatesRoundTrips(n int) {
+	let gap = []string{" ", "  ", "\t"}[((n%3)+3)%3]
+	let src = func(sp string) string { "func Push[T](xs mut []T, x T)" + sp + "updates" + sp + "Append\n" }
+	let got = Source(src(gap), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	got == src(" ") && CheckLaws(src(gap)) == "ok\n"
 }
 
 func casePatterns(p mut Printer, xs syntax.List) {
