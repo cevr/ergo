@@ -42981,8 +42981,8 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3521, Callee: 3468, File: 3481, Line: 327, Column: 12},
 	{Func: 3521, Callee: 3469, File: 3481, Line: 328, Column: 17},
 	{Func: 3521, Callee: 3516, File: 3481, Line: 329, Column: 15},
-	{Func: 3521, Callee: 3444, File: 3481, Line: 330, Column: 62},
-	{Func: 3521, Callee: 1964, File: 3481, Line: 330, Column: 91},
+	{Func: 3521, Callee: 3444, File: 3481, Line: 330, Column: 55},
+	{Func: 3521, Callee: 1964, File: 3481, Line: 330, Column: 84},
 	{Func: 3521, Callee: 3520, File: 3481, Line: 334, Column: 3},
 	{Func: 3521, Callee: 3444, File: 3481, Line: 334, Column: 18},
 	{Func: 3521, Callee: 1964, File: 3481, Line: 334, Column: 47},
@@ -233412,11 +233412,11 @@ func (w compiler_ssemhash__walker) qualifier(x dense__ID[compiler_ssyntax__Node]
 				/*line semhash/walk.ergo:329:3*/ inl5:
 				/*line semhash/walk.ergo:329:3*/ {
 				}
-				/*line semhash/walk.ergo:330:37*/ var if11 string
-				/*line semhash/walk.ergo:330:37*/ if path == "" {
-					/*line semhash/walk.ergo:330:53*/ if11 = "go:" + compiler_ssemhash__tokText(w.files[w.f].Parsed, w.files[w.f].Parsed.Tree.NameOf(x).Tok)
+				/*line semhash/walk.ergo:330:30*/ var if11 string
+				/*line semhash/walk.ergo:330:30*/ if path == "" {
+					/*line semhash/walk.ergo:330:46*/ if11 = "go:" + compiler_ssemhash__tokText(w.files[w.f].Parsed, w.files[w.f].Parsed.Tree.NameOf(x).Tok)
 				} else {
-					/*line semhash/walk.ergo:330:147*/ if11 = path
+					/*line semhash/walk.ergo:330:140*/ if11 = path
 				}
 				/*line semhash/walk.ergo:330:3*/ return option__Option[string]{}.of0(option__Some[string]{Value: if11})
 			}
