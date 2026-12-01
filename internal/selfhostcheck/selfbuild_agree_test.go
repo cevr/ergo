@@ -1,0 +1,140 @@
+package selfhostcheck
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+
+	"ergo.local/prototype/internal/proclimit"
+)
+
+// selfBuiltBuild holds the Ergo-written CLI's build and run to the native
+// route (unit SELFHOST-BUILD-REAL): over the oracle's corpus, each program
+// is written as a module and built by the self-built CLI. A program the
+// source route builds (an executable in the corpus) builds, and the
+// CLI's executable, and its run, give the corpus executable's stdout,
+// stderr and exit status; a program the route refused (NAME.refused) is
+// refused with that refusal's text, exit 1 and no output file. A program
+// only the Go-written IR route builds (headKinds: it imports std) is
+// refused by name and writes no file: the self-built build never reports
+// a program it did not build.
+//
+// Mutants: cmd-ergo-build-stub-banner, cmd-ergo-run-masks-child-exit.
+func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) {
+	self := filepath.Join(tmp, "ergo-self")
+	if out, err := runCompiler(t, ctx, cli, "build", "-o", self, "./cmd/ergo"); err != nil {
+		t.Fatalf("ergo build ./cmd/ergo: %v\n%s", err, out)
+	}
+	env := []string{"PATH=/usr/bin:/bin", "ERGO_CACHE=" + filepath.Join(tmp, "self-cache")}
+	built, refused, irOnly := 0, 0, 0
+	for _, e := range entries {
+		mod := filepath.Join(tmp, "self", e.Name)
+		writeSelfModule(t, mod, corpus, e)
+		out := filepath.Join(mod, "out.bin")
+		bout, berr, bst, err := selfRun(ctx, self, mod, env, "build", "-o", out, ".")
+		if err != nil {
+			t.Fatalf("%s: self-built build: %v", e.Name, err)
+		}
+		_, statErr := os.Stat(out)
+		if slices.Contains(headKinds, e.Kind) {
+			irOnly++
+			// Outside the repository no std folder is found, so the check
+			// refuses the std import before the native route sees it.
+			if bst != 1 || statErr == nil || berr == "" {
+				t.Fatalf("%s (only the IR route builds it): self-built build: status %d, stdout %q, stderr %q, output written %v; want a refusal and no file", e.Name, bst, bout, berr, statErr == nil)
+			}
+			continue
+		}
+		if why, err := os.ReadFile(filepath.Join(corpus, e.Name+".refused")); err == nil {
+			refused++
+			want := "ergo build: native route refused: " + string(why)
+			if bst != 1 || statErr == nil || strings.TrimSpace(berr) != want {
+				t.Fatalf("%s: self-built build: status %d, stderr %q, output written %v\nwant status 1, stderr %q, no file\nsource:\n%s", e.Name, bst, berr, statErr == nil, want, readText(t, filepath.Join(corpus, e.Name+".ergo")))
+			}
+			continue
+		}
+		built++
+		if bst != 0 || statErr != nil {
+			t.Fatalf("%s: self-built build: status %d, stdout %q, stderr %q; the native route builds it\nsource:\n%s", e.Name, bst, bout, berr, readText(t, filepath.Join(corpus, e.Name+".ergo")))
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(corpus, e.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sout, serr, sst, err := boundedRun(t, ctx, out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sout != nout || serr != nerr || sst != nst {
+			t.Fatalf("%s: self-built: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q\nsource:\n%s", e.Name, sst, sout, serr, nst, nout, nerr, readText(t, filepath.Join(corpus, e.Name+".ergo")))
+		}
+		rout, rerr, rst, err := selfRun(ctx, self, mod, env, "run", ".")
+		if err != nil {
+			t.Fatalf("%s: self-built run: %v", e.Name, err)
+		}
+		if rout != nout || rerr != nerr || rst != nst {
+			t.Fatalf("%s: self-built run: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q", e.Name, rst, rout, rerr, nst, nout, nerr)
+		}
+	}
+	if built == 0 || refused+irOnly == 0 {
+		t.Fatalf("the corpus held %d built, %d refused and %d IR-route programs: the property saw no built or no refused program", built, refused, irOnly)
+	}
+	t.Logf("self-built build: %d built and agreeing, %d refused as the source route refuses them, %d refused (IR route only)", built, refused, irOnly)
+}
+
+// writeSelfModule writes e as the module prog in mod: its packages at the
+// paths the corpus names (NAME.pkgs), or its one file at the root.
+func writeSelfModule(t *testing.T, mod, corpus string, e nativeEntry) {
+	t.Helper()
+	files := map[string]string{"prog.ergo": readText(t, filepath.Join(corpus, e.Name+".ergo"))}
+	if listing, err := os.ReadFile(filepath.Join(corpus, e.Name+".pkgs")); err == nil {
+		files = map[string]string{}
+		for i, p := range strings.Fields(string(listing)) {
+			rel := strings.TrimPrefix(strings.TrimPrefix(p, "prog"), "/")
+			files[filepath.Join(rel, "prog.ergo")] = readText(t, filepath.Join(corpus, e.Name+".p"+strconv.Itoa(i)+".ergo"))
+		}
+	}
+	files["ergo.mod"] = "module prog\n"
+	for name, text := range files {
+		path := filepath.Join(mod, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// selfRun runs the self-built CLI with args in dir under the kernel memory
+// bound and returns its stdout, stderr and exit status.
+func selfRun(ctx context.Context, self, dir string, env []string, args ...string) (string, string, int, error) {
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		return "", "", -1, err
+	}
+	cmd := exec.CommandContext(ctx, self, args...)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Dir = dir
+	cmd.Env = env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = proclimit.Run(cmd, limit)
+	if err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			return stdout.String(), stderr.String(), -1, err
+		}
+		return stdout.String(), stderr.String(), ee.ExitCode(), nil
+	}
+	return stdout.String(), stderr.String(), 0, nil
+}
