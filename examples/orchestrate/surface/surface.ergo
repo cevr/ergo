@@ -175,7 +175,9 @@ func undescribed(v json.Value) json.Value {
 
 // scenario is one session of every pinned operation, each with --json, on a
 // fresh store: a landed unit, a commitment's life, a queue item, a session
-// report, a query and the run summary.
+// report, a query, the run summary, and the graph: a planned unit, an edge
+// met by its target and a signal, an observed land, the run plan and a
+// reconcile.
 func scenario() [][]string {
 	let unit = []string{"--repo", "ergo", "--run", "pin", "--id", "u1"}
 	[][]string{
@@ -196,6 +198,15 @@ func scenario() [][]string {
 		[]string{"session-report", "--command-id", "s1:1", "--actor", "root", "--session", "s1", "--rev", "1", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--parent", "p0", "--agent", "opencode", "--model", "m", "--host", "box", "--started", "2026-12-01T00:00:00Z", "--ended", "2026-12-01T01:00:00Z", "--outcome", "succeeded", "--verdict", "ready", "--file", "/run/u1/r1.md", "--head", "h1"},
 		[]string{"query", "--sql", "SELECT 1 AS n, 'a' AS t, 1.5 AS r, NULL AS z, x'00' AS b", "--limit", "1"},
 		[]string{"run-summary", "--repo", "ergo", "--run", "pin"},
+		[]string{"unit-open", "--command-id", "c14", "--actor", "root", "--title", "Next", "--requires", "acceptance", "--repo", "ergo", "--run", "pin", "--id", "u2"},
+		[]string{"unit-plan", "--command-id", "c15", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--law", "NextHolds", "--round", "1", "--phase", "implement"},
+		[]string{"edge-add", "--command-id", "c16", "--actor", "root", "--repo", "ergo", "--run", "pin", "--subject", "u2", "--on", "unit", "--ref", "u1", "--until", "landed", "--why", "reads u1", "--next", "start u2"},
+		[]string{"edge-meet", "--command-id", "c17", "--actor", "root", "--repo", "ergo", "--run", "pin", "--on", "wake", "--ref", "w1"},
+		[]string{"edge-list", "--input-json", "{\"repo\":\"ergo\",\"run\":\"pin\",\"subject\":\"u2\",\"open\":false}"},
+		[]string{"unit-landed-observed", "--command-id", "c18", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--head", "h2", "--commit", "m2"},
+		[]string{"run-set", "--command-id", "c19", "--actor", "root", "--repo", "ergo", "--run", "pin", "--goal", "pin the surface", "--plan", "u1, then u2"},
+		[]string{"run-plan", "--repo", "ergo", "--run", "pin"},
+		[]string{"reconcile", "--actor", "root", "--repo", "ergo", "--run", "unplanned"},
 	}
 }
 

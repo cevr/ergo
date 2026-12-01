@@ -1,6 +1,8 @@
 import api
+import exec
 import filepath
 import fs
+import github.com/cevr/ergo/modules/orchestrate/git
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratecli
 import github.com/cevr/ergo/modules/orchestrate/sqlite
@@ -294,7 +296,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		defaultStore(process)
 	}
 	let store = try openStore(path)
-	let service = orchestrate.NewServiceWithHost(store, clock, sys)
+	let service = orchestrate.WithGit(orchestrate.NewServiceWithHost(store, clock, sys), git.New(exec.NewHost().InheritEnv(process.Environ())))
 	if args.Len() > 0 && args[0] == "mcp" {
 		runMCPCmd(store, service, sys, clock, args[1:]) catch {
 		case os.Exit as e:
