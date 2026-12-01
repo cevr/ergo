@@ -37,7 +37,7 @@ func parsed(s string) int {
 func bench(n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + parsed(urls[i & 7])
+		t = t + parsed(urls[i&7])
 	}
 	t
 }
