@@ -1040,8 +1040,15 @@ func flockFile(path string, deadline time.Time) (int, error) {
 	return fd, nil
 }
 
+// openLockFile opens the file at path for its lock, made when missing; a
+// directory is opened read-only, which flock locks as well, so a folder's
+// lock is the one another tool takes on the same folder (the store's
+// eviction of a directory entry, internal/store takeAside).
 func openLockFile(path string) (int, error) {
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_CLOEXEC, 0o666)
+	if err == syscall.EISDIR {
+		fd, err = syscall.Open(path, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	}
 	if err != nil {
 		return -1, fsErr(path, &fs.PathError{Op: "open", Path: path, Err: err})
 	}

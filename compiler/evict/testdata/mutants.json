@@ -1,0 +1,71 @@
+{
+  "about": "compiler/evict: the store's eviction in Ergo (the policy of Go's internal/store on the same store): liveness by kind, the order and stop of an eviction, the folder lock, the size ledger and the claim.",
+  "mutants": [
+    {
+      "name": "evict-ignores-liveness",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "evictEntries",
+      "from": "\t\tif e.Live {\n\t\t\tkinds[i].LiveBytes = kinds[i].LiveBytes + e.Bytes\n\t\t} else {\n\t\t\tdead = dead.Append(e)\n\t\t}",
+      "to": "\t\tif e.Live {\n\t\t\tkinds[i].LiveBytes = kinds[i].LiveBytes + e.Bytes\n\t\t}\n\t\tdead = dead.Append(e)",
+      "rule": "An eviction never removes an entry a live head reaches.",
+      "killers": ["compiler/evict:law:EvictionKeepsLiveHeads", "compiler/evict:law:WritersLoseNoLiveEntry"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "evict-stops-early",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "evictEntries",
+      "from": "\t\tif after <= cap {\n\t\t\tbreak\n\t\t}",
+      "to": "\t\tif after <= cap || removed.Len() > 0 {\n\t\t\tbreak\n\t\t}",
+      "rule": "An eviction goes on until the store is under its cap or only live and held entries are left.",
+      "killers": ["compiler/evict:law:StoreStaysUnderItsCap", "internal/store:TestPlanAgreesWithErgo"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "live-head-misses-lanes",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/heads.ergo",
+      "decl": "recordOf",
+      "from": "\tif !held(d, path) && (exe == \"\" || !sameStat(d, exe, v)) {",
+      "to": "\tif !held(d, path) {",
+      "rule": "A recorded tool whose executable is still the file it recorded is a live head: a lane's entries stay.",
+      "killers": ["compiler/evict:law:EvictionKeepsLiveHeads", "internal/store:TestPlanAgreesWithErgo"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "evict-std-ignores-inodes",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "listStdSnapshots",
+      "from": "Bytes: if counted { int64(0) } else { it.Size }",
+      "to": "Bytes: it.Size",
+      "rule": "A snapshot's inode counts once across the store, as Go's walker counts it: the plans of both tools agree.",
+      "killers": ["internal/store:TestPlanAgreesWithErgo"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "evict-folder-without-lock",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "lockedAt",
+      "from": "\tmatch d.Lock(path) {\n\tcase option.Some{h}:\n\t\tlet now",
+      "to": "\tmatch option.Some[Held]{Held{Path: path, lock: option.None}} {\n\tcase option.Some{h}:\n\t\tlet now",
+      "rule": "A folder a build holds (its flock) is passed over, never renamed aside under it.",
+      "killers": ["compiler/evict:law:EvictionKeepsLiveHeads"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "wrote-ignores-claim",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/evict/ledger.ergo",
+      "decl": "withClaim",
+      "from": "\tcase option.None:\n\t}\n}",
+      "to": "\tcase option.None:\n\t\tfn()\n\t}\n}",
+      "rule": "A store another process is evicting (it holds Root/store.lock) is left to it.",
+      "killers": ["compiler/evict:law:WritersLoseNoLiveEntry"],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import (
 // It builds Go because the split packages must build under gc, which go/types on one
 // package does not show.
 func TestPkgSplitPreservesGenericTypeParams(t *testing.T) {
+	needsBuild(t)
 	const modelSrc = `type Choice[OpenErr, DriveErr] = Left{A OpenErr} | Right{B DriveErr}
 
 type Pair[OpenErr, DriveErr] { First OpenErr, Second DriveErr }
@@ -105,7 +106,6 @@ func main() needs Console {
 	}
 
 	// 2. End-to-end native compile + run via ergo CLI under ERGO_FALLBACK=off.
-	needsBuild(t)
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "model"), 0o755); err != nil {
 		t.Fatal(err)

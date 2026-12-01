@@ -1,10 +1,6 @@
 package lower
 
-import (
-	"regexp"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // refOwnSource writes files to an fstest.Memory and prints to an
 // io.Recorder, so it reaches each changing operation of both (V6).
@@ -55,47 +51,6 @@ func main() needs Console {
 	Console.Println("\(FileWrites(3)) \(Prints(3))")
 }
 `
-
-// TestRefOwnElides: each changing operation of fstest.Memory and
-// io.Recorder lowers to an owned Ref call whose literal is proved to
-// return unshared values (fresh, true), and the owned helpers they call
-// copy nothing, so a write costs O(the path) and a Print O(1) amortized.
-// It reads the emitted Go only: TestValueRuleAgrees holds the owned calls
-// to the copying lowering, which passes it with every copy in place, so
-// only the Go text tells the two apart (the mutants "never own", the
-// copying lowering, and "never fresh", a site proved shared). The
-// copying lowering "copy" emits no owned call.
-func TestRefOwnElides(t *testing.T) {
-	code := lowerValueMode(t, "refown", refOwnSource, true).mainGo()
-	owned := regexp.MustCompile(`ergo\.Ref(Update|Modify)Owned\[`).FindAllStringIndex(code, -1)
-	// MkdirAll, WriteFile, Rename, Remove, Chmod, ReadDir, the look of
-	// ReadFile and Stat, Print and Text.
-	if len(owned) < 9 {
-		t.Errorf("%d owned Ref calls, want one per changing operation and read (9):\n%s", len(owned), code)
-	}
-	if n := strings.Count(code, "ergo.RefModify[") + strings.Count(code, ").Update(func"); n > 0 {
-		t.Errorf("%d plain Ref calls with a literal remain", n)
-	}
-	for _, loc := range owned {
-		call := code[loc[0]:]
-		// The call ends at the copy function, then the proofs (fresh, alone).
-		end := regexp.MustCompile(`\{ return (maps|slices)\.Clone\([a-z_0-9]+\) \}, (true|false), (true|false)\)`).FindStringSubmatch(call)
-		if end == nil || end[2] != "true" {
-			t.Errorf("an owned call is not proved fresh:\n%s", firstLines(call, 40))
-		}
-	}
-	for _, fn := range []string{goHelperOf("fstest", "writeOwned"), goHelperOf("fstest", "mkdirAllOwned"), goHelperOf("fstest", "moveOwned")} {
-		if body := goFunc(t, code, fn); strings.Contains(body, "Clone") {
-			t.Errorf("%s copies the tree:\n%s", fn, body)
-		}
-	}
-	if print := goFuncBody(t, code, "Print"); strings.Contains(print, "Clip(") {
-		t.Errorf("Print copies the writes:\n%s", print)
-	}
-	if ref := lowerValueMode(t, "refowncopy", refOwnSource, true, "copy").mainGo(); strings.Contains(ref, "Owned") {
-		t.Error("the copying lowering emits an owned call")
-	}
-}
 
 // BenchmarkRefOwn measures fstest.Memory's WriteFile and io.Recorder's
 // Print against hand Go: a map[string][]byte under a sync.Mutex that

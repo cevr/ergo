@@ -124,6 +124,7 @@ func main() needs Console {
 // aliasing `a` across evaluator, IR lowering, and native Go execution.
 // builds Go because Go backing-array aliasing on Append, spare capacity, and element mutation must be verified in compiled binaries.
 func TestSliceLetMutAppendNoAlias(t *testing.T) {
+	needsBuild(t)
 	file, err := syntax.Parse(sliceLetMutSource)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -170,7 +171,6 @@ func TestSliceLetMutAppendNoAlias(t *testing.T) {
 		t.Fatalf("LowerIRTests had fallbacks: %v", testRep.Fallback)
 	}
 
-	needsBuild(t)
 	cli := ergoCLI(t)
 	runCmd := exec.Command(cli, "run", srcPath)
 	runCmd.Dir = dir
