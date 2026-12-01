@@ -1,0 +1,90 @@
+import compiler/syntax
+import strconv
+import strings
+
+// kindStride is the room each package has in Program.KindsSeen: the
+// syntax kinds below patternBase, a pattern's kind above it.
+let kindStride = 256
+
+let patternBase = 128
+
+// noteKind counts one compile of kind k (a syntax kind, or patternBase
+// plus a pattern kind) in package pkg.
+func noteKind(prog mut Program, pkg uint32, k int) {
+	let at = int(pkg)*kindStride + k
+	for prog.KindsSeen.Len() <= at {
+		prog.KindsSeen = prog.KindsSeen.Append(uint32(0))
+	}
+	prog.KindsSeen[at] = prog.KindsSeen[at] + uint32(1)
+}
+
+// KindsCompiled is how often the compiler compiled each kind of
+// expression, statement and pattern in package pkg, as `Name=count` in
+// kind order, the kinds compiled at least once: the counter a generated
+// program's coverage is read from.
+func KindsCompiled(prog Program, pkg uint32) string {
+	let mut out = []string{}
+	for k in 0..kindStride {
+		let at = int(pkg)*kindStride + k
+		if at < prog.KindsSeen.Len() && prog.KindsSeen[at] > uint32(0) {
+			out = out.Append(kindLabel(k) + "=" + strconv.Itoa(int(prog.KindsSeen[at])))
+		}
+	}
+	strings.Join(out, " ")
+}
+
+// PackageIndex is the index of the package at path, or -1.
+func PackageIndex(prog Program, path string) int {
+	for i, p in prog.PkgPaths {
+		if p == path {
+			return i
+		}
+	}
+	-1
+}
+
+// kindLabel names a kind KindsCompiled counts.
+func kindLabel(k int) string {
+	if k >= patternBase {
+		let pk = uint8(k - patternBase)
+		return if pk == PatWild {
+			"PatWild"
+		} else if pk == PatBind {
+			"PatBind"
+		} else if pk == PatType {
+			"PatType"
+		} else if pk == PatConst {
+			"PatConst"
+		} else if pk == PatTuple {
+			"PatTuple"
+		} else if pk == PatRecord {
+			"PatRecord"
+		} else if pk == PatAs {
+			"PatAs"
+		} else if pk == PatOr {
+			"PatOr"
+		} else {
+			"Pat" + strconv.Itoa(int(pk))
+		}
+	}
+	let names = []string{
+		"KAssertStmt", "KAlwaysStmt", "KSometimesStmt", "KSkipStmt", "KDieStmt", "KExprStmt", "KDeclStmt", "KAssignStmt",
+		"KReturnStmt", "KBlockStmt", "KIfStmt", "KSwitchStmt", "KTypeSwitchStmt", "KForStmt", "KRangeStmt", "KBranchStmt",
+		"KIdent", "KBasicLit", "KBinaryExpr", "KUnaryExpr", "KStarExpr", "KParenExpr", "KCallExpr", "KSelectorExpr",
+		"KIndexExpr", "KSliceExpr", "KTupleExpr", "KCompositeLit", "KKeyValueExpr", "KInterpolatedString", "KFuncLit", "KTryExpr",
+		"KCatchExpr",
+	}
+	let kinds = []uint8{
+		syntax.KAssertStmt, syntax.KAlwaysStmt, syntax.KSometimesStmt, syntax.KSkipStmt, syntax.KDieStmt, syntax.KExprStmt, syntax.KDeclStmt, syntax.KAssignStmt,
+		syntax.KReturnStmt, syntax.KBlockStmt, syntax.KIfStmt, syntax.KSwitchStmt, syntax.KTypeSwitchStmt, syntax.KForStmt, syntax.KRangeStmt, syntax.KBranchStmt,
+		syntax.KIdent, syntax.KBasicLit, syntax.KBinaryExpr, syntax.KUnaryExpr, syntax.KStarExpr, syntax.KParenExpr, syntax.KCallExpr, syntax.KSelectorExpr,
+		syntax.KIndexExpr, syntax.KSliceExpr, syntax.KTupleExpr, syntax.KCompositeLit, syntax.KKeyValueExpr, syntax.KInterpolatedString, syntax.KFuncLit, syntax.KTryExpr,
+		syntax.KCatchExpr,
+	}
+	for i, kk in kinds {
+		if int(kk) == k {
+			return names[i]
+		}
+	}
+	"K" + strconv.Itoa(k)
+}

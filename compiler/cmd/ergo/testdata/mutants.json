@@ -113,6 +113,16 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
+      "name": "testexec-runs-bodies-cmd-no-std-checks-as-is",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\tif stdDir == \"\" {\n",
+      "to": "\t\tif false && stdDir == \"\" {\n",
+      "rule": "A check that fails with no standard library found refuses (exit 2), never reports diagnostics bin/ergo would not give.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
       "name": "testexec-runs-bodies-cmd-stored-cases-ignored",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
