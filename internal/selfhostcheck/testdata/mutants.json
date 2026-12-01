@@ -2658,8 +2658,8 @@
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R1",
       "file": "compiler/lower/match.ergo",
       "decl": "matchDefectSite",
-      "from": "\tlet ix = strings.Index(st.filePath, marker)\n\tif ix >= 0 {",
-      "to": "\tlet ix = strings.Index(st.filePath, marker)\n\tif false {",
+      "from": "\tlet inStd = stdRelative(st.stdRoot, st.filePath)\n\tif inStd != \"\" {",
+      "to": "\tlet inStd = stdRelative(st.stdRoot, st.filePath)\n\tif false {",
       "rule": "Std match exhaustiveness defect messages prefix the std relative file path before line:col.",
       "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
       "killers": ["internal/selfhostcheck:TestIRS4R1Cutover"]
