@@ -32243,22 +32243,22 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Builder.DropLast", File: "ir/build.ergo", Line: 193, End: 197},
 	{Name: "Builder.Finish", File: "ir/build.ergo", Line: 200, End: 205},
 	{Name: "KindCode", File: "ir/build.ergo", Line: 208, End: 216},
-	{Name: "Builder.FlatSplit", File: "ir/flat.ergo", Line: 17, End: 60},
-	{Name: "Builder.localRow", File: "ir/flat.ergo", Line: 95, End: 97},
-	{Name: "Builder.flatField", File: "ir/flat.ergo", Line: 99, End: 101},
-	{Name: "Builder.flatFlag", File: "ir/flat.ergo", Line: 103, End: 106},
-	{Name: "Body.items", File: "ir/flat.ergo", Line: 108, End: 118},
-	{Name: "Body.fieldAt", File: "ir/flat.ergo", Line: 120, End: 128},
-	{Name: "Body.hasField", File: "ir/flat.ergo", Line: 130, End: 138},
-	{Name: "Builder.setSlot", File: "ir/flat.ergo", Line: 140, End: 149},
-	{Name: "Builder.setField", File: "ir/flat.ergo", Line: 151, End: 158},
-	{Name: "Body.stmtLists", File: "ir/flat.ergo", Line: 160, End: 176},
-	{Name: "Body.flatForms", File: "ir/flat.ergo", Line: 178, End: 189},
-	{Name: "Builder.shiftLocals", File: "ir/flat.ergo", Line: 191, End: 219},
-	{Name: "Builder.flatList", File: "ir/flat.ergo", Line: 221, End: 257},
-	{Name: "Body.terminatesList", File: "ir/flat.ergo", Line: 259, End: 261},
-	{Name: "Body.terminates", File: "ir/flat.ergo", Line: 263, End: 296},
-	{Name: "Body.breaks", File: "ir/flat.ergo", Line: 298, End: 319},
+	{Name: "Builder.FlatSplit", File: "ir/flat.ergo", Line: 18, End: 58},
+	{Name: "Builder.localRow", File: "ir/flat.ergo", Line: 125, End: 127},
+	{Name: "Builder.flatField", File: "ir/flat.ergo", Line: 129, End: 131},
+	{Name: "Builder.flatFlag", File: "ir/flat.ergo", Line: 133, End: 136},
+	{Name: "Body.items", File: "ir/flat.ergo", Line: 138, End: 148},
+	{Name: "Body.fieldAt", File: "ir/flat.ergo", Line: 150, End: 158},
+	{Name: "Body.hasField", File: "ir/flat.ergo", Line: 160, End: 168},
+	{Name: "Builder.setSlot", File: "ir/flat.ergo", Line: 170, End: 179},
+	{Name: "Builder.setField", File: "ir/flat.ergo", Line: 181, End: 188},
+	{Name: "Body.stmtLists", File: "ir/flat.ergo", Line: 190, End: 206},
+	{Name: "Body.flatForms", File: "ir/flat.ergo", Line: 208, End: 219},
+	{Name: "Builder.shiftLocals", File: "ir/flat.ergo", Line: 221, End: 249},
+	{Name: "Builder.flatList", File: "ir/flat.ergo", Line: 251, End: 287},
+	{Name: "Body.terminatesList", File: "ir/flat.ergo", Line: 289, End: 291},
+	{Name: "Body.terminates", File: "ir/flat.ergo", Line: 293, End: 326},
+	{Name: "Body.breaks", File: "ir/flat.ergo", Line: 328, End: 349},
 	{Name: "TStmt", File: "ir/ir.ergo", Line: 78, End: 78},
 	{Name: "TExpr", File: "ir/ir.ergo", Line: 79, End: 79},
 	{Name: "TCase", File: "ir/ir.ergo", Line: 80, End: 80},
@@ -32405,19 +32405,19 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "fnb.framePoll", File: "lower/effects.ergo", Line: 211, End: 215},
 	{Name: "fnb.operationRows", File: "lower/effects.ergo", Line: 217, End: 231},
 	{Name: "fnb.envFreeFallibleFrame", File: "lower/fail_frame.ergo", Line: 16, End: 46},
-	{Name: "fnb.flatConvention", File: "lower/fail_frame.ergo", Line: 48, End: 79},
-	{Name: "fnb.frameFailureMembers", File: "lower/fail_frame.ergo", Line: 81, End: 122},
-	{Name: "fnb.failureVariant", File: "lower/fail_frame.ergo", Line: 127, End: 159},
-	{Name: "fnb.fallibleCalls", File: "lower/fail_frame.ergo", Line: 161, End: 182},
-	{Name: "fnb.fallibleBody", File: "lower/fail_frame.ergo", Line: 184, End: 197},
-	{Name: "fnb.fallibleBlock", File: "lower/fail_frame.ergo", Line: 199, End: 206},
-	{Name: "fnb.fallibleStmt", File: "lower/fail_frame.ergo", Line: 208, End: 264},
-	{Name: "fnb.fallibleTail", File: "lower/fail_frame.ergo", Line: 266, End: 278},
-	{Name: "fnb.recordFailure", File: "lower/fail_frame.ergo", Line: 280, End: 312},
-	{Name: "failureMember", File: "lower/fail_frame.ergo", Line: 314, End: 321},
-	{Name: "fnb.failureField", File: "lower/fail_frame.ergo", Line: 325, End: 345},
-	{Name: "fnb.exitScalar", File: "lower/fail_frame.ergo", Line: 349, End: 381},
-	{Name: "fnb.fieldPath", File: "lower/fail_frame.ergo", Line: 383, End: 398},
+	{Name: "fnb.flatConvention", File: "lower/fail_frame.ergo", Line: 48, End: 76},
+	{Name: "fnb.frameFailureMembers", File: "lower/fail_frame.ergo", Line: 78, End: 119},
+	{Name: "fnb.failureVariant", File: "lower/fail_frame.ergo", Line: 124, End: 156},
+	{Name: "fnb.fallibleCalls", File: "lower/fail_frame.ergo", Line: 158, End: 179},
+	{Name: "fnb.fallibleBody", File: "lower/fail_frame.ergo", Line: 181, End: 194},
+	{Name: "fnb.fallibleBlock", File: "lower/fail_frame.ergo", Line: 196, End: 203},
+	{Name: "fnb.fallibleStmt", File: "lower/fail_frame.ergo", Line: 205, End: 261},
+	{Name: "fnb.fallibleTail", File: "lower/fail_frame.ergo", Line: 263, End: 275},
+	{Name: "fnb.recordFailure", File: "lower/fail_frame.ergo", Line: 277, End: 309},
+	{Name: "failureMember", File: "lower/fail_frame.ergo", Line: 311, End: 318},
+	{Name: "fnb.failureField", File: "lower/fail_frame.ergo", Line: 322, End: 342},
+	{Name: "fnb.exitScalar", File: "lower/fail_frame.ergo", Line: 346, End: 378},
+	{Name: "fnb.fieldPath", File: "lower/fail_frame.ergo", Line: 380, End: 395},
 	{Name: "fnb.addFormals", File: "lower/frame.ergo", Line: 19, End: 31},
 	{Name: "rowlessFrame", File: "lower/frame.ergo", Line: 33, End: 33},
 	{Name: "fnb.needsFrame", File: "lower/frame.ergo", Line: 35, End: 77},
@@ -39456,20 +39456,20 @@ var ergoInlines = [...]struct {
 	{Key: "check/types/roles.ergo@84.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 6856, Parent: "check/types/roles.ergo@84.11>check/store/types_api.ergo@69.53"},
 	{Key: "check/types/roles.ergo@88.9", Call: 8571, Parent: ""},
 	{Key: "check/types/roles.ergo@88.9>check/store/store.ergo@85.3", Call: 6957, Parent: "check/types/roles.ergo@88.9"},
-	{Key: "ir/flat.ergo@100.56", Call: 8813, Parent: ""},
-	{Key: "ir/flat.ergo@124.15", Call: 8825, Parent: ""},
-	{Key: "ir/flat.ergo@198.16", Call: 8848, Parent: ""},
-	{Key: "ir/flat.ergo@234.21", Call: 8854, Parent: ""},
-	{Key: "ir/flat.ergo@234.21>ir/flat.ergo@100.56", Call: 8813, Parent: "ir/flat.ergo@234.21"},
-	{Key: "ir/flat.ergo@237.27", Call: 8859, Parent: ""},
-	{Key: "ir/flat.ergo@41.35", Call: 8781, Parent: ""},
-	{Key: "ir/flat.ergo@45.19", Call: 8784, Parent: ""},
-	{Key: "ir/flat.ergo@50.26", Call: 8788, Parent: ""},
-	{Key: "ir/flat.ergo@52.73", Call: 8792, Parent: ""},
-	{Key: "ir/flat.ergo@54.67", Call: 8799, Parent: ""},
-	{Key: "ir/flat.ergo@54.67>ir/flat.ergo@100.56", Call: 8813, Parent: "ir/flat.ergo@54.67"},
-	{Key: "ir/flat.ergo@56.47", Call: 8804, Parent: ""},
-	{Key: "ir/flat.ergo@56.47>ir/flat.ergo@100.56", Call: 8813, Parent: "ir/flat.ergo@56.47"},
+	{Key: "ir/flat.ergo@130.56", Call: 8813, Parent: ""},
+	{Key: "ir/flat.ergo@154.15", Call: 8825, Parent: ""},
+	{Key: "ir/flat.ergo@228.16", Call: 8848, Parent: ""},
+	{Key: "ir/flat.ergo@264.21", Call: 8854, Parent: ""},
+	{Key: "ir/flat.ergo@264.21>ir/flat.ergo@130.56", Call: 8813, Parent: "ir/flat.ergo@264.21"},
+	{Key: "ir/flat.ergo@267.27", Call: 8859, Parent: ""},
+	{Key: "ir/flat.ergo@39.35", Call: 8781, Parent: ""},
+	{Key: "ir/flat.ergo@43.19", Call: 8784, Parent: ""},
+	{Key: "ir/flat.ergo@48.26", Call: 8788, Parent: ""},
+	{Key: "ir/flat.ergo@50.73", Call: 8792, Parent: ""},
+	{Key: "ir/flat.ergo@52.67", Call: 8799, Parent: ""},
+	{Key: "ir/flat.ergo@52.67>ir/flat.ergo@130.56", Call: 8813, Parent: "ir/flat.ergo@52.67"},
+	{Key: "ir/flat.ergo@54.47", Call: 8804, Parent: ""},
+	{Key: "ir/flat.ergo@54.47>ir/flat.ergo@130.56", Call: 8813, Parent: "ir/flat.ergo@54.47"},
 	{Key: "ir/kinds.ergo@27.2", Call: 8948, Parent: ""},
 	{Key: "ir/kinds.ergo@28.2", Call: 8949, Parent: ""},
 	{Key: "ir/kinds.ergo@29.2", Call: 8950, Parent: ""},
@@ -39939,29 +39939,29 @@ var ergoInlines = [...]struct {
 	{Key: "lower/effects.ergo@90.21>check/types/roles.ergo@88.9>check/store/store.ergo@85.3", Call: 6957, Parent: "lower/effects.ergo@90.21>check/types/roles.ergo@88.9"},
 	{Key: "lower/effects.ergo@99.13", Call: 10702, Parent: ""},
 	{Key: "lower/effects.ergo@99.13>check/store/store.ergo@140.47", Call: 6964, Parent: "lower/effects.ergo@99.13"},
-	{Key: "lower/fail_frame.ergo@128.13", Call: 10804, Parent: ""},
-	{Key: "lower/fail_frame.ergo@128.13>check/store/types_api.ergo@171.44", Call: 7014, Parent: "lower/fail_frame.ergo@128.13"},
-	{Key: "lower/fail_frame.ergo@129.16", Call: 10806, Parent: ""},
-	{Key: "lower/fail_frame.ergo@129.16>check/store/store.ergo@85.3", Call: 6957, Parent: "lower/fail_frame.ergo@129.16"},
-	{Key: "lower/fail_frame.ergo@131.3", Call: 10807, Parent: ""},
-	{Key: "lower/fail_frame.ergo@131.3>check/store/store.ergo@140.47", Call: 6964, Parent: "lower/fail_frame.ergo@131.3"},
-	{Key: "lower/fail_frame.ergo@137.13", Call: 10808, Parent: ""},
-	{Key: "lower/fail_frame.ergo@137.13>check/bind/parents.ergo@31.2", Call: 573, Parent: "lower/fail_frame.ergo@137.13"},
-	{Key: "lower/fail_frame.ergo@140.9", Call: 10810, Parent: ""},
-	{Key: "lower/fail_frame.ergo@153.8", Call: 10818, Parent: ""},
-	{Key: "lower/fail_frame.ergo@153.8>check/store/store.ergo@85.3", Call: 6957, Parent: "lower/fail_frame.ergo@153.8"},
-	{Key: "lower/fail_frame.ergo@155.3", Call: 10820, Parent: ""},
+	{Key: "lower/fail_frame.ergo@125.13", Call: 10804, Parent: ""},
+	{Key: "lower/fail_frame.ergo@125.13>check/store/types_api.ergo@171.44", Call: 7014, Parent: "lower/fail_frame.ergo@125.13"},
+	{Key: "lower/fail_frame.ergo@126.16", Call: 10806, Parent: ""},
+	{Key: "lower/fail_frame.ergo@126.16>check/store/store.ergo@85.3", Call: 6957, Parent: "lower/fail_frame.ergo@126.16"},
+	{Key: "lower/fail_frame.ergo@128.3", Call: 10807, Parent: ""},
+	{Key: "lower/fail_frame.ergo@128.3>check/store/store.ergo@140.47", Call: 6964, Parent: "lower/fail_frame.ergo@128.3"},
+	{Key: "lower/fail_frame.ergo@134.13", Call: 10808, Parent: ""},
+	{Key: "lower/fail_frame.ergo@134.13>check/bind/parents.ergo@31.2", Call: 573, Parent: "lower/fail_frame.ergo@134.13"},
+	{Key: "lower/fail_frame.ergo@137.9", Call: 10810, Parent: ""},
+	{Key: "lower/fail_frame.ergo@150.8", Call: 10818, Parent: ""},
+	{Key: "lower/fail_frame.ergo@150.8>check/store/store.ergo@85.3", Call: 6957, Parent: "lower/fail_frame.ergo@150.8"},
+	{Key: "lower/fail_frame.ergo@152.3", Call: 10820, Parent: ""},
 	{Key: "lower/fail_frame.ergo@19.13", Call: 10773, Parent: ""},
-	{Key: "lower/fail_frame.ergo@216.9", Call: 10836, Parent: ""},
-	{Key: "lower/fail_frame.ergo@249.9", Call: 10847, Parent: ""},
+	{Key: "lower/fail_frame.ergo@213.9", Call: 10836, Parent: ""},
+	{Key: "lower/fail_frame.ergo@246.9", Call: 10847, Parent: ""},
 	{Key: "lower/fail_frame.ergo@25.28", Call: 10775, Parent: ""},
 	{Key: "lower/fail_frame.ergo@53.21", Call: 10785, Parent: ""},
 	{Key: "lower/fail_frame.ergo@55.4", Call: 10786, Parent: ""},
 	{Key: "lower/fail_frame.ergo@55.4>lower/lower.ergo@1663.3", Call: 12418, Parent: "lower/fail_frame.ergo@55.4"},
-	{Key: "lower/fail_frame.ergo@82.16", Call: 10792, Parent: ""},
-	{Key: "lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2", Call: 6974, Parent: "lower/fail_frame.ergo@82.16"},
-	{Key: "lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 6855, Parent: "lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2"},
-	{Key: "lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 6854, Parent: "lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lower/fail_frame.ergo@79.16", Call: 10792, Parent: ""},
+	{Key: "lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2", Call: 6974, Parent: "lower/fail_frame.ergo@79.16"},
+	{Key: "lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 6855, Parent: "lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2"},
+	{Key: "lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 6854, Parent: "lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
 	{Key: "lower/frame.ergo@107.24", Call: 10931, Parent: ""},
 	{Key: "lower/frame.ergo@107.24>lower/effects.ergo@212.37", Call: 10749, Parent: "lower/frame.ergo@107.24"},
 	{Key: "lower/frame.ergo@114.11", Call: 10935, Parent: ""},
@@ -53745,153 +53745,153 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2070, Callee: 2056, File: 2052, Line: 195, Column: 35},
 	{Func: 2071, Callee: 2056, File: 2052, Line: 202, Column: 24},
 	{Func: 2072, Callee: 2073, File: 2052, Line: 210, Column: 14},
-	{Func: 2074, Callee: 2056, File: 2075, Line: 18, Column: 15},
-	{Func: 2074, Callee: 2056, File: 2075, Line: 19, Column: 24},
-	{Func: 2074, Callee: 2056, File: 2075, Line: 24, Column: 11},
-	{Func: 2074, Callee: 2076, File: 2075, Line: 26, Column: 11},
-	{Func: 2074, Callee: 2077, File: 2075, Line: 26, Column: 31},
-	{Func: 2074, Callee: 1156, File: 2075, Line: 29, Column: 15},
-	{Func: 2074, Callee: 2066, File: 2075, Line: 30, Column: 6},
-	{Func: 2074, Callee: 2078, File: 2075, Line: 34, Column: 17},
-	{Func: 2074, Callee: 2077, File: 2075, Line: 34, Column: 42},
-	{Func: 2074, Callee: 2079, File: 2075, Line: 35, Column: 6},
-	{Func: 2074, Callee: 2057, File: 2075, Line: 36, Column: 26},
-	{Func: 2074, Callee: 2080, File: 2075, Line: 38, Column: 22},
-	{Func: 2074, Callee: 2077, File: 2075, Line: 40, Column: 14},
-	{Func: 2074, Callee: 2081, File: 2075, Line: 41, Column: 11},
-	{Func: 2074, Callee: 251, File: 2075, Line: 41, Column: 19},
-	{Func: 2074, Callee: 2082, File: 2075, Line: 41, Column: 35},
-	{Func: 2074, Callee: 2083, File: 2075, Line: 43, Column: 6},
-	{Func: 2074, Callee: 2084, File: 2075, Line: 45, Column: 6},
-	{Func: 2074, Callee: 2085, File: 2075, Line: 45, Column: 19},
-	{Func: 2074, Callee: 2086, File: 2075, Line: 46, Column: 6},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 47, Column: 17},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 47, Column: 24},
-	{Func: 2074, Callee: 2089, File: 2075, Line: 50, Column: 26},
-	{Func: 2074, Callee: 251, File: 2075, Line: 52, Column: 9},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 52, Column: 25},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 52, Column: 32},
-	{Func: 2074, Callee: 2089, File: 2075, Line: 52, Column: 73},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 53, Column: 17},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 53, Column: 24},
-	{Func: 2074, Callee: 2057, File: 2075, Line: 53, Column: 64},
-	{Func: 2074, Callee: 2081, File: 2075, Line: 53, Column: 81},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 54, Column: 19},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 54, Column: 26},
-	{Func: 2074, Callee: 2090, File: 2075, Line: 54, Column: 67},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 55, Column: 19},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 55, Column: 26},
-	{Func: 2074, Callee: 2081, File: 2075, Line: 55, Column: 67},
-	{Func: 2074, Callee: 2091, File: 2075, Line: 55, Column: 97},
-	{Func: 2074, Callee: 2090, File: 2075, Line: 56, Column: 47},
-	{Func: 2074, Callee: 2087, File: 2075, Line: 57, Column: 16},
-	{Func: 2074, Callee: 2088, File: 2075, Line: 57, Column: 23},
-	{Func: 2074, Callee: 2083, File: 2075, Line: 58, Column: 6},
-	{Func: 2074, Callee: 2081, File: 2075, Line: 58, Column: 13},
-	{Func: 2092, Callee: 2087, File: 2075, Line: 96, Column: 6},
-	{Func: 2092, Callee: 2088, File: 2075, Line: 96, Column: 13},
-	{Func: 2093, Callee: 2087, File: 2075, Line: 100, Column: 6},
-	{Func: 2093, Callee: 2088, File: 2075, Line: 100, Column: 13},
-	{Func: 2093, Callee: 2089, File: 2075, Line: 100, Column: 56},
-	{Func: 2093, Callee: 2057, File: 2075, Line: 100, Column: 79},
-	{Func: 2094, Callee: 2087, File: 2075, Line: 104, Column: 17},
-	{Func: 2094, Callee: 2088, File: 2075, Line: 104, Column: 24},
-	{Func: 2094, Callee: 2057, File: 2075, Line: 104, Column: 63},
-	{Func: 2094, Callee: 2057, File: 2075, Line: 104, Column: 80},
-	{Func: 2094, Callee: 2095, File: 2075, Line: 104, Column: 88},
-	{Func: 2094, Callee: 2087, File: 2075, Line: 105, Column: 6},
-	{Func: 2094, Callee: 2088, File: 2075, Line: 105, Column: 13},
-	{Func: 2096, Callee: 251, File: 2075, Line: 115, Column: 9},
-	{Func: 2097, Callee: 2066, File: 2075, Line: 121, Column: 11},
-	{Func: 2097, Callee: 1156, File: 2075, Line: 122, Column: 14},
-	{Func: 2097, Callee: 2098, File: 2075, Line: 124, Column: 15},
-	{Func: 2097, Callee: 1156, File: 2075, Line: 124, Column: 40},
-	{Func: 2099, Callee: 2066, File: 2075, Line: 131, Column: 11},
-	{Func: 2100, Callee: 2066, File: 2075, Line: 152, Column: 11},
-	{Func: 2100, Callee: 1156, File: 2075, Line: 153, Column: 14},
-	{Func: 2100, Callee: 2101, File: 2075, Line: 155, Column: 4},
-	{Func: 2100, Callee: 1156, File: 2075, Line: 155, Column: 31},
-	{Func: 2102, Callee: 2066, File: 2075, Line: 162, Column: 5},
-	{Func: 2102, Callee: 2077, File: 2075, Line: 166, Column: 12},
-	{Func: 2102, Callee: 2103, File: 2075, Line: 166, Column: 28},
-	{Func: 2102, Callee: 251, File: 2075, Line: 167, Column: 10},
-	{Func: 2102, Callee: 2077, File: 2075, Line: 170, Column: 11},
-	{Func: 2102, Callee: 2103, File: 2075, Line: 170, Column: 27},
-	{Func: 2102, Callee: 2077, File: 2075, Line: 171, Column: 12},
-	{Func: 2102, Callee: 2103, File: 2075, Line: 171, Column: 28},
-	{Func: 2102, Callee: 251, File: 2075, Line: 172, Column: 10},
-	{Func: 2104, Callee: 2066, File: 2075, Line: 180, Column: 14},
-	{Func: 2104, Callee: 2103, File: 2075, Line: 181, Column: 29},
-	{Func: 2104, Callee: 2076, File: 2075, Line: 184, Column: 12},
-	{Func: 2104, Callee: 2105, File: 2075, Line: 184, Column: 32},
-	{Func: 2106, Callee: 1156, File: 2075, Line: 193, Column: 15},
-	{Func: 2106, Callee: 2066, File: 2075, Line: 194, Column: 12},
-	{Func: 2106, Callee: 1156, File: 2075, Line: 195, Column: 11},
-	{Func: 2106, Callee: 2098, File: 2075, Line: 198, Column: 16},
-	{Func: 2106, Callee: 2101, File: 2075, Line: 203, Column: 5},
-	{Func: 2106, Callee: 2101, File: 2075, Line: 206, Column: 5},
-	{Func: 2107, Callee: 2077, File: 2075, Line: 226, Column: 12},
-	{Func: 2107, Callee: 2066, File: 2075, Line: 228, Column: 12},
-	{Func: 2107, Callee: 2103, File: 2075, Line: 231, Column: 16},
-	{Func: 2107, Callee: 2090, File: 2075, Line: 234, Column: 21},
-	{Func: 2107, Callee: 251, File: 2075, Line: 235, Column: 12},
-	{Func: 2107, Callee: 2087, File: 2075, Line: 235, Column: 28},
-	{Func: 2107, Callee: 2088, File: 2075, Line: 235, Column: 35},
-	{Func: 2107, Callee: 251, File: 2075, Line: 237, Column: 11},
-	{Func: 2107, Callee: 2082, File: 2075, Line: 237, Column: 27},
-	{Func: 2107, Callee: 2108, File: 2075, Line: 242, Column: 8},
-	{Func: 2107, Callee: 2103, File: 2075, Line: 243, Column: 21},
-	{Func: 2107, Callee: 2109, File: 2075, Line: 244, Column: 6},
-	{Func: 2107, Callee: 2080, File: 2075, Line: 244, Column: 37},
-	{Func: 2107, Callee: 2108, File: 2075, Line: 247, Column: 7},
-	{Func: 2107, Callee: 2077, File: 2075, Line: 248, Column: 14},
-	{Func: 2107, Callee: 2103, File: 2075, Line: 248, Column: 30},
-	{Func: 2107, Callee: 2103, File: 2075, Line: 249, Column: 21},
-	{Func: 2107, Callee: 2109, File: 2075, Line: 250, Column: 6},
-	{Func: 2107, Callee: 2080, File: 2075, Line: 250, Column: 32},
-	{Func: 2107, Callee: 251, File: 2075, Line: 254, Column: 10},
-	{Func: 2107, Callee: 2081, File: 2075, Line: 256, Column: 2},
-	{Func: 2110, Callee: 245, File: 2075, Line: 260, Column: 2},
-	{Func: 2110, Callee: 2111, File: 2075, Line: 260, Column: 24},
-	{Func: 2110, Callee: 245, File: 2075, Line: 260, Column: 46},
-	{Func: 2112, Callee: 2066, File: 2075, Line: 264, Column: 13},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 269, Column: 13},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 269, Column: 29},
-	{Func: 2112, Callee: 245, File: 2075, Line: 270, Column: 10},
-	{Func: 2112, Callee: 2078, File: 2075, Line: 270, Column: 31},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 270, Column: 52},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 270, Column: 68},
-	{Func: 2112, Callee: 2078, File: 2075, Line: 270, Column: 98},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 273, Column: 13},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 273, Column: 29},
-	{Func: 2112, Callee: 245, File: 2075, Line: 274, Column: 17},
-	{Func: 2112, Callee: 2078, File: 2075, Line: 275, Column: 19},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 278, Column: 12},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 278, Column: 28},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 279, Column: 22},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 280, Column: 13},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 280, Column: 29},
-	{Func: 2112, Callee: 2078, File: 2075, Line: 281, Column: 13},
-	{Func: 2112, Callee: 2113, File: 2075, Line: 281, Column: 46},
-	{Func: 2112, Callee: 2113, File: 2075, Line: 285, Column: 23},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 287, Column: 18},
-	{Func: 2112, Callee: 2077, File: 2075, Line: 288, Column: 14},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 288, Column: 30},
-	{Func: 2112, Callee: 2078, File: 2075, Line: 290, Column: 14},
-	{Func: 2112, Callee: 2113, File: 2075, Line: 290, Column: 66},
-	{Func: 2112, Callee: 2103, File: 2075, Line: 293, Column: 15},
-	{Func: 2112, Callee: 2113, File: 2075, Line: 293, Column: 51},
-	{Func: 2112, Callee: 2113, File: 2075, Line: 293, Column: 99},
-	{Func: 2114, Callee: 2066, File: 2075, Line: 300, Column: 14},
-	{Func: 2114, Callee: 2103, File: 2075, Line: 301, Column: 30},
-	{Func: 2114, Callee: 2113, File: 2075, Line: 308, Column: 11},
-	{Func: 2114, Callee: 2077, File: 2075, Line: 308, Column: 24},
-	{Func: 2114, Callee: 2103, File: 2075, Line: 308, Column: 40},
-	{Func: 2114, Callee: 2077, File: 2075, Line: 312, Column: 12},
-	{Func: 2114, Callee: 2103, File: 2075, Line: 312, Column: 28},
-	{Func: 2114, Callee: 2113, File: 2075, Line: 313, Column: 11},
-	{Func: 2114, Callee: 2077, File: 2075, Line: 313, Column: 24},
-	{Func: 2114, Callee: 2103, File: 2075, Line: 313, Column: 40},
+	{Func: 2074, Callee: 2056, File: 2075, Line: 19, Column: 15},
+	{Func: 2074, Callee: 2056, File: 2075, Line: 20, Column: 24},
+	{Func: 2074, Callee: 2056, File: 2075, Line: 22, Column: 11},
+	{Func: 2074, Callee: 2076, File: 2075, Line: 24, Column: 11},
+	{Func: 2074, Callee: 2077, File: 2075, Line: 24, Column: 31},
+	{Func: 2074, Callee: 1156, File: 2075, Line: 27, Column: 15},
+	{Func: 2074, Callee: 2066, File: 2075, Line: 28, Column: 6},
+	{Func: 2074, Callee: 2078, File: 2075, Line: 32, Column: 17},
+	{Func: 2074, Callee: 2077, File: 2075, Line: 32, Column: 42},
+	{Func: 2074, Callee: 2079, File: 2075, Line: 33, Column: 6},
+	{Func: 2074, Callee: 2057, File: 2075, Line: 34, Column: 26},
+	{Func: 2074, Callee: 2080, File: 2075, Line: 36, Column: 22},
+	{Func: 2074, Callee: 2077, File: 2075, Line: 38, Column: 14},
+	{Func: 2074, Callee: 2081, File: 2075, Line: 39, Column: 11},
+	{Func: 2074, Callee: 251, File: 2075, Line: 39, Column: 19},
+	{Func: 2074, Callee: 2082, File: 2075, Line: 39, Column: 35},
+	{Func: 2074, Callee: 2083, File: 2075, Line: 41, Column: 6},
+	{Func: 2074, Callee: 2084, File: 2075, Line: 43, Column: 6},
+	{Func: 2074, Callee: 2085, File: 2075, Line: 43, Column: 19},
+	{Func: 2074, Callee: 2086, File: 2075, Line: 44, Column: 6},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 45, Column: 17},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 45, Column: 24},
+	{Func: 2074, Callee: 2089, File: 2075, Line: 48, Column: 26},
+	{Func: 2074, Callee: 251, File: 2075, Line: 50, Column: 9},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 50, Column: 25},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 50, Column: 32},
+	{Func: 2074, Callee: 2089, File: 2075, Line: 50, Column: 73},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 51, Column: 17},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 51, Column: 24},
+	{Func: 2074, Callee: 2057, File: 2075, Line: 51, Column: 64},
+	{Func: 2074, Callee: 2081, File: 2075, Line: 51, Column: 81},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 52, Column: 19},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 52, Column: 26},
+	{Func: 2074, Callee: 2090, File: 2075, Line: 52, Column: 67},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 53, Column: 19},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 53, Column: 26},
+	{Func: 2074, Callee: 2081, File: 2075, Line: 53, Column: 67},
+	{Func: 2074, Callee: 2091, File: 2075, Line: 53, Column: 97},
+	{Func: 2074, Callee: 2090, File: 2075, Line: 54, Column: 47},
+	{Func: 2074, Callee: 2087, File: 2075, Line: 55, Column: 16},
+	{Func: 2074, Callee: 2088, File: 2075, Line: 55, Column: 23},
+	{Func: 2074, Callee: 2083, File: 2075, Line: 56, Column: 6},
+	{Func: 2074, Callee: 2081, File: 2075, Line: 56, Column: 13},
+	{Func: 2092, Callee: 2087, File: 2075, Line: 126, Column: 6},
+	{Func: 2092, Callee: 2088, File: 2075, Line: 126, Column: 13},
+	{Func: 2093, Callee: 2087, File: 2075, Line: 130, Column: 6},
+	{Func: 2093, Callee: 2088, File: 2075, Line: 130, Column: 13},
+	{Func: 2093, Callee: 2089, File: 2075, Line: 130, Column: 56},
+	{Func: 2093, Callee: 2057, File: 2075, Line: 130, Column: 79},
+	{Func: 2094, Callee: 2087, File: 2075, Line: 134, Column: 17},
+	{Func: 2094, Callee: 2088, File: 2075, Line: 134, Column: 24},
+	{Func: 2094, Callee: 2057, File: 2075, Line: 134, Column: 63},
+	{Func: 2094, Callee: 2057, File: 2075, Line: 134, Column: 80},
+	{Func: 2094, Callee: 2095, File: 2075, Line: 134, Column: 88},
+	{Func: 2094, Callee: 2087, File: 2075, Line: 135, Column: 6},
+	{Func: 2094, Callee: 2088, File: 2075, Line: 135, Column: 13},
+	{Func: 2096, Callee: 251, File: 2075, Line: 145, Column: 9},
+	{Func: 2097, Callee: 2066, File: 2075, Line: 151, Column: 11},
+	{Func: 2097, Callee: 1156, File: 2075, Line: 152, Column: 14},
+	{Func: 2097, Callee: 2098, File: 2075, Line: 154, Column: 15},
+	{Func: 2097, Callee: 1156, File: 2075, Line: 154, Column: 40},
+	{Func: 2099, Callee: 2066, File: 2075, Line: 161, Column: 11},
+	{Func: 2100, Callee: 2066, File: 2075, Line: 182, Column: 11},
+	{Func: 2100, Callee: 1156, File: 2075, Line: 183, Column: 14},
+	{Func: 2100, Callee: 2101, File: 2075, Line: 185, Column: 4},
+	{Func: 2100, Callee: 1156, File: 2075, Line: 185, Column: 31},
+	{Func: 2102, Callee: 2066, File: 2075, Line: 192, Column: 5},
+	{Func: 2102, Callee: 2077, File: 2075, Line: 196, Column: 12},
+	{Func: 2102, Callee: 2103, File: 2075, Line: 196, Column: 28},
+	{Func: 2102, Callee: 251, File: 2075, Line: 197, Column: 10},
+	{Func: 2102, Callee: 2077, File: 2075, Line: 200, Column: 11},
+	{Func: 2102, Callee: 2103, File: 2075, Line: 200, Column: 27},
+	{Func: 2102, Callee: 2077, File: 2075, Line: 201, Column: 12},
+	{Func: 2102, Callee: 2103, File: 2075, Line: 201, Column: 28},
+	{Func: 2102, Callee: 251, File: 2075, Line: 202, Column: 10},
+	{Func: 2104, Callee: 2066, File: 2075, Line: 210, Column: 14},
+	{Func: 2104, Callee: 2103, File: 2075, Line: 211, Column: 29},
+	{Func: 2104, Callee: 2076, File: 2075, Line: 214, Column: 12},
+	{Func: 2104, Callee: 2105, File: 2075, Line: 214, Column: 32},
+	{Func: 2106, Callee: 1156, File: 2075, Line: 223, Column: 15},
+	{Func: 2106, Callee: 2066, File: 2075, Line: 224, Column: 12},
+	{Func: 2106, Callee: 1156, File: 2075, Line: 225, Column: 11},
+	{Func: 2106, Callee: 2098, File: 2075, Line: 228, Column: 16},
+	{Func: 2106, Callee: 2101, File: 2075, Line: 233, Column: 5},
+	{Func: 2106, Callee: 2101, File: 2075, Line: 236, Column: 5},
+	{Func: 2107, Callee: 2077, File: 2075, Line: 256, Column: 12},
+	{Func: 2107, Callee: 2066, File: 2075, Line: 258, Column: 12},
+	{Func: 2107, Callee: 2103, File: 2075, Line: 261, Column: 16},
+	{Func: 2107, Callee: 2090, File: 2075, Line: 264, Column: 21},
+	{Func: 2107, Callee: 251, File: 2075, Line: 265, Column: 12},
+	{Func: 2107, Callee: 2087, File: 2075, Line: 265, Column: 28},
+	{Func: 2107, Callee: 2088, File: 2075, Line: 265, Column: 35},
+	{Func: 2107, Callee: 251, File: 2075, Line: 267, Column: 11},
+	{Func: 2107, Callee: 2082, File: 2075, Line: 267, Column: 27},
+	{Func: 2107, Callee: 2108, File: 2075, Line: 272, Column: 8},
+	{Func: 2107, Callee: 2103, File: 2075, Line: 273, Column: 21},
+	{Func: 2107, Callee: 2109, File: 2075, Line: 274, Column: 6},
+	{Func: 2107, Callee: 2080, File: 2075, Line: 274, Column: 37},
+	{Func: 2107, Callee: 2108, File: 2075, Line: 277, Column: 7},
+	{Func: 2107, Callee: 2077, File: 2075, Line: 278, Column: 14},
+	{Func: 2107, Callee: 2103, File: 2075, Line: 278, Column: 30},
+	{Func: 2107, Callee: 2103, File: 2075, Line: 279, Column: 21},
+	{Func: 2107, Callee: 2109, File: 2075, Line: 280, Column: 6},
+	{Func: 2107, Callee: 2080, File: 2075, Line: 280, Column: 32},
+	{Func: 2107, Callee: 251, File: 2075, Line: 284, Column: 10},
+	{Func: 2107, Callee: 2081, File: 2075, Line: 286, Column: 2},
+	{Func: 2110, Callee: 245, File: 2075, Line: 290, Column: 2},
+	{Func: 2110, Callee: 2111, File: 2075, Line: 290, Column: 24},
+	{Func: 2110, Callee: 245, File: 2075, Line: 290, Column: 46},
+	{Func: 2112, Callee: 2066, File: 2075, Line: 294, Column: 13},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 299, Column: 13},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 299, Column: 29},
+	{Func: 2112, Callee: 245, File: 2075, Line: 300, Column: 10},
+	{Func: 2112, Callee: 2078, File: 2075, Line: 300, Column: 31},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 300, Column: 52},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 300, Column: 68},
+	{Func: 2112, Callee: 2078, File: 2075, Line: 300, Column: 98},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 303, Column: 13},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 303, Column: 29},
+	{Func: 2112, Callee: 245, File: 2075, Line: 304, Column: 17},
+	{Func: 2112, Callee: 2078, File: 2075, Line: 305, Column: 19},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 308, Column: 12},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 308, Column: 28},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 309, Column: 22},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 310, Column: 13},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 310, Column: 29},
+	{Func: 2112, Callee: 2078, File: 2075, Line: 311, Column: 13},
+	{Func: 2112, Callee: 2113, File: 2075, Line: 311, Column: 46},
+	{Func: 2112, Callee: 2113, File: 2075, Line: 315, Column: 23},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 317, Column: 18},
+	{Func: 2112, Callee: 2077, File: 2075, Line: 318, Column: 14},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 318, Column: 30},
+	{Func: 2112, Callee: 2078, File: 2075, Line: 320, Column: 14},
+	{Func: 2112, Callee: 2113, File: 2075, Line: 320, Column: 66},
+	{Func: 2112, Callee: 2103, File: 2075, Line: 323, Column: 15},
+	{Func: 2112, Callee: 2113, File: 2075, Line: 323, Column: 51},
+	{Func: 2112, Callee: 2113, File: 2075, Line: 323, Column: 99},
+	{Func: 2114, Callee: 2066, File: 2075, Line: 330, Column: 14},
+	{Func: 2114, Callee: 2103, File: 2075, Line: 331, Column: 30},
+	{Func: 2114, Callee: 2113, File: 2075, Line: 338, Column: 11},
+	{Func: 2114, Callee: 2077, File: 2075, Line: 338, Column: 24},
+	{Func: 2114, Callee: 2103, File: 2075, Line: 338, Column: 40},
+	{Func: 2114, Callee: 2077, File: 2075, Line: 342, Column: 12},
+	{Func: 2114, Callee: 2103, File: 2075, Line: 342, Column: 28},
+	{Func: 2114, Callee: 2113, File: 2075, Line: 343, Column: 11},
+	{Func: 2114, Callee: 2077, File: 2075, Line: 343, Column: 24},
+	{Func: 2114, Callee: 2103, File: 2075, Line: 343, Column: 40},
 	{Func: 2115, Callee: 340, File: 2116, Line: 100, Column: 16},
 	{Func: 2115, Callee: 16, File: 2116, Line: 101, Column: 51},
 	{Func: 2117, Callee: 259, File: 2116, Line: 319, Column: 2},
@@ -55770,110 +55770,110 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2498, Callee: 277, File: 2492, Line: 63, Column: 14},
 	{Func: 2498, Callee: 2132, File: 2492, Line: 66, Column: 5},
 	{Func: 2498, Callee: 2499, File: 2492, Line: 69, Column: 14},
-	{Func: 2498, Callee: 2411, File: 2492, Line: 75, Column: 5},
-	{Func: 2500, Callee: 283, File: 2492, Line: 82, Column: 16},
-	{Func: 2500, Callee: 277, File: 2492, Line: 83, Column: 5},
-	{Func: 2500, Callee: 360, File: 2492, Line: 83, Column: 50},
-	{Func: 2500, Callee: 277, File: 2492, Line: 87, Column: 11},
-	{Func: 2500, Callee: 2132, File: 2492, Line: 89, Column: 7},
-	{Func: 2500, Callee: 2131, File: 2492, Line: 89, Column: 42},
-	{Func: 2500, Callee: 2501, File: 2492, Line: 92, Column: 10},
-	{Func: 2500, Callee: 2502, File: 2492, Line: 94, Column: 11},
-	{Func: 2500, Callee: 2503, File: 2492, Line: 96, Column: 9},
-	{Func: 2500, Callee: 294, File: 2492, Line: 106, Column: 53},
-	{Func: 2500, Callee: 2131, File: 2492, Line: 109, Column: 7},
-	{Func: 2500, Callee: 2504, File: 2492, Line: 112, Column: 7},
-	{Func: 2505, Callee: 593, File: 2492, Line: 128, Column: 13},
-	{Func: 2505, Callee: 279, File: 2492, Line: 128, Column: 38},
-	{Func: 2505, Callee: 324, File: 2492, Line: 129, Column: 16},
-	{Func: 2505, Callee: 58, File: 2492, Line: 131, Column: 3},
-	{Func: 2505, Callee: 45, File: 2492, Line: 137, Column: 13},
-	{Func: 2505, Callee: 97, File: 2492, Line: 137, Column: 41},
-	{Func: 2505, Callee: 75, File: 2492, Line: 140, Column: 9},
-	{Func: 2505, Callee: 100, File: 2492, Line: 140, Column: 22},
-	{Func: 2505, Callee: 101, File: 2492, Line: 146, Column: 16},
-	{Func: 2505, Callee: 68, File: 2492, Line: 147, Column: 6},
-	{Func: 2505, Callee: 97, File: 2492, Line: 147, Column: 28},
-	{Func: 2505, Callee: 101, File: 2492, Line: 151, Column: 15},
-	{Func: 2505, Callee: 338, File: 2492, Line: 152, Column: 11},
-	{Func: 2505, Callee: 97, File: 2492, Line: 152, Column: 37},
-	{Func: 2505, Callee: 324, File: 2492, Line: 153, Column: 8},
-	{Func: 2505, Callee: 2140, File: 2492, Line: 153, Column: 27},
-	{Func: 2505, Callee: 2224, File: 2492, Line: 155, Column: 3},
-	{Func: 2506, Callee: 92, File: 2492, Line: 163, Column: 8},
-	{Func: 2506, Callee: 2337, File: 2492, Line: 167, Column: 12},
-	{Func: 2506, Callee: 2327, File: 2492, Line: 169, Column: 11},
-	{Func: 2506, Callee: 2438, File: 2492, Line: 172, Column: 12},
-	{Func: 2506, Callee: 2327, File: 2492, Line: 174, Column: 12},
-	{Func: 2506, Callee: 96, File: 2492, Line: 179, Column: 11},
-	{Func: 2506, Callee: 2496, File: 2492, Line: 180, Column: 7},
-	{Func: 2506, Callee: 97, File: 2492, Line: 180, Column: 25},
-	{Func: 2507, Callee: 92, File: 2492, Line: 185, Column: 19},
-	{Func: 2507, Callee: 102, File: 2492, Line: 191, Column: 14},
-	{Func: 2507, Callee: 2508, File: 2492, Line: 195, Column: 6},
-	{Func: 2509, Callee: 102, File: 2492, Line: 201, Column: 14},
-	{Func: 2509, Callee: 2510, File: 2492, Line: 204, Column: 7},
-	{Func: 2509, Callee: 103, File: 2492, Line: 204, Column: 24},
-	{Func: 2511, Callee: 92, File: 2492, Line: 210, Column: 8},
-	{Func: 2511, Callee: 75, File: 2492, Line: 216, Column: 9},
-	{Func: 2511, Callee: 2512, File: 2492, Line: 218, Column: 14},
-	{Func: 2511, Callee: 2513, File: 2492, Line: 220, Column: 14},
-	{Func: 2511, Callee: 2512, File: 2492, Line: 230, Column: 14},
-	{Func: 2511, Callee: 2513, File: 2492, Line: 232, Column: 14},
-	{Func: 2511, Callee: 2129, File: 2492, Line: 236, Column: 16},
-	{Func: 2511, Callee: 2324, File: 2492, Line: 236, Column: 27},
-	{Func: 2511, Callee: 2514, File: 2492, Line: 237, Column: 7},
-	{Func: 2511, Callee: 75, File: 2492, Line: 242, Column: 39},
-	{Func: 2511, Callee: 92, File: 2492, Line: 243, Column: 9},
-	{Func: 2511, Callee: 2508, File: 2492, Line: 245, Column: 8},
-	{Func: 2511, Callee: 75, File: 2492, Line: 249, Column: 9},
-	{Func: 2511, Callee: 92, File: 2492, Line: 251, Column: 10},
-	{Func: 2511, Callee: 2508, File: 2492, Line: 253, Column: 9},
-	{Func: 2511, Callee: 2510, File: 2492, Line: 255, Column: 9},
-	{Func: 2515, Callee: 2129, File: 2492, Line: 267, Column: 19},
-	{Func: 2515, Callee: 2324, File: 2492, Line: 267, Column: 30},
-	{Func: 2515, Callee: 2514, File: 2492, Line: 268, Column: 26},
-	{Func: 2515, Callee: 2516, File: 2492, Line: 269, Column: 46},
-	{Func: 2515, Callee: 2499, File: 2492, Line: 274, Column: 26},
-	{Func: 2517, Callee: 2324, File: 2492, Line: 281, Column: 10},
-	{Func: 2517, Callee: 2129, File: 2492, Line: 282, Column: 14},
-	{Func: 2517, Callee: 2514, File: 2492, Line: 283, Column: 6},
-	{Func: 2517, Callee: 277, File: 2492, Line: 286, Column: 17},
-	{Func: 2517, Callee: 2225, File: 2492, Line: 287, Column: 3},
-	{Func: 2517, Callee: 2518, File: 2492, Line: 289, Column: 3},
-	{Func: 2517, Callee: 2514, File: 2492, Line: 291, Column: 21},
-	{Func: 2517, Callee: 277, File: 2492, Line: 294, Column: 5},
-	{Func: 2517, Callee: 2501, File: 2492, Line: 294, Column: 50},
-	{Func: 2517, Callee: 2430, File: 2492, Line: 297, Column: 5},
-	{Func: 2517, Callee: 92, File: 2492, Line: 300, Column: 8},
-	{Func: 2517, Callee: 75, File: 2492, Line: 302, Column: 6},
-	{Func: 2517, Callee: 2143, File: 2492, Line: 303, Column: 16},
-	{Func: 2517, Callee: 2519, File: 2492, Line: 305, Column: 9},
-	{Func: 2520, Callee: 2324, File: 2492, Line: 326, Column: 10},
-	{Func: 2520, Callee: 2430, File: 2492, Line: 327, Column: 5},
-	{Func: 2520, Callee: 2157, File: 2492, Line: 330, Column: 5},
-	{Func: 2520, Callee: 2129, File: 2492, Line: 330, Column: 21},
-	{Func: 2520, Callee: 2521, File: 2492, Line: 330, Column: 62},
-	{Func: 2520, Callee: 92, File: 2492, Line: 333, Column: 8},
-	{Func: 2520, Callee: 75, File: 2492, Line: 335, Column: 6},
-	{Func: 2520, Callee: 2143, File: 2492, Line: 336, Column: 16},
-	{Func: 2520, Callee: 2519, File: 2492, Line: 338, Column: 9},
-	{Func: 2522, Callee: 92, File: 2492, Line: 350, Column: 8},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 356, Column: 3},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 358, Column: 3},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 360, Column: 3},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 360, Column: 26},
-	{Func: 2522, Callee: 2129, File: 2492, Line: 362, Column: 12},
-	{Func: 2522, Callee: 2157, File: 2492, Line: 366, Column: 3},
-	{Func: 2522, Callee: 2523, File: 2492, Line: 366, Column: 28},
-	{Func: 2522, Callee: 2337, File: 2492, Line: 368, Column: 12},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 374, Column: 16},
-	{Func: 2522, Callee: 2521, File: 2492, Line: 374, Column: 47},
-	{Func: 2522, Callee: 2523, File: 2492, Line: 374, Column: 72},
-	{Func: 2524, Callee: 92, File: 2492, Line: 384, Column: 8},
-	{Func: 2524, Callee: 2523, File: 2492, Line: 388, Column: 3},
-	{Func: 2524, Callee: 2152, File: 2492, Line: 390, Column: 11},
-	{Func: 2524, Callee: 2523, File: 2492, Line: 394, Column: 3},
+	{Func: 2498, Callee: 2411, File: 2492, Line: 72, Column: 5},
+	{Func: 2500, Callee: 283, File: 2492, Line: 79, Column: 16},
+	{Func: 2500, Callee: 277, File: 2492, Line: 80, Column: 5},
+	{Func: 2500, Callee: 360, File: 2492, Line: 80, Column: 50},
+	{Func: 2500, Callee: 277, File: 2492, Line: 84, Column: 11},
+	{Func: 2500, Callee: 2132, File: 2492, Line: 86, Column: 7},
+	{Func: 2500, Callee: 2131, File: 2492, Line: 86, Column: 42},
+	{Func: 2500, Callee: 2501, File: 2492, Line: 89, Column: 10},
+	{Func: 2500, Callee: 2502, File: 2492, Line: 91, Column: 11},
+	{Func: 2500, Callee: 2503, File: 2492, Line: 93, Column: 9},
+	{Func: 2500, Callee: 294, File: 2492, Line: 103, Column: 53},
+	{Func: 2500, Callee: 2131, File: 2492, Line: 106, Column: 7},
+	{Func: 2500, Callee: 2504, File: 2492, Line: 109, Column: 7},
+	{Func: 2505, Callee: 593, File: 2492, Line: 125, Column: 13},
+	{Func: 2505, Callee: 279, File: 2492, Line: 125, Column: 38},
+	{Func: 2505, Callee: 324, File: 2492, Line: 126, Column: 16},
+	{Func: 2505, Callee: 58, File: 2492, Line: 128, Column: 3},
+	{Func: 2505, Callee: 45, File: 2492, Line: 134, Column: 13},
+	{Func: 2505, Callee: 97, File: 2492, Line: 134, Column: 41},
+	{Func: 2505, Callee: 75, File: 2492, Line: 137, Column: 9},
+	{Func: 2505, Callee: 100, File: 2492, Line: 137, Column: 22},
+	{Func: 2505, Callee: 101, File: 2492, Line: 143, Column: 16},
+	{Func: 2505, Callee: 68, File: 2492, Line: 144, Column: 6},
+	{Func: 2505, Callee: 97, File: 2492, Line: 144, Column: 28},
+	{Func: 2505, Callee: 101, File: 2492, Line: 148, Column: 15},
+	{Func: 2505, Callee: 338, File: 2492, Line: 149, Column: 11},
+	{Func: 2505, Callee: 97, File: 2492, Line: 149, Column: 37},
+	{Func: 2505, Callee: 324, File: 2492, Line: 150, Column: 8},
+	{Func: 2505, Callee: 2140, File: 2492, Line: 150, Column: 27},
+	{Func: 2505, Callee: 2224, File: 2492, Line: 152, Column: 3},
+	{Func: 2506, Callee: 92, File: 2492, Line: 160, Column: 8},
+	{Func: 2506, Callee: 2337, File: 2492, Line: 164, Column: 12},
+	{Func: 2506, Callee: 2327, File: 2492, Line: 166, Column: 11},
+	{Func: 2506, Callee: 2438, File: 2492, Line: 169, Column: 12},
+	{Func: 2506, Callee: 2327, File: 2492, Line: 171, Column: 12},
+	{Func: 2506, Callee: 96, File: 2492, Line: 176, Column: 11},
+	{Func: 2506, Callee: 2496, File: 2492, Line: 177, Column: 7},
+	{Func: 2506, Callee: 97, File: 2492, Line: 177, Column: 25},
+	{Func: 2507, Callee: 92, File: 2492, Line: 182, Column: 19},
+	{Func: 2507, Callee: 102, File: 2492, Line: 188, Column: 14},
+	{Func: 2507, Callee: 2508, File: 2492, Line: 192, Column: 6},
+	{Func: 2509, Callee: 102, File: 2492, Line: 198, Column: 14},
+	{Func: 2509, Callee: 2510, File: 2492, Line: 201, Column: 7},
+	{Func: 2509, Callee: 103, File: 2492, Line: 201, Column: 24},
+	{Func: 2511, Callee: 92, File: 2492, Line: 207, Column: 8},
+	{Func: 2511, Callee: 75, File: 2492, Line: 213, Column: 9},
+	{Func: 2511, Callee: 2512, File: 2492, Line: 215, Column: 14},
+	{Func: 2511, Callee: 2513, File: 2492, Line: 217, Column: 14},
+	{Func: 2511, Callee: 2512, File: 2492, Line: 227, Column: 14},
+	{Func: 2511, Callee: 2513, File: 2492, Line: 229, Column: 14},
+	{Func: 2511, Callee: 2129, File: 2492, Line: 233, Column: 16},
+	{Func: 2511, Callee: 2324, File: 2492, Line: 233, Column: 27},
+	{Func: 2511, Callee: 2514, File: 2492, Line: 234, Column: 7},
+	{Func: 2511, Callee: 75, File: 2492, Line: 239, Column: 39},
+	{Func: 2511, Callee: 92, File: 2492, Line: 240, Column: 9},
+	{Func: 2511, Callee: 2508, File: 2492, Line: 242, Column: 8},
+	{Func: 2511, Callee: 75, File: 2492, Line: 246, Column: 9},
+	{Func: 2511, Callee: 92, File: 2492, Line: 248, Column: 10},
+	{Func: 2511, Callee: 2508, File: 2492, Line: 250, Column: 9},
+	{Func: 2511, Callee: 2510, File: 2492, Line: 252, Column: 9},
+	{Func: 2515, Callee: 2129, File: 2492, Line: 264, Column: 19},
+	{Func: 2515, Callee: 2324, File: 2492, Line: 264, Column: 30},
+	{Func: 2515, Callee: 2514, File: 2492, Line: 265, Column: 26},
+	{Func: 2515, Callee: 2516, File: 2492, Line: 266, Column: 46},
+	{Func: 2515, Callee: 2499, File: 2492, Line: 271, Column: 26},
+	{Func: 2517, Callee: 2324, File: 2492, Line: 278, Column: 10},
+	{Func: 2517, Callee: 2129, File: 2492, Line: 279, Column: 14},
+	{Func: 2517, Callee: 2514, File: 2492, Line: 280, Column: 6},
+	{Func: 2517, Callee: 277, File: 2492, Line: 283, Column: 17},
+	{Func: 2517, Callee: 2225, File: 2492, Line: 284, Column: 3},
+	{Func: 2517, Callee: 2518, File: 2492, Line: 286, Column: 3},
+	{Func: 2517, Callee: 2514, File: 2492, Line: 288, Column: 21},
+	{Func: 2517, Callee: 277, File: 2492, Line: 291, Column: 5},
+	{Func: 2517, Callee: 2501, File: 2492, Line: 291, Column: 50},
+	{Func: 2517, Callee: 2430, File: 2492, Line: 294, Column: 5},
+	{Func: 2517, Callee: 92, File: 2492, Line: 297, Column: 8},
+	{Func: 2517, Callee: 75, File: 2492, Line: 299, Column: 6},
+	{Func: 2517, Callee: 2143, File: 2492, Line: 300, Column: 16},
+	{Func: 2517, Callee: 2519, File: 2492, Line: 302, Column: 9},
+	{Func: 2520, Callee: 2324, File: 2492, Line: 323, Column: 10},
+	{Func: 2520, Callee: 2430, File: 2492, Line: 324, Column: 5},
+	{Func: 2520, Callee: 2157, File: 2492, Line: 327, Column: 5},
+	{Func: 2520, Callee: 2129, File: 2492, Line: 327, Column: 21},
+	{Func: 2520, Callee: 2521, File: 2492, Line: 327, Column: 62},
+	{Func: 2520, Callee: 92, File: 2492, Line: 330, Column: 8},
+	{Func: 2520, Callee: 75, File: 2492, Line: 332, Column: 6},
+	{Func: 2520, Callee: 2143, File: 2492, Line: 333, Column: 16},
+	{Func: 2520, Callee: 2519, File: 2492, Line: 335, Column: 9},
+	{Func: 2522, Callee: 92, File: 2492, Line: 347, Column: 8},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 353, Column: 3},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 355, Column: 3},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 357, Column: 3},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 357, Column: 26},
+	{Func: 2522, Callee: 2129, File: 2492, Line: 359, Column: 12},
+	{Func: 2522, Callee: 2157, File: 2492, Line: 363, Column: 3},
+	{Func: 2522, Callee: 2523, File: 2492, Line: 363, Column: 28},
+	{Func: 2522, Callee: 2337, File: 2492, Line: 365, Column: 12},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 371, Column: 16},
+	{Func: 2522, Callee: 2521, File: 2492, Line: 371, Column: 47},
+	{Func: 2522, Callee: 2523, File: 2492, Line: 371, Column: 72},
+	{Func: 2524, Callee: 92, File: 2492, Line: 381, Column: 8},
+	{Func: 2524, Callee: 2523, File: 2492, Line: 385, Column: 3},
+	{Func: 2524, Callee: 2152, File: 2492, Line: 387, Column: 11},
+	{Func: 2524, Callee: 2523, File: 2492, Line: 391, Column: 3},
 	{Func: 2525, Callee: 2526, File: 2527, Line: 23, Column: 8},
 	{Func: 2525, Callee: 340, File: 2527, Line: 26, Column: 22},
 	{Func: 2525, Callee: 360, File: 2527, Line: 27, Column: 21},
@@ -150843,243 +150843,240 @@ func (b *compiler_sir__Builder) End(roots uint32) error {
 
 //line ir/build.ergo:181
 
-//line ir/flat.ergo:17:1
+//line ir/flat.ergo:18:1
 func (b *compiler_sir__Builder) FlatSplit(worker string, params int, res string, resType string, unit bool) (bool, error) {
-	/*line ir/flat.ergo:18:1*/ if b.open || len(b.file.Funcs) == 0 {
-		/*line ir/flat.ergo:19:2*/ return false, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a flat split of no ended function"}
+	/*line ir/flat.ergo:19:1*/ if b.open || len(b.file.Funcs) == 0 {
+		/*line ir/flat.ergo:20:2*/ return false, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a flat split of no ended function"}
 	}
-	/*line ir/flat.ergo:21:1*/ if params <= 0 {
-		/*line ir/flat.ergo:22:2*/ return false, nil
+	/*line ir/flat.ergo:22:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/flat.ergo:23:1*/ src := ergo__CloneFunc(b.file.Funcs[fi])
+	/*line ir/flat.ergo:24:10*/ v, err := src.Body.flatForms(src.Body.items(src.Body.Roots), unit)
+	/*line ir/flat.ergo:24:10*/ if err != nil {
+		/*line ir/flat.ergo:24:10*/ return false, err
 	}
-	/*line ir/flat.ergo:24:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/flat.ergo:25:1*/ src := ergo__CloneFunc(b.file.Funcs[fi])
-	/*line ir/flat.ergo:26:10*/ v, err := src.Body.flatForms(src.Body.items(src.Body.Roots), unit)
-	/*line ir/flat.ergo:26:10*/ if err != nil {
-		/*line ir/flat.ergo:26:10*/ return false, err
+	/*line ir/flat.ergo:24:10*/ if !v {
+		/*line ir/flat.ergo:25:2*/ return false, nil
 	}
-	/*line ir/flat.ergo:26:10*/ if !v {
-		/*line ir/flat.ergo:27:2*/ return false, nil
-	}
-	/*line ir/flat.ergo:29:1*/ r := ergo__Range[int]{Start: 1, End: len(src.Body.Kind) + 1}
-	/*line ir/flat.ergo:29:1*/ for id := r.Start; id < r.End; id++ {
-		/*line ir/flat.ergo:30:2*/ if compiler_sir__KindOf(src.Body.Kind[id-1]).Name == "result" {
-			/*line ir/flat.ergo:31:3*/ return false, nil
+	/*line ir/flat.ergo:27:1*/ r := ergo__Range[int]{Start: 1, End: len(src.Body.Kind) + 1}
+	/*line ir/flat.ergo:27:1*/ for id := r.Start; id < r.End; id++ {
+		/*line ir/flat.ergo:28:2*/ if compiler_sir__KindOf(src.Body.Kind[id-1]).Name == "result" {
+			/*line ir/flat.ergo:29:3*/ return false, nil
 		}
 	}
-	/*line ir/flat.ergo:34:16*/ ends, err_1 := src.Body.terminatesList(src.Body.items(src.Body.Roots))
-	/*line ir/flat.ergo:34:16*/ if err_1 != nil {
-		/*line ir/flat.ergo:34:16*/ return false, err_1
+	/*line ir/flat.ergo:32:16*/ ends, err_1 := src.Body.terminatesList(src.Body.items(src.Body.Roots))
+	/*line ir/flat.ergo:32:16*/ if err_1 != nil {
+		/*line ir/flat.ergo:32:16*/ return false, err_1
 	}
-	/*line ir/flat.ergo:35:5*/ err_2 := b.shiftLocals(fi, params)
-	/*line ir/flat.ergo:35:5*/ if err_2 != nil {
-		/*line ir/flat.ergo:35:5*/ return false, err_2
+	/*line ir/flat.ergo:33:5*/ err_2 := b.shiftLocals(fi, params)
+	/*line ir/flat.ergo:33:5*/ if err_2 != nil {
+		/*line ir/flat.ergo:33:5*/ return false, err_2
 	}
-	/*line ir/flat.ergo:36:1*/ b.file.Funcs[fi].Name = b.Text(worker)
-	/*line ir/flat.ergo:37:1*/ b.open = true
-	/*line ir/flat.ergo:38:21*/ roots, err_3 := b.flatList(fi, src.Body.Roots, params, unit)
-	/*line ir/flat.ergo:38:21*/ if err_3 != nil {
-		/*line ir/flat.ergo:38:21*/ return false, err_3
+	/*line ir/flat.ergo:34:1*/ b.file.Funcs[fi].Name = b.Text(worker)
+	/*line ir/flat.ergo:35:1*/ b.open = true
+	/*line ir/flat.ergo:36:21*/ roots, err_3 := b.flatList(fi, src.Body.Roots, params, unit)
+	/*line ir/flat.ergo:36:21*/ if err_3 != nil {
+		/*line ir/flat.ergo:36:21*/ return false, err_3
 	}
-	/*line ir/flat.ergo:39:1*/ if !ends {
-		/*line ir/flat.ergo:40:2*/ body := b.file.Funcs[fi].Body.items(roots)
-		/*line ir/flat.ergo:41:34*/ var v_3 uint32
-		/*line ir/flat.ergo:41:34*/ var err_4 error
-		/*line ir/flat.ergo:41:34*/ {
-			/*line ir/flat.ergo:41:46*/ p1_inl0 := false
-			/*line ir/flat.ergo:41:57*/ p2_inl0 := src.End
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:104:16*/ flag_1_inl0, err_inl0 := b.Row(compiler_sir__KindCode(uint8(5), "const"), p2_inl0, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(p1_inl0)), uint32(0)})
-			/*line ir/flat.ergo:41:34*/ if err_inl0 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:104:16*/ err_4 = err_inl0
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:104:16*/ goto inl0
+	/*line ir/flat.ergo:37:1*/ if !ends {
+		/*line ir/flat.ergo:38:2*/ body := b.file.Funcs[fi].Body.items(roots)
+		/*line ir/flat.ergo:39:34*/ var v_3 uint32
+		/*line ir/flat.ergo:39:34*/ var err_4 error
+		/*line ir/flat.ergo:39:34*/ {
+			/*line ir/flat.ergo:39:46*/ p1_inl0 := false
+			/*line ir/flat.ergo:39:57*/ p2_inl0 := src.End
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:134:16*/ flag_1_inl0, err_inl0 := b.Row(compiler_sir__KindCode(uint8(5), "const"), p2_inl0, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(p1_inl0)), uint32(0)})
+			/*line ir/flat.ergo:39:34*/ if err_inl0 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:134:16*/ err_4 = err_inl0
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:134:16*/ goto inl0
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:105:5*/ v_1_inl0, err_1_inl0 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), p2_inl0, []uint32{flag_1_inl0})
-			/*line ir/flat.ergo:41:34*/ if err_1_inl0 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:105:5*/ err_4 = err_1_inl0
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:105:5*/ goto inl0
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:135:5*/ v_1_inl0, err_1_inl0 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), p2_inl0, []uint32{flag_1_inl0})
+			/*line ir/flat.ergo:39:34*/ if err_1_inl0 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:135:5*/ err_4 = err_1_inl0
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:135:5*/ goto inl0
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@41.35:105:1*/ v_3 = v_1_inl0
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@39.35:135:1*/ v_3 = v_1_inl0
 		}
-		/*line ir/flat.ergo:41:34*/ inl0:
-		/*line ir/flat.ergo:41:34*/ {
+		/*line ir/flat.ergo:39:34*/ inl0:
+		/*line ir/flat.ergo:39:34*/ {
 		}
-		/*line ir/flat.ergo:41:34*/ if err_4 != nil {
-			/*line ir/flat.ergo:41:34*/ return false, err_4
+		/*line ir/flat.ergo:39:34*/ if err_4 != nil {
+			/*line ir/flat.ergo:39:34*/ return false, err_4
 		}
-		/*line ir/flat.ergo:41:2*/ roots = b.List(append(body, v_3))
+		/*line ir/flat.ergo:39:2*/ roots = b.List(append(body, v_3))
 	}
-	/*line ir/flat.ergo:43:5*/ err_5 := b.End(roots)
-	/*line ir/flat.ergo:43:5*/ if err_5 != nil {
-		/*line ir/flat.ergo:43:5*/ return false, err_5
+	/*line ir/flat.ergo:41:5*/ err_5 := b.End(roots)
+	/*line ir/flat.ergo:41:5*/ if err_5 != nil {
+		/*line ir/flat.ergo:41:5*/ return false, err_5
 	}
-	/*line ir/flat.ergo:44:1*/ p := src.Pos
-	/*line ir/flat.ergo:45:18*/ var v_4 string
-	/*line ir/flat.ergo:45:18*/ var err_6 error
-	/*line ir/flat.ergo:45:18*/ _ = err_6
-	/*line ir/flat.ergo:45:18*/ {
-		/*line ir/flat.ergo:45:25*/ p0_inl1 := ergo__CloneFile_1(b.file)
-		/*line ir/flat.ergo:45:35*/ p1_inl1 := src.Name
-		/*line ir/flat.ergo:45:18*/ if int(p1_inl1) >= len(p0_inl1.Strs) {
-			/*line ir/flat.ergo:45:18*/ return false, error(compiler_sir__Malformed{At: int(p1_inl1), Why: "no text " + strconv__Itoa(int(p1_inl1))})
+	/*line ir/flat.ergo:42:1*/ p := src.Pos
+	/*line ir/flat.ergo:43:18*/ var v_4 string
+	/*line ir/flat.ergo:43:18*/ var err_6 error
+	/*line ir/flat.ergo:43:18*/ _ = err_6
+	/*line ir/flat.ergo:43:18*/ {
+		/*line ir/flat.ergo:43:25*/ p0_inl1 := ergo__CloneFile_1(b.file)
+		/*line ir/flat.ergo:43:35*/ p1_inl1 := src.Name
+		/*line ir/flat.ergo:43:18*/ if int(p1_inl1) >= len(p0_inl1.Strs) {
+			/*line ir/flat.ergo:43:18*/ return false, error(compiler_sir__Malformed{At: int(p1_inl1), Why: "no text " + strconv__Itoa(int(p1_inl1))})
 		}
-		/*line ir/json.ergo#ergo-inline-ir/flat.ergo@45.19:103:1*/ v_4 = p0_inl1.Strs[int(p1_inl1)]
+		/*line ir/json.ergo#ergo-inline-ir/flat.ergo@43.19:103:1*/ v_4 = p0_inl1.Strs[int(p1_inl1)]
 	}
-	/*line ir/flat.ergo:45:18*/ {
+	/*line ir/flat.ergo:43:18*/ {
 	}
-	/*line ir/flat.ergo:45:5*/ err_7 := b.Begin(v_4, p, src.End)
-	/*line ir/flat.ergo:45:18*/ if err_7 != nil {
-		/*line ir/flat.ergo:45:5*/ return false, err_7
+	/*line ir/flat.ergo:43:5*/ err_7 := b.Begin(v_4, p, src.End)
+	/*line ir/flat.ergo:43:18*/ if err_7 != nil {
+		/*line ir/flat.ergo:43:5*/ return false, err_7
 	}
-	/*line ir/flat.ergo:46:5*/ err_8 := b.AddLocal(res, resType, p)
-	/*line ir/flat.ergo:46:5*/ if err_8 != nil {
-		/*line ir/flat.ergo:46:5*/ return false, err_8
+	/*line ir/flat.ergo:44:5*/ err_8 := b.AddLocal(res, resType, p)
+	/*line ir/flat.ergo:44:5*/ if err_8 != nil {
+		/*line ir/flat.ergo:44:5*/ return false, err_8
 	}
-	/*line ir/flat.ergo:47:16*/ decl, err_9 := b.Row(compiler_sir__KindCode(uint8(4), "var"), p, []uint32{uint32(params)})
-	/*line ir/flat.ergo:47:16*/ if err_9 != nil {
-		/*line ir/flat.ergo:47:16*/ return false, err_9
+	/*line ir/flat.ergo:45:16*/ decl, err_9 := b.Row(compiler_sir__KindCode(uint8(4), "var"), p, []uint32{uint32(params)})
+	/*line ir/flat.ergo:45:16*/ if err_9 != nil {
+		/*line ir/flat.ergo:45:16*/ return false, err_9
 	}
-	/*line ir/flat.ergo:48:1*/ args := ergo.SliceOfLen[uint32](params - 0)
-	/*line ir/flat.ergo:49:1*/ for i := range params {
-		/*line ir/flat.ergo:50:25*/ var v_6 uint32
-		/*line ir/flat.ergo:50:25*/ var err_10 error
-		/*line ir/flat.ergo:50:25*/ {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.26:96:5*/ v_inl2, err_inl2 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(i)})
-			/*line ir/flat.ergo:50:25*/ if err_inl2 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.26:96:5*/ err_10 = err_inl2
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.26:96:5*/ goto inl2
+	/*line ir/flat.ergo:46:1*/ args := ergo.SliceOfLen[uint32](params - 0)
+	/*line ir/flat.ergo:47:1*/ for i := range params {
+		/*line ir/flat.ergo:48:25*/ var v_6 uint32
+		/*line ir/flat.ergo:48:25*/ var err_10 error
+		/*line ir/flat.ergo:48:25*/ {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@48.26:126:5*/ v_inl2, err_inl2 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(i)})
+			/*line ir/flat.ergo:48:25*/ if err_inl2 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@48.26:126:5*/ err_10 = err_inl2
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@48.26:126:5*/ goto inl2
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.26:96:1*/ v_6 = v_inl2
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@48.26:126:1*/ v_6 = v_inl2
 		}
-		/*line ir/flat.ergo:50:25*/ inl2:
-		/*line ir/flat.ergo:50:25*/ {
+		/*line ir/flat.ergo:48:25*/ inl2:
+		/*line ir/flat.ergo:48:25*/ {
 		}
-		/*line ir/flat.ergo:50:25*/ if err_10 != nil {
-			/*line ir/flat.ergo:50:25*/ return false, err_10
+		/*line ir/flat.ergo:48:25*/ if err_10 != nil {
+			/*line ir/flat.ergo:48:25*/ return false, err_10
 		}
-		/*line ir/flat.ergo:50:2*/ args[i-0] = v_6
+		/*line ir/flat.ergo:48:2*/ args[i-0] = v_6
 	}
-	/*line ir/flat.ergo:52:31*/ arg := compiler_sir__KindCode(uint8(5), "addr")
-	/*line ir/flat.ergo:52:72*/ var v_7 uint32
-	/*line ir/flat.ergo:52:72*/ var err_11 error
-	/*line ir/flat.ergo:52:72*/ {
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.73:96:5*/ v_inl3, err_inl3 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(params)})
-		/*line ir/flat.ergo:52:72*/ if err_inl3 != nil {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.73:96:5*/ err_11 = err_inl3
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.73:96:5*/ goto inl3
+	/*line ir/flat.ergo:50:31*/ arg := compiler_sir__KindCode(uint8(5), "addr")
+	/*line ir/flat.ergo:50:72*/ var v_7 uint32
+	/*line ir/flat.ergo:50:72*/ var err_11 error
+	/*line ir/flat.ergo:50:72*/ {
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.73:126:5*/ v_inl3, err_inl3 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(params)})
+		/*line ir/flat.ergo:50:72*/ if err_inl3 != nil {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.73:126:5*/ err_11 = err_inl3
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.73:126:5*/ goto inl3
 		}
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.73:96:1*/ v_7 = v_inl3
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@50.73:126:1*/ v_7 = v_inl3
 	}
-	/*line ir/flat.ergo:52:72*/ inl3:
-	/*line ir/flat.ergo:52:72*/ {
+	/*line ir/flat.ergo:50:72*/ inl3:
+	/*line ir/flat.ergo:50:72*/ {
 	}
-	/*line ir/flat.ergo:52:72*/ if err_11 != nil {
-		/*line ir/flat.ergo:52:72*/ return false, err_11
+	/*line ir/flat.ergo:50:72*/ if err_11 != nil {
+		/*line ir/flat.ergo:50:72*/ return false, err_11
 	}
-	/*line ir/flat.ergo:52:24*/ v_8, err_12 := b.Row(arg, p, []uint32{v_7})
-	/*line ir/flat.ergo:52:72*/ if err_12 != nil {
-		/*line ir/flat.ergo:52:24*/ return false, err_12
+	/*line ir/flat.ergo:50:24*/ v_8, err_12 := b.Row(arg, p, []uint32{v_7})
+	/*line ir/flat.ergo:50:72*/ if err_12 != nil {
+		/*line ir/flat.ergo:50:24*/ return false, err_12
 	}
-	/*line ir/flat.ergo:52:1*/ args = append(args, v_8)
-	/*line ir/flat.ergo:53:16*/ call, err_13 := b.Row(compiler_sir__KindCode(uint8(5), "call"), p, []uint32{uint32(0), b.Text(worker), b.List(args)})
-	/*line ir/flat.ergo:53:16*/ if err_13 != nil {
-		/*line ir/flat.ergo:53:16*/ return false, err_13
+	/*line ir/flat.ergo:50:1*/ args = append(args, v_8)
+	/*line ir/flat.ergo:51:16*/ call, err_13 := b.Row(compiler_sir__KindCode(uint8(5), "call"), p, []uint32{uint32(0), b.Text(worker), b.List(args)})
+	/*line ir/flat.ergo:51:16*/ if err_13 != nil {
+		/*line ir/flat.ergo:51:16*/ return false, err_13
 	}
-	/*line ir/flat.ergo:54:25*/ arg_1 := compiler_sir__KindCode(uint8(4), "fail")
-	/*line ir/flat.ergo:54:66*/ var v_10 uint32
-	/*line ir/flat.ergo:54:66*/ var err_14 error
-	/*line ir/flat.ergo:54:66*/ {
-		/*line ir/flat.ergo:54:87*/ p2_inl4 := "Err"
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:12*/ arg_inl4 := compiler_sir__KindCode(uint8(5), "field")
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:55*/ var v_inl4 uint32
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:55*/ var err_inl4 error
-		/*line ir/flat.ergo:54:66*/ {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67>ir/flat.ergo@100.56:96:5*/ v_inl5, err_inl5 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(params)})
-			/*line ir/flat.ergo:54:66*/ if err_inl5 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67>ir/flat.ergo@100.56:96:5*/ err_inl4 = err_inl5
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67>ir/flat.ergo@100.56:96:5*/ goto inl5
+	/*line ir/flat.ergo:52:25*/ arg_1 := compiler_sir__KindCode(uint8(4), "fail")
+	/*line ir/flat.ergo:52:66*/ var v_10 uint32
+	/*line ir/flat.ergo:52:66*/ var err_14 error
+	/*line ir/flat.ergo:52:66*/ {
+		/*line ir/flat.ergo:52:87*/ p2_inl4 := "Err"
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:12*/ arg_inl4 := compiler_sir__KindCode(uint8(5), "field")
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:55*/ var v_inl4 uint32
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:55*/ var err_inl4 error
+		/*line ir/flat.ergo:52:66*/ {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67>ir/flat.ergo@130.56:126:5*/ v_inl5, err_inl5 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p, []uint32{uint32(params)})
+			/*line ir/flat.ergo:52:66*/ if err_inl5 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67>ir/flat.ergo@130.56:126:5*/ err_inl4 = err_inl5
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67>ir/flat.ergo@130.56:126:5*/ goto inl5
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67>ir/flat.ergo@100.56:96:1*/ v_inl4 = v_inl5
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67>ir/flat.ergo@130.56:126:1*/ v_inl4 = v_inl5
 		}
-		/*line ir/flat.ergo:54:66*/ inl5:
-		/*line ir/flat.ergo:54:66*/ {
+		/*line ir/flat.ergo:52:66*/ inl5:
+		/*line ir/flat.ergo:52:66*/ {
 		}
-		/*line ir/flat.ergo:54:66*/ if err_inl4 != nil {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:55*/ err_14 = err_inl4
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:55*/ goto inl4
+		/*line ir/flat.ergo:52:66*/ if err_inl4 != nil {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:55*/ err_14 = err_inl4
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:55*/ goto inl4
 		}
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:5*/ v_1_inl4, err_1_inl4 := b.Row(arg_inl4, p, []uint32{v_inl4, b.Text(p2_inl4)})
-		/*line ir/flat.ergo:54:66*/ if err_1_inl4 != nil {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:5*/ err_14 = err_1_inl4
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:5*/ goto inl4
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:5*/ v_1_inl4, err_1_inl4 := b.Row(arg_inl4, p, []uint32{v_inl4, b.Text(p2_inl4)})
+		/*line ir/flat.ergo:52:66*/ if err_1_inl4 != nil {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:5*/ err_14 = err_1_inl4
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:5*/ goto inl4
 		}
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.67:100:1*/ v_10 = v_1_inl4
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@52.67:130:1*/ v_10 = v_1_inl4
 	}
-	/*line ir/flat.ergo:54:66*/ inl4:
-	/*line ir/flat.ergo:54:66*/ {
+	/*line ir/flat.ergo:52:66*/ inl4:
+	/*line ir/flat.ergo:52:66*/ {
 	}
-	/*line ir/flat.ergo:54:66*/ if err_14 != nil {
-		/*line ir/flat.ergo:54:66*/ return false, err_14
+	/*line ir/flat.ergo:52:66*/ if err_14 != nil {
+		/*line ir/flat.ergo:52:66*/ return false, err_14
 	}
-	/*line ir/flat.ergo:54:18*/ failed, err_15 := b.Row(arg_1, p, []uint32{v_10})
-	/*line ir/flat.ergo:54:66*/ if err_15 != nil {
-		/*line ir/flat.ergo:54:18*/ return false, err_15
+	/*line ir/flat.ergo:52:18*/ failed, err_15 := b.Row(arg_1, p, []uint32{v_10})
+	/*line ir/flat.ergo:52:66*/ if err_15 != nil {
+		/*line ir/flat.ergo:52:18*/ return false, err_15
 	}
-	/*line ir/flat.ergo:55:18*/ branch, err_16 := b.Row(compiler_sir__KindCode(uint8(4), "if"), p, []uint32{call, b.List([]uint32{failed}), uint32(0), b.PosAt(p), uint32(0), uint32(0)})
-	/*line ir/flat.ergo:55:18*/ if err_16 != nil {
-		/*line ir/flat.ergo:55:18*/ return false, err_16
+	/*line ir/flat.ergo:53:18*/ branch, err_16 := b.Row(compiler_sir__KindCode(uint8(4), "if"), p, []uint32{call, b.List([]uint32{failed}), uint32(0), b.PosAt(p), uint32(0), uint32(0)})
+	/*line ir/flat.ergo:53:18*/ if err_16 != nil {
+		/*line ir/flat.ergo:53:18*/ return false, err_16
 	}
-	/*line ir/flat.ergo:56:13*/ var value_1 uint32
-	/*line ir/flat.ergo:56:13*/ if unit {
-		/*line ir/flat.ergo:56:23*/ value_1 = uint32(0)
+	/*line ir/flat.ergo:54:13*/ var value_1 uint32
+	/*line ir/flat.ergo:54:13*/ if unit {
+		/*line ir/flat.ergo:54:23*/ value_1 = uint32(0)
 	} else {
-		/*line ir/flat.ergo:56:46*/ value_1 = 0
-		/*line ir/flat.ergo:56:46*/ var err_17 error
-		/*line ir/flat.ergo:56:46*/ {
-			/*line ir/flat.ergo:56:67*/ p2_inl6 := "Val"
-			/*line ir/flat.ergo:56:78*/ p3_inl6 := src.End
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:12*/ arg_inl6 := compiler_sir__KindCode(uint8(5), "field")
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:55*/ var v_inl6 uint32
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:55*/ var err_inl6 error
-			/*line ir/flat.ergo:56:46*/ {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47>ir/flat.ergo@100.56:96:5*/ v_inl7, err_inl7 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p3_inl6, []uint32{uint32(params)})
-				/*line ir/flat.ergo:56:46*/ if err_inl7 != nil {
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47>ir/flat.ergo@100.56:96:5*/ err_inl6 = err_inl7
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47>ir/flat.ergo@100.56:96:5*/ goto inl7
+		/*line ir/flat.ergo:54:46*/ value_1 = 0
+		/*line ir/flat.ergo:54:46*/ var err_17 error
+		/*line ir/flat.ergo:54:46*/ {
+			/*line ir/flat.ergo:54:67*/ p2_inl6 := "Val"
+			/*line ir/flat.ergo:54:78*/ p3_inl6 := src.End
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:12*/ arg_inl6 := compiler_sir__KindCode(uint8(5), "field")
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:55*/ var v_inl6 uint32
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:55*/ var err_inl6 error
+			/*line ir/flat.ergo:54:46*/ {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47>ir/flat.ergo@130.56:126:5*/ v_inl7, err_inl7 := b.Row(compiler_sir__KindCode(uint8(5), "local"), p3_inl6, []uint32{uint32(params)})
+				/*line ir/flat.ergo:54:46*/ if err_inl7 != nil {
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47>ir/flat.ergo@130.56:126:5*/ err_inl6 = err_inl7
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47>ir/flat.ergo@130.56:126:5*/ goto inl7
 				}
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47>ir/flat.ergo@100.56:96:1*/ v_inl6 = v_inl7
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47>ir/flat.ergo@130.56:126:1*/ v_inl6 = v_inl7
 			}
-			/*line ir/flat.ergo:56:46*/ inl7:
-			/*line ir/flat.ergo:56:46*/ {
+			/*line ir/flat.ergo:54:46*/ inl7:
+			/*line ir/flat.ergo:54:46*/ {
 			}
-			/*line ir/flat.ergo:56:46*/ if err_inl6 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:55*/ err_17 = err_inl6
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:55*/ goto inl6
+			/*line ir/flat.ergo:54:46*/ if err_inl6 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:55*/ err_17 = err_inl6
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:55*/ goto inl6
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:5*/ v_1_inl6, err_1_inl6 := b.Row(arg_inl6, p3_inl6, []uint32{v_inl6, b.Text(p2_inl6)})
-			/*line ir/flat.ergo:56:46*/ if err_1_inl6 != nil {
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:5*/ err_17 = err_1_inl6
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:5*/ goto inl6
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:5*/ v_1_inl6, err_1_inl6 := b.Row(arg_inl6, p3_inl6, []uint32{v_inl6, b.Text(p2_inl6)})
+			/*line ir/flat.ergo:54:46*/ if err_1_inl6 != nil {
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:5*/ err_17 = err_1_inl6
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:5*/ goto inl6
 			}
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@56.47:100:1*/ value_1 = v_1_inl6
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@54.47:130:1*/ value_1 = v_1_inl6
 		}
-		/*line ir/flat.ergo:56:46*/ inl6:
-		/*line ir/flat.ergo:56:46*/ {
+		/*line ir/flat.ergo:54:46*/ inl6:
+		/*line ir/flat.ergo:54:46*/ {
 		}
-		/*line ir/flat.ergo:56:46*/ if err_17 != nil {
-			/*line ir/flat.ergo:56:46*/ return false, err_17
+		/*line ir/flat.ergo:54:46*/ if err_17 != nil {
+			/*line ir/flat.ergo:54:46*/ return false, err_17
 		}
 	}
-	/*line ir/flat.ergo:57:15*/ ret, err_18 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), src.End, []uint32{value_1})
-	/*line ir/flat.ergo:57:15*/ if err_18 != nil {
-		/*line ir/flat.ergo:57:15*/ return false, err_18
+	/*line ir/flat.ergo:55:15*/ ret, err_18 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), src.End, []uint32{value_1})
+	/*line ir/flat.ergo:55:15*/ if err_18 != nil {
+		/*line ir/flat.ergo:55:15*/ return false, err_18
 	}
-	/*line ir/flat.ergo:58:5*/ err_19 := b.End(b.List([]uint32{decl, branch, ret}))
-	/*line ir/flat.ergo:58:5*/ if err_19 != nil {
-		/*line ir/flat.ergo:58:5*/ return false, err_19
+	/*line ir/flat.ergo:56:5*/ err_19 := b.End(b.List([]uint32{decl, branch, ret}))
+	/*line ir/flat.ergo:56:5*/ if err_19 != nil {
+		/*line ir/flat.ergo:56:5*/ return false, err_19
 	}
-	/*line ir/flat.ergo:59:1*/ return true, nil
+	/*line ir/flat.ergo:57:1*/ return true, nil
 }
 
-//line ir/flat.ergo:18
+//line ir/flat.ergo:19
 
 //line ir/build.ergo:193:1
 func (b *compiler_sir__Builder) DropLast() {
@@ -171317,98 +171314,98 @@ func (st compiler_slower__fnb) pkgDecl(name string) bool {
 
 //line lower/lower.ergo:1622
 
-//line lower/fail_frame.ergo:81:1
+//line lower/fail_frame.ergo:78:1
 func (st compiler_slower__fnb) frameFailureMembers(env *ergo__Env, row dense__ID[compiler_scheck_sstore__TKey]) ([]dense__ID[compiler_scheck_sstore__TKey], error) {
-	/*line lower/fail_frame.ergo:81:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:82:1*/ var members []dense__ID[compiler_scheck_sstore__TKey]
-	/*line lower/fail_frame.ergo:82:1*/ {
-		/*line lower/fail_frame.ergo:82:35*/ p0_inl0 := st.s
-		/*line lower/fail_frame.ergo:82:1*/ if int(p0_inl0.pool.Key(row).k) == 16 {
-			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@82.16:63:2*/ members = []dense__ID[compiler_scheck_sstore__TKey]{}
-			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@82.16:63:2*/ goto inl0
+	/*line lower/fail_frame.ergo:78:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:79:1*/ var members []dense__ID[compiler_scheck_sstore__TKey]
+	/*line lower/fail_frame.ergo:79:1*/ {
+		/*line lower/fail_frame.ergo:79:35*/ p0_inl0 := st.s
+		/*line lower/fail_frame.ergo:79:1*/ if int(p0_inl0.pool.Key(row).k) == 16 {
+			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@79.16:63:2*/ members = []dense__ID[compiler_scheck_sstore__TKey]{}
+			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@79.16:63:2*/ goto inl0
 		}
-		/*line lower/fail_frame.ergo:82:1*/ {
-			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@82.16:65:12*/ p0_inl1 := p0_inl0.pool
-			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
-			/*line lower/fail_frame.ergo:82:1*/ {
-				/*line lower/fail_frame.ergo:82:1*/ {
-					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
-					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(row.n)]
-					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
+		/*line lower/fail_frame.ergo:79:1*/ {
+			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@79.16:65:12*/ p0_inl1 := p0_inl0.pool
+			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
+			/*line lower/fail_frame.ergo:79:1*/ {
+				/*line lower/fail_frame.ergo:79:1*/ {
+					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
+					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(row.n)]
+					/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
 				}
 			}
-			/*line lower/fail_frame.ergo:82:1*/ inl2:
-			/*line lower/fail_frame.ergo:82:1*/ {
+			/*line lower/fail_frame.ergo:79:1*/ inl2:
+			/*line lower/fail_frame.ergo:79:1*/ {
 			}
-			/*line lower/fail_frame.ergo:82:1*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
-				/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:245:2*/ members = []dense__ID[compiler_scheck_sstore__TKey]{}
-				/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:245:2*/ goto inl0
+			/*line lower/fail_frame.ergo:79:1*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
+				/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:245:2*/ members = []dense__ID[compiler_scheck_sstore__TKey]{}
+				/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
-			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:248:1*/ members = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
-			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@82.16>check/store/types_api.ergo@65.2:248:1*/ goto inl0
+			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
+			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:248:1*/ members = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-lower/fail_frame.ergo@79.16>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
-	/*line lower/fail_frame.ergo:82:1*/ inl0:
-	/*line lower/fail_frame.ergo:82:1*/ {
+	/*line lower/fail_frame.ergo:79:1*/ inl0:
+	/*line lower/fail_frame.ergo:79:1*/ {
 	}
-	/*line lower/fail_frame.ergo:83:1*/ if st.s.KindOfType(row) != 9 || len(members) == 0 {
-		/*line lower/fail_frame.ergo:84:2*/ return nil, compiler_slower__Unported{Cause: "checker: non-closed failure row"}
+	/*line lower/fail_frame.ergo:80:1*/ if st.s.KindOfType(row) != 9 || len(members) == 0 {
+		/*line lower/fail_frame.ergo:81:2*/ return nil, compiler_slower__Unported{Cause: "checker: non-closed failure row"}
 	}
-	/*line lower/fail_frame.ergo:86:1*/ for _, member := range members {
-		/*line lower/fail_frame.ergo:87:2*/ k := st.s.KindOfType(member)
-		/*line lower/fail_frame.ergo:88:2*/ if k == 2 {
-			/*line lower/fail_frame.ergo:89:38*/ b := st.ordinaryRecord(member) >= 0
-			/*line lower/fail_frame.ergo:89:38*/ if b {
-				/*line lower/fail_frame.ergo:89:41*/ v := st.shapeGo(env, member)
-				/*line lower/fail_frame.ergo:89:38*/ b = v != ""
+	/*line lower/fail_frame.ergo:83:1*/ for _, member := range members {
+		/*line lower/fail_frame.ergo:84:2*/ k := st.s.KindOfType(member)
+		/*line lower/fail_frame.ergo:85:2*/ if k == 2 {
+			/*line lower/fail_frame.ergo:86:38*/ b := st.ordinaryRecord(member) >= 0
+			/*line lower/fail_frame.ergo:86:38*/ if b {
+				/*line lower/fail_frame.ergo:86:41*/ v := st.shapeGo(env, member)
+				/*line lower/fail_frame.ergo:86:38*/ b = v != ""
 			}
-			/*line lower/fail_frame.ergo:89:38*/ if b {
-				/*line lower/fail_frame.ergo:90:4*/ env.task.Check()
-				/*line lower/fail_frame.ergo:90:4*/ continue
+			/*line lower/fail_frame.ergo:86:38*/ if b {
+				/*line lower/fail_frame.ergo:87:4*/ env.task.Check()
+				/*line lower/fail_frame.ergo:87:4*/ continue
 			}
-			/*line lower/fail_frame.ergo:92:3*/ s8 := st.failureVariant(member)
-			/*line lower/fail_frame.ergo:92:3*/ switch s8.tag {
+			/*line lower/fail_frame.ergo:89:3*/ s8 := st.failureVariant(member)
+			/*line lower/fail_frame.ergo:89:3*/ switch s8.tag {
 			case uint8(0):
-				/*line lower/fail_frame.ergo:92:3*/ n_1 := s8.as0()
-				/*line lower/fail_frame.ergo:92:3*/ owner := n_1.Value
-				/*line lower/fail_frame.ergo:94:10*/ s12 := st.unionNamed(env, owner)
-				/*line lower/fail_frame.ergo:94:4*/ switch s12.tag {
+				/*line lower/fail_frame.ergo:89:3*/ n_1 := s8.as0()
+				/*line lower/fail_frame.ergo:89:3*/ owner := n_1.Value
+				/*line lower/fail_frame.ergo:91:10*/ s12 := st.unionNamed(env, owner)
+				/*line lower/fail_frame.ergo:91:4*/ switch s12.tag {
 				case uint8(0):
-					/*line lower/fail_frame.ergo:94:4*/ n_1_1 := s12.as0()
-					/*line lower/fail_frame.ergo:94:4*/ shape := n_1_1.Value
-					/*line lower/fail_frame.ergo:96:5*/ if shape.unionTagOfType(member) >= 0 {
-						/*line lower/fail_frame.ergo:97:6*/ env.task.Check()
-						/*line lower/fail_frame.ergo:97:6*/ continue
+					/*line lower/fail_frame.ergo:91:4*/ n_1_1 := s12.as0()
+					/*line lower/fail_frame.ergo:91:4*/ shape := n_1_1.Value
+					/*line lower/fail_frame.ergo:93:5*/ if shape.unionTagOfType(member) >= 0 {
+						/*line lower/fail_frame.ergo:94:6*/ env.task.Check()
+						/*line lower/fail_frame.ergo:94:6*/ continue
 					}
 				case uint8(1):
-					/*line lower/fail_frame.ergo:94:4*/ n_1_2 := option__None{}
-					/*line lower/fail_frame.ergo:94:4*/ _ = n_1_2
+					/*line lower/fail_frame.ergo:91:4*/ n_1_2 := option__None{}
+					/*line lower/fail_frame.ergo:91:4*/ _ = n_1_2
 				}
-				/*line lower/fail_frame.ergo:101:4*/ return nil, compiler_slower__Unported{Cause: "UNION: unspelled failure variant"}
+				/*line lower/fail_frame.ergo:98:4*/ return nil, compiler_slower__Unported{Cause: "UNION: unspelled failure variant"}
 			case uint8(1):
-				/*line lower/fail_frame.ergo:92:3*/ n_2 := option__None{}
-				/*line lower/fail_frame.ergo:92:3*/ _ = n_2
-				/*line lower/fail_frame.ergo:103:4*/ return nil, compiler_slower__Unported{Cause: "SHAPES: unspelled local failure type"}
+				/*line lower/fail_frame.ergo:89:3*/ n_2 := option__None{}
+				/*line lower/fail_frame.ergo:89:3*/ _ = n_2
+				/*line lower/fail_frame.ergo:100:4*/ return nil, compiler_slower__Unported{Cause: "SHAPES: unspelled local failure type"}
 			}
 		}
-		/*line lower/fail_frame.ergo:106:2*/ if k == 16 || k == 10 && st.s.OriginOfType(member).Import != uint32(0) {
-			/*line lower/fail_frame.ergo:109:6*/ v_2 := st.shapeGo(env, member)
-			/*line lower/fail_frame.ergo:109:3*/ if v_2 == "" {
-				/*line lower/fail_frame.ergo:110:4*/ return nil, compiler_slower__Unported{Cause: "SHAPES: imported failure spelling"}
+		/*line lower/fail_frame.ergo:103:2*/ if k == 16 || k == 10 && st.s.OriginOfType(member).Import != uint32(0) {
+			/*line lower/fail_frame.ergo:106:6*/ v_2 := st.shapeGo(env, member)
+			/*line lower/fail_frame.ergo:106:3*/ if v_2 == "" {
+				/*line lower/fail_frame.ergo:107:4*/ return nil, compiler_slower__Unported{Cause: "SHAPES: imported failure spelling"}
 			}
-			/*line lower/fail_frame.ergo:112:3*/ if st.frameImportedMemberAdmitted(member) {
-				/*line lower/fail_frame.ergo:113:4*/ env.task.Check()
-				/*line lower/fail_frame.ergo:113:4*/ continue
+			/*line lower/fail_frame.ergo:109:3*/ if st.frameImportedMemberAdmitted(member) {
+				/*line lower/fail_frame.ergo:110:4*/ env.task.Check()
+				/*line lower/fail_frame.ergo:110:4*/ continue
 			}
-			/*line lower/fail_frame.ergo:117:3*/ return nil, compiler_slower__Unported{Cause: "UNION: unexpanded generic failure row"}
+			/*line lower/fail_frame.ergo:114:3*/ return nil, compiler_slower__Unported{Cause: "UNION: unexpanded generic failure row"}
 		}
-		/*line lower/fail_frame.ergo:119:2*/ return nil, compiler_slower__Unported{Cause: "checker: unexpanded or unresolved failure member"}
+		/*line lower/fail_frame.ergo:116:2*/ return nil, compiler_slower__Unported{Cause: "checker: unexpanded or unresolved failure member"}
 	}
-	/*line lower/fail_frame.ergo:121:1*/ return members, nil
+	/*line lower/fail_frame.ergo:118:1*/ return members, nil
 }
 
-//line lower/fail_frame.ergo:82
+//line lower/fail_frame.ergo:79
 
 //line lower/lower.ergo:514:1
 func (st compiler_slower__fnb) isRecordReceiver(t dense__ID[compiler_scheck_sstore__TKey]) bool {
@@ -171576,89 +171573,86 @@ func (st compiler_slower__fnb) flatConvention(env *ergo__Env, f compiler_scheck_
 	/*line lower/fail_frame.ergo:69:10*/ if b {
 		/*line lower/fail_frame.ergo:70:2*/ return false, compiler_slower__Unported{Cause: "flat: union result"}
 	}
-	/*line lower/fail_frame.ergo:72:1*/ if n == 0 {
-		/*line lower/fail_frame.ergo:73:2*/ return false, compiler_slower__Unported{Cause: "flat: no parameters"}
+	/*line lower/fail_frame.ergo:72:1*/ if st.pkgDecl("ergoFlat") {
+		/*line lower/fail_frame.ergo:73:2*/ return false, compiler_slower__Unported{Cause: "flat: ergoFlat taken"}
 	}
-	/*line lower/fail_frame.ergo:75:1*/ if st.pkgDecl("ergoFlat") {
-		/*line lower/fail_frame.ergo:76:2*/ return false, compiler_slower__Unported{Cause: "flat: ergoFlat taken"}
-	}
-	/*line lower/fail_frame.ergo:78:1*/ return true, nil
+	/*line lower/fail_frame.ergo:75:1*/ return true, nil
 }
 
 //line lower/fail_frame.ergo:49
 
-//line lower/fail_frame.ergo:161:1
+//line lower/fail_frame.ergo:158:1
 func (st compiler_slower__fnb) fallibleCalls(env *ergo__Env, x dense__ID[compiler_ssyntax__Node]) error {
-	/*line lower/fail_frame.ergo:161:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:162:1*/ p := st.p
-	/*line lower/fail_frame.ergo:163:1*/ s4 := p.Tree.ViewOf(x)
-	/*line lower/fail_frame.ergo:163:1*/ switch s4.(type) {
+	/*line lower/fail_frame.ergo:158:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:159:1*/ p := st.p
+	/*line lower/fail_frame.ergo:160:1*/ s4 := p.Tree.ViewOf(x)
+	/*line lower/fail_frame.ergo:160:1*/ switch s4.(type) {
 	case compiler_ssyntax__FuncLit:
-		/*line lower/fail_frame.ergo:165:2*/ return compiler_slower__Unported{Cause: "CALLS: fallible frame contains a function literal"}
+		/*line lower/fail_frame.ergo:162:2*/ return compiler_slower__Unported{Cause: "CALLS: fallible frame contains a function literal"}
 	case compiler_ssyntax__CallExpr:
-		/*line lower/fail_frame.ergo:166:1*/ ce := s4.(compiler_ssyntax__CallExpr)
-		/*line lower/fail_frame.ergo:167:11*/ v, err := st.builtinOf(env, x, ce)
-		/*line lower/fail_frame.ergo:167:32*/ if err != nil {
-			/*line lower/fail_frame.ergo:167:32*/ switch err.(type) {
+		/*line lower/fail_frame.ergo:163:1*/ ce := s4.(compiler_ssyntax__CallExpr)
+		/*line lower/fail_frame.ergo:164:11*/ v, err := st.builtinOf(env, x, ce)
+		/*line lower/fail_frame.ergo:164:32*/ if err != nil {
+			/*line lower/fail_frame.ergo:164:32*/ switch err.(type) {
 			case compiler_slower__Unported:
-				/*line lower/fail_frame.ergo:168:2*/ u := err.(compiler_slower__Unported)
-				/*line lower/fail_frame.ergo:169:3*/ return compiler_slower__stop("CALLS: " + u.Cause)
+				/*line lower/fail_frame.ergo:165:2*/ u := err.(compiler_slower__Unported)
+				/*line lower/fail_frame.ergo:166:3*/ return compiler_slower__stop("CALLS: " + u.Cause)
 			default:
-				/*line lower/fail_frame.ergo:170:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:167:12"))
+				/*line lower/fail_frame.ergo:167:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:164:12"))
 			}
 		}
-		/*line lower/fail_frame.ergo:167:2*/ bi := v
-		/*line lower/fail_frame.ergo:171:2*/ if bi == (option__Option[compiler_slower__aBuiltin]{}).of1((option__None{})) {
-			/*line lower/fail_frame.ergo:172:11*/ v_1, err_1 := st.callee(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, x, ce)
-			/*line lower/fail_frame.ergo:172:11*/ _ = v_1
-			/*line lower/fail_frame.ergo:172:48*/ if err_1 != nil {
-				/*line lower/fail_frame.ergo:172:48*/ switch err_1.(type) {
+		/*line lower/fail_frame.ergo:164:2*/ bi := v
+		/*line lower/fail_frame.ergo:168:2*/ if bi == (option__Option[compiler_slower__aBuiltin]{}).of1((option__None{})) {
+			/*line lower/fail_frame.ergo:169:11*/ v_1, err_1 := st.callee(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, x, ce)
+			/*line lower/fail_frame.ergo:169:11*/ _ = v_1
+			/*line lower/fail_frame.ergo:169:48*/ if err_1 != nil {
+				/*line lower/fail_frame.ergo:169:48*/ switch err_1.(type) {
 				case compiler_slower__Unported:
-					/*line lower/fail_frame.ergo:173:3*/ u_1 := err_1.(compiler_slower__Unported)
-					/*line lower/fail_frame.ergo:174:4*/ return compiler_slower__stop("CALLS: " + u_1.Cause)
+					/*line lower/fail_frame.ergo:170:3*/ u_1 := err_1.(compiler_slower__Unported)
+					/*line lower/fail_frame.ergo:171:4*/ return compiler_slower__stop("CALLS: " + u_1.Cause)
 				default:
-					/*line lower/fail_frame.ergo:175:3*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:172:12"))
+					/*line lower/fail_frame.ergo:172:3*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:169:12"))
 				}
 			}
 		}
 	default:
 	}
-	/*line lower/fail_frame.ergo:179:1*/ for _, c := range p.Tree.ergo__compiler_ssyntax__ChildrenOwned(x, ([]uint32{})) {
-		/*line lower/fail_frame.ergo:180:6*/ err_2 := st.fallibleCalls(env, p.Tree.NodeAt(int(c)))
-		/*line lower/fail_frame.ergo:180:6*/ if err_2 != nil {
-			/*line lower/fail_frame.ergo:180:6*/ return err_2
+	/*line lower/fail_frame.ergo:176:1*/ for _, c := range p.Tree.ergo__compiler_ssyntax__ChildrenOwned(x, ([]uint32{})) {
+		/*line lower/fail_frame.ergo:177:6*/ err_2 := st.fallibleCalls(env, p.Tree.NodeAt(int(c)))
+		/*line lower/fail_frame.ergo:177:6*/ if err_2 != nil {
+			/*line lower/fail_frame.ergo:177:6*/ return err_2
 		}
 	}
-	/*line lower/fail_frame.ergo:182:1*/ return nil
+	/*line lower/fail_frame.ergo:179:1*/ return nil
 }
 
-//line lower/fail_frame.ergo:162
+//line lower/fail_frame.ergo:159
 
-//line lower/fail_frame.ergo:184:1
+//line lower/fail_frame.ergo:181:1
 func (st compiler_slower__fnb) fallibleBody(env *ergo__Env, body dense__ID[compiler_ssyntax__Node], success dense__ID[compiler_scheck_sstore__TKey], unit bool, members []dense__ID[compiler_scheck_sstore__TKey]) ([]compiler_slower__failureExit, error) {
-	/*line lower/fail_frame.ergo:184:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:185:12*/ var m6 compiler_ssyntax__List
-	/*line lower/fail_frame.ergo:185:12*/ s7 := st.p.Tree.ViewOf(body)
-	/*line lower/fail_frame.ergo:185:12*/ switch s7.(type) {
+	/*line lower/fail_frame.ergo:181:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:182:12*/ var m6 compiler_ssyntax__List
+	/*line lower/fail_frame.ergo:182:12*/ s7 := st.p.Tree.ViewOf(body)
+	/*line lower/fail_frame.ergo:182:12*/ switch s7.(type) {
 	case compiler_ssyntax__BlockStmt:
-		/*line lower/fail_frame.ergo:186:1*/ b := s7.(compiler_ssyntax__BlockStmt)
-		/*line lower/fail_frame.ergo:187:2*/ m6 = b.List
+		/*line lower/fail_frame.ergo:183:1*/ b := s7.(compiler_ssyntax__BlockStmt)
+		/*line lower/fail_frame.ergo:184:2*/ m6 = b.List
 	default:
+		/*line lower/fail_frame.ergo:186:2*/ return nil, compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+	}
+	/*line lower/fail_frame.ergo:182:1*/ list := m6
+	/*line lower/fail_frame.ergo:188:1*/ if !unit && list.Len() == 0 {
 		/*line lower/fail_frame.ergo:189:2*/ return nil, compiler_slower__Unported{Cause: "fallible body must have a value tail"}
 	}
-	/*line lower/fail_frame.ergo:185:1*/ list := m6
-	/*line lower/fail_frame.ergo:191:1*/ if !unit && list.Len() == 0 {
-		/*line lower/fail_frame.ergo:192:2*/ return nil, compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+	/*line lower/fail_frame.ergo:191:1*/ exits := []compiler_slower__failureExit{}
+	/*line lower/fail_frame.ergo:192:5*/ err := st.fallibleBlock(env, list, success, unit, members, true, &exits)
+	/*line lower/fail_frame.ergo:192:5*/ if err != nil {
+		/*line lower/fail_frame.ergo:192:5*/ return nil, err
 	}
-	/*line lower/fail_frame.ergo:194:1*/ exits := []compiler_slower__failureExit{}
-	/*line lower/fail_frame.ergo:195:5*/ err := st.fallibleBlock(env, list, success, unit, members, true, &exits)
-	/*line lower/fail_frame.ergo:195:5*/ if err != nil {
-		/*line lower/fail_frame.ergo:195:5*/ return nil, err
-	}
-	/*line lower/fail_frame.ergo:196:1*/ return exits, nil
+	/*line lower/fail_frame.ergo:193:1*/ return exits, nil
 }
 
-//line lower/fail_frame.ergo:185
+//line lower/fail_frame.ergo:182
 
 //line lower/lower.ergo:309:1
 func (st compiler_slower__fnb) plainRecord(t dense__ID[compiler_scheck_sstore__TKey]) int {
@@ -174809,54 +174803,54 @@ func compiler_slower__constRow(b *compiler_sir__Builder, at compiler_sir__Pos, t
 
 //line lower/lower.ergo:1993
 
-//line ir/flat.ergo:178:1
+//line ir/flat.ergo:208:1
 func (body compiler_sir__Body) flatForms(list_1 []uint32, unit bool) (bool, error) {
-	/*line ir/flat.ergo:178:1*/ body_Kind := body.Kind
-	/*line ir/flat.ergo:179:1*/ for _, id := range list_1 {
-		/*line ir/flat.ergo:180:2*/ name := compiler_sir__KindOf(body_Kind[int(id)-1]).Name
-		/*line ir/flat.ergo:181:19*/ b := name == "ret"
-		/*line ir/flat.ergo:181:19*/ if b {
-			/*line ir/flat.ergo:181:28*/ v, err := body.fieldAt(id, uint8(5))
-			/*line ir/flat.ergo:181:28*/ if err != nil {
-				/*line ir/flat.ergo:181:28*/ return false, err
+	/*line ir/flat.ergo:208:1*/ body_Kind := body.Kind
+	/*line ir/flat.ergo:209:1*/ for _, id := range list_1 {
+		/*line ir/flat.ergo:210:2*/ name := compiler_sir__KindOf(body_Kind[int(id)-1]).Name
+		/*line ir/flat.ergo:211:19*/ b := name == "ret"
+		/*line ir/flat.ergo:211:19*/ if b {
+			/*line ir/flat.ergo:211:28*/ v, err := body.fieldAt(id, uint8(5))
+			/*line ir/flat.ergo:211:28*/ if err != nil {
+				/*line ir/flat.ergo:211:28*/ return false, err
 			}
-			/*line ir/flat.ergo:181:19*/ b = v == uint32(0) != unit
+			/*line ir/flat.ergo:211:19*/ b = v == uint32(0) != unit
 		}
-		/*line ir/flat.ergo:181:28*/ if b {
-			/*line ir/flat.ergo:182:3*/ return false, nil
+		/*line ir/flat.ergo:211:28*/ if b {
+			/*line ir/flat.ergo:212:3*/ return false, nil
 		}
-		/*line ir/flat.ergo:184:31*/ v_1, err_1 := body.stmtLists(id)
-		/*line ir/flat.ergo:184:31*/ if err_1 != nil {
-			/*line ir/flat.ergo:184:31*/ return false, err_1
+		/*line ir/flat.ergo:214:31*/ v_1, err_1 := body.stmtLists(id)
+		/*line ir/flat.ergo:214:31*/ if err_1 != nil {
+			/*line ir/flat.ergo:214:31*/ return false, err_1
 		}
-		/*line ir/flat.ergo:184:11*/ v_2, err_2 := body.flatForms(v_1, unit)
-		/*line ir/flat.ergo:184:31*/ if err_2 != nil {
-			/*line ir/flat.ergo:184:11*/ return false, err_2
+		/*line ir/flat.ergo:214:11*/ v_2, err_2 := body.flatForms(v_1, unit)
+		/*line ir/flat.ergo:214:31*/ if err_2 != nil {
+			/*line ir/flat.ergo:214:11*/ return false, err_2
 		}
-		/*line ir/flat.ergo:184:31*/ if !v_2 {
-			/*line ir/flat.ergo:185:3*/ return false, nil
+		/*line ir/flat.ergo:214:31*/ if !v_2 {
+			/*line ir/flat.ergo:215:3*/ return false, nil
 		}
 	}
-	/*line ir/flat.ergo:188:1*/ return true, nil
+	/*line ir/flat.ergo:218:1*/ return true, nil
 }
 
-//line ir/flat.ergo:179
+//line ir/flat.ergo:209
 
-//line ir/flat.ergo:108:1
+//line ir/flat.ergo:138:1
 func (body compiler_sir__Body) items(off uint32) []uint32 {
-	/*line ir/flat.ergo:108:1*/ body_Extra := body.Extra
-	/*line ir/flat.ergo:109:1*/ out := []uint32{}
-	/*line ir/flat.ergo:110:1*/ if off == uint32(0) {
-		/*line ir/flat.ergo:111:2*/ return out
+	/*line ir/flat.ergo:138:1*/ body_Extra := body.Extra
+	/*line ir/flat.ergo:139:1*/ out := []uint32{}
+	/*line ir/flat.ergo:140:1*/ if off == uint32(0) {
+		/*line ir/flat.ergo:141:2*/ return out
 	}
-	/*line ir/flat.ergo:113:1*/ n := int(body.Extra[int(off)])
-	/*line ir/flat.ergo:114:1*/ for i := range n {
-		/*line ir/flat.ergo:115:2*/ out = append(out, body_Extra[int(off)+1+i])
+	/*line ir/flat.ergo:143:1*/ n := int(body.Extra[int(off)])
+	/*line ir/flat.ergo:144:1*/ for i := range n {
+		/*line ir/flat.ergo:145:2*/ out = append(out, body_Extra[int(off)+1+i])
 	}
-	/*line ir/flat.ergo:117:1*/ return out
+	/*line ir/flat.ergo:147:1*/ return out
 }
 
-//line ir/flat.ergo:109
+//line ir/flat.ergo:139
 
 //line ir/kinds.ergo:14:1
 type compiler_sir__Kind struct {
@@ -174874,219 +174868,219 @@ func compiler_sir__KindOf(c uint8) compiler_sir__Kind {
 
 //line ir/kinds.ergo:86
 
-//line ir/flat.ergo:259:1
+//line ir/flat.ergo:289:1
 func (body compiler_sir__Body) terminatesList(list_1 []uint32) (bool, error) {
-	/*line ir/flat.ergo:260:16*/ b := len(list_1) > 0
-	/*line ir/flat.ergo:260:16*/ if b {
-		/*line ir/flat.ergo:260:23*/ v, err := body.terminates(list_1[len(list_1)-1])
-		/*line ir/flat.ergo:260:23*/ if err != nil {
-			/*line ir/flat.ergo:260:23*/ return false, err
+	/*line ir/flat.ergo:290:16*/ b := len(list_1) > 0
+	/*line ir/flat.ergo:290:16*/ if b {
+		/*line ir/flat.ergo:290:23*/ v, err := body.terminates(list_1[len(list_1)-1])
+		/*line ir/flat.ergo:290:23*/ if err != nil {
+			/*line ir/flat.ergo:290:23*/ return false, err
 		}
-		/*line ir/flat.ergo:260:16*/ b = v
+		/*line ir/flat.ergo:290:16*/ b = v
 	}
-	/*line ir/flat.ergo:260:1*/ return b, nil
+	/*line ir/flat.ergo:290:1*/ return b, nil
 }
 
-//line ir/flat.ergo:260
-
-//line ir/flat.ergo:191:1
-func (b *compiler_sir__Builder) shiftLocals(fi int, from int) error {
-	/*line ir/flat.ergo:192:1*/ body := ergo__CloneBody_1(b.file.Funcs[fi].Body)
-	/*line ir/flat.ergo:193:1*/ r := ergo__Range[int]{Start: 1, End: len(body.Kind) + 1}
-	/*line ir/flat.ergo:193:1*/ for id := r.Start; id < r.End; id++ {
-		/*line ir/flat.ergo:194:2*/ kd := compiler_sir__KindOf(body.Kind[id-1])
-		/*line ir/flat.ergo:195:2*/ n := len(kd.Slots)
-		/*line ir/flat.ergo:196:2*/ r_1 := ergo__Range[int]{Start: 0, End: n}
-		/*line ir/flat.ergo:196:2*/ for j := r_1.Start; j < r_1.End; j++ {
-			/*line ir/flat.ergo:197:3*/ s := kd.Slots[j]
-			/*line ir/flat.ergo:198:15*/ var w uint32
-			/*line ir/flat.ergo:198:15*/ var err error
-			/*line ir/flat.ergo:198:15*/ _ = err
-			/*line ir/flat.ergo:198:15*/ {
-				/*line ir/flat.ergo:198:15*/ if j == 0 {
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:97:2*/ w = body.A[id-1]
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:97:2*/ goto inl0
-				}
-				/*line ir/flat.ergo:198:15*/ if n <= 2 {
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:100:2*/ w = body.B[id-1]
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:100:2*/ goto inl0
-				}
-				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:102:1*/ at_inl0 := int(body.B[id-1]) + j - 1
-				/*line ir/flat.ergo:198:15*/ if at_inl0 <= 0 || at_inl0 >= len(body.Extra) {
-					/*line ir/flat.ergo:198:15*/ return error(compiler_sir__Malformed{At: id, Why: "slots past the extra pool"})
-				}
-				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@198.16:106:1*/ w = body.Extra[at_inl0]
-			}
-			/*line ir/flat.ergo:198:15*/ inl0:
-			/*line ir/flat.ergo:198:15*/ {
-			}
-			/*line ir/flat.ergo:199:3*/ local := kd.Class == uint8(4) && s == uint8(2) || kd.Class == uint8(5) && s == uint8(2) && kd.Name == "local"
-			/*line ir/flat.ergo:200:3*/ ptr := kd.Class == uint8(4) && (s == uint8(3) || s == uint8(4))
-			/*line ir/flat.ergo:201:3*/ ints := kd.Class == uint8(4) && s == uint8(16) || kd.Class == uint8(5) && s == uint8(12)
-			/*line ir/flat.ergo:202:3*/ if local && w < uint32(2147483648) && int(w) >= from {
-				/*line ir/flat.ergo:203:4*/ b.setSlot(fi, id, j, n, w+uint32(1))
-			}
-			/*line ir/flat.ergo:205:3*/ if ptr && w != uint32(0) && int(w)-1 >= from {
-				/*line ir/flat.ergo:206:4*/ b.setSlot(fi, id, j, n, w+uint32(1))
-			}
-			/*line ir/flat.ergo:208:3*/ if ints && w != uint32(0) {
-				/*line ir/flat.ergo:209:4*/ count := int(body.Extra[int(w)])
-				/*line ir/flat.ergo:210:4*/ r_2 := ergo__Range[int]{Start: 0, End: count}
-				/*line ir/flat.ergo:210:4*/ for i := r_2.Start; i < r_2.End; i++ {
-					/*line ir/flat.ergo:211:5*/ e := body.Extra[int(w)+1+i]
-					/*line ir/flat.ergo:212:5*/ if e < uint32(2147483648) && int(e) >= from {
-						/*line ir/flat.ergo:213:6*/ b.file.Funcs[fi].Body.Extra[int(w)+1+i] = e + uint32(1)
-					}
-				}
-			}
-		}
-	}
-	/*line ir/flat.ergo:219:1*/ return nil
-}
-
-//line ir/flat.ergo:192
+//line ir/flat.ergo:290
 
 //line ir/flat.ergo:221:1
-func (b *compiler_sir__Builder) flatList(fi int, off uint32, out int, unit bool) (uint32, error) {
-	/*line ir/flat.ergo:222:1*/ if off == uint32(0) {
-		/*line ir/flat.ergo:223:2*/ return uint32(0), nil
-	}
-	/*line ir/flat.ergo:225:1*/ next_1 := []uint32{}
-	/*line ir/flat.ergo:226:1*/ for _, id := range b.file.Funcs[fi].Body.items(off) {
-		/*line ir/flat.ergo:227:2*/ body := ergo__CloneBody_1(b.file.Funcs[fi].Body)
-		/*line ir/flat.ergo:228:2*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
-		/*line ir/flat.ergo:229:2*/ if kd.Name == "ret" || kd.Name == "fail" {
-			/*line ir/flat.ergo:230:3*/ at := compiler_sir__Pos{File: body.File[int(id)-1], Line: body.Line[int(id)-1], Col: body.Col[int(id)-1]}
-			/*line ir/flat.ergo:231:15*/ x, err := body.fieldAt(id, uint8(5))
-			/*line ir/flat.ergo:231:15*/ if err != nil {
-				/*line ir/flat.ergo:231:15*/ return 0, err
+func (b *compiler_sir__Builder) shiftLocals(fi int, from int) error {
+	/*line ir/flat.ergo:222:1*/ body := ergo__CloneBody_1(b.file.Funcs[fi].Body)
+	/*line ir/flat.ergo:223:1*/ r := ergo__Range[int]{Start: 1, End: len(body.Kind) + 1}
+	/*line ir/flat.ergo:223:1*/ for id := r.Start; id < r.End; id++ {
+		/*line ir/flat.ergo:224:2*/ kd := compiler_sir__KindOf(body.Kind[id-1])
+		/*line ir/flat.ergo:225:2*/ n := len(kd.Slots)
+		/*line ir/flat.ergo:226:2*/ r_1 := ergo__Range[int]{Start: 0, End: n}
+		/*line ir/flat.ergo:226:2*/ for j := r_1.Start; j < r_1.End; j++ {
+			/*line ir/flat.ergo:227:3*/ s := kd.Slots[j]
+			/*line ir/flat.ergo:228:15*/ var w uint32
+			/*line ir/flat.ergo:228:15*/ var err error
+			/*line ir/flat.ergo:228:15*/ _ = err
+			/*line ir/flat.ergo:228:15*/ {
+				/*line ir/flat.ergo:228:15*/ if j == 0 {
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:97:2*/ w = body.A[id-1]
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:97:2*/ goto inl0
+				}
+				/*line ir/flat.ergo:228:15*/ if n <= 2 {
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:100:2*/ w = body.B[id-1]
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:100:2*/ goto inl0
+				}
+				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:102:1*/ at_inl0 := int(body.B[id-1]) + j - 1
+				/*line ir/flat.ergo:228:15*/ if at_inl0 <= 0 || at_inl0 >= len(body.Extra) {
+					/*line ir/flat.ergo:228:15*/ return error(compiler_sir__Malformed{At: id, Why: "slots past the extra pool"})
+				}
+				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@228.16:106:1*/ w = body.Extra[at_inl0]
 			}
-			/*line ir/flat.ergo:232:3*/ if x != uint32(0) {
-				/*line ir/flat.ergo:233:15*/ var name string
-				/*line ir/flat.ergo:233:15*/ if kd.Name == "ret" {
-					/*line ir/flat.ergo:233:37*/ name = "Val"
-				} else {
-					/*line ir/flat.ergo:233:52*/ name = "Err"
-				}
-				/*line ir/flat.ergo:234:20*/ var place uint32
-				/*line ir/flat.ergo:234:20*/ var err_1 error
-				/*line ir/flat.ergo:234:20*/ {
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:12*/ arg_inl0 := compiler_sir__KindCode(uint8(5), "field")
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:55*/ var v_inl0 uint32
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:55*/ var err_inl0 error
-					/*line ir/flat.ergo:234:20*/ {
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21>ir/flat.ergo@100.56:96:5*/ v_inl1, err_inl1 := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(out)})
-						/*line ir/flat.ergo:234:20*/ if err_inl1 != nil {
-							/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21>ir/flat.ergo@100.56:96:5*/ err_inl0 = err_inl1
-							/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21>ir/flat.ergo@100.56:96:5*/ goto inl1
-						}
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21>ir/flat.ergo@100.56:96:1*/ v_inl0 = v_inl1
-					}
-					/*line ir/flat.ergo:234:20*/ inl1:
-					/*line ir/flat.ergo:234:20*/ {
-					}
-					/*line ir/flat.ergo:234:20*/ if err_inl0 != nil {
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:55*/ err_1 = err_inl0
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:55*/ goto inl0
-					}
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:5*/ v_1_inl0, err_1_inl0 := b.Row(arg_inl0, at, []uint32{v_inl0, b.Text(name)})
-					/*line ir/flat.ergo:234:20*/ if err_1_inl0 != nil {
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:5*/ err_1 = err_1_inl0
-						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:5*/ goto inl0
-					}
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@234.21:100:1*/ place = v_1_inl0
-				}
-				/*line ir/flat.ergo:234:20*/ inl0:
-				/*line ir/flat.ergo:234:20*/ {
-				}
-				/*line ir/flat.ergo:234:20*/ if err_1 != nil {
-					/*line ir/flat.ergo:234:20*/ return 0, err_1
-				}
-				/*line ir/flat.ergo:235:27*/ v_2, err_2 := b.Row(compiler_sir__KindCode(uint8(4), "store"), at, []uint32{place, uint32(0), x})
-				/*line ir/flat.ergo:235:27*/ if err_2 != nil {
-					/*line ir/flat.ergo:235:27*/ return 0, err_2
-				}
-				/*line ir/flat.ergo:235:4*/ next_1 = append(next_1, v_2)
+			/*line ir/flat.ergo:228:15*/ inl0:
+			/*line ir/flat.ergo:228:15*/ {
 			}
-			/*line ir/flat.ergo:237:26*/ var v_3 uint32
-			/*line ir/flat.ergo:237:26*/ var err_3 error
-			/*line ir/flat.ergo:237:26*/ {
-				/*line ir/flat.ergo:237:46*/ p1_inl2 := kd.Name == "fail"
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:104:16*/ flag_1_inl2, err_inl2 := b.Row(compiler_sir__KindCode(uint8(5), "const"), at, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(p1_inl2)), uint32(0)})
-				/*line ir/flat.ergo:237:26*/ if err_inl2 != nil {
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:104:16*/ err_3 = err_inl2
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:104:16*/ goto inl2
-				}
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:105:5*/ v_1_inl2, err_1_inl2 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), at, []uint32{flag_1_inl2})
-				/*line ir/flat.ergo:237:26*/ if err_1_inl2 != nil {
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:105:5*/ err_3 = err_1_inl2
-					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:105:5*/ goto inl2
-				}
-				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@237.27:105:1*/ v_3 = v_1_inl2
+			/*line ir/flat.ergo:229:3*/ local := kd.Class == uint8(4) && s == uint8(2) || kd.Class == uint8(5) && s == uint8(2) && kd.Name == "local"
+			/*line ir/flat.ergo:230:3*/ ptr := kd.Class == uint8(4) && (s == uint8(3) || s == uint8(4))
+			/*line ir/flat.ergo:231:3*/ ints := kd.Class == uint8(4) && s == uint8(16) || kd.Class == uint8(5) && s == uint8(12)
+			/*line ir/flat.ergo:232:3*/ if local && w < uint32(2147483648) && int(w) >= from {
+				/*line ir/flat.ergo:233:4*/ b.setSlot(fi, id, j, n, w+uint32(1))
 			}
-			/*line ir/flat.ergo:237:26*/ inl2:
-			/*line ir/flat.ergo:237:26*/ {
+			/*line ir/flat.ergo:235:3*/ if ptr && w != uint32(0) && int(w)-1 >= from {
+				/*line ir/flat.ergo:236:4*/ b.setSlot(fi, id, j, n, w+uint32(1))
 			}
-			/*line ir/flat.ergo:237:26*/ if err_3 != nil {
-				/*line ir/flat.ergo:237:26*/ return 0, err_3
-			}
-			/*line ir/flat.ergo:237:3*/ next_1 = append(next_1, v_3)
-			/*line ir/flat.ergo:238:3*/ continue
-		}
-		/*line ir/flat.ergo:240:2*/ if kd.Class == uint8(4) {
-			/*line ir/flat.ergo:241:3*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
-				/*line ir/flat.ergo:242:4*/ if body.hasField(id, field_1) {
-					/*line ir/flat.ergo:243:20*/ list_1, err_4 := body.fieldAt(id, field_1)
-					/*line ir/flat.ergo:243:20*/ if err_4 != nil {
-						/*line ir/flat.ergo:243:20*/ return 0, err_4
+			/*line ir/flat.ergo:238:3*/ if ints && w != uint32(0) {
+				/*line ir/flat.ergo:239:4*/ count := int(body.Extra[int(w)])
+				/*line ir/flat.ergo:240:4*/ r_2 := ergo__Range[int]{Start: 0, End: count}
+				/*line ir/flat.ergo:240:4*/ for i := r_2.Start; i < r_2.End; i++ {
+					/*line ir/flat.ergo:241:5*/ e := body.Extra[int(w)+1+i]
+					/*line ir/flat.ergo:242:5*/ if e < uint32(2147483648) && int(e) >= from {
+						/*line ir/flat.ergo:243:6*/ b.file.Funcs[fi].Body.Extra[int(w)+1+i] = e + uint32(1)
 					}
-					/*line ir/flat.ergo:244:36*/ v_5, err_5 := b.flatList(fi, list_1, out, unit)
-					/*line ir/flat.ergo:244:36*/ if err_5 != nil {
-						/*line ir/flat.ergo:244:36*/ return 0, err_5
-					}
-					/*line ir/flat.ergo:244:5*/ b.setField(fi, id, field_1, v_5)
-				}
-			}
-			/*line ir/flat.ergo:247:3*/ if body.hasField(id, uint8(13)) {
-				/*line ir/flat.ergo:248:29*/ v_6, err_6 := body.fieldAt(id, uint8(13))
-				/*line ir/flat.ergo:248:29*/ if err_6 != nil {
-					/*line ir/flat.ergo:248:29*/ return 0, err_6
-				}
-				/*line ir/flat.ergo:248:29*/ for _, c := range body.items(v_6) {
-					/*line ir/flat.ergo:249:20*/ list_2, err_7 := ergo__CloneBody_1(b.file.Funcs[fi].Body).fieldAt(c, uint8(2))
-					/*line ir/flat.ergo:249:20*/ if err_7 != nil {
-						/*line ir/flat.ergo:249:20*/ return 0, err_7
-					}
-					/*line ir/flat.ergo:250:31*/ v_8, err_8 := b.flatList(fi, list_2, out, unit)
-					/*line ir/flat.ergo:250:31*/ if err_8 != nil {
-						/*line ir/flat.ergo:250:31*/ return 0, err_8
-					}
-					/*line ir/flat.ergo:250:5*/ b.setField(fi, c, uint8(2), v_8)
 				}
 			}
 		}
-		/*line ir/flat.ergo:254:2*/ next_1 = append(next_1, id)
 	}
-	/*line ir/flat.ergo:256:1*/ return b.List(next_1), nil
+	/*line ir/flat.ergo:249:1*/ return nil
 }
 
 //line ir/flat.ergo:222
 
-//line ir/flat.ergo:103:1
-func (b *compiler_sir__Builder) flatFlag(failed bool, at compiler_sir__Pos) (uint32, error) {
-	/*line ir/flat.ergo:104:16*/ v, err := b.Row(compiler_sir__KindCode(uint8(5), "const"), at, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(failed)), uint32(0)})
-	/*line ir/flat.ergo:104:16*/ if err != nil {
-		/*line ir/flat.ergo:104:16*/ return 0, err
+//line ir/flat.ergo:251:1
+func (b *compiler_sir__Builder) flatList(fi int, off uint32, out int, unit bool) (uint32, error) {
+	/*line ir/flat.ergo:252:1*/ if off == uint32(0) {
+		/*line ir/flat.ergo:253:2*/ return uint32(0), nil
 	}
-	/*line ir/flat.ergo:104:1*/ flag_1 := v
-	/*line ir/flat.ergo:105:5*/ v_1, err_1 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), at, []uint32{flag_1})
-	/*line ir/flat.ergo:105:5*/ if err_1 != nil {
-		/*line ir/flat.ergo:105:5*/ return 0, err_1
+	/*line ir/flat.ergo:255:1*/ next_1 := []uint32{}
+	/*line ir/flat.ergo:256:1*/ for _, id := range b.file.Funcs[fi].Body.items(off) {
+		/*line ir/flat.ergo:257:2*/ body := ergo__CloneBody_1(b.file.Funcs[fi].Body)
+		/*line ir/flat.ergo:258:2*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
+		/*line ir/flat.ergo:259:2*/ if kd.Name == "ret" || kd.Name == "fail" {
+			/*line ir/flat.ergo:260:3*/ at := compiler_sir__Pos{File: body.File[int(id)-1], Line: body.Line[int(id)-1], Col: body.Col[int(id)-1]}
+			/*line ir/flat.ergo:261:15*/ x, err := body.fieldAt(id, uint8(5))
+			/*line ir/flat.ergo:261:15*/ if err != nil {
+				/*line ir/flat.ergo:261:15*/ return 0, err
+			}
+			/*line ir/flat.ergo:262:3*/ if x != uint32(0) {
+				/*line ir/flat.ergo:263:15*/ var name string
+				/*line ir/flat.ergo:263:15*/ if kd.Name == "ret" {
+					/*line ir/flat.ergo:263:37*/ name = "Val"
+				} else {
+					/*line ir/flat.ergo:263:52*/ name = "Err"
+				}
+				/*line ir/flat.ergo:264:20*/ var place uint32
+				/*line ir/flat.ergo:264:20*/ var err_1 error
+				/*line ir/flat.ergo:264:20*/ {
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:12*/ arg_inl0 := compiler_sir__KindCode(uint8(5), "field")
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:55*/ var v_inl0 uint32
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:55*/ var err_inl0 error
+					/*line ir/flat.ergo:264:20*/ {
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21>ir/flat.ergo@130.56:126:5*/ v_inl1, err_inl1 := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(out)})
+						/*line ir/flat.ergo:264:20*/ if err_inl1 != nil {
+							/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21>ir/flat.ergo@130.56:126:5*/ err_inl0 = err_inl1
+							/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21>ir/flat.ergo@130.56:126:5*/ goto inl1
+						}
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21>ir/flat.ergo@130.56:126:1*/ v_inl0 = v_inl1
+					}
+					/*line ir/flat.ergo:264:20*/ inl1:
+					/*line ir/flat.ergo:264:20*/ {
+					}
+					/*line ir/flat.ergo:264:20*/ if err_inl0 != nil {
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:55*/ err_1 = err_inl0
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:55*/ goto inl0
+					}
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:5*/ v_1_inl0, err_1_inl0 := b.Row(arg_inl0, at, []uint32{v_inl0, b.Text(name)})
+					/*line ir/flat.ergo:264:20*/ if err_1_inl0 != nil {
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:5*/ err_1 = err_1_inl0
+						/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:5*/ goto inl0
+					}
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@264.21:130:1*/ place = v_1_inl0
+				}
+				/*line ir/flat.ergo:264:20*/ inl0:
+				/*line ir/flat.ergo:264:20*/ {
+				}
+				/*line ir/flat.ergo:264:20*/ if err_1 != nil {
+					/*line ir/flat.ergo:264:20*/ return 0, err_1
+				}
+				/*line ir/flat.ergo:265:27*/ v_2, err_2 := b.Row(compiler_sir__KindCode(uint8(4), "store"), at, []uint32{place, uint32(0), x})
+				/*line ir/flat.ergo:265:27*/ if err_2 != nil {
+					/*line ir/flat.ergo:265:27*/ return 0, err_2
+				}
+				/*line ir/flat.ergo:265:4*/ next_1 = append(next_1, v_2)
+			}
+			/*line ir/flat.ergo:267:26*/ var v_3 uint32
+			/*line ir/flat.ergo:267:26*/ var err_3 error
+			/*line ir/flat.ergo:267:26*/ {
+				/*line ir/flat.ergo:267:46*/ p1_inl2 := kd.Name == "fail"
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:134:16*/ flag_1_inl2, err_inl2 := b.Row(compiler_sir__KindCode(uint8(5), "const"), at, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(p1_inl2)), uint32(0)})
+				/*line ir/flat.ergo:267:26*/ if err_inl2 != nil {
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:134:16*/ err_3 = err_inl2
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:134:16*/ goto inl2
+				}
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:135:5*/ v_1_inl2, err_1_inl2 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), at, []uint32{flag_1_inl2})
+				/*line ir/flat.ergo:267:26*/ if err_1_inl2 != nil {
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:135:5*/ err_3 = err_1_inl2
+					/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:135:5*/ goto inl2
+				}
+				/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@267.27:135:1*/ v_3 = v_1_inl2
+			}
+			/*line ir/flat.ergo:267:26*/ inl2:
+			/*line ir/flat.ergo:267:26*/ {
+			}
+			/*line ir/flat.ergo:267:26*/ if err_3 != nil {
+				/*line ir/flat.ergo:267:26*/ return 0, err_3
+			}
+			/*line ir/flat.ergo:267:3*/ next_1 = append(next_1, v_3)
+			/*line ir/flat.ergo:268:3*/ continue
+		}
+		/*line ir/flat.ergo:270:2*/ if kd.Class == uint8(4) {
+			/*line ir/flat.ergo:271:3*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
+				/*line ir/flat.ergo:272:4*/ if body.hasField(id, field_1) {
+					/*line ir/flat.ergo:273:20*/ list_1, err_4 := body.fieldAt(id, field_1)
+					/*line ir/flat.ergo:273:20*/ if err_4 != nil {
+						/*line ir/flat.ergo:273:20*/ return 0, err_4
+					}
+					/*line ir/flat.ergo:274:36*/ v_5, err_5 := b.flatList(fi, list_1, out, unit)
+					/*line ir/flat.ergo:274:36*/ if err_5 != nil {
+						/*line ir/flat.ergo:274:36*/ return 0, err_5
+					}
+					/*line ir/flat.ergo:274:5*/ b.setField(fi, id, field_1, v_5)
+				}
+			}
+			/*line ir/flat.ergo:277:3*/ if body.hasField(id, uint8(13)) {
+				/*line ir/flat.ergo:278:29*/ v_6, err_6 := body.fieldAt(id, uint8(13))
+				/*line ir/flat.ergo:278:29*/ if err_6 != nil {
+					/*line ir/flat.ergo:278:29*/ return 0, err_6
+				}
+				/*line ir/flat.ergo:278:29*/ for _, c := range body.items(v_6) {
+					/*line ir/flat.ergo:279:20*/ list_2, err_7 := ergo__CloneBody_1(b.file.Funcs[fi].Body).fieldAt(c, uint8(2))
+					/*line ir/flat.ergo:279:20*/ if err_7 != nil {
+						/*line ir/flat.ergo:279:20*/ return 0, err_7
+					}
+					/*line ir/flat.ergo:280:31*/ v_8, err_8 := b.flatList(fi, list_2, out, unit)
+					/*line ir/flat.ergo:280:31*/ if err_8 != nil {
+						/*line ir/flat.ergo:280:31*/ return 0, err_8
+					}
+					/*line ir/flat.ergo:280:5*/ b.setField(fi, c, uint8(2), v_8)
+				}
+			}
+		}
+		/*line ir/flat.ergo:284:2*/ next_1 = append(next_1, id)
 	}
-	/*line ir/flat.ergo:105:1*/ return v_1, nil
+	/*line ir/flat.ergo:286:1*/ return b.List(next_1), nil
 }
 
-//line ir/flat.ergo:104
+//line ir/flat.ergo:252
+
+//line ir/flat.ergo:133:1
+func (b *compiler_sir__Builder) flatFlag(failed bool, at compiler_sir__Pos) (uint32, error) {
+	/*line ir/flat.ergo:134:16*/ v, err := b.Row(compiler_sir__KindCode(uint8(5), "const"), at, []uint32{b.Text("bool"), b.Text(strconv__FormatBool(failed)), uint32(0)})
+	/*line ir/flat.ergo:134:16*/ if err != nil {
+		/*line ir/flat.ergo:134:16*/ return 0, err
+	}
+	/*line ir/flat.ergo:134:1*/ flag_1 := v
+	/*line ir/flat.ergo:135:5*/ v_1, err_1 := b.Row(compiler_sir__KindCode(uint8(4), "ret"), at, []uint32{flag_1})
+	/*line ir/flat.ergo:135:5*/ if err_1 != nil {
+		/*line ir/flat.ergo:135:5*/ return 0, err_1
+	}
+	/*line ir/flat.ergo:135:1*/ return v_1, nil
+}
+
+//line ir/flat.ergo:134
 
 //line ir/json.ergo:99:1
 func (file compiler_sir__File) text(id uint32) (string, error) {
@@ -175098,44 +175092,44 @@ func (file compiler_sir__File) text(id uint32) (string, error) {
 
 //line ir/json.ergo:100
 
-//line ir/flat.ergo:95:1
+//line ir/flat.ergo:125:1
 func (b *compiler_sir__Builder) localRow(slot int, at compiler_sir__Pos) (uint32, error) {
-	/*line ir/flat.ergo:96:5*/ v, err := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(slot)})
-	/*line ir/flat.ergo:96:5*/ if err != nil {
-		/*line ir/flat.ergo:96:5*/ return 0, err
+	/*line ir/flat.ergo:126:5*/ v, err := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(slot)})
+	/*line ir/flat.ergo:126:5*/ if err != nil {
+		/*line ir/flat.ergo:126:5*/ return 0, err
 	}
-	/*line ir/flat.ergo:96:1*/ return v, nil
+	/*line ir/flat.ergo:126:1*/ return v, nil
 }
 
-//line ir/flat.ergo:96
+//line ir/flat.ergo:126
 
-//line ir/flat.ergo:99:1
+//line ir/flat.ergo:129:1
 func (b *compiler_sir__Builder) flatField(slot int, name string, at compiler_sir__Pos) (uint32, error) {
-	/*line ir/flat.ergo:100:12*/ arg := compiler_sir__KindCode(uint8(5), "field")
-	/*line ir/flat.ergo:100:55*/ var v uint32
-	/*line ir/flat.ergo:100:55*/ var err error
-	/*line ir/flat.ergo:100:55*/ {
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@100.56:96:5*/ v_inl0, err_inl0 := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(slot)})
-		/*line ir/flat.ergo:100:55*/ if err_inl0 != nil {
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@100.56:96:5*/ err = err_inl0
-			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@100.56:96:5*/ goto inl0
+	/*line ir/flat.ergo:130:12*/ arg := compiler_sir__KindCode(uint8(5), "field")
+	/*line ir/flat.ergo:130:55*/ var v uint32
+	/*line ir/flat.ergo:130:55*/ var err error
+	/*line ir/flat.ergo:130:55*/ {
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@130.56:126:5*/ v_inl0, err_inl0 := b.Row(compiler_sir__KindCode(uint8(5), "local"), at, []uint32{uint32(slot)})
+		/*line ir/flat.ergo:130:55*/ if err_inl0 != nil {
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@130.56:126:5*/ err = err_inl0
+			/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@130.56:126:5*/ goto inl0
 		}
-		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@100.56:96:1*/ v = v_inl0
+		/*line ir/flat.ergo#ergo-inline-ir/flat.ergo@130.56:126:1*/ v = v_inl0
 	}
-	/*line ir/flat.ergo:100:55*/ inl0:
-	/*line ir/flat.ergo:100:55*/ {
+	/*line ir/flat.ergo:130:55*/ inl0:
+	/*line ir/flat.ergo:130:55*/ {
 	}
-	/*line ir/flat.ergo:100:55*/ if err != nil {
-		/*line ir/flat.ergo:100:55*/ return 0, err
+	/*line ir/flat.ergo:130:55*/ if err != nil {
+		/*line ir/flat.ergo:130:55*/ return 0, err
 	}
-	/*line ir/flat.ergo:100:5*/ v_1, err_1 := b.Row(arg, at, []uint32{v, b.Text(name)})
-	/*line ir/flat.ergo:100:55*/ if err_1 != nil {
-		/*line ir/flat.ergo:100:5*/ return 0, err_1
+	/*line ir/flat.ergo:130:5*/ v_1, err_1 := b.Row(arg, at, []uint32{v, b.Text(name)})
+	/*line ir/flat.ergo:130:55*/ if err_1 != nil {
+		/*line ir/flat.ergo:130:5*/ return 0, err_1
 	}
-	/*line ir/flat.ergo:100:1*/ return v_1, nil
+	/*line ir/flat.ergo:130:1*/ return v_1, nil
 }
 
-//line ir/flat.ergo:100
+//line ir/flat.ergo:130
 
 //line ir/build.ergo:114:1
 func (b *compiler_sir__Builder) PosAt(p compiler_sir__Pos) uint32 {
@@ -194631,192 +194625,192 @@ func (st compiler_slower__fnb) ordinaryRecord(t dense__ID[compiler_scheck_sstore
 
 //line lower/shape.ergo:443
 
-//line lower/fail_frame.ergo:127:1
+//line lower/fail_frame.ergo:124:1
 func (st compiler_slower__fnb) failureVariant(t dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line lower/fail_frame.ergo:128:1*/ var name string
-	/*line lower/fail_frame.ergo:128:1*/ {
-		/*line lower/fail_frame.ergo:128:34*/ p0_inl0 := st.s
-		/*line lower/fail_frame.ergo:128:37*/ p1_inl0 := st.s.ArgOf(t)
-		/*line lower/fail_frame.ergo:128:1*/ {
-			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@128.13:171:48*/ p0_inl1 := p0_inl0
-			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@128.13:171:86*/ p1_inl1 := dense__TableRowsMono_i3042907964(p0_inl0.objects.typeNames)[p1_inl0].Name
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@128.13>check/store/types_api.ergo@171.44:46:51*/ name = p0_inl1.names.Text(p1_inl1)
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@128.13>check/store/types_api.ergo@171.44:46:51*/ goto inl0
+	/*line lower/fail_frame.ergo:125:1*/ var name string
+	/*line lower/fail_frame.ergo:125:1*/ {
+		/*line lower/fail_frame.ergo:125:34*/ p0_inl0 := st.s
+		/*line lower/fail_frame.ergo:125:37*/ p1_inl0 := st.s.ArgOf(t)
+		/*line lower/fail_frame.ergo:125:1*/ {
+			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@125.13:171:48*/ p0_inl1 := p0_inl0
+			/*line check/store/types_api.ergo#ergo-inline-lower/fail_frame.ergo@125.13:171:86*/ p1_inl1 := dense__TableRowsMono_i3042907964(p0_inl0.objects.typeNames)[p1_inl0].Name
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@125.13>check/store/types_api.ergo@171.44:46:51*/ name = p0_inl1.names.Text(p1_inl1)
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@125.13>check/store/types_api.ergo@171.44:46:51*/ goto inl0
 		}
 	}
-	/*line lower/fail_frame.ergo:128:1*/ inl0:
-	/*line lower/fail_frame.ergo:128:1*/ {
+	/*line lower/fail_frame.ergo:125:1*/ inl0:
+	/*line lower/fail_frame.ergo:125:1*/ {
 	}
-	/*line lower/fail_frame.ergo:129:9*/ var d compiler_scheck_sstore__Decl
-	/*line lower/fail_frame.ergo:129:9*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-	/*line lower/fail_frame.ergo:129:9*/ var n_2 option__None
-	/*line lower/fail_frame.ergo:129:9*/ {
-		/*line lower/fail_frame.ergo:129:31*/ p0_inl2 := st.s
-		/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:83:1*/ s2_inl2 := p0_inl2.names.FindText(name)
-		/*line lower/fail_frame.ergo:129:9*/ switch s2_inl2.tag {
+	/*line lower/fail_frame.ergo:126:9*/ var d compiler_scheck_sstore__Decl
+	/*line lower/fail_frame.ergo:126:9*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+	/*line lower/fail_frame.ergo:126:9*/ var n_2 option__None
+	/*line lower/fail_frame.ergo:126:9*/ {
+		/*line lower/fail_frame.ergo:126:31*/ p0_inl2 := st.s
+		/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:83:1*/ s2_inl2 := p0_inl2.names.FindText(name)
+		/*line lower/fail_frame.ergo:126:9*/ switch s2_inl2.tag {
 		case uint8(0):
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:83:1*/ n_1_inl2 := s2_inl2.as0()
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:83:1*/ n_2_inl2 := n_1_inl2.Value
-			/*line lower/fail_frame.ergo:129:9*/ {
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
-				/*line lower/fail_frame.ergo:129:9*/ if p0_inl3.n == uint32(0) {
-					/*line lower/fail_frame.ergo:129:9*/ {
-						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:85:2*/ n_2 = option__None{}
-						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:85:2*/ goto known4_1
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:83:1*/ n_1_inl2 := s2_inl2.as0()
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:83:1*/ n_2_inl2 := n_1_inl2.Value
+			/*line lower/fail_frame.ergo:126:9*/ {
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
+				/*line lower/fail_frame.ergo:126:9*/ if p0_inl3.n == uint32(0) {
+					/*line lower/fail_frame.ergo:126:9*/ {
+						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:85:2*/ n_2 = option__None{}
+						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:85:2*/ goto known4_1
 					}
 				}
-				/*line lower/fail_frame.ergo:129:9*/ {
-					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:85:2*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
-					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:85:2*/ goto known4_0
+				/*line lower/fail_frame.ergo:126:9*/ {
+					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:85:2*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
+					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:85:2*/ goto known4_0
 				}
 			}
 		case uint8(1):
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:83:1*/ n_3_inl2 := option__None{}
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:83:1*/ _ = n_3_inl2
-			/*line lower/fail_frame.ergo:129:9*/ {
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:87:2*/ n_2 = option__None{}
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:87:2*/ goto known4_1
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:83:1*/ n_3_inl2 := option__None{}
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:83:1*/ _ = n_3_inl2
+			/*line lower/fail_frame.ergo:126:9*/ {
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:87:2*/ n_2 = option__None{}
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:87:2*/ goto known4_1
 			}
 		default:
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@129.16:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@126.16:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 		}
 	}
-	/*line lower/fail_frame.ergo:129:9*/ known4_0:
-	/*line lower/fail_frame.ergo:129:9*/ {
-		/*line lower/fail_frame.ergo:129:9*/ id := n_1.Value
-		/*line lower/fail_frame.ergo:131:2*/ {
-			/*line lower/fail_frame.ergo:131:18*/ p0_inl4 := st.s
-			/*line lower/fail_frame.ergo:131:2*/ {
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@131.3:140:57*/ p0_inl5 := p0_inl4.decls
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@131.3:140:46*/ d = p0_inl5.rows[int(id.n)]
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@131.3:140:46*/ goto inl4
+	/*line lower/fail_frame.ergo:126:9*/ known4_0:
+	/*line lower/fail_frame.ergo:126:9*/ {
+		/*line lower/fail_frame.ergo:126:9*/ id := n_1.Value
+		/*line lower/fail_frame.ergo:128:2*/ {
+			/*line lower/fail_frame.ergo:128:18*/ p0_inl4 := st.s
+			/*line lower/fail_frame.ergo:128:2*/ {
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@128.3:140:57*/ p0_inl5 := p0_inl4.decls
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@128.3:140:46*/ d = p0_inl5.rows[int(id.n)]
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@128.3:140:46*/ goto inl4
 			}
 		}
-		/*line lower/fail_frame.ergo:131:2*/ inl4:
-		/*line lower/fail_frame.ergo:131:2*/ {
+		/*line lower/fail_frame.ergo:128:2*/ inl4:
+		/*line lower/fail_frame.ergo:128:2*/ {
 		}
 	}
-	/*line lower/fail_frame.ergo:134:1*/ goto known4_end
-	/*line lower/fail_frame.ergo:134:1*/ known4_1:
-	/*line lower/fail_frame.ergo:134:1*/ {
-		/*line lower/fail_frame.ergo:129:9*/ _ = n_2
-		/*line lower/fail_frame.ergo:133:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line lower/fail_frame.ergo:131:1*/ goto known4_end
+	/*line lower/fail_frame.ergo:131:1*/ known4_1:
+	/*line lower/fail_frame.ergo:131:1*/ {
+		/*line lower/fail_frame.ergo:126:9*/ _ = n_2
+		/*line lower/fail_frame.ergo:130:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
-	/*line lower/fail_frame.ergo:134:1*/ known4_end:
-	/*line lower/fail_frame.ergo:134:1*/ {
+	/*line lower/fail_frame.ergo:131:1*/ known4_end:
+	/*line lower/fail_frame.ergo:131:1*/ {
 	}
-	/*line lower/fail_frame.ergo:135:1*/ file := int(d.File)
-	/*line lower/fail_frame.ergo:136:1*/ p := st.k.Parsed[file]
-	/*line lower/fail_frame.ergo:137:1*/ var parent dense__ID[compiler_scheck_sstore__PNode]
-	/*line lower/fail_frame.ergo:137:1*/ {
-		/*line lower/fail_frame.ergo:137:30*/ p0_inl6 := st.k.Ps
-		/*line lower/fail_frame.ergo:137:40*/ p2_inl6 := p.Tree.NodeAt(int(d.Node))
-		/*line lower/fail_frame.ergo:137:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@137.13:31:15*/ p0_inl7 := p0_inl6.ids
-			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@137.13:31:35*/ p1_inl7 := int(p0_inl6.base[file]) + dense__IDIndexMono_i1428406671(p2_inl6)
-			/*line lower/fail_frame.ergo:137:1*/ if p1_inl7 < 0 || p1_inl7 >= int(p0_inl7.n) {
-				/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@137.13:31:1*/ panic(ergo.UnreachableAt("dense: IDAt of a position outside the count", "std/dense/dense.ergo:397:3"))
+	/*line lower/fail_frame.ergo:132:1*/ file := int(d.File)
+	/*line lower/fail_frame.ergo:133:1*/ p := st.k.Parsed[file]
+	/*line lower/fail_frame.ergo:134:1*/ var parent dense__ID[compiler_scheck_sstore__PNode]
+	/*line lower/fail_frame.ergo:134:1*/ {
+		/*line lower/fail_frame.ergo:134:30*/ p0_inl6 := st.k.Ps
+		/*line lower/fail_frame.ergo:134:40*/ p2_inl6 := p.Tree.NodeAt(int(d.Node))
+		/*line lower/fail_frame.ergo:134:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@134.13:31:15*/ p0_inl7 := p0_inl6.ids
+			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@134.13:31:35*/ p1_inl7 := int(p0_inl6.base[file]) + dense__IDIndexMono_i1428406671(p2_inl6)
+			/*line lower/fail_frame.ergo:134:1*/ if p1_inl7 < 0 || p1_inl7 >= int(p0_inl7.n) {
+				/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@134.13:31:1*/ panic(ergo.UnreachableAt("dense: IDAt of a position outside the count", "std/dense/dense.ergo:397:3"))
 			}
-			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@137.13:31:1*/ parent = dense__ID[compiler_scheck_sstore__PNode]{n: uint32(p1_inl7)}
-			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@137.13:31:1*/ goto inl6
+			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@134.13:31:1*/ parent = dense__ID[compiler_scheck_sstore__PNode]{n: uint32(p1_inl7)}
+			/*line check/bind/parents.ergo#ergo-inline-lower/fail_frame.ergo@134.13:31:1*/ goto inl6
 		}
 	}
-	/*line lower/fail_frame.ergo:137:1*/ inl6:
-	/*line lower/fail_frame.ergo:137:1*/ {
+	/*line lower/fail_frame.ergo:134:1*/ inl6:
+	/*line lower/fail_frame.ergo:134:1*/ {
 	}
-	/*line lower/fail_frame.ergo:139:1*/ for _, k := range []uint8{uint8(23), uint8(45), uint8(6)} {
-		/*line lower/fail_frame.ergo:140:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-		/*line lower/fail_frame.ergo:140:2*/ var n_1_2 option__None
-		/*line lower/fail_frame.ergo:140:2*/ {
-			/*line lower/fail_frame.ergo:140:21*/ p0_inl8 := st.k.Ps.ParentOf(parent)
-			/*line lower/fail_frame.ergo:140:8*/ if p0_inl8.n == uint32(0) {
-				/*line lower/fail_frame.ergo:140:8*/ {
-					/*line lower/fail_frame.ergo:140:8*/ n_1_2 = option__None{}
-					/*line lower/fail_frame.ergo:140:8*/ goto known2_1
+	/*line lower/fail_frame.ergo:136:1*/ for _, k := range []uint8{uint8(23), uint8(45), uint8(6)} {
+		/*line lower/fail_frame.ergo:137:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+		/*line lower/fail_frame.ergo:137:2*/ var n_1_2 option__None
+		/*line lower/fail_frame.ergo:137:2*/ {
+			/*line lower/fail_frame.ergo:137:21*/ p0_inl8 := st.k.Ps.ParentOf(parent)
+			/*line lower/fail_frame.ergo:137:8*/ if p0_inl8.n == uint32(0) {
+				/*line lower/fail_frame.ergo:137:8*/ {
+					/*line lower/fail_frame.ergo:137:8*/ n_1_2 = option__None{}
+					/*line lower/fail_frame.ergo:137:8*/ goto known2_1
 				}
 			}
-			/*line lower/fail_frame.ergo:140:8*/ {
-				/*line lower/fail_frame.ergo:140:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl8.n - uint32(1)}}
-				/*line lower/fail_frame.ergo:140:8*/ goto known2_0
+			/*line lower/fail_frame.ergo:137:8*/ {
+				/*line lower/fail_frame.ergo:137:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl8.n - uint32(1)}}
+				/*line lower/fail_frame.ergo:137:8*/ goto known2_0
 			}
 		}
-		/*line lower/fail_frame.ergo:140:8*/ known2_0:
-		/*line lower/fail_frame.ergo:140:8*/ {
-			/*line lower/fail_frame.ergo:140:2*/ parent = n_1_1.Value
+		/*line lower/fail_frame.ergo:137:8*/ known2_0:
+		/*line lower/fail_frame.ergo:137:8*/ {
+			/*line lower/fail_frame.ergo:137:2*/ parent = n_1_1.Value
 		}
-		/*line lower/fail_frame.ergo:145:2*/ goto known2_end
-		/*line lower/fail_frame.ergo:145:2*/ known2_1:
-		/*line lower/fail_frame.ergo:145:2*/ {
-			/*line lower/fail_frame.ergo:140:2*/ _ = n_1_2
-			/*line lower/fail_frame.ergo:144:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+		/*line lower/fail_frame.ergo:142:2*/ goto known2_end
+		/*line lower/fail_frame.ergo:142:2*/ known2_1:
+		/*line lower/fail_frame.ergo:142:2*/ {
+			/*line lower/fail_frame.ergo:137:2*/ _ = n_1_2
+			/*line lower/fail_frame.ergo:141:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 		}
-		/*line lower/fail_frame.ergo:145:2*/ known2_end:
-		/*line lower/fail_frame.ergo:145:2*/ {
+		/*line lower/fail_frame.ergo:142:2*/ known2_end:
+		/*line lower/fail_frame.ergo:142:2*/ {
 		}
-		/*line lower/fail_frame.ergo:146:2*/ p_1 := st.k.Ps.RowOf(parent)
-		/*line lower/fail_frame.ergo:146:2*/ r := p_1.F1
-		/*line lower/fail_frame.ergo:147:2*/ if p.Tree.KindOf(p.Tree.NodeAt(r)) != k {
-			/*line lower/fail_frame.ergo:148:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+		/*line lower/fail_frame.ergo:143:2*/ p_1 := st.k.Ps.RowOf(parent)
+		/*line lower/fail_frame.ergo:143:2*/ r := p_1.F1
+		/*line lower/fail_frame.ergo:144:2*/ if p.Tree.KindOf(p.Tree.NodeAt(r)) != k {
+			/*line lower/fail_frame.ergo:145:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 		}
 	}
-	/*line lower/fail_frame.ergo:151:1*/ p_2 := st.k.Ps.RowOf(parent)
-	/*line lower/fail_frame.ergo:151:1*/ r_1 := p_2.F1
-	/*line lower/fail_frame.ergo:152:1*/ td := p.Tree.TypeDeclOf(p.Tree.NodeAt(r_1))
-	/*line lower/fail_frame.ergo:153:1*/ var n_2_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-	/*line lower/fail_frame.ergo:153:1*/ var n_2_2 option__None
-	/*line lower/fail_frame.ergo:153:1*/ {
-		/*line lower/fail_frame.ergo:153:23*/ p0_inl9 := st.s
-		/*line lower/fail_frame.ergo:153:26*/ p1_inl9 := compiler_slower__nameText(p, td.Name)
-		/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p1_inl9)
-		/*line lower/fail_frame.ergo:153:1*/ switch s2_inl9.tag {
+	/*line lower/fail_frame.ergo:148:1*/ p_2 := st.k.Ps.RowOf(parent)
+	/*line lower/fail_frame.ergo:148:1*/ r_1 := p_2.F1
+	/*line lower/fail_frame.ergo:149:1*/ td := p.Tree.TypeDeclOf(p.Tree.NodeAt(r_1))
+	/*line lower/fail_frame.ergo:150:1*/ var n_2_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+	/*line lower/fail_frame.ergo:150:1*/ var n_2_2 option__None
+	/*line lower/fail_frame.ergo:150:1*/ {
+		/*line lower/fail_frame.ergo:150:23*/ p0_inl9 := st.s
+		/*line lower/fail_frame.ergo:150:26*/ p1_inl9 := compiler_slower__nameText(p, td.Name)
+		/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p1_inl9)
+		/*line lower/fail_frame.ergo:150:1*/ switch s2_inl9.tag {
 		case uint8(0):
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:83:1*/ n_1_inl9 := s2_inl9.as0()
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:83:1*/ n_2_inl9 := n_1_inl9.Value
-			/*line lower/fail_frame.ergo:153:1*/ {
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
-				/*line lower/fail_frame.ergo:153:1*/ if p0_inl10.n == uint32(0) {
-					/*line lower/fail_frame.ergo:153:1*/ {
-						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:85:2*/ n_2_2 = option__None{}
-						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:85:2*/ goto known5_1
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:83:1*/ n_1_inl9 := s2_inl9.as0()
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:83:1*/ n_2_inl9 := n_1_inl9.Value
+			/*line lower/fail_frame.ergo:150:1*/ {
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
+				/*line lower/fail_frame.ergo:150:1*/ if p0_inl10.n == uint32(0) {
+					/*line lower/fail_frame.ergo:150:1*/ {
+						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:85:2*/ n_2_2 = option__None{}
+						/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:85:2*/ goto known5_1
 					}
 				}
-				/*line lower/fail_frame.ergo:153:1*/ {
-					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:85:2*/ n_2_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
-					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:85:2*/ goto known5_0
+				/*line lower/fail_frame.ergo:150:1*/ {
+					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:85:2*/ n_2_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
+					/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:85:2*/ goto known5_0
 				}
 			}
 		case uint8(1):
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:83:1*/ n_3_inl9 := option__None{}
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:83:1*/ _ = n_3_inl9
-			/*line lower/fail_frame.ergo:153:1*/ {
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:87:2*/ n_2_2 = option__None{}
-				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:87:2*/ goto known5_1
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:83:1*/ n_3_inl9 := option__None{}
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:83:1*/ _ = n_3_inl9
+			/*line lower/fail_frame.ergo:150:1*/ {
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:87:2*/ n_2_2 = option__None{}
+				/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:87:2*/ goto known5_1
 			}
 		default:
-			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@153.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+			/*line check/store/store.ergo#ergo-inline-lower/fail_frame.ergo@150.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 		}
 	}
-	/*line lower/fail_frame.ergo:153:1*/ known5_0:
-	/*line lower/fail_frame.ergo:153:1*/ {
-		/*line lower/fail_frame.ergo:153:1*/ union := n_2_1.Value
-		/*line lower/fail_frame.ergo:155:2*/ {
-			/*line lower/fail_frame.ergo:155:16*/ p0_inl11 := st.idx
-			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@155.3:1639:1*/ value_1_inl11, found_inl11 := p0_inl11.namedKeys[uint32(dense__IDIndexMono_i3113427931(union))]
-			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@155.3:1639:1*/ entry_inl11 := option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
-			/*line lower/fail_frame.ergo:155:2*/ if found_inl11 {
-				/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@155.3:1639:1*/ entry_inl11 = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: value_1_inl11})
+	/*line lower/fail_frame.ergo:150:1*/ known5_0:
+	/*line lower/fail_frame.ergo:150:1*/ {
+		/*line lower/fail_frame.ergo:150:1*/ union := n_2_1.Value
+		/*line lower/fail_frame.ergo:152:2*/ {
+			/*line lower/fail_frame.ergo:152:16*/ p0_inl11 := st.idx
+			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@152.3:1639:1*/ value_1_inl11, found_inl11 := p0_inl11.namedKeys[uint32(dense__IDIndexMono_i3113427931(union))]
+			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@152.3:1639:1*/ entry_inl11 := option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+			/*line lower/fail_frame.ergo:152:2*/ if found_inl11 {
+				/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@152.3:1639:1*/ entry_inl11 = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: value_1_inl11})
 			}
-			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@155.3:1639:1*/ return entry_inl11
+			/*line lower/cache.ergo#ergo-inline-lower/fail_frame.ergo@152.3:1639:1*/ return entry_inl11
 		}
 	}
-	/*line lower/fail_frame.ergo:158:1*/ known5_1:
-	/*line lower/fail_frame.ergo:158:1*/ {
-		/*line lower/fail_frame.ergo:153:1*/ _ = n_2_2
-		/*line lower/fail_frame.ergo:157:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line lower/fail_frame.ergo:155:1*/ known5_1:
+	/*line lower/fail_frame.ergo:155:1*/ {
+		/*line lower/fail_frame.ergo:150:1*/ _ = n_2_2
+		/*line lower/fail_frame.ergo:154:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
 }
 
-//line lower/fail_frame.ergo:128
+//line lower/fail_frame.ergo:125
 
 //line lower/union_shape.ergo:29:1
 type compiler_slower__unionShape struct {
@@ -195673,22 +195667,22 @@ type compiler_slower__aCall struct {
 	/*line lower/lower.ergo:1010:1*/
 }
 
-//line lower/fail_frame.ergo:199:1
+//line lower/fail_frame.ergo:196:1
 func (st compiler_slower__fnb) fallibleBlock(env *ergo__Env, list compiler_ssyntax__List, success dense__ID[compiler_scheck_sstore__TKey], unit bool, members []dense__ID[compiler_scheck_sstore__TKey], tail bool, exits *[]compiler_slower__failureExit) error {
-	/*line lower/fail_frame.ergo:199:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:200:1*/ tr := st.p.Tree
-	/*line lower/fail_frame.ergo:201:1*/ count := list.Len()
-	/*line lower/fail_frame.ergo:202:1*/ for i := range count {
-		/*line lower/fail_frame.ergo:203:2*/ isTail := tail && i == count-1
-		/*line lower/fail_frame.ergo:204:6*/ err := st.fallibleStmt(env, tr.Item(list, i), success, unit, members, isTail, exits)
-		/*line lower/fail_frame.ergo:204:6*/ if err != nil {
-			/*line lower/fail_frame.ergo:204:6*/ return err
+	/*line lower/fail_frame.ergo:196:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:197:1*/ tr := st.p.Tree
+	/*line lower/fail_frame.ergo:198:1*/ count := list.Len()
+	/*line lower/fail_frame.ergo:199:1*/ for i := range count {
+		/*line lower/fail_frame.ergo:200:2*/ isTail := tail && i == count-1
+		/*line lower/fail_frame.ergo:201:6*/ err := st.fallibleStmt(env, tr.Item(list, i), success, unit, members, isTail, exits)
+		/*line lower/fail_frame.ergo:201:6*/ if err != nil {
+			/*line lower/fail_frame.ergo:201:6*/ return err
 		}
 	}
-	/*line lower/fail_frame.ergo:206:1*/ return nil
+	/*line lower/fail_frame.ergo:203:1*/ return nil
 }
 
-//line lower/fail_frame.ergo:200
+//line lower/fail_frame.ergo:197
 
 //line lower/shape.ergo:464:1
 func compiler_slower__ordinaryFieldName(name string) bool {
@@ -200689,233 +200683,233 @@ func compiler_slower__emitSkipStmt(b *compiler_sir__Builder, at compiler_sir__Po
 
 //line lower/tests.ergo:126
 
-//line ir/flat.ergo:120:1
+//line ir/flat.ergo:150:1
 func (body compiler_sir__Body) fieldAt(id uint32, field_1 uint8) (uint32, error) {
-	/*line ir/flat.ergo:121:1*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
-	/*line ir/flat.ergo:122:1*/ r := ergo__Range[int]{Start: 0, End: len(kd.Slots)}
-	/*line ir/flat.ergo:122:1*/ for j := r.Start; j < r.End; j++ {
-		/*line ir/flat.ergo:123:2*/ if kd.Slots[j] == field_1 {
-			/*line ir/flat.ergo:124:14*/ var v uint32
-			/*line ir/flat.ergo:124:14*/ var err error
-			/*line ir/flat.ergo:124:14*/ _ = err
-			/*line ir/flat.ergo:124:14*/ {
-				/*line ir/flat.ergo:124:27*/ p1_inl0 := int(id)
-				/*line ir/flat.ergo:124:39*/ p3_inl0 := len(kd.Slots)
-				/*line ir/flat.ergo:124:14*/ if j == 0 {
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:97:2*/ v = body.A[p1_inl0-1]
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:97:2*/ goto inl0
+	/*line ir/flat.ergo:151:1*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
+	/*line ir/flat.ergo:152:1*/ r := ergo__Range[int]{Start: 0, End: len(kd.Slots)}
+	/*line ir/flat.ergo:152:1*/ for j := r.Start; j < r.End; j++ {
+		/*line ir/flat.ergo:153:2*/ if kd.Slots[j] == field_1 {
+			/*line ir/flat.ergo:154:14*/ var v uint32
+			/*line ir/flat.ergo:154:14*/ var err error
+			/*line ir/flat.ergo:154:14*/ _ = err
+			/*line ir/flat.ergo:154:14*/ {
+				/*line ir/flat.ergo:154:27*/ p1_inl0 := int(id)
+				/*line ir/flat.ergo:154:39*/ p3_inl0 := len(kd.Slots)
+				/*line ir/flat.ergo:154:14*/ if j == 0 {
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:97:2*/ v = body.A[p1_inl0-1]
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:97:2*/ goto inl0
 				}
-				/*line ir/flat.ergo:124:14*/ if p3_inl0 <= 2 {
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:100:2*/ v = body.B[p1_inl0-1]
-					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:100:2*/ goto inl0
+				/*line ir/flat.ergo:154:14*/ if p3_inl0 <= 2 {
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:100:2*/ v = body.B[p1_inl0-1]
+					/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:100:2*/ goto inl0
 				}
-				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:102:1*/ at_inl0 := int(body.B[p1_inl0-1]) + j - 1
-				/*line ir/flat.ergo:124:14*/ if at_inl0 <= 0 || at_inl0 >= len(body.Extra) {
-					/*line ir/flat.ergo:124:14*/ return 0, error(compiler_sir__Malformed{At: p1_inl0, Why: "slots past the extra pool"})
+				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:102:1*/ at_inl0 := int(body.B[p1_inl0-1]) + j - 1
+				/*line ir/flat.ergo:154:14*/ if at_inl0 <= 0 || at_inl0 >= len(body.Extra) {
+					/*line ir/flat.ergo:154:14*/ return 0, error(compiler_sir__Malformed{At: p1_inl0, Why: "slots past the extra pool"})
 				}
-				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@124.15:106:1*/ v = body.Extra[at_inl0]
+				/*line ir/kinds.ergo#ergo-inline-ir/flat.ergo@154.15:106:1*/ v = body.Extra[at_inl0]
 			}
-			/*line ir/flat.ergo:124:14*/ inl0:
-			/*line ir/flat.ergo:124:14*/ {
+			/*line ir/flat.ergo:154:14*/ inl0:
+			/*line ir/flat.ergo:154:14*/ {
 			}
-			/*line ir/flat.ergo:124:3*/ return v, nil
+			/*line ir/flat.ergo:154:3*/ return v, nil
 		}
 	}
-	/*line ir/flat.ergo:127:1*/ return uint32(0), nil
+	/*line ir/flat.ergo:157:1*/ return uint32(0), nil
 }
 
-//line ir/flat.ergo:121
+//line ir/flat.ergo:151
 
-//line ir/flat.ergo:160:1
+//line ir/flat.ergo:190:1
 func (body compiler_sir__Body) stmtLists(id uint32) ([]uint32, error) {
-	/*line ir/flat.ergo:161:1*/ out := []uint32{}
-	/*line ir/flat.ergo:162:1*/ if compiler_sir__KindOf(body.Kind[int(id)-1]).Class != uint8(4) {
-		/*line ir/flat.ergo:163:2*/ return out, nil
+	/*line ir/flat.ergo:191:1*/ out := []uint32{}
+	/*line ir/flat.ergo:192:1*/ if compiler_sir__KindOf(body.Kind[int(id)-1]).Class != uint8(4) {
+		/*line ir/flat.ergo:193:2*/ return out, nil
 	}
-	/*line ir/flat.ergo:165:1*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
-		/*line ir/flat.ergo:166:27*/ v, err := body.fieldAt(id, field_1)
-		/*line ir/flat.ergo:166:27*/ if err != nil {
-			/*line ir/flat.ergo:166:27*/ return nil, err
+	/*line ir/flat.ergo:195:1*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
+		/*line ir/flat.ergo:196:27*/ v, err := body.fieldAt(id, field_1)
+		/*line ir/flat.ergo:196:27*/ if err != nil {
+			/*line ir/flat.ergo:196:27*/ return nil, err
 		}
-		/*line ir/flat.ergo:166:27*/ for _, s := range body.items(v) {
-			/*line ir/flat.ergo:167:3*/ out = append(out, s)
-		}
-	}
-	/*line ir/flat.ergo:170:26*/ v_1, err_1 := body.fieldAt(id, uint8(13))
-	/*line ir/flat.ergo:170:26*/ if err_1 != nil {
-		/*line ir/flat.ergo:170:26*/ return nil, err_1
-	}
-	/*line ir/flat.ergo:170:26*/ for _, c := range body.items(v_1) {
-		/*line ir/flat.ergo:171:27*/ v_2, err_2 := body.fieldAt(c, uint8(2))
-		/*line ir/flat.ergo:171:27*/ if err_2 != nil {
-			/*line ir/flat.ergo:171:27*/ return nil, err_2
-		}
-		/*line ir/flat.ergo:171:27*/ for _, s_1 := range body.items(v_2) {
-			/*line ir/flat.ergo:172:3*/ out = append(out, s_1)
+		/*line ir/flat.ergo:196:27*/ for _, s := range body.items(v) {
+			/*line ir/flat.ergo:197:3*/ out = append(out, s)
 		}
 	}
-	/*line ir/flat.ergo:175:1*/ return out, nil
+	/*line ir/flat.ergo:200:26*/ v_1, err_1 := body.fieldAt(id, uint8(13))
+	/*line ir/flat.ergo:200:26*/ if err_1 != nil {
+		/*line ir/flat.ergo:200:26*/ return nil, err_1
+	}
+	/*line ir/flat.ergo:200:26*/ for _, c := range body.items(v_1) {
+		/*line ir/flat.ergo:201:27*/ v_2, err_2 := body.fieldAt(c, uint8(2))
+		/*line ir/flat.ergo:201:27*/ if err_2 != nil {
+			/*line ir/flat.ergo:201:27*/ return nil, err_2
+		}
+		/*line ir/flat.ergo:201:27*/ for _, s_1 := range body.items(v_2) {
+			/*line ir/flat.ergo:202:3*/ out = append(out, s_1)
+		}
+	}
+	/*line ir/flat.ergo:205:1*/ return out, nil
 }
 
-//line ir/flat.ergo:161
+//line ir/flat.ergo:191
 
-//line ir/flat.ergo:263:1
+//line ir/flat.ergo:293:1
 func (body compiler_sir__Body) terminates(id uint32) (bool, error) {
-	/*line ir/flat.ergo:264:1*/ name := compiler_sir__KindOf(body.Kind[int(id)-1]).Name
-	/*line ir/flat.ergo:265:1*/ if name == "ret" || name == "fail" || name == "panic" || name == "goto" {
-		/*line ir/flat.ergo:266:2*/ return true, nil
+	/*line ir/flat.ergo:294:1*/ name := compiler_sir__KindOf(body.Kind[int(id)-1]).Name
+	/*line ir/flat.ergo:295:1*/ if name == "ret" || name == "fail" || name == "panic" || name == "goto" {
+		/*line ir/flat.ergo:296:2*/ return true, nil
 	}
-	/*line ir/flat.ergo:268:1*/ if name == "if" {
-		/*line ir/flat.ergo:269:28*/ v, err := body.fieldAt(id, uint8(7))
-		/*line ir/flat.ergo:269:28*/ if err != nil {
-			/*line ir/flat.ergo:269:28*/ return false, err
+	/*line ir/flat.ergo:298:1*/ if name == "if" {
+		/*line ir/flat.ergo:299:28*/ v, err := body.fieldAt(id, uint8(7))
+		/*line ir/flat.ergo:299:28*/ if err != nil {
+			/*line ir/flat.ergo:299:28*/ return false, err
 		}
-		/*line ir/flat.ergo:269:2*/ els := body.items(v)
-		/*line ir/flat.ergo:270:23*/ b := len(els) > 0
-		/*line ir/flat.ergo:270:23*/ if b {
-			/*line ir/flat.ergo:270:67*/ v_1, err_1 := body.fieldAt(id, uint8(6))
-			/*line ir/flat.ergo:270:67*/ if err_1 != nil {
-				/*line ir/flat.ergo:270:67*/ return false, err_1
+		/*line ir/flat.ergo:299:2*/ els := body.items(v)
+		/*line ir/flat.ergo:300:23*/ b := len(els) > 0
+		/*line ir/flat.ergo:300:23*/ if b {
+			/*line ir/flat.ergo:300:67*/ v_1, err_1 := body.fieldAt(id, uint8(6))
+			/*line ir/flat.ergo:300:67*/ if err_1 != nil {
+				/*line ir/flat.ergo:300:67*/ return false, err_1
 			}
-			/*line ir/flat.ergo:270:30*/ v_2, err_2 := body.terminatesList(body.items(v_1))
-			/*line ir/flat.ergo:270:67*/ if err_2 != nil {
-				/*line ir/flat.ergo:270:30*/ return false, err_2
+			/*line ir/flat.ergo:300:30*/ v_2, err_2 := body.terminatesList(body.items(v_1))
+			/*line ir/flat.ergo:300:67*/ if err_2 != nil {
+				/*line ir/flat.ergo:300:30*/ return false, err_2
 			}
-			/*line ir/flat.ergo:270:23*/ b = v_2
+			/*line ir/flat.ergo:300:23*/ b = v_2
 		}
-		/*line ir/flat.ergo:270:90*/ b_1 := b
-		/*line ir/flat.ergo:270:90*/ if b_1 {
-			/*line ir/flat.ergo:270:97*/ v_3, err_3 := body.terminatesList(els)
-			/*line ir/flat.ergo:270:97*/ if err_3 != nil {
-				/*line ir/flat.ergo:270:97*/ return false, err_3
+		/*line ir/flat.ergo:300:90*/ b_1 := b
+		/*line ir/flat.ergo:300:90*/ if b_1 {
+			/*line ir/flat.ergo:300:97*/ v_3, err_3 := body.terminatesList(els)
+			/*line ir/flat.ergo:300:97*/ if err_3 != nil {
+				/*line ir/flat.ergo:300:97*/ return false, err_3
 			}
-			/*line ir/flat.ergo:270:90*/ b_1 = v_3
+			/*line ir/flat.ergo:300:90*/ b_1 = v_3
 		}
-		/*line ir/flat.ergo:270:2*/ return b_1, nil
+		/*line ir/flat.ergo:300:2*/ return b_1, nil
 	}
-	/*line ir/flat.ergo:272:1*/ if name == "switch" || name == "tswitch" {
-		/*line ir/flat.ergo:273:28*/ v_4, err_4 := body.fieldAt(id, uint8(7))
-		/*line ir/flat.ergo:273:28*/ if err_4 != nil {
-			/*line ir/flat.ergo:273:28*/ return false, err_4
+	/*line ir/flat.ergo:302:1*/ if name == "switch" || name == "tswitch" {
+		/*line ir/flat.ergo:303:28*/ v_4, err_4 := body.fieldAt(id, uint8(7))
+		/*line ir/flat.ergo:303:28*/ if err_4 != nil {
+			/*line ir/flat.ergo:303:28*/ return false, err_4
 		}
-		/*line ir/flat.ergo:273:2*/ els_1 := body.items(v_4)
-		/*line ir/flat.ergo:274:2*/ def := len(els_1) > 0
-		/*line ir/flat.ergo:275:9*/ b_2 := def
-		/*line ir/flat.ergo:275:9*/ if b_2 {
-			/*line ir/flat.ergo:275:18*/ v_5, err_5 := body.terminatesList(els_1)
-			/*line ir/flat.ergo:275:18*/ if err_5 != nil {
-				/*line ir/flat.ergo:275:18*/ return false, err_5
+		/*line ir/flat.ergo:303:2*/ els_1 := body.items(v_4)
+		/*line ir/flat.ergo:304:2*/ def := len(els_1) > 0
+		/*line ir/flat.ergo:305:9*/ b_2 := def
+		/*line ir/flat.ergo:305:9*/ if b_2 {
+			/*line ir/flat.ergo:305:18*/ v_5, err_5 := body.terminatesList(els_1)
+			/*line ir/flat.ergo:305:18*/ if err_5 != nil {
+				/*line ir/flat.ergo:305:18*/ return false, err_5
 			}
-			/*line ir/flat.ergo:275:9*/ b_2 = !v_5
+			/*line ir/flat.ergo:305:9*/ b_2 = !v_5
 		}
-		/*line ir/flat.ergo:275:18*/ if b_2 {
-			/*line ir/flat.ergo:276:3*/ return false, nil
+		/*line ir/flat.ergo:305:18*/ if b_2 {
+			/*line ir/flat.ergo:306:3*/ return false, nil
 		}
-		/*line ir/flat.ergo:278:27*/ v_6, err_6 := body.fieldAt(id, uint8(13))
-		/*line ir/flat.ergo:278:27*/ if err_6 != nil {
-			/*line ir/flat.ergo:278:27*/ return false, err_6
+		/*line ir/flat.ergo:308:27*/ v_6, err_6 := body.fieldAt(id, uint8(13))
+		/*line ir/flat.ergo:308:27*/ if err_6 != nil {
+			/*line ir/flat.ergo:308:27*/ return false, err_6
 		}
-		/*line ir/flat.ergo:278:27*/ for _, c := range body.items(v_6) {
-			/*line ir/flat.ergo:279:13*/ b_3 := def
-			/*line ir/flat.ergo:279:13*/ if !b_3 {
-				/*line ir/flat.ergo:279:21*/ v_7, err_7 := body.fieldAt(c, uint8(4))
-				/*line ir/flat.ergo:279:21*/ if err_7 != nil {
-					/*line ir/flat.ergo:279:21*/ return false, err_7
+		/*line ir/flat.ergo:308:27*/ for _, c := range body.items(v_6) {
+			/*line ir/flat.ergo:309:13*/ b_3 := def
+			/*line ir/flat.ergo:309:13*/ if !b_3 {
+				/*line ir/flat.ergo:309:21*/ v_7, err_7 := body.fieldAt(c, uint8(4))
+				/*line ir/flat.ergo:309:21*/ if err_7 != nil {
+					/*line ir/flat.ergo:309:21*/ return false, err_7
 				}
-				/*line ir/flat.ergo:279:13*/ b_3 = v_7 != uint32(0)
+				/*line ir/flat.ergo:309:13*/ b_3 = v_7 != uint32(0)
 			}
-			/*line ir/flat.ergo:279:3*/ def = b_3
-			/*line ir/flat.ergo:280:28*/ v_8, err_8 := body.fieldAt(c, uint8(2))
-			/*line ir/flat.ergo:280:28*/ if err_8 != nil {
-				/*line ir/flat.ergo:280:28*/ return false, err_8
+			/*line ir/flat.ergo:309:3*/ def = b_3
+			/*line ir/flat.ergo:310:28*/ v_8, err_8 := body.fieldAt(c, uint8(2))
+			/*line ir/flat.ergo:310:28*/ if err_8 != nil {
+				/*line ir/flat.ergo:310:28*/ return false, err_8
 			}
-			/*line ir/flat.ergo:280:3*/ cb := body.items(v_8)
-			/*line ir/flat.ergo:281:12*/ v_9, err_9 := body.terminatesList(cb)
-			/*line ir/flat.ergo:281:12*/ if err_9 != nil {
-				/*line ir/flat.ergo:281:12*/ return false, err_9
+			/*line ir/flat.ergo:310:3*/ cb := body.items(v_8)
+			/*line ir/flat.ergo:311:12*/ v_9, err_9 := body.terminatesList(cb)
+			/*line ir/flat.ergo:311:12*/ if err_9 != nil {
+				/*line ir/flat.ergo:311:12*/ return false, err_9
 			}
-			/*line ir/flat.ergo:281:38*/ b_4 := !v_9
-			/*line ir/flat.ergo:281:38*/ if !b_4 {
-				/*line ir/flat.ergo:281:45*/ v_10, err_10 := body.breaks(cb, uint32(0))
-				/*line ir/flat.ergo:281:45*/ if err_10 != nil {
-					/*line ir/flat.ergo:281:45*/ return false, err_10
+			/*line ir/flat.ergo:311:38*/ b_4 := !v_9
+			/*line ir/flat.ergo:311:38*/ if !b_4 {
+				/*line ir/flat.ergo:311:45*/ v_10, err_10 := body.breaks(cb, uint32(0))
+				/*line ir/flat.ergo:311:45*/ if err_10 != nil {
+					/*line ir/flat.ergo:311:45*/ return false, err_10
 				}
-				/*line ir/flat.ergo:281:38*/ b_4 = v_10
+				/*line ir/flat.ergo:311:38*/ b_4 = v_10
 			}
-			/*line ir/flat.ergo:281:45*/ if b_4 {
-				/*line ir/flat.ergo:282:4*/ return false, nil
+			/*line ir/flat.ergo:311:45*/ if b_4 {
+				/*line ir/flat.ergo:312:4*/ return false, nil
 			}
 		}
-		/*line ir/flat.ergo:285:13*/ b_5 := def
-		/*line ir/flat.ergo:285:13*/ if b_5 {
-			/*line ir/flat.ergo:285:22*/ v_11, err_11 := body.breaks(els_1, uint32(0))
-			/*line ir/flat.ergo:285:22*/ if err_11 != nil {
-				/*line ir/flat.ergo:285:22*/ return false, err_11
+		/*line ir/flat.ergo:315:13*/ b_5 := def
+		/*line ir/flat.ergo:315:13*/ if b_5 {
+			/*line ir/flat.ergo:315:22*/ v_11, err_11 := body.breaks(els_1, uint32(0))
+			/*line ir/flat.ergo:315:22*/ if err_11 != nil {
+				/*line ir/flat.ergo:315:22*/ return false, err_11
 			}
-			/*line ir/flat.ergo:285:13*/ b_5 = !v_11
+			/*line ir/flat.ergo:315:13*/ b_5 = !v_11
 		}
-		/*line ir/flat.ergo:285:2*/ return b_5, nil
+		/*line ir/flat.ergo:315:2*/ return b_5, nil
 	}
-	/*line ir/flat.ergo:287:17*/ v_12, err_12 := body.fieldAt(id, uint8(14))
-	/*line ir/flat.ergo:287:17*/ if err_12 != nil {
-		/*line ir/flat.ergo:287:17*/ return false, err_12
+	/*line ir/flat.ergo:317:17*/ v_12, err_12 := body.fieldAt(id, uint8(14))
+	/*line ir/flat.ergo:317:17*/ if err_12 != nil {
+		/*line ir/flat.ergo:317:17*/ return false, err_12
 	}
-	/*line ir/flat.ergo:287:1*/ label := v_12
-	/*line ir/flat.ergo:288:29*/ v_13, err_13 := body.fieldAt(id, uint8(8))
-	/*line ir/flat.ergo:288:29*/ if err_13 != nil {
-		/*line ir/flat.ergo:288:29*/ return false, err_13
+	/*line ir/flat.ergo:317:1*/ label := v_12
+	/*line ir/flat.ergo:318:29*/ v_13, err_13 := body.fieldAt(id, uint8(8))
+	/*line ir/flat.ergo:318:29*/ if err_13 != nil {
+		/*line ir/flat.ergo:318:29*/ return false, err_13
 	}
-	/*line ir/flat.ergo:288:1*/ inner := body.items(v_13)
-	/*line ir/flat.ergo:289:1*/ if name == "block" {
-		/*line ir/flat.ergo:290:13*/ v_14, err_14 := body.terminatesList(inner)
-		/*line ir/flat.ergo:290:13*/ if err_14 != nil {
-			/*line ir/flat.ergo:290:13*/ return false, err_14
+	/*line ir/flat.ergo:318:1*/ inner := body.items(v_13)
+	/*line ir/flat.ergo:319:1*/ if name == "block" {
+		/*line ir/flat.ergo:320:13*/ v_14, err_14 := body.terminatesList(inner)
+		/*line ir/flat.ergo:320:13*/ if err_14 != nil {
+			/*line ir/flat.ergo:320:13*/ return false, err_14
 		}
-		/*line ir/flat.ergo:290:41*/ b_7 := v_14
-		/*line ir/flat.ergo:290:41*/ if b_7 {
-			/*line ir/flat.ergo:290:56*/ b_6 := label == uint32(0)
-			/*line ir/flat.ergo:290:56*/ if !b_6 {
-				/*line ir/flat.ergo:290:65*/ v_15, err_15 := body.breaks(inner, label)
-				/*line ir/flat.ergo:290:65*/ if err_15 != nil {
-					/*line ir/flat.ergo:290:65*/ return false, err_15
+		/*line ir/flat.ergo:320:41*/ b_7 := v_14
+		/*line ir/flat.ergo:320:41*/ if b_7 {
+			/*line ir/flat.ergo:320:56*/ b_6 := label == uint32(0)
+			/*line ir/flat.ergo:320:56*/ if !b_6 {
+				/*line ir/flat.ergo:320:65*/ v_15, err_15 := body.breaks(inner, label)
+				/*line ir/flat.ergo:320:65*/ if err_15 != nil {
+					/*line ir/flat.ergo:320:65*/ return false, err_15
 				}
-				/*line ir/flat.ergo:290:56*/ b_6 = !v_15
+				/*line ir/flat.ergo:320:56*/ b_6 = !v_15
 			}
-			/*line ir/flat.ergo:290:41*/ b_7 = b_6
+			/*line ir/flat.ergo:320:41*/ b_7 = b_6
 		}
-		/*line ir/flat.ergo:290:2*/ return b_7, nil
+		/*line ir/flat.ergo:320:2*/ return b_7, nil
 	}
-	/*line ir/flat.ergo:292:1*/ if name == "while" {
-		/*line ir/flat.ergo:293:14*/ v_16, err_16 := body.fieldAt(id, uint8(5))
-		/*line ir/flat.ergo:293:14*/ if err_16 != nil {
-			/*line ir/flat.ergo:293:14*/ return false, err_16
+	/*line ir/flat.ergo:322:1*/ if name == "while" {
+		/*line ir/flat.ergo:323:14*/ v_16, err_16 := body.fieldAt(id, uint8(5))
+		/*line ir/flat.ergo:323:14*/ if err_16 != nil {
+			/*line ir/flat.ergo:323:14*/ return false, err_16
 		}
-		/*line ir/flat.ergo:293:41*/ b_8 := v_16 == uint32(0)
-		/*line ir/flat.ergo:293:41*/ if b_8 {
-			/*line ir/flat.ergo:293:50*/ v_17, err_17 := body.breaks(inner, uint32(0))
-			/*line ir/flat.ergo:293:50*/ if err_17 != nil {
-				/*line ir/flat.ergo:293:50*/ return false, err_17
+		/*line ir/flat.ergo:323:41*/ b_8 := v_16 == uint32(0)
+		/*line ir/flat.ergo:323:41*/ if b_8 {
+			/*line ir/flat.ergo:323:50*/ v_17, err_17 := body.breaks(inner, uint32(0))
+			/*line ir/flat.ergo:323:50*/ if err_17 != nil {
+				/*line ir/flat.ergo:323:50*/ return false, err_17
 			}
-			/*line ir/flat.ergo:293:41*/ b_8 = !v_17
+			/*line ir/flat.ergo:323:41*/ b_8 = !v_17
 		}
-		/*line ir/flat.ergo:293:74*/ b_10 := b_8
-		/*line ir/flat.ergo:293:74*/ if b_10 {
-			/*line ir/flat.ergo:293:89*/ b_9 := label == uint32(0)
-			/*line ir/flat.ergo:293:89*/ if !b_9 {
-				/*line ir/flat.ergo:293:98*/ v_18, err_18 := body.breaks(inner, label)
-				/*line ir/flat.ergo:293:98*/ if err_18 != nil {
-					/*line ir/flat.ergo:293:98*/ return false, err_18
+		/*line ir/flat.ergo:323:74*/ b_10 := b_8
+		/*line ir/flat.ergo:323:74*/ if b_10 {
+			/*line ir/flat.ergo:323:89*/ b_9 := label == uint32(0)
+			/*line ir/flat.ergo:323:89*/ if !b_9 {
+				/*line ir/flat.ergo:323:98*/ v_18, err_18 := body.breaks(inner, label)
+				/*line ir/flat.ergo:323:98*/ if err_18 != nil {
+					/*line ir/flat.ergo:323:98*/ return false, err_18
 				}
-				/*line ir/flat.ergo:293:89*/ b_9 = !v_18
+				/*line ir/flat.ergo:323:89*/ b_9 = !v_18
 			}
-			/*line ir/flat.ergo:293:74*/ b_10 = b_9
+			/*line ir/flat.ergo:323:74*/ b_10 = b_9
 		}
-		/*line ir/flat.ergo:293:2*/ return b_10, nil
+		/*line ir/flat.ergo:323:2*/ return b_10, nil
 	}
-	/*line ir/flat.ergo:295:1*/ return false, nil
+	/*line ir/flat.ergo:325:1*/ return false, nil
 }
 
-//line ir/flat.ergo:264
+//line ir/flat.ergo:294
 
 //line ir/kinds.ergo:95:1
 func (body compiler_sir__Body) slotAt(id int, j int, n int) (uint32, error) {
@@ -200934,47 +200928,47 @@ func (body compiler_sir__Body) slotAt(id int, j int, n int) (uint32, error) {
 
 //line ir/kinds.ergo:96
 
-//line ir/flat.ergo:140:1
+//line ir/flat.ergo:170:1
 func (b *compiler_sir__Builder) setSlot(fi int, id int, j int, n int, w uint32) {
-	/*line ir/flat.ergo:141:1*/ if j == 0 {
-		/*line ir/flat.ergo:142:2*/ b.file.Funcs[fi].Body.A[id-1] = w
+	/*line ir/flat.ergo:171:1*/ if j == 0 {
+		/*line ir/flat.ergo:172:2*/ b.file.Funcs[fi].Body.A[id-1] = w
 	} else {
-		/*line ir/flat.ergo:143:8*/ if n <= 2 {
-			/*line ir/flat.ergo:144:2*/ b.file.Funcs[fi].Body.B[id-1] = w
+		/*line ir/flat.ergo:173:8*/ if n <= 2 {
+			/*line ir/flat.ergo:174:2*/ b.file.Funcs[fi].Body.B[id-1] = w
 		} else {
-			/*line ir/flat.ergo:146:2*/ at := int(b.file.Funcs[fi].Body.B[id-1]) + j - 1
-			/*line ir/flat.ergo:147:2*/ b.file.Funcs[fi].Body.Extra[at] = w
+			/*line ir/flat.ergo:176:2*/ at := int(b.file.Funcs[fi].Body.B[id-1]) + j - 1
+			/*line ir/flat.ergo:177:2*/ b.file.Funcs[fi].Body.Extra[at] = w
 		}
 	}
 }
 
-//line ir/flat.ergo:141
+//line ir/flat.ergo:171
 
-//line ir/flat.ergo:130:1
+//line ir/flat.ergo:160:1
 func (body compiler_sir__Body) hasField(id uint32, field_1 uint8) bool {
-	/*line ir/flat.ergo:131:1*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
-	/*line ir/flat.ergo:132:1*/ for _, s := range kd.Slots {
-		/*line ir/flat.ergo:133:2*/ if s == field_1 {
-			/*line ir/flat.ergo:134:3*/ return true
+	/*line ir/flat.ergo:161:1*/ kd := compiler_sir__KindOf(body.Kind[int(id)-1])
+	/*line ir/flat.ergo:162:1*/ for _, s := range kd.Slots {
+		/*line ir/flat.ergo:163:2*/ if s == field_1 {
+			/*line ir/flat.ergo:164:3*/ return true
 		}
 	}
-	/*line ir/flat.ergo:137:1*/ return false
+	/*line ir/flat.ergo:167:1*/ return false
 }
 
-//line ir/flat.ergo:131
+//line ir/flat.ergo:161
 
-//line ir/flat.ergo:151:1
+//line ir/flat.ergo:181:1
 func (b *compiler_sir__Builder) setField(fi int, id uint32, field_1 uint8, w uint32) {
-	/*line ir/flat.ergo:152:1*/ kd := compiler_sir__KindOf(b.file.Funcs[fi].Body.Kind[int(id)-1])
-	/*line ir/flat.ergo:153:1*/ r := ergo__Range[int]{Start: 0, End: len(kd.Slots)}
-	/*line ir/flat.ergo:153:1*/ for j := r.Start; j < r.End; j++ {
-		/*line ir/flat.ergo:154:2*/ if kd.Slots[j] == field_1 {
-			/*line ir/flat.ergo:155:3*/ b.setSlot(fi, int(id), j, len(kd.Slots), w)
+	/*line ir/flat.ergo:182:1*/ kd := compiler_sir__KindOf(b.file.Funcs[fi].Body.Kind[int(id)-1])
+	/*line ir/flat.ergo:183:1*/ r := ergo__Range[int]{Start: 0, End: len(kd.Slots)}
+	/*line ir/flat.ergo:183:1*/ for j := r.Start; j < r.End; j++ {
+		/*line ir/flat.ergo:184:2*/ if kd.Slots[j] == field_1 {
+			/*line ir/flat.ergo:185:3*/ b.setSlot(fi, int(id), j, len(kd.Slots), w)
 		}
 	}
 }
 
-//line ir/flat.ergo:152
+//line ir/flat.ergo:182
 
 //line check/store/pool.ergo:388:1
 func (p compiler_scheck_sstore__Pool) operandAt(t dense__ID[compiler_scheck_sstore__TKey], i int) dense__ID[compiler_scheck_sstore__TKey] {
@@ -221963,152 +221957,152 @@ func (st compiler_slower__fnb) noImportedRewrite(name string) error {
 
 //line lower/calls.ergo:519
 
-//line lower/fail_frame.ergo:208:1
+//line lower/fail_frame.ergo:205:1
 func (st compiler_slower__fnb) fallibleStmt(env *ergo__Env, node dense__ID[compiler_ssyntax__Node], success dense__ID[compiler_scheck_sstore__TKey], unit bool, members []dense__ID[compiler_scheck_sstore__TKey], isTail bool, exits *[]compiler_slower__failureExit) error {
-	/*line lower/fail_frame.ergo:208:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:209:1*/ tr := st.p.Tree
-	/*line lower/fail_frame.ergo:210:1*/ s9 := tr.ViewOf(node)
-	/*line lower/fail_frame.ergo:210:1*/ switch s9.(type) {
+	/*line lower/fail_frame.ergo:205:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:206:1*/ tr := st.p.Tree
+	/*line lower/fail_frame.ergo:207:1*/ s9 := tr.ViewOf(node)
+	/*line lower/fail_frame.ergo:207:1*/ switch s9.(type) {
 	case compiler_ssyntax__DeclStmt:
-		/*line lower/fail_frame.ergo:212:2*/ if isTail && !unit {
-			/*line lower/fail_frame.ergo:213:3*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+		/*line lower/fail_frame.ergo:209:2*/ if isTail && !unit {
+			/*line lower/fail_frame.ergo:210:3*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
 		}
 	case compiler_ssyntax__ReturnStmt:
-		/*line lower/fail_frame.ergo:215:1*/ r := s9.(compiler_ssyntax__ReturnStmt)
-		/*line lower/fail_frame.ergo:216:2*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-		/*line lower/fail_frame.ergo:216:2*/ var n_2 option__None
-		/*line lower/fail_frame.ergo:216:2*/ {
-			/*line lower/fail_frame.ergo:216:23*/ p0_inl0 := r.Result
-			/*line lower/fail_frame.ergo:216:8*/ if p0_inl0.n == uint32(0) {
-				/*line lower/fail_frame.ergo:216:8*/ {
-					/*line lower/fail_frame.ergo:216:8*/ n_2 = option__None{}
-					/*line lower/fail_frame.ergo:216:8*/ goto known1_1
+		/*line lower/fail_frame.ergo:212:1*/ r := s9.(compiler_ssyntax__ReturnStmt)
+		/*line lower/fail_frame.ergo:213:2*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+		/*line lower/fail_frame.ergo:213:2*/ var n_2 option__None
+		/*line lower/fail_frame.ergo:213:2*/ {
+			/*line lower/fail_frame.ergo:213:23*/ p0_inl0 := r.Result
+			/*line lower/fail_frame.ergo:213:8*/ if p0_inl0.n == uint32(0) {
+				/*line lower/fail_frame.ergo:213:8*/ {
+					/*line lower/fail_frame.ergo:213:8*/ n_2 = option__None{}
+					/*line lower/fail_frame.ergo:213:8*/ goto known1_1
 				}
 			}
-			/*line lower/fail_frame.ergo:216:8*/ {
-				/*line lower/fail_frame.ergo:216:8*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
-				/*line lower/fail_frame.ergo:216:8*/ goto known1_0
+			/*line lower/fail_frame.ergo:213:8*/ {
+				/*line lower/fail_frame.ergo:213:8*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
+				/*line lower/fail_frame.ergo:213:8*/ goto known1_0
 			}
 		}
-		/*line lower/fail_frame.ergo:216:8*/ known1_0:
-		/*line lower/fail_frame.ergo:216:8*/ {
-			/*line lower/fail_frame.ergo:216:2*/ x := n_1.Value
-			/*line lower/fail_frame.ergo:218:13*/ s16, err := st.fallibleTail(env, x, success, unit, members)
-			/*line lower/fail_frame.ergo:218:13*/ if err != nil {
-				/*line lower/fail_frame.ergo:218:13*/ return err
+		/*line lower/fail_frame.ergo:213:8*/ known1_0:
+		/*line lower/fail_frame.ergo:213:8*/ {
+			/*line lower/fail_frame.ergo:213:2*/ x := n_1.Value
+			/*line lower/fail_frame.ergo:215:13*/ s16, err := st.fallibleTail(env, x, success, unit, members)
+			/*line lower/fail_frame.ergo:215:13*/ if err != nil {
+				/*line lower/fail_frame.ergo:215:13*/ return err
 			}
-			/*line lower/fail_frame.ergo:218:13*/ switch s16.tag {
+			/*line lower/fail_frame.ergo:215:13*/ switch s16.tag {
 			case uint8(0):
-				/*line lower/fail_frame.ergo:218:13*/ n_1_1 := s16.as0()
-				/*line lower/fail_frame.ergo:218:13*/ exit := n_1_1.Value
-				/*line lower/fail_frame.ergo:220:4*/ *exits = append(*exits, ergo__ClonefailureExit(exit))
+				/*line lower/fail_frame.ergo:215:13*/ n_1_1 := s16.as0()
+				/*line lower/fail_frame.ergo:215:13*/ exit := n_1_1.Value
+				/*line lower/fail_frame.ergo:217:4*/ *exits = append(*exits, ergo__ClonefailureExit(exit))
 			case uint8(1):
-				/*line lower/fail_frame.ergo:218:13*/ n_1_2 := option__None{}
-				/*line lower/fail_frame.ergo:218:13*/ _ = n_1_2
+				/*line lower/fail_frame.ergo:215:13*/ n_1_2 := option__None{}
+				/*line lower/fail_frame.ergo:215:13*/ _ = n_1_2
 			}
 		}
-		/*line lower/fail_frame.ergo:227:2*/ goto known1_end
-		/*line lower/fail_frame.ergo:227:2*/ known1_1:
-		/*line lower/fail_frame.ergo:227:2*/ {
-			/*line lower/fail_frame.ergo:216:2*/ _ = n_2
-			/*line lower/fail_frame.ergo:227:2*/ if !unit {
-				/*line lower/fail_frame.ergo:225:4*/ return compiler_slower__Unported{Cause: "fallible value frame has a bare return"}
+		/*line lower/fail_frame.ergo:224:2*/ goto known1_end
+		/*line lower/fail_frame.ergo:224:2*/ known1_1:
+		/*line lower/fail_frame.ergo:224:2*/ {
+			/*line lower/fail_frame.ergo:213:2*/ _ = n_2
+			/*line lower/fail_frame.ergo:224:2*/ if !unit {
+				/*line lower/fail_frame.ergo:222:4*/ return compiler_slower__Unported{Cause: "fallible value frame has a bare return"}
 			}
 		}
-		/*line lower/fail_frame.ergo:227:2*/ goto known1_end
-		/*line lower/fail_frame.ergo:227:2*/ known1_end:
-		/*line lower/fail_frame.ergo:227:2*/ {
+		/*line lower/fail_frame.ergo:224:2*/ goto known1_end
+		/*line lower/fail_frame.ergo:224:2*/ known1_end:
+		/*line lower/fail_frame.ergo:224:2*/ {
 		}
 	case compiler_ssyntax__ExprStmt:
-		/*line lower/fail_frame.ergo:228:1*/ e := s9.(compiler_ssyntax__ExprStmt)
-		/*line lower/fail_frame.ergo:229:2*/ if isTail {
-			/*line lower/fail_frame.ergo:230:13*/ s24, err_1 := st.fallibleTail(env, e.X, success, unit, members)
-			/*line lower/fail_frame.ergo:230:13*/ if err_1 != nil {
-				/*line lower/fail_frame.ergo:230:13*/ return err_1
+		/*line lower/fail_frame.ergo:225:1*/ e := s9.(compiler_ssyntax__ExprStmt)
+		/*line lower/fail_frame.ergo:226:2*/ if isTail {
+			/*line lower/fail_frame.ergo:227:13*/ s24, err_1 := st.fallibleTail(env, e.X, success, unit, members)
+			/*line lower/fail_frame.ergo:227:13*/ if err_1 != nil {
+				/*line lower/fail_frame.ergo:227:13*/ return err_1
 			}
-			/*line lower/fail_frame.ergo:230:13*/ switch s24.tag {
+			/*line lower/fail_frame.ergo:227:13*/ switch s24.tag {
 			case uint8(0):
-				/*line lower/fail_frame.ergo:230:13*/ n_2_1 := s24.as0()
-				/*line lower/fail_frame.ergo:230:13*/ exit_1 := n_2_1.Value
-				/*line lower/fail_frame.ergo:232:4*/ *exits = append(*exits, ergo__ClonefailureExit(exit_1))
+				/*line lower/fail_frame.ergo:227:13*/ n_2_1 := s24.as0()
+				/*line lower/fail_frame.ergo:227:13*/ exit_1 := n_2_1.Value
+				/*line lower/fail_frame.ergo:229:4*/ *exits = append(*exits, ergo__ClonefailureExit(exit_1))
 			case uint8(1):
-				/*line lower/fail_frame.ergo:230:13*/ n_2_2 := option__None{}
-				/*line lower/fail_frame.ergo:230:13*/ _ = n_2_2
+				/*line lower/fail_frame.ergo:227:13*/ n_2_2 := option__None{}
+				/*line lower/fail_frame.ergo:227:13*/ _ = n_2_2
 			}
 		} else {
-			/*line lower/fail_frame.ergo:236:15*/ t, err_2 := st.typeOf(st.unparen(e.X), "fallible statement")
-			/*line lower/fail_frame.ergo:236:15*/ if err_2 != nil {
-				/*line lower/fail_frame.ergo:236:15*/ return err_2
+			/*line lower/fail_frame.ergo:233:15*/ t, err_2 := st.typeOf(st.unparen(e.X), "fallible statement")
+			/*line lower/fail_frame.ergo:233:15*/ if err_2 != nil {
+				/*line lower/fail_frame.ergo:233:15*/ return err_2
 			}
-			/*line lower/fail_frame.ergo:237:3*/ if compiler_slower__failureMember(members, t) {
-				/*line lower/fail_frame.ergo:238:4*/ return compiler_slower__Unported{Cause: "fallible statement discards a failure"}
+			/*line lower/fail_frame.ergo:234:3*/ if compiler_slower__failureMember(members, t) {
+				/*line lower/fail_frame.ergo:235:4*/ return compiler_slower__Unported{Cause: "fallible statement discards a failure"}
 			}
 		}
 	case compiler_ssyntax__IfStmt:
-		/*line lower/fail_frame.ergo:241:1*/ branch := s9.(compiler_ssyntax__IfStmt)
-		/*line lower/fail_frame.ergo:242:2*/ branchTail := isTail && !unit && dense__OptUnpackMono_i1428406671(branch.Else) != option__Option[dense__ID[compiler_ssyntax__Node]]{}.of1(option__None{})
-		/*line lower/fail_frame.ergo:243:2*/ s33 := tr.ViewOf(branch.Body)
-		/*line lower/fail_frame.ergo:243:2*/ switch s33.(type) {
+		/*line lower/fail_frame.ergo:238:1*/ branch := s9.(compiler_ssyntax__IfStmt)
+		/*line lower/fail_frame.ergo:239:2*/ branchTail := isTail && !unit && dense__OptUnpackMono_i1428406671(branch.Else) != option__Option[dense__ID[compiler_ssyntax__Node]]{}.of1(option__None{})
+		/*line lower/fail_frame.ergo:240:2*/ s33 := tr.ViewOf(branch.Body)
+		/*line lower/fail_frame.ergo:240:2*/ switch s33.(type) {
 		case compiler_ssyntax__BlockStmt:
-			/*line lower/fail_frame.ergo:244:2*/ b := s33.(compiler_ssyntax__BlockStmt)
-			/*line lower/fail_frame.ergo:245:7*/ err_3 := st.fallibleBlock(env, b.List, success, unit, members, branchTail, exits)
-			/*line lower/fail_frame.ergo:245:7*/ if err_3 != nil {
-				/*line lower/fail_frame.ergo:245:7*/ return err_3
+			/*line lower/fail_frame.ergo:241:2*/ b := s33.(compiler_ssyntax__BlockStmt)
+			/*line lower/fail_frame.ergo:242:7*/ err_3 := st.fallibleBlock(env, b.List, success, unit, members, branchTail, exits)
+			/*line lower/fail_frame.ergo:242:7*/ if err_3 != nil {
+				/*line lower/fail_frame.ergo:242:7*/ return err_3
 			}
 		default:
-			/*line lower/fail_frame.ergo:247:3*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+			/*line lower/fail_frame.ergo:244:3*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
 		}
-		/*line lower/fail_frame.ergo:249:2*/ var n_3_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-		/*line lower/fail_frame.ergo:249:2*/ var n_3_2 option__None
-		/*line lower/fail_frame.ergo:249:2*/ {
-			/*line lower/fail_frame.ergo:249:28*/ p0_inl1 := branch.Else
-			/*line lower/fail_frame.ergo:249:8*/ if p0_inl1.n == uint32(0) {
-				/*line lower/fail_frame.ergo:249:8*/ {
-					/*line lower/fail_frame.ergo:249:8*/ n_3_2 = option__None{}
-					/*line lower/fail_frame.ergo:249:8*/ goto known4_1
+		/*line lower/fail_frame.ergo:246:2*/ var n_3_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+		/*line lower/fail_frame.ergo:246:2*/ var n_3_2 option__None
+		/*line lower/fail_frame.ergo:246:2*/ {
+			/*line lower/fail_frame.ergo:246:28*/ p0_inl1 := branch.Else
+			/*line lower/fail_frame.ergo:246:8*/ if p0_inl1.n == uint32(0) {
+				/*line lower/fail_frame.ergo:246:8*/ {
+					/*line lower/fail_frame.ergo:246:8*/ n_3_2 = option__None{}
+					/*line lower/fail_frame.ergo:246:8*/ goto known4_1
 				}
 			}
-			/*line lower/fail_frame.ergo:249:8*/ {
-				/*line lower/fail_frame.ergo:249:8*/ n_3_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl1.n - uint32(1)}}
-				/*line lower/fail_frame.ergo:249:8*/ goto known4_0
+			/*line lower/fail_frame.ergo:246:8*/ {
+				/*line lower/fail_frame.ergo:246:8*/ n_3_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl1.n - uint32(1)}}
+				/*line lower/fail_frame.ergo:246:8*/ goto known4_0
 			}
 		}
-		/*line lower/fail_frame.ergo:249:8*/ known4_0:
-		/*line lower/fail_frame.ergo:249:8*/ {
-			/*line lower/fail_frame.ergo:249:2*/ e_1 := n_3_1.Value
-			/*line lower/fail_frame.ergo:251:3*/ s39 := tr.ViewOf(e_1)
-			/*line lower/fail_frame.ergo:251:3*/ switch s39.(type) {
+		/*line lower/fail_frame.ergo:246:8*/ known4_0:
+		/*line lower/fail_frame.ergo:246:8*/ {
+			/*line lower/fail_frame.ergo:246:2*/ e_1 := n_3_1.Value
+			/*line lower/fail_frame.ergo:248:3*/ s39 := tr.ViewOf(e_1)
+			/*line lower/fail_frame.ergo:248:3*/ switch s39.(type) {
 			case compiler_ssyntax__BlockStmt:
-				/*line lower/fail_frame.ergo:252:3*/ b_1 := s39.(compiler_ssyntax__BlockStmt)
-				/*line lower/fail_frame.ergo:253:8*/ err_4 := st.fallibleBlock(env, b_1.List, success, unit, members, branchTail, exits)
-				/*line lower/fail_frame.ergo:253:8*/ if err_4 != nil {
-					/*line lower/fail_frame.ergo:253:8*/ return err_4
+				/*line lower/fail_frame.ergo:249:3*/ b_1 := s39.(compiler_ssyntax__BlockStmt)
+				/*line lower/fail_frame.ergo:250:8*/ err_4 := st.fallibleBlock(env, b_1.List, success, unit, members, branchTail, exits)
+				/*line lower/fail_frame.ergo:250:8*/ if err_4 != nil {
+					/*line lower/fail_frame.ergo:250:8*/ return err_4
 				}
 			case compiler_ssyntax__IfStmt:
-				/*line lower/fail_frame.ergo:255:8*/ err_5 := st.fallibleStmt(env, e_1, success, unit, members, branchTail, exits)
-				/*line lower/fail_frame.ergo:255:8*/ if err_5 != nil {
-					/*line lower/fail_frame.ergo:255:8*/ return err_5
+				/*line lower/fail_frame.ergo:252:8*/ err_5 := st.fallibleStmt(env, e_1, success, unit, members, branchTail, exits)
+				/*line lower/fail_frame.ergo:252:8*/ if err_5 != nil {
+					/*line lower/fail_frame.ergo:252:8*/ return err_5
 				}
 			default:
-				/*line lower/fail_frame.ergo:257:4*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+				/*line lower/fail_frame.ergo:254:4*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
 			}
 		}
-		/*line lower/fail_frame.ergo:260:2*/ goto known4_end
-		/*line lower/fail_frame.ergo:260:2*/ known4_1:
-		/*line lower/fail_frame.ergo:260:2*/ {
-			/*line lower/fail_frame.ergo:249:2*/ _ = n_3_2
+		/*line lower/fail_frame.ergo:257:2*/ goto known4_end
+		/*line lower/fail_frame.ergo:257:2*/ known4_1:
+		/*line lower/fail_frame.ergo:257:2*/ {
+			/*line lower/fail_frame.ergo:246:2*/ _ = n_3_2
 		}
-		/*line lower/fail_frame.ergo:260:2*/ goto known4_end
-		/*line lower/fail_frame.ergo:260:2*/ known4_end:
-		/*line lower/fail_frame.ergo:260:2*/ {
+		/*line lower/fail_frame.ergo:257:2*/ goto known4_end
+		/*line lower/fail_frame.ergo:257:2*/ known4_end:
+		/*line lower/fail_frame.ergo:257:2*/ {
 		}
 	default:
-		/*line lower/fail_frame.ergo:262:2*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
+		/*line lower/fail_frame.ergo:259:2*/ return compiler_slower__Unported{Cause: "fallible body must have a value tail"}
 	}
-	/*line lower/fail_frame.ergo:264:1*/ return nil
+	/*line lower/fail_frame.ergo:261:1*/ return nil
 }
 
-//line lower/fail_frame.ergo:209
+//line lower/fail_frame.ergo:206
 
 //line lower/effects.ergo:89:1
 func (st compiler_slower__fnb) localRole(cap_1 dense__ID[compiler_scheck_sstore__TKey]) (compiler_scheck_stypes__Role, error) {
@@ -227696,60 +227690,60 @@ func (st compiler_slower__fnb) unionEmitValue(env *ergo__Env, binds compiler_slo
 
 //line lower/union_shape.ergo:1643
 
-//line ir/flat.ergo:298:1
+//line ir/flat.ergo:328:1
 func (body compiler_sir__Body) breaks(list_1 []uint32, label uint32) (bool, error) {
-	/*line ir/flat.ergo:298:1*/ body_Kind := body.Kind
-	/*line ir/flat.ergo:299:1*/ for _, id := range list_1 {
-		/*line ir/flat.ergo:300:2*/ name := compiler_sir__KindOf(body_Kind[int(id)-1]).Name
-		/*line ir/flat.ergo:301:21*/ b := name == "break"
-		/*line ir/flat.ergo:301:21*/ if b {
-			/*line ir/flat.ergo:301:29*/ v, err := body.fieldAt(id, uint8(14))
-			/*line ir/flat.ergo:301:29*/ if err != nil {
-				/*line ir/flat.ergo:301:29*/ return false, err
+	/*line ir/flat.ergo:328:1*/ body_Kind := body.Kind
+	/*line ir/flat.ergo:329:1*/ for _, id := range list_1 {
+		/*line ir/flat.ergo:330:2*/ name := compiler_sir__KindOf(body_Kind[int(id)-1]).Name
+		/*line ir/flat.ergo:331:21*/ b := name == "break"
+		/*line ir/flat.ergo:331:21*/ if b {
+			/*line ir/flat.ergo:331:29*/ v, err := body.fieldAt(id, uint8(14))
+			/*line ir/flat.ergo:331:29*/ if err != nil {
+				/*line ir/flat.ergo:331:29*/ return false, err
 			}
-			/*line ir/flat.ergo:301:21*/ b = v == label
+			/*line ir/flat.ergo:331:21*/ b = v == label
 		}
-		/*line ir/flat.ergo:301:29*/ if b {
-			/*line ir/flat.ergo:302:3*/ return true, nil
+		/*line ir/flat.ergo:331:29*/ if b {
+			/*line ir/flat.ergo:332:3*/ return true, nil
 		}
-		/*line ir/flat.ergo:304:2*/ if label == uint32(0) && (name == "while" || name == "range" || name == "switch" || name == "tswitch") {
-			/*line ir/flat.ergo:305:3*/ continue
+		/*line ir/flat.ergo:334:2*/ if label == uint32(0) && (name == "while" || name == "range" || name == "switch" || name == "tswitch") {
+			/*line ir/flat.ergo:335:3*/ continue
 		}
-		/*line ir/flat.ergo:307:2*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
-			/*line ir/flat.ergo:308:39*/ v_1, err_1 := body.fieldAt(id, field_1)
-			/*line ir/flat.ergo:308:39*/ if err_1 != nil {
-				/*line ir/flat.ergo:308:39*/ return false, err_1
+		/*line ir/flat.ergo:337:2*/ for _, field_1 := range []uint8{uint8(6), uint8(7), uint8(8)} {
+			/*line ir/flat.ergo:338:39*/ v_1, err_1 := body.fieldAt(id, field_1)
+			/*line ir/flat.ergo:338:39*/ if err_1 != nil {
+				/*line ir/flat.ergo:338:39*/ return false, err_1
 			}
-			/*line ir/flat.ergo:308:10*/ v_2, err_2 := body.breaks(body.items(v_1), label)
-			/*line ir/flat.ergo:308:39*/ if err_2 != nil {
-				/*line ir/flat.ergo:308:10*/ return false, err_2
+			/*line ir/flat.ergo:338:10*/ v_2, err_2 := body.breaks(body.items(v_1), label)
+			/*line ir/flat.ergo:338:39*/ if err_2 != nil {
+				/*line ir/flat.ergo:338:10*/ return false, err_2
 			}
-			/*line ir/flat.ergo:308:39*/ if v_2 {
-				/*line ir/flat.ergo:309:4*/ return true, nil
+			/*line ir/flat.ergo:338:39*/ if v_2 {
+				/*line ir/flat.ergo:339:4*/ return true, nil
 			}
 		}
-		/*line ir/flat.ergo:312:27*/ v_3, err_3 := body.fieldAt(id, uint8(13))
-		/*line ir/flat.ergo:312:27*/ if err_3 != nil {
-			/*line ir/flat.ergo:312:27*/ return false, err_3
+		/*line ir/flat.ergo:342:27*/ v_3, err_3 := body.fieldAt(id, uint8(13))
+		/*line ir/flat.ergo:342:27*/ if err_3 != nil {
+			/*line ir/flat.ergo:342:27*/ return false, err_3
 		}
-		/*line ir/flat.ergo:312:27*/ for _, c := range body.items(v_3) {
-			/*line ir/flat.ergo:313:39*/ v_4, err_4 := body.fieldAt(c, uint8(2))
-			/*line ir/flat.ergo:313:39*/ if err_4 != nil {
-				/*line ir/flat.ergo:313:39*/ return false, err_4
+		/*line ir/flat.ergo:342:27*/ for _, c := range body.items(v_3) {
+			/*line ir/flat.ergo:343:39*/ v_4, err_4 := body.fieldAt(c, uint8(2))
+			/*line ir/flat.ergo:343:39*/ if err_4 != nil {
+				/*line ir/flat.ergo:343:39*/ return false, err_4
 			}
-			/*line ir/flat.ergo:313:10*/ v_5, err_5 := body.breaks(body.items(v_4), label)
-			/*line ir/flat.ergo:313:39*/ if err_5 != nil {
-				/*line ir/flat.ergo:313:10*/ return false, err_5
+			/*line ir/flat.ergo:343:10*/ v_5, err_5 := body.breaks(body.items(v_4), label)
+			/*line ir/flat.ergo:343:39*/ if err_5 != nil {
+				/*line ir/flat.ergo:343:10*/ return false, err_5
 			}
-			/*line ir/flat.ergo:313:39*/ if v_5 {
-				/*line ir/flat.ergo:314:4*/ return true, nil
+			/*line ir/flat.ergo:343:39*/ if v_5 {
+				/*line ir/flat.ergo:344:4*/ return true, nil
 			}
 		}
 	}
-	/*line ir/flat.ergo:318:1*/ return false, nil
+	/*line ir/flat.ergo:348:1*/ return false, nil
 }
 
-//line ir/flat.ergo:299
+//line ir/flat.ergo:329
 
 //line check/store/function_claims.ergo:311:1
 func (p *compiler_scheck_sstore__Pool) reapplyFunctionClaim(env *ergo__Env, recv dense__ID[compiler_scheck_sstore__TKey], op dense__ID[compiler_scheck_sstore__TKey], args []dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
@@ -248440,48 +248434,48 @@ func compiler_slower__lawOverPkg(k compiler_scheck_sexpr__Pkg, name string) bool
 
 //line lower/lower.ergo:1544
 
-//line lower/fail_frame.ergo:266:1
+//line lower/fail_frame.ergo:263:1
 func (st compiler_slower__fnb) fallibleTail(env *ergo__Env, tail dense__ID[compiler_ssyntax__Node], success dense__ID[compiler_scheck_sstore__TKey], unit bool, members []dense__ID[compiler_scheck_sstore__TKey]) (option__Option[compiler_slower__failureExit], error) {
-	/*line lower/fail_frame.ergo:266:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:267:18*/ v, err := st.typeOf(st.unparen(tail), "fallible tail")
-	/*line lower/fail_frame.ergo:267:18*/ if err != nil {
-		/*line lower/fail_frame.ergo:267:18*/ return option__Option[compiler_slower__failureExit]{}, err
+	/*line lower/fail_frame.ergo:263:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:264:18*/ v, err := st.typeOf(st.unparen(tail), "fallible tail")
+	/*line lower/fail_frame.ergo:264:18*/ if err != nil {
+		/*line lower/fail_frame.ergo:264:18*/ return option__Option[compiler_slower__failureExit]{}, err
 	}
-	/*line lower/fail_frame.ergo:267:1*/ actual := v
-	/*line lower/fail_frame.ergo:268:1*/ if actual != success && compiler_slower__failureMember(members, actual) {
-		/*line lower/fail_frame.ergo:269:45*/ v_1, err_1 := st.recordFailure(env, tail, success, members)
-		/*line lower/fail_frame.ergo:269:45*/ if err_1 != nil {
-			/*line lower/fail_frame.ergo:269:45*/ return option__Option[compiler_slower__failureExit]{}, err_1
+	/*line lower/fail_frame.ergo:264:1*/ actual := v
+	/*line lower/fail_frame.ergo:265:1*/ if actual != success && compiler_slower__failureMember(members, actual) {
+		/*line lower/fail_frame.ergo:266:45*/ v_1, err_1 := st.recordFailure(env, tail, success, members)
+		/*line lower/fail_frame.ergo:266:45*/ if err_1 != nil {
+			/*line lower/fail_frame.ergo:266:45*/ return option__Option[compiler_slower__failureExit]{}, err_1
 		}
-		/*line lower/fail_frame.ergo:269:2*/ return option__Option[compiler_slower__failureExit]{}.of0(option__Some[compiler_slower__failureExit]{Value: v_1}), nil
+		/*line lower/fail_frame.ergo:266:2*/ return option__Option[compiler_slower__failureExit]{}.of0(option__Some[compiler_slower__failureExit]{Value: v_1}), nil
 	}
-	/*line lower/fail_frame.ergo:271:1*/ if unit {
-		/*line lower/fail_frame.ergo:272:2*/ return option__Option[compiler_slower__failureExit]{}, compiler_slower__Unported{Cause: "fallible unit frame returns a value"}
+	/*line lower/fail_frame.ergo:268:1*/ if unit {
+		/*line lower/fail_frame.ergo:269:2*/ return option__Option[compiler_slower__failureExit]{}, compiler_slower__Unported{Cause: "fallible unit frame returns a value"}
 	}
-	/*line lower/fail_frame.ergo:274:22*/ b := actual != success
-	/*line lower/fail_frame.ergo:274:22*/ if b {
-		/*line lower/fail_frame.ergo:274:25*/ v_2 := st.unionGo(env, success)
-		/*line lower/fail_frame.ergo:274:22*/ b = v_2 == ""
+	/*line lower/fail_frame.ergo:271:22*/ b := actual != success
+	/*line lower/fail_frame.ergo:271:22*/ if b {
+		/*line lower/fail_frame.ergo:271:25*/ v_2 := st.unionGo(env, success)
+		/*line lower/fail_frame.ergo:271:22*/ b = v_2 == ""
 	}
-	/*line lower/fail_frame.ergo:274:22*/ if b {
-		/*line lower/fail_frame.ergo:275:2*/ return option__Option[compiler_slower__failureExit]{}, compiler_slower__Unported{Cause: "SHAPES/UNION: fallible tail needs a success conversion"}
+	/*line lower/fail_frame.ergo:271:22*/ if b {
+		/*line lower/fail_frame.ergo:272:2*/ return option__Option[compiler_slower__failureExit]{}, compiler_slower__Unported{Cause: "SHAPES/UNION: fallible tail needs a success conversion"}
 	}
-	/*line lower/fail_frame.ergo:277:1*/ return option__Option[compiler_slower__failureExit]{}.of1(option__None{}), nil
+	/*line lower/fail_frame.ergo:274:1*/ return option__Option[compiler_slower__failureExit]{}.of1(option__None{}), nil
 }
 
-//line lower/fail_frame.ergo:267
+//line lower/fail_frame.ergo:264
 
-//line lower/fail_frame.ergo:314:1
+//line lower/fail_frame.ergo:311:1
 func compiler_slower__failureMember(members []dense__ID[compiler_scheck_sstore__TKey], t dense__ID[compiler_scheck_sstore__TKey]) bool {
-	/*line lower/fail_frame.ergo:315:1*/ for _, member := range members {
-		/*line lower/fail_frame.ergo:316:2*/ if member == t {
-			/*line lower/fail_frame.ergo:317:3*/ return true
+	/*line lower/fail_frame.ergo:312:1*/ for _, member := range members {
+		/*line lower/fail_frame.ergo:313:2*/ if member == t {
+			/*line lower/fail_frame.ergo:314:3*/ return true
 		}
 	}
-	/*line lower/fail_frame.ergo:320:1*/ return false
+	/*line lower/fail_frame.ergo:317:1*/ return false
 }
 
-//line lower/fail_frame.ergo:315
+//line lower/fail_frame.ergo:312
 
 //line lower/lower.ergo:1566:1
 func compiler_slower__names(p compiler_ssyntax__Parsed, x dense__ID[compiler_ssyntax__Node], name string) bool {
@@ -269827,60 +269821,60 @@ func (st compiler_slower__fnb) isMachineUnion(env *ergo__Env, shape compiler_slo
 
 //line lower/union_shape.ergo:885
 
-//line lower/fail_frame.ergo:280:1
+//line lower/fail_frame.ergo:277:1
 func (st compiler_slower__fnb) recordFailure(env *ergo__Env, x dense__ID[compiler_ssyntax__Node], success dense__ID[compiler_scheck_sstore__TKey], members []dense__ID[compiler_scheck_sstore__TKey]) (compiler_slower__failureExit, error) {
-	/*line lower/fail_frame.ergo:280:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:281:1*/ y := st.unparen(x)
-	/*line lower/fail_frame.ergo:282:13*/ v, err := st.typeOf(y, "failure return")
-	/*line lower/fail_frame.ergo:282:13*/ if err != nil {
-		/*line lower/fail_frame.ergo:282:13*/ return compiler_slower__failureExit{}, err
+	/*line lower/fail_frame.ergo:277:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:278:1*/ y := st.unparen(x)
+	/*line lower/fail_frame.ergo:279:13*/ v, err := st.typeOf(y, "failure return")
+	/*line lower/fail_frame.ergo:279:13*/ if err != nil {
+		/*line lower/fail_frame.ergo:279:13*/ return compiler_slower__failureExit{}, err
 	}
-	/*line lower/fail_frame.ergo:282:1*/ t := v
-	/*line lower/fail_frame.ergo:283:1*/ if !compiler_slower__failureMember(members, t) {
-		/*line lower/fail_frame.ergo:284:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "return does not build a declared failure"}
+	/*line lower/fail_frame.ergo:279:1*/ t := v
+	/*line lower/fail_frame.ergo:280:1*/ if !compiler_slower__failureMember(members, t) {
+		/*line lower/fail_frame.ergo:281:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "return does not build a declared failure"}
 	}
-	/*line lower/fail_frame.ergo:286:13*/ var if9 []dense__ID[compiler_scheck_sstore__TKey]
-	/*line lower/fail_frame.ergo:286:13*/ if st.s.KindOfType(success) == 2 {
-		/*line lower/fail_frame.ergo:287:2*/ if9 = st.idx.unionVarsIn(success)
+	/*line lower/fail_frame.ergo:283:13*/ var if9 []dense__ID[compiler_scheck_sstore__TKey]
+	/*line lower/fail_frame.ergo:283:13*/ if st.s.KindOfType(success) == 2 {
+		/*line lower/fail_frame.ergo:284:2*/ if9 = st.idx.unionVarsIn(success)
 	} else {
-		/*line lower/fail_frame.ergo:289:2*/ v_1 := ergo__compiler_slower__variantsStoreOwned(env, ergo__CloneStore(st.s), st.k.Unions, success)
-		/*line lower/fail_frame.ergo:289:2*/ if9 = v_1
+		/*line lower/fail_frame.ergo:286:2*/ v_1 := ergo__compiler_slower__variantsStoreOwned(env, ergo__CloneStore(st.s), st.k.Unions, success)
+		/*line lower/fail_frame.ergo:286:2*/ if9 = v_1
 	}
-	/*line lower/fail_frame.ergo:286:1*/ svars := if9
-	/*line lower/fail_frame.ergo:291:1*/ if t == success || compiler_slower__failureMember(svars, t) {
-		/*line lower/fail_frame.ergo:292:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "checker: failure also inhabits the success result"}
+	/*line lower/fail_frame.ergo:283:1*/ svars := if9
+	/*line lower/fail_frame.ergo:288:1*/ if t == success || compiler_slower__failureMember(svars, t) {
+		/*line lower/fail_frame.ergo:289:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "checker: failure also inhabits the success result"}
 	}
-	/*line lower/fail_frame.ergo:294:1*/ if st.s.KindOfType(t) == 2 && st.failureVariant(t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-		/*line lower/fail_frame.ergo:295:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "UNION: direct failure variant value"}
+	/*line lower/fail_frame.ergo:291:1*/ if st.s.KindOfType(t) == 2 && st.failureVariant(t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+		/*line lower/fail_frame.ergo:292:2*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "UNION: direct failure variant value"}
 	}
-	/*line lower/fail_frame.ergo:297:4*/ v_2 := st.bareEmptyRecord(env, y)
-	/*line lower/fail_frame.ergo:297:1*/ if v_2 != "" {
-		/*line lower/fail_frame.ergo:298:2*/ return compiler_slower__failureExit{at: x, operands: []dense__ID[compiler_ssyntax__Node]{}}, nil
+	/*line lower/fail_frame.ergo:294:4*/ v_2 := st.bareEmptyRecord(env, y)
+	/*line lower/fail_frame.ergo:294:1*/ if v_2 != "" {
+		/*line lower/fail_frame.ergo:295:2*/ return compiler_slower__failureExit{at: x, operands: []dense__ID[compiler_ssyntax__Node]{}}, nil
 	}
-	/*line lower/fail_frame.ergo:300:1*/ s13 := st.p.Tree.ViewOf(y)
-	/*line lower/fail_frame.ergo:300:1*/ switch s13.(type) {
+	/*line lower/fail_frame.ergo:297:1*/ s13 := st.p.Tree.ViewOf(y)
+	/*line lower/fail_frame.ergo:297:1*/ switch s13.(type) {
 	case compiler_ssyntax__CompositeLit:
-		/*line lower/fail_frame.ergo:301:1*/ lit := s13.(compiler_ssyntax__CompositeLit)
-		/*line lower/fail_frame.ergo:302:2*/ if dense__OptUnpackMono_i1428406671(lit.Base) == (option__Option[dense__ID[compiler_ssyntax__Node]]{}).of1((option__None{})) {
-			/*line lower/fail_frame.ergo:303:15*/ v_3, err_1 := st.aggregateLiteral(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, y, lit)
-			/*line lower/fail_frame.ergo:303:15*/ if err_1 != nil {
-				/*line lower/fail_frame.ergo:303:15*/ return compiler_slower__failureExit{}, err_1
+		/*line lower/fail_frame.ergo:298:1*/ lit := s13.(compiler_ssyntax__CompositeLit)
+		/*line lower/fail_frame.ergo:299:2*/ if dense__OptUnpackMono_i1428406671(lit.Base) == (option__Option[dense__ID[compiler_ssyntax__Node]]{}).of1((option__None{})) {
+			/*line lower/fail_frame.ergo:300:15*/ v_3, err_1 := st.aggregateLiteral(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, y, lit)
+			/*line lower/fail_frame.ergo:300:15*/ if err_1 != nil {
+				/*line lower/fail_frame.ergo:300:15*/ return compiler_slower__failureExit{}, err_1
 			}
-			/*line lower/fail_frame.ergo:303:3*/ a := v_3
-			/*line lower/fail_frame.ergo:304:3*/ for _, operand := range a.values {
-				/*line lower/fail_frame.ergo:305:8*/ err_2 := st.failureField(env, operand)
-				/*line lower/fail_frame.ergo:305:8*/ if err_2 != nil {
-					/*line lower/fail_frame.ergo:305:8*/ return compiler_slower__failureExit{}, err_2
+			/*line lower/fail_frame.ergo:300:3*/ a := v_3
+			/*line lower/fail_frame.ergo:301:3*/ for _, operand := range a.values {
+				/*line lower/fail_frame.ergo:302:8*/ err_2 := st.failureField(env, operand)
+				/*line lower/fail_frame.ergo:302:8*/ if err_2 != nil {
+					/*line lower/fail_frame.ergo:302:8*/ return compiler_slower__failureExit{}, err_2
 				}
 			}
-			/*line lower/fail_frame.ergo:307:3*/ return compiler_slower__failureExit{at: x, operands: a.values}, nil
+			/*line lower/fail_frame.ergo:304:3*/ return compiler_slower__failureExit{at: x, operands: a.values}, nil
 		}
 	default:
 	}
-	/*line lower/fail_frame.ergo:311:1*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "failure value needs a fresh record literal"}
+	/*line lower/fail_frame.ergo:308:1*/ return compiler_slower__failureExit{}, compiler_slower__Unported{Cause: "failure value needs a fresh record literal"}
 }
 
-//line lower/fail_frame.ergo:281
+//line lower/fail_frame.ergo:278
 
 //line lower/lower.ergo:2098:1
 func compiler_slower__width(gt string) int {
@@ -281975,50 +281969,50 @@ func ergo__compiler_slower__variantsStoreOwned(env *ergo__Env, s0 compiler_schec
 
 //line lower/cache.ergo:1652
 
-//line lower/fail_frame.ergo:325:1
+//line lower/fail_frame.ergo:322:1
 func (st compiler_slower__fnb) failureField(env *ergo__Env, x dense__ID[compiler_ssyntax__Node]) error {
-	/*line lower/fail_frame.ergo:325:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:326:1*/ y := st.unparen(x)
-	/*line lower/fail_frame.ergo:327:4*/ v := st.bareEmptyRecord(env, y)
-	/*line lower/fail_frame.ergo:327:1*/ if v != "" {
+	/*line lower/fail_frame.ergo:322:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:323:1*/ y := st.unparen(x)
+	/*line lower/fail_frame.ergo:324:4*/ v := st.bareEmptyRecord(env, y)
+	/*line lower/fail_frame.ergo:324:1*/ if v != "" {
+		/*line lower/fail_frame.ergo:325:2*/ return nil
+	}
+	/*line lower/fail_frame.ergo:327:20*/ v_1, err := st.typeOf(y, "failure field")
+	/*line lower/fail_frame.ergo:327:20*/ if err != nil {
+		/*line lower/fail_frame.ergo:327:20*/ return err
+	}
+	/*line lower/fail_frame.ergo:327:58*/ b := st.basicGo(v_1) != ""
+	/*line lower/fail_frame.ergo:327:58*/ if b {
+		/*line lower/fail_frame.ergo:327:61*/ v_2 := st.exitScalar(env, y)
+		/*line lower/fail_frame.ergo:327:58*/ b = v_2
+	}
+	/*line lower/fail_frame.ergo:327:58*/ if b {
 		/*line lower/fail_frame.ergo:328:2*/ return nil
 	}
-	/*line lower/fail_frame.ergo:330:20*/ v_1, err := st.typeOf(y, "failure field")
-	/*line lower/fail_frame.ergo:330:20*/ if err != nil {
-		/*line lower/fail_frame.ergo:330:20*/ return err
-	}
-	/*line lower/fail_frame.ergo:330:58*/ b := st.basicGo(v_1) != ""
-	/*line lower/fail_frame.ergo:330:58*/ if b {
-		/*line lower/fail_frame.ergo:330:61*/ v_2 := st.exitScalar(env, y)
-		/*line lower/fail_frame.ergo:330:58*/ b = v_2
-	}
-	/*line lower/fail_frame.ergo:330:58*/ if b {
-		/*line lower/fail_frame.ergo:331:2*/ return nil
-	}
-	/*line lower/fail_frame.ergo:333:1*/ s9 := st.p.Tree.ViewOf(y)
-	/*line lower/fail_frame.ergo:333:1*/ switch s9.(type) {
+	/*line lower/fail_frame.ergo:330:1*/ s9 := st.p.Tree.ViewOf(y)
+	/*line lower/fail_frame.ergo:330:1*/ switch s9.(type) {
 	case compiler_ssyntax__CompositeLit:
-		/*line lower/fail_frame.ergo:334:1*/ lit := s9.(compiler_ssyntax__CompositeLit)
-		/*line lower/fail_frame.ergo:335:2*/ if dense__OptUnpackMono_i1428406671(lit.Base) == (option__Option[dense__ID[compiler_ssyntax__Node]]{}).of1((option__None{})) {
-			/*line lower/fail_frame.ergo:336:15*/ v_3, err_1 := st.aggregateLiteral(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, y, lit)
-			/*line lower/fail_frame.ergo:336:15*/ if err_1 != nil {
-				/*line lower/fail_frame.ergo:336:15*/ return err_1
+		/*line lower/fail_frame.ergo:331:1*/ lit := s9.(compiler_ssyntax__CompositeLit)
+		/*line lower/fail_frame.ergo:332:2*/ if dense__OptUnpackMono_i1428406671(lit.Base) == (option__Option[dense__ID[compiler_ssyntax__Node]]{}).of1((option__None{})) {
+			/*line lower/fail_frame.ergo:333:15*/ v_3, err_1 := st.aggregateLiteral(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, y, lit)
+			/*line lower/fail_frame.ergo:333:15*/ if err_1 != nil {
+				/*line lower/fail_frame.ergo:333:15*/ return err_1
 			}
-			/*line lower/fail_frame.ergo:336:3*/ a := v_3
-			/*line lower/fail_frame.ergo:337:3*/ for _, operand := range a.values {
-				/*line lower/fail_frame.ergo:338:8*/ err_2 := st.failureField(env, operand)
-				/*line lower/fail_frame.ergo:338:8*/ if err_2 != nil {
-					/*line lower/fail_frame.ergo:338:8*/ return err_2
+			/*line lower/fail_frame.ergo:333:3*/ a := v_3
+			/*line lower/fail_frame.ergo:334:3*/ for _, operand := range a.values {
+				/*line lower/fail_frame.ergo:335:8*/ err_2 := st.failureField(env, operand)
+				/*line lower/fail_frame.ergo:335:8*/ if err_2 != nil {
+					/*line lower/fail_frame.ergo:335:8*/ return err_2
 				}
 			}
-			/*line lower/fail_frame.ergo:340:3*/ return nil
+			/*line lower/fail_frame.ergo:337:3*/ return nil
 		}
 	default:
 	}
-	/*line lower/fail_frame.ergo:344:1*/ return compiler_slower__Unported{Cause: "SHAPES/OWN: failure field is not a fresh aggregate or scalar"}
+	/*line lower/fail_frame.ergo:341:1*/ return compiler_slower__Unported{Cause: "SHAPES/OWN: failure field is not a fresh aggregate or scalar"}
 }
 
-//line lower/fail_frame.ergo:326
+//line lower/fail_frame.ergo:323
 
 //line lower/lower.ergo:2233:1
 func compiler_slower__arith(op string, a int64, c int64) (int64, error) {
@@ -289012,91 +289006,91 @@ func compiler_slower__maxInt(a int, b int) int {
 
 //line lower/union_shape.ergo:431
 
-//line lower/fail_frame.ergo:349:1
+//line lower/fail_frame.ergo:346:1
 func (st compiler_slower__fnb) exitScalar(env *ergo__Env, x dense__ID[compiler_ssyntax__Node]) bool {
-	/*line lower/fail_frame.ergo:349:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:350:1*/ s3 := st.p.Tree.ViewOf(x)
-	/*line lower/fail_frame.ergo:350:1*/ switch s3.(type) {
+	/*line lower/fail_frame.ergo:346:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:347:1*/ s3 := st.p.Tree.ViewOf(x)
+	/*line lower/fail_frame.ergo:347:1*/ switch s3.(type) {
 	case compiler_ssyntax__Name:
-		/*line lower/fail_frame.ergo:352:2*/ return true
+		/*line lower/fail_frame.ergo:349:2*/ return true
 	case compiler_ssyntax__BasicLit:
-		/*line lower/fail_frame.ergo:354:2*/ return true
+		/*line lower/fail_frame.ergo:351:2*/ return true
 	case compiler_ssyntax__ParenExpr:
-		/*line lower/fail_frame.ergo:355:1*/ p := s3.(compiler_ssyntax__ParenExpr)
-		/*line lower/fail_frame.ergo:356:2*/ v := st.exitScalar(env, p.X)
-		/*line lower/fail_frame.ergo:356:2*/ return v
+		/*line lower/fail_frame.ergo:352:1*/ p := s3.(compiler_ssyntax__ParenExpr)
+		/*line lower/fail_frame.ergo:353:2*/ v := st.exitScalar(env, p.X)
+		/*line lower/fail_frame.ergo:353:2*/ return v
 	case compiler_ssyntax__UnaryExpr:
-		/*line lower/fail_frame.ergo:357:1*/ u := s3.(compiler_ssyntax__UnaryExpr)
-		/*line lower/fail_frame.ergo:358:2*/ v_1 := st.exitScalar(env, u.X)
-		/*line lower/fail_frame.ergo:358:2*/ return v_1
+		/*line lower/fail_frame.ergo:354:1*/ u := s3.(compiler_ssyntax__UnaryExpr)
+		/*line lower/fail_frame.ergo:355:2*/ v_1 := st.exitScalar(env, u.X)
+		/*line lower/fail_frame.ergo:355:2*/ return v_1
 	case compiler_ssyntax__BinaryExpr:
-		/*line lower/fail_frame.ergo:359:1*/ b := s3.(compiler_ssyntax__BinaryExpr)
-		/*line lower/fail_frame.ergo:360:2*/ v_2 := st.exitScalar(env, b.X)
-		/*line lower/fail_frame.ergo:360:22*/ b_1 := v_2
-		/*line lower/fail_frame.ergo:360:22*/ if b_1 {
-			/*line lower/fail_frame.ergo:360:25*/ v_3 := st.exitScalar(env, b.Y)
-			/*line lower/fail_frame.ergo:360:22*/ b_1 = v_3
+		/*line lower/fail_frame.ergo:356:1*/ b := s3.(compiler_ssyntax__BinaryExpr)
+		/*line lower/fail_frame.ergo:357:2*/ v_2 := st.exitScalar(env, b.X)
+		/*line lower/fail_frame.ergo:357:22*/ b_1 := v_2
+		/*line lower/fail_frame.ergo:357:22*/ if b_1 {
+			/*line lower/fail_frame.ergo:357:25*/ v_3 := st.exitScalar(env, b.Y)
+			/*line lower/fail_frame.ergo:357:22*/ b_1 = v_3
 		}
-		/*line lower/fail_frame.ergo:360:2*/ return b_1
+		/*line lower/fail_frame.ergo:357:2*/ return b_1
 	case compiler_ssyntax__SelectorExpr:
-		/*line lower/fail_frame.ergo:362:11*/ v_4, err := st.typeOf(x, "selector")
-		/*line lower/fail_frame.ergo:362:37*/ if err != nil {
-			/*line lower/fail_frame.ergo:362:37*/ switch err.(type) {
+		/*line lower/fail_frame.ergo:359:11*/ v_4, err := st.typeOf(x, "selector")
+		/*line lower/fail_frame.ergo:359:37*/ if err != nil {
+			/*line lower/fail_frame.ergo:359:37*/ switch err.(type) {
 			case compiler_slower__Unported:
-				/*line lower/fail_frame.ergo:364:3*/ return false
+				/*line lower/fail_frame.ergo:361:3*/ return false
 			default:
-				/*line lower/fail_frame.ergo:365:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:362:12"))
+				/*line lower/fail_frame.ergo:362:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:359:12"))
 			}
 		}
-		/*line lower/fail_frame.ergo:362:2*/ ft := v_4
-		/*line lower/fail_frame.ergo:366:24*/ b_2 := st.basicGo(ft) != ""
-		/*line lower/fail_frame.ergo:366:24*/ if b_2 {
-			/*line lower/fail_frame.ergo:366:27*/ v_5 := st.fieldPath(env, x)
-			/*line lower/fail_frame.ergo:366:24*/ b_2 = v_5
+		/*line lower/fail_frame.ergo:359:2*/ ft := v_4
+		/*line lower/fail_frame.ergo:363:24*/ b_2 := st.basicGo(ft) != ""
+		/*line lower/fail_frame.ergo:363:24*/ if b_2 {
+			/*line lower/fail_frame.ergo:363:27*/ v_5 := st.fieldPath(env, x)
+			/*line lower/fail_frame.ergo:363:24*/ b_2 = v_5
 		}
-		/*line lower/fail_frame.ergo:366:2*/ return b_2
+		/*line lower/fail_frame.ergo:363:2*/ return b_2
 	case compiler_ssyntax__CallExpr:
-		/*line lower/fail_frame.ergo:367:1*/ ce := s3.(compiler_ssyntax__CallExpr)
-		/*line lower/fail_frame.ergo:368:11*/ v_6, err_1 := st.builtinOf(env, x, ce)
-		/*line lower/fail_frame.ergo:368:32*/ if err_1 != nil {
-			/*line lower/fail_frame.ergo:368:32*/ switch err_1.(type) {
+		/*line lower/fail_frame.ergo:364:1*/ ce := s3.(compiler_ssyntax__CallExpr)
+		/*line lower/fail_frame.ergo:365:11*/ v_6, err_1 := st.builtinOf(env, x, ce)
+		/*line lower/fail_frame.ergo:365:32*/ if err_1 != nil {
+			/*line lower/fail_frame.ergo:365:32*/ switch err_1.(type) {
 			case compiler_slower__Unported:
-				/*line lower/fail_frame.ergo:370:3*/ return false
+				/*line lower/fail_frame.ergo:367:3*/ return false
 			default:
-				/*line lower/fail_frame.ergo:371:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:368:12"))
+				/*line lower/fail_frame.ergo:368:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:365:12"))
 			}
 		}
-		/*line lower/fail_frame.ergo:368:2*/ bi := v_6
-		/*line lower/fail_frame.ergo:372:2*/ s23 := bi
-		/*line lower/fail_frame.ergo:372:2*/ switch s23.tag {
+		/*line lower/fail_frame.ergo:365:2*/ bi := v_6
+		/*line lower/fail_frame.ergo:369:2*/ s23 := bi
+		/*line lower/fail_frame.ergo:369:2*/ switch s23.tag {
 		case uint8(0):
-			/*line lower/fail_frame.ergo:372:2*/ n_1 := s23.as0()
-			/*line lower/fail_frame.ergo:372:2*/ b_3 := n_1.Value
-			/*line lower/fail_frame.ergo:374:3*/ if b_3.conv {
-				/*line lower/fail_frame.ergo:374:15*/ v_7 := st.exitScalar(env, b_3.arg)
-				/*line lower/fail_frame.ergo:374:15*/ return v_7
+			/*line lower/fail_frame.ergo:369:2*/ n_1 := s23.as0()
+			/*line lower/fail_frame.ergo:369:2*/ b_3 := n_1.Value
+			/*line lower/fail_frame.ergo:371:3*/ if b_3.conv {
+				/*line lower/fail_frame.ergo:371:15*/ v_7 := st.exitScalar(env, b_3.arg)
+				/*line lower/fail_frame.ergo:371:15*/ return v_7
 			} else {
-				/*line lower/fail_frame.ergo:374:46*/ v_8 := st.exitScalar(env, b_3.arg)
-				/*line lower/fail_frame.ergo:374:68*/ b_4 := v_8
-				/*line lower/fail_frame.ergo:374:68*/ if !b_4 {
-					/*line lower/fail_frame.ergo:374:71*/ v_9 := st.fieldPath(env, b_3.arg)
-					/*line lower/fail_frame.ergo:374:68*/ b_4 = v_9
+				/*line lower/fail_frame.ergo:371:46*/ v_8 := st.exitScalar(env, b_3.arg)
+				/*line lower/fail_frame.ergo:371:68*/ b_4 := v_8
+				/*line lower/fail_frame.ergo:371:68*/ if !b_4 {
+					/*line lower/fail_frame.ergo:371:71*/ v_9 := st.fieldPath(env, b_3.arg)
+					/*line lower/fail_frame.ergo:371:68*/ b_4 = v_9
 				}
-				/*line lower/fail_frame.ergo:374:46*/ return b_4
+				/*line lower/fail_frame.ergo:371:46*/ return b_4
 			}
 		case uint8(1):
-			/*line lower/fail_frame.ergo:372:2*/ n_2 := option__None{}
-			/*line lower/fail_frame.ergo:372:2*/ _ = n_2
-			/*line lower/fail_frame.ergo:376:3*/ return false
+			/*line lower/fail_frame.ergo:369:2*/ n_2 := option__None{}
+			/*line lower/fail_frame.ergo:369:2*/ _ = n_2
+			/*line lower/fail_frame.ergo:373:3*/ return false
 		default:
-			/*line lower/fail_frame.ergo:377:2*/ panic("ergo: defect: no case of the match at 372:3 matched")
+			/*line lower/fail_frame.ergo:374:2*/ panic("ergo: defect: no case of the match at 369:3 matched")
 		}
 	default:
-		/*line lower/fail_frame.ergo:379:2*/ return false
+		/*line lower/fail_frame.ergo:376:2*/ return false
 	}
 }
 
-//line lower/fail_frame.ergo:350
+//line lower/fail_frame.ergo:347
 
 //line lower/go_leaf.ergo:685:1
 func (st compiler_slower__fnb) nodeMentionsDecl(declAt dense__ID[compiler_scheck_sstore__PNode], x dense__ID[compiler_ssyntax__Node]) bool {
@@ -290518,37 +290512,37 @@ func compiler_scheck_stypes__isSomeMono_i1298541596(o option__Option[dense__ID[c
 
 //line check/types/join.ergo:288
 
-//line lower/fail_frame.ergo:383:1
+//line lower/fail_frame.ergo:380:1
 func (st compiler_slower__fnb) fieldPath(env *ergo__Env, x dense__ID[compiler_ssyntax__Node]) bool {
-	/*line lower/fail_frame.ergo:383:1*/ env.task.Check()
-	/*line lower/fail_frame.ergo:384:1*/ s3 := st.p.Tree.ViewOf(x)
-	/*line lower/fail_frame.ergo:384:1*/ switch s3.(type) {
+	/*line lower/fail_frame.ergo:380:1*/ env.task.Check()
+	/*line lower/fail_frame.ergo:381:1*/ s3 := st.p.Tree.ViewOf(x)
+	/*line lower/fail_frame.ergo:381:1*/ switch s3.(type) {
 	case compiler_ssyntax__Name:
-		/*line lower/fail_frame.ergo:386:2*/ return true
+		/*line lower/fail_frame.ergo:383:2*/ return true
 	case compiler_ssyntax__ParenExpr:
-		/*line lower/fail_frame.ergo:387:1*/ pe := s3.(compiler_ssyntax__ParenExpr)
-		/*line lower/fail_frame.ergo:388:2*/ v := st.fieldPath(env, pe.X)
-		/*line lower/fail_frame.ergo:388:2*/ return v
+		/*line lower/fail_frame.ergo:384:1*/ pe := s3.(compiler_ssyntax__ParenExpr)
+		/*line lower/fail_frame.ergo:385:2*/ v := st.fieldPath(env, pe.X)
+		/*line lower/fail_frame.ergo:385:2*/ return v
 	case compiler_ssyntax__SelectorExpr:
-		/*line lower/fail_frame.ergo:389:1*/ se := s3.(compiler_ssyntax__SelectorExpr)
-		/*line lower/fail_frame.ergo:390:10*/ v_1, err := st.field(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, x, se)
-		/*line lower/fail_frame.ergo:390:10*/ _ = v_1
-		/*line lower/fail_frame.ergo:390:46*/ if err != nil {
-			/*line lower/fail_frame.ergo:390:46*/ switch err.(type) {
+		/*line lower/fail_frame.ergo:386:1*/ se := s3.(compiler_ssyntax__SelectorExpr)
+		/*line lower/fail_frame.ergo:387:10*/ v_1, err := st.field(env, compiler_slower__localBinds{params: []dense__ID[compiler_scheck_sstore__PNode]{}, locals: []int{}, types: []dense__Opt[compiler_scheck_sstore__TKey]{}, merged: []compiler_slower__mergedCall{}}, x, se)
+		/*line lower/fail_frame.ergo:387:10*/ _ = v_1
+		/*line lower/fail_frame.ergo:387:46*/ if err != nil {
+			/*line lower/fail_frame.ergo:387:46*/ switch err.(type) {
 			case compiler_slower__Unported:
-				/*line lower/fail_frame.ergo:392:3*/ return false
+				/*line lower/fail_frame.ergo:389:3*/ return false
 			default:
-				/*line lower/fail_frame.ergo:393:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:390:11"))
+				/*line lower/fail_frame.ergo:390:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "fail_frame.ergo:387:11"))
 			}
 		}
-		/*line lower/fail_frame.ergo:394:2*/ v_2 := st.fieldPath(env, se.X)
-		/*line lower/fail_frame.ergo:394:2*/ return v_2
+		/*line lower/fail_frame.ergo:391:2*/ v_2 := st.fieldPath(env, se.X)
+		/*line lower/fail_frame.ergo:391:2*/ return v_2
 	default:
-		/*line lower/fail_frame.ergo:396:2*/ return false
+		/*line lower/fail_frame.ergo:393:2*/ return false
 	}
 }
 
-//line lower/fail_frame.ergo:384
+//line lower/fail_frame.ergo:381
 
 //line lower/borrow_call_stub.ergo:78:1
 func (st compiler_slower__fnb) borrowedUnitBody(env *ergo__Env, target compiler_scheck_sexpr__Fn, p compiler_ssyntax__Parsed) error {
