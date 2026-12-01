@@ -1,0 +1,95 @@
+import compiler/nativeobj
+import compiler/perceus
+
+// The reference-count plans of slice ops.
+
+// rcSliceLit plans a slice literal: a new block, which its counted
+// elements move into.
+func rcSliceLit(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.SliceLit) fails NotLowered {
+	note(rb, i)
+	let held = try rcArgs(*rb, p, f, x.Elems)
+	if held.Len() == 0 {
+		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+	} else {
+		// Counted elements (a []string's) move into the new block.
+		bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: held, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
+	}
+}
+
+// rcIndex plans xs[i]: a counted element is dup'd as it is read.
+func rcIndex(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.Index) fails NotLowered {
+	// A counted element (a []string's) is dup'd as it is read (the
+	// target's dupLoaded): the result owns its own.
+	if IsRC(p, f.Slots[x.Dst]) {
+		try readInto(rb, p, f, i, x.Dst, []int{x.Slice}, false)
+	} else {
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+	}
+}
+
+// rcSetIndex plans xs[i] = v: the block is written in place.
+func rcSetIndex(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.SetIndex) fails NotLowered {
+	// The block is written in place: the slice is only read.
+	if IsRC(p, f.Slots[x.Val]) {
+		return Refuse("rc", "SetIndex", "a counted value stored into a slice's element is not planned yet")
+	}
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+}
+
+// rcElemAddr plans an element's address: the slice is only read.
+func rcElemAddr(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.ElemAddr) fails NotLowered {
+	// An address into the block, no reference: the slice is only read,
+	// and the ElemGet and ElemSet that use the address name it again.
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+}
+
+// rcElemGet plans a field read through an element's address.
+func rcElemGet(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.ElemGet) fails NotLowered {
+	if IsRC(p, f.Slots[x.Dst]) {
+		return Refuse("rc", "ElemGet", "a counted field read through an element's address is not planned yet")
+	}
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+}
+
+// rcElemSet plans a field store through an element's address.
+func rcElemSet(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.ElemSet) fails NotLowered {
+	if IsRC(p, f.Slots[x.Val]) {
+		return Refuse("rc", "ElemSet", "a counted value stored through an element's address is not planned yet")
+	}
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+}
+
+// rcLen plans a length: its operand is only read.
+func rcLen(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.Len) fails NotLowered {
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Src))
+}
+
+// rcSliceOp plans a part of a string, a block of its own.
+func rcSliceOp(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.SliceOp) fails NotLowered {
+	// A string's part: the source is read, the result is a block of its
+	// own (a string's data word is its block's payload). A slice's part
+	// would share its source's block: not planned.
+	if p.Types[f.Slots[x.Dst]].Kind != nativeobj.KString {
+		return Refuse("rc", "SliceOp", "a part of a slice of references is not planned yet")
+	}
+	try readInto(rb, p, f, i, x.Dst, []int{x.Src}, true)
+}
+
+// rcAppend plans an append: the slice's reference moves to the result.
+func rcAppend(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.Append) fails NotLowered {
+	// The slice's reference moves to the result (the target appends in
+	// place when its block is unique and has room, else copies and drops
+	// the source); a counted element moves into the slice's memory.
+	note(rb, i)
+	bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Slice), rcSpec(0)))
+	if IsRC(p, f.Slots[x.Elem]) {
+		note(rb, i)
+		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{try curOf(*rb, x.Elem)}, DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
+	}
+}
