@@ -515,7 +515,10 @@ func irShiftLocals(body []*irStmt, from int) {
 	}
 	stmts = func(list []*irStmt) {
 		for _, s := range list {
-			shift(&s.Local) // a kind with no local ignores it
+			switch s.K { // the kinds with a local (compiler/ir's kind table); another kind writes none
+			case "def", "set", "var", "def2", "mapget", "count":
+				shift(&s.Local)
+			}
 			if s.Key != nil {
 				shift(s.Key)
 			}
