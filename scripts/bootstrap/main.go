@@ -21,7 +21,7 @@
 // and prints the lock a seed bump commits. capstone prints the 15 rows of the
 // capstone probe, owned by the stage that makes each hold; it exits 1 while
 // any row is red. seed takes the seed as the default command does and
-// prints its path (TestFormatAgreesWithSeed runs it).
+// prints its path.
 //
 // Every build is go build -trimpath -buildvcs=false with CGO_ENABLED=0 and an
 // environment reduced to what locates programs and caches (buildEnv), so a

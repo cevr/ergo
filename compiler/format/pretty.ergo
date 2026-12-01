@@ -5,68 +5,17 @@
 
 import compiler/syntax
 import dense
+import option
 import slices
 import strconv
 import strings
-
-// Canonical formats src by RULESET v1: one layout per tree, width 100.
-func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
-	try canonicalOf(syntax.Parse(src), src, limit)
-}
-
-// failureOf is the failed parse's first diagnostic.
-func failureOf(parsed syntax.Parsed) SyntaxFailure {
-	SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
-}
-
-// canonicalOf is Canonical of src whose parse is parsed. The printer is a
-// literal of the parameter, as PrintParsed's: a mutable binding of a call's
-// result is lowered to a deep copy of it, the tree and the Layout included.
-func canonicalOf(parsed syntax.Parsed, src string, limit int) string fails SyntaxFailure | OutputLimit {
-	if parsed.Failed {
-		return failureOf(parsed)
-	}
-	let mut p = Printer{
-		P:            parsed,
-		Src:          src,
-		EOF:          0,
-		Lines:        syntax.LinesOf(""),
-		ALine:        0,
-		ALo:          0,
-		AHi:          0,
-		BLine:        0,
-		BLo:          0,
-		BHi:          0,
-		Ci:           0,
-		Nc:           0,
-		NextComment:  0,
-		L:            NewLayoutFor(src.Len()),
-		LastEnd:      NoPos,
-		LastTok:      NoPos,
-		LastEndLine:  0,
-		LastTokLine:  0,
-		Walked:       []uint8{},
-		ForceStack:   []uint32{},
-		Walks:        0,
-		ListIndented: false,
-		D:            newDoc(src),
-		Blank:        -1,
-	}
-	p.load()
-	p.rsFile()
-	p.dflush(p.EOF + 1)
-	p.D.flushShift()
-	p.D.render(&p.L)
-	let r = try p.L.Finish(limit)
-	r.Text
-}
 
 // OneLayoutPerTree: the author's line breaks do not decide the layout; a
 // generated program and any re-breaking of its free gaps format alike.
 law OneLayoutPerTree(seed int) {
 	let x = genProgram(seed)
-	let want = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
-	let got = Canonical(rebreak(x, seed), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let want = Source(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let got = Source(rebreak(x, seed), 0) catch { case SyntaxFailure, OutputLimit: return false }
 	got == want
 }
 
@@ -79,32 +28,16 @@ law Idempotent(seed int) { idempotentOn(rebreak(genProgram(seed), seed)) }
 law TreePreserved(seed int) { keepsTree(rebreak(genProgram(seed), seed)) }
 
 func idempotentOn(x string) bool {
-	let out = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
-	let again = Canonical(out, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let out = Source(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let again = Source(out, 0) catch { case SyntaxFailure, OutputLimit: return false }
 	again == out
 }
 
 func keepsTree(x string) bool {
-	let out = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let out = Source(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
 	let before = syntax.Parse(x)
 	let after = syntax.Parse(out)
 	!before.Failed && !after.Failed && treeKey(before) == treeKey(after) && Comments(before) == Comments(after)
-}
-
-// CheckCanonical is "ok\n", or the names of Canonical's laws that src's
-// layout breaks, one per line (ergo fmt-next --laws).
-func CheckCanonical(src string) string {
-	let mut broken = strings.NewBuilder()
-	if !idempotentOn(src) {
-		broken.WriteString("Idempotent\n")
-	}
-	if !keepsTree(src) {
-		broken.WriteString("TreePreserved\n")
-	}
-	if broken.Len() == 0 {
-		return "ok\n"
-	}
-	broken.String()
 }
 
 // treeKey is a parse's tree as TreePreserved compares it: the kinds of
@@ -185,6 +118,41 @@ func keyOf(p syntax.Parsed, id dense.ID[syntax.Node], b mut strings.Builder, kid
 	b.WriteByte(']')
 }
 
+// ---------------------------------------------------------------- tree reads
+
+func kind(p mut Printer, x dense.ID[syntax.Node]) uint8 { syntax.KindOf(p.P.Tree, x) }
+
+// tp is the offset of token j, NoPos for none (-1).
+func tp(p mut Printer, j int) int { if j < 0 { NoPos } else { syntax.TokPos(p.P, j) } }
+
+func text(p mut Printer, j int) string { syntax.TokText(p.P, j) }
+
+func start(p mut Printer, x dense.ID[syntax.Node]) int { syntax.NodePos(p.P, x) }
+
+func stop(p mut Printer, x dense.ID[syntax.Node]) int { syntax.NodeEnd(p.P, x) }
+
+func nth(p mut Printer, l syntax.List, i int) dense.ID[syntax.Node] { syntax.Item(p.P.Tree, l, i) }
+
+func some(o dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.Some[dense.ID[syntax.Node]]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func the(o dense.Opt[syntax.Node]) dense.ID[syntax.Node] {
+	match dense.Unpack(o) {
+	case option.Some[dense.ID[syntax.Node]] as s:
+		s.Value
+	case option.None:
+		Unreachable("an optional node read where the parser always sets one")
+	}
+}
+
+// opOf is the operator kind of a binary expression.
+func opOf(p mut Printer, x dense.ID[syntax.Node]) uint8 { syntax.TokKind(p.P, syntax.BinaryExprOf(p.P.Tree, x).Op) }
 // ---------------------------------------------------------------- elements
 
 // gapBlank reports a blank line in the source between the last printed
@@ -1344,6 +1312,19 @@ func rsIf(p mut Printer, x dense.ID[syntax.Node]) {
 	}
 }
 
+// arm is a clause of a match or a catch: its `case`, its patterns as
+// written, its colon and its body.
+type arm { Case int, Patterns syntax.List, Colon int, Body syntax.List }
+
+func armOf(p mut Printer, x dense.ID[syntax.Node]) arm {
+	if p.kind(x) == syntax.KCaseClause {
+		let c = syntax.CaseClauseOf(p.P.Tree, x)
+		return arm{Case: c.Case, Patterns: c.List, Colon: c.Colon, Body: c.Body}
+	}
+	let c = syntax.CatchArmOf(p.P.Tree, x)
+	arm{Case: c.Case, Patterns: c.Types, Colon: c.Colon, Body: c.Body}
+}
+
 func rsClauses(p mut Printer, lbrace int, arms syntax.List, rbrace int) {
 	p.dtok(lbrace, "{")
 	let n = syntax.Len(arms)
@@ -1867,16 +1848,16 @@ func holdsLiteral(p mut Printer, x dense.ID[syntax.Node]) bool {
 	if k == syntax.KIdent || k == syntax.KBasicLit {
 		return false
 	}
-	let start = p.ForceStack.Len()
-	p.ForceStack = syntax.Children(p.P.Tree, x, p.ForceStack)
-	let end = p.ForceStack.Len()
+	let start = p.Kids.Len()
+	p.Kids = syntax.Children(p.P.Tree, x, p.Kids)
+	let end = p.Kids.Len()
 	for ci in start..end {
-		if p.holdsLiteral(syntax.NodeAt(p.P.Tree, int(p.ForceStack[ci]))) {
-			p.ForceStack = p.ForceStack[:start]
+		if p.holdsLiteral(syntax.NodeAt(p.P.Tree, int(p.Kids[ci]))) {
+			p.Kids = p.Kids[:start]
 			return true
 		}
 	}
-	p.ForceStack = p.ForceStack[:start]
+	p.Kids = p.Kids[:start]
 	false
 }
 

@@ -1,11 +1,12 @@
 # Changes since the seed
 
-The seed (`toolchain/seed.lock`) is the last Go-built `ergo`. Since S1c, its `ergo fmt` is the formatter's oracle: `TestFormatAgreesWithSeed` (`internal/selfhostcheck`) formats the same inputs with the seed and with the tree, and fails on a difference. Each row below states one layout or diagnostic change made since the seed. Its first cell is a text of the seed's outcome or of the tree's, so the test allows an input whose outcome holds it. Two cases need no row, because they come from syntax the language gained after the seed:
+The seed (`toolchain/seed.lock`) is the last Go-built `ergo`. From S1c until RULESET v1, its `ergo fmt` was the formatter's oracle: `TestFormatAgreesWithSeed` (`internal/selfhostcheck`) formatted the same inputs with the seed and with the tree and failed on a difference not listed here. RULESET v1 replaced the layout (last row), and the test is deleted: the formatter's oracle is its laws (OneLayoutPerTree, Idempotent, TreePreserved and one fixture per rule in `compiler/format`; `TestSelfhostFormatLaws` on every input). A seed cut after RULESET v1 would only show that the seed formats like itself, so no test compares with it. The rows record the layout and diagnostic changes made since the seed.
 
-- the seed refuses a source as a syntax error and the tree formats it;
-- the seed's syntax error lies before the tree's.
+| Text | Change | Since |
+| --- | --- | --- |
+| (every layout) | RULESET v1 ([ruleset](../docs/specs/formatting.md)): one layout per tree, width 100, groups break as Prettier's do, a selector chain never breaks, imports sorted, redundant parentheses removed. The seed's layout kept the source's line breaks. | FORMAT-RULESET-BUILD |
 
-A seed bump empties the table.
+Earlier rows, from the seed comparison:
 
 | Text | Change | Since |
 | --- | --- | --- |

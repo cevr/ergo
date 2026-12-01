@@ -25,9 +25,8 @@ import (
 
 // TestSelfhostFormatLaws holds the formatter written in Ergo
 // (compiler/format, linked as internal/linked/compiler, called through
-// hostsyntax) to its laws on every input, in process. Since the Go
-// formatter is gone (capstone S1c), TestFormatAgreesWithSeed compares the
-// text with the seed's. For an input it formats, the laws stated in Ergo
+// hostsyntax) to its laws on every input, in process. For an input it
+// formats, the laws stated in Ergo
 // (compiler/format/laws.ergo) must hold: idempotence, the tree shape and
 // the comment order kept, and the limit refused exactly above the size.
 // The facade must keep them: limit 0 and a negative limit give the text,
@@ -183,8 +182,8 @@ func selfhostSeed(t *testing.T) uint64 {
 	return n
 }
 
-// formatInputs is the input domain of TestSelfhostFormatLaws and
-// TestFormatAgreesWithSeed: the repository's sources and their edits
+// formatInputs is the input domain of TestSelfhostFormatLaws: the
+// repository's sources and their edits
 // (sourceInputs), the superseded corpus, the formatter's fuzz seeds and
 // generated grammar inputs with their perturbations and edits.
 func formatInputs(t *testing.T, seed uint64) []sketchtest.Input {

@@ -87,9 +87,8 @@ func TestUnusedDrawsAreKeyedByFile(t *testing.T) {
 // TestSourceInputsAreKeyedByName is the formatter inputs' form of the
 // same property: sources that lose some members and gain one, anywhere in
 // their order, keep every remaining source's derived inputs (its edit and
-// perturbation) byte for byte. TestFormatAgreesWithSeed once drew every
-// edit from one stream, so a file added to examples/ changed which inputs
-// differed from the seed. The sources are synthetic.
+// perturbation) byte for byte: drawn from one stream, a file added to
+// examples/ would change every later input. The sources are synthetic.
 func TestSourceInputsAreKeyedByName(t *testing.T) {
 	base := uint64(1)
 	if v := os.Getenv(seedVariable); v != "" {

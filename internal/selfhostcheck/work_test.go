@@ -27,13 +27,12 @@ func chain(n int) string {
 }
 
 // TestFormatWorkGrowsLinearly is the formatter's growth guard (capstone
-// S1b): the printer's work counter (the walks of binary expressions it
-// computes, hostsyntax.Work) at n and 2n operands of one chain grows by at
-// most 2.2 times. go/printer's cutoff asks walkBinary for every operator of
-// a chain; the memo by row keeps the walks linear in the chain's length.
-//
-// Mutant it alone catches: sh-walk-memo-dropped (internal/selfhostcheck
-// ledger): no output changes, the walks become quadratic.
+// S1b): the printer's work counter (the elements of its stream and the
+// elements its fits scans read, hostsyntax.Work) at n and 2n operands of
+// one chain grows by at most 2.2 times. Since RULESET v1 a group's width is
+// kept as the stream grows and a scan stops within the line's width, so no
+// one-edit mutant of the printer makes this chain quadratic; the guard
+// holds the bound for the next change.
 func TestFormatWorkGrowsLinearly(t *testing.T) {
 	const n = 200
 	small, err := hostsyntax.Work(chain(n))

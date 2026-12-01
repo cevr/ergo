@@ -22,7 +22,7 @@ func FormatSource(src string, limit int) string {
 }
 
 // FormatWork is the formatter's work counter on src (format.Printed's
-// Walks), or -1 for a source that does not parse.
+// Work), or -1 for a source that does not parse.
 func FormatWork(src string) int {
 	let r = format.Print(src, 0) catch {
 	case format.SyntaxFailure:
@@ -30,7 +30,7 @@ func FormatWork(src string) int {
 	case format.OutputLimit:
 		return -1
 	}
-	r.Walks
+	r.Work
 }
 
 // Laws is format.CheckLaws on src: "ok\n" or the broken laws.

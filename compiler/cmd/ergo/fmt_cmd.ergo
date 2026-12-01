@@ -11,11 +11,8 @@ import strings
 
 // FmtOptions captures parsed flags and targets for ergo fmt.
 type FmtOptions {
-	Paths []string,
-	Check bool,
-	// Next and Laws are set by the hidden fmt-next only.
-	Next    bool,
-	Laws    bool,
+	Paths   []string,
+	Check   bool,
 	Stdin   bool,
 	Json    bool,
 	Help    bool,
@@ -27,8 +24,6 @@ func ParseFmtOptions(args []string) FmtOptions fails FlagError {
 	let mut opts = FmtOptions{
 		Paths:   []string{},
 		Check:   false,
-		Next:    false,
-		Laws:    false,
 		Stdin:   false,
 		Json:    false,
 		Help:    false,
@@ -62,37 +57,12 @@ func ParseFmtOptions(args []string) FmtOptions fails FlagError {
 }
 
 // RunFmt executes `ergo fmt` using fs.Files, fs.Writes, and standard streams.
-func RunFmt(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin { runFmt(args, workDir, false) }
-
-// RunFmtNext is the hidden `ergo fmt-next`: `ergo fmt` by the RULESET v1
-// printer (format.Canonical), until it becomes `ergo fmt`'s; with --laws,
-// it reports each file whose layout breaks Canonical's laws.
-func RunFmtNext(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin { runFmt(args, workDir, true) }
-
-func formatWith(next bool, src string) string fails format.SyntaxFailure | format.OutputLimit {
-	if next {
-		return try format.Canonical(src, 0)
-	}
-	try format.Source(src, 0)
-}
-
-func runFmt(args []string, workDir string, next bool) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
-	let mut rest = []string{}
-	let mut laws = false
-	for a in args {
-		if next && a == "--laws" {
-			laws = true
-		} else {
-			rest = rest.Append(a)
-		}
-	}
-	let mut opts = ParseFmtOptions(rest) catch {
+func RunFmt(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+	let opts = ParseFmtOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
 		return fe.Code
 	}
-	opts.Next = next
-	opts.Laws = laws
 	if opts.Help || opts.HelpAll {
 		io.Stdout.Print(FmtHelp())
 		return 0
@@ -135,7 +105,7 @@ func runFmtStdin(opts FmtOptions) int needs io.Stdout | io.Stderr | io.Stdin {
 		emitFmtError(opts.Json, "stdin: read failed")
 		return 2
 	}
-	let formatted = formatWith(opts.Next, src) catch {
+	let formatted = format.Source(src, 0) catch {
 	case format.SyntaxFailure as sf:
 		emitFmtError(opts.Json, "stdin:"+strconv.Itoa(sf.Line)+":"+strconv.Itoa(sf.Column)+": "+sf.Message)
 		return 2
@@ -167,7 +137,6 @@ func runFmtStdin(opts FmtOptions) int needs io.Stdout | io.Stderr | io.Stdin {
 
 func runFmtFiles(files []string, workDir string, opts FmtOptions) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let mut changed = []string{}
-	let mut lawFailures = 0
 	for fullPath in files {
 		let disp = displayFmtPath(workDir, fullPath)
 		let src = fs.Files.ReadFile(fullPath) catch {
@@ -175,21 +144,13 @@ func runFmtFiles(files []string, workDir string, opts FmtOptions) int needs fs.F
 			emitFmtError(opts.Json, disp+": unreadable")
 			return 2
 		}
-		let formatted = formatWith(opts.Next, src) catch {
+		let formatted = format.Source(src, 0) catch {
 		case format.SyntaxFailure as sf:
 			emitFmtError(opts.Json, disp+":"+strconv.Itoa(sf.Line)+":"+strconv.Itoa(sf.Column)+": "+sf.Message)
 			return 2
 		case format.OutputLimit as ol:
 			emitFmtError(opts.Json, disp+": output limit exceeded ("+strconv.Itoa(ol.Limit)+")")
 			return 2
-		}
-		if opts.Laws {
-			let broken = format.CheckCanonical(src)
-			if broken != "ok\n" {
-				io.Stderr.Eprint(disp + ": breaks " + broken)
-				lawFailures += 1
-			}
-			continue
 		}
 		let dirty = formatted != src
 		if dirty {
@@ -213,10 +174,6 @@ func runFmtFiles(files []string, workDir string, opts FmtOptions) int needs fs.F
 	if opts.Json {
 		let ok = if opts.Check { changed.Len() == 0 } else { true }
 		io.Stdout.Println(formatFmtJSON(ok, opts.Check, files.Len(), changed, ""))
-	}
-	if opts.Laws {
-		io.Stdout.Println("fmt-next --laws: \(files.Len()) files, \(lawFailures) break a law")
-		return if lawFailures > 0 { 1 } else { 0 }
 	}
 	if opts.Check && changed.Len() > 0 {
 		return 1

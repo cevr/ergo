@@ -47,7 +47,7 @@ law FilterFuses[T comparable](xs []T, p func(x T) bool, q func(x T) bool) { Filt
 // FuncRewrite), fusion-pure-args-refused (a function that only calls its
 // function parameters is impure in such a law), fusion-tparam-value-class
 // (the sides' type parameter fails the value class), fusion-generic-runs
-// (a generic law has no Unrun), fusion-format-drops-tparams.
+// (a generic law has no Unrun).
 func TestRewriteOverFunctions(t *testing.T) {
 	pkg, diags := check.CheckSource(fusionFixture)
 	if pkg == nil || len(diags) > 0 {

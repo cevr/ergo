@@ -1,16 +1,17 @@
 // Package format is Ergo's formatter written in Ergo: one canonical layout
 // with no options, printed from compiler/syntax's parse, read through its
-// rows (the self-hosting capstone, S2c). It translated the Go formatter
-// (internal/sketch/format, deleted at S1c) rule for rule; the seed's
-// formatter is its oracle since (TestFormatAgreesWithSeed).
+// rows (the self-hosting capstone, S2c).
 //
-// The layout is gofmt's for every construct Go has: tabs indent, spaces
-// align (struct fields, trailing comments, the keys of multi-line
-// composite literals, context and machine entries), lines are never
-// wrapped, each gap between tokens keeps "line break or not" from the
-// source, runs of blank lines collapse to one, and an explicit `;` becomes
-// a line break. An own-line comment takes the indentation of the block or
-// clause body that contains it.
+// The layout is RULESET v1 (pretty.ergo, doc.ergo; one fixture per rule
+// in rules.ergo): one layout per tree, so the source's line breaks decide
+// nothing but where a blank line is kept and where a comment sits. A
+// group prints on one line when it fits in 100 columns and breaks
+// otherwise (Prettier's algorithm); tabs indent, spaces align columns
+// (struct fields, trailing comments, the keys of multi-line composite
+// literals, context and machine entries); a selector chain never breaks;
+// an if chain stays flat; a one-statement block is one line when it fits;
+// operators are spaced alike, with the parentheses that clarify a mixed
+// chain; imports are sorted.
 //
 // Every function is pure.
 
@@ -27,9 +28,9 @@ func Source(src string, limit int) string fails SyntaxFailure | OutputLimit {
 	r.Text
 }
 
-// Printed is a formatted text and the printer's work counter: the walks
-// of binary expressions it computed (a memoised walk is not counted).
-type Printed { Text string, Walks int }
+// Printed is a formatted text and the printer's work counter: the
+// elements of its stream and the elements its fits scans read.
+type Printed { Text string, Work int }
 
 // Print is Source with the printer's work counter.
 func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
@@ -37,41 +38,34 @@ func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 }
 
 // PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
-// so a caller that already parsed src does not parse it again.
+// so a caller that already parsed src does not parse it again. The
+// printer is a literal of the parameter: a mutable binding of a call's
+// result is lowered to a deep copy of it, the tree and the Layout included.
 func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	if parsed.Failed {
 		return SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
 	}
 	let mut p = Printer{
-		P:            parsed,
-		Src:          src,
-		EOF:          0,
-		Lines:        syntax.LinesOf(src),
-		ALine:        0,
-		ALo:          0,
-		AHi:          0,
-		BLine:        0,
-		BLo:          0,
-		BHi:          0,
-		Ci:           0,
-		Nc:           0,
-		NextComment:  0,
-		L:            NewLayoutFor(src.Len()),
-		LastEnd:      NoPos,
-		LastTok:      NoPos,
-		LastEndLine:  0,
-		LastTokLine:  0,
-		Walked:       []uint8{},
-		ForceStack:   []uint32{},
-		Walks:        0,
-		ListIndented: false,
-		D:            newDoc(""),
-		Blank:        -1,
+		P:           parsed,
+		Src:         src,
+		EOF:         0,
+		Ci:          0,
+		Nc:          0,
+		NextComment: 0,
+		L:           NewLayoutFor(src.Len()),
+		LastEnd:     NoPos,
+		LastTok:     NoPos,
+		Kids:        []uint32{},
+		D:           newDoc(src),
+		Blank:       -1,
 	}
 	p.load()
-	p.printFile()
-	let r = try p.finish(limit)
-	Printed{Text: r.Text, Walks: p.Walks}
+	p.rsFile()
+	p.dflush(p.EOF + 1)
+	p.D.flushShift()
+	p.D.render(&p.L)
+	let r = try p.L.Finish(limit)
+	Printed{Text: r.Text, Work: p.D.E.Len() + p.D.Scanned}
 }
 
 // Layouter is the contract of the layout state: commands in, text out.

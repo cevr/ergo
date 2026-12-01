@@ -23,7 +23,8 @@ func IdempotentHolds(src string) bool {
 }
 
 // ShapeHolds: the output parses to the input's tree, positions and
-// comments aside (syntax.Shape).
+// comments aside, and the parentheses the printer removes (R16) and the
+// order of imports (R14) too (treeKey).
 func ShapeHolds(src string) bool {
 	let out = Source(src, 0) catch {
 	case SyntaxFailure, OutputLimit:
@@ -31,7 +32,7 @@ func ShapeHolds(src string) bool {
 	}
 	let before = syntax.Parse(src)
 	let after = syntax.Parse(out)
-	!after.Failed && syntax.Shape(before) == syntax.Shape(after)
+	!after.Failed && treeKey(before) == treeKey(after)
 }
 
 // CommentsHold: the output has the input's comments, in order; a line

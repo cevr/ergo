@@ -120,10 +120,6 @@ row	internal/selfhostcheck	lower-shapes2-ordinary-imported-failure-refused	from	
 row	internal/selfhostcheck	lower-shapes2-user-runtime-failure-refused	from	48a5de9c43
 row	internal/selfhostcheck	lower-stop-sourced-leaf-call	from	9072ef3820
 row	internal/selfhostcheck	lower-union-native-type-uses-wrong-declaration	from	dd287284d5
-row	internal/selfhostcheck	sh-format-include-dropped	from	2fbc028e91
-row	internal/selfhostcheck	sh-format-own-dropped	from	2fbc028e91
-row	internal/selfhostcheck	sh-implements-dropped	from	2fbc028e91
-row	internal/selfhostcheck	sh-one-line-body-holds-two	from	2fbc028e91
 row	internal/sketch/check	function-claim-clause-double-diagnoses-invalid-type	killer	-
 row	internal/sketch/eval	append-all-refuses-shared-range	from	afdb1103b1
 row	internal/sketch/eval	append-refuses-shared-range	from	afdb1103b1
@@ -184,11 +180,6 @@ row	internal/sketch/stdlib	wf-commit-ignores-cursor	from	3ae7851eec
 row	internal/sketch/stdlib	wf-commit-ignores-fence	from	3ae7851eec
 row	internal/sketch/stdlib	wf-commit-moves-wake	from	3ae7851eec
 row	internal/sketch/stdlib	world-shared-tree	from	3ae7851eec
-row	internal/sketch/syntax	facts-syntax-format-drops-clauses	from	2fbc028e91
-row	internal/sketch/syntax	format-equation-as-block	from	2fbc028e91
-row	internal/sketch/syntax	format-hashing-dropped	from	2fbc028e91
-row	internal/sketch/syntax	orp-format-one-alt	from	2fbc028e91
-row	internal/sketch/syntax	tskip-format-drops-reason	from	2fbc028e91
 row	internal/sketchfront	cs-snap-drops-law	from	9deb1f56b6
 row	internal/sketchfront	ladt-skip-reported	from	14edd69847
 row	internal/sketchfront	lc-context-runs-uncached	from	58264deac4

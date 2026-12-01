@@ -90,6 +90,9 @@ type Doc {
 	// SpaceAfter reports a trailing block comment just inserted: the next
 	// token is written after a blank unless it is a closer or a comma.
 	SpaceAfter bool,
+	// Scanned counts the elements the fits scans read: with the stream's
+	// length, the printer's work.
+	Scanned int,
 }
 
 func newDoc(src string) Doc {
@@ -113,6 +116,7 @@ func newDoc(src string) Doc {
 		Out:        -1,
 		Shift:      0,
 		SpaceAfter: false,
+		Scanned:    0,
 	}
 }
 
@@ -415,6 +419,7 @@ func scanFits(d mut Doc, start int, room int) bool {
 			}
 		} else if k == eHard {
 			if flatDepth == 0 {
+				d.Scanned += j - start
 				return false
 			}
 		} else if k != eSoft && k != eIfBreak {
@@ -425,6 +430,7 @@ func scanFits(d mut Doc, start int, room int) bool {
 		}
 		j += 1
 	}
+	d.Scanned += j - start
 	if left < 0 || j >= n {
 		return left >= 0
 	}
@@ -457,6 +463,7 @@ func restFits(d mut Doc, at int, left int) bool {
 		}
 		j += 1
 	}
+	d.Scanned += j - at
 	room >= 0
 }
 

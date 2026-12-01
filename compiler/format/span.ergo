@@ -1,9 +1,6 @@
 // The parser's facts the printer reads from a parse: the spelling and
-// precedence of a token, and which nodes print on several lines. Spans,
-// tokens and comments come from compiler/syntax.
-
-import compiler/syntax
-import dense
+// precedence of a token. Spans, tokens and comments come from
+// compiler/syntax.
 
 // NoPos is an absent position: a byte offset of the source, -1 when the
 // tree has no token there.
@@ -38,41 +35,10 @@ func tokenTextAt(i int) string {
 	if i >= 0 && i < tokens.Len() && tokens[i] != "" { tokens[i] } else { "token(?)" }
 }
 
-// tokenText is the spelling of token kind n.
-func tokenText(n uint8) string { tokenTextAt(int(n)) }
-
 let precTable = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x04\x04\x05\x05\x05\x05\x04\x04\x05\x05\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x01\x00\x00\x00\x00\x03\x03\x03\x00\x00\x03\x03\x03"
 
 func precAt(n int) int {
 	if n >= 0 && n <= 48 { int(precTable[n]) } else { 0 }
 }
 
-// precedence is a binary operator's precedence (Go's), 0 for another kind.
-func precedence(n uint8) int { precAt(int(n)) }
-
 // ---------------------------------------------------------------- line breaks
-
-func forcesBreak(p mut Printer, id dense.ID[syntax.Node]) bool {
-	let k = p.kind(id)
-	if k == syntax.KSwitchStmt || k == syntax.KTypeSwitchStmt || k == syntax.KCatchExpr {
-		return true
-	}
-	if k == syntax.KBlockStmt && syntax.Len(syntax.BlockStmtOf(p.P.Tree, id).List) > 1 {
-		return true
-	}
-	if k == syntax.KIdent || k == syntax.KBasicLit {
-		return false
-	}
-	let start = p.ForceStack.Len()
-	p.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)
-	let end = p.ForceStack.Len()
-	for ci in start..end {
-		let c = p.ForceStack[ci]
-		if forcesBreak(p, syntax.NodeAt(p.P.Tree, int(c))) {
-			p.ForceStack = p.ForceStack[:start]
-			return true
-		}
-	}
-	p.ForceStack = p.ForceStack[:start]
-	false
-}
