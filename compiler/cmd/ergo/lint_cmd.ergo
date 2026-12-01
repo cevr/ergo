@@ -160,10 +160,14 @@ func RunLint(args []string, workDir string, environ []string, self HostSelf) int
 		return 2
 	}
 	let res0 = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
-	let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0) } else { true }
+	let groups = if wantWorkspace { groupRatchets(workDir, opts.Paths, conf, res0) } else { ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}} }
+	for line in groups.refusals {
+		io.Stderr.Eprintln(line)
+	}
+	let ratchetOk = groups.refusals.Len() == 0
 	let (res, ceilingOk, held) = holdCeilings(workDir, opts.Paths, conf, res0)
 	if !opts.Json {
-		for line in held {
+		for line in groups.held.Concat(held) {
 			io.Stdout.Println(line)
 		}
 	}
@@ -747,13 +751,17 @@ func killSetsOf(dir string) string needs fs.Files {
 	}
 }
 
-// checkDuplicateRatchets holds the groups of res of each workspace-reach
-// rule conf enables to its ratchet: a group the record does not name
-// fails the run, each such group named by its sites and destination; a
-// fall is written. A run over the paths of no record records nothing,
-// unless it names no path (the whole workspace), which records its first
-// count.
-func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
+type ratchetWrite { file string, text string }
+
+type ratchetHold { refusals []string, held []string, writes []ratchetWrite }
+
+// groupRatchets holds the groups of res of each workspace-reach rule conf
+// enables to its ratchet and writes nothing: a group the record does not
+// name is a refusal, each such group named by its sites and destination;
+// a fall, or the first record of a run that names no path (the whole
+// workspace), is a write ergo fix makes and a line ergo lint prints. A run
+// over the paths of no record records nothing.
+func groupRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) ratchetHold needs fs.Files {
 	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
 	case option.Some{Value: d}:
 		d
@@ -761,7 +769,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		filepath.Clean(workDir)
 	}
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
-	let mut ok = true
+	let mut hold = ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}}
 	for rule in lint.WorkspaceReachRules {
 		if lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {
 			continue
@@ -771,8 +779,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		case fs.NotFound:
 			""
 		case fs.Denied, fs.Failed:
-			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
-			ok = false
+			hold.refusals = hold.refusals.Append("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
 			continue
 		}
 		let was = lint.ParseRatchet(text)
@@ -780,26 +787,28 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 			continue
 		}
 		let now = lint.RatchetGroupsOf(res.Findings, rule)
+		let counts = lint.CountsOfGroups(now)
 		let (after, arrived) = lint.Ratcheted(was, key, now)
 		if arrived.Len() > 0 {
-			let counts = lint.CountsOfGroups(now)
-			io.Stderr.Eprintln("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar) + "; arrived:")
+			hold.refusals = hold.refusals.Append("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar) + "; arrived:")
 			for g in arrived {
-				io.Stderr.Eprintln("  " + (if g.Similar { "similar" } else { "exact" }) + ": " + g.Sites + "; " + g.Dest)
+				hold.refusals = hold.refusals.Append("  " + (if g.Similar { "similar" } else { "exact" }) + ": " + g.Sites + "; " + g.Dest)
 			}
-			ok = false
 			continue
 		}
 		let written = lint.FormatRatchet(after)
 		if written != text {
-			fs.Writes.WriteFile(file, written) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				io.Stderr.Eprintln("ergo lint: " + file + ": cannot write the " + rule + " ratchet")
-				ok = false
-			}
+			hold.writes = hold.writes.Append(ratchetWrite{file: file, text: written})
+			let nowText = "exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar)
+			hold.held = hold.held.Append(match was.Lines.Get(key) {
+			case option.Some{c}:
+				rule + ": " + nowText + " under the ratchet's exact " + strconv.Itoa(c.Exact) + ", similar " + strconv.Itoa(c.Similar) + " (" + file + ", " + key + "); ergo fix records it"
+			case option.None:
+				rule + ": " + nowText + ", which " + file + " does not record for " + key + "; ergo fix records it"
+			})
 		}
 	}
-	ok
+	hold
 }
 
 // importedStd is the packages every program sees (the prelude, core,
@@ -863,8 +872,10 @@ func importedStd(
 // "ceiling N". While the rule's sites are at most N, the run prints one
 // line for the rule in place of its findings; above N it fails. A run
 // whose count falls leaves the file: only the unit that adopts the rule
-// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS).
-let ceilingRules = []string{"compact-catch", "one-field-key", "redundant-type-args"}
+// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
+// rule here with no file (worthless-test, at 0) is an ordinary rule whose
+// findings fail the run, with no group ratchet.
+let ceilingRules = []string{"case-commas", "compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the
@@ -1211,9 +1222,10 @@ func duplicatesWorkspace() fstest.Memory {
 	mem
 }
 
-// Plain ergo lint runs table-rows over the module and records its own
-// ratchet; plain ergo fix (which also moves the tests beside Twice) then
-// deletes the exact copy, and the next lint finds none.
+// Plain ergo lint runs table-rows over the module and writes no ratchet;
+// plain ergo fix (which also moves the tests beside Twice) records the
+// group and deletes the exact copy; the next lint finds none and says the
+// count is under the record, and the next fix writes the fall.
 test LintAndFixCmdHoldTableRows {
 	let mem = fstest.NewMemory()
 	let files = [](string, string){
@@ -1244,7 +1256,7 @@ test LintAndFixCmdHoldTableRows {
 		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
 	}
 	assert code == 0 && strings.Contains(rec.Text(), "[table-rows]") && strings.Contains(rec.Text(), "rows of one table")
-	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". exact 1 similar 0\n. group exact ")
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ""
 	let frec = io.NewRecorder()
 	let fixed = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: frec, io.Stderr: frec } {
 		RunFix([]string{}, "/ws", []string{})
@@ -1252,18 +1264,25 @@ test LintAndFixCmdHoldTableRows {
 	assert fixed == 0
 	let kept = read("/ws/p/twice.ergo")
 	assert strings.Count(kept, "assert Twice(2) == 4") == 1 && strings.Contains(kept, "test Trims") && strings.Contains(frec.Text(), "table-rows")
+	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". exact 1 similar 0\n. group exact ")
 	let again = io.NewRecorder()
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: again, io.Stderr: again } {
 		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
 	}
-	assert !strings.Contains(again.Text(), "[table-rows]") && read("/ws/"+RatchetFileOf("table-rows")) == ". exact 0 similar 0\n"
+	assert !strings.Contains(again.Text(), "[table-rows]") && strings.Contains(again.Text(), "table-rows: exact 0, similar 0 under the ratchet's exact 1")
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{}, "/ws", []string{})
+	}
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ". exact 0 similar 0\n"
 }
 
 // Plain ergo lint over a module with no lint configuration runs the
-// workspace-reach rule, names the destination and exits 0; a run over a
-// path the ratchet has no line for records nothing, the run over the
-// whole workspace records the group; a later run that finds a group the
-// record does not name fails, naming both sites and the destination.
+// workspace-reach rule, names the destination and exits 0, and writes no
+// ratchet: the run over the whole workspace says ergo fix records the
+// group, and a run that finds a group the record does not name fails,
+// naming both sites and the destination. Over a record that names one
+// more group, lint says the count is under it and exits 0; ergo fix
+// writes the fall.
 test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let mem = duplicatesWorkspace()
 	let ratchet = func() string {
@@ -1278,24 +1297,41 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let partCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: part, io.Stderr: part } {
 		RunLint([]string{"a", "b"}, "/ws", []string{}, NoHostSelf())
 	}
-	assert partCode == 0 && ratchet() == ""
+	assert partCode == 0 && ratchet() == "" && !strings.Contains(part.Text(), "ergo fix records it")
 	let rec = io.NewRecorder()
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
 		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
 	}
 	assert code == 0
 	assert strings.Contains(rec.Text(), "[duplicate-func]") && strings.Contains(rec.Text(), "hoist it into m/app")
-	assert ratchet() == ". exact 1 similar 0\n. group exact a/a.ergo:total b/b.ergo:total\n"
-	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), ". exact 1 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		assert false
+	assert strings.Contains(rec.Text(), "duplicate-func: exact 1, similar 0, which /ws/duplicate-func.ratchet does not record for .; ergo fix records it")
+	assert ratchet() == ""
+	let record = func(text string) {
+		mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return
+		}
 	}
+	record(". exact 1 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n")
 	let rose = io.NewRecorder()
 	let roseCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rose, io.Stderr: rose } {
 		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
 	}
 	assert roseCode == 1 && strings.Contains(rose.Text(), "duplicate-func groups rose")
 	assert strings.Contains(rose.Text(), "exact: a/a.ergo:4 total, b/b.ergo:4 total; hoist it into m/app")
+	let wide = ". exact 2 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n. group exact a/a.ergo:total b/b.ergo:total\n"
+	record(wide)
+	let under = io.NewRecorder()
+	let underCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: under, io.Stderr: under } {
+		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
+	}
+	assert underCode == 0 && ratchet() == wide
+	assert strings.Contains(under.Text(), "duplicate-func: exact 1, similar 0 under the ratchet's exact 2, similar 0 (/ws/duplicate-func.ratchet, .); ergo fix records it")
+	let fixed = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: fixed, io.Stderr: fixed } {
+		RunFix([]string{}, "/ws", []string{})
+	}
+	assert ratchet() == ". exact 1 similar 0\n. group exact a/a.ergo:total b/b.ergo:total\n"
 }
 
 let warmFiles = []string{"/ws/util/util.ergo", "/ws/app/app.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo"}

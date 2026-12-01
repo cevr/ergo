@@ -147,8 +147,8 @@ func closureOf(prog load.Program, i int) Map[string, expr.Dep] {
 
 // packageCost lowers one typed package, its imports' shapes read from
 // shapes, and counts it.
-func packageCost(path string, d load.Typed, paths []string, shapes Map[string, expr.Dep]) Cost {
-	let out = lower.Package(d.S, d.K, d.T, paths, path, false, option.None, []lower.ImportCallFacts{}, shapes)
+func packageCost(path string, d load.Typed, paths []string, std string, shapes Map[string, expr.Dep]) Cost {
+	let out = lower.Package(d.S, d.K, d.T, paths, std, path, false, option.None, []lower.ImportCallFacts{}, shapes)
 	let mut c = NewCost(path)
 	c.Stopped = out.Stops.Len()
 	for s in out.Stops {
@@ -210,7 +210,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			continue
 		}
 		let d = load.TypeAt(prog, i)
-		let c = packageCost(units[ui].Path, d, units[ui].Paths, closureOf(prog, i))
+		let c = packageCost(units[ui].Path, d, units[ui].Paths, std, closureOf(prog, i))
 		rows = rows.Append(Row(c))
 		Add(&total, c)
 	}

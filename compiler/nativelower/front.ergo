@@ -311,7 +311,7 @@ func CheckedProgram(pkgs []Source) []native.Unit fails nativeplan.NotLowered {
 			}
 		}
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
-		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, src.Files, path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
+		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, src.Files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
 		if lowered.Stops.Len() > 0 {
 			let s = lowered.Stops[0]
 			return nativeplan.Refuse("lower", "stop", "the lowering stops at offset \(s.At): \(s.Cause)")

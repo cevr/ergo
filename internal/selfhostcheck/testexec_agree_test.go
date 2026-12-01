@@ -67,6 +67,13 @@ func TestSelfHostedTestAgreesWithErgo(t *testing.T) {
 	}
 }
 
+// selfCLIBuildLimit is the memory limit of the Go-built CLI's build of
+// compiler/cmd/ergo: that build peaks at 2.36 GB (measured 2026-12-01,
+// /usr/bin/time -f %M on "bin/ergo build -o X ./cmd/ergo" in compiler/),
+// above proclimit.DefaultLimit, so it gets 4 GiB; the programs the tests
+// then run keep the default.
+const selfCLIBuildLimit uint64 = 4 << 30
+
 // selfHostedCLI is ERGO_TEST_SELF_CLI, else the self-hosted CLI goCLI
 // builds from compiler/cmd/ergo.
 func selfHostedCLI(t *testing.T, ctx context.Context, goCLI string) string {
@@ -75,7 +82,7 @@ func selfHostedCLI(t *testing.T, ctx context.Context, goCLI string) string {
 		return p
 	}
 	bin := filepath.Join(t.TempDir(), "ergo-self")
-	if out, err := runCompiler(t, ctx, goCLI, "build", "-o", bin, "./cmd/ergo"); err != nil {
+	if out, err := runCompilerUnder(t, ctx, selfCLIBuildLimit, goCLI, "build", "-o", bin, "./cmd/ergo"); err != nil {
 		t.Fatalf("build the self-hosted ergo: %v\n%s", err, out)
 	}
 	return bin

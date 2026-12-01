@@ -1,5 +1,5 @@
 // Package evidence probes P7 structured bounded-test evidence on a member law
-// using explore.CheckPathsWithSink alongside an ordinary proved finite law.
+// using explore.CheckPathsWithSink.
 import core
 import explore
 import machines
@@ -91,7 +91,3 @@ func Open(_ MemCounter, start int) explore.PathSession[evCmd, explore.Observed[i
 }
 
 let onMemCounter = context { CounterBackend: MemCounter }
-
-law FiniteControl() {
-	1+1 == 2
-}

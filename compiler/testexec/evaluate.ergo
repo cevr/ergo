@@ -234,10 +234,7 @@ law SelectedRunReportsOnlyTheSelection(pickLaw bool) {
 	let src = "test Alpha {\n\tassert 1 == 1\n}\n\nlaw Beta(x bool) {\n\tx == x\n}\n"
 	let sel = EvalSelection{Law: "", Run: if pickLaw { "Beta" } else { "Alpha" }}
 	let want = if pickLaw { []string{"law Beta"} } else { []string{"Alpha"} }
-	let a = evaluateSource(src, want, sel) catch {
-	case Undecided:
-		return false
-	}
+	let a = evaluateSource(src, want, sel) catch { case Undecided: return false }
 	a.Reported == 1 && a.Ran == 1 && strings.Contains(a.Stdout, "PASS (1 tests)")
 }
 

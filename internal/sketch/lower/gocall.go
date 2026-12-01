@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,6 +88,51 @@ func hostPkgsIn(t check.Type, out []*check.Package) []*check.Package {
 	case *check.Tuple:
 		for _, e := range t.Types {
 			out = hostPkgsIn(e, out)
+		}
+	}
+	return out
+}
+
+// hostPkgsDeep is hostPkgsIn and, for each Go struct it reaches, the
+// packages of its fields' types, at any depth: the IR head declares such a
+// record with its fields (ir_head.go headRecord), so a field's package
+// (io/fs's FileMode in hostfs's FileInfo) is one main.go names though the
+// program names no value of it.
+func hostPkgsDeep(t check.Type, seen map[*check.TypeName]bool, out []*check.Package) []*check.Package {
+	for _, n := range namedIn(t, nil) {
+		// Go's by hostPkgsIn's own test of its package.
+		if seen[n.Obj] || !slices.Contains(hostPkgsIn(n, nil), n.Obj.Pkg) {
+			continue
+		}
+		seen[n.Obj] = true
+		out = append(out, n.Obj.Pkg)
+		if s, ok := n.Underlying().(*check.Struct); ok {
+			for _, f := range s.Fields {
+				out = hostPkgsDeep(f.Type, seen, out)
+			}
+		}
+	}
+	return hostPkgsIn(t, out)
+}
+
+// namedIn is the named types t holds, as hostPkgsIn walks it.
+func namedIn(t check.Type, out []*check.Named) []*check.Named {
+	switch t := t.(type) {
+	case *check.Named:
+		out = append(out, t)
+		for _, a := range t.TArgs {
+			out = namedIn(a, out)
+		}
+	case *check.Slice:
+		out = namedIn(t.Elem, out)
+	case *check.Map:
+		out = namedIn(t.Key, out)
+		out = namedIn(t.Elem, out)
+	case *check.Pointer:
+		out = namedIn(t.Elem, out)
+	case *check.Tuple:
+		for _, e := range t.Types {
+			out = namedIn(e, out)
 		}
 	}
 	return out

@@ -170,7 +170,52 @@
       "from": "\tchildRes.Status\n",
       "to": "\t0\n",
       "rule": "ergo run propagates the executed child program's exit status.",
-      "killers": ["compiler/cmd/ergo:BuildLibAndRunCmd"]
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-build-stub-banner",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "runBuildCore",
+      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut) catch {\n\tcase nativeplan.NotLowered as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut) catch {\n\tcase nativeplan.NotLowered:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
+      "rule": "ergo build exits 0 only when the native route lowered and linked this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
+      "killers": ["compiler/cmd/ergo:law:BuildSucceedsOnlyByTheNativeLink", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-run-refusal-masked",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "RunRunExec",
+      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin) catch {\n\tcase nativeplan.NotLowered as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin) catch {\n\tcase nativeplan.NotLowered:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
+      "rule": "ergo run runs only a program the native route built; a refusal prints its text and exits 1.",
+      "killers": ["compiler/cmd/ergo:law:BuildSucceedsOnlyByTheNativeLink"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-emitted-any-platform",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeEmitted",
+      "from": "string fails nativeplan.NotLowered needs fs.Files {\n\tif platform != nativePlatform {\n",
+      "to": "string fails nativeplan.NotLowered needs fs.Files {\n\tif false {\n",
+      "rule": "The native route lowers for linux/amd64 only: --emitted for another platform is refused by name, never a digest of amd64 objects.",
+      "killers": ["compiler/cmd/ergo:BuildLibAndRunCmd"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-import-left-out",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "programPackages",
+      "from": "\t\t\t\tif files.Len() > 0 {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
+      "to": "\t\t\t\tif false {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
+      "rule": "A build reads every package the root's imports reach, so a program of several packages builds (the oracle's imports kind).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
     },
     {
       "name": "selfhost-cli-wire-dispatch-routes-lint-to-stub",
@@ -277,10 +322,21 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0) } else { true }",
-      "to": "let ratchetOk = true",
-      "rule": "ergo lint with a workspace-reach rule on records its counts and fails when one rises.",
+      "from": "\tlet ratchetOk = groups.refusals.Len() == 0\n",
+      "to": "\tlet ratchetOk = true\n",
+      "rule": "ergo lint with a workspace-reach rule on fails when a group rises above its ratchet.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "rsi-fix-records-no-fall",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\t\ttry writeFixFile(w.file, w.text)\n",
+      "to": "",
+      "rule": "ergo fix is the write mode of a group ratchet: it records the fall and the first record that ergo lint only reports.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet", "compiler/cmd/ergo:LintAndFixCmdHoldTableRows"],
+      "gap": "not-run-crunch"
     },
     {
       "name": "fix-cmd-hoist-dropped",
@@ -306,7 +362,7 @@
       "name": "ratchet-only-duplicate-func",
       "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
-      "decl": "checkDuplicateRatchets",
+      "decl": "groupRatchets",
       "from": "\t\tif lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {\n",
       "to": "\t\tif rule != \"duplicate-func\" {\n",
       "rule": "Each enabled workspace-reach rule keeps its own ratchet file.",
@@ -316,18 +372,18 @@
       "name": "ldf-path-run-records",
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
-      "decl": "checkDuplicateRatchets",
+      "decl": "groupRatchets",
       "from": "\t\tif paths.Len() > 0 && was.Lines.Get(key) == option.None {\n",
       "to": "\t\tif false {\n",
-      "rule": "A run over paths the ratchet has no line for records nothing.",
+      "rule": "A run over paths the ratchet has no line for records nothing, and lint says nothing of a record for them.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
     {
       "name": "ldf-arrival-unnamed",
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
-      "decl": "checkDuplicateRatchets",
-      "from": "\t\t\t\tio.Stderr.Eprintln(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n",
+      "decl": "groupRatchets",
+      "from": "\t\t\t\thold.refusals = hold.refusals.Append(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n",
       "to": "",
       "rule": "A refusal names each arriving group by both sites and its destination.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]

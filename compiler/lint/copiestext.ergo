@@ -10,14 +10,15 @@ import strings
 // CopiesTextVersion names the form EncodePackageCopies writes: a change
 // of the form or of what PackageCopiesOf computes is a new version, and a
 // text of another version decodes to none.
-let CopiesTextVersion = "ergo-lint-copies/3"
+let CopiesTextVersion = "ergo-lint-copies/5"
 
 // PackageCopies is what a run whose rules read only copies (ReadsOnlyCopies)
 // takes from a package's trees: the paths it imports, which of its files
 // keep their tree (KeepsTree, in file order), its Copies, its
-// RecordFacts and the catches compact-catch reports. A store keeps it in
-// place of the trees, keyed by the files' bytes.
-type PackageCopies { Imports []string, Keep []bool, Copies Copies, Records RecordFacts, Catches []catchSite }
+// RecordFacts, the sites compact-catch and case-commas report and the
+// WorthFacts worthless-test reads. A store keeps it in place of the
+// trees, keyed by the files' bytes.
+type PackageCopies { Imports []string, Keep []bool, Copies Copies, Records RecordFacts, Catches []editSite, Commas []editSite, Worth []WorthFact }
 
 // PackageCopiesOf is u's PackageCopies, read from its trees. A package
 // outside the workspace (Dependency) has no copies a rule weighs and
@@ -32,7 +33,7 @@ func PackageCopiesOf(u UnitInput) PackageCopies {
 	for i, f in u.Files {
 		keep = keep.Append(!u.Dependency && keepsTreeOf(files[i].Parsed, f.Src))
 	}
-	PackageCopies{Imports: bind.Imports(files), Keep: keep, Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u), Catches: catchSitesOf(u)}
+	PackageCopies{Imports: bind.Imports(files), Keep: keep, Copies: if u.Dependency { Copies{[]copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u), Catches: editSitesOf(u, catchSites), Commas: editSitesOf(u, caseCommaSites), Worth: WorthFactsOf(u)}
 }
 
 // EncodePackageCopies is p as text DecodePackageCopies reads back: every
@@ -86,11 +87,14 @@ func EncodePackageCopies(p PackageCopies) string {
 		}
 	}
 	putRecordFacts(&b, p.Records)
-	putInt(&b, p.Catches.Len())
-	for s in p.Catches {
-		putInt(&b, s.file)
-		putSpan(&b, s.braces)
-		PutField(&b, s.text)
+	putEditSites(&b, p.Catches)
+	putEditSites(&b, p.Commas)
+	putInt(&b, p.Worth.Len())
+	for x in p.Worth {
+		for n in []int{x.file, x.at, x.length, x.line, x.column, x.fixAt, x.fixLen} {
+			putInt(&b, n)
+		}
+		PutField(&b, x.message)
 	}
 	PutField(&b, "end")
 	b.String()
@@ -376,13 +380,20 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		raws = raws.Append(rawCopy{pkg: pkg, at: at, own: own, row: row, file: file, kind: kind, name: name, line: line, lines: lines, exact: exact, shape: shape, open: open, imports: imports, spots: spots})
 	}
 	let records = try readRecordFacts(r)
-	let nc = try readCount(r)
-	let mut catches = []catchSite{}
-	for _ in 0..nc {
+	let catches = try readEditSites(r)
+	let commas = try readEditSites(r)
+	let nw = try readCount(r)
+	let mut worth = []WorthFact{}
+	for _ in 0..nw {
 		let file = try readInt(r)
-		let braces = try readSpan(r)
-		let text = try readField(r)
-		catches = catches.Append(catchSite{file: file, braces: braces, text: text})
+		let at = try readInt(r)
+		let length = try readInt(r)
+		let line = try readInt(r)
+		let column = try readInt(r)
+		let fixAt = try readInt(r)
+		let fixLen = try readInt(r)
+		let message = try readField(r)
+		worth = worth.Append(WorthFact{file: file, at: at, length: length, line: line, column: column, message: message, fixAt: fixAt, fixLen: fixLen})
 	}
 	if try readField(r) != "end" {
 		return badCopiesText
@@ -395,7 +406,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		let d = semhash.Decl{File: x.file, Row: dense.IDAt(count, x.row), Kind: x.kind, Name: x.name, Line: x.line, Lines: x.lines, Exact: x.exact, Shape: x.shape, Open: x.open, Imports: x.imports, Spots: x.spots}
 		copyOf{pkg: x.pkg, d: d, own: x.own, at: x.at}
 	})
-	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records, Catches: catches}
+	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records, Catches: catches, Commas: commas, Worth: worth}
 }
 
 // rawCopy is a copyOf as its text holds it, its row a position the

@@ -184,7 +184,9 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 	opts
 }
 
-// RunFix applies formatting, safe mechanical rewrites, and lint fixes using compiler/fix.
+// RunFix applies formatting, safe mechanical rewrites, and lint fixes using
+// compiler/fix, and records the fall of each group ratchet (groupRatchets):
+// ergo lint writes none.
 func RunFix(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseFixOptions(args) catch {
 	case FlagError as fe:
@@ -217,8 +219,9 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 // workspaceFixes plans the fixes of the workspace-reach rules conf
 // enables over the loaded workspace (the duplicate-func moves, the
 // table-rows deletions, the one-field-key keys, the redundant type
-// arguments, the one-line catches) and gives their edits by file (cleaned absolute path); each
-// group a plan leaves is a remaining finding saying why.
+// arguments, the one-line catches, the case bars) and gives their edits
+// by file (cleaned absolute path); each group a plan leaves is a
+// remaining finding saying why.
 func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
 	let mut edits = []lint.Edit{}
 	if lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
@@ -241,6 +244,8 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 	let mut keys = []lint.Finding{}
 	lint.CheckRecordLiterals(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), lint.RuleSeverity(conf, "redundant-type-args"), &keys)
 	lint.CheckCompactCatch(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "compact-catch"), &keys)
+	lint.CheckWorthlessTests(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "worthless-test"), &keys)
+	lint.CheckCaseCommas(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "case-commas"), &keys)
 	for f in keys {
 		edits = edits.Append(lint.Edit{File: f.File, Fix: f.Fix})
 	}
@@ -386,6 +391,12 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		remaining = remaining.Append(d)
 	}
 	let lintRes = lint.Run(conf, loaded.Input)
+	if write && lint.WorkspaceRulesOn(conf) {
+		for w in groupRatchets(workDir, opts.Paths, conf, lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace)).writes {
+			try writeFixFile(w.file, w.text)
+			linted = linted.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, w.file), Note: "ratchet"})
+		}
+	}
 	let hoisted = workspaceFixes(workDir, conf, loaded, &remaining)
 	if lintRes.Checked || hoisted.Len() > 0 {
 		let mut fixesByRel = Map[string, []lint.Fix]{}

@@ -324,7 +324,7 @@ func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, add
 		return true
 	}
 	match op {
-	case nativeobj.Const, nativeobj.ConstStr, nativeobj.Zero, nativeobj.Convert, nativeobj.Len, nativeobj.Index, nativeobj.SetIndex, nativeobj.StringIndex, nativeobj.RecordLit, nativeobj.AddrOf, nativeobj.Label, nativeobj.Jump, nativeobj.MakeUnion, nativeobj.UnionTag, nativeobj.UnionData, nativeobj.IfaceIs, nativeobj.IfaceData:
+	case nativeobj.Const, nativeobj.ConstStr, nativeobj.Zero, nativeobj.Convert, nativeobj.Len, nativeobj.Index, nativeobj.SetIndex, nativeobj.ElemAddr, nativeobj.ElemGet, nativeobj.ElemSet, nativeobj.StringIndex, nativeobj.RecordLit, nativeobj.AddrOf, nativeobj.Label, nativeobj.Jump, nativeobj.MakeUnion, nativeobj.UnionTag, nativeobj.UnionData, nativeobj.IfaceIs, nativeobj.IfaceData:
 		false
 	case nativeobj.Arith as x:
 		// A string's concatenation calls the runtime; a float op uses the
@@ -1363,6 +1363,12 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		try dupLoaded(a, o, *c, x.Dst)
 	case nativeobj.SetIndex as x:
 		try emitSetIndex(a, *c, x, c.fr.rechecked.Get(c.at) == option.None)
+	case nativeobj.ElemAddr as x:
+		try emitElemAddr(a, *c, x, c.fr.rechecked.Get(c.at) == option.None)
+	case nativeobj.ElemGet as x:
+		try emitElemGet(a, *c, x)
+	case nativeobj.ElemSet as x:
+		try emitElemSet(a, *c, x)
 	case nativeobj.StorePtr as x:
 		if c.addrDst.Get(x.Ptr) == option.None {
 			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)
@@ -1836,7 +1842,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends
 // (an empty pool keeps every slot in its frame words: the allocator off,
 // for the tests only).
 func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
-	let f = promoteFunc(p, f0)
+	let f = elemAddrs(p, promoteFunc(p, f0))
 	let plan = try nativeplan.PlanRCLending(p, f, lends)
 	let mut paramTypes = []int{}
 	for k in 0..f.Params.Len() {
