@@ -265,7 +265,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 	}
 	// The self-hosted CLI carries no standard library of its own: it reads
 	// ERGO_STD, else the std above the work directory; with neither, every
-	// method of a builtin would be unknown, so it refuses.
+	// method of a builtin is unknown, so a failed check refuses.
 	let stdEnv = match envListToMap(environ).Get("ERGO_STD") {
 	case option.Some{dir}:
 		dir
@@ -273,10 +273,6 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		""
 	}
 	let stdDir = resolveStdDir(stdEnv, workDir, workDir)
-	if stdDir == "" {
-		emitTestError(opts.Json, 2, workDir+": refused: no standard library above it; set ERGO_STD to its directory")
-		return 2
-	}
 
 	let effTargets = if opts.Paths.Len() == 0 {
 		[]string{driver.ResolveTargetDefault(workDir)}
@@ -400,6 +396,10 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 	}
 
 	if !checkRep.Checked {
+		if stdDir == "" {
+			emitTestError(opts.Json, 2, workDir+": refused: the check failed with no standard library above it; set ERGO_STD to its directory")
+			return 2
+		}
 		if opts.Json {
 			emitCheckReport(checkRep, true)
 		} else {
@@ -706,6 +706,19 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert strings.Contains(outRun, "left 2, right 1 (evaluated)\n")
 	assert strings.Contains(outRun, "FAIL (1 of 2 tests)\n")
 	assert strings.Contains(errRun, "error: 1 of 2 tests failed")
+
+	// With no standard library a builtin's method is unknown: the failed
+	// check refuses, never an S104 bin/ergo would not give.
+	mem.MkdirAll("/ws/nostd") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/nostd/p.ergo", "test Len {\n\tassert \"ab\".Len() == 2\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (codeNoStd, _, errNoStd) = runTestIn(mem, []string{"./nostd"})
+	assert codeNoStd == 2 && strings.Contains(errNoStd, "refused: the check failed with no standard library")
 
 	let (codeOne, outOne, _) = runTestIn(mem, []string{"./pkg", "--run", "Smoke"})
 	assert codeOne == 0
