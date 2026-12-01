@@ -55,6 +55,10 @@ type Fn {
 	fromDep    int,
 }
 
+// IsOwn is whether f is a function of the package itself, not of one of
+// its imports.
+func IsOwn(f Fn) bool { f.fromDep < 0 }
+
 // Field is a record field: its name and type (the record's bracket
 // parameters are the pool's Param(0), Param(1), …).
 type Field { Name string, T dense.ID[store.TKey] }
