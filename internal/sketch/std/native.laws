@@ -69,7 +69,9 @@ math/bits.RotateLeft64	bits.CountsAgreeWithGo
 math/bits.RotateLeft32	bits.CountsAgreeWithGo
 ergo.local/prototype/runtime/v1.BitsAdd64	bits.WideAgreesWithGo
 ergo.local/prototype/runtime/v1.BitsSub64	bits.WideAgreesWithGo
+math/bits.Sub64	bits.WideAgreesWithGo
 ergo.local/prototype/runtime/v1.BitsMul64	bits.WideAgreesWithGo	bits.mul64
+math/bits.Mul64	bits.WideAgreesWithGo	bits.mul64
 ergo.local/prototype/runtime/v1.BitsDiv64	bits.DivAgreesWithGo	bits.div64
 math.Abs	math.ExactAgreesWithGo
 math.IsNaN	math.ExactAgreesWithGo
