@@ -565,6 +565,7 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	}
 	if normPkg == "slices" {
 		if name == "WithCapacity" { return NatSlicesWithCapacity }
+		if name == "AppendAll" { return NatConcat }
 		if name == "Take" { return NatTakeAt }
 		if name == "Equal" { return NatSlicesEqual }
 		if name == "Contains" { return NatSlicesContains }

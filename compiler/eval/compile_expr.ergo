@@ -887,16 +887,16 @@ func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node
 // flushWritebacks copies each borrowed place's slot from the from-th on
 // back into its place, after the call that borrowed them.
 func flushWritebacks(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, from int, callNode dense.ID[syntax.Node]) {
-	if fb.Writebacks.Len() <= from {
-		return
+	if fb.Writebacks.Len() > from {
+		let pending = fb.Writebacks[from:fb.Writebacks.Len()]
+		fb.Writebacks = fb.Writebacks[0:from]
+		for w in pending {
+			compilePlaceChainAssign(prog, ctx, fb, w.Place, w.Place, uint8(0), callNode, int64(w.Slot))
+		}
 	}
-	let pending = fb.Writebacks[from:fb.Writebacks.Len()]
-	fb.Writebacks = fb.Writebacks[0:from]
-	for w in pending {
-		compilePlaceChainAssign(prog, ctx, fb, w.Place, w.Place, uint8(0), callNode, int64(w.Slot))
-	}
-	// An enclosing call's borrow copied its place before this call wrote
-	// it (pushW(&p.t, row(&p.t, …))): copy it in again.
+	// An enclosing call's borrow copied its place before this call, which
+	// may write it by a borrow (pushW(&p.t, row(&p.t, …))) or through its
+	// root (pushW(&p.t, parseField(p))): copy it in again.
 	for w in fb.Writebacks {
 		let t = fb.LocalTypes[int(w.Slot)]
 		CompileExprNode(prog, ctx, fb, w.Place, t, false)
@@ -1673,10 +1673,33 @@ func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list sy
 // an element, &p.tree or &xs[i], passed a copy, so the callee's writes
 // were lost.
 test BorrowOfAPlaceReachesThePlace {
-	let src = "type Tree { n int, kind []int }\n\ntype Parser { tree Tree, i int }\n\nfunc row(t mut Tree, k int) int {\n\tlet i = t.n\n\tt.kind = t.kind.Append(k)\n\tt.n = i + 1\n\ti\n}\n\nfunc rec(t mut Tree, k int) int {\n\trow(t, k)\n}\n\nfunc step(p mut Parser) {\n\tlet _ = rec(&p.tree, 7)\n\tp.i = p.i + 1\n}\n\nfunc bump(n mut int) {\n\t*n = *n + 1\n}\n\nfunc push(t mut Tree, w int) {\n\tt.kind = t.kind.Append(w)\n}\n\ntest Borrows {\n\tlet mut p = Parser{tree: Tree{n: 0, kind: []int{}}, i: 0}\n\tstep(&p)\n\tstep(&p)\n\tpush(&p.tree, row(&p.tree, 9))\n\tlet mut xs = []int{1, 2}\n\tbump(&xs[1])\n\tassert p.tree.n == 3 && p.tree.kind.Len() == 4 && p.i == 2 && xs[1] == 3\n}\n"
+	let src = "type Tree { n int, kind []int }\n\ntype Parser { tree Tree, i int }\n\nfunc row(t mut Tree, k int) int {\n\tlet i = t.n\n\tt.kind = t.kind.Append(k)\n\tt.n = i + 1\n\ti\n}\n\nfunc rec(t mut Tree, k int) int {\n\trow(t, k)\n}\n\nfunc step(p mut Parser) {\n\tlet _ = rec(&p.tree, 7)\n\tp.i = p.i + 1\n}\n\nfunc bump(n mut int) {\n\t*n = *n + 1\n}\n\nfunc push(t mut Tree, w int) {\n\tt.kind = t.kind.Append(w)\n}\n\nfunc grow(p mut Parser) int {\n\trow(&p.tree, 5)\n}\n\ntest Borrows {\n\tlet mut p = Parser{tree: Tree{n: 0, kind: []int{}}, i: 0}\n\tstep(&p)\n\tstep(&p)\n\tpush(&p.tree, row(&p.tree, 9))\n\tpush(&p.tree, grow(&p))\n\tlet mut xs = []int{1, 2}\n\tbump(&xs[1])\n\tassert p.tree.n == 4 && p.tree.kind.Len() == 6 && p.i == 2 && xs[1] == 3\n}\n"
 	let lines = verdictLinesOf(src)
 	assert lines.Len() == 1
 	assert lines[0] == "ok Borrows"
+}
+
+// The smallest repro of "cannot index value (tag 0, type 0 ())" (wf10
+// TESTEXEC-RUNS-BODIES: slices.AppendAll, an extern of Go's append, had no
+// native, so its call ran no code and gave an empty slice: the parser's
+// extra words were lost and every syntax.Item failed): an extern the
+// evaluator has no native for is a defect naming it, and AppendAll is
+// Concat's native.
+test ExternWithoutANativeIsADefect {
+	let src = "extern go strings.ToUpper func up(s string) string\n\ntest Upper {\n\tassert up(\"a\") == \"A\"\n}\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert vs.Len() == 1 && vs[0].Status == StatusDefect
+	assert strings.Contains(vs[0].Reason+vs[0].Message, "the evaluator has no native for extern main.up")
+	assert ResolveStdNativeID("slices", "AppendAll") == NatConcat
 }
 
 // The smallest repro of the scanner's split `>=` (wf10
