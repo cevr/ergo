@@ -1,5 +1,6 @@
 import compiler/syntax
 import dense
+import maps
 import option
 import slices
 import strings
@@ -71,10 +72,11 @@ type wtLet { file int, value dense.ID[syntax.Node] }
 type wtLaw { file int, name string, params []string, domains [][]string, expr dense.ID[syntax.Node] }
 
 type worthEnv {
-	files   []FileInput,
-	lets    Map[string, wtLet],
-	blocked Map[string, bool],
-	laws    []wtLaw,
+	files    []FileInput,
+	lets     Map[string, wtLet],
+	blocked  Map[string, bool],
+	declared Map[string, bool],
+	laws     []wtLaw,
 }
 
 type wtUse { pkgLet bool, built bool, depth int }
@@ -99,7 +101,7 @@ func worthEnvOf(files []FileInput) worthEnv {
 					let one = syntax.Len(vs.Names) == 1 && v.Mut < 0 && dense.Unpack(v.Extern) == option.None && dense.Unpack(vs.Pattern) == option.None
 					match (lets.Get(name), dense.Unpack(vs.Value)) {
 					case (option.None, option.Some{x}):
-						if one && !hasKey(blocked, name) {
+						if one && !maps.GetOr(blocked, name, false) {
 							lets[name] = wtLet{file: fi, value: x}
 						} else {
 							blocked[name] = true
@@ -125,6 +127,10 @@ func worthEnvOf(files []FileInput) worthEnv {
 			}
 		}
 	}
+	let mut declared = maps.Clone(blocked)
+	for k, _ in lets {
+		declared[k] = true
+	}
 	for k, _ in blocked {
 		lets = lets.Delete(k)
 	}
@@ -143,7 +149,7 @@ func worthEnvOf(files []FileInput) worthEnv {
 			}
 		}
 	}
-	worthEnv{files: files, lets: lets, blocked: blocked, laws: laws}
+	worthEnv{files: files, lets: lets, blocked: blocked, declared: declared, laws: laws}
 }
 
 // DeclNameText is the name a top-level declaration declares, "_" for none.
@@ -537,15 +543,6 @@ func worthlessWhy(env worthEnv, fIdx int, isLaw bool, params dense.Opt[syntax.No
 	"constant: every assert folds to true from literals alone, without calling the package"
 }
 
-func hasKey[V](m Map[string, V], k string) bool {
-	match m.Get(k) {
-	case option.Some:
-		true
-	case option.None:
-		false
-	}
-}
-
 func known(v wtVal) bool {
 	match v {
 	case wtUnknown:
@@ -644,7 +641,7 @@ func nameWorth(env worthEnv, locals Map[string, wtVal], name string, u mut wtUse
 		return v
 	case option.None:
 	}
-	if hasKey(env.blocked, name) {
+	if maps.GetOr(env.blocked, name, false) {
 		return wtUnknown
 	}
 	match env.lets.Get(name) {
@@ -780,8 +777,13 @@ func callWorth(env worthEnv, fIdx int, locals Map[string, wtVal], c syntax.CallE
 	let arg = match syntax.ViewOf(t, c.Fun) {
 	case syntax.Name:
 		let fname = NodeText(p, c.Fun)
-		if fname != "len" || syntax.Len(c.Args) != 1 || hasKey(locals, fname) || hasKey(env.blocked, fname) || hasKey(env.lets, fname) {
+		if fname != "len" || syntax.Len(c.Args) != 1 || maps.GetOr(env.declared, fname, false) {
 			return wtUnknown
+		}
+		match locals.Get(fname) {
+		case option.Some:
+			return wtUnknown
+		case option.None:
 		}
 		syntax.Item(t, c.Args, 0)
 	case syntax.SelectorExpr as s:
