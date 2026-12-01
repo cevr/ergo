@@ -375,32 +375,37 @@ Editing function f recompiles f's package. f's body is copied into each caller i
 
 #### Numbers
 
-Instructions (perf `instructions:u`) on the exe workbox, 2026-11-30. "main" is main 94be2a91f (the old 16-op straight-line inliner, with promotion); "head" is this pass at budget 80; "off" is this pass with `InlineBudget = -1`. sc2 is the median of six runs (off: one run); the others are single runs, since their counts repeat to within 0.01%.
+Instructions (perf `instructions:u`) on the exe workbox, 2026-12-01. "main" is main 0dd55a4e6 (the old 16-op straight-line inliner, with promotion and NB-6C's coalescing); "head" is this pass at budget 80 with unreached callees left out; "off" is the head with `InlineBudget = -1`. sc2 is the median of six runs; the others are single runs, since their counts repeat to within 0.01%.
 
 | program (native) | off | main | head | Go route |
 | --- | --- | --- | --- | --- |
-| genb | 127.1M | 100.1M | 80.8M | 59.2M |
-| cap | 45.0M | 17.0M | 17.0M | 47.9M |
-| five | 218.2K | 197.2K | 187.9K | ~1.0M |
-| floop | 57.0M | 57.0M | 45.0M | 19.8M |
-| strl (strloop on amd64) | 316.0M | 287.0M | 273.0M | 252.3M |
-| shp (shapesloop on amd64) | 628.0M | 388.0M | 325.3M | 164.9M |
-| sc2 | 36.1M | 35.2M | 35.1M | 79.0M |
+| genb | 107.1M | 86.1M | 78.8M | 59.2M |
+| cap | 43.0M | 17.0M | 17.0M | 47.9M |
+| five | 213.2K | 198.2K | 188.9K | ~1.0M |
+| fb2 | 120.9M | 120.9M | 103.7M | 76.3M |
+| floop | 57.0M | 57.0M | 44.0M | 19.8M |
+| strl (strloop on amd64) | 313.0M | 287.0M | 273.0M | 252.4M |
+| shp (shapesloop on amd64) | 601.3M | 366.7M | 329.3M | 164.9M |
+| sc2 | 35.9M | 35.1M | 35.1M | 78.5M |
 
-The budget curve (head before the WASM-only rules, which change no native decision, and before `mergesCounted` was dropped): genb 80.8M, cap 17.0M, five 187.9K, floop 45.0M, strl 287.0M and sc2 35.1–35.2M at each of 40, 80 and 160. The curve is flat on these programs: every callee they inline costs under 40 ops, and none they leave is refused by the budget. Corpus compile (nativeagree corpus, median of three): budget 40 2,870M, 80 2,918M, 160 2,905M, off 2,640M.
+five's leaves (add, sumTo, max2, mix, divmod: 4, 9, 6, 14 and 32 instructions on main) are inlined into main and emit no code of their own at the head.
 
-Compile cost at the head: corpus compile 2,957M against main's 2,738M (+8%; median of three each). Binary size: genb 20,728 → 21,080 bytes, shp 22,000 → 23,112.
+The budget curve (measured before unreached callees were left out, which changes no run count): genb 80.8M, cap 17.0M, five 187.9K, floop 45.0M, strl 287.0M and sc2 35.1–35.2M at each of 40, 80 and 160. The curve is flat on these programs: every callee they inline costs under 40 ops, and none they leave is refused by the budget.
+
+Compile cost: the corpus (`nativeagree corpus`, three runs each, at the default GOMAXPROCS, as it is built) is 2,930M at the head against main's 2,916M and 2,837M with inlining off (budget 3,000M). With GOMAXPROCS=1 it is 2,907M, 2,866M and 2,799M. perf counts every thread of the process, and at the default GOMAXPROCS the Go runtime's parallel GC workers and idle processors looking for work add instructions (in the profile: runtime.stealWork, lock2, unlock2; inferred). Before unreached callees were left out, the head was 2,976M at GOMAXPROCS=1 and 3,017–3,043M at the default: each inlined callee was lowered twice, as itself and in its callers. Inlined itself costs about 20M of that (measured by running it and lowering the package as it was).
+
+Binary size, main → head (bytes): genb 20,568 → 20,360; cap 20,288 → 20,208; five 20,008 → 19,168; fb2 18,824 → 18,632; shp 21,968 → 21,560; native-hello 21,640 → 21,512.
 
 WASM (benchone.sh, mean of five runs, Node then Bun; the bar is NB-6B's round 6):
 
-| module | bar | main | head | off |
-| --- | --- | --- | --- | --- |
-| shapes, Node | 5.453G | 5.453G | 5.453G | 5.896G |
-| shapes, Bun | 1.430G | 1.425G | 1.419G | 1.430G |
-| strings, Node | 5.238G | 5.239G | 5.238G | 5.166G |
-| strings, Bun | 2.864G | 2.858G | 2.841G | 2.853G |
+| module | bar | main | head |
+| --- | --- | --- | --- |
+| shapes, Node | 5.453G | 5.454G | 5.453–5.455G |
+| shapes, Bun | 1.430G | 1.438G | 1.423–1.433G |
+| strings, Node | 5.238G | 5.238G | 5.238G |
+| strings, Bun | 2.864G | 2.840–2.853G | 2.841–2.892G |
 
-On WASM the head makes the same module as main for shapes. Bun's runs vary by about ±0.02G between runs of one module. Strings with inlining off is cheaper on Node than main's or the head's; both main and the head inline join and size there.
+The head's strings module is byte-identical across rounds, and Bun's runs of it ranged 2.841G to 2.892G; the head's shapes module differs from main's only in debug bytes. With inlining off, strings costs 5.166G on Node: main and the head both inline join and size there.
 
 #### Differs from Go on purpose
 
