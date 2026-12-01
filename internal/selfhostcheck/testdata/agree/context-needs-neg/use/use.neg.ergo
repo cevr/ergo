@@ -1,0 +1,32 @@
+// The rules on what a context's build may use (rows.md, Context 4 and 5;
+// runtime.md, G1): each declaration group below is one diagnostic.
+
+type S { G() int }
+type T { H() int }
+type M {} implements S
+type N {} implements T
+func G(m M) int             { 1 }
+func H(n N) int             { 1 }
+func makeM() M needs T      { M }
+func makeN() N needs S      { N }
+func loud() M needs Console { M }
+
+// S108: the entries need each other, so none can be built first.
+let tangled = context { S: makeM(), T: makeN() }
+
+// S102: the build uses Console, which the header's row does not list.
+let noisy = context { S: loud() }
+
+// S108: an entry names a row parameter, not a capability.
+func rowParam[R]() int needs R {
+	let c = context { R: 1 }
+	0
+}
+
+// S108: a with operand that is no context and no context value.
+func notContext() int {
+	let n = 3
+	with n {
+		1
+	}
+}
