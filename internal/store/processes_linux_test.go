@@ -20,12 +20,14 @@ const helperVariable = "ERGO_STORE_HELPER"
 // itself before it does any work: a bound the kernel enforces.
 const helperMemory = 1 << 30
 
-// TestMain runs a helper role when the test binary was started as one.
-func TestMain(m *testing.M) {
-	if role := os.Getenv(helperVariable); role != "" {
-		os.Exit(helper(role, os.Getenv("ERGO_STORE_ROOT")))
+// runHelperRole runs a helper role, before TestMain observes anything,
+// when the test binary was started as one (main_test.go).
+func init() {
+	runHelperRole = func() {
+		if role := os.Getenv(helperVariable); role != "" {
+			os.Exit(helper(role, os.Getenv("ERGO_STORE_ROOT")))
+		}
 	}
-	os.Exit(m.Run())
 }
 
 // entryData is the content of a writer's entry n: a header with the

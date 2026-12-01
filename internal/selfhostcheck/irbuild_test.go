@@ -2053,6 +2053,8 @@ func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 			t = t[1:]
 		case strings.HasPrefix(t, "[]"):
 			t = t[2:]
+		case strings.HasPrefix(t, "..."):
+			t = t[3:] // a variadic parameter, ...T
 		default:
 			if pkg, _, ok := strings.Cut(t, "."); ok {
 				return imports[pkg] || strings.ContainsAny(t, "[]{}() ,")

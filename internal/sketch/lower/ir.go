@@ -722,6 +722,10 @@ type irExpr struct {
 	// UnitPair marks a runtime call whose Go result is (struct{}, error)
 	// although Ergo has no success value. Only the builder needs it.
 	UnitPair bool `json:"-"`
+	// Narrow marks the "mcall" that rebuilds a flat union's variant from
+	// its shared slots (asName, ir_union.go): it reads its receiver and
+	// calls and writes nothing, in memory only.
+	Narrow bool `json:"-"`
 }
 
 // irUnsupported stops an IR body: the function keeps its source body.

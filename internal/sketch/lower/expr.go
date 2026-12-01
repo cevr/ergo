@@ -464,19 +464,25 @@ func aliased(pkg *check.Package, name string) *check.TypeName {
 		if !ok || tn.Name != name {
 			continue
 		}
-		for {
-			n, ok := tn.Type.(*check.Named)
-			if !ok {
-				return tn
-			}
-			a, ok := n.Alias().(*check.Named)
-			if !ok || a.Obj == nil || a.Obj == tn {
-				return tn
-			}
-			tn = a.Obj
-		}
+		return unalias(tn)
 	}
 	return nil
+}
+
+// unalias is the TypeName tn stands for: the aliased type's own through
+// each alias of a named type, else tn.
+func unalias(tn *check.TypeName) *check.TypeName {
+	for {
+		n, ok := tn.Type.(*check.Named)
+		if !ok {
+			return tn
+		}
+		a, ok := n.Alias().(*check.Named)
+		if !ok || a.Obj == nil || a.Obj == tn {
+			return tn
+		}
+		tn = a.Obj
+	}
 }
 
 // bareRecord reads the TypeName use of a bare record value. Its checked

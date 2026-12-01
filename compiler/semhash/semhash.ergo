@@ -67,10 +67,11 @@ type SpotKind = Literal{} | Sibling{} | Imported{}
 type Spot { Kind SpotKind, At int, Text string, Key string }
 
 // Package is a package's declarations, in file then source order, with
-// the count of its rows (Nodes) and of the steps the hashing took
-// (Visits): rows walked, references followed and graph steps, at most
-// five per row (law VisitsAreLinear).
-type Package { Decls []Decl, Nodes int, Visits int }
+// the count of its rows (Nodes), of the steps the hashing took (Visits):
+// rows walked, references followed and graph steps, at most five per row
+// (law VisitsAreLinear), and of the file trees its walker took (Takes):
+// one per file, whatever the count of declarations (law TakesAreTheFiles).
+type Package { Decls []Decl, Nodes int, Visits int, Takes int }
 
 let noTop = uint32(4294967295)
 
@@ -143,7 +144,7 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 		s:       s,
 		u:       u,
 		ps:      ps,
-		p:       syntax.Parse(""),
+		files:   files,
 		f:       0,
 		x:       []byte{},
 		sh:      []byte{},
@@ -165,6 +166,7 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 		own:     []string{},
 		imports: importsOf(files),
 		visits:  0,
+		takes:   files.Len(),
 	}
 	let r = topRows{files: files, file: topFile, row: topRow}
 	let g = edgesOf(&w, r)
@@ -196,7 +198,7 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 			Spots:   w.spotsOf[i],
 		})
 	}
-	(w, r, Package{Decls: out, Nodes: nodes, Visits: w.visits})
+	(w, r, Package{Decls: out, Nodes: nodes, Visits: w.visits, Takes: w.takes})
 }
 
 // LocalNamesDoNotCount: renaming a function's parameters and locals, and
@@ -369,6 +371,18 @@ law VisitsAreLinear(picks []int) {
 	}
 	let p = Of(filesOf(srcs))
 	(p.Visits > 0) == (srcs.Len() > 0) && p.Visits <= 5*p.Nodes
+}
+
+// TakesAreTheFiles: hashing a package takes each file's tree into its
+// walker once, however many declarations the files hold and however the
+// parts interleave them.
+law TakesAreTheFiles(picks []int) {
+	let mut srcs = []string{}
+	for k in picks {
+		srcs = srcs.Append("import strings\n" + pick(ordered, k) + strings.ReplaceAll(strings.ReplaceAll(pick(renamed, k), "$a", "p"), "$b", "q"))
+	}
+	let files = filesOf(srcs)
+	Of(files).Takes == files.Len()
 }
 
 func pick[T](xs []T, i int) T { xs[((i%xs.Len())+xs.Len())%xs.Len()] }
@@ -656,7 +670,6 @@ func closePart(t mut tarjan, v int) {
 // folds in the members' sorted digests, so neither the members' order nor
 // their names count.
 func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]string) {
-	let files = r.files
 	let topFile = r.file
 	let topRow = r.row
 	for m in part {
@@ -676,7 +689,6 @@ func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]stri
 		w.self = m
 		w.own = w.own[0:0]
 		w.f = topFile[m]
-		w.p = files[topFile[m]].Parsed
 		top(w, topRow[m])
 		lx = lx.Append(digest(w.x))
 		ls = ls.Append(digest(w.sh))

@@ -48,6 +48,9 @@ func TestCensusCountsCodecText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A record's reader is IR since 96a52d1d56: the text reference keeps it
+	// a codec text body, the census's subject.
+	defer lower.SetWireReadLoweringForTest(lower.SetWireReadLoweringForTest("text"))
 	b := &censusBuilder{c: &Census{Targets: map[Domain]int{}}, byKey: map[string]*CensusFunc{}}
 	for _, d := range []Domain{Examples, Tests} {
 		c, err := lower.CensusIR(u, d == Tests)
