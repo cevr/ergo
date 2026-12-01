@@ -273,7 +273,7 @@ func queryToolSchemaOn(st orchestrate.Store) bool {
 		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
 	}
 	let n = mcp.NewNotifier(8)
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: n}, option.None) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{n}, option.None) }
 	let tr = mcpmem.New(listing)
 	let _ = RunStdioMCP(hub, n, tr)
 	mcp.Close(n)

@@ -53,14 +53,14 @@ type commitResult = commitOK{Events []board.Event} | commitStale{Actual board.Ve
 func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	let res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {
 		if expected != b.State.Version {
-			return (commitStale{Actual: b.State.Version}, b)
+			return (commitStale{b.State.Version}, b)
 		}
 		let stamped = board.Stamp(b.State, events)
 		let mut logs = b.Logs
 		for e in stamped {
 			logs = logs.Put(e.Board, logOf(memBook{State: b.State, Logs: logs}, e.Board).Append(e))
 		}
-		(commitOK{Events: stamped}, memBook{State: board.Fold(b.State, stamped), Logs: logs})
+		(commitOK{stamped}, memBook{State: board.Fold(b.State, stamped), Logs: logs})
 	})
 	match res {
 	case commitOK as ok:

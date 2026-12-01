@@ -44,7 +44,7 @@ func rpcRequestOf(r boardapi.Request) http.Request {
 		RawPath: "/rpc",
 		Query:   []http.Field{},
 		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:    http.Buffered{Text: "{\"_tag\":\"Request\",\"id\":\"a1\",\"tag\":\"\(tag)\",\"payload\":\(payload)}"},
+		Body:    http.Buffered{"{\"_tag\":\"Request\",\"id\":\"a1\",\"tag\":\"\(tag)\",\"payload\":\(payload)}"},
 	}
 }
 
@@ -60,7 +60,7 @@ func mcpRequestOf(r boardapi.Request) http.Request {
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "application/json"},
 		},
-		Body: http.Buffered{Text: "{\"jsonrpc\":\"2.0\",\"id\":\"c1\",\"method\":\"tools/call\",\"params\":{\"name\":\"\(name)\",\"arguments\":\(argText)}}"},
+		Body: http.Buffered{"{\"jsonrpc\":\"2.0\",\"id\":\"c1\",\"method\":\"tools/call\",\"params\":{\"name\":\"\(name)\",\"arguments\":\(argText)}}"},
 	}
 }
 
@@ -72,25 +72,25 @@ func withHeaders(req http.Request, extra []http.Field) http.Request {
 	http.Request{..req, Header: hdr}
 }
 
-func whoamiReq() boardapi.Request { boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: option.None}} }
+func whoamiReq() boardapi.Request { boardapi.WhoamiRequest{board.WhoamiInput{option.None}} }
 
 func postReq(text string) boardapi.Request {
-	boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: text, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}
+	boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: text, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}
 }
 
 func trustReq(subject board.ActorID) boardapi.Request {
-	boardapi.TrustUpdateRequest{Input: board.TrustUpdateInput{Subject: subject, TakesFrom: []board.ActorID{subject, "google:bob"}}}
+	boardapi.TrustUpdateRequest{board.TrustUpdateInput{Subject: subject, TakesFrom: []board.ActorID{subject, "google:bob"}}}
 }
 
 func grantReq() boardapi.Request {
-	boardapi.GrantCreateRequest{Input: board.GrantCreateInput{
+	boardapi.GrantCreateRequest{board.GrantCreateInput{
 		Board:      option.None,
 		Principals: []board.PrincipalMatch{board.MatchAllServices},
-		Rules:      []board.GrantRule{board.GrantRule{Pattern: "dev", Effect: board.Allows{Perms: []board.Permission{board.PermRead}}}},
+		Rules:      []board.GrantRule{board.GrantRule{Pattern: "dev", Effect: board.Allows{[]board.Permission{board.PermRead}}}},
 	}}
 }
 
-func boardCreateReq(name string) boardapi.Request { boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: name}} }
+func boardCreateReq(name string) boardapi.Request { boardapi.BoardCreateRequest{board.BoardCreateInput{name}} }
 
 func runAccess(store memory.Store, f func(srv Server) bool needs time.Scheduler) bool {
 	let clock = time.NewManual(1000)

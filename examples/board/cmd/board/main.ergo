@@ -93,7 +93,7 @@ func parseServeFlags(args []string, defaults serveFlags) serveFlags fails os.Exi
 		let a = args[i]
 		let (name, inline) = if strings.HasPrefix(a, "--") && strings.Contains(a, "=") {
 			let at = strings.Index(a, "=")
-			let v option.Option[string] = option.Some[string]{Value: a[at+1:]}
+			let v option.Option[string] = option.Some[string]{a[at+1:]}
 			(a[0:at], v)
 		} else {
 			let none option.Option[string] = option.None
@@ -218,12 +218,12 @@ func parsesAsCommand(args []string) bool {
 }
 
 func unreachable(client boardrpc.Client, where string, line []string) option.Option[api.Output] {
-	let _ = boardrpc.WhoamiChecked(client, board.WhoamiInput{Board: option.None}) catch {
+	let _ = boardrpc.WhoamiChecked(client, board.WhoamiInput{option.None}) catch {
 	case rpc.Transport as t:
 		if strings.Contains(t.Reason, "status 401") {
-			return option.Some[api.Output]{Value: unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")}
+			return option.Some[api.Output]{unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")}
 		}
-		return option.Some[api.Output]{Value: api.Output{Out: "", Err: "no board server answers at \(where): \(t.Reason)\n", Code: 1}}
+		return option.Some{api.Output{Out: "", Err: "no board server answers at \(where): \(t.Reason)\n", Code: 1}}
 	case board.Unauthenticated, board.Gone, board.BoardNotFound, board.StoreFailed:
 		return option.None
 	}

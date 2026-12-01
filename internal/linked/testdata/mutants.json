@@ -18,6 +18,56 @@
       "to": "\t\tif false && hex.EncodeToString(sum[:]) != want {\n",
       "rule": "A stamp vouches only for files whose bytes hash as stamped (a hand edit of a generated file is a miss).",
       "killers": ["internal/linked:TestStampVouchesOnlyForItsGeneration"]
+    },
+    {
+      "name": "linked-compiler-not-pinned",
+      "origin": "wf10 STAGE0-FREEZE",
+      "file": "internal/linked/stamp.go",
+      "decl": "Lags",
+      "from": "\tcase strings.HasPrefix(rel, \"compiler/\"):\n\t\treturn true\n",
+      "to": "\tcase strings.HasPrefix(rel, \"compiler/\"):\n\t\treturn false\n",
+      "rule": "An edit of compiler/** leaves the generator digest: the checked-in generation is the pinned stage0.",
+      "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
+    },
+    {
+      "name": "linked-std-ergo-not-pinned",
+      "origin": "wf10 STAGE0-FREEZE",
+      "file": "internal/linked/stamp.go",
+      "decl": "Lags",
+      "from": "\t\treturn !strings.HasSuffix(rel, \".go\") && !strings.HasSuffix(rel, \".s\")\n",
+      "to": "\t\treturn false\n",
+      "rule": "An edit of std/** Ergo leaves the generator digest.",
+      "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
+    },
+    {
+      "name": "linked-snapshot-not-pinned",
+      "origin": "wf10 STAGE0-FREEZE",
+      "file": "internal/linked/stamp.go",
+      "decl": "Lags",
+      "from": "\tcase rel == \"internal/stage0front/stdsnap/std.snap\", rel == \"internal/stage0front/stdsnap_gen.go\":\n\t\treturn true\n",
+      "to": "",
+      "rule": "The std snapshot a std commit's tools rewrite leaves the generator digest (else linked runs twice per landing).",
+      "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
+    },
+    {
+      "name": "linked-std-go-pinned",
+      "origin": "wf10 STAGE0-FREEZE",
+      "file": "internal/linked/stamp.go",
+      "decl": "Lags",
+      "from": "\t\treturn !strings.HasSuffix(rel, \".go\") && !strings.HasSuffix(rel, \".s\")\n",
+      "to": "\t\treturn true\n",
+      "rule": "std's Go source is the generator's code: its edit changes the generator digest.",
+      "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
+    },
+    {
+      "name": "linked-lags-everything",
+      "origin": "wf10 STAGE0-FREEZE",
+      "file": "internal/linked/stamp.go",
+      "decl": "Lags",
+      "from": "\t}\n\treturn false\n",
+      "to": "\t}\n\treturn true\n",
+      "rule": "An edit of the generator's Go without a regeneration changes the generator digest, so TestLinkedGoIsFresh fails.",
+      "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
     }
   ]
 }

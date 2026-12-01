@@ -439,7 +439,7 @@ func buildGrants(specs []int) []Grant {
 		out = out.Append(Grant{
 			ID:         "g\(i + 1)",
 			Principals: []PrincipalMatch{m},
-			Rules:      []GrantRule{GrantRule{Pattern: pat, Effect: if deny { Denies } else { Allows{Perms: allow} }}},
+			Rules:      []GrantRule{GrantRule{Pattern: pat, Effect: if deny { Denies } else { Allows{allow} }}},
 			CreatedBy:  "system",
 			CreatedAt:  0,
 			Revision:   1,
@@ -482,7 +482,7 @@ law EveryoneAloneAdmitsNoService(chanIdx int) {
 		Grant{
 			ID:         "g1",
 			Principals: []PrincipalMatch{MatchEveryone},
-			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: AllPermissions()}}},
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{AllPermissions()}}},
 			CreatedBy:  "system",
 			CreatedAt:  0,
 			Revision:   1,

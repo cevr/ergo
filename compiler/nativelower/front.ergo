@@ -512,7 +512,7 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 			}
 		}
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
-		let lowered = lower.PackageInProgram(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, "", direct, shapes, plan, folds)
+		let lowered = lower.PackageInProgram(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{depsOf(p, at, index)}, "", direct, shapes, plan, folds)
 		for st in lowered.Stops {
 			let (name, names) = stopName(d, st)
 			stops = stops.Append(frontStop{unit: out.Len(), name: name, why: "the lowering stops at offset \(st.At): \(st.Cause)", names: names})
