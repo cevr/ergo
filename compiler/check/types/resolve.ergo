@@ -1650,7 +1650,7 @@ func IsKnownTypeName(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 				for dn in topDecls(fp) {
 					if syntax.KindOf(fp.Tree, dn) == syntax.KTypeDecl {
 						let td = syntax.TypeDeclOf(fp.Tree, dn)
-						if nameText(fp, td.Name) == nm && hasAliasDirective(fp, td.Doc) {
+						if nameText(fp, td.Name) == nm && syntax.HasAliasDirective(fp, td.Doc) {
 							return true
 						}
 					}

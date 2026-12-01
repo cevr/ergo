@@ -21,7 +21,7 @@ func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.ContextDecl as cd:
 				ctxs = ctxs.Append(bind.PNodeOf(ps, f, cd.Name))

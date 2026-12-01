@@ -82,6 +82,8 @@ func declareImport(s mut store.Store, f int, id dense.ID[syntax.Node], text stri
 // Go import (import go PATH), which no Ergo package answers.
 type importSpec { path string, name string, isGo bool }
 
+// importOf is the import is reads: import go [ALIAS] PATH has the go word
+// as its NamePos, with an alias or without.
 func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
 	let path = strings.TrimRight(strings.TrimLeft(nodeText(p, is.Path), "\""), "\"")
 	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
@@ -91,7 +93,6 @@ func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
 			last = last[0:dot]
 		}
 	}
-	// import go [ALIAS] PATH: the go word is its NamePos, an alias or not.
 	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	match dense.Unpack(is.Name) {
 	case option.Some{n}:
@@ -346,28 +347,13 @@ func patternNames(s mut store.Store, p syntax.Parsed, f int, x dense.ID[syntax.N
 	}
 }
 
-// hasAliasDirective reports whether doc comment group g carries a
-// `// ergo:alias <target>` re-export directive.
-func hasAliasDirective(p syntax.Parsed, g int) bool {
-	if g < 0 {
-		return false
-	}
-	let src = syntax.SourceOf(p)[syntax.GroupPos(p, g):syntax.GroupEnd(p, g)]
-	for l in strings.Split(src, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "// ergo:alias ") {
-			return true
-		}
-	}
-	false
-}
-
 // collectDecl puts the declarations of one top-level declaration row.
 func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.Node]) {
 	match syntax.ViewOf(p.Tree, d) {
 	case syntax.FuncDecl as fd:
 		declare(s, p, f, fd.Name, 1)
 	case syntax.TypeDecl as td:
-		if hasAliasDirective(p, td.Doc) {
+		if syntax.HasAliasDirective(p, td.Doc) {
 			return
 		}
 		declare(s, p, f, td.Name, 3)

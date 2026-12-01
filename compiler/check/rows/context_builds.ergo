@@ -112,7 +112,8 @@ func entryKeys(env rowEnv, k expr.Pkg, f int, key dense.ID[syntax.Node]) []dense
 
 // entryFails walks the entries of the named context cd as its build: a
 // try there escapes to the context, whose header's fails row must list
-// what it raises.
+// what it raises; and the capabilities a provider charges are those its
+// header's needs row lists or its own entries provide (Context 5).
 func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int, cd syntax.ContextDecl, bodyCap uint32) []diag.Diag {
 	let p = k.Parsed[f]
 	let cname = srcOf(p, cd.Name)
@@ -152,13 +153,9 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 	if w.meter.Out {
 		return out
 	}
-	// What the header's needs row lists, and what the context's own
-	// entries provide (each is built from the others: Context 5).
 	let (listed, embeds) = provided(env, k, f, cd)
 	for st in w.sites {
 		if st.kind == kUses && !st.lit && !embeds {
-			// A capability the build charges that the header's needs row
-			// does not list (rows.go charge, a context target).
 			for e in st.extra {
 				if !slices.Contains(listed, e) {
 					let cap = types.Text(s, names, e)
@@ -234,7 +231,6 @@ func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[synta
 		}
 	case _:
 	}
-	// colour: 0 white, 1 grey, 2 black.
 	let mut colour = slices.Repeat([]int{0}, es.Len())
 	let mut out = []diag.Diag{}
 	for i in 0..es.Len() {

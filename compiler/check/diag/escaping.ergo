@@ -19,7 +19,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
 				continue
 			}
