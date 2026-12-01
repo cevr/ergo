@@ -133,6 +133,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("env-held-forms", func(t *testing.T) { envHeldForms(t, ctx, cli, tool, tmp) })
 	t.Run("DefectFramesAgreeWithGoRoute", func(t *testing.T) { defectFramesAgree(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("host", func(t *testing.T) { hostCorpus(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("self-built-build", func(t *testing.T) { selfBuiltBuild(t, ctx, cli, tmp, corpus, entries) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {

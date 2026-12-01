@@ -658,11 +658,6 @@ law DirectRetryAndNoRetryAfterDeltaLaw() {
 	checkRetryAndNoRetryAfterDelta()
 }
 
-// DirectRetryAndNoRetryAfterDeltaTest verifies pre-delta retry succeeds while post-delta failure aborts immediately without re-asking.
-test DirectRetryAndNoRetryAfterDeltaTest {
-	assert checkRetryAndNoRetryAfterDelta()
-}
-
 func checkParallelBatchBarrierAndCompaction() bool {
 	let (mem, script, kport) = setupDirectTestEnv() catch {
 	case fstest.BadFixture:
@@ -709,11 +704,6 @@ func checkParallelBatchBarrierAndCompaction() bool {
 // DirectParallelBatchBarrierAndCompactionLaw verifies parallel read batching, write barrier, guard enforcement, and compaction.
 law DirectParallelBatchBarrierAndCompactionLaw() {
 	checkParallelBatchBarrierAndCompaction()
-}
-
-// DirectParallelBatchBarrierAndCompactionTest exercises parallel read batching, write barrier, guard enforcement, and between-turn compaction.
-test DirectParallelBatchBarrierAndCompactionTest {
-	assert checkParallelBatchBarrierAndCompaction()
 }
 
 func checkSubagentAndDriverGate() bool {
@@ -795,9 +785,4 @@ func checkSubagentAndDriverGate() bool {
 // DirectSubagentAndDriverGateLaw verifies child ParentThreadID linkage, open-handle hand-back refusal, and AntigravityDirect refusal.
 law DirectSubagentAndDriverGateLaw() {
 	checkSubagentAndDriverGate()
-}
-
-// DirectSubagentAndDriverGateTest tests recursive subagent ParentThreadID linkage, open-handle hand-back refusal, and AntigravityDirect refusal.
-test DirectSubagentAndDriverGateTest {
-	assert checkSubagentAndDriverGate()
 }

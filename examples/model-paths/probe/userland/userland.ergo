@@ -13,7 +13,3 @@ law UserlandBoundedEvidence() {
 	})
 	true
 }
-
-law UserlandFiniteProof() {
-	2*3 == 6
-}
