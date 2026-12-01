@@ -266,8 +266,10 @@ func newHresImporterOf(t *testing.T, stale bool) hresImporter {
 	})}
 }
 
+// Import gives std's packages: a binding imports std core and option
+// since 8b05050a88 (its qualified names); no other Ergo package exists.
 func (hresImporter) Import(path string) (*check.Package, error) {
-	return nil, fmt.Errorf("no Ergo package %s", path)
+	return check.Std.Import(path)
 }
 
 func (h hresImporter) GoBindings() *check.GoBindings { return h.set }
