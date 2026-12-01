@@ -23,16 +23,19 @@ import (
 // CLI's executable, and its run, give the corpus executable's stdout,
 // stderr and exit status; a program the route refused (NAME.refused) is
 // refused with that refusal's text, exit 1 and no output file. A program
-// only the Go-written IR route builds (headKinds: it imports std) is
-// refused by name and writes no file: the self-built build never reports
-// a program it did not build.
+// only the Go-written IR route built (headKinds: it imports std) builds
+// and agrees with the corpus executable the same way, or is refused by
+// name and writes no file: the self-built build never reports a program
+// it did not build. The count that builds and agrees is at least
+// selfBuiltFloor, which only rises, so a program that built cannot fall
+// back to a refusal unseen.
 //
 // Mutants: cmd-ergo-build-stub-banner, selfhost-test-runner-cmd-run-masks-child-exit, cmd-ergo-import-left-out.
 func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) {
 	self := selfHostedCLI(t, ctx, cli)
 	env := []string{"PATH=/usr/bin:/bin", "ERGO_CACHE=" + filepath.Join(tmp, "self-cache")}
 	entryNeedsRefused(t, ctx, cli, self, tmp, env)
-	built, refused, irOnly := 0, 0, 0
+	built, refused, irOnly, irBuilt := 0, 0, 0, 0
 	// The modules sit below a folder that holds the repository's std, so
 	// the self-built CLI checks a std import as it does in the repository
 	// and an IR-route-only program meets the route's own first refusal.
@@ -54,9 +57,14 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		}
 		_, statErr := os.Stat(out)
 		if slices.Contains(headKinds, e.Kind) {
+			if bst == 0 && statErr == nil {
+				irBuilt++
+				selfBuiltAgrees(t, ctx, self, mod, env, corpus, e, out)
+				continue
+			}
 			irOnly++
 			if bst != 1 || statErr == nil || berr == "" {
-				t.Fatalf("%s (only the IR route builds it): self-built build: status %d, stdout %q, stderr %q, output written %v; want a refusal and no file", e.Name, bst, bout, berr, statErr == nil)
+				t.Fatalf("%s (only the IR route built it): self-built build: status %d, stdout %q, stderr %q, output written %v; want a build or a refusal and no file", e.Name, bst, bout, berr, statErr == nil)
 			}
 			reason := strings.TrimSpace(strings.SplitN(berr, "\n", 2)[0])
 			if irReasons[reason] == nil {
@@ -77,29 +85,42 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		if bst != 0 || statErr != nil {
 			t.Fatalf("%s: self-built build: status %d, stdout %q, stderr %q; the native route builds it\nsource:\n%s", e.Name, bst, bout, berr, readText(t, filepath.Join(corpus, e.Name+".ergo")))
 		}
-		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(corpus, e.Name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sout, serr, sst, err := boundedRun(t, ctx, out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sout != nout || serr != nerr || sst != nst {
-			t.Fatalf("%s: self-built: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q\nsource:\n%s", e.Name, sst, sout, serr, nst, nout, nerr, readText(t, filepath.Join(corpus, e.Name+".ergo")))
-		}
-		rout, rerr, rst, err := selfRun(ctx, self, mod, env, "run", ".")
-		if err != nil {
-			t.Fatalf("%s: self-built run: %v", e.Name, err)
-		}
-		if rout != nout || rerr != nerr || rst != runStatus(nst) {
-			t.Fatalf("%s: self-built run: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q", e.Name, rst, rout, rerr, nst, nout, nerr)
-		}
+		selfBuiltAgrees(t, ctx, self, mod, env, corpus, e, out)
 	}
 	if built == 0 || refused+irOnly == 0 {
 		t.Fatalf("the corpus held %d built, %d refused and %d IR-route programs: the property saw no built or no refused program", built, refused, irOnly)
 	}
-	t.Logf("self-built build: %d built and agreeing, %d refused as the source route refuses them, %d refused (IR route only)", built, refused, irOnly)
+	t.Logf("self-built build: %d built and agreeing (%d of them IR-route programs), %d refused as the source route refuses them, %d refused (IR route only)", built+irBuilt, irBuilt, refused, irOnly)
+	if built+irBuilt < selfBuiltFloor {
+		t.Fatalf("self-built build: %d programs built and agree, below the floor of %d: a program that built stopped building", built+irBuilt, selfBuiltFloor)
+	}
+	if built+irBuilt > selfBuiltFloor {
+		t.Logf("self-built build: %d programs build, above the floor of %d: raise selfBuiltFloor", built+irBuilt, selfBuiltFloor)
+	}
+}
+
+const selfBuiltFloor = 145
+
+func selfBuiltAgrees(t *testing.T, ctx context.Context, self, mod string, env []string, corpus string, e nativeEntry, out string) {
+	t.Helper()
+	nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(corpus, e.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sout, serr, sst, err := boundedRun(t, ctx, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sout != nout || serr != nerr || sst != nst {
+		t.Fatalf("%s: self-built: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q\nsource:\n%s", e.Name, sst, sout, serr, nst, nout, nerr, readText(t, filepath.Join(corpus, e.Name+".ergo")))
+	}
+	rout, rerr, rst, err := selfRun(ctx, self, mod, env, "run", ".")
+	if err != nil {
+		t.Fatalf("%s: self-built run: %v", e.Name, err)
+	}
+	if rout != nout || rerr != nerr || rst != runStatus(nst) {
+		t.Fatalf("%s: self-built run: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q", e.Name, rst, rout, rerr, nst, nout, nerr)
+	}
 }
 
 // logReasons logs the IR-route-only programs by the self-built build's
