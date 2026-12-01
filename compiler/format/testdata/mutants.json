@@ -1,0 +1,15 @@
+{
+  "about": "compiler/format: the Ergo formatter; PrintParsed prints a tree its caller already parsed (ergo check parses each file once).",
+  "mutants": [
+    {
+      "name": "format-printparsed-prints-failed-parse",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\tif parsed.Failed {\n\t\treturn SyntaxFailure{",
+      "to": "\tif false {\n\t\treturn SyntaxFailure{",
+      "rule": "A file that does not parse is refused, never printed: ergo fmt and ergo check leave it as it is.",
+      "killers": ["compiler/cmd/ergo:CheckAllAgreesWithParts"]
+    }
+  ]
+}

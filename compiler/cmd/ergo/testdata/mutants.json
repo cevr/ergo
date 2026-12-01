@@ -448,7 +448,7 @@
       "name": "cai-lint-copies-unsaved",
       "origin": "wf10 CHECK-ALL-IN-ONE r2",
       "file": "compiler/cmd/ergo/checkall.ergo",
-      "decl": "CheckAll",
+      "decl": "saveCopies",
       "from": "\t\tcopystore.Save(saveTo, entries)\n",
       "to": "",
       "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",

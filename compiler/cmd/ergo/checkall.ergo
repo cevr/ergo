@@ -875,6 +875,24 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 	(*counts).Rewritten = (*counts).Rewritten + 1
 }
 
+// saveCopies keeps in lint's copy store the PackageCopies of the
+// packages prepare read (done), before lint runs: the entries live only
+// here, so none of them is held while the type check allocates.
+func saveCopies(run CheckRun, memo copystore.Memo, lintStore driver.PkgStore, done Map[string, lintPackageRead]) needs fs.Files | fs.Writes {
+	let mut entries = []copystore.Entry{}
+	for _, r in done {
+		match r.Entry {
+		case option.Some{e}:
+			entries = entries.Append(e)
+		case option.None:
+		}
+	}
+	if entries.Len() > 0 {
+		let saveTo = if memo.Path == "" && run.Copies.Dir != "" { copystore.Load(run.Copies, lintStore.Root) } else { memo }
+		copystore.Save(saveTo, entries)
+	}
+}
+
 // CheckAll is `ergo check` of opts in workDir: every file of the checked
 // packages read once and parsed at most once, then the format, lint and
 // type-check requests over them, each answered from run's store when its
@@ -934,14 +952,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	let mut done = Map[string, lintPackageRead]{}
 	let memo = if lintReads && copiesOnly && !run.Fresh { copystore.Load(run.Copies, lintStore.Root) } else { copystore.NoMemo() }
 	prepare(run, groupsOf(run, srcs, at, lintStore, lintReads), &srcs, keep, lintStore, copiesOnly, memo, workDir, &done, &rewritten, &left, &counts)
-	let mut entries = []copystore.Entry{}
-	for _, r in done {
-		match r.Entry {
-		case option.Some{e}:
-			entries = entries.Append(e)
-		case option.None:
-		}
-	}
+	saveCopies(run, memo, lintStore, done)
 	let mut lintPassed = true
 	// Lint runs before the type check: its package reads (done) die with
 	// it, so the two never hold their working sets at once.
@@ -1023,10 +1034,6 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		lintPassed = lr.Passed
 	}
 	done = Map[string, lintPackageRead]{}
-	if entries.Len() > 0 {
-		let saveTo = if memo.Path == "" && run.Copies.Dir != "" { copystore.Load(run.Copies, lintStore.Root) } else { memo }
-		copystore.Save(saveTo, entries)
-	}
 	let rep = if run.Select.Types {
 		try typeCheck(run, store, at, &srcs, workDir, stdDir, std, &counts)
 	} else {
