@@ -107,7 +107,14 @@ func observe(root string, std string, pkgs []Source, result string) string needs
 		return "refused " + r.Why
 	}
 	let entry = if result == "main" { "main" } else { "Main" }
-	let prog = fromcheck.Program(p, "prog", entry) catch {
+	let rows = fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "refused cannot read \(std)/native.externs"
+	}) catch {
+	case fromcheck.Refused as r:
+		return "refused " + r.Why
+	}
+	let prog = fromcheck.Program(p, "prog", entry, rows) catch {
 	case fromcheck.Refused as r:
 		return "refused " + r.Why
 	}
@@ -340,7 +347,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(dir)"}
 	}
-	let stdDir = filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"})
+	let stdDir = filepath.Join([]string{filepath.Clean(st.Root), "std"})
 	let (r, p) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError:
 		return os.Exit{Code: 1, Message: "nb2: import cycle"}
@@ -352,6 +359,14 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
 	let mut pb = fromcheck.NewPb(p, false)
+	let rows = fromcheck.Rows(fs.Files.ReadFile(stdDir + "/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(stdDir)/native.externs"}
+	}) catch {
+	case fromcheck.Refused as bad:
+		return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
+	}
+	fromcheck.SetRows(&pb, rows)
 	let mut total = 0
 	let mut lowered = 0
 	let mut causes = Map[string, int]{}

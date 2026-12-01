@@ -2,11 +2,13 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 let basicNames = []string{"bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "byte", "rune"}
 
@@ -15,11 +17,22 @@ let basicNames = []string{"bool", "string", "int", "int8", "int16", "int32", "in
 // with the type arguments it inferred.
 func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
 	let tr = fb.p.Tree
-	if dense.Unpack(ce.Trailing) != option.None {
-		return refuse("call: trailing block")
+	let trailing = dense.Unpack(ce.Trailing)
+	if trailing != option.None && ce.TrailingFunc {
+		return refuse("call: a trailing func literal")
 	}
 	let ix = dense.SideOf(fb.callAt, pnode(*fb, n))
 	if ix == 0 {
+		match trailing {
+		case option.Some as b:
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && text(*fb, ce.Fun) == "with" {
+				return try withCall(pb, fb, n, ce, b.Value, want)
+			}
+		case option.None:
+		}
+		if trailing != option.None {
+			return refuse("call: trailing block of an unresolved call (\(kindName(*fb, ce.Fun)))")
+		}
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
 	let to = fb.d.T.Calls[ix-1]
@@ -44,11 +57,9 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return refuse("call: callee has no signature")
 	}
 	let np = ops.Len() - 3
-	if !emptyRow(s, ops[np+2]) {
-		return refuse("call: callee needs capabilities")
-	}
-	if np != argNodes.Len() {
-		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
+	let nblock = if trailing != option.None { 1 } else { 0 }
+	if np != argNodes.Len()+nblock {
+		return refuse("call: \(argNodes.Len() + nblock) arguments for \(np) parameters")
 	}
 	let mut targs = []int{}
 	let ii = dense.SideOf(fb.instAt, pnode(*fb, n))
@@ -72,6 +83,12 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
 	}
+	match trailing {
+	case option.Some as b:
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
+	case option.None:
+	}
+	args = args.Concat(try capArgs(pb, fb, ops[np+2]))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	let r = try funcRef(pb, pkg, fi, targs)
@@ -113,6 +130,52 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 	}
 }
 
+// instanceKey is the key of function fn of the package at path
+// instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
+// so two newtypes of one layout share one instance.
+func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
+	let mut ks = []string{}
+	for t in targs {
+		ks = ks.Append(mir.LayoutKey(tab, t))
+	}
+	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
+}
+
+// TenNewtypesOneInstance: ten records, each holding one uint32 under a
+// name of its own, as the type argument of one generic function make one
+// mir function, and a record of an int makes another.
+law TenNewtypesOneInstance() {
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, rows: Map[string, nativert.Row]{}}
+	let u = mir.Int(&pb.tab, 4, false)
+	let mut same = true
+	for i in 0..10 {
+		let t = mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KRecord, Name: "N\(i)", Fields: []mir.Field{mir.Field{Name: "v\(i)", T: u, Off: 0}}, Key: "p.N\(i)"})
+		let r = funcRef(&pb, 0, 0, []int{t}) catch {
+		case Refused:
+			return false
+		}
+		same = same && r == 0
+	}
+	let w = mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KRecord, Name: "W", Fields: []mir.Field{mir.Field{Name: "v", T: mir.TInt, Off: 0}}, Key: "p.W"})
+	let other = funcRef(&pb, 0, 0, []int{w}) catch {
+	case Refused:
+		return false
+	}
+	same && other == 1 && pb.funcs.Len() == 2
+}
+
+// instanceOf is the declaration (its package's path and its name) and the
+// type arguments of t, an instance of a generic type (of the package at
+// or an import) or a type of an import.
+func instanceOf(pb Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
+	let s = d.S
+	let o = store.OriginOfType(s, t)
+	if store.KindOfType(s, t) == store.KInstance && o.Import == uint32(0) {
+		return (pb.paths[at], store.DeclText(s, int(o.Decl)), store.OperandsOf(s, t))
+	}
+	expr.ImportedRec(s, d.K, t)
+}
+
 // calleeOf is the package and function index of a resolved callee.
 func calleeOf(pb mut Pb, fb Fb, f expr.Fn) (int, int) fails Refused {
 	let dep = expr.DepOf(f)
@@ -146,15 +209,50 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
 		}
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, ce.Fun)) {
+		case bind.Declared as dc:
+			if fb.vars.Get(dense.Index(dc.At)) != option.None {
+				return try valueCall(pb, fb, n, ce)
+			}
+		case _:
+		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
 		let name = text(*fb, se.Sel)
+		match capCallOf(*fb, n) {
+		case option.Some as t:
+			return try capCall(pb, fb, n, ce, t.Value, name)
+		case option.None:
+		}
 		let rt = optType(pb, *fb, se.X)
+		if rt >= 0 && funcField(*pb, rt, name) {
+			return try valueCall(pb, fb, n, ce)
+		}
 		if rt >= 0 {
 			return try seqMethod(pb, fb, ce, se, name, rt)
 		}
+		match try goCall(pb, fb, n, ce, se) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		return refuse("call: unresolved selector \(name)")
 	case _:
-		refuse("call: of a value (first-class function)")
+		try valueCall(pb, fb, n, ce)
 	}
+}
+
+// funcField is whether the record type t has a field name of a function
+// type.
+func funcField(pb Pb, t int, name string) bool {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KRecord {
+		return false
+	}
+	for f in tt.Fields {
+		if f.Name == name && pb.tab.Types[f.T].Kind == mir.KFunc {
+			return true
+		}
+	}
+	false
 }

@@ -231,6 +231,14 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
 			}
+		} else if op >= mir.OClosure && op <= mir.OCallClo {
+			let s = polyStep(m, ins, &ls)
+			if s.Ret {
+				return s.R
+			}
+			if s.Jump >= 0 {
+				pc = m.labels[fi][s.Jump]
+			}
 		} else {
 			return defect("nb2 interp: unknown op \(op)")
 		}

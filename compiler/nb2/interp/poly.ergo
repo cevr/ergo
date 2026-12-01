@@ -1,0 +1,46 @@
+import compiler/nb2/mir
+
+// step is how one of POLY's ops ended: go on (Jump -1), go to label
+// Jump, or return R (Ret).
+type step { Jump int, Ret bool, R Result }
+
+func goOn() step { step{Jump: -1, Ret: false, R: defect("")} }
+
+func stop(r Result) step { step{Jump: -1, Ret: true, R: r} }
+
+// polyStep runs ins, an op of mir's POLY block: a closure is its
+// function's index in N and its captures in Xs, so an OFuncRef's value
+// is a closure of no captures.
+func polyStep(m mut Machine, ins mir.Ins, ls mut []V) step {
+	if ins.Op == mir.OClosure {
+		let mut xs = []V{}
+		for x in ins.Xs {
+			xs = xs.Append((*ls)[x])
+		}
+		(*ls)[ins.D] = V{..unit(), N: ins.A, Xs: xs}
+		return goOn()
+	}
+	if ins.Op == mir.OCallClo {
+		let c = (*ls)[ins.A]
+		let mut vs = c.Xs
+		for x in ins.Xs {
+			vs = vs.Append((*ls)[x])
+		}
+		let r = Call(m, c.N, vs)
+		if r.Kind == RDefect {
+			return stop(r)
+		}
+		if r.Kind == RFail {
+			if ins.B < 0 {
+				return stop(defect("nb2 interp: unhandled failure"))
+			}
+			(*ls)[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
+			return step{Jump: ins.B, Ret: false, R: r}
+		}
+		if ins.D >= 0 {
+			(*ls)[ins.D] = r.V
+		}
+		return goOn()
+	}
+	stop(defect("nb2 interp: unknown op \(ins.Op)"))
+}
