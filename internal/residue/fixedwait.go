@@ -86,15 +86,18 @@ func TestsWaitNoFixedTime(t TB) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			consts := map[string]ast.Expr{}
-			for k, text := range table.values {
-				e, err := parser.ParseExpr(text)
-				if err != nil {
-					t.Fatalf("%s: the kept value of %s does not parse: %v", d, k, err)
+			if table.exprs == nil {
+				table.exprs = map[string]ast.Expr{}
+				for k, text := range table.values {
+					e, err := parser.ParseExpr(text)
+					if err != nil {
+						t.Fatalf("%s: the kept value of %s does not parse: %v", d, k, err)
+					}
+					table.exprs[k] = e
 				}
-				consts[k] = e
+				tables[d] = table
 			}
-			return fixedWaits(t, name, src, consts)
+			return fixedWaits(t, name, src, table.exprs)
 		})
 		for _, w := range waits {
 			key := name + "\t" + w.Function
@@ -116,6 +119,7 @@ func TestsWaitNoFixedTime(t TB) {
 type dirDurations struct {
 	values map[string]string
 	digest string
+	exprs  map[string]ast.Expr // values parsed, once a test file of the directory reruns
 }
 
 // dirTable is the table of files (one directory), merged in file order as

@@ -353,7 +353,15 @@ func SpecCitationsResolve(t TB) {
 				if err != nil || !strings.Contains(string(data), ".md, ") {
 					return nil
 				}
-				return specCitation.FindAllStringSubmatch(string(data), -1)
+				// A citation lies inside one line (the pattern takes no
+				// newline), so only the lines that hold ".md, " are matched.
+				var out [][]string
+				for line := range strings.SplitSeq(string(data), "\n") {
+					if strings.Contains(line, ".md, ") {
+						out = append(out, specCitation.FindAllStringSubmatch(line, -1)...)
+					}
+				}
+				return out
 			}); len(c) > 0 {
 				cites[f] = c
 			}
