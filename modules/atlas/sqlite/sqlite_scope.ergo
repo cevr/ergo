@@ -352,6 +352,8 @@ func loadScopeTx(env memory.Envelope) memory.State fails memory.StoreFailed need
 		try loadUnitScopeTx(s7, memory.UnitCommandRun(env.Command))
 	case memory.CmdRecordPlanStep, memory.CmdTakeLandLease, memory.CmdReleaseLandLease:
 		try loadPlanScopeTx(s7, memory.PlanCommandPlan(env.Command))
+	case memory.CmdRecordExperiment, memory.CmdTakeMeasureSlot, memory.CmdGiveMeasureSlot:
+		try loadExperimentScopeTx(s7, env.Command)
 	case _:
 		s7
 	}

@@ -131,6 +131,7 @@ docs/specs/atlas/kernel/units.md	-	historical kernel-wake units folded into atla
 docs/specs/atlas/machines.md	-	checked Ergo state machines, invariants, witnesses, and mutant coverage for atlas
 docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, OpenCode, fx, Pi, Tardigrade, Prime Agent, and gent
 docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
+docs/specs/atlas/rex-osc.md	-	atlas on Rex's Program Status (OSC 7501) and Program Resume (OSC 7577): the pages' grammar, what atlas writes, where the relayed summary differs
 docs/specs/atlas/spec.md	-	atlas multi-machine harness specification (Meta and Direct paths, pool, kernel, TUI, restart durability)
 docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code for external harness adapters
 docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out

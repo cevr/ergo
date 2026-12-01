@@ -1,0 +1,82 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/memory
+import slices
+import strings
+
+// UnitFile is one of an experiment unit's own files (its prompt, its ideas) as a resumed agent reads it.
+type UnitFile {
+	Name string,
+	Text string,
+}
+
+// ContextBytes is the most a resumed agent's context takes.
+func ContextBytes() int { 16384 }
+
+// TailRecords is how many of the log's last records the context shows.
+func TailRecords() int { 50 }
+
+// ContextFiles are the unit's files the context is built from, in its folder.
+func ContextFiles() []string { []string{"prompt.md", "ideas.md"} }
+
+// cut is at most n bytes of s from its start (from its end when fromEnd), never splitting a character, with a note of what was cut.
+func cut(s string, n int, fromEnd bool) string {
+	if s.Len() <= n {
+		return s
+	}
+	let note = "\n[\(s.Len() - n) bytes cut]\n"
+	let keep = if n > note.Len() { n - note.Len() } else { 0 }
+	if fromEnd {
+		note + strings.ToValidUTF8(s.Slice(s.Len()-keep, s.Len()), "")
+	} else {
+		strings.ToValidUTF8(s.Slice(0, keep), "") + note
+	}
+}
+
+// ResumeContext is what an experiment agent reads after its context was compacted, built by atlas from the unit's files and its log, never from a model's summary: each file (by name, in name order, each held to a quarter of the bound from its start), the unit's status at nowMs, and the log's last records (held to what is left, from its end, so the newest records stay). It is at most ContextBytes long.
+func ResumeContext(unit string, files []UnitFile, log []memory.ExpRecord, nowMs int64) string {
+	let share = ContextBytes() / 4
+	let sorted = slices.SortFunc(slices.Clone(files), func(a UnitFile, b UnitFile) int { strings.Compare(a.Name, b.Name) })
+	let mut head = "# Experiment \(unit)\n"
+	for _, f in sorted {
+		head = head + "\n## \(f.Name)\n" + cut(f.Text, share, false) + "\n"
+	}
+	head = head + "\n## Status\n" + StatusLine(Status(log, nowMs)) + "\n\n## Log (last \(TailRecords()) records)\n"
+	let from = if log.Len() > TailRecords() { log.Len() - TailRecords() } else { 0 }
+	let mut lines = []string{}
+	for i in from..log.Len() {
+		lines = lines.Append(RecordLine(log[i]))
+	}
+	let body = strings.Join(lines, "\n") + "\n"
+	let room = ContextBytes() - head.Len()
+	cut(head+cut(body, if room > 0 { room } else { 0 }, true), ContextBytes(), false)
+}
+
+// ReadContext is ResumeContext of the unit's files in dir (a missing file is read as empty).
+func ReadContext(unit string, dir string, log []memory.ExpRecord, nowMs int64) string needs fs.Files {
+	let mut files = []UnitFile{}
+	for _, name in ContextFiles() {
+		let text = fs.Files.ReadFile(dir + "/" + name) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			""
+		}
+		files = files.Append(UnitFile{Name: name, Text: text})
+	}
+	ResumeContext(unit, files, log, nowMs)
+}
+
+// TheContextIsAFunctionOfTheFiles: the same files and log give the same context text whatever order the files are read in, the context never exceeds its bound however large the files or the log, and it always ends with the log's newest record.
+law TheContextIsAFunctionOfTheFiles(prompt string, ideas string, n int) {
+	let k = ((n % 120) + 120) % 120
+	let big = strings.Repeat(prompt+"é", 1+k*40)
+	let mut log []memory.ExpRecord = []memory.ExpRecord{memory.ExpSegment{V: memory.ExpVersion(), Segment: 1, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.0, Bar: 2.0, Floor: 1.0, Host: "h", Load: "quiet", Budget: memory.ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, AtMs: int64(0)}}
+	for i in 1..(k + 2) {
+		log = log.Append(memory.ExpBegun{V: memory.ExpVersion(), Run: i, Segment: 1, Description: "try \(i) " + ideas, AtMs: int64(i)})
+	}
+	let a = []UnitFile{UnitFile{Name: "prompt.md", Text: big}, UnitFile{Name: "ideas.md", Text: ideas}}
+	let b = []UnitFile{UnitFile{Name: "ideas.md", Text: ideas}, UnitFile{Name: "prompt.md", Text: big}}
+	let one = ResumeContext("u", a, log, int64(5))
+	let two = ResumeContext("u", b, log, int64(5))
+	let raw = RecordLine(log[log.Len()-1])
+	let newest = strings.ToValidUTF8(raw, "")
+	one == two && one.Len() <= ContextBytes() && (raw.Len() > 200 || strings.HasSuffix(one, raw+"\n") || strings.HasSuffix(one, newest+"\n"))
+}

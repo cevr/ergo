@@ -168,6 +168,43 @@ static int sparse_read(int64_t size) {
     return bad;
 }
 
+/* StaticArgsAreNoLeak: the process's arguments and environment, kept for
+   its life as Go keeps os.Args, are static storage, never a counted block:
+   after os.Process.Args and the environment's entries are read and the
+   slices given are dropped, the leak check counts nothing live; each
+   string is a static cell (a dup and a drop leave it); and a slice given
+   and not dropped is one live block, so the check still sees a program
+   that leaks what it was given. Mutant nativert-os-args-counted (the
+   strings in counted blocks again). */
+static int static_args_law(void) {
+    char *av[] = {"prog", "a", "", "b c", NULL};
+    char *ev[] = {"K=v", "E=", NULL};
+    ergo_rt_init(4, av, ev);
+    uint64_t live0 = ergo_alloc_stats().live_blocks;
+    ErgoSlice a = ergo_os_args();
+    ErgoSlice e = ergo_os_env_entries();
+    int bad = a.len != 3 || e.len != 2;
+    const ErgoStr *as = (const ErgoStr *)a.ptr;
+    for (int64_t i = 0; i < a.len && !bad; i++) {
+        bad |= (ergo_rc_flags(as[i].ptr) & ERGO_RC_FLAG_STATIC) == 0;
+        bad |= as[i].len != (int64_t)strlen(av[i + 1]) || memcmp(as[i].ptr, av[i + 1], (size_t)as[i].len) != 0;
+        ergo_rc_drop(ergo_rc_dup((void *)(uintptr_t)as[i].ptr), NULL);
+    }
+    bad |= ergo_alloc_stats().live_blocks != live0 + 2;
+    ergo_rc_drop(a.ptr, NULL);
+    ergo_rc_drop(e.ptr, NULL);
+    bad |= ergo_alloc_stats().live_blocks != live0;
+    /* A second read makes no table again; a slice kept is one live block. */
+    ErgoSlice kept = ergo_os_args();
+    bad |= ergo_alloc_stats().live_blocks != live0 + 1;
+    ergo_rc_drop(kept.ptr, NULL);
+    bad |= ergo_alloc_stats().live_blocks != live0;
+    if (bad) {
+        fprintf(stderr, "host_test: StaticArgsAreNoLeak failed\n");
+    }
+    return bad;
+}
+
 static int laws(void) {
     int bad = 0;
     /* ReadFile of an empty name and of one with a NUL: ENOENT, EINVAL. */
@@ -207,6 +244,7 @@ static int laws(void) {
     }
     bad |= ergo_host_read_cap(-1) != 512 || ergo_host_read_cap(0) != 512 || ergo_host_read_grow(1024) != 1024 + 448 || ergo_host_read_grow(0) != 1;
     bad |= sparse_read((int64_t)3 << 20);
+    bad |= static_args_law();
     /* Every block the laws made is dropped. */
     ErgoAllocStats st = ergo_alloc_stats();
     bad |= st.live_blocks != 0;

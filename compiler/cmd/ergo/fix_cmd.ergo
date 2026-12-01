@@ -239,8 +239,7 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 		}
 	}
 	let mut keys = []lint.Finding{}
-	lint.CheckOneFieldKey(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), &keys)
-	lint.CheckRedundantTypeArgs(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "redundant-type-args"), &keys)
+	lint.CheckRecordLiterals(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), lint.RuleSeverity(conf, "redundant-type-args"), &keys)
 	lint.CheckWorthlessTests(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "worthless-test"), &keys)
 	for f in keys {
 		edits = edits.Append(lint.Edit{File: f.File, Fix: f.Fix})

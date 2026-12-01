@@ -1,4 +1,5 @@
 import option
+import slices
 
 // RuleMeta describes a single built-in lint rule.
 type RuleMeta {
@@ -22,6 +23,10 @@ type RuleMeta {
 	Precision int,
 	// Reach is what the rule reads.
 	Reach Reach,
+	// Stored reports a workspace-reach rule that reads a package no
+	// further than its PackageCopies, so a run of it may read them from a
+	// store in place of the trees (ReadsOnlyCopies).
+	Stored bool,
 }
 
 func ruleDef(name string, code string, def uint8, instead string, safeFix bool, hasOpts bool) RuleMeta {
@@ -37,6 +42,7 @@ func ruleDef(name string, code string, def uint8, instead string, safeFix bool, 
 		HasPrecision: hasPrec,
 		Precision:    prec,
 		Reach:        ReachOf(name),
+		Stored:       slices.Contains(storedRules, name),
 	}
 }
 
