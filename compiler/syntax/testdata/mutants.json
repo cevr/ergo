@@ -628,8 +628,8 @@
       "name": "diag-nbsp-as-char",
       "origin": "wf10 TPROBE (diagnostics), TP-DIAG",
       "file": "compiler/syntax/scan.ergo",
-      "from": "uPlus(d.Rune)+\" \"+strconv.QuoteRune(d.Rune)",
-      "to": "strconv.QuoteRune(d.Rune)",
+      "from": "uPlus(d.Rune)+\" \"+quoteRune(d.Rune)",
+      "to": "quoteRune(d.Rune)",
       "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
       "rule": "An unexpected character outside ASCII is named by its code point (U+00A0) before its quoted form."
     },
