@@ -8,6 +8,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strconv
 
 // ---------------------------------------------------------------- tree reads
 
@@ -1189,9 +1190,6 @@ func clauses(p mut Printer, lbrace int, arms syntax.List, rbrace int) {
 	p.token(rbrace, "}")
 }
 
-// catchOneLine reports a catch the source writes on one line with one arm
-// of at most one statement that breaks no line and no comment inside: it
-// stays on that line (tooling.md, Formatter), as a block written so does.
 func catchOneLine(p mut Printer, c syntax.CatchExpr) bool {
 	let lbrace = p.tp(c.Catch + 1)
 	let rbrace = p.tp(c.Rbrace)
@@ -1213,18 +1211,9 @@ law CompactCatchRoundTrips(n int) {
 	let wrap = func(body string) string { "func g() int {\n\t" + body + "\n}\n" }
 	let two = wrap("f() catch { case Bad: 1; case Worse: 2 }")
 	let twoBlock = wrap("f() catch {\n\tcase Bad:\n\t\t1\n\tcase Worse:\n\t\t2\n\t}")
-	let one = Source(wrap(heads[k]), 0) catch {
-	case SyntaxFailure, OutputLimit:
-		return false
-	}
-	let kept = Source(wrap(blocks[k]), 0) catch {
-	case SyntaxFailure, OutputLimit:
-		return false
-	}
-	let broken = Source(two, 0) catch {
-	case SyntaxFailure, OutputLimit:
-		return false
-	}
+	let one = Source(wrap(heads[k]), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let kept = Source(wrap(blocks[k]), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let broken = Source(two, 0) catch { case SyntaxFailure, OutputLimit: return false }
 	one == wrap(lines[k]) && kept == wrap(blocks[k]) && broken == twoBlock && CheckLaws(wrap(heads[k])) == "ok\n" && CheckLaws(wrap(blocks[k])) == "ok\n"
 }
 
@@ -1246,9 +1235,51 @@ func caseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 	if syntax.Len(patterns) == 0 {
 		p.synth("_")
 	} else {
-		p.exprList(patterns, 1)
+		p.casePatterns(patterns)
 	}
 	p.token(colon, ":")
+}
+
+// CaseBarRoundTrips: a case's alternatives print with the separator the
+// source writes between each two, `A | B` however spaced and `A, B`, in
+// a match and in a catch, and every source law holds for them.
+law CaseBarRoundTrips(n int) {
+	let k = 2 + ((n%3)+3)%3
+	let mut tight = ""
+	let mut want = ""
+	for i in 0..k {
+		let comma = n%2 == 0 && i == 1
+		tight = tight + (if i == 0 { "" } else if comma { " ," } else { "|" }) + "V" + strconv.Itoa(i)
+		want = want + (if i == 0 { "" } else if comma { ", " } else { " | " }) + "V" + strconv.Itoa(i)
+	}
+	let src = func(alts string) string { "func f(u U) int {\n\tlet v = g() catch {\n\tcase " + alts + ":\n\t\t0\n\t}\n\tmatch u {\n\tcase " + alts + ":\n\t\tv\n\t}\n}\n" }
+	let got = Source(src(tight), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	got == src(want) && CheckLaws(src(tight)) == "ok\n"
+}
+
+func casePatterns(p mut Printer, xs syntax.List) {
+	let mut broken = false
+	for i in 0..syntax.Len(xs) {
+		let x = p.nth(xs, i)
+		if i > 0 {
+			let sep = syntax.TokAtOrAfter(p.P, p.stop(p.nth(xs, i-1)))
+			if int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {
+				p.space()
+				p.token(p.tp(sep), "|")
+				p.space()
+			} else {
+				p.synth(",")
+			}
+			if p.gap(p.start(x), true) && !broken {
+				broken = true
+				p.indent(1)
+			}
+		}
+		p.expr1(x, 1)
+	}
+	if broken {
+		p.indent(-1)
+	}
 }
 
 // ---------------------------------------------------------------- expressions
