@@ -40,6 +40,8 @@ func fixture(t *testing.T, extra map[string]string) string {
 		"old/lib/lib.go":                    "package lib\n\n// F is old/lib's function.\nfunc F() string { return \"a\" }\n",
 		"old/lib/lib_test.go":               "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestRead(t *testing.T) {\n\t_, _ = os.ReadFile(\"../../docs/x.md\")\n\t_, _ = os.ReadFile(\"../../nothere/x.md\")\n}\n",
 		"old/lib/inner/i.go":                "package inner\n",
+		"elib/oldq/q.ergo":                  "func F() int { 1 }\n",
+		"app/main.ergo":                     "import elib/oldq\n\nfunc main() {\n\tlet r = R{..oldq.Zero(), A: oldq.F()}\n}\n",
 		"bind/old.local/x/old/lib/lib.ergo": "extern go F func F() string\n",
 		"old/libfront/f.go":                 "package libfront\n\n// G is old/libfront's.\nfunc G() string { return \"g\" }\n\nconst gen = \"package libfront\\n\"\n",
 		"main.go":                           "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
@@ -53,6 +55,8 @@ func fixture(t *testing.T, extra map[string]string) string {
 path old/lib lib
 path old/lib/inner lib/core
 path old/libfront front
+path elib/oldq elib/newq
+ergopackage elib/newq oldq newq
 gopackage front libfront front frontpkg
 keep docs/decisions.md
 list retired.txt
@@ -101,6 +105,7 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 		"go.mod":                          {"module new.example/x\n"},
 		"lib/lib.go":                      {"// F is lib's function."},
 		"lib/core/i.go":                   {"package inner\n"},
+		"app/main.ergo":                   {"import elib/newq\n", "R{..newq.Zero(), A: newq.F()}"},
 		"bind/new.example/x/lib/lib.ergo": {"extern go F"},
 		"lib/lib_test.go":                 {`"../docs/x.md"`, `"../../nothere/x.md"`},
 		"front/f.go":                      {"package front\n", "// G is front's.", `const gen = "package front\n"`},
@@ -111,7 +116,7 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 		"tools/t.go":                      {`filepath.Join("..", "lib")`},
 		"tools/u.go":                      {`frontpkg "new.example/x/front"`, "front := frontpkg.G()"},
 		"testdata/mutants.json":           {`"from": "println(lib.F(), front.G())"`, `"./front:TestG"`},
-		"retired.txt":                     {"\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
+		"retired.txt":                     {"\nelib/oldq\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
 	}
 	for name, parts := range want {
 		got := read(t, dir, name)

@@ -215,7 +215,7 @@ func rewriteQualifier(s, old, new string) (string, int) {
 		}
 		at := from + i
 		from = at + 1
-		if at > 0 && (identByte(s[at-1]) || s[at-1] == '.') {
+		if at > 0 && (identByte(s[at-1]) || s[at-1] == '.' && !strings.HasSuffix(s[:at], "..")) {
 			continue
 		}
 		end := at + len(old) + 1
