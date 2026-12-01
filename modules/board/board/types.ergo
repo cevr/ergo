@@ -16,6 +16,11 @@ type ActorID = string
 // Cursor is a monotonic per-board event position (0 before the first event).
 type Cursor = int
 
+// Version is a workspace position: the number of events committed anywhere in
+// the workspace (0 before the first). Every decision is made on one Version
+// and commits only while the workspace is still at it.
+type Version = int
+
 // Timestamp is an instant in Unix milliseconds.
 type Timestamp = int
 
@@ -269,9 +274,11 @@ type EventPayload =
 	| TaskNeedsChanged{Board string, ID MessageID, Needs []MessageID, Ready bool, ReadyAt Timestamp}
 	| TaskCanceledEvent{Board string, ID MessageID, Reason string}
 
-// Event is one ordered entry in a board's event log.
+// Event is one ordered entry in a board's event log. Seq is its position in
+// its board's log; Pos is its position in the workspace's one total order.
 type Event {
 	Seq     Cursor,
+	Pos     Version,
 	Board   string,
 	At      Timestamp,
 	Actor   ActorID,
@@ -331,6 +338,7 @@ type State {
 	NextMessageNum int,
 	NextGrantNum   int,
 	Head           Map[string, Cursor],
+	Version        Version,
 }
 
 // InitialState constructs a fresh workspace with the default general board and
@@ -390,5 +398,6 @@ func InitialState(admins []Principal, now Timestamp) State {
 		NextMessageNum: 1,
 		NextGrantNum:   nextGrant,
 		Head:           Map[string, Cursor]{}.Put(DefaultBoard, 0),
+		Version:        0,
 	}
 }

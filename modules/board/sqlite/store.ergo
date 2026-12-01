@@ -80,47 +80,29 @@ func OpenMemory() (Store, sqlite.DB) fails board.StoreFailed needs go.Foreign {
 	try Open(":memory:")
 }
 
-type emptyDB {} implements sql.DB
+type failedDB {
+	reason string,
+} implements sql.DB
 
-type emptyConn {} implements sql.Conn
-
-func Exec(_ emptyDB, _ string, _ []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
+func Exec(d failedDB, _ string, _ []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	return sql.Closed{Message: "board store did not open: \(d.reason)"}
 }
 
-func Query(_ emptyDB, _ string, _ []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
+func Query(d failedDB, _ string, _ []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	return sql.Closed{Message: "board store did not open: \(d.reason)"}
 }
 
-func Begin(_ emptyDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
+func Begin(d failedDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	return sql.Closed{Message: "board store did not open: \(d.reason)"}
 }
-
-func Exec(_ emptyConn, _ string, _ []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
-}
-
-func Query(_ emptyConn, _ string, _ []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
-}
-
-func Commit(_ emptyConn) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "empty"}
-}
-
-func Rollback(_ emptyConn) {}
-
-func Savepoint(_ emptyConn, _ string) fails sql.Timeout | sql.Closed | sql.Other { return sql.Closed{Message: "empty"} }
-
-func Release(_ emptyConn, _ string) fails sql.Timeout | sql.Closed | sql.Other { return sql.Closed{Message: "empty"} }
-
-func RollbackTo(_ emptyConn, _ string) fails sql.Timeout | sql.Closed | sql.Other { return sql.Closed{Message: "empty"} }
 
 // NewStore opens a fresh in-memory SQLite board store for contract-law runs.
+// When SQLite cannot open, every operation of the store it returns fails
+// StoreFailed with the reason, so every contract law over it fails.
 func NewStore() Store needs go.Foreign {
 	let (st, _) = OpenMemory() catch {
-	case _:
-		return Store{db: emptyDB}
+	case board.StoreFailed as e:
+		return Store{db: failedDB{reason: e.Reason}}
 	}
 	st
 }
@@ -154,37 +136,49 @@ func BackupTo(s Store, destPath string) fails board.StoreFailed {
 	}
 }
 
-// Commit atomically checks boardName's head cursor against expected inside one
-// BEGIN IMMEDIATE transaction, appends dense events to the log, and updates
-// all projection tables and full-text index rows together.
-func Commit(s Store, boardName string, expected board.Cursor, events []board.Event) board.Cursor fails board.StalePosition | board.StoreFailed {
-	let bName = board.ResolveBoard(boardName)
+// Commit atomically checks the workspace version (the greatest event pos)
+// against expected inside one BEGIN IMMEDIATE transaction, stamps events as
+// board.Stamp does, appends each to its board's log, and updates all
+// projection tables and full-text index rows together.
+func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	let payloadCodec = json.Codec[board.EventPayload]{MaxBytes: 0, MaxDepth: 0}
 	with context { sql.DB: s.db } {
-		sql.Transaction(func() board.Cursor fails board.StalePosition | board.StoreFailed needs sql.Tx | sql.DB {
-			let rows = try queryTx("SELECT COALESCE(MAX(seq), 0) FROM events WHERE board = ?", []sql.Value{sql.Text{S: bName}})
+		sql.Transaction(func() []board.Event fails board.StalePosition | board.StoreFailed needs sql.Tx | sql.DB {
+			let rows = try queryTx("SELECT COALESCE(MAX(pos), 0) FROM events", []sql.Value{})
 			let actual = if rows.Len() > 0 { try rowInt(rows[0], 0) } else { 0 }
 			if expected != actual {
-				return board.StalePosition{Board: bName, Expected: expected, Actual: actual}
+				return board.StalePosition{Expected: expected, Actual: actual}
 			}
-			let mut seq = actual
+			let mut heads = Map[string, board.Cursor]{}
+			let mut pos = actual
+			let mut out = []board.Event{}
 			for e in events {
-				seq = seq + 1
-				let stamped = board.Event{..e, Seq: seq, Board: bName}
-				let enc = json.Encode(payloadCodec, stamped.Payload)
+				let bName = board.ResolveBoard(e.Board)
+				let prev = match heads.Get(bName) {
+				case option.Some[board.Cursor] as c:
+					c.Value
+				case option.None:
+					let hr = try queryTx("SELECT COALESCE(MAX(seq), 0) FROM events WHERE board = ?", []sql.Value{sql.Text{S: bName}})
+					if hr.Len() > 0 { try rowInt(hr[0], 0) } else { 0 }
+				}
+				pos = pos + 1
+				heads = heads.Put(bName, prev+1)
+				let stamped = board.Event{..e, Seq: prev + 1, Pos: pos, Board: bName}
 				try execTx(
-					"INSERT INTO events(board, seq, at, actor, payload_json) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO events(board, seq, pos, at, actor, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
 					[]sql.Value{
 						sql.Text{S: bName},
-						sql.Int{N: int64(seq)},
+						sql.Int{N: int64(stamped.Seq)},
+						sql.Int{N: int64(pos)},
 						sql.Int{N: int64(stamped.At)},
 						sql.Text{S: stamped.Actor},
-						sql.Text{S: enc},
+						sql.Text{S: json.Encode(payloadCodec, stamped.Payload)},
 					},
 				)
 				try applyProjectionTx(stamped)
+				out = out.Append(stamped)
 			}
-			seq
+			out
 		}) catch {
 		case board.StalePosition as sp:
 			return sp
@@ -211,7 +205,7 @@ func Commit(s Store, boardName string, expected board.Cursor, events []board.Eve
 func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
 	let bName = board.ResolveBoard(boardName)
 	let rows = s.db.Query(
-		"SELECT seq, at, actor, payload_json FROM events WHERE board = ? AND seq > ? ORDER BY seq ASC",
+		"SELECT seq, pos, at, actor, payload_json FROM events WHERE board = ? AND seq > ? ORDER BY seq ASC",
 		[]sql.Value{sql.Text{S: bName}, sql.Int{N: int64(after)}},
 	) catch {
 	case sql.Unique as e:
@@ -230,10 +224,11 @@ func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fai
 	let mut out = []board.Event{}
 	for r in rows {
 		let seq = try rowInt(r, 0)
-		let at = try rowInt(r, 1)
-		let actor = try rowText(r, 2)
-		let payload = try decodePayload(try rowText(r, 3))
-		out = out.Append(board.Event{Seq: seq, Board: bName, At: at, Actor: actor, Payload: payload})
+		let pos = try rowInt(r, 1)
+		let at = try rowInt(r, 2)
+		let actor = try rowText(r, 3)
+		let payload = try decodePayload(try rowText(r, 4))
+		out = out.Append(board.Event{Seq: seq, Pos: pos, Board: bName, At: at, Actor: actor, Payload: payload})
 	}
 	out
 }

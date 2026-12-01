@@ -288,6 +288,7 @@ func maybeProfileEvent(s State, c Caller, board string, now Timestamp) option.Op
 	case option.None:
 		option.Some[Event]{Value: Event{
 			Seq:     0,
+			Pos:     0,
 			Board:   board,
 			At:      now,
 			Actor:   actor,
@@ -499,7 +500,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			Archived:  false,
 			Head:      0,
 		}
-		[]Event{Event{Seq: 0, Board: c.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardCreated{Board: rec}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: c.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardCreated{Board: rec}}}
 
 	case RenameBoard as c:
 		try requireActiveCaller(s, c.Caller)
@@ -518,7 +519,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return BoardNameTaken
 		case option.None:
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardRenamed{Board: b.Name, NewName: c.NewName}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardRenamed{Board: b.Name, NewName: c.NewName}}}
 
 	case ArchiveBoard as c:
 		try requireActiveCaller(s, c.Caller)
@@ -529,7 +530,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if b.Name == DefaultBoard {
 			return Invalid{Field: "board", Why: "general cannot be archived"}
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardArchivedEvent{Board: b.Name}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardArchivedEvent{Board: b.Name}}}
 
 	case CreateChannel as c:
 		try requireActiveCaller(s, c.Caller)
@@ -544,7 +545,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !c.Private {
 			try requirePerm(s, b.Name, c.Caller, c.Path, PermPost)
 			let ch = Channel{Board: b.Name, Path: c.Path, CreatedAt: now, CreatedBy: actor, Private: false}
-			return []Event{Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}}}
+			return []Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}}}
 		}
 		if !CanModifyAdminSettings(c.Caller) || c.Caller.Role != Admin {
 			return Forbidden{Permission: "manage", Channel: "*"}
@@ -576,9 +577,9 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let ch = Channel{Board: b.Name, Path: c.Path, CreatedAt: now, CreatedBy: actor, Private: true}
 		[]Event{
-			Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gAllow}},
-			Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gClose}},
-			Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}},
+			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gAllow}},
+			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gClose}},
+			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}},
 		}
 
 	case PostMessage as c:
@@ -615,7 +616,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.Some[Channel]:
 		case option.None:
 			let ch = Channel{Board: b.Name, Path: c.Channel, CreatedAt: now, CreatedBy: actor, Private: false}
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
 		}
 		let msg = Message{
 			ID:         "msg_\(s.NextMessageNum)",
@@ -638,7 +639,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			EditedAt:   0,
 			Deleted:    false,
 		}
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		events
 
 	case ReplyMessage as c:
@@ -717,11 +718,11 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			EditedAt:   0,
 			Deleted:    false,
 		}
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		match findOpenAskForReply(s, b.Name, rootID, target.ID) {
 		case option.Some[AskRecord] as a:
 			if qualifiesToAnswer(a.Value, c.Caller) {
-				events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: AskAnsweredEvent{Board: b.Name, ID: a.Value.ID, Answer: msgID}})
+				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: AskAnsweredEvent{Board: b.Name, ID: a.Value.ID, Answer: msgID}})
 			}
 		case option.None:
 		}
@@ -757,6 +758,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		let (mentioned, unresolved) = SettleMentions(cleanText, vis)
 		[]Event{Event{
 			Seq:     0,
+			Pos:     0,
 			Board:   b.Name,
 			At:      now,
 			Actor:   ActorOf(c.Caller),
@@ -788,6 +790,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let mut events = []Event{Event{
 			Seq:     0,
+			Pos:     0,
 			Board:   b.Name,
 			At:      now,
 			Actor:   ActorOf(c.Caller),
@@ -798,6 +801,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			if tr.Value.State != TaskCompleted && tr.Value.State != TaskCanceled {
 				events = events.Append(Event{
 					Seq:     0,
+					Pos:     0,
 					Board:   b.Name,
 					At:      now,
 					Actor:   ActorOf(c.Caller),
@@ -830,6 +834,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		[]Event{Event{
 			Seq:     0,
+			Pos:     0,
 			Board:   b.Name,
 			At:      now,
 			Actor:   ActorOf(c.Caller),
@@ -886,6 +891,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		[]Event{Event{
 			Seq:     0,
+			Pos:     0,
 			Board:   b.Name,
 			At:      now,
 			Actor:   ActorOf(c.Caller),
@@ -900,7 +906,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if c.Principal.ID == "" || c.Principal.Handle == "" {
 			return Invalid{Field: "principal", Why: "id and handle are required"}
 		}
-		[]Event{Event{Seq: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalRegistered{Principal: c.Principal}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalRegistered{Principal: c.Principal}}}
 
 	case MarkPrincipalGone as c:
 		try requireActiveCaller(s, c.Caller)
@@ -912,7 +918,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.None:
 			return NotFound{What: c.Principal}
 		}
-		[]Event{Event{Seq: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalGone{ID: c.Principal}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalGone{ID: c.Principal}}}
 
 	case CreateGrant as c:
 		try requireActiveCaller(s, c.Caller)
@@ -925,7 +931,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt: now,
 			Revision:  1,
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantCreated{Board: b.Name, Grant: g}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantCreated{Board: b.Name, Grant: g}}}
 
 	case UpdateGrant as c:
 		try requireActiveCaller(s, c.Caller)
@@ -944,7 +950,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return NotFound{What: c.Grant.ID}
 		}
 		let g = Grant{..c.Grant, Revision: prevRev + 1}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantUpdated{Board: b.Name, Grant: g}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantUpdated{Board: b.Name, Grant: g}}}
 
 	case RevokeGrant as c:
 		try requireActiveCaller(s, c.Caller)
@@ -963,7 +969,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !found {
 			return NotFound{What: c.ID}
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantRevoked{Board: b.Name, ID: c.ID}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: GrantRevoked{Board: b.Name, ID: c.ID}}}
 
 	case OpenAsk as c:
 		try requireActiveCaller(s, c.Caller)
@@ -1021,7 +1027,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			case option.Some[Channel]:
 			case option.None:
 				let ch = Channel{Board: b.Name, Path: channel, CreatedAt: now, CreatedBy: actor, Private: false}
-				events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
 			}
 		}
 		let msgID = "msg_\(s.NextMessageNum)"
@@ -1061,8 +1067,8 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			ExpiresAt:      c.ExpiresAt,
 			CreatedAt:      now,
 		}
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: AskOpened{Ask: ask}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: AskOpened{Ask: ask}})
 		events
 
 	case WithdrawAsk as c:
@@ -1085,7 +1091,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if ask.State != AskOpen {
 			return AskClosed
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: AskWithdrawnEvent{Board: b.Name, ID: ask.ID}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: AskWithdrawnEvent{Board: b.Name, ID: ask.ID}}}
 
 	case ExpireAsk as c:
 		let bName = ResolveBoard(c.Board)
@@ -1101,7 +1107,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if ask.State != AskOpen {
 			return AskClosed
 		}
-		[]Event{Event{Seq: 0, Board: bName, At: now, Actor: "system", Payload: AskExpiredEvent{Board: bName, ID: ask.ID}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: bName, At: now, Actor: "system", Payload: AskExpiredEvent{Board: bName, ID: ask.ID}}}
 
 	case UpdateTrust as c:
 		try requireActiveCaller(s, c.Caller)
@@ -1111,7 +1117,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if actorPrincipal(c.Subject) != c.Caller.Principal {
 			return Forbidden{Permission: "trust", Channel: "*"}
 		}
-		[]Event{Event{Seq: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: TrustUpdated{Trust: TrustSet{Subject: c.Subject, TakesFrom: c.TakesFrom}}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: TrustUpdated{Trust: TrustSet{Subject: c.Subject, TakesFrom: c.TakesFrom}}}}
 
 	case CreateTask, CreatePlan, ClaimTask, RenewTask, ReleaseTask, CompleteTask, FailTask, BlockTask, UnblockTask, ReopenTask, AssignTask, UpdateTaskNeeds, CancelTask, ExpireTask:
 		try decideTask(s, cmd, now)
@@ -1161,6 +1167,9 @@ func applyLabels(cur Map[string, string], set Map[string, string], unset []strin
 // Apply folds one committed event onto state s, returning the next state.
 func Apply(s State, e Event) State {
 	let mut next = s
+	if e.Pos > next.Version {
+		next = State{..next, Version: e.Pos}
+	}
 	if e.Board != "" && e.Seq > boardHead(next, e.Board) {
 		next = State{..next, Head: next.Head.Put(e.Board, e.Seq)}
 		match next.Boards.Get(e.Board) {
@@ -1352,6 +1361,28 @@ func Apply(s State, e Event) State {
 	case TaskCreated, TaskReadied, TaskClaimedEvent, TaskRenewed, TaskReleased, TaskExpired, TaskCompletedEvent, TaskFailedEvent, TaskBlockedEvent, TaskUnblocked, TaskReopened, TaskAssignedEvent, TaskNeedsChanged, TaskCanceledEvent:
 		applyTask(next, e)
 	}
+}
+
+// Stamp gives events, in order, the positions they take when committed on
+// state s: each the next Seq of its own board's log and the next Pos of the
+// workspace.
+func Stamp(s State, events []Event) []Event {
+	let mut heads = s.Head
+	let mut pos = s.Version
+	let mut out = []Event{}
+	for e in events {
+		let b = ResolveBoard(e.Board)
+		let seq = match heads.Get(b) {
+		case option.Some[Cursor] as c:
+			c.Value + 1
+		case option.None:
+			1
+		}
+		pos = pos + 1
+		heads = heads.Put(b, seq)
+		out = out.Append(Event{..e, Seq: seq, Pos: pos, Board: b})
+	}
+	out
 }
 
 // Fold applies a sequence of committed events onto state s in order.

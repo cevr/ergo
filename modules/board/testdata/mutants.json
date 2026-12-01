@@ -85,9 +85,9 @@
       "name": "board-memory-skips-expected-check",
       "origin": "BOARD-2",
       "file": "modules/board/memory/store.ergo",
-      "from": "\t\tif expected != actual {\n",
-      "to": "\t\tif false && expected != actual {\n",
-      "rule": "Store.Commit fails StalePosition and changes nothing when expected does not match the board head.",
+      "from": "\t\tif expected != b.State.Version {\n",
+      "to": "\t\tif false && expected != b.State.Version {\n",
+      "rule": "Store.Commit fails StalePosition and changes nothing when expected is not the workspace version.",
       "anchor": {
         "tests": [
           "modules/board/memory:law:board.Store.StalePositionChangesNothing"
@@ -231,7 +231,7 @@
       "file": "modules/board/sqlite/store.ergo",
       "from": "\t\t\tif expected != actual {\n",
       "to": "\t\t\tif false && expected != actual {\n",
-      "rule": "sqlite.Store.Commit checks the board head against expected inside BEGIN IMMEDIATE and fails StalePosition without mutating state.",
+      "rule": "sqlite.Store.Commit checks the workspace version against expected inside BEGIN IMMEDIATE and fails StalePosition without mutating state.",
       "anchor": {
         "tests": [
           "modules/board/sqlite:law:board.Store.StalePositionChangesNothing"
@@ -424,8 +424,8 @@
       "origin": "BOARD-6",
       "file": "modules/board/serve/writer.ergo",
       "decl": "verifyWriterInvariant",
-      "from": "\tif inject {\n\t\tdie WriterInvariantBroken{Board: boardName, ExpectedHead: expectedHead, ActualHead: actual, Reason: \"injected writer invariant breach\"}\n\t}\n",
-      "to": "\tif false && inject {\n\t\tdie WriterInvariantBroken{Board: boardName, ExpectedHead: expectedHead, ActualHead: actual, Reason: \"injected writer invariant breach\"}\n\t}\n",
+      "from": "\tif inject {\n\t\tdie WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: \"injected writer invariant breach\"}\n\t}\n",
+      "to": "\tif false && inject {\n\t\tdie WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: \"injected writer invariant breach\"}\n\t}\n",
       "rule": "RunWriter terminates with die on an invariant violation so supervision restarts the writer cleanly.",
       "anchor": {
         "tests": [
@@ -485,6 +485,54 @@
       },
       "killers": [
         "modules/board/serve:law:HttpMcpAndRpcOverPipe"
+      ]
+    },
+    {
+      "name": "board-memory-fence-admits-far-stale",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\t\tif expected != b.State.Version {\n",
+      "to": "\t\tif expected != b.State.Version && b.State.Version-expected < 2 {\n",
+      "rule": "The fence is the whole workspace's version: a decision made before another commit of several events (on any board) cannot commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.OneWinnerAcrossBoards"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.OneWinnerAcrossBoards"
+      ]
+    },
+    {
+      "name": "board-sqlite-fence-admits-far-stale",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\t\tif expected != actual {\n",
+      "to": "\t\t\tif expected != actual && actual-expected < 2 {\n",
+      "rule": "sqlite.Store.Commit fences on the workspace version (the greatest event pos): a decision made before another commit of several events (on any board) cannot commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.OneWinnerAcrossBoards"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.OneWinnerAcrossBoards"
+      ]
+    },
+    {
+      "name": "board-initial-version-not-zero",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "\t\tVersion:        0,\n",
+      "to": "\t\tVersion:        1,\n",
+      "rule": "A fresh workspace is at version 0 with empty logs, as every provider answers it.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:board.Store.FreshStoreAnswers"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:board.Store.FreshStoreAnswers"
       ]
     }
   ]

@@ -173,7 +173,7 @@ func boardStoryStep(st boardStory, a boardAct) (boardStory, boardRes) {
 		let mut nextState = st.state
 		for e in evts {
 			seq = seq + 1
-			let stamped = board.Event{..e, Seq: seq, Board: board.DefaultBoard}
+			let stamped = board.Event{..e, Seq: seq, Pos: seq, Board: board.DefaultBoard}
 			nextState = board.Apply(nextState, stamped)
 		}
 		(boardStory{state: nextState, head: seq}, ResCommitted{Head: seq})

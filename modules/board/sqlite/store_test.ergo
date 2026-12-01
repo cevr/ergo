@@ -553,7 +553,7 @@ type SqliteSuite {
 		let _ = OpenAt("fence", admins, 100) catch {
 		case board.StoreFailed:
 			fenced = true
-			Store{db: emptyDB}
+			Store{db: failedDB{reason: "fenced"}}
 		}
 		CleanUp()
 		fenced

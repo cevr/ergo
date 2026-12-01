@@ -1,12 +1,15 @@
+import maps
 import option
+import slices
 import strings
+import tasks
 
-// StalePosition reports that Commit's expected cursor did not match the board's
-// current head cursor.
+// StalePosition reports that Commit's expected workspace version was not the
+// workspace's current version: the decision was made on a state another
+// commit has since changed.
 type StalePosition {
-	Board    string,
-	Expected Cursor,
-	Actual   Cursor,
+	Expected Version,
+	Actual   Version,
 }
 
 // StoreFailed reports an operational storage failure (crash, unavailable).
@@ -136,6 +139,10 @@ func defaultLawMember() Caller {
 	}
 }
 
+func lawMemberPrincipal() Principal {
+	Principal{ID: "google:member", Kind: Person, Handle: "member", Email: "member@example.com", Name: "Member", Role: Member, State: Active}
+}
+
 func denseEvents(evts []Event) bool {
 	for i, e in evts {
 		if e.Seq != i+1 {
@@ -145,10 +152,21 @@ func denseEvents(evts []Event) bool {
 	true
 }
 
-func samplePostEvents(s State, text string, now Timestamp) []Event {
+func densePositions(evts []Event, from Version) bool {
+	for i, e in evts {
+		if e.Pos != from+i+1 {
+			return false
+		}
+	}
+	true
+}
+
+func lawSideBoard(tag int) string { "side-\(((tag % 50) + 50) % 50)" }
+
+func samplePostOn(s State, caller Caller, boardName string, text string, now Timestamp) []Event {
 	let evts = Decide(s, PostMessage{
-		Caller:         AdminCaller(),
-		Board:          DefaultBoard,
+		Caller:         caller,
+		Board:          boardName,
 		Channel:        "dev",
 		Text:           text,
 		Labels:         Map[string, string]{},
@@ -162,17 +180,54 @@ func samplePostEvents(s State, text string, now Timestamp) []Event {
 	evts
 }
 
+func samplePostEvents(s State, text string, now Timestamp) []Event {
+	samplePostOn(s, AdminCaller(), DefaultBoard, text, now)
+}
+
+func createBoardEvents(s State, name string, now Timestamp) []Event {
+	let evts = Decide(s, CreateBoard{Caller: AdminCaller(), Name: name}, now) catch {
+	case _:
+		[]Event{}
+	}
+	evts
+}
+
+func mergeByPos(logs [][]Event) []Event {
+	let mut all = []Event{}
+	for l in logs {
+		for e in l {
+			all = all.Append(e)
+		}
+	}
+	slices.SortFunc(all, func(a Event, b Event) int { a.Pos - b.Pos })
+}
+
+func boardNames(s State) []string { slices.Sorted(maps.Keys(s.Head)) }
+
+func lastSeqOn(events []Event, boardName string, otherwise Cursor) Cursor {
+	let mut head = otherwise
+	for e in events {
+		if e.Board == boardName {
+			head = e.Seq
+		}
+	}
+	head
+}
+
 // Store is the provider-neutral storage contract for the board. It speaks
-// exclusively in board domain terms (conditional event append with atomic
-// projection updates, cursor reads, snapshot fold, and visibility-checked
-// search) so memory, SQLite, and document-store providers satisfy identical
-// laws without leaking storage-engine primitives.
+// only in board domain terms (one conditional append of events with the
+// projection update, cursor reads, a snapshot, and visibility-checked search),
+// so memory, SQLite, and document-store providers satisfy identical laws
+// without leaking storage-engine primitives. The fence is the workspace
+// version: every decision reads the whole workspace State, so no two commits
+// anywhere in a workspace can both win a decision made on one State.
 type Store {
-	// Commit atomically verifies that board's head cursor equals expected,
-	// assigns sequential cursors starting at expected+1, appends events to the
-	// board log, and applies them to the store's projections. On StalePosition
-	// or StoreFailed nothing changes.
-	Commit(board string, expected Cursor, events []Event) Cursor fails StalePosition | StoreFailed,
+	// Commit atomically checks that the workspace is still at expected,
+	// stamps events with their board's next Seq and the workspace's next Pos
+	// (as Stamp does), appends each to its board's log, applies them to the
+	// projection, and returns the stamped events. On StalePosition or
+	// StoreFailed nothing changes.
+	Commit(expected Version, events []Event) []Event fails StalePosition | StoreFailed,
 
 	// ReadEvents returns all committed events for board with Seq > after, in
 	// ascending cursor order.
@@ -184,53 +239,76 @@ type Store {
 	// Search returns readable, non-deleted messages matching q.
 	Search(q SearchQuery) []SearchHit fails StoreFailed,
 
-	// AppendAddsOne verifies that Commit at the current head advances the head
-	// by len(events) and ReadEvents after the prior cursor returns those events.
+	// FreshStoreAnswers verifies that a new store answers Snapshot and
+	// ReadEvents at version 0, so a store that cannot serve fails every law.
+	law FreshStoreAnswers() {
+		let snap = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let log = ReadEvents(DefaultBoard, 0) catch {
+		case StoreFailed:
+			return false
+		}
+		snap.Version == 0 && log.Len() == 0
+	},
+
+	// AppendAddsOne verifies that Commit at the current version stamps the
+	// events at the next positions and ReadEvents returns exactly them.
 	law AppendAddsOne(tag int) {
 		let snap = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let before = boardHead(snap, DefaultBoard)
 		let evts = samplePostEvents(snap, "hello-\(tag)", 1000)
 		if evts.Len() == 0 {
 			return false
 		}
-		let head = Commit(DefaultBoard, before, evts) catch {
-		case StalePosition:
+		let stamped = Commit(snap.Version, evts) catch {
+		case StalePosition, StoreFailed:
 			return false
-		case StoreFailed:
-			return true
 		}
 		let after = ReadEvents(DefaultBoard, before) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
-		head == before+evts.Len() && after.Len() == evts.Len() && after[after.Len()-1].Seq == head
+		stamped == Stamp(snap, evts) && after == stamped
 	},
 
-	// PositionsAreDense verifies that committed events carry contiguous
-	// positions 1..N with no gaps.
+	// PositionsAreDense verifies that each board's log carries Seq 1..N and
+	// the workspace's events, across boards, carry Pos 1..M with no gaps.
 	law PositionsAreDense(n int) {
 		let count = ((n%4)+4)%4 + 1
+		let side = lawSideBoard(n)
+		let snap0 = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		Commit(snap0.Version, createBoardEvents(snap0, side, 900)) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
 		for i in 0..count {
 			let snap = Snapshot() catch {
 			case StoreFailed:
-				return true
-			}
-			let evts = samplePostEvents(snap, "dense-\(i)", 1000+i)
-			Commit(DefaultBoard, boardHead(snap, DefaultBoard), evts) catch {
-			case StalePosition:
 				return false
-			case StoreFailed:
-				return true
+			}
+			let target = if i%2 == 0 { DefaultBoard } else { side }
+			Commit(snap.Version, samplePostOn(snap, AdminCaller(), target, "dense-\(i)", 1000+i)) catch {
+			case StalePosition, StoreFailed:
+				return false
 			}
 		}
-		let all = ReadEvents(DefaultBoard, 0) catch {
+		let general = ReadEvents(DefaultBoard, 0) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
-		denseEvents(all) && all.Len() >= count
+		let onSide = ReadEvents(side, 0) catch {
+		case StoreFailed:
+			return false
+		}
+		denseEvents(general) && denseEvents(onSide) && densePositions(mergeByPos([][]Event{general, onSide}), 0) && general.Len()+onSide.Len() >= count+1
 	},
 
 	// ReadAfterIsTheSuffix verifies that ReadEvents(board, after) is the exact
@@ -239,24 +317,21 @@ type Store {
 		for i in 0..3 {
 			let snap = Snapshot() catch {
 			case StoreFailed:
-				return true
-			}
-			let evts = samplePostEvents(snap, "suffix-\(i)", 2000+i)
-			Commit(DefaultBoard, boardHead(snap, DefaultBoard), evts) catch {
-			case StalePosition:
 				return false
-			case StoreFailed:
-				return true
+			}
+			Commit(snap.Version, samplePostEvents(snap, "suffix-\(i)", 2000+i)) catch {
+			case StalePosition, StoreFailed:
+				return false
 			}
 		}
 		let all = ReadEvents(DefaultBoard, 0) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let after = if all.Len() == 0 { 0 } else { ((cut % (all.Len() + 1)) + (all.Len() + 1)) % (all.Len() + 1) }
 		let got = ReadEvents(DefaultBoard, after) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let mut want = []Event{}
 		for e in all {
@@ -267,90 +342,89 @@ type Store {
 		got == want
 	},
 
-	// StalePositionChangesNothing verifies that a Commit with a mismatched
-	// expected cursor fails StalePosition and leaves log and snapshot untouched.
+	// StalePositionChangesNothing verifies that a Commit at a version that is
+	// not the workspace's fails StalePosition and leaves logs and snapshot
+	// untouched.
 	law StalePositionChangesNothing(off int) {
 		let snap0 = Snapshot() catch {
 		case StoreFailed:
-			return true
-		}
-		let seedEvts = samplePostEvents(snap0, "seed", 3000)
-		Commit(DefaultBoard, boardHead(snap0, DefaultBoard), seedEvts) catch {
-		case StalePosition:
 			return false
-		case StoreFailed:
-			return true
+		}
+		Commit(snap0.Version, samplePostEvents(snap0, "seed", 3000)) catch {
+		case StalePosition, StoreFailed:
+			return false
 		}
 		let snapBefore = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let logBefore = ReadEvents(DefaultBoard, 0) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
-		let actual = boardHead(snapBefore, DefaultBoard)
+		let actual = snapBefore.Version
 		let stale = if off%2 == 0 { actual + 1 } else { actual - 1 }
 		let extra = samplePostEvents(snapBefore, "should-not-land", 3001)
 		let mut failedStale = false
-		let _ = Commit(DefaultBoard, stale, extra) catch {
+		let _ = Commit(stale, extra) catch {
 		case StalePosition as sp:
-			failedStale = sp.Board == DefaultBoard && sp.Expected == stale && sp.Actual == actual
-			-1
+			failedStale = sp.Expected == stale && sp.Actual == actual
+			[]Event{}
 		case StoreFailed:
-			return true
+			return false
 		}
 		let snapAfter = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let logAfter = ReadEvents(DefaultBoard, 0) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		failedStale && snapAfter == snapBefore && logAfter == logBefore
 	},
 
-	// SnapshotAgreesWithFold verifies atomicity between the event log and the
-	// store's projected state.
+	// SnapshotAgreesWithFold verifies, across two boards, that the snapshot is
+	// the fold of the committed events in workspace order and that every
+	// board's log holds exactly the events Commit returned.
 	law SnapshotAgreesWithFold(n int) {
+		let side = lawSideBoard(n)
 		let snapStart = Snapshot() catch {
 		case StoreFailed:
-			return true
-		}
-		let baseEvents = ReadEvents(DefaultBoard, 0) catch {
-		case StoreFailed:
-			return true
+			return false
 		}
 		let count = ((n%3)+3)%3 + 1
+		let mut committed = []Event{}
+		let created = Commit(snapStart.Version, createBoardEvents(snapStart, side, 3900)) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
+		committed = slices.Concat(committed, created)
 		for i in 0..count {
 			let snap = Snapshot() catch {
 			case StoreFailed:
-				return true
-			}
-			let evts = samplePostEvents(snap, "fold-\(i)", 4000+i)
-			Commit(DefaultBoard, boardHead(snap, DefaultBoard), evts) catch {
-			case StalePosition:
 				return false
-			case StoreFailed:
-				return true
 			}
-		}
-		let all = ReadEvents(DefaultBoard, 0) catch {
-		case StoreFailed:
-			return true
-		}
-		let mut added = []Event{}
-		for e in all {
-			if e.Seq > baseEvents.Len() {
-				added = added.Append(e)
+			let target = if i%2 == 0 { side } else { DefaultBoard }
+			let stamped = Commit(snap.Version, samplePostOn(snap, AdminCaller(), target, "fold-\(i)", 4000+i)) catch {
+			case StalePosition, StoreFailed:
+				return false
 			}
+			committed = slices.Concat(committed, stamped)
 		}
 		let snapEnd = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
-		snapEnd == Fold(snapStart, added)
+		let mut logs = [][]Event{}
+		for b in boardNames(snapEnd) {
+			let l = ReadEvents(b, boardHead(snapStart, b)) catch {
+			case StoreFailed:
+				return false
+			}
+			logs = logs.Append(l)
+		}
+		snapEnd == Fold(snapStart, committed) && mergeByPos(logs) == committed
 	},
 
 	// SearchRespectsVisibilityAndMatches verifies that Search finds readable
@@ -359,75 +433,153 @@ type Store {
 	law SearchRespectsVisibilityAndMatches(tag int) {
 		let admin = AdminCaller()
 		let member = defaultLawMember()
+		let chName = "secret-\(((tag % 50) + 50) % 50)"
 		let snap0 = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
-		let chEvts = Decide(snap0, CreateChannel{Caller: admin, Board: DefaultBoard, Path: "secret-\(((tag % 50) + 50) % 50)", Private: true}, 5000) catch {
+		let chEvts = Decide(snap0, CreateChannel{Caller: admin, Board: DefaultBoard, Path: chName, Private: true}, 5000) catch {
 		case _:
-			[]Event{}
+			return false
 		}
-		if chEvts.Len() > 0 {
-			Commit(DefaultBoard, boardHead(snap0, DefaultBoard), chEvts) catch {
-			case StalePosition, StoreFailed:
-				return true
-			}
+		Commit(snap0.Version, chEvts) catch {
+		case StalePosition, StoreFailed:
+			return false
 		}
-		let chName = "secret-\(((tag % 50) + 50) % 50)"
 		let snap1 = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let privEvts = Decide(snap1, PostMessage{Caller: admin, Board: DefaultBoard, Channel: chName, Text: "needle-private-\(tag)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 5001) catch {
 		case _:
 			return false
 		}
-		Commit(DefaultBoard, boardHead(snap1, DefaultBoard), privEvts) catch {
-		case StalePosition:
+		Commit(snap1.Version, privEvts) catch {
+		case StalePosition, StoreFailed:
 			return false
-		case StoreFailed:
-			return true
 		}
 		let snap2 = Snapshot() catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let pubEvts = Decide(snap2, PostMessage{Caller: admin, Board: DefaultBoard, Channel: "dev", Text: "needle-public-\(tag)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 5002) catch {
 		case _:
 			return false
 		}
-		Commit(DefaultBoard, boardHead(snap2, DefaultBoard), pubEvts) catch {
-		case StalePosition:
+		Commit(snap2.Version, pubEvts) catch {
+		case StalePosition, StoreFailed:
 			return false
-		case StoreFailed:
-			return true
 		}
 		let memberHits = Search(SearchQuery{Board: DefaultBoard, Channel: "", Query: "needle-private-\(tag)", Caller: member, Limit: 20}) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let adminHits = Search(SearchQuery{Board: DefaultBoard, Channel: "", Query: "needle-private-\(tag)", Caller: admin, Limit: 20}) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		let pubHits = Search(SearchQuery{Board: DefaultBoard, Channel: "", Query: "needle-public-\(tag)", Caller: member, Limit: 20}) catch {
 		case StoreFailed:
-			return true
+			return false
 		}
 		memberHits.Len() == 0 && adminHits.Len() >= 1 && pubHits.Len() >= 1
+	},
+
+	// OneWinnerAcrossBoards verifies that decisions made on one State for
+	// different boards, committed at once at that State's version, admit one
+	// winner: two posts (one message id), a principal marked gone against
+	// that principal's post on another board, or two new boards (one board
+	// id). Every other racer fails StalePosition and the workspace is the
+	// winner's fold, so no id is written twice and nothing is lost.
+	law OneWinnerAcrossBoards(tag int) {
+		let admin = AdminCaller()
+		let member = defaultLawMember()
+		let side = lawSideBoard(tag)
+		let snap0 = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		Commit(snap0.Version, createBoardEvents(snap0, side, 6000)) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
+		let snap1 = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let registered = Decide(snap1, RegisterPrincipal{Caller: admin, Principal: lawMemberPrincipal()}, 6001) catch {
+		case _:
+			return false
+		}
+		Commit(snap1.Version, registered) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
+		let snap = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let kind = ((tag % 3) + 3) % 3
+		let first = if kind == 0 {
+			samplePostEvents(snap, "general-\(tag)", 6002)
+		} else if kind == 1 {
+			let gone = Decide(snap, MarkPrincipalGone{Caller: admin, Principal: member.Principal}, 6002) catch {
+			case _:
+				return false
+			}
+			gone
+		} else {
+			createBoardEvents(snap, "\(side)-a", 6002)
+		}
+		let second = if kind == 0 {
+			samplePostOn(snap, admin, side, "side-\(tag)", 6003)
+		} else if kind == 1 {
+			samplePostOn(snap, member, side, "late-\(tag)", 6003)
+		} else {
+			createBoardEvents(snap, "\(side)-b", 6003)
+		}
+		if first.Len() == 0 || second.Len() == 0 {
+			return false
+		}
+		let racers = [][]Event{first, second}
+		let outcomes = tasks.Transform([]int{0, 1}, 2, func(i int) int {
+			let _ = Commit(snap.Version, racers[i]) catch {
+			case StalePosition:
+				return 0
+			case StoreFailed:
+				return -1
+			}
+			1
+		})
+		let mut wins = 0
+		let mut winner = 0
+		for i, o in outcomes {
+			if o < 0 {
+				return false
+			}
+			if o == 1 {
+				wins = wins + 1
+				winner = i
+			}
+		}
+		let after = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		wins == 1 && after == Fold(snap, Stamp(snap, racers[winner]))
 	},
 }
 
 // Execute runs Decide against store.Snapshot() and atomically commits any
-// resulting events at the board's expected head cursor.
+// resulting events at the snapshot's workspace version. It returns the stamped
+// events and the head cursor of the command's board.
 func Execute(store Store, cmd Command, now Timestamp) ([]Event, Cursor) fails Refusal | StalePosition | StoreFailed {
 	let snap = try store.Snapshot()
 	let b = BoardOfCommand(cmd)
-	let expected = boardHead(snap, b)
 	let events = try Decide(snap, cmd, now)
 	if events.Len() == 0 {
-		return (events, expected)
+		return (events, boardHead(snap, b))
 	}
-	let head = try store.Commit(b, expected, events)
-	(events, head)
+	let stamped = try store.Commit(snap.Version, events)
+	(stamped, lastSeqOn(stamped, b, boardHead(snap, b)))
 }

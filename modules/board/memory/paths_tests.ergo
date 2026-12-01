@@ -97,7 +97,7 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 		let mut nextHead = head
 		for e in evts {
 			nextHead = nextHead + 1
-			let stamped = board.Event{..e, Seq: nextHead, Board: board.DefaultBoard}
+			let stamped = board.Event{..e, Seq: nextHead, Pos: nextHead, Board: board.DefaultBoard}
 			nextSt = board.Apply(nextSt, stamped)
 		}
 		(nextSt, nextHead, bmCommitted{Head: nextHead})
@@ -232,11 +232,6 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 	let now = board.Timestamp(1000 + n*10)
 	match cmd {
 	case bmStaleCommit:
-		let evts = ReadEvents(s.store, board.DefaultBoard, 0) catch {
-		case board.StoreFailed as e:
-			return BoardMemDriveErr{Why: e.Reason}
-		}
-		let head = evts.Len()
 		let snap = Snapshot(s.store) catch {
 		case board.StoreFailed as e:
 			return BoardMemDriveErr{Why: e.Reason}
@@ -247,11 +242,11 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 		}
 		let mut reply bmReply = bmRefused{Kind: "unexpected"}
 		let mut sawStale = false
-		let _ = Commit(s.store, board.DefaultBoard, head+3, planned) catch {
+		let _ = Commit(s.store, snap.Version+3, planned) catch {
 		case board.StalePosition as sp:
 			reply = bmStale{Expected: sp.Expected, Actual: sp.Actual}
 			sawStale = true
-			0
+			[]board.Event{}
 		case board.StoreFailed as e:
 			return BoardMemDriveErr{Why: e.Reason}
 		}
@@ -295,12 +290,13 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 				Terminal: false,
 			}}
 		}
-		let newHead = Commit(s.store, board.DefaultBoard, curEvts.Len(), decided) catch {
+		let stampedNow = Commit(s.store, snap.Version, decided) catch {
 		case board.StalePosition as sp:
 			return BoardMemDriveErr{Why: "unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
 		case board.StoreFailed as e:
 			return BoardMemDriveErr{Why: e.Reason}
 		}
+		let newHead = if stampedNow.Len() > 0 { stampedNow[stampedNow.Len()-1].Seq } else { curEvts.Len() }
 		let obs = try bmObserveLive(s.store)
 		explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
 			Kind:     explore.DisEmit,

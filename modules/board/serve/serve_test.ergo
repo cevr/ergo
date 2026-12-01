@@ -114,8 +114,8 @@ type raceHookStore {
 	trigger func(memory.Store, WaitHub),
 } implements board.Store
 
-func Commit(s raceHookStore, boardName string, expected board.Cursor, events []board.Event) board.Cursor fails board.StalePosition | board.StoreFailed {
-	try s.inner.Commit(boardName, expected, events)
+func Commit(s raceHookStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	try s.inner.Commit(expected, events)
 }
 
 func ReadEvents(s raceHookStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {

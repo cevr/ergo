@@ -341,7 +341,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			case option.Some[Channel]:
 			case option.None:
 				let ch = Channel{Board: b.Name, Path: channel, CreatedAt: now, CreatedBy: actor, Private: false}
-				events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
 			}
 			let vis = VisibleActorHandles(s, b.Name, c.Caller)
 			let (mentioned, unresolved) = SettleMentions(cleanText, vis)
@@ -368,7 +368,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				EditedAt:   0,
 				Deleted:    false,
 			}
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		}
 		let cleanNeeds = try validateExistingNeeds(s, b.Name, msgID, c.Needs)
 		let ready = AllPrereqsCompleted(s.Tasks, cleanNeeds)
@@ -392,7 +392,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt:      now,
 			ReadyAt:        if ready { now } else { 0 },
 		}
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
 		if c.Claim {
 			if !ready {
 				return TaskWaitingRefusal
@@ -404,7 +404,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				return TaskOwnerUntrusted{Owner: actor}
 			}
 			let cl = TaskClaim{Holder: actor, Epoch: 1, LeaseUntil: now + clampLeaseMs(c.LeaseMs)}
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskClaimedEvent{Board: b.Name, ID: msgID, Claim: cl}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskClaimedEvent{Board: b.Name, ID: msgID, Claim: cl}})
 		}
 		events
 
@@ -492,7 +492,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.Some[Channel]:
 		case option.None:
 			let ch = Channel{Board: b.Name, Path: c.Channel, CreatedAt: now, CreatedBy: actor, Private: false}
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
 		}
 		let vis = VisibleActorHandles(s, b.Name, c.Caller)
 		for i, spec in c.Tasks {
@@ -524,7 +524,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			}
 			let idemKey = if i == 0 { c.IdempotencyKey } else { "" }
 			let idemDigest = if i == 0 { digest } else { "" }
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: idemKey, IdemDigest: idemDigest}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: idemKey, IdemDigest: idemDigest}})
 			let task = TaskRecord{
 				ID:             mid,
 				Board:          b.Name,
@@ -544,7 +544,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				CreatedAt:      now,
 				ReadyAt:        if ready { now } else { 0 },
 			}
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
 		}
 		events
 
@@ -559,7 +559,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		let mut effState = task.State
 		if isLeaseExpired(task, now) {
 			let readyNow = AllPrereqsCompleted(s.Tasks, task.Needs)
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: "system", Payload: TaskExpired{Board: b.Name, ID: task.ID, Ready: readyNow, ReadyAt: if readyNow { now } else { 0 }}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: "system", Payload: TaskExpired{Board: b.Name, ID: task.ID, Ready: readyNow, ReadyAt: if readyNow { now } else { 0 }}})
 			effState = if readyNow { TaskReady } else { TaskWaiting }
 		}
 		match effState {
@@ -586,7 +586,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let nextEpoch = task.Epoch + 1
 		let cl = TaskClaim{Holder: actor, Epoch: nextEpoch, LeaseUntil: now + clampLeaseMs(c.LeaseMs)}
-		events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskClaimedEvent{Board: b.Name, ID: task.ID, Claim: cl}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskClaimedEvent{Board: b.Name, ID: task.ID, Claim: cl}})
 		events
 
 	case RenewTask as c:
@@ -597,7 +597,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !validHolderFence(task, c.Token, now) {
 			return ClaimLost
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskRenewed{Board: b.Name, ID: task.ID, LeaseUntil: now + clampLeaseMs(c.LeaseMs)}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskRenewed{Board: b.Name, ID: task.ID, LeaseUntil: now + clampLeaseMs(c.LeaseMs)}}}
 
 	case ReleaseTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -608,7 +608,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return ClaimLost
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskReleased{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskReleased{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
 
 	case CompleteTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -620,9 +620,9 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let (cleanResult, _) = try scanOrRedact(c.Result, "")
 		let actor = ActorOf(c.Caller)
-		let mut events = []Event{Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCompletedEvent{Board: b.Name, ID: task.ID, Result: cleanResult}}}
+		let mut events = []Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCompletedEvent{Board: b.Name, ID: task.ID, Result: cleanResult}}}
 		for depID in readyDependentsAfterComplete(s, b.Name, task.ID) {
-			events = events.Append(Event{Seq: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskReadied{Board: b.Name, ID: depID, ReadyAt: now}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskReadied{Board: b.Name, ID: depID, ReadyAt: now}})
 		}
 		events
 
@@ -635,7 +635,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return ClaimLost
 		}
 		let (cleanReason, _) = try scanOrRedact(c.Reason, "")
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskFailedEvent{Board: b.Name, ID: task.ID, Reason: cleanReason}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskFailedEvent{Board: b.Name, ID: task.ID, Reason: cleanReason}}}
 
 	case BlockTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -647,7 +647,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			if !validHolderFence(task, c.Token, now) {
 				return ClaimLost
 			}
-			return []Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskBlockedEvent{Board: b.Name, ID: task.ID, Kind: c.Kind, Reason: cleanReason}}}
+			return []Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskBlockedEvent{Board: b.Name, ID: task.ID, Kind: c.Kind, Reason: cleanReason}}}
 		}
 		if !isTaskOwnerOrManage(s, b.Name, c.Caller, task) {
 			return TaskNotOwned
@@ -658,7 +658,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if task.State == TaskClaimed && !isLeaseExpired(task, now) {
 			return TaskClaimedRefusal
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskBlockedEvent{Board: b.Name, ID: task.ID, Kind: c.Kind, Reason: cleanReason}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskBlockedEvent{Board: b.Name, ID: task.ID, Kind: c.Kind, Reason: cleanReason}}}
 
 	case UnblockTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -672,7 +672,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return NotBlocked
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskUnblocked{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskUnblocked{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
 
 	case ReopenTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -686,7 +686,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return NotFailed
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskReopened{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskReopened{Board: b.Name, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
 
 	case AssignTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -702,7 +702,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if c.For != "" && actorPrincipal(c.For) != task.OwnerPrincipal {
 			return Invalid{Field: "for", Why: "for must belong to owner principal"}
 		}
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskAssignedEvent{Board: b.Name, ID: task.ID, For: c.For}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskAssignedEvent{Board: b.Name, ID: task.ID, For: c.For}}}
 
 	case UpdateTaskNeeds as c:
 		try requireActiveCaller(s, c.Caller)
@@ -720,7 +720,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let clean = try validateExistingNeeds(s, b.Name, task.ID, c.Needs)
 		let ready = AllPrereqsCompleted(s.Tasks, clean)
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskNeedsChanged{Board: b.Name, ID: task.ID, Needs: clean, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskNeedsChanged{Board: b.Name, ID: task.ID, Needs: clean, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
 
 	case CancelTask as c:
 		try requireActiveCaller(s, c.Caller)
@@ -734,7 +734,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return TaskFinished
 		}
 		let (cleanReason, _) = try scanOrRedact(c.Reason, "")
-		[]Event{Event{Seq: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskCanceledEvent{Board: b.Name, ID: task.ID, Reason: cleanReason}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskCanceledEvent{Board: b.Name, ID: task.ID, Reason: cleanReason}}}
 
 	case ExpireTask as c:
 		let bName = ResolveBoard(c.Board)
@@ -743,7 +743,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return ClaimLost
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
-		[]Event{Event{Seq: 0, Board: bName, At: now, Actor: "system", Payload: TaskExpired{Board: bName, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: bName, At: now, Actor: "system", Payload: TaskExpired{Board: bName, ID: task.ID, Ready: ready, ReadyAt: if ready { now } else { 0 }}}}
 
 	case _:
 		[]Event{}
