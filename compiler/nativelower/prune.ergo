@@ -1,0 +1,108 @@
+import compiler/nativeobj
+import compiler/nativeplan
+
+// Pruned is p with each op removed that only computes a value no op reads:
+// a constant, a zero, a copy, a length or an arithmetic op that cannot
+// raise (no division, no remainder), whose slots hold no counted reference
+// and are not parameters, and whose address no op takes. Such ops are what
+// a fold leaves (TabsFolded drops a memo table's index from its fill; the
+// index's arithmetic is then read by nothing). Removing one changes no
+// result, no output and no defect: it reads its operands and writes only
+// a slot nothing reads.
+func Pruned(p nativeobj.Package) nativeobj.Package {
+	let mut funcs = []nativeobj.Func{}
+	for f in p.Funcs {
+		funcs = funcs.Append(pruneFunc(p, f))
+	}
+	nativeobj.Package{..p, Funcs: funcs}
+}
+
+func pruneFunc(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
+	let live = liveSlots(p, f)
+	let mut ops = []nativeobj.Op{}
+	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
+	for i, op in f.Ops {
+		if candidate(p, f, op) && !anyLive(nativeobj.OpDefs(op), live) {
+			continue
+		}
+		ops = ops.Append(op)
+		lines = lines.Append(f.Lines[i])
+		places = places.Append(placeAt(f, i))
+	}
+	nativeobj.Func{..f, Ops: ops, Lines: lines, Places: places}
+}
+
+// liveSlots are, for each slot of f, whether its value may be read by an
+// op that does more than compute a value: the slots such an op reads (or
+// whose address it takes), the parameters, and, to a fixpoint, the slots
+// a candidate op reads when it writes a live slot. A slot read only by
+// the ops that compute it (an index k = k*2 + 1 nothing else reads) is
+// not live.
+func liveSlots(p nativeobj.Package, f nativeobj.Func) []bool {
+	let mut live = []bool{false}.Repeat(f.Slots.Len())
+	for s in 0..f.Params.Len() {
+		live[s] = true
+	}
+	for op in f.Ops {
+		if !candidate(p, f, op) {
+			for u in nativeobj.OpUses(op) {
+				live[u] = true
+			}
+			match op {
+			case nativeobj.AddrOf as x:
+				live[x.Of] = true
+			case _:
+			}
+		}
+	}
+	for {
+		let mut changed = false
+		for op in f.Ops {
+			if candidate(p, f, op) && anyLive(nativeobj.OpDefs(op), live) {
+				for u in nativeobj.OpUses(op) {
+					if !live[u] {
+						live[u] = true
+						changed = true
+					}
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	live
+}
+
+func anyLive(slots []int, live []bool) bool {
+	for s in slots {
+		if live[s] {
+			return true
+		}
+	}
+	false
+}
+
+// candidate says op only computes values into slots that are not
+// parameters and hold no counted reference: a constant, a zero, a copy, a
+// length, or arithmetic that cannot raise (no division, no remainder).
+func candidate(p nativeobj.Package, f nativeobj.Func, op nativeobj.Op) bool {
+	let pure = match op {
+	case nativeobj.Const, nativeobj.Zero, nativeobj.Convert, nativeobj.Len:
+		true
+	case nativeobj.Arith as x:
+		x.Kind != nativeobj.ADiv && x.Kind != nativeobj.ARem
+	case _:
+		false
+	}
+	if !pure {
+		return false
+	}
+	for d in nativeobj.OpDefs(op) {
+		if d < f.Params.Len() || nativeplan.HoldsRC(p, f.Slots[d]) {
+			return false
+		}
+	}
+	true
+}
