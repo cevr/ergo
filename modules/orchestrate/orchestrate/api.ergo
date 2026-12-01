@@ -245,6 +245,12 @@ type Api {
 	// EventsSince queries cursor-ordered operational ledger and transition events strictly after Since.
 	EventsSince(input EventsSinceInput) EventStreamPage fails InvalidInput | StoreFailed,
 
+	// Query answers one read-only SQL statement (SELECT, WITH or VALUES) over the ledger's tables, on a connection opened read-only, with at most limit rows (default 50, at most 500); every write is refused.
+	Query(input QueryInput) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
+
+	// SessionReport merges one host observation of an agent session into its row in the sessions table: each field keeps the newest report's value, so reports in any order or repeated give the same row; use the command ID "<session>:<rev>".
+	SessionReport(input SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
 	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitState.
 	law ApiUnitOpenIsIdempotent(tag int) {
 		let input = UnitOpenInput{

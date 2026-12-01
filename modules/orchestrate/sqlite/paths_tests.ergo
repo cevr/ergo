@@ -177,7 +177,7 @@ type osSessHandle {
 	read  func() explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
 	apply func(cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
 	close func(),
-} implements explore.PathSession[osCmd, explore.Observed[orchestrate.Observed, osReply, core.Never], OrchSqlDriveErr]
+} implements explore.PathSession[osCmd, explore.Observed[orchestrate.Observed, osReply, core.Never], OrchSqlDriveErr], Closer
 
 func Read(s osSessHandle) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr { try s.read() }
 

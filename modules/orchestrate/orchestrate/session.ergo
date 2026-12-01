@@ -1,0 +1,359 @@
+import json
+import option
+import strings
+
+// Session is one agent session as its host reported it. Each field holds the value of the newest report that carried it (Revs names that report's rev), so reports applied in any order, or more than once, give the same row, and a field once set is never cleared.
+type Session {
+	ID      string,
+	Rev     int,
+	Repo    option.Option[string],
+	Run     option.Option[string],
+	Unit    option.Option[string],
+	Role    option.Option[string],
+	Round   option.Option[int],
+	Parent  option.Option[string],
+	Agent   option.Option[string],
+	Model   option.Option[string],
+	Host    option.Option[string],
+	Started option.Option[string],
+	Ended   option.Option[string],
+	Outcome option.Option[string],
+	Verdict option.Option[string],
+	File    option.Option[string],
+	Head    option.Option[string],
+	Revs    SessionRevs,
+}
+
+// SessionRevs holds, for each field of a Session, the rev of the report that set it; 0 when no report has.
+type SessionRevs {
+	Repo    int,
+	Run     int,
+	Unit    int,
+	Role    int,
+	Round   int,
+	Parent  int,
+	Agent   int,
+	Model   int,
+	Host    int,
+	Started int,
+	Ended   int,
+	Outcome int,
+	Verdict int,
+	File    int,
+	Head    int,
+}
+
+// ReportSession records one observation of a session by its host: Rev orders the reports of one session (the host's observed busy or idle time), and an absent field says nothing about it.
+type ReportSession {
+	Session string,
+	Rev     int,
+	Repo    option.Option[string],
+	Run     option.Option[string],
+	Unit    option.Option[string],
+	Role    option.Option[string],
+	Round   option.Option[int],
+	Parent  option.Option[string],
+	Agent   option.Option[string],
+	Model   option.Option[string],
+	Host    option.Option[string],
+	Started option.Option[string],
+	Ended   option.Option[string],
+	Outcome option.Option[string],
+	Verdict option.Option[string],
+	File    option.Option[string],
+	Head    option.Option[string],
+}
+
+// SessionReported records the session row after a report merged into it.
+type SessionReported { Session Session }
+
+// SessionReportInput reports one observation of an agent session; by convention its command ID is "<session>:<rev>", so a repeated report is a no-op.
+type SessionReportInput {
+	CommandID CommandID,
+	Actor     string,
+	Session   string,
+	Rev       int,
+	Repo      json.Optional[string],
+	Run       json.Optional[string],
+	Unit      json.Optional[string],
+	Role      json.Optional[string],
+	Round     json.Optional[int],
+	Parent    json.Optional[string],
+	Agent     json.Optional[string],
+	Model     json.Optional[string],
+	Host      json.Optional[string],
+	Started   json.Optional[string],
+	Ended     json.Optional[string],
+	Outcome   json.Optional[string],
+	Verdict   json.Optional[string],
+	File      json.Optional[string],
+	Head      json.Optional[string],
+}
+
+// SessionOf is the session id's row before any report: no field set.
+func SessionOf(id string) Session {
+	Session{
+		ID:      id,
+		Rev:     0,
+		Repo:    option.None,
+		Run:     option.None,
+		Unit:    option.None,
+		Role:    option.None,
+		Round:   option.None,
+		Parent:  option.None,
+		Agent:   option.None,
+		Model:   option.None,
+		Host:    option.None,
+		Started: option.None,
+		Ended:   option.None,
+		Outcome: option.None,
+		Verdict: option.None,
+		File:    option.None,
+		Head:    option.None,
+		Revs:    SessionRevs{Repo: 0, Run: 0, Unit: 0, Role: 0, Round: 0, Parent: 0, Agent: 0, Model: 0, Host: 0, Started: 0, Ended: 0, Outcome: 0, Verdict: 0, File: 0, Head: 0},
+	}
+}
+
+// MergeSession is cur with report r merged in, field by field: a field r carries replaces cur's when r's rev is newer than the rev that set it, or equal with the greater value, so the merge is commutative, associative and idempotent.
+func MergeSession(cur Session, r ReportSession) Session {
+	let (repo, repoRev) = pickText(cur.Repo, cur.Revs.Repo, r.Repo, r.Rev)
+	let (run, runRev) = pickText(cur.Run, cur.Revs.Run, r.Run, r.Rev)
+	let (unit, unitRev) = pickText(cur.Unit, cur.Revs.Unit, r.Unit, r.Rev)
+	let (role, roleRev) = pickText(cur.Role, cur.Revs.Role, r.Role, r.Rev)
+	let (round, roundRev) = pickInt(cur.Round, cur.Revs.Round, r.Round, r.Rev)
+	let (parent, parentRev) = pickText(cur.Parent, cur.Revs.Parent, r.Parent, r.Rev)
+	let (agent, agentRev) = pickText(cur.Agent, cur.Revs.Agent, r.Agent, r.Rev)
+	let (model, modelRev) = pickText(cur.Model, cur.Revs.Model, r.Model, r.Rev)
+	let (host, hostRev) = pickText(cur.Host, cur.Revs.Host, r.Host, r.Rev)
+	let (started, startedRev) = pickText(cur.Started, cur.Revs.Started, r.Started, r.Rev)
+	let (ended, endedRev) = pickText(cur.Ended, cur.Revs.Ended, r.Ended, r.Rev)
+	let (outcome, outcomeRev) = pickText(cur.Outcome, cur.Revs.Outcome, r.Outcome, r.Rev)
+	let (verdict, verdictRev) = pickText(cur.Verdict, cur.Revs.Verdict, r.Verdict, r.Rev)
+	let (file, fileRev) = pickText(cur.File, cur.Revs.File, r.File, r.Rev)
+	let (head, headRev) = pickText(cur.Head, cur.Revs.Head, r.Head, r.Rev)
+	Session{
+		ID:      cur.ID,
+		Rev:     if r.Rev > cur.Rev { r.Rev } else { cur.Rev },
+		Repo:    repo,
+		Run:     run,
+		Unit:    unit,
+		Role:    role,
+		Round:   round,
+		Parent:  parent,
+		Agent:   agent,
+		Model:   model,
+		Host:    host,
+		Started: started,
+		Ended:   ended,
+		Outcome: outcome,
+		Verdict: verdict,
+		File:    file,
+		Head:    head,
+		Revs:    SessionRevs{Repo: repoRev, Run: runRev, Unit: unitRev, Role: roleRev, Round: roundRev, Parent: parentRev, Agent: agentRev, Model: modelRev, Host: hostRev, Started: startedRev, Ended: endedRev, Outcome: outcomeRev, Verdict: verdictRev, File: fileRev, Head: headRev},
+	}
+}
+
+// SessionEndMonotone verifies that the reports of one session decided in any order, with duplicates, give the same row; that Ended once set is never cleared; and that every field holds the value of the newest report that carried it, so an older report never overrides a newer one.
+law SessionEndMonotone(codes []int) {
+	let reports = lawReports(codes)
+	let forward = lawSessionRow(reports, "f")
+	let mut backward = []ReportSession{}
+	for i in 0..reports.Len() {
+		let r = reports[reports.Len()-1-i]
+		backward = backward.Append(r).Append(r)
+	}
+	if lawSessionRow(backward, "b") != forward {
+		return false
+	}
+	let mut state = EmptyState()
+	let mut ended = false
+	for i, r in reports {
+		state = lawApply(state, lawEnv("m-\(i)", "host", i, r))
+		let row = match state.Sessions.Get("s") {
+		case option.Some[Session] as s:
+			s.Value
+		case option.None:
+			return false
+		}
+		if ended && row.Ended == option.None {
+			return false
+		}
+		ended = row.Ended != option.None
+	}
+	let endedOf = func(r ReportSession) option.Option[string] { r.Ended }
+	let verdictOf = func(r ReportSession) option.Option[string] { r.Verdict }
+	match forward {
+	case option.Some[Session] as row:
+		row.Value.Ended == newestText(reports, endedOf) && row.Value.Verdict == newestText(reports, verdictOf)
+	case option.None:
+		reports.Len() == 0
+	}
+}
+
+func lawReports(codes []int) []ReportSession {
+	let mut out = []ReportSession{}
+	for c in codes {
+		let a = ((c % 1000) + 1000) % 1000
+		let ended = if (a/5)%3 == 0 { option.Some[string]{Value: "t\(a % 4)"} } else { option.None }
+		let verdict = if (a/15)%2 == 0 { option.Some[string]{Value: if (a/30)%2 == 0 { "ready" } else { "blocked" }} } else { option.None }
+		let round = if (a/60)%2 == 0 { option.Some[int]{Value: a % 3} } else { option.None }
+		out = out.Append(ReportSession{
+			Session: "s",
+			Rev:     1 + a%5,
+			Repo:    option.Some[string]{Value: "repo"},
+			Run:     option.None,
+			Unit:    option.Some[string]{Value: "u-\(a % 2)"},
+			Role:    option.None,
+			Round:   round,
+			Parent:  option.None,
+			Agent:   option.None,
+			Model:   option.None,
+			Host:    option.None,
+			Started: option.None,
+			Ended:   ended,
+			Outcome: if ended != option.None { option.Some[string]{Value: "succeeded"} } else { option.None },
+			Verdict: verdict,
+			File:    option.None,
+			Head:    option.None,
+		})
+	}
+	out
+}
+
+func lawSessionRow(reports []ReportSession, tag string) option.Option[Session] {
+	let mut state = EmptyState()
+	for i, r in reports {
+		state = lawApply(state, lawEnv("\(tag)-\(i)", "host", i, r))
+	}
+	state.Sessions.Get("s")
+}
+
+func newestText(reports []ReportSession, field func(r ReportSession) option.Option[string]) option.Option[string] {
+	let mut best option.Option[string] = option.None
+	let mut bestRev = 0
+	for r in reports {
+		match field(r) {
+		case option.Some[string] as v:
+			let newer = match best {
+			case option.Some[string] as b:
+				r.Rev > bestRev || (r.Rev == bestRev && strings.Compare(v.Value, b.Value) > 0)
+			case option.None:
+				true
+			}
+			if newer {
+				best = option.Some[string]{Value: v.Value}
+				bestRev = r.Rev
+			}
+		case option.None:
+		}
+	}
+	best
+}
+
+func pickText(have option.Option[string], haveRev int, got option.Option[string], gotRev int) (option.Option[string], int) {
+	match got {
+	case option.None:
+		(have, haveRev)
+	case option.Some[string] as g:
+		match have {
+		case option.None:
+			(got, gotRev)
+		case option.Some[string] as h:
+			if gotRev > haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) > 0) {
+				(got, gotRev)
+			} else {
+				(have, haveRev)
+			}
+		}
+	}
+}
+
+func pickInt(have option.Option[int], haveRev int, got option.Option[int], gotRev int) (option.Option[int], int) {
+	match got {
+	case option.None:
+		(have, haveRev)
+	case option.Some[int] as g:
+		match have {
+		case option.None:
+			(got, gotRev)
+		case option.Some[int] as h:
+			if gotRev > haveRev || (gotRev == haveRev && g.Value > h.Value) {
+				(got, gotRev)
+			} else {
+				(have, haveRev)
+			}
+		}
+	}
+}
+
+func decideReportSession(state State, c ReportSession) []Event fails InvalidInput {
+	try requireText("session", c.Session)
+	if c.Rev < 1 {
+		return InvalidInput{Field: "rev", Why: "must be at least 1"}
+	}
+	try requireOptionalText("repo", c.Repo)
+	try requireOptionalText("run", c.Run)
+	try requireOptionalText("unit", c.Unit)
+	try requireOptionalText("role", c.Role)
+	try requireOptionalText("parent", c.Parent)
+	try requireOptionalText("agent", c.Agent)
+	try requireOptionalText("model", c.Model)
+	try requireOptionalText("host", c.Host)
+	try requireOptionalText("started", c.Started)
+	try requireOptionalText("ended", c.Ended)
+	try requireOptionalText("outcome", c.Outcome)
+	try requireOptionalText("verdict", c.Verdict)
+	try requireOptionalText("file", c.File)
+	try requireOptionalText("head", c.Head)
+	match c.Round {
+	case option.Some[int] as n:
+		if n.Value < 0 {
+			return InvalidInput{Field: "round", Why: "must not be negative"}
+		}
+	case option.None:
+	}
+	let cur = match state.Sessions.Get(c.Session) {
+	case option.Some[Session] as s:
+		s.Value
+	case option.None:
+		SessionOf(c.Session)
+	}
+	[]Event{SessionReported{Session: MergeSession(cur, c)}}
+}
+
+// SessionReport executes ReportSession and returns the session row the report merged into.
+func SessionReport(s Service, req SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let cmd = ReportSession{
+		Session: req.Session,
+		Rev:     req.Rev,
+		Repo:    json.OptionOf[string](req.Repo),
+		Run:     json.OptionOf[string](req.Run),
+		Unit:    json.OptionOf[string](req.Unit),
+		Role:    json.OptionOf[string](req.Role),
+		Round:   json.OptionOf[int](req.Round),
+		Parent:  json.OptionOf[string](req.Parent),
+		Agent:   json.OptionOf[string](req.Agent),
+		Model:   json.OptionOf[string](req.Model),
+		Host:    json.OptionOf[string](req.Host),
+		Started: json.OptionOf[string](req.Started),
+		Ended:   json.OptionOf[string](req.Ended),
+		Outcome: json.OptionOf[string](req.Outcome),
+		Verdict: json.OptionOf[string](req.Verdict),
+		File:    json.OptionOf[string](req.File),
+		Head:    json.OptionOf[string](req.Head),
+	}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	for ev in done.Events {
+		match ev {
+		case SessionReported as e:
+			return e.Session
+		case _:
+		}
+	}
+	match try s.store.Session(req.Session) {
+	case option.Some[Session] as row:
+		row.Value
+	case option.None:
+		StoreFailed{Reason: "session missing after execute"}
+	}
+}

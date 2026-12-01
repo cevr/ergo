@@ -404,6 +404,8 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 			}
 		}
 		out
+	case ReportSession as c:
+		try decideReportSession(state, c)
 	}
 }
 
@@ -586,6 +588,13 @@ func Scope(state State, env Envelope) State {
 			}
 		}
 		scopeRun(state, State{..out, EventLogSourceKeys: keys}, c.Repo, c.Run)
+	case ReportSession as c:
+		match state.Sessions.Get(c.Session) {
+		case option.Some[Session] as s:
+			State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)}
+		case option.None:
+			out
+		}
 	}
 }
 

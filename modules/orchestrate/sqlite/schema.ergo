@@ -7,7 +7,7 @@ import sql
 import strconv
 
 // CurrentSchemaVersion is the SQLite schema version written and accepted by this package.
-let CurrentSchemaVersion = 5
+let CurrentSchemaVersion = 6
 
 func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	let uvRows = try queryTx("PRAGMA user_version", []sql.Value{})
@@ -163,6 +163,9 @@ func createTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
 		"CREATE TABLE IF NOT EXISTS event_log (id INTEGER PRIMARY KEY, repo TEXT NOT NULL, run TEXT NOT NULL, kind TEXT NOT NULL, unit_id TEXT, summary TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL, source_key TEXT);" +
 		"CREATE INDEX IF NOT EXISTS idx_event_log_filter ON event_log (repo, run, kind, unit_id, id DESC);" +
 		"CREATE UNIQUE INDEX IF NOT EXISTS idx_event_log_source_key ON event_log (repo, run, source_key) WHERE source_key IS NOT NULL;" +
+		"CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, repo TEXT, run TEXT, unit_id TEXT, role TEXT, round INTEGER, parent TEXT, agent TEXT, model TEXT, host TEXT, started TEXT, ended TEXT, outcome TEXT, verdict TEXT, file TEXT, head TEXT, session_json TEXT NOT NULL);" +
+		"CREATE INDEX IF NOT EXISTS idx_sessions_unit ON sessions (repo, run, unit_id, id);" +
+		"CREATE INDEX IF NOT EXISTS idx_sessions_open ON sessions (host, id) WHERE ended IS NULL;" +
 		"PRAGMA user_version = " + strconv.Itoa(CurrentSchemaVersion)
 	let _ = try execTx(ddl, []sql.Value{})
 }
