@@ -1,0 +1,85 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// TestOnly is S104 at each name the program's own code reads that resolves
+// to a declaration of a test file of the package, one whose name ends in
+// _test.ergo (the Go checker's checkTestOnly, testonly.go): the build
+// without tests does not read those files, so it would not know the name.
+// A test or a law body, in any file, is not the program and may read them.
+func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.CallTo) []Diag {
+	let mut out = []Diag{}
+	if !slices.Any(files, func(f bind.File) bool { isTestFile(f.Name) }) {
+		return out
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed || isTestFile(file.Name) {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+				continue
+			}
+			match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, f, x)) {
+			case bind.Declared as d:
+				let (df, _) = bind.RowOf(ps, d.At)
+				if !isTestFile(files[df].Name) || inTestBody(p, ps, f, x) {
+					continue
+				}
+				let at = syntax.NodePos(p, x)
+				let name = textAt(p, x)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: "\(name) is declared only in \(baseName(files[df].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
+			case _:
+			}
+		}
+	}
+	for c in calls {
+		if !c.Recv || !expr.IsOwn(c.Callee) || c.Callee.File >= files.Len() || !isTestFile(files[c.Callee.File].Name) {
+			continue
+		}
+		let (f, row) = bind.RowOf(ps, c.Call)
+		let p = files[f].Parsed
+		let x = syntax.NodeAt(p.Tree, row)
+		if isTestFile(files[f].Name) || inTestBody(p, ps, f, x) || syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+			continue
+		}
+		let fun = syntax.CallExprOf(p.Tree, x).Fun
+		if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+			continue
+		}
+		let sel = syntax.SelectorExprOf(p.Tree, fun).Sel
+		let at = syntax.NodePos(p, sel)
+		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, sel) - at, Code: "S104", Message: "\(textAt(p, sel)) is declared only in \(baseName(files[c.Callee.File].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
+	}
+	out
+}
+
+// isTestFile is whether name is a test file's: it ends in _test.ergo.
+func isTestFile(name string) bool { strings.HasSuffix(name, "_test.ergo") }
+
+// baseName is the last element of the path name.
+func baseName(name string) string { name[strings.LastIndex(name, "/")+1 : name.Len()] }
+
+// inTestBody is whether x stands in a test or a law body.
+func inTestBody(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) bool {
+	let mut cur = bind.PNodeOf(ps, f, x)
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
+			if k == syntax.KTestDecl || k == syntax.KLawDecl {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}

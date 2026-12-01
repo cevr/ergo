@@ -112,6 +112,8 @@ func (c *checker) runOnce(files []*syntax.File) *Package {
 		// After the bodies: the rows a marked function must leave empty
 		// are final (aswritten.go).
 		c.checkAsWritten,
+		// After the bodies: every name the program reads is resolved.
+		c.checkTestOnly,
 		c.checkProviderFields,
 		// A constructor's rows are inferred, so constructors are planned
 		// once bodies converge, before any generator is decided.
