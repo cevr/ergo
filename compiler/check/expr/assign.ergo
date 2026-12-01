@@ -1971,6 +1971,44 @@ func converted(s store.Store, target dense.ID[store.TKey], n int) option.Option[
 	if n != 1 || hasInvalidT(s, target, 0) { option.None } else { some(target) }
 }
 
+// ConversionsAreTyped: each conversion has its target's type, and so does
+// a let whose if takes a conversion in one branch and an index in the
+// other (the if-expression let the backend lowers from the checker).
+law ConversionsAreTyped(n int) {
+	let src = "func f(p int, xs []byte) byte {\n\tlet c = if p > \(n) { xs[0] } else { byte(0) }\n\tc + uint8(p)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want = 0
+	let mut got = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KCallExpr || kd == syntax.KIfStmt {
+			want = want + 1
+			let at = bind.PNodeOf(ps, 0, x)
+			if entryAt(t, at) {
+				got = got + 1
+			}
+		}
+	}
+	want == 3 && got == 3
+}
+
+// entryAt is whether t keeps a typed entry at the package node at.
+func entryAt(t Typer, at dense.ID[store.PNode]) bool {
+	for e in t.Entries {
+		if e.At == at {
+			return true
+		}
+	}
+	false
+}
+
 func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], argGot option.Option[dense.ID[store.TKey]]) {
 	if hasInvalidT(*s, target, 0) {
 		return
