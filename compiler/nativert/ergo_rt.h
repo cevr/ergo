@@ -293,15 +293,19 @@ bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
    dups what it keeps), Get's out is the caller's (dup'd). Update and
    Modify call the closure f under the lock (ergo_call_closure1), giving
    it the held value and keeping f's result; Modify's f gives a pair
-   (R, T), written at pair, T at byte t_off of it. A poisoned cell (a
-   defect in f) raises a defect on every operation. A handle's last drop
-   is ergo_rc_drop(ref, ergo_ref_drop_payload). */
+   (R, T) of pair_size bytes, T at byte t_off, and Modify gives R (r_size
+   bytes) at out. A poisoned cell (a defect in f) raises a defect on every
+   operation. */
 void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init);
 void ergo_ref_get(void *out, void *ref);
 void ergo_ref_set(void *ref, const void *v);
 void ergo_ref_update(void *ref, void *clo);
-void ergo_ref_modify(void *pair, void *ref, void *clo, uint64_t t_off);
+void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size);
 void ergo_ref_drop_payload(void *ref);
+
+/* Drops one reference to the handle cell h (a sync.Ref, a queue): every
+   handle's payload starts with the ErgoDropFn of what it holds. */
+void ergo_handle_drop(void *h);
 
 /* Calls the Ergo closure clo (a cell compiler/nb2/emit makes) on the
    one argument at arg, writing its result at out: through the cell's

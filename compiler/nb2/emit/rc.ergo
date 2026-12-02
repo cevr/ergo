@@ -41,7 +41,7 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {
 		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
@@ -87,6 +87,10 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	let k = lt.Kind
+	if k == mir.KHandle {
+		try callC(c, e, rtSym(c, "ergo_handle_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		return
+	}
 	if k == mir.KFunc {
 		let dropFn = try closureDropSym(c)
 		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: dropFn}}, NoResult)
@@ -158,6 +162,10 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	let k = lt.Kind
+	if k == mir.KHandle {
+		// A handle's cell is shared from its birth (ergo_ref.c).
+		return
+	}
 	if k == mir.KString || k == mir.KFunc {
 		try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return

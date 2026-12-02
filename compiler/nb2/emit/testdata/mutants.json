@@ -580,6 +580,30 @@
       ]
     },
     {
+      "name": "emit-ref-modify-t-offset",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "refCall",
+      "from": "ArgK{K: pair.Fields[1].Off}",
+      "to": "ArgK{K: 0}",
+      "rule": "Modify's cell keeps the pair's T, at its offset in (R, T), not R.",
+      "killers": [
+        "compiler/nb2/emit:RefOpsRunNatively"
+      ]
+    },
+    {
+      "name": "emit-ref-const-stays-imm",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "mutHomes",
+      "from": "\t\tif ins.Op == mir.OExt && strings.HasPrefix(ins.S, \"ergo_ref_\") {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A constant passed to a sync.Ref row by address lives on the stack.",
+      "killers": [
+        "compiler/nb2/emit:RefOpsRunNatively"
+      ]
+    },
+    {
       "name": "emit-call-boxed-entry-missing",
       "origin": "wf10 NB2-EXTERN CALL r1",
       "file": "compiler/nb2/emit/call.ergo",

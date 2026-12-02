@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import strings
 
 // The internal call convention, memory-only and apart from extern.ergo's
 // C ABI so a register convention can replace it: each parameter of at
@@ -288,6 +289,18 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
 	let mut out = homes
 	for ins in f.Code {
+		if ins.Op == mir.OExt && strings.HasPrefix(ins.S, "ergo_ref_") {
+			// refCall passes these by address.
+			for x in ins.Xs.Append(ins.D) {
+				if x >= 0 {
+					match out[x] {
+					case Imm as imm:
+						out[x] = Stack{Off: imm.Off}
+					case _:
+					}
+				}
+			}
+		}
 		if ins.Op == mir.OCall {
 			let callee = p.Funcs[ins.A]
 			for i, x in ins.Xs {

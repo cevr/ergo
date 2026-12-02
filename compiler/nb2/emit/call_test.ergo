@@ -265,3 +265,43 @@ test TheRuntimeCallsClosures {
 		assert nativeObs(st, out, err, false) == "int:126"
 	}
 }
+// refC gives a test program int's descriptor until emit lowers OTypeDesc
+// (DESC's typedesc.ergo).
+let refC = "#include <stdint.h>\nextern const char ergo_desc_int64[];\nconst void *ergo_test_desc_int(void) { return ergo_desc_int64; }\n"
+
+// refOps: a sync.Ref[int] made with 5; Update with x + k (k = 10) gives
+// 15; Set 100; Modify with x -> (x + 3, x + 1) gives 103 and leaves 101.
+// Main gives 15 + 103 + 101 = 219.
+func refOps() mir.Program {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let fp = mir.FuncOf(&t, []int{mir.TInt}, pair, false)
+	let inc = fn("inc", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.OBin, 2, 1, 0, mir.BAdd), mkIns(mir.ORet, -1, 2, -1, -1)})
+	let split = fn("split", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, pair}, pair, []int{}, 0, []mir.Ins{kIns(1, 3), kIns(2, 1), mkIns(mir.OBin, 3, 0, 1, mir.BAdd), mkIns(mir.OBin, 4, 0, 2, mir.BAdd), xsIns(mir.ORec, 5, -1, []int{3, 4}), mkIns(mir.ORet, -1, 5, -1, -1)})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	// 0 argc, 1 desc, 2 five, 3 h, 4 k, 5 f, 6 g, 7 hundred, 8 m, 9 r, 10 g2, 11 sum, 12 sum2
+	let code = []mir.Ins{ext(1, []int{}, "ergo_test_desc_int"), kIns(2, 5), ext(3, []int{1, 2}, "ergo_ref_new"), kIns(4, 10), xsIns(mir.OClosure, 5, 0, []int{4}), ext(-1, []int{3, 5}, "ergo_ref_update"), ext(6, []int{3}, "ergo_ref_get"), kIns(7, 100), ext(-1, []int{3, 7}, "ergo_ref_set"), xsIns(mir.OClosure, 8, 1, []int{}), ext(9, []int{3, 8}, "ergo_ref_modify"), ext(10, []int{3}, "ergo_ref_get"), mkIns(mir.OBin, 11, 6, 9, mir.BAdd), mkIns(mir.OBin, 12, 11, 10, mir.BAdd), mkIns(mir.ORet, -1, 12, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, ref, mir.TInt, ft, mir.TInt, mir.TInt, fp, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{inc, split, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// RefOpsRunNatively runs a sync.Ref's operations natively: new, Update
+// through a closure the runtime calls, Get, Set, Modify. Its descriptor
+// comes from C (no OTypeDesc yet), so it runs natively only.
+test RefOpsRunNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		try fs.Writes.WriteFile("refdesc.c", refC)
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "refdesc.o", "refdesc.c"})).WithEnv("PATH", "/usr/bin:/bin"))
+		assert r.Status == 0
+		let obj = try fs.Files.ReadFile("refdesc.o")
+		let (st, out, err) = try runNativeRt("refops", refOps(), rt.Append(obj.Bytes()))
+		assert nativeObs(st, out, err, false) == "int:219"
+	}
+}

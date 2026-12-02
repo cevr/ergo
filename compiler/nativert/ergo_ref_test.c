@@ -138,10 +138,10 @@ static void law_ref_model(void) {
                 ergo_ref_update(ref, &up);
                 model = model * 3u + 1u;
             } else {
-                Pair p;
-                ergo_ref_modify(&p, ref, &md, (uint64_t)__builtin_offsetof(Pair, t));
+                int64_t got = -1;
+                ergo_ref_modify(&got, ref, &md, sizeof(int64_t), (uint64_t)__builtin_offsetof(Pair, t), sizeof(Pair));
                 ErgoStr want = str_of(model);
-                LAW("ModifyGivesR", k, p.r == want.len);
+                LAW("ModifyGivesR", k, got == want.len);
                 str_drop(want);
                 model = model + 7u;
             }
@@ -152,7 +152,7 @@ static void law_ref_model(void) {
         LAW("GetIsTheHeldValue", k, num_of(last) == model);
         str_drop(last);
         str_drop(kept);
-        ergo_rc_drop(ref, ergo_ref_drop_payload);
+        ergo_handle_drop(ref);
     }
 }
 
@@ -174,7 +174,7 @@ static void law_ref_int(void) {
     ergo_ref_set(ref, &v);
     ergo_ref_get(&got, ref);
     LAW("SetStores", 0, got == -5);
-    ergo_rc_drop(ref, ergo_ref_drop_payload);
+    ergo_handle_drop(ref);
 }
 
 int main(void) {

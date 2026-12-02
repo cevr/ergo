@@ -446,6 +446,10 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
 	}
+	if strings.HasPrefix(ins.S, "ergo_ref_") {
+		try refCall(c, e, ins)
+		return
+	}
 	let res = try resOf(*c, ins.D)
 	let mut ints = match res {
 	case ThroughSret:
@@ -479,4 +483,38 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		}
 	}
 	try callC(c, e, rtSym(c, ins.S), args, res)
+}
+// refCall calls a sync.Ref row (mir announce, NB2-EXTERN): the handle, a
+// closure and a descriptor go as words; a T, which the runtime knows only
+// by its descriptor, goes by the address of its local, borrowed, and a T
+// or R coming back is written at its local's address (ergo_ref.c). Modify's
+// closure gives the pair (R, T): its sizes and T's offset go along.
+func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let need = if s == "ergo_ref_get" { 1 } else if s == "ergo_ref_new" || s == "ergo_ref_set" || s == "ergo_ref_update" || s == "ergo_ref_modify" { 2 } else { -1 }
+	if need < 0 || x.Len() != need {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_ref_new" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, InRegs{D: ins.D})
+	} else if s == "ergo_ref_set" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, NoResult)
+	} else if s == "ergo_ref_update" {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1])}, NoResult)
+	} else {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		if s == "ergo_ref_get" {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+			return
+		}
+		let tt = typeOf(*c, x[0]).Elem
+		let rt = c.P.Funcs[c.fn].Locals[ins.D]
+		let pair = c.P.Types.Types[mir.TupleOf(&c.P.Types, []int{rt, tt})]
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
+	}
 }
