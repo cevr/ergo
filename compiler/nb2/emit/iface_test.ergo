@@ -24,7 +24,7 @@ func mkIfaceType(t mut mir.Table, name string, ops []mir.Field) int {
 }
 
 func mkTestEmptyFunc(name string, locals []int) mir.Func {
-	mir.Func{Name: name, Params: 0, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Func{Name: name, Params: 0, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }
 
 // EmitIfaceTestdataCompilesAndRunsNatively compiles compiler/nb2/emit/testdata/iface.ergo
@@ -110,7 +110,7 @@ test EmitIfaceMirIsDataAndDropThroughFunc {
 		mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: -1},
 		mkIns(mir.ORet, -1, 7, -1, -1),
 	}
-	let fPre = mir.Func{Name: "Main", Params: 1, Locals: []int{mir.TInt, mir.TInt, aRec, anyT, mir.TBool, mir.TBool, aRec, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: preCode, Labels: 10, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let fPre = mir.Func{Name: "Main", Params: 1, Locals: []int{mir.TInt, mir.TInt, aRec, anyT, mir.TBool, mir.TBool, aRec, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: preCode, Labels: 10, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	let fPost = mir.Func{..fPre, Code: postCode}
 	let pPre = mir.Program{Types: t, Funcs: []mir.Func{fPre}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let pPost = mir.Program{Types: t, Funcs: []mir.Func{fPost}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}

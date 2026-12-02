@@ -58,6 +58,7 @@ test EmitRcOpsLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
@@ -424,6 +425,7 @@ test EmitRcMirOpsDispatchThroughFunc {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
@@ -462,6 +464,7 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	// f1: refFn(x int) int { return x }
 	let f1 = mir.Func{
@@ -477,6 +480,7 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	// Part 1: allocate closure cell (OClosure) and func-ref cell (OFuncRef), exercise
 	// OIsUnique, ODup, OCallClo, OShare (check SHARED flag), ODrop, plus []func(int) int
@@ -496,6 +500,7 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f0, f1, fMain}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
@@ -692,6 +697,7 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p2 = mir.Program{Types: t, Funcs: []mir.Func{f0, f2}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 

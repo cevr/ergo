@@ -356,7 +356,7 @@ law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
 	let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let ifaceT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Op", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Apply", T: opSig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:p.Op"})
 	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Add", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Add"})
-	let fMeth = mir.Func{Name: "Apply", Params: 2, Locals: []int{recT, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let fMeth = mir.Func{Name: "Apply", Params: 2, Locals: []int{recT, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	let fMain = mir.Func{
 		Name:   "F",
 		Params: 0,
@@ -372,6 +372,7 @@ law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain, fMeth}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.F", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})

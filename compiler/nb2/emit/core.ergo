@@ -2,7 +2,7 @@ import compiler/nb2/mir
 import compiler/objfmt
 import go math
 
-// emitCore emits a core op: constants, moves, labels, jumps, branches,
+// emitCore emits a core op: constants, zero values, moves, labels, jumps, branches,
 // returns and defects.
 func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
@@ -15,10 +15,24 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		storeFrom(*c, e, ins.D, 0, t, lt.Size)
 	} else if op == mir.OStr {
 		let t = scratch(*c, 0)
-		e.AddrSym(t, strSym(c, ins.A), uint64(0))
+		if c.P.Strs[ins.A] == "" {
+			e.MoveImm(t, uint64(0))
+		} else {
+			e.AddrSym(t, strSym(c, ins.A), uint64(16))
+		}
 		storeFrom(*c, e, ins.D, 0, t, 8)
 		e.MoveImm(t, uint64(c.P.Strs[ins.A].Len()))
 		storeFrom(*c, e, ins.D, 8, t, 8)
+	} else if op == mir.OZero {
+		let t = scratch(*c, 0)
+		let n = typeOf(*c, ins.D).Size
+		e.MoveImm(t, uint64(0))
+		let mut off = 0
+		for off < n {
+			let w = chunk(n - off)
+			storeFrom(*c, e, ins.D, off, t, w)
+			off = off + w
+		}
 	} else if op == mir.OMove {
 		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
 	} else if op == mir.OJump {
@@ -31,6 +45,12 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		e.Jump(label(*c, ins.C))
 	} else if op == mir.ORet {
 		try ret(c, e, ins.A)
+	} else if op == mir.OBin {
+		try emitBin(c, e, ins)
+	} else if op == mir.OUn {
+		try emitUn(c, e, ins)
+	} else if op == mir.OConv {
+		try emitConv(c, e, ins)
 	} else if op == mir.ODefect {
 		defect(c, e, c.P.Strs[ins.A])
 	} else {
@@ -47,17 +67,47 @@ func constBits(lt mir.Type, ins mir.Ins) uint64 {
 	uint64(ins.K)
 }
 
-// strSym is the symbol of the program's text i in .rodata, made once.
+// strSym is the symbol of the program's text i in .rodata, made once: a
+// static block, the runtime's 16-byte header (count 1, ERGO_RC_FLAG_STATIC,
+// the payload's size, tag 0) and then the bytes, so the runtime's dup and
+// drop leave it be. A string's pointer is the symbol plus 16; "" has no
+// block and a null pointer.
 func strSym(c mut Ctx, i int) uint32 {
 	if c.strSyms[i] >= 0 {
 		return uint32(c.strSyms[i])
 	}
 	let s = c.P.Strs[i]
-	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
-	let sym = c.Obj.AddLocalRodata(".L.s\(i)", uint64(off), uint64(s.Len()))
+	let mut block = []byte{}
+	for w in []int{1, staticFlag, s.Len(), 0} {
+		for b in 0..4 {
+			block = block.Append(byte((w >> (8 * b)) & 0xFF))
+		}
+	}
+	block = block.AppendBytes(s.Bytes())
+	let off = c.Obj.AppendRodataBytes(block, uint32(16))
+	let sym = c.Obj.AddLocalRodata(".L.s\(i)", uint64(off), uint64(block.Len()))
 	c.strSyms[i] = int(sym)
 	sym
 }
+
+test LiteralsAreStaticBlocks {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{"", "lit"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	let sym = strSym(&c, 1)
+	let at = int(c.Obj.SymValue[int(sym)])
+	let b = c.Obj.Rodata[at : at+19]
+	let mut words = []int{}
+	for w in 0..4 {
+		words = words.Append(int(b[4*w]) | int(b[4*w+1])<<8 | int(b[4*w+2])<<16 | int(b[4*w+3])<<24)
+	}
+	assert words == []int{1, 2, 3, 0}
+	assert b[16:19].Text() == "lit"
+	assert at%16 == 0
+	assert strSym(&c, 1) == sym
+}
+
+// staticFlag is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).
+let staticFlag = 2
 
 // ret returns local v (-1: no value) in the result registers, a word to
 // a register, and closes the frame.
@@ -77,4 +127,187 @@ func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
 		}
 	}
 	objfmt.Close(e, c.shape)
+}
+
+// emitBin emits an integer or bool operator at the operands' width: the
+// operands extended to 64 bits as their type is signed or not, the
+// operator on 64 bits, the low bytes of the destination's width stored
+// (Go's wrapping). Division by zero is Go's defect; MinInt / -1 is MinInt
+// and its remainder 0, as in Go; a shift by 64 or more is 0 (or -1 for a
+// negative signed value shifted right); a negative signed count is Go's
+// defect. Floats go to float.ergo.
+func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	let k = at.Kind
+	if k == mir.KFloat {
+		try floatBin(c, e, ins)
+		return
+	}
+	if k != mir.KInt && k != mir.KUint && k != mir.KBool {
+		return refuse(*c, "bin", "an operator on \(at.Name) (E2: strings and aggregates)")
+	}
+	let signed = k == mir.KInt
+	let x = c.regs.rets[0]
+	let y = scratch(*c, 0)
+	let op = ins.C
+	loadTo(*c, e, x, ins.A, 0, at.Size, signed)
+	if op == mir.BShl || op == mir.BShr {
+		shift(c, e, ins, op == mir.BShl, signed)
+	} else {
+		loadTo(*c, e, y, ins.B, 0, at.Size, signed)
+		if op >= mir.BEq {
+			e.Compare(x, y)
+			e.SetIf(condOf(op, signed), x)
+		} else if op == mir.BDiv || op == mir.BRem {
+			divide(c, e, op == mir.BRem, signed)
+		} else if op == mir.BAndNot {
+			e.Unary(objfmt.UnaryNot, y)
+			e.Arith(objfmt.ArithAnd, x, y)
+		} else {
+			e.Arith(arithOf(op), x, y)
+		}
+	}
+	storeFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)
+}
+
+// arithOf is the Emitter's Arith operator of mir's BAdd, BSub, BMul, BAnd,
+// BOr or BXor.
+func arithOf(op int) int {
+	if op == mir.BAdd {
+		objfmt.ArithAdd
+	} else if op == mir.BSub {
+		objfmt.ArithSub
+	} else if op == mir.BMul {
+		objfmt.ArithMul
+	} else if op == mir.BAnd {
+		objfmt.ArithAnd
+	} else if op == mir.BOr {
+		objfmt.ArithOr
+	} else {
+		objfmt.ArithXor
+	}
+}
+
+// condOf is the condition of comparison op, signed or unsigned.
+func condOf(op int, signed bool) uint8 {
+	if op == mir.BEq {
+		objfmt.CondEq
+	} else if op == mir.BNe {
+		objfmt.CondNe
+	} else if op == mir.BLt {
+		if signed { objfmt.CondLt } else { objfmt.CondLo }
+	} else if op == mir.BLe {
+		if signed { objfmt.CondLe } else { objfmt.CondLs }
+	} else if op == mir.BGt {
+		if signed { objfmt.CondGt } else { objfmt.CondHi }
+	} else {
+		if signed { objfmt.CondGe } else { objfmt.CondHs }
+	}
+}
+
+// divide is result register 0 over scratch 0 (or the remainder), with
+// Go's defect on zero and MinInt / -1 = MinInt (remainder 0) when signed.
+func divide[E objfmt.Emitter](c mut Ctx, e mut E, rem bool, signed bool) {
+	let x = c.regs.rets[0]
+	let y = scratch(*c, 0)
+	let ok = e.Label()
+	e.CompareImm(y, 0)
+	e.JumpIf(objfmt.CondNe, ok)
+	defect(c, e, "panic: runtime error: integer divide by zero")
+	e.Place(ok)
+	if !signed {
+		e.Divide(x, y, false, rem)
+		return
+	}
+	let plain = e.Label()
+	let done = e.Label()
+	e.CompareImm(y, -1)
+	e.JumpIf(objfmt.CondNe, plain)
+	if rem {
+		e.MoveImm(x, uint64(0))
+	} else {
+		e.Unary(objfmt.UnaryNeg, x)
+	}
+	e.Jump(done)
+	e.Place(plain)
+	e.Divide(x, y, true, rem)
+	e.Place(done)
+}
+
+// shift shifts result register 0 by local ins.B, as Go does.
+func shift[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, left bool, signed bool) {
+	let x = c.regs.rets[0]
+	let n = c.regs.shift
+	let bt = typeOf(*c, ins.B)
+	loadTo(*c, e, n, ins.B, 0, bt.Size, bt.Kind == mir.KInt)
+	if bt.Kind == mir.KInt {
+		let ok = e.Label()
+		e.CompareImm(n, 0)
+		e.JumpIf(objfmt.CondGe, ok)
+		defect(c, e, "panic: runtime error: negative shift amount")
+		e.Place(ok)
+	}
+	let near = e.Label()
+	let done = e.Label()
+	e.CompareImm(n, 64)
+	e.JumpIf(objfmt.CondLo, near)
+	if left || !signed {
+		e.MoveImm(x, uint64(0))
+	} else {
+		e.ShiftImm(objfmt.ShiftArith, x, 63)
+	}
+	e.Jump(done)
+	e.Place(near)
+	e.Shift(if left { objfmt.ShiftLeft } else if signed { objfmt.ShiftArith } else { objfmt.ShiftRight }, x, n)
+	e.Place(done)
+}
+
+// emitUn emits !b, -x and ^x at the value's width; a float's negation
+// flips its sign bit, as Go's -x does (the negation of +0.0 is -0.0).
+func emitUn[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	let k = dt.Kind
+	if k != mir.KInt && k != mir.KUint && k != mir.KBool && k != mir.KFloat {
+		return refuse(*c, "un", "an operator on \(dt.Name)")
+	}
+	let x = c.regs.rets[0]
+	let y = scratch(*c, 0)
+	loadTo(*c, e, x, ins.A, 0, dt.Size, k == mir.KInt)
+	if ins.C == mir.UNot {
+		e.MoveImm(y, uint64(1))
+		e.Arith(objfmt.ArithXor, x, y)
+	} else if k == mir.KFloat {
+		e.MoveImm(y, uint64(1)<<uint64(8*dt.Size-1))
+		e.Arith(objfmt.ArithXor, x, y)
+	} else if ins.C == mir.UNeg {
+		e.Unary(objfmt.UnaryNeg, x)
+	} else {
+		e.Unary(objfmt.UnaryNot, x)
+	}
+	storeFrom(*c, e, ins.D, 0, x, dt.Size)
+}
+
+// emitConv emits a conversion: between integers, the source extended as
+// it is signed and the destination's low bytes stored; to or from a float
+// in float.ergo; a value to a type of its layout, its bytes copied.
+func emitConv[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let ft = typeOf(*c, ins.A)
+	let tt = typeOf(*c, ins.D)
+	if ft.Kind == mir.KFloat || tt.Kind == mir.KFloat {
+		try floatConv(c, e, ins)
+		return
+	}
+	let fi = ft.Kind == mir.KInt || ft.Kind == mir.KUint
+	let ti = tt.Kind == mir.KInt || tt.Kind == mir.KUint
+	if fi && ti {
+		let x = c.regs.rets[0]
+		loadTo(*c, e, x, ins.A, 0, ft.Size, ft.Kind == mir.KInt)
+		storeFrom(*c, e, ins.D, 0, x, tt.Size)
+		return
+	}
+	if ft.Kind == tt.Kind && ft.Size == tt.Size && !fi && tt.Kind != mir.KString {
+		copyBytes(*c, e, ins.D, ins.A, tt.Size)
+		return
+	}
+	refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")
 }
