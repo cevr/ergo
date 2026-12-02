@@ -236,7 +236,7 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		Labels:  0,
 		MutArgs: []bool{},
 	}
-	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
 	r.Kind == RValue && r.V.N == 13
 }
@@ -277,7 +277,7 @@ law SeqOpsMatchSemantics() {
 		Labels:  0,
 		MutArgs: []bool{},
 	}
-	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
 	r.Kind == RValue && r.V.N == 12
 }

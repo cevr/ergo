@@ -112,6 +112,12 @@ let OBytesAppendStr = uint8(78)
 let OBytesAppendFrom = uint8(79)
 let OSliceGrow = uint8(80)
 
+// ops: CORE
+// OGlobal D A: D := the program's global slot A. OSetGlobal A B: global
+// slot A := local B (only the functions of Program.Inits write one).
+let OGlobal = uint8(96)
+let OSetGlobal = uint8(97)
+
 // Binary operators (OBin's C).
 let BAdd = 1
 let BSub = 2
@@ -159,8 +165,10 @@ type Func {
 }
 
 // Program is a lowered program: its types, functions and texts, and the
-// entry function's index.
-type Program { Types Table, Funcs []Func, Strs []string, Entry int }
+// entry function's index; Globals is the type of each global slot (its
+// package lets) and Inits the functions that fill them, run in order
+// before the entry.
+type Program { Types Table, Funcs []Func, Strs []string, Entry int, Globals []int, Inits []int }
 
 // NewTable is a table holding unit, bool, int, the integer widths, the
 // floats and string at fixed indexes (TUnit and so on).

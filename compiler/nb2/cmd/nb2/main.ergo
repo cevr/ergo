@@ -113,7 +113,7 @@ func observe(root string, std string, pkgs []Source, result string) string needs
 	}
 	let mut m = interp.New(prog, 100000000)
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
-	let r = interp.Call(&m, prog.Entry, args)
+	let r = interp.Run(&m, args)
 	let out = m.Out.String()
 	if result != "main" {
 		if r.Kind == interp.RDefect {

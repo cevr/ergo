@@ -25,7 +25,7 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
 
@@ -47,7 +47,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -234,6 +234,8 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
 			}
+		} else if isCoreOp(op) {
+			stepCore(m, &ls, ins)
 		} else if isSeqOp(op) {
 			let r = stepSeq(tab, f, ls, ins) catch {
 			case Defect as d:

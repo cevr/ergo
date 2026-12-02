@@ -19,7 +19,12 @@ func fieldIndex(pb mut Pb, fb Fb, t int, name string) int fails Refused {
 func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorExpr) int fails Refused {
 	let name = text(*fb, se.Sel)
 	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, se.Sel)) {
-	case bind.Imported:
+	case bind.Imported as im:
+		match try importedLet(pb, *fb, im.Ref) {
+		case option.Some as g:
+			return try globalOf(pb, fb, g.Value)
+		case option.None:
+		}
 		return try unitValue(pb, fb, n, name)
 	case _:
 	}

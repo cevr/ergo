@@ -83,6 +83,8 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 		try valueOf(pb, fb, n, want)
 	case syntax.TypeSwitchStmt:
 		try valueOf(pb, fb, n, want)
+	case syntax.SwitchStmt:
+		try valueOf(pb, fb, n, want)
 	case syntax.BlockStmt:
 		try valueOf(pb, fb, n, want)
 	case syntax.FuncLit:
@@ -224,6 +226,11 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
 			return l.Value
+		case option.None:
+		}
+		match try localLet(pb, *fb, dc.At, name) {
+		case option.Some as g:
+			return try globalOf(pb, fb, g.Value)
 		case option.None:
 		}
 		let fi = expr.FnAt(fb.d.K, dc.At)

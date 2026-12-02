@@ -1,5 +1,33 @@
 import compiler/nb2/mir
 
+// Run runs the program: its Inits in order (a failure or a defect of one
+// ends the run there), then its entry on args.
+func Run(m mut Machine, args []V) Result {
+	let mut gs = []V{}
+	for t in m.P.Globals {
+		gs = gs.Append(zeroVal(m.P.Types, t))
+	}
+	m.globals = gs
+	for fi in m.P.Inits {
+		let r = Call(m, fi, []V{})
+		if r.Kind != RValue {
+			return r
+		}
+	}
+	Call(m, m.P.Entry, args)
+}
+
+func isCoreOp(op uint8) bool { op == mir.OGlobal || op == mir.OSetGlobal }
+
+// stepCore runs a CORE op on the locals ls.
+func stepCore(m mut Machine, ls mut []V, ins mir.Ins) {
+	if ins.Op == mir.OGlobal {
+		(*ls)[ins.D] = m.globals[ins.A]
+	} else {
+		m.globals[ins.A] = (*ls)[ins.B]
+	}
+}
+
 // mutsOut is the parameters of f as they ended (ls its locals) when f has
 // a mut parameter, none when it has none: what a call writes back.
 func mutsOut(f mir.Func, ls []V) []V {

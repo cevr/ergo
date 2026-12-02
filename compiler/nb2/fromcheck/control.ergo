@@ -51,6 +51,8 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 		try ifValue(pb, fb, n, is, want)
 	case syntax.TypeSwitchStmt as ts:
 		try matchValue(pb, fb, n, ts, want)
+	case syntax.SwitchStmt as ss:
+		try switchValue(pb, fb, n, ss, want)
 	case syntax.ReturnStmt:
 		try stmt(pb, fb, n)
 		deadLocal(fb, want)
@@ -149,6 +151,8 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		let _ = try ifValue(pb, fb, n, is, mir.TUnit)
 	case syntax.TypeSwitchStmt as ts:
 		let _ = try matchValue(pb, fb, n, ts, mir.TUnit)
+	case syntax.SwitchStmt as ss:
+		let _ = try switchValue(pb, fb, n, ss, mir.TUnit)
 	case syntax.ForStmt as fs:
 		try forStmt(pb, fb, fs)
 	case syntax.RangeStmt as rs:
@@ -177,14 +181,18 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	case _:
 		return refuse("let: spec")
 	}
-	if dense.Unpack(vs.Pattern) != option.None {
-		return refuse("let: pattern")
-	}
 	let value = match dense.Unpack(vs.Value) {
 	case option.Some as v:
 		v.Value
 	case option.None:
 		return refuse("let: no value")
+	}
+	match dense.Unpack(vs.Pattern) {
+	case option.Some as pat:
+		let v = try lowerExpr(pb, fb, value, -1)
+		try bindPattern(pb, fb, pat.Value, v)
+		return
+	case option.None:
 	}
 	let k = syntax.Len(vs.Names)
 	if k == 1 {
@@ -212,6 +220,36 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		let l = newLocal(fb, tt.Fields[i].T)
 		emit(fb, ins(mir.OField, l, v, i, -1))
 		fb.vars = fb.vars.Put(pnodeIx(*fb, nm), l)
+	}
+}
+
+// bindPattern binds the names of the let pattern p (a name, _, or a
+// tuple of patterns) to copies of the parts of the value l.
+func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try bindPattern(pb, fb, pe.X, l)
+	case syntax.Name:
+		if text(*fb, p) == "_" {
+			return
+		}
+		let c = newLocal(fb, fb.locals[l])
+		emit(fb, ins(mir.OMove, c, l, -1, -1))
+		fb.vars = fb.vars.Put(pnodeIx(*fb, p), c)
+	case syntax.TupleExpr as te:
+		let tt = pb.tab.Types[fb.locals[l]]
+		let k = syntax.Len(te.Elts)
+		if tt.Kind != mir.KTuple || tt.Fields.Len() != k {
+			return refuse("let: a pattern of \(k) parts for a \(tt.Name)")
+		}
+		for i in 0..k {
+			let part = newLocal(fb, tt.Fields[i].T)
+			emit(fb, ins(mir.OField, part, l, i, -1))
+			try bindPattern(pb, fb, syntax.Item(tr, te.Elts, i), part)
+		}
+	case _:
+		refuse("let: pattern kind \(syntax.KindOf(tr, p))")
 	}
 }
 
