@@ -5,6 +5,7 @@ import compiler/check/store
 import compiler/nb2/mir
 import dense
 import option
+import slices
 import strings
 
 // basicType is the mir type of the checker's basic type n
@@ -85,7 +86,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
 	}
 	if kind == store.KRow {
-		// A row as a type argument (needs R, fails E): rowOf its members.
+		// A row as a type argument (needs R, fails E): rowArg of its members.
 		let mut ts = []int{}
 		for o in capMembers(s, t) {
 			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
@@ -94,7 +95,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				}
 			}
 		}
-		return rowOf(pb, ts)
+		return rowArg(pb, ts)
 	}
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
@@ -252,10 +253,10 @@ func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
 }
 
-// rowOf is the type standing for a row type argument whose members are
+// rowArg is the type standing for a row type argument whose members are
 // ts: never a value's type, only a type parameter's argument that rowElems
 // expands where a fails or needs row names the parameter.
-func rowOf(pb mut Pb, ts []int) int {
+func rowArg(pb mut Pb, ts []int) int {
 	let mut fs = []mir.Field{}
 	let mut keys = []string{}
 	for i, e in ts {
@@ -266,7 +267,7 @@ func rowOf(pb mut Pb, ts []int) int {
 }
 
 // rowElems is the members t stands for in a row: a row argument's
-// (rowOf), else t itself.
+// (rowArg), else t itself.
 func rowElems(pb mut Pb, t int) []int {
 	let tt = pb.tab.Types[t]
 	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {

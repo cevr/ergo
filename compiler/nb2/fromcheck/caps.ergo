@@ -114,7 +114,7 @@ type capSlot { key string, t int }
 // its type parameters standing for subst), each once, ordered by key so
 // a caller and its callee agree whatever order the row was written in.
 // A row parameter (needs R) stands for its argument's capabilities: an
-// instance's row argument is rowOf their types; none when the body is
+// instance's row argument is rowArg of their types; none when the body is
 // lowered uninstantiated.
 func capSlots(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
 	let s = (try typedAt(pb, at)).S

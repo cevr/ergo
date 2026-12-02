@@ -3,6 +3,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // failsOf is the closed failure set of a fails row (the types it lists,
