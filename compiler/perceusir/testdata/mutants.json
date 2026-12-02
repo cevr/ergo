@@ -1,0 +1,90 @@
+{
+  "about": "compiler/perceusir: compiler/ir to compiler/perceus.Program lowering adapter, split out of compiler/perceus so perceus's core links no compiler/ir.",
+  "mutants": [
+    {
+      "name": "perceus-fromir-join-drops-args",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "jumpTo",
+      "from": "\tperceus.EmitBr(&lw.b, lw.cur, perceus.BranchTarget{Block: target, Args: slices.Clone(lw.vals)})\n",
+      "to": "\tperceus.EmitBr(&lw.b, lw.cur, perceus.BranchTarget{Block: target, Args: []uint32{}})\n",
+      "rule": "A jump to a join passes one argument per local, the local's current value.",
+      "killers": ["compiler/perceusir:law:FromIRLowersBalancedPrograms"]
+    },
+    {
+      "name": "perceus-fromir-else-sees-then-values",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "lowerIf",
+      "from": "\tlw.vals = before\n",
+      "to": "\tlet _ = before\n",
+      "rule": "The else branch starts from the locals' values before the if, not the then branch's.",
+      "killers": ["compiler/perceusir:law:FromIRLowersBalancedPrograms"]
+    },
+    {
+      "name": "perceus-fromir-skips-statement",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "lowerStmt",
+      "from": "\t\treturn NotLowered{Row: id, Kind: k, Why: \"statement kind left to NB-4\"}\n",
+      "to": "\t\treturn\n",
+      "rule": "A statement kind outside the subset is NotLowered, never skipped.",
+      "killers": ["compiler/perceusir:law:FromIRRefusesKindsOutsideTheSubset"]
+    },
+    {
+      "name": "perceus-fromir-skips-expression",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "lowerExpr",
+      "from": "\t\tNotLowered{Row: id, Kind: k, Why: \"expression kind left to NB-4\"}\n",
+      "to": "\t\tperceus.NoID\n",
+      "rule": "An expression kind outside the subset is NotLowered, never a missing value.",
+      "killers": ["compiler/perceusir:law:FromIRRefusesKindsOutsideTheSubset"]
+    },
+    {
+      "name": "perceus-fromir-references-uncounted",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "KindOfGoType",
+      "from": "\tperceus.ValRC\n",
+      "to": "\tperceus.ValScalar\n",
+      "rule": "A local of a non-basic Go type is reference counted.",
+      "killers": ["compiler/perceusir:law:FromIRLowersBalancedPrograms"]
+    },
+    {
+      "name": "perceus-fromir-formals-not-params",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "FromIR",
+      "from": "\tlet params = f.Formals.Len()\n",
+      "to": "\tlet params = 0\n",
+      "rule": "The IR function's formals are the Program's parameters, not zero-initialized locals (not-run-crunch).",
+      "killers": ["compiler/perceusir:law:FromIRParamsAreTheFormals"]
+    },
+    {
+      "name": "perceus-fromir-locals-before-formals",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "FromIR",
+      "from": "\tlet slots = f.Formals.Concat(f.Locals)\n",
+      "to": "\tlet slots = f.Locals.Concat(f.Formals)\n",
+      "rule": "A local row's slot numbers the formals first, then the locals, as compiler/lower writes it (not-run-crunch).",
+      "killers": ["compiler/perceusir:law:FromIRParamsAreTheFormals"]
+    },
+    {
+      "name": "perceus-fromir-used-untyped-call-void",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "lowerExpr",
+      "from": "HasDst: t != \"\" || used})\n",
+      "to": "HasDst: t != \"\"})\n",
+      "rule": "A call of no result type whose value is read defines a value; compiler/lower writes every call so (not-run-crunch).",
+      "killers": ["compiler/perceusir:law:FromIRUsedCallsDefineValues"]
+    },
+    {
+      "name": "perceus-fromir-untyped-call-ignores-context",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceusir/fromir.ergo",
+      "decl": "lowerExpr",
+      "from": "\t\tlet dst = if t != \"\" { perceus.ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { want }\n",
+      "to": "\t\tlet dst = if t != \"\" { perceus.ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { opaqueSpec }\n",
+      "rule": "An untyped call's value takes its context's class: the assigned local's, a scalar operand's (not-run-crunch).",
+      "killers": ["compiler/perceusir:law:FromIRUsedCallsDefineValues"]
+    }
+  ]
+}
