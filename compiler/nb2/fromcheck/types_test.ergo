@@ -1,0 +1,56 @@
+import compiler/check/modcheck
+import compiler/driver
+import fs
+import fstest
+
+test TypeInGenericUnionWriteBack {
+	// Smallest repro for the std/slices index-out-of-range panic in typeIn:
+	// infer.VariantsOf(&sm, d.K.Unions, t) interns instantiated variant types
+	// of an imported generic union into sm, which must be written back to
+	// pb.typed[at] before unionOf recurses into typeIn.
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/opt") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/opt/opt.ergo", "type Some[T] { V T }\ntype None {}\ntype Opt[T] = Some[T] | None\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "import m/opt\nfunc F(x opt.Opt[int]) opt.Opt[int] { x }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let ctx = context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives }
+	with ctx {
+		let st = driver.Discover("/m", []string{".", "./opt"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let _ = Func(&pb, at, 0, []int{}) catch {
+		case Refused:
+			return
+		}
+	}
+}

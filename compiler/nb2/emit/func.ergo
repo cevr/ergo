@@ -6,16 +6,25 @@ let famCore = 0
 let famAgg = 1
 let famSeq = 2
 let famCall = 3
+let famRc = 4
+let famIface = 5
 
-// family is op's family. It stands in for mir.Family until mir has it.
+// family is op's family.
 func family(op uint8) int {
+	let f = mir.Family(op)
+	if f == mir.FRc {
+		return famRc
+	}
+	if f == mir.FIface {
+		return famIface
+	}
 	if op == mir.ORec || op == mir.OField || op == mir.OSetField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload {
 		return famAgg
 	}
 	if op >= mir.OMapLit && op <= mir.OSliceGrow || op == mir.OSlice || op == mir.OIndex || op == mir.OSetIndex || op == mir.OLen || op == mir.OAppend || op == mir.OSub {
 		return famSeq
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail {
+	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail || op == mir.OClosure || op == mir.OCallClo {
 		return famCall
 	}
 	famCore
@@ -31,9 +40,6 @@ func opName(op uint8) string { if int(op) < opNames.Len() { opNames[int(op)] } e
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
-	if f.Fails.Len() > 0 {
-		return refuse(*c, "func", "a function that fails returns a tagged union (the call ABI, E3)")
-	}
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
@@ -62,6 +68,10 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			try emitSeq(c, e, ins)
 		} else if fam == famCall {
 			try emitCall(c, e, ins)
+		} else if fam == famRc {
+			try emitRc(c, e, ins)
+		} else if fam == famIface {
+			try emitIface(c, e, ins)
 		} else {
 			try emitCore(c, e, ins)
 		}

@@ -173,7 +173,7 @@ law TenNewtypesOneInstance() {
 // instanceOf is the declaration (its package's path and its name) and the
 // type arguments of t, an instance of a generic type (of the package at
 // or an import) or a type of an import.
-func instanceOf(pb Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
+func instanceOf(pb mut Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
 	let s = d.S
 	let o = store.OriginOfType(s, t)
 	if store.KindOfType(s, t) == store.KInstance && o.Import == uint32(0) {
@@ -185,7 +185,7 @@ func instanceOf(pb Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string, st
 // calleeOf is the package and function index of a resolved callee.
 func calleeOf(pb mut Pb, fb Fb, f expr.Fn) (int, int) fails Refused {
 	let dep = expr.DepOf(f)
-	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(*pb, fb.d.K.Deps[dep].Path) }
+	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, fb.d.K.Deps[dep].Path) }
 	let cd = try typedAt(pb, pkg)
 	let fi = expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name))
 	if fi < 0 {
@@ -234,7 +234,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
 		}
-		if rt >= 0 && funcField(*pb, rt, name) {
+		if rt >= 0 && funcField(pb, rt, name) {
 			return try valueCall(pb, fb, n, ce)
 		}
 		if rt >= 0 {
@@ -258,7 +258,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 
 // funcField is whether the record type t has a field name of a function
 // type.
-func funcField(pb Pb, t int, name string) bool {
+func funcField(pb mut Pb, t int, name string) bool {
 	let tt = pb.tab.Types[t]
 	if tt.Kind != mir.KRecord {
 		return false

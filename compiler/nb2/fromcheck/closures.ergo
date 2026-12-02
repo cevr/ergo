@@ -86,7 +86,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
-	let key = pb.paths[fb.pkg] + "#lit\(pnodeIx(*fb, at))" + argKey(*pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#lit\(pnodeIx(*fb, at))" + argKey(pb, fb.subst)
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value

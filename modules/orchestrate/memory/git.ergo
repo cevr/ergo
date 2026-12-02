@@ -120,7 +120,7 @@ law ReconcileObservesForeignLands(codes []int) {
 			want = want.Put(id, option.None)
 		}
 		if a%4 != 3 {
-			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present{"repo"}, Run: json.Present{"rc"}, Unit: json.Present[string]{id}, Role: json.Present{"implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present{"t"}, Outcome: json.Absent, Verdict: json.Present{"ready"}, File: json.Absent, Head: json.Present[string]{head}}) catch {
+			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present{"repo"}, Run: json.Present{"rc"}, Unit: json.Present[string]{id}, Role: json.Present{"implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present{"t"}, Outcome: json.Absent, Verdict: json.Present{"ready"}, File: json.Absent, Head: json.Present[string]{head}, Harness: json.Absent}) catch {
 			case _:
 				return false
 			}
