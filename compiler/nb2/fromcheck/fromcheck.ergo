@@ -83,6 +83,10 @@ type Fb {
 	capAt    dense.Side[store.PNode, int],
 }
 
+// Snapshot is pb's type table, referenced function slots, strings, and
+// globals so far, for probing emission per function after Func.
+func Snapshot(pb mut Pb) mir.Program { mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: []int{}} }
+
 // NewPb is the lowering of p; follow is whether a call's callee is lowered
 // too (a program to run) or only named (one function at a time).
 func NewPb(p load.Program, follow bool) Pb {

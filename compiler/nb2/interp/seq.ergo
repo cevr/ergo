@@ -1083,6 +1083,10 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if name == "ergo_std_rune_text" {
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
 	}
+	let (modelled, pure) = rcPure(name, args)
+	if modelled {
+		return pure
+	}
 	Defect{Msg: "nb2 interp: the runtime's " + name + " is not modelled"}
 }
 
