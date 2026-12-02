@@ -113,7 +113,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, at, key, name, r.Fields, subst)
 			}
 		}
-		return refuse("type: named type \(name) is no record or union")
+		return try newtypeIn(pb, at, t, subst, name)
 	}
 	if kind == store.KForeign || kind == store.KInstance {
 		let (path, name, targs) = instanceOf(pb, at, d, t)
@@ -135,9 +135,28 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 		}
-		return refuse("type: imported \(path).\(name) is no record")
+		return try newtypeIn(pb, at, t, subst, path+"."+name)
 	}
 	refuse("type: kind \(kind)")
+}
+
+// newtypeIn is the mir type of the newtype or refined type t (named
+// name) of package at: its underlying type's, as Go lowers a defined type
+// to its underlying representation. Finding it may intern the instance's
+// declared type in the package's store, kept as variantsIn keeps it.
+func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	let mut sm = d.S
+	let u = match expr.Underlying(&sm, d.K, t) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("type: named type \(name) is no record, union or newtype")
+	}
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	try typeIn(pb, at, u, subst)
 }
 
 // variantsIn is the variants of the union type t of the package at, none
