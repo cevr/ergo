@@ -1,0 +1,27 @@
+type Small { Code int8 }
+
+type Wide { A int, B string, C int16 }
+
+func check(n int) int fails Small | Wide {
+	if n == 3 {
+		return Small{Code: int8(-3)}
+	}
+	if n == 5 {
+		return Wide{A: n, B: "wide", C: int16(-5)}
+	}
+	n * 10
+}
+
+func Main(argc int) int {
+	let mut acc = 0
+	for i in 0..8 {
+		let v = check(i + argc - 1) catch {
+		case Small as s:
+			int(s.Code) * 1000
+		case Wide as w:
+			w.A + w.B.Len() * 100 + int(w.C)
+		}
+		acc = acc * 3 + v
+	}
+	acc
+}

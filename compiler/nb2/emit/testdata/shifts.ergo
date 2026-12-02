@@ -1,0 +1,10 @@
+func Main(argc int) int {
+	let mut acc = 0
+	for i in 0..70 {
+		let x = -12345 * argc
+		let u uint64 = 0xF0F0F0F0F0F0F0F0
+		let s = uint8(i)
+		acc = acc + (x >> s) + (x << s) + int(u >> uint(i)) + int(int8(-100) >> s) + int(uint8(200) >> s) + int(int16(3) << s)
+	}
+	acc
+}

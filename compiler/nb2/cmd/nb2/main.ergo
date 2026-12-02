@@ -374,6 +374,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
 		case fromcheck.Refused as r:
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
+			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
@@ -440,14 +441,25 @@ func fresh(path string, text string) bool fails os.Exit needs fs.Files | fs.Writ
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
+// drop removes path, left by an earlier run, when it is there.
+func drop(path string) fails os.Exit needs fs.Writes {
+	fs.Writes.Remove(path) catch {
+	case fs.NotFound:
+	case fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot remove \(path)"}
+	}
+}
+
 // native writes prog's executable (compiler/nb2/emit) to out, or why emit
 // refuses it to out.why; whether it wrote the executable.
 func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
 	let image = emit.Linked(prog, rt) catch {
 	case emit.NotEmitted as n:
+		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
 		return false
 	}
+	try drop(out + ".why")
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
