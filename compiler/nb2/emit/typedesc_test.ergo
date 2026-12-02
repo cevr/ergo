@@ -1,5 +1,8 @@
+import compiler/nb2
 import compiler/nb2/mir
+import compiler/nb2/rc
 import compiler/objfmt
+import embed
 import exec
 import fs
 import os
@@ -457,5 +460,241 @@ test EmitTypeDescOneDescriptorPerTypeLinksToOneAddress {
 		let dir = try os.Self.HomeDir()
 		let res = try exec.Runner.Run(exec.New(dir+"/td_one_desc", []string{}))
 		assert res.Status == 0
+	}
+}
+
+let unionDescSrc = embed.File[string]("testdata/uniondesc.ergo")
+
+test EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	// Part 1: low-level runtime walk on []U and Map[string, U] where U has
+	// non-ref variants overlapping AS{S string} at payload offset 8.
+	let mut t = mir.NewTable()
+	let i8 = mir.Int(&t, 1, true)
+	let i16 = mir.Int(&t, 2, true)
+	let i32 = mir.Int(&t, 4, true)
+	let a8 = mkRecType(&t, "A8", []mir.Field{mir.Field{Name: "X", T: i8, Off: 0}})
+	let a16 = mkRecType(&t, "A16", []mir.Field{mir.Field{Name: "X", T: i16, Off: 0}})
+	let a32 = mkRecType(&t, "A32", []mir.Field{mir.Field{Name: "X", T: i32, Off: 0}})
+	let a64 = mkRecType(&t, "A64", []mir.Field{mir.Field{Name: "X", T: mir.TInt, Off: 0}})
+	let aS = mkRecType(&t, "AS", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	let aR = mkRecType(&t, "AR", []mir.Field{
+		mir.Field{Name: "X", T: i8, Off: 0},
+		mir.Field{Name: "Y", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Z", T: i16, Off: 0},
+	})
+	let aN = mkRecType(&t, "AN", []mir.Field{})
+	let uT = mkUnionType(&t, "U", []int{a8, a16, a32, a64, aS, aR, aN})
+	let slU = mir.SliceOf(&t, uT)
+	let mapU = mir.MapOf(&t, mir.TString, uT)
+	let statsBuf = mkRecType(&t, "UStats", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// Locals: 0: us ([]U), 1: tmpSl ([]U), 2: sub ([]U), 3: uVal (U),
+	// 4: mp (Map[string, U]), 5: k1 (string), 6: k2 (string), 7: savedStrPtr (int), 8: stats
+	let f = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{slU, slU, slU, uT, mapU, mir.TString, mir.TString, mir.TInt, statsBuf},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.homes = homes
+	let frame = uint32(bytes)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let dU = TypeDescSym(&c, uT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dStr = TypeDescSym(&c, mir.TString) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let r = c.regs
+	let usOff = -slotOff(HomeOf(c, 0))
+	let tmpOff = -slotOff(HomeOf(c, 1))
+	let subOff = -slotOff(HomeOf(c, 2))
+	let uOff = -slotOff(HomeOf(c, 3))
+	let mpOff = -slotOff(HomeOf(c, 4))
+	let k1Off = -slotOff(HomeOf(c, 5))
+	let k2Off = -slotOff(HomeOf(c, 6))
+	let ptrOff = -slotOff(HomeOf(c, 7))
+	let statsOff = -slotOff(HomeOf(c, 8))
+	let uSize = c.P.Types.Types[uT].Size
+	let payOff = c.P.Types.Types[uT].PayloadOff
+
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	tdEmitZeroMem(&a, r, usOff, 24)
+	tdEmitZeroMem(&a, r, subOff, 24)
+	tdEmitZeroMem(&a, r, mpOff, 8)
+
+	let poison uint64 = 0xdeadbeefcafebabe
+	// Append A64{X: -5000000000} (non-pointer garbage bits overlapping string ptr)
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(3))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	a.MoveImm(r.tmps[0], poison)
+	a.Store(r.tmps[0], r.frame, uOff+payOff, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, usOff, tmpOff, dU, uOff)
+
+	// Append AS{S: "hello"}
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(4))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, uOff+payOff, "hello")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, usOff, tmpOff, dU, uOff)
+
+	// Append AR{X: 1, Y: 0x12345678, Z: -3}
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(5))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, uOff+payOff, 1)
+	a.MoveImm(r.tmps[0], uint64(0x12345678))
+	a.Store(r.tmps[0], r.frame, uOff+payOff+8, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, usOff, tmpOff, dU, uOff)
+
+	// Append AS{S: "world"} (forces slice growth and ergo_desc_dup across all variants)
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(4))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, uOff+payOff, "world")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, usOff, tmpOff, dU, uOff)
+
+	// Append A8{X: -7}
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(0))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	a.MoveImm(r.tmps[0], uint64(0xf9))
+	a.Store(r.tmps[0], r.frame, uOff+payOff, 1)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, usOff, tmpOff, dU, uOff)
+
+	// Subslice us[1:5] (copies non-ref + AS + zeroed tail with ergo_desc_dup)
+	let sp = a.StackReg()
+	a.ArithImm(objfmt.ArithSub, sp, 32)
+	a.Load(r.tmps[0], r.frame, usOff, 8, false)
+	a.Store(r.tmps[0], sp, 0, 8)
+	a.Load(r.tmps[0], r.frame, usOff+8, 8, false)
+	a.Store(r.tmps[0], sp, 8, 8)
+	a.Load(r.tmps[0], r.frame, usOff+16, 8, false)
+	a.Store(r.tmps[0], sp, 16, 8)
+	a.AddrOf(r.args[0], r.frame, subOff)
+	a.AddrSym(r.args[1], dU, uint64(0))
+	a.MoveImm(r.args[2], uint64(1))
+	a.MoveImm(r.args[3], uint64(5))
+	a.Call(c.Obj.EnsureUndefSym("ergo_slice_sub"))
+	a.ArithImm(objfmt.ArithAdd, sp, 32)
+
+	// Map[string, U]: put k1 -> A64{0xdeadbeefcafebabe} and k2 -> AS{"mapped"}, share map, check shared flag on "mapped", drop map & slices.
+	tdEmitAllocStr(&a, &c.Obj, r, k1Off, "k1")
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(3))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	a.MoveImm(r.tmps[0], poison)
+	a.Store(r.tmps[0], r.frame, uOff+payOff, 8)
+	a.Load(r.args[0], r.frame, mpOff, 8, false)
+	a.AddrSym(r.args[1], dStr, uint64(0))
+	a.AddrSym(r.args[2], dU, uint64(0))
+	a.AddrOf(r.args[3], r.frame, k1Off)
+	a.AddrOf(r.args[4], r.frame, uOff)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, mpOff, 8)
+
+	tdEmitAllocStr(&a, &c.Obj, r, k2Off, "k2")
+	tdEmitZeroMem(&a, r, uOff, uSize)
+	a.MoveImm(r.tmps[0], uint64(4))
+	a.Store(r.tmps[0], r.frame, uOff, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, uOff+payOff, "mapped")
+	a.Load(r.tmps[0], r.frame, uOff+payOff, 8, false)
+	a.Store(r.tmps[0], r.frame, ptrOff, 8)
+	a.Load(r.args[0], r.frame, mpOff, 8, false)
+	a.AddrSym(r.args[1], dStr, uint64(0))
+	a.AddrSym(r.args[2], dU, uint64(0))
+	a.AddrOf(r.args[3], r.frame, k2Off)
+	a.AddrOf(r.args[4], r.frame, uOff)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, mpOff, 8)
+
+	// Share map -> must mark "mapped" string cell SHARED without touching A64.
+	a.Load(r.args[0], r.frame, mpOff, 8, false)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_share"))
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(30))
+	a.Load(r.args[0], r.frame, ptrOff, 8, false)
+	a.Call(c.Obj.EnsureUndefSym("ergo_rc_flags"))
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(31))
+
+	// Drop map and both slices -> 0 live blocks!
+	a.Load(r.args[0], r.frame, mpOff, 8, false)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_drop"))
+	a.Load(r.args[0], r.frame, usOff, 8, false)
+	a.AddrSym(r.args[1], dU, uint64(0))
+	a.Call(c.Obj.EnsureUndefSym("ergo_rc_drop_elems"))
+	a.Load(r.args[0], r.frame, subOff, 8, false)
+	a.AddrSym(r.args[1], dU, uint64(0))
+	a.Call(c.Obj.EnsureUndefSym("ergo_rc_drop_elems"))
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(32))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onIfaceCompileHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("td_ov_union", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/td_ov_union", []string{}))
+		assert res.Status == 0
+
+		// Part 2: compile the overlapping-union Ergo program through nb2.Compile -> rc.Insert -> emit.Linked.
+		try fs.Writes.MkdirAll("ovunionprog")
+		try fs.Writes.WriteFile("ovunionprog/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ovunionprog/prog.ergo", unionDescSrc)
+		let compiled = try nb2.Compile("ovunionprog", "", []string{"."}, "prog", "Main")
+		let want = interpObs(compiled)
+		assert want == "int:42"
+		let rcp = rc.Insert(compiled)
+		let (st, out, err) = try runNativeRt("td_ov_union_e2e", rcp, rt)
+		assert nativeObs(st, out, err, false) == want
 	}
 }

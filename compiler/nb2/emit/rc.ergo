@@ -87,7 +87,7 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString {
+	if k == mir.KString || k == mir.KFunc {
 		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
 		return
 	}
@@ -153,7 +153,7 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString {
+	if k == mir.KString || k == mir.KFunc {
 		try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
@@ -299,7 +299,8 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	let vNum = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Num"})
 	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
 	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})
-	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU, fnTy}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
@@ -319,7 +320,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	// Counted kinds all emit valid code.
 	let mut a = objfmt.NewAmd64Asm()
 	a.Enter(uint32(bytes))
-	for v in []int{2, 3, 4, 5, 6} {
+	for v in []int{2, 3, 4, 5, 6, 7} {
 		EmitDup(&c, &a, v) catch { case NotEmitted: return false }
 		EmitShare(&c, &a, v) catch { case NotEmitted: return false }
 		EmitIsUnique(&c, &a, 1, v) catch { case NotEmitted: return false }
@@ -332,7 +333,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	case objfmt.ObjError:
 		return false
 	}
-	let oob = if badLocal < 0 { badLocal } else { 7 + (badLocal % 100) }
+	let oob = if badLocal < 0 { badLocal } else { 8 + (badLocal % 100) }
 	let mut refused = false
 	EmitDrop(&c, &aScalar, oob) catch {
 	case NotEmitted:

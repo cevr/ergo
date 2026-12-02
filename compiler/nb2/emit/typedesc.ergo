@@ -14,6 +14,11 @@ let RefIface uint32 = uint32(2)
 // RefMap marks an ErgoMap pointer.
 let RefMap uint32 = uint32(3)
 
+// RefUnion marks a tagged union variant: low 8 bits hold RefUnion (4),
+// bits 8..15 hold the variant tag, bits 16..23 hold PayloadOff, and
+// elem points to the variant payload's ErgoTypeDesc.
+let RefUnion uint32 = uint32(4)
+
 // ErgoTypeDescSize is sizeof(ErgoTypeDesc) in compiler/nativert/ergo_rt.h.
 let ErgoTypeDescSize uint64 = uint64(56)
 
@@ -75,23 +80,19 @@ func tdHasInt(xs []int, v int) bool {
 	false
 }
 
-func tdRefBytes(kind uint32) uint32 {
-	if kind == RefIface { uint32(16) } else { uint32(8) }
+func tdUnionRefKind(tag int, payOff int) uint32 {
+	RefUnion | (uint32(tag) << uint32(8)) | (uint32(payOff) << uint32(16))
 }
 
-func tdHasRef(rs []TypeRef, target TypeRef) bool {
-	for r in rs {
-		if r.Off == target.Off && r.Kind == target.Kind && r.ElemTy == target.ElemTy {
-			return true
-		}
-	}
-	false
+func tdRefNeedsElem(kind uint32) bool {
+	let k = kind & uint32(0xff)
+	k == RefElems || k == RefUnion
 }
 
 func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k == mir.KString {
+	if k == mir.KString || k == mir.KFunc {
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}
 	}
 	if k == mir.KSlice {
@@ -105,9 +106,6 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 			return refuse(c, "typedesc", "interface \(lt.Name) is \(lt.Size) bytes, want 16-byte {ErgoTypeDesc*, box*}")
 		}
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefIface, ElemTy: -1}}
-	}
-	if k == mir.KFunc {
-		return refuse(c, "typedesc", "counted \(lt.Name) (kind \(k)) has no runtime descriptor ref kind yet")
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if tdHasInt(seen, ty) {
@@ -128,35 +126,17 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 		if tdHasInt(seen, ty) {
 			return refuse(c, "typedesc", "inline recursive union \(lt.Name)")
 		}
-		let nextSeen = seen.Append(ty)
-		let payOff = baseOff + uint32(lt.PayloadOff)
-		let mut perVar = [][]TypeRef{}
-		let mut merged = []TypeRef{}
-		for v in lt.Variants {
-			let vr = try tdCollectRefs(c, v, payOff, nextSeen)
-			perVar = perVar.Append(vr)
-			for r in vr {
-				if !tdHasRef(merged, r) {
-					merged = merged.Append(r)
-				}
-			}
+		if lt.Variants.Len() > 256 || lt.PayloadOff > 255 {
+			return refuse(c, "typedesc", "union \(lt.Name) tag or payload offset out of range")
 		}
-		// A fixed-offset ref table on a union is sound iff every variant either
-		// carries the exact same ref at r.Off or ends before r.Off (so emitVariant
-		// leaves the ref word(s) zero / NULL, which runtime drop/dup/share skip).
-		for r in merged {
-			for vi, v in lt.Variants {
-				if tdHasRef(perVar[vi], r) {
-					continue
-				}
-				let vt = c.P.Types.Types[v]
-				let vEnd = payOff + uint32(vt.Size)
-				if vEnd > r.Off {
-					return refuse(c, "typedesc", "counted union \(lt.Name) has overlapping non-ref payload in variant \(vt.Name) at offset \(r.Off)")
-				}
+		let mut out = []TypeRef{}
+		for vi, v in lt.Variants {
+			if !c.P.Types.Types[v].Desc.Drop {
+				continue
 			}
+			out = out.Append(TypeRef{Off: baseOff, Kind: tdUnionRefKind(vi, lt.PayloadOff), ElemTy: v})
 		}
-		return merged
+		return out
 	}
 	[]TypeRef{}
 }
@@ -515,7 +495,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	let refs = try TypeDescRefs(*c, ty)
 	let mut elemSyms = []uint32{}
 	for r in refs {
-		if r.Kind == RefElems {
+		if tdRefNeedsElem(r.Kind) {
 			elemSyms = elemSyms.Append(try TypeDescSym(c, r.ElemTy))
 		} else {
 			elemSyms = elemSyms.Append(uint32(0))
@@ -555,7 +535,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 		let refsOff = c.Obj.AppendDataBytes(refBytes, uint32(8))
 		refsSym = c.Obj.AddLocalData(".L.refs.\(refsOff)", uint64(refsOff), uint64(refBytes.Len()))
 		for i, r in refs {
-			if r.Kind == RefElems {
+			if tdRefNeedsElem(r.Kind) {
 				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})
 			}
 		}
@@ -587,31 +567,35 @@ func tdReadU32(bs []byte, off int) uint32 {
 }
 
 // TypeDescLayoutMatchesRuntime: emitted descriptors for scalars, slices,
-// maps, padded records, unions and recursive records match ErgoTypeDesc's
-// 56-byte ABI layout, attach hash/equal when padded or string-bearing,
-// and refuse overlapping counted unions.
+// maps, functions, padded records, overlapping counted unions and
+// recursive records match ErgoTypeDesc's 56-byte ABI layout, attach
+// hash/equal when padded or string-bearing, and refuse out-of-range types.
 law TypeDescLayoutMatchesRuntime() {
 	let mut t = mir.NewTable()
 	let i16 = mir.Int(&t, 2, true)
 	let slStr = mir.SliceOf(&t, mir.TString)
 	let slInt = mir.SliceOf(&t, mir.TInt)
 	let mapStrSl = mir.MapOf(&t, mir.TString, slInt)
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let padded = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Padded", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "F", T: mir.TBool, Off: 0}, mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Padded"})
 	let nodeIdx = mir.Reserve(&t, "p.Node")
 	let slNode = mir.SliceOf(&t, nodeIdx)
 	mir.Fill(&t, nodeIdx, mir.Type{Kind: mir.KRecord, Name: "Node", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}, mir.Field{Name: "Kids", T: slNode, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Node"})
 	let vInt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VInt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VInt"})
 	let vStr = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VStr", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VStr"})
-	let badUnion = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "BadU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vInt, vStr}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.BadU"})
+	let ovUnion = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "OvU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vInt, vStr}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.OvU"})
 	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let sI16 = TypeDescSym(&c, i16) catch { case NotEmitted: return false }
 	let sSlStr = TypeDescSym(&c, slStr) catch { case NotEmitted: return false }
 	let sMap = TypeDescSym(&c, mapStrSl) catch { case NotEmitted: return false }
+	let sFn = TypeDescSym(&c, fnTy) catch { case NotEmitted: return false }
 	let sPad = TypeDescSym(&c, padded) catch { case NotEmitted: return false }
 	let sNode = TypeDescSym(&c, nodeIdx) catch { case NotEmitted: return false }
+	let sOv = TypeDescSym(&c, ovUnion) catch { case NotEmitted: return false }
+	let ovRefs = TypeDescRefs(c, ovUnion) catch { case NotEmitted: return false }
 	let mut badRefused = false
-	let _ = TypeDescSym(&c, badUnion) catch {
+	let _ = TypeDescSym(&c, 99999) catch {
 	case NotEmitted:
 		badRefused = true
 		uint32(0)
@@ -620,6 +604,8 @@ law TypeDescLayoutMatchesRuntime() {
 	let padOff = int(c.Obj.SymValue[int(sPad)])
 	let mapOff = int(c.Obj.SymValue[int(sMap)])
 	let slOff = int(c.Obj.SymValue[int(sSlStr)])
+	let fnOff = int(c.Obj.SymValue[int(sFn)])
+	let ovOff = int(c.Obj.SymValue[int(sOv)])
 	objfmt.ValidateObject(c.Obj) catch {
 	case objfmt.ObjError:
 		return false
@@ -627,7 +613,9 @@ law TypeDescLayoutMatchesRuntime() {
 	let i16Ok = c.Obj.SymSec[int(sI16)] == objfmt.SecRodata && c.Obj.SymBind[int(sI16)] == objfmt.BindWeak && tdReadU32(c.Obj.Rodata, i16Off+8) == uint32(2) && tdReadU32(c.Obj.Rodata, i16Off+16) == uint32(0)
 	let slOk = c.Obj.SymSec[int(sSlStr)] == objfmt.SecData && tdReadU32(c.Obj.Data, slOff+8) == uint32(24) && tdReadU32(c.Obj.Data, slOff+16) == uint32(1)
 	let mapOk = c.Obj.SymSec[int(sMap)] == objfmt.SecData && tdReadU32(c.Obj.Data, mapOff+8) == uint32(8) && tdReadU32(c.Obj.Data, mapOff+16) == uint32(1)
+	let fnOk = c.Obj.SymSec[int(sFn)] == objfmt.SecData && c.Obj.SymBind[int(sFn)] == objfmt.BindWeak && tdReadU32(c.Obj.Data, fnOff+8) == uint32(8) && tdReadU32(c.Obj.Data, fnOff+16) == uint32(1)
 	let padOk = c.Obj.SymSec[int(sPad)] == objfmt.SecData && tdReadU32(c.Obj.Data, padOff+8) == uint32(24) && tdReadU32(c.Obj.Data, padOff+16) == uint32(1) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+24)) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+32)) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+40))
 	let nodeOk = c.Obj.SymSec[int(sNode)] == objfmt.SecData && c.Obj.SymBind[int(sNode)] == objfmt.BindWeak
-	i16Ok && slOk && mapOk && padOk && nodeOk && badRefused
+	let ovOk = c.Obj.SymSec[int(sOv)] == objfmt.SecData && c.Obj.SymBind[int(sOv)] == objfmt.BindWeak && tdReadU32(c.Obj.Data, ovOff+16) == uint32(1) && ovRefs.Len() == 1 && ovRefs[0].Kind == tdUnionRefKind(1, 8) && ovRefs[0].ElemTy == vStr && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(ovOff+24))
+	i16Ok && slOk && mapOk && fnOk && padOk && nodeOk && ovOk && badRefused
 }

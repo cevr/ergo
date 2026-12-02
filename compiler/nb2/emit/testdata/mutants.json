@@ -156,10 +156,10 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "TypeDescSymWithMethods",
-      "from": "\t\t\tif r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
-      "to": "\t\t\tif false && r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
-      "rule": "RefElems entries must relocate their elem descriptor pointer so ergo_rc_drop_elems walks slice elements.",
-      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero"]
+      "from": "\t\t\tif tdRefNeedsElem(r.Kind) {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "to": "\t\t\tif false && tdRefNeedsElem(r.Kind) {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "rule": "RefElems and RefUnion entries must relocate their elem descriptor pointer so runtime drop/dup/share walk slice and union payloads.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero"]
     },
     {
       "name": "emit-typedesc-hash-eq-skipped",
@@ -172,14 +172,34 @@
       "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
     },
     {
-      "name": "emit-typedesc-union-overlap-accepted",
+      "name": "emit-typedesc-union-tag-wrong",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
-      "decl": "tdCollectRefs",
-      "from": "\t\t\t\tif vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false && vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
-      "rule": "Counted unions with non-ref variant payloads overlapping a ref offset must be refused with NotEmitted.",
-      "killers": ["compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+      "decl": "tdUnionRefKind",
+      "from": "\tRefUnion | (uint32(tag) << uint32(8)) | (uint32(payOff) << uint32(16))\n",
+      "to": "\tRefUnion | (uint32(0) << uint32(8)) | (uint32(payOff) << uint32(16))\n",
+      "rule": "RefUnion must encode each counted variant's tag in bits 8..15 so runtime walkers check the right variant tag.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-rc-drop-closure-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "rule": "ODrop on a mir.KFunc closure cell must free the cell via ergo_rc_drop.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
+    },
+    {
+      "name": "emit-rc-share-closure-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitShareAt",
+      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "rule": "OShare on a mir.KFunc closure cell must mark the cell shared via ergo_rc_share.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
     },
     {
       "name": "emit-typedesc-weak-binding-dropped",
