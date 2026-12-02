@@ -21,38 +21,28 @@ type PhaseStuck {}
 // UnitPhase is where a unit's work stands beside its verdict status.
 type UnitPhase = PhaseNew | PhaseImplement | PhaseVerify | PhaseWaiting | PhaseStuck
 
-// UnitPhaseName is the canonical external name of a UnitPhase.
-func UnitPhaseName(p UnitPhase) string {
-	match p {
-	case PhaseNew:
-		"new"
-	case PhaseImplement:
-		"implement"
-	case PhaseVerify:
-		"verify"
-	case PhaseWaiting:
-		"waiting"
-	case PhaseStuck:
-		"stuck"
-	}
+let unitPhaseWire = wireNames[UnitPhase]{
+	Values: []UnitPhase{PhaseNew, PhaseImplement, PhaseVerify, PhaseWaiting, PhaseStuck},
+	Names:  []string{"new", "implement", "verify", "waiting", "stuck"},
 }
 
+// UnitPhaseName is the canonical external name of a UnitPhase.
+func UnitPhaseName(p UnitPhase) string { wireName(unitPhaseWire, p) }
+
 // ParseUnitPhase parses a canonical external unit phase name.
-func ParseUnitPhase(text string) option.Option[UnitPhase] {
-	match text {
-	case "new":
-		option.Some[UnitPhase]{PhaseNew}
-	case "implement":
-		option.Some[UnitPhase]{PhaseImplement}
-	case "verify":
-		option.Some[UnitPhase]{PhaseVerify}
-	case "waiting":
-		option.Some[UnitPhase]{PhaseWaiting}
-	case "stuck":
-		option.Some[UnitPhase]{PhaseStuck}
-	case _:
-		option.None
-	}
+func ParseUnitPhase(text string) option.Option[UnitPhase] { parseWire(unitPhaseWire, text) }
+
+// wireNames pairs each variant of an enum this package declares with its wire name, by position; the type's NameRoundTrips law holds the pairing whole.
+type wireNames[T] { Values []T, Names []string }
+
+func wireName[T comparable](n wireNames[T], v T) string {
+	let i = slices.Index(n.Values, v)
+	if i < 0 { "" } else { n.Names[i] }
+}
+
+func parseWire[T comparable](n wireNames[T], text string) option.Option[T] {
+	let i = slices.Index(n.Names, text)
+	if i < 0 { option.None } else { option.Some[T]{n.Values[i]} }
 }
 
 // UnitPhaseNameRoundTrips verifies that every UnitPhase survives formatting and parsing.

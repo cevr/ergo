@@ -29,47 +29,16 @@ type OnWake {}
 // EdgeOn is the kind of target an edge waits on.
 type EdgeOn = OnUnit | OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake
 
-// EdgeOnName is the canonical external name of an EdgeOn.
-func EdgeOnName(on EdgeOn) string {
-	match on {
-	case OnUnit:
-		"unit"
-	case OnLand:
-		"land"
-	case OnOwner:
-		"owner"
-	case OnQuestion:
-		"question"
-	case OnTime:
-		"time"
-	case OnHold:
-		"hold"
-	case OnWake:
-		"wake"
-	}
+let edgeOnWire = wireNames[EdgeOn]{
+	Values: []EdgeOn{OnUnit, OnLand, OnOwner, OnQuestion, OnTime, OnHold, OnWake},
+	Names:  []string{"unit", "land", "owner", "question", "time", "hold", "wake"},
 }
 
+// EdgeOnName is the canonical external name of an EdgeOn.
+func EdgeOnName(on EdgeOn) string { wireName(edgeOnWire, on) }
+
 // ParseEdgeOn parses a canonical external edge kind name.
-func ParseEdgeOn(text string) option.Option[EdgeOn] {
-	match text {
-	case "unit":
-		option.Some[EdgeOn]{OnUnit}
-	case "land":
-		option.Some[EdgeOn]{OnLand}
-	case "owner":
-		option.Some[EdgeOn]{OnOwner}
-	case "question":
-		option.Some[EdgeOn]{OnQuestion}
-	case "time":
-		option.Some[EdgeOn]{OnTime}
-	case "hold":
-		option.Some[EdgeOn]{OnHold}
-	case "wake":
-		option.Some[EdgeOn]{OnWake}
-	case _:
-		option.None
-	}
-}
+func ParseEdgeOn(text string) option.Option[EdgeOn] { parseWire(edgeOnWire, text) }
 
 // EdgeOnNameRoundTrips verifies that every EdgeOn survives formatting and parsing.
 law EdgeOnNameRoundTrips(on EdgeOn) {

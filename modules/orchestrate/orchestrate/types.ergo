@@ -89,13 +89,13 @@ func UnitStatusName(s UnitStatus) string {
 func ParseUnitStatus(text string) option.Option[UnitStatus] {
 	match text {
 	case "open":
-		option.Some[UnitStatus]{UnitOpen}
+		option.Some[UnitStatus]{Value: UnitOpen}
 	case "accepted":
-		option.Some[UnitStatus]{UnitAccepted}
+		option.Some[UnitStatus]{Value: UnitAccepted}
 	case "landed":
-		option.Some[UnitStatus]{UnitLanded}
+		option.Some[UnitStatus]{Value: UnitLanded}
 	case "closed":
-		option.Some[UnitStatus]{UnitClosed}
+		option.Some[UnitStatus]{Value: UnitClosed}
 	case _:
 		option.None
 	}
@@ -103,7 +103,7 @@ func ParseUnitStatus(text string) option.Option[UnitStatus] {
 
 // UnitStatusNameRoundTrips verifies that every UnitStatus survives formatting and parsing.
 law UnitStatusNameRoundTrips(s UnitStatus) {
-	ParseUnitStatus(UnitStatusName(s)) == option.Some[UnitStatus]{s}
+	ParseUnitStatus(UnitStatusName(s)) == option.Some[UnitStatus]{Value: s}
 }
 
 // Unit is the projected state of one orchestrated work unit: its owner (the actor that opened it or took it over), the receipt kinds its verdict requires, its lane path and branch as facts, the head it was accepted or landed at, its Done law, round and working phase, and, when a land was observed rather than made here, the commit that holds its head on the default branch.
@@ -175,15 +175,15 @@ func CommitmentStatusName(s CommitmentStatus) string {
 func ParseCommitmentStatus(text string) option.Option[CommitmentStatus] {
 	match text {
 	case "open":
-		option.Some[CommitmentStatus]{CommitOpen}
+		option.Some[CommitmentStatus]{Value: CommitOpen}
 	case "assigned":
-		option.Some[CommitmentStatus]{CommitAssigned}
+		option.Some[CommitmentStatus]{Value: CommitAssigned}
 	case "landed":
-		option.Some[CommitmentStatus]{CommitLanded}
+		option.Some[CommitmentStatus]{Value: CommitLanded}
 	case "decided":
-		option.Some[CommitmentStatus]{CommitDecided}
+		option.Some[CommitmentStatus]{Value: CommitDecided}
 	case "withdrawn":
-		option.Some[CommitmentStatus]{CommitWithdrawn}
+		option.Some[CommitmentStatus]{Value: CommitWithdrawn}
 	case _:
 		option.None
 	}
@@ -191,7 +191,7 @@ func ParseCommitmentStatus(text string) option.Option[CommitmentStatus] {
 
 // CommitmentStatusNameRoundTrips verifies that every CommitmentStatus survives formatting and parsing.
 law CommitmentStatusNameRoundTrips(s CommitmentStatus) {
-	ParseCommitmentStatus(CommitmentStatusName(s)) == option.Some[CommitmentStatus]{s}
+	ParseCommitmentStatus(CommitmentStatusName(s)) == option.Some[CommitmentStatus]{Value: s}
 }
 
 // Commitment is the projected state of a tracked obligation.
@@ -249,11 +249,11 @@ func QuestionStatusName(s QuestionStatus) string {
 func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 	match text {
 	case "open":
-		option.Some[QuestionStatus]{QuestionOpen}
+		option.Some[QuestionStatus]{Value: QuestionOpen}
 	case "answered":
-		option.Some[QuestionStatus]{QuestionAnswered}
+		option.Some[QuestionStatus]{Value: QuestionAnswered}
 	case "withdrawn":
-		option.Some[QuestionStatus]{QuestionWithdrawn}
+		option.Some[QuestionStatus]{Value: QuestionWithdrawn}
 	case _:
 		option.None
 	}
@@ -261,7 +261,7 @@ func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 
 // QuestionStatusNameRoundTrips verifies that every QuestionStatus survives formatting and parsing.
 law QuestionStatusNameRoundTrips(s QuestionStatus) {
-	ParseQuestionStatus(QuestionStatusName(s)) == option.Some[QuestionStatus]{s}
+	ParseQuestionStatus(QuestionStatusName(s)) == option.Some[QuestionStatus]{Value: s}
 }
 
 // Question is an async question with a monotonic integer ID and default assumption.

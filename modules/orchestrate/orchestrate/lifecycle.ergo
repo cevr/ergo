@@ -10,7 +10,7 @@ type ActLand {}
 // ActClose closes a non-terminal unit without landing.
 type ActClose {}
 
-// ActObserveLand records a land made outside this ledger: the unit's head is on the default branch.
+// ActObserveLand records a land made outside this ledger: the unit's head is on the default branch. Its name is land's: a refusal reads the same either way.
 type ActObserveLand {}
 
 // UnitAction is a lifecycle transition action on a unit.
@@ -21,12 +21,10 @@ func UnitActionName(a UnitAction) string {
 	match a {
 	case ActAccept:
 		"accept"
-	case ActLand:
+	case ActLand | ActObserveLand:
 		"land"
 	case ActClose:
 		"close"
-	case ActObserveLand:
-		"observe-land"
 	}
 }
 
