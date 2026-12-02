@@ -13,12 +13,13 @@ let nativeBinMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Othe
 // against compiler/nb2/emit across a seeded sweep. Refused seeds are never
 // counted as agreement.
 type NativeSummary {
-	Total     int,
-	Judged    int,
-	Agreed    int,
-	Refused   int,
-	Disagreed int,
-	Findings  []string,
+	Total              int,
+	Judged             int,
+	Agreed             int,
+	Refused            int,
+	Disagreed          int,
+	Findings           []string,
+	UnexpectedFindings []string,
 }
 
 // CompileRuntime compiles compiler/nativert's freestanding runtime objects
@@ -60,7 +61,7 @@ func RunNativeLinked(p mir.Program, rt [][]byte) Outcome needs fs.Writes | exec.
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: cannot write executable", Out: ""}
 	}
-	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + binName}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=1", "--", dir + "/" + binName}).WithEnv("PATH", "/usr/bin:/bin")) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: failed to execute", Out: ""}
 	}
@@ -84,16 +85,38 @@ func RunNative(p mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 	RunNativeLinked(p, [][]byte{})
 }
 
+func isKnownEmptyMapKeyAtSegv(p mir.Program, a Outcome, b Outcome) bool {
+	if a.Kind != interp.RDefect || a.Msg != "panic: runtime error: index out of range [0] with length 0" {
+		return false
+	}
+	if b.Kind != interp.RDefect || !strings.HasPrefix(b.Msg, "native exit 139:") {
+		return false
+	}
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OMapKeyAt {
+				return true
+			}
+		}
+	}
+	false
+}
+
 // CompareNativeLinked compares RunInterp against RunNativeLinked(p, rt) on
 // seeds 0..count via AgreeAt. Refusals from emit.Linked are counted in Refused
-// (never in Agreed). Every judged disagreement appends a FOUND line with seed,
-// size, both outcomes, replay command, and mir.Text.
+// (never in Agreed). Every judged disagreement increments Disagreed (never
+// Agreed); a seed the interpreter cannot finish in its step budget is never
+// run natively and is recorded straight into UnexpectedFindings. The first
+// disagreement overall is shrunk into Findings and the first disagreement
+// outside already-filed upstream bugs (RT/E2 empty-map OMapKeyAt SIGSEGV) is
+// shrunk into UnexpectedFindings.
 func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes | exec.Runner | os.Self {
 	let mut judged = 0
 	let mut agreed = 0
 	let mut refused = 0
 	let mut disagreed = 0
 	let mut findings = []string{}
+	let mut unexpected = []string{}
 	let nativeRoute = func(cand mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 		RunNativeLinked(cand, rt)
 	}
@@ -108,21 +131,42 @@ func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes |
 		} else {
 			judged = judged + 1
 			disagreed = disagreed + 1
-			if findings.Len() == 0 {
-				let p = Gen(seed, size)
+			let p = Gen(seed, size)
+			if IsStepBudgetExhausted(rep.A) {
+				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(p)), "\n", " ; ")
+				let line = "FOUND NativeLinked.StepBudget seed=\(seed) size=\(size) ops=\(CountOps(p)) interp=\(FormatOutcome(rep.A)) native=skipped replay=\"\(rep.Replay)\" mir=\"\(oneLine)\""
+				if findings.Len() == 0 {
+					findings = findings.Append(line)
+				}
+				if unexpected.Len() == 0 {
+					unexpected = unexpected.Append(line)
+				}
+				continue
+			}
+			let known = isKnownEmptyMapKeyAtSegv(p, rep.A, rep.B)
+			if findings.Len() == 0 || (!known && unexpected.Len() == 0) {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					let ca = RunInterp(cand)
+					if IsStepBudgetExhausted(ca) || (ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg)) {
+						return false
+					}
 					let cb = RunNativeLinked(cand, rt)
 					cb.Kind != RRefused && !SameOutcome(ca, cb)
 				})
 				let sa = RunInterp(shrunk)
 				let sb = RunNativeLinked(shrunk, rt)
 				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(shrunk)), "\n", " ; ")
-				findings = findings.Append("FOUND NativeLinked seed=\(seed) size=\(size) shrunk_ops=\(CountOps(shrunk)) interp=\(FormatOutcome(sa)) native=\(FormatOutcome(sb)) replay=\"\(rep.Replay)\" mir=\"\(oneLine)\"")
+				let line = "FOUND NativeLinked seed=\(seed) size=\(size) shrunk_ops=\(CountOps(shrunk)) interp=\(FormatOutcome(sa)) native=\(FormatOutcome(sb)) replay=\"\(rep.Replay)\" mir=\"\(oneLine)\""
+				if findings.Len() == 0 {
+					findings = findings.Append(line)
+				}
+				if !known && unexpected.Len() == 0 {
+					unexpected = unexpected.Append(line)
+				}
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: unexpected}
 }
 
 // CompareNative compares RunInterp against RunNative (freestanding, no runtime)

@@ -6,7 +6,7 @@
 //	ergo-nb2 check [paths...]
 //	ergo-nb2 build [-o OUT] [path]
 //	ergo-nb2 test [path]
-//	ergo-nb2 self [path]
+//	ergo-nb2 self [-by-cause] [path]
 //
 // check type-checks the packages as ergo check does and prints each
 // finding as ergo check does. build checks, lowers with fromcheck, emits
@@ -77,7 +77,7 @@ func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdo
 }
 
 func usage() int needs io.Stderr {
-	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [path]")
+	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [-by-cause] [path]")
 	2
 }
 
@@ -238,13 +238,21 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 }
 
 func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
-	if args.Len() > 1 {
+	let mut byCause = false
+	let mut targets = []string{}
+	for arg in args {
+		if arg == "-by-cause" {
+			byCause = true
+		} else if strings.HasPrefix(arg, "-") {
+			return usage()
+		} else {
+			targets = targets.Append(arg)
+		}
+	}
+	if targets.Len() > 1 {
 		return usage()
 	}
-	if args.Len() == 1 && strings.HasPrefix(args[0], "-") {
-		return usage()
-	}
-	let target = if args.Len() == 1 { args[0] } else { selfTargetOf(workDir) }
+	let target = if targets.Len() == 1 { targets[0] } else { selfTargetOf(workDir) }
 	let c = checkOf([]string{target}, workDir) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 self: " + u.Message)
@@ -263,6 +271,10 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		""
 	}
 	let s = backend.SelfScore(c.Program, externsText)
+	if byCause {
+		io.Stdout.Print(backend.FormatByCause(s))
+		return 0
+	}
 	io.Stdout.Println(backend.SummaryLine(s))
 	io.Stdout.Print(backend.FormatTable(s))
 	0

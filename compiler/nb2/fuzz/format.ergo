@@ -37,6 +37,13 @@ func IsNamedDefect(msg string) bool {
 	strings.HasPrefix(msg, "panic: ")
 }
 
+// IsStepBudgetExhausted reports whether an Outcome ended by exhausting the
+// interpreter's step budget rather than returning a value, failure, or named
+// runtime defect.
+func IsStepBudgetExhausted(o Outcome) bool {
+	o.Kind == interp.RDefect && strings.Contains(o.Msg, "step budget")
+}
+
 // FormatOutcome formats an Outcome as a single readable line.
 func FormatOutcome(o Outcome) string {
 	let outSuffix = if o.Out == "" { "" } else { " stdout=\(o.Out)" }
