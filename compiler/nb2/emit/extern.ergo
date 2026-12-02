@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import option
 import strings
 
 // CArg is one argument of a C call by its System V class. INTEGER words:
@@ -25,7 +26,16 @@ let floatRegs = 8
 
 // rtSym is the symbol of the C function name, undefined in the object
 // until the link resolves it (compiler/nativert's entries start "ergo_").
-func rtSym(c mut Ctx, name string) uint32 { c.Obj.EnsureUndefSym(name) }
+func rtSym(c mut Ctx, name string) uint32 {
+	match c.rtSyms.Get(name) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	let sym = c.Obj.EnsureUndefSym(name)
+	c.rtSyms = c.rtSyms.Put(name, sym)
+	sym
+}
 
 // callC calls the C function sym on args by the System V amd64 ABI: an
 // ErgoSlice-sized result through a hidden pointer in the first register,

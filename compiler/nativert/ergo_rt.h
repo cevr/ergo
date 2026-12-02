@@ -236,7 +236,12 @@ enum {
     /* A handle (sync.Ref, a queue: ergo_ref.c, ergo_queue.c): a shared
        cell whose payload starts with the drop routine of what it holds
        (ergo_handle_drop). */
-    ERGO_REF_HANDLE = 5
+    ERGO_REF_HANDLE = 5,
+    /* A closure cell (compiler/nb2/emit/call.ergo: cloThunk, cloBoxed,
+       cloDesc, cloCaps): word 2 holds the captures' ErgoTypeDesc* (NULL
+       when no capture is counted), bytes 24+ hold the captures tuple
+       (ergo_closure_drop, ergo_closure_share). */
+    ERGO_REF_CLOSURE = 6
 };
 
 typedef struct ErgoTypeRef {
@@ -344,6 +349,15 @@ void ergo_redacted_reveal(void *out, void *h);
 /* Drops one reference to the handle cell h (a sync.Ref, a queue): every
    handle's payload starts with the ErgoDropFn of what it holds. */
 void ergo_handle_drop(void *h);
+
+/* Drops one reference to the closure cell clo: when the count hits zero,
+   drops its captures (at byte 24) by the descriptor in word 2 when
+   non-NULL, then frees the cell. */
+void ergo_closure_drop(void *clo);
+
+/* Marks the closure cell clo shared and, when it was not yet and word 2
+   holds a captures descriptor, marks its captures shared too. */
+uint32_t ergo_closure_share(void *clo);
 
 /* Calls the Ergo closure clo (a cell compiler/nb2/emit makes, of at most
    one own parameter) on the argument at arg (none: unused), writing its

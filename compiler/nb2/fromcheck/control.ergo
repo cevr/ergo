@@ -9,6 +9,8 @@ import strings
 // lowerBody lowers a function's body: its statements, and its tail as the
 // result unless the result is unit.
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	// touched for POLY: the capture guard (closures.ergo).
+	try captureGuard(fb, body)
 	if fb.result == mir.TUnit {
 		try stmt(pb, fb, body)
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
@@ -195,7 +197,7 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 	let file = fb.d.K.Files[fb.file].Name
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
 	let head = "assert failed at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
-	let cmp = shownCompare(fb, x)
+	let cmp = shownCompare(pb, fb, x)
 	let ok = newLabel(fb)
 	let bad = newLabel(fb)
 	match cmp {
@@ -232,7 +234,7 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 // shownCompare is x as a comparison whose failure shows its operands (the
 // checker's ShownCompare): ==, !=, <, <=, > or >= with an operand that is
 // not a literal constant.
-func shownCompare(fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.BinaryExpr] {
+func shownCompare(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.BinaryExpr] {
 	match syntax.ViewOf(fb.p.Tree, unparen(fb, x)) {
 	case syntax.BinaryExpr as b:
 		let tk = syntax.TokKind(fb.p, b.Op)
@@ -242,10 +244,62 @@ func shownCompare(fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.Binar
 		if literalConst(fb, b.X) && literalConst(fb, b.Y) {
 			return option.None
 		}
+		// The Go route shows only operands of a printable type
+		// (check.Printable): basic, slices, Maps, tuples and this package's
+		// records and unions of those; a type of another package never.
+		let lt = optType(pb, fb, b.X)
+		let rt = optType(pb, fb, b.Y)
+		if lt < 0 || rt < 0 || !printable(pb, fb, lt, 0) || !printable(pb, fb, rt, 0) {
+			return option.None
+		}
 		option.Some{Value: b}
 	case _:
 		option.None
 	}
+}
+
+// printable is check.Printable on the mir type t: whether the Go route
+// writes a value of t as an Ergo literal in an assert's report.
+func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
+	let tt = pb.tab.Types[t]
+	if depth > 16 {
+		return true
+	}
+	if tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KBool || tt.Kind == mir.KString || tt.Kind == mir.KFloat {
+		return true
+	}
+	if tt.Kind == mir.KSlice {
+		return printable(pb, fb, tt.Elem, depth + 1)
+	}
+	if tt.Kind == mir.KMap {
+		return printable(pb, fb, tt.Elem, depth + 1) && printable(pb, fb, tt.Value, depth + 1)
+	}
+	if tt.Kind == mir.KTuple {
+		for f in tt.Fields {
+			if !printable(pb, fb, f.T, depth + 1) {
+				return false
+			}
+		}
+		return true
+	}
+	let own = tt.Key.Len() > pb.paths[fb.pkg].Len() && tt.Key[0:pb.paths[fb.pkg].Len() + 1] == pb.paths[fb.pkg] + "."
+	if tt.Kind == mir.KRecord && own {
+		for f in tt.Fields {
+			if !printable(pb, fb, f.T, depth + 1) {
+				return false
+			}
+		}
+		return true
+	}
+	if tt.Kind == mir.KUnion && own {
+		for v in tt.Variants {
+			if !printable(pb, fb, v, depth + 1) {
+				return false
+			}
+		}
+		return tt.Variants.Len() > 0
+	}
+	false
 }
 
 // literalConst is whether x is built from literals alone (a constant the
@@ -290,6 +344,9 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{l}})
 		return d
 	}
+	if t.Kind == mir.KSlice {
+		return try sliceLitText(pb, fb, l, t)
+	}
 	// A record of this package and no type arguments: the Go route names an
 	// imported or generic one with its package and arguments.
 	if t.Kind == mir.KRecord && t.Name != "" && t.Key == pb.paths[fb.pkg]+"."+t.Name {
@@ -306,6 +363,43 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
 	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// sliceLitText is the literal of the slice l of type t, as the Go route
+// writes it: []E{e0, e1, …}, each element's literal (litText), E the
+// element type's Ergo spelling.
+func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
+	let e = pb.tab.Types[t.Elem]
+	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg] + "." + e.Name
+	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
+	if !own && !basic {
+		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
+	}
+	let s = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]" + e.Name + "{"), -1, -1))
+	let sep = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ""), -1, -1))
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, l, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, c, body, end))
+	label(fb, body)
+	let x = newLocal(fb, t.Elem)
+	emit(fb, ins(mir.OIndex, x, l, i, -1))
+	let xt = try litText(pb, fb, x)
+	emit(fb, ins(mir.OMove, s, cat(fb, cat(fb, s, sep), xt), -1, -1))
+	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ", "), -1, -1))
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	cat(fb, s, constStr(pb, fb, "}"))
 }
 
 // refuseMultiline stops with a refusal when either string holds a newline:

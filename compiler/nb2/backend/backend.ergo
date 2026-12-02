@@ -135,10 +135,14 @@ func declName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
 
 func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
 	let mut out = []Refusal{}
-	for _, f in mp.Funcs {
-		match probeEmitOne(mp, f) {
-		case option.Some as rf:
-			out = out.Append(rf.Value)
+	let mut targets = []int{}
+	for i in 0..mp.Funcs.Len() {
+		targets = targets.Append(i)
+	}
+	for res in emit.ProbeFuncs(mp, targets) {
+		match res {
+		case option.Some as n:
+			out = out.Append(Refusal{Func: n.Value.Func, Stage: "emit", Node: n.Value.Op, Lane: LaneOfEmit(n.Value.Op, n.Value.Why), Why: n.Value.Why})
 		case option.None:
 		}
 	}

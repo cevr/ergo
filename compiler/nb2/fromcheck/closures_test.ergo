@@ -1,0 +1,70 @@
+import compiler/check/modcheck
+import compiler/driver
+import fs
+import fstest
+import strings
+
+// captureSrc has one function per place a write to a captured local can
+// sit: before the capture (allowed), after it outside the literal, inside
+// it, before it in a loop around both (the local declared outside the
+// loop; conservative: this literal is called at once, but one kept past
+// the iteration would miss the write), the same with the local declared in the loop (allowed: new each
+// iteration), and after it through a mut argument and a mut receiver.
+let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n"
+
+// WritesAfterCaptureAreRefused lowers each function of captureSrc: the
+// capture guard refuses, by the local's name, exactly those whose write
+// can follow the capture, since the closure holds a copy (found-closure.md).
+test WritesAfterCaptureAreRefused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", captureSrc) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		assert r.Checked
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let d = typedAt(&pb, at) catch {
+		case Refused:
+			assert false
+			return
+		}
+		let mut got = []string{}
+		for fi, f in d.K.Fns {
+			let name = nameText(d.K.Parsed[f.File], f.Name)
+			let _ = Func(&pb, at, fi, []int{}) catch {
+			case Refused as e:
+				if strings.HasPrefix(e.Why, "closure: captured local ") {
+					got = got.Append(name + " " + e.Why[24:e.Why.Len()])
+				}
+				continue
+			}
+		}
+		assert strings.Join(got, "; ") == "afterOut w is written after its capture; inside n is written after its capture; loop w is written after its capture; mutArg w is written after its capture; mutRecv c is written after its capture"
+	}
+}

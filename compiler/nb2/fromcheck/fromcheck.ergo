@@ -13,8 +13,8 @@
 // (fails rows, try, catch, return), handles.ergo (runtime handles:
 // sync.Ref, config.Redacted, queue.Queue and queue.OpenQueue).
 //
-// Types the checker owes. fromcheck never infers a type; one named interim
-// does, so the self-build is not held:
+// Types the checker owes. fromcheck never infers a type; two named
+// interims do, so the self-build is not held:
 //
 //   - checker ask 13: the checker leaves a call of a generic operation
 //     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
@@ -22,6 +22,15 @@
 //     handle type fixes exactly, and refuses by name any other method. Each
 //     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
 //     day the checker types the node, and then handleCallType is deleted.
+//   - checker ask 10: the checker records no type at the uses of a local
+//     bound by a pattern (case option.Some{Value: v}, case Rec{Xs: xs}) or
+//     by a let of a match expression. localType (expr.ergo) gives such a
+//     use the local's own mir type, a field of it its declared type, and a
+//     method call on it the receiver's own type only where the method's
+//     declaration fixes it (a slice's Append, a slice's or string's Slice);
+//     any other method is refused by name. Each use counts in Owed; the
+//     test CheckerStillOwesPatternBoundTypes fails the day the checker
+//     types the use, and then localType is deleted.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -61,7 +70,8 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
-	// owed counts the calls handleCallType typed (Types the checker owes).
+	// owed counts the nodes handleCallType and localType typed (Types the
+	// checker owes).
 	owed    int,
 }
 
@@ -106,6 +116,30 @@ type Fb {
 // Snapshot is pb's type table, referenced function slots, strings, and
 // globals so far, for probing emission per function after Func.
 func Snapshot(pb mut Pb) mir.Program { mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: []int{}} }
+
+// Pending is one queued function instantiation recorded by funcRef when
+// Pb.follow is true.
+type Pending { Pkg int, Fn int, Targs []int, Key string, At int }
+
+// DrainPending returns and clears the queued instantiations in pb.
+func DrainPending(pb mut Pb) []Pending {
+	let mut out = []Pending{}
+	for w in pb.pending {
+		let key = if w.at >= 0 && w.at < pb.keys.Len() { pb.keys[w.at] } else { "" }
+		out = out.Append(Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: key, At: w.at})
+	}
+	pb.pending = []want{}
+	out
+}
+
+// TypeName is the display name of mir type ty in pb's type table.
+func TypeName(pb mut Pb, ty int) string {
+	if ty >= 0 && ty < pb.tab.Types.Len() {
+		pb.tab.Types[ty].Name
+	} else {
+		"t\(ty)"
+	}
+}
 
 // NewPb is the lowering of p; follow is whether a call's callee is lowered
 // too (a program to run) or only named (one function at a time).
