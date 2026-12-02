@@ -1,10 +1,9 @@
 // bytewrap is the oracle program of checker ask 16: int(s[i] - '0') of a
 // byte below '0' subtracts in byte and wraps ('/' - '0' is 255), then
-// converts. The checker gives the subtraction the conversion's type int,
-// so nb2 refuses it (known-found.txt) until the checker types it in byte.
+// converts: the checker types s[i] and the subtraction uint8.
 func digit(s string, i int) int { int(s[i] - '0') }
 
 // Main converts a wrapped byte and a digit.
 func Main(argc int) string {
-	"\(digit("/7", argc - 1)) \(digit("/7", argc))\n"
+	"\(digit("/7", argc-1)) \(digit("/7", argc))\n"
 }
