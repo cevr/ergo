@@ -187,13 +187,22 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if ps.Len() != n {
 		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
 	}
-	if cfails.Len() > 0 {
-		return refuse("extern: \(pb.paths[at]).\(name) can fail")
-	}
 	if !sameLayout(pb, rt, result) {
 		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
 	}
 	let r = try funcRef(pb, at, fi, []int{})
+	if cfails.Len() > 0 {
+		// The row's function fails as the extern does: each of its
+		// failures is passed on as the member of the extern's row it is.
+		let mut fb = try newFb(pb, pkg, f.File, targs, n)
+		fb.locals = locals
+		fb.result = result
+		fb.failset = failset
+		let v = newLocal(&fb, result)
+		try fallibleCall(pb, &fb, f.Decl, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: args}, cfails, 0)
+		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { v }, -1, -1))
+		return mir.Func{Name: name0, Params: n, Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	}
 	locals = locals.Append(result)
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
