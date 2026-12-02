@@ -960,6 +960,27 @@ func parseDie(p mut parser) uint32 {
 	row(&p.t, KDieStmt, uint32(d), x, none)
 }
 
+// startsFail reports fail e, the statement that fails the function with
+// e (q106): fail followed by an operand's first token. fail( stays a call,
+// so a function named fail keeps its name, as die does.
+func startsFail(p mut parser) bool {
+	if !isWord(p, "fail") {
+		return false
+	}
+	let n = peek(p, 1)
+	n == Ident || n == Int || n == Float || n == String || n == StringHead || n == Rune || n == Not || n == Try || n == If || n == Match || (n == LBrack && peek(p, 2) == RBrack) || (n == Go && peek(p, 2) == Period)
+}
+
+// parseFail parses fail e as a return row whose b word is 1 (ReturnStmt
+// Fail): every reader of a return reads it as one exit, and the checker
+// reads the word as the failure it is.
+func parseFail(p mut parser) uint32 {
+	let f = p.i
+	next(p)
+	let x = parseExpr(p)
+	row(&p.t, KReturnStmt, uint32(f), some(x), uint32(1))
+}
+
 func startsLawCheckWord(p mut parser, word string) bool {
 	if !isWord(p, word) {
 		return false
@@ -999,6 +1020,9 @@ func parseStmt1(p mut parser) uint32 {
 	}
 	if startsDie(p) {
 		return parseDie(p)
+	}
+	if startsFail(p) {
+		return parseFail(p)
 	}
 	if startsLawCheckWord(p, "always") {
 		return parseAlways(p)
