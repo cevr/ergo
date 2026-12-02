@@ -298,10 +298,10 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 			return d
 		}
 		if nt >= 0 && pb.tab.Types[nt].Kind == mir.KFunc {
-			return refuse("generic: a function value \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] whose instance the checker does not record (checker ask 17)")
+			return refuse("generic: a function value \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] whose instance the checker does not record (checker: instance values, NB2-FRONT-CORE/routed.md)")
 		}
 		if nt < 0 {
-			return refuse("untyped: the checker left the instance \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] untyped (checker ask 17)")
+			return refuse("untyped: the checker left the instance \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] untyped (checker: instance values, NB2-FRONT-CORE/routed.md)")
 		}
 	}
 	if syntax.Len(ie.Indices) != 1 {
