@@ -272,6 +272,13 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
+			match fb.refs.Get(dense.Index(dc.At)) {
+			case option.Some as e:
+				let d = newLocal(fb, e.Value)
+				emit(fb, ins(mir.ORefLoad, d, l.Value, -1, -1))
+				return d
+			case option.None:
+			}
 			return l.Value
 		case option.None:
 		}
@@ -501,7 +508,12 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 			match fb.vars.Get(dense.Index(dc.At)) {
 			case option.Some as l:
 				pb.owed = pb.owed + 1
-				fb.locals[l.Value]
+				match fb.refs.Get(dense.Index(dc.At)) {
+				case option.Some as e:
+					e.Value
+				case option.None:
+					fb.locals[l.Value]
+				}
 			case option.None:
 				-1
 			}

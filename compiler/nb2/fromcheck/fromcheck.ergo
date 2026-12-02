@@ -72,7 +72,7 @@ type Pb {
 	rows    Map[string, nativert.Row],
 	// owed counts the nodes handleCallType and localType typed (Types the
 	// checker owes).
-	owed    int,
+	owed int,
 }
 
 // Owed is how many calls lowering pb typed that the checker left untyped
@@ -111,6 +111,14 @@ type Fb {
 	backs    []back,
 	caps     Map[string, int],
 	capAt    dense.Side[store.PNode, int],
+	// refs is the bindings whose vars entry is a ref (mir.KRef) to their
+	// slot, each with the slot's type: a let mut a staying frame captures
+	// and someone writes after the capture (closures.ergo, captureGuard).
+	// pins is the ones this frame declares, and stays the literals of its
+	// body that cannot outlive it, both found before its body lowers.
+	refs  Map[int, int],
+	pins  Map[int, bool],
+	stays Map[int, bool],
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -329,7 +337,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}}
 }
 
 func newLocal(fb mut Fb, t int) int {

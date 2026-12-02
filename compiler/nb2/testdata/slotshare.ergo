@@ -1,0 +1,52 @@
+// slotshare: let mut locals that closures capture and that are written
+// after the capture share one slot, as Go's closures share the variable:
+// a local frame called twice, a literal passed to a function parameter, a
+// capture in a loop, a nested literal, a counted (string and slice) local,
+// and an escaping literal that holds a copy of a shared local.
+
+func each(xs []int, f func(int)) {
+	for x in xs {
+		f(x)
+	}
+}
+
+func later(n int) func() int {
+	func() int { n * 2 }
+}
+
+func Main(argc int) int {
+	let mut n = argc
+	let bump = func(d int) { n = n + d }
+	bump(3)
+	bump(4)
+	let mut sum = 0
+	each([]int{1, 2, 3, n}, func(x int) { sum = sum + x * n })
+	let mut w = 1
+	let mut acc = 0
+	for i in 0..4 {
+		w = w * 2 + i
+		let f = func() int { w + i }
+		acc = acc * 7 + f()
+	}
+	let mut depth = 0
+	let outer = func() {
+		let inner = func() { depth = depth + 10 }
+		inner()
+		depth = depth + 1
+		inner()
+	}
+	outer()
+	let mut s = "a"
+	let mut xs = []string{}
+	let add = func(t string) {
+		s = s + t
+		xs = xs.Append(s)
+	}
+	add("b")
+	add("c")
+	let held = func() int { n + depth }
+	let g = later(held())
+	n = n + 100
+	add("d")
+	((((n * 31 + sum) * 31 + acc) * 31 + depth) * 31 + s.Len() * 7 + xs.Len()) % 1000000007 + g()
+}

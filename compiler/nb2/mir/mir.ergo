@@ -36,6 +36,11 @@ let KCap = uint8(13)
 // type it holds (T), Name its extern type (e.g. "sync.Ref").
 let KHandle = uint8(14)
 
+// touched for MIR (POLY, captured frame slots): KRef is the address of a
+// local's storage in a live frame (OLocalRef); Elem is the local's type.
+// One word, never counted: a borrow of the slot, not an owner.
+let KRef = uint8(15)
+
 // Field is a field of a record or tuple: its name, type and byte offset.
 type Field { Name string, T int, Off int }
 
@@ -180,6 +185,21 @@ let OClosure = uint8(182)
 // index into the callee's set and value land in local C as the failure
 // union and control goes to label B (B < 0: the failure is unhandled).
 let OCallClo = uint8(183)
+
+// OLocalRef D A: D (a KRef of A's type) is the address of local A's slot
+// in this frame. A is a pinned local: no op but OLocalRef names it, so it
+// is never a value operand, and SSA leaves it one slot. The frame owns
+// what the slot holds: it starts as A's zero, and the frame's every exit
+// drops it.
+let OLocalRef = uint8(184)
+
+// ORefLoad D A: D is a copy of the value the ref A addresses (dup'd when
+// counted, as OGlobal reads a global).
+let ORefLoad = uint8(185)
+
+// ORefStore A B: the slot the ref A addresses takes B (consumed), its old
+// value dropped, as OSetGlobal stores a global.
+let ORefStore = uint8(186)
 // ops: SEQ in Call (194..199, append only)
 
 // Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
@@ -460,6 +480,12 @@ func SliceOf(t mut Table, e int) int {
 // holding elem: KHandle, 8 bytes, a counted, shared cell.
 func Handle(t mut Table, name string, elem int) int {
 	Intern(t, Type{..scalar(KHandle, name, 8, 8), Elem: elem, Key: name + "[" + t.Types[elem].Key + "]"})
+}
+
+// RefOf is the type of a ref to a local of type elem (KRef). touched for
+// MIR (POLY, captured frame slots).
+func RefOf(t mut Table, elem int) int {
+	Intern(t, Type{..scalar(KRef, "*" + t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
 }
 
 // MapOf is the map type of keys k and values v.

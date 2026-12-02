@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import option
 import slices
 import strconv
 import strings
@@ -279,6 +280,12 @@ type rcHeap {
 	errors  []string,
 	globals []rv,
 	files   []HostFile,
+	// touched for MIR (POLY, captured frame slots): the live frames'
+	// pinned slots, innermost last, with their types and generations.
+	slots    []rv,
+	slotTys  []int,
+	slotGens []int,
+	gen      int,
 }
 
 type rcResult {
@@ -314,7 +321,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1216,7 +1223,22 @@ func narrowRC(t mir.Table, ty int, v rv) rv {
 }
 
 func callRC(h mut rcHeap, fi int, args []rv) rcResult {
+	// touched for MIR (POLY, captured frame slots): the frame owns its
+	// pinned slots and drops what they hold at its exit.
+	let mark = h.slots.Len()
+	let r = callRCFrame(h, fi, args)
+	for i in mark..h.slots.Len() {
+		dropVal(h, h.slotTys[i], h.slots[i], "\(h.p.Funcs[fi].Name):slot")
+	}
+	h.slots = h.slots[0:mark]
+	h.slotTys = h.slotTys[0:mark]
+	h.slotGens = h.slotGens[0:mark]
+	r
+}
+
+func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 	let f = h.p.Funcs[fi]
+	let mut pins = Map[int, int]{}
 	let tab = h.p.Types
 	let nl = f.Locals.Len()
 	let mut counted = []bool{}
@@ -1320,6 +1342,52 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
+			continue
+		}
+		if op == mir.OLocalRef {
+			let slot = match pins.Get(ins.A) {
+			case option.Some as s:
+				s.Value
+			case option.None:
+				let s = h.slots.Len()
+				h.gen = h.gen + 1
+				h.slots = h.slots.Append(zeroRV(tab, f.Locals[ins.A]))
+				h.slotTys = h.slotTys.Append(f.Locals[ins.A])
+				h.slotGens = h.slotGens.Append(h.gen)
+				pins = pins.Put(ins.A, s)
+				s
+			}
+			ls[ins.D] = rv{..rvInt(slot), slen: h.slotGens[slot]}
+			continue
+		}
+		if op == mir.ORefLoad || op == mir.ORefStore {
+			let r = ls[ins.A]
+			if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
+				return rcDefect(refOutlived)
+			}
+			if op == mir.ORefLoad {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = dupVal(h, f.Locals[ins.D], h.slots[r.n], ctx)
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "refstore-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
+					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
+					lrefs[ins.B] = lrefs[ins.B] - 1
+					if lrefs[ins.B] == 0 {
+						lrefs[ins.B] = -1
+					}
+				}
+			}
+			dropVal(h, h.slotTys[r.n], h.slots[r.n], ctx)
+			h.slots[r.n] = ls[ins.B]
 			continue
 		}
 		if op == mir.OGlobal {

@@ -345,7 +345,7 @@ let useBound = 2
 // Ergo has no shadowing, so the name in the body is the variable.
 func varUse(fb mut Fb, rs syntax.RangeStmt) (int, int) {
 	let tr = fb.p.Tree
-	if syntax.KindOf(tr, rs.X) != syntax.KIdent {
+	if syntax.KindOf(tr, rs.X) != syntax.KIdent || isRef(fb, rs.X) {
 		return (-1, useNone)
 	}
 	let l = varOf(fb, rs.X) catch {
