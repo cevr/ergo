@@ -30,14 +30,14 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 			[][]byte{}
 		}
 		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
 		} else {
 			CompareNativeLinked(1000, rt)
 		}
 	}
 	assert compileErr == ""
-	if sum.UnexpectedFindings.Len() > 0 {
-		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
 		assert report == ""
 	}
 	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
@@ -85,19 +85,18 @@ test NativeLinkedRCAgreesAndLeaksZeroOn100Seeds {
 		}
 		(s, RunNativeLinkedRCRaw(leakP, rt, true))
 	}
-	if sum.UnexpectedFindings.Len() > 0 {
-		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
 		assert report == ""
 	}
-	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed >= 94 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Refused == 0
+	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
 	assert leakOut.Kind == interp.RDefect && strings.Contains(leakOut.Msg, "fatal error: rc: live blocks at exit")
 }
 
 // NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds: runs all 1,000 generated seeds
 // through rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true) against
 // nativert's prebuilt freestanding runtime; every judged seed must agree with
-// interp and exit with 0 live blocks (outside filed found-rc-1.md OIfaceMake
-// OFuncRef leak, counted in Disagreed and never Agreed).
+// interp and exit with 0 live blocks.
 test NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -105,11 +104,11 @@ test NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds {
 	}
 	let rt = PrebuiltRuntime()
 	let sum = with onNativeHost { CompareNativeLinkedRC(1000, rt) }
-	if sum.UnexpectedFindings.Len() > 0 {
-		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
 		assert report == ""
 	}
-	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed >= 940 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Refused == 0
+	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
 }
 
 // AdmittedLawProgramsAgreeWhenEmitted: runs all 5 admitted std/slices and
@@ -137,7 +136,7 @@ test GlobalsEmitAgreesWithInterpWhenEmitted {
 			[][]byte{}
 		}
 		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
 		} else {
 			CompareNativeLinkedGlobals(100, rt)
 		}

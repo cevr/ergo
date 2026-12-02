@@ -14,13 +14,12 @@ let nativeBinMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Othe
 // against compiler/nb2/emit across a seeded sweep. Refused seeds are never
 // counted as agreement.
 type NativeSummary {
-	Total              int,
-	Judged             int,
-	Agreed             int,
-	Refused            int,
-	Disagreed          int,
-	Findings           []string,
-	UnexpectedFindings []string,
+	Total     int,
+	Judged    int,
+	Agreed    int,
+	Refused   int,
+	Disagreed int,
+	Findings  []string,
 }
 
 // PrebuiltRuntime returns compiler/nativert's prebuilt linux/amd64 freestanding
@@ -120,35 +119,13 @@ func RunNative(p mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 	RunNativeLinked(p, [][]byte{})
 }
 
-// isKnownIfaceFuncRefLeak identifies the filed NB2-FUZZ found-rc-1.md upstream
-// bug (owner: descriptor worker, compiler/nb2/emit/iface.ergo:emitIfaceMakeOp):
-// rc.Insert marks OIfaceMake's OFuncRef method locals (Xs) as consumed, but
-// emit/call.ergo allocates a 24-byte RC cell per OFuncRef and emitIfaceMakeOp
-// resolves Xs statically without dropping them, leaking 1 block per method.
-func isKnownIfaceFuncRefLeak(p mir.Program, a Outcome, b Outcome) bool {
-	if a.Kind != interp.RValue {
-		return false
-	}
-	if b.Kind != interp.RDefect || !strings.Contains(b.Msg, "fatal error: rc: live blocks at exit") {
-		return false
-	}
-	for f in p.Funcs {
-		for ins in f.Code {
-			if ins.Op == mir.OIfaceMake && ins.Xs.Len() > 0 {
-				return true
-			}
-		}
-	}
-	false
-}
-
 // CompareNativeLinked compares RunInterp against RunNativeLinked(p, rt) on
 // seeds 0..count via AgreeAt. Refusals from emit.Linked are counted in Refused
 // (never in Agreed). Every judged disagreement increments Disagreed (never
 // Agreed); a seed the interpreter cannot finish in its step budget is never
-// run natively and is recorded straight into Findings and UnexpectedFindings.
-// The first disagreement is shrunk into Findings/UnexpectedFindings; any
-// further disagreements are recorded with their seed and outcomes.
+// run natively and is recorded straight into Findings. The first disagreement
+// is shrunk into Findings; any further disagreements are recorded with their
+// seed and outcomes.
 func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes | exec.Runner | os.Self {
 	let mut judged = 0
 	let mut agreed = 0
@@ -196,22 +173,19 @@ func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes |
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: findings}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
 }
 
 // CompareNativeLinkedRC judges seeds 0..count through rc.Insert -> interp.CheckRC
 // -> emit.LinkedRC(..., true) (agreement with interp AND 0 live blocks at exit).
 // Refusals from emit.LinkedRC count in Refused (never Agreed). Every judged
-// disagreement increments Disagreed and is recorded in Findings; disagreements
-// outside the filed found-rc-1.md OIfaceMake OFuncRef leak are also recorded in
-// UnexpectedFindings.
+// disagreement increments Disagreed and is recorded in Findings.
 func CompareNativeLinkedRC(count int, rt [][]byte) NativeSummary needs fs.Writes | exec.Runner | os.Self {
 	let mut judged = 0
 	let mut agreed = 0
 	let mut refused = 0
 	let mut disagreed = 0
 	let mut findings = []string{}
-	let mut unexpected = []string{}
 	let rcRoute = func(cand mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 		RunNativeLinkedRC(cand, rt, true)
 	}
@@ -224,7 +198,6 @@ func CompareNativeLinkedRC(count int, rt [][]byte) NativeSummary needs fs.Writes
 			disagreed = disagreed + 1
 			let line = "FOUND NativeLinkedRC.CheckRC seed=\(seed) size=\(size) err=\(chkErr)"
 			findings = findings.Append(line)
-			unexpected = unexpected.Append(line)
 			continue
 		}
 		let rep = AgreeAt(seed, size, RunInterp, rcRoute)
@@ -240,11 +213,9 @@ func CompareNativeLinkedRC(count int, rt [][]byte) NativeSummary needs fs.Writes
 				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(p)), "\n", " ; ")
 				let line = "FOUND NativeLinkedRC.StepBudget seed=\(seed) size=\(size) ops=\(CountOps(p)) interp=\(FormatOutcome(rep.A)) native=skipped replay=\"\(rep.Replay)\" mir=\"\(oneLine)\""
 				findings = findings.Append(line)
-				unexpected = unexpected.Append(line)
 				continue
 			}
-			let known = isKnownIfaceFuncRefLeak(p, rep.A, rep.B)
-			if !known && unexpected.Len() == 0 {
+			if findings.Len() == 0 {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					if rcPreErr(cand) != "" {
 						return false
@@ -261,19 +232,13 @@ func CompareNativeLinkedRC(count int, rt [][]byte) NativeSummary needs fs.Writes
 				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(shrunk)), "\n", " ; ")
 				let line = "FOUND NativeLinkedRC seed=\(seed) size=\(size) shrunk_ops=\(CountOps(shrunk)) interp=\(FormatOutcome(sa)) native=\(FormatOutcome(sb)) replay=\"\(rep.Replay)\" mir=\"\(oneLine)\""
 				findings = findings.Append(line)
-				if !known {
-					unexpected = unexpected.Append(line)
-				}
 			} else {
 				let line = "FOUND NativeLinkedRC seed=\(seed) size=\(size) ops=\(CountOps(p)) interp=\(FormatOutcome(rep.A)) native=\(FormatOutcome(rep.B)) replay=\"\(rep.Replay)\""
 				findings = findings.Append(line)
-				if !known {
-					unexpected = unexpected.Append(line)
-				}
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: unexpected}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
 }
 
 // CompareNativeLinkedRCGlobals judges GenGlobals(seed, 4) for seed in 0..count
@@ -334,7 +299,7 @@ func CompareNativeLinkedRCGlobals(count int, rt [][]byte) NativeSummary needs fs
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: findings}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
 }
 
 // CompareNative compares RunInterp against RunNative (freestanding, no runtime)
