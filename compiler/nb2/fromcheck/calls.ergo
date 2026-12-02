@@ -184,7 +184,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -268,7 +268,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		let rt = optType(pb, fb, se.X)
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
-			return try handleMethod(pb, fb, ce, se, rt, name)
+			return try handleMethod(pb, fb, n, ce, se, rt, name)
 		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)

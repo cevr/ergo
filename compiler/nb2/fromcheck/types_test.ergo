@@ -54,3 +54,62 @@ test TypeInGenericUnionWriteBack {
 		}
 	}
 }
+
+test CheckerStillOwesHandleCalls {
+	// Stale-row test for checker ask 13 (Types the checker owes,
+	// fromcheck.ergo): the checker leaves q.Len() on a generic operation
+	// type untyped, so lowering F types it itself (Owed > 0). When this
+	// fails, the checker types it: delete handleCallType and this test.
+	// The std here is one file: queue.Queue as std declares it, cut down.
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/queue") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tLen() int,\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "import queue\n\nfunc F(q queue.Queue[int]) int { q.Len() + 1 }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let ctx = context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives }
+	with ctx {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let _ = Func(&pb, at, 0, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert Owed(pb) > 0
+	}
+}

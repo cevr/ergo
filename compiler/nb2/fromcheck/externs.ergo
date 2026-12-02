@@ -147,7 +147,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		let hres = try typeIn(pb, pkg, ops[n0], targs)
 		let hcode = try handleFunc(pb, target, hps, hres)
 		let mut hlocals = hps
-		if target == "github.com/cevr/ergo/runtime/v1.NewRef" {
+		if handleFuncDesc(target) {
 			hlocals = hlocals.Append(mir.TInt)
 		}
 		hlocals = hlocals.Append(hres)
