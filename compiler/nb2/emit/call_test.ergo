@@ -337,6 +337,79 @@ test QueueOpsRunNatively {
 		assert nativeObs(st, out, err, false) == "int:12"
 	}
 }
+// setOps: a std/tasks Set (FailFast) of members failing Busy{k} when
+// their captured k is at least 2, started with k = 1, 2, 3: 1 runs, 2
+// runs and fails, 3 is Closed (status 1) and does not run; Wait gives
+// (1, Busy{2}). Transform over [1, 2, 3] by sq (x + x, failing Busy{x}
+// at x = 2) stops with (1, _, Busy{2}); over [1] it is (0, [2], _).
+// A Task of member on k = 2 runs at Go and exits (1, Busy{2}). Main
+// weighs them: 4 + 8 + 16*2 + 64 + 128*2 + 1024*2 + 2048 + 4096*2 = 12652.
+func setOps() mir.Program {
+	let mut t = mir.NewTable()
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let set = mir.Handle(&t, "tasks.Set", busy)
+	let mt = mir.FuncFails(&t, []int{}, mir.TUnit, []int{busy})
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{busy})
+	let wp = mir.TupleOf(&t, []int{mir.TInt, busy})
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let tr = mir.TupleOf(&t, []int{mir.TInt, sl, busy})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	let fld = func(d int, a int, i int) mir.Ins { mkIns(mir.OField, d, a, i, -1) }
+	let member = fn("member", 1, []int{mir.TInt, mir.TInt, mir.TBool, busy}, mir.TUnit, []int{busy}, 2, []mir.Ins{kIns(1, 2), mkIns(mir.OBin, 2, 0, 1, mir.BLt), mkIns(mir.OBranch, -1, 2, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.ORet, -1, -1, -1, -1), mkIns(mir.OLabel, -1, 1, -1, -1), xsIns(mir.ORec, 3, -1, []int{0}), mkIns(mir.OFail, -1, 3, 0, -1)})
+	let sq = fn("sq", 1, []int{mir.TInt, mir.TInt, mir.TBool, busy, mir.TInt}, mir.TInt, []int{busy}, 2, []mir.Ins{kIns(1, 2), mkIns(mir.OBin, 2, 0, 1, mir.BEq), mkIns(mir.OBranch, -1, 2, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), xsIns(mir.ORec, 3, -1, []int{0}), mkIns(mir.OFail, -1, 3, 0, -1), mkIns(mir.OLabel, -1, 1, -1, -1), mkIns(mir.OBin, 4, 0, 0, mir.BAdd), mkIns(mir.ORet, -1, 4, -1, -1)})
+	// 0 argc, 1 desc, 2 kind, 3 set, 4-6 k1 c1 st1, 7-9 k2 c2 st2,
+	// 10-12 k3 c3 st3, 13 wait, 14 its status, 15 busy, 16 N, 17 xs,
+	// 18 int desc, 19 limit, 20 sq, 21 tr, 22 status, 23 busy, 24 N,
+	// 25 [1], 26 tr2, 27 status, 28 slice, 29 zero, 30 its [0]
+	let mut code = []mir.Ins{mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: busy}, kIns(2, 0), ext(3, []int{1, 2}, "ergo_set_new")}
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, set}
+	for k in 1..4 {
+		let b = locals.Len()
+		code = code.Concat([]mir.Ins{kIns(b, k), xsIns(mir.OClosure, b+1, 0, []int{b}), ext(b+2, []int{3, b + 1}, "ergo_set_go")})
+		locals = locals.Concat([]int{mir.TInt, mt, mir.TInt})
+	}
+	code = code.Concat([]mir.Ins{ext(13, []int{3}, "ergo_set_wait"), fld(14, 13, 0), fld(15, 13, 1), fld(16, 15, 0), xsIns(mir.OSlice, 17, -1, []int{4, 7, 10}), mir.Ins{..mkIns(mir.OTypeDesc, 18, -1, -1, -1), K: mir.TInt}, kIns(19, 2), xsIns(mir.OClosure, 20, 1, []int{}), ext(21, []int{18, 18, 17, 19, 20}, "ergo_tasks_transform"), fld(22, 21, 0), fld(23, 21, 2), fld(24, 23, 0), xsIns(mir.OSlice, 25, -1, []int{4}), ext(26, []int{18, 18, 25, 19, 20}, "ergo_tasks_transform"), fld(27, 26, 0), fld(28, 26, 1), kIns(29, 0), mkIns(mir.OIndex, 30, 28, 29, -1)})
+	locals = locals.Concat([]int{wp, mir.TInt, busy, mir.TInt, sl, mir.TInt, mir.TInt, ft, tr, mir.TInt, busy, mir.TInt, sl, tr, mir.TInt, sl, mir.TInt, mir.TInt})
+	// a Task of member on k = 2: ended failing, its exit is (1, Busy{2})
+	let tb = locals.Len()
+	code = code.Concat([]mir.Ins{xsIns(mir.OClosure, tb, 0, []int{7}), ext(tb+1, []int{tb, 18, 1}, "ergo_task_go"), ext(tb+2, []int{tb + 1}, "ergo_task_exit"), fld(tb+3, tb+2, 0), fld(tb+4, tb+2, 1), fld(tb+5, tb+4, 0)})
+	locals = locals.Concat([]int{mt, mir.Handle(&t, "task.Task", mir.TUnit), wp, mir.TInt, busy, mir.TInt})
+	let mut acc = -1
+	for i, v in []int{6, 9, 12, 14, 16, 22, 24, 27, 30, tb + 3, tb + 5} {
+		let b = locals.Len()
+		let w = []int{1, 2, 4, 8, 16, 64, 128, 512, 1024, 2048, 4096}[i]
+		code = code.Concat([]mir.Ins{kIns(b, w), mkIns(mir.OBin, b+1, v, b, mir.BMul)})
+		locals = locals.Concat([]int{mir.TInt, mir.TInt})
+		if acc < 0 {
+			acc = b + 1
+		} else {
+			code = code.Append(mkIns(mir.OBin, b+2, acc, b+1, mir.BAdd))
+			locals = locals.Append(mir.TInt)
+			acc = b + 2
+		}
+	}
+	code = code.Append(mkIns(mir.ORet, -1, acc, -1, -1))
+	let main = fn("Main", 1, locals, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{member, sq, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// SetRunsMembersInline runs std/tasks' Set and Transform natively on the
+// single-task runtime (ergo_task.c): members inline, FailFast's first
+// failure closing the Set and given by Wait, Transform stopping at its
+// first failure, a Task run at its Go. It calls the runtime's cell, so
+// it runs natively only.
+test SetRunsMembersInline {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("setops", setOps(), rt)
+		assert nativeObs(st, out, err, false) == "int:12652"
+	}
+}
+
 // cloFails binds g to a value of a fallible func(int) int and calls it
 // through the value, with a handler of Miss | Busy, on 200, -3 and 5. g
 // fails with order's types (0 Miss{A, B}, a buffer's worth; 1 Busy{N},
