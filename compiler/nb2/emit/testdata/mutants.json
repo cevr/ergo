@@ -1262,6 +1262,42 @@
       "killers": [
         "compiler/nb2/emit:EmitLinkedRCSeqAndMapAgreeAndLeakZero"
       ]
+    },
+    {
+      "name": "emit-rc-failreport-payload-leaked",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 1 (failReport drops counted failure payload under rcMode)",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "failReport",
+      "from": "\t\t\ttry rcEmitDropAtBase(c, e, ft, base, at)\n",
+      "to": "",
+      "rule": "Under rcMode, failReport must drop main's counted failure payload by descriptor before checking live blocks.",
+      "killers": [
+        "compiler/nb2/emit:EmitFaultEdgeMainFailReportDropsAndLeaksZero"
+      ]
+    },
+    {
+      "name": "emit-rc-failreport-globals-and-leakcheck-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 1 (failReport drops globals and enforces checkLeak under rcMode)",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "failReport",
+      "from": "\t\t\ttry rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)\n",
+      "to": "",
+      "rule": "Under rcMode, failReport must drop counted globals and enforce checkLeak (live_blocks == 0) on a failing main exit.",
+      "killers": [
+        "compiler/nb2/emit:EmitFaultEdgeMainFailReportDropsAndLeaksZero"
+      ]
+    },
+    {
+      "name": "emit-rc-drop-at-base-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 1 (rcEmitDropAtBase invokes ergo_desc_drop)",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAtBase",
+      "from": "\te.Call(rtSym(c, \"ergo_desc_drop\"))\n",
+      "to": "",
+      "rule": "rcEmitDropAtBase must invoke ergo_desc_drop on the type descriptor to release counted fields at base+at.",
+      "killers": [
+        "compiler/nb2/emit:EmitFaultEdgeMainFailReportDropsAndLeaksZero"
+      ]
     }
   ]
 }
