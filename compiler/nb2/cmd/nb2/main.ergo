@@ -503,6 +503,11 @@ func laneOf(why string) string {
 	if fam == "signature" && strings.Contains(why, "capability") {
 		return "POLY"
 	}
+	// Packing a bundle of concrete capabilities at a generic call is call
+	// work (orchestrator ruling, wf10 q10).
+	if strings.HasPrefix(why, "capability: a generic callee's row") || strings.HasPrefix(why, "capability: wired[T] of a concrete T") {
+		return "POLY"
+	}
 	if fam == "call" || fam == "generic" || fam == "try" || fam == "catch" || fam == "fails" || fam == "extern" {
 		if strings.HasPrefix(why, "call: builtin") {
 			return "SEQ"
