@@ -1,0 +1,54 @@
+// A list that holds itself by value (List = Nil | Cons{.., tail List}):
+// built, copied, compared, matched five deep, and kept in a slice and a
+// Map; the copy is not changed by building on the original.
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func upto(n int, k int) List {
+	if n == 0 { Nil } else { Cons{head: n * k, tail: upto(n - 1, k)} }
+}
+
+func sum(l List) int {
+	match l {
+	case Nil:
+		0
+	case Cons as c:
+		c.head + sum(c.tail)
+	}
+}
+
+func fifth(l List) string {
+	match l {
+	case Cons{head: a, tail: Cons{head: b, tail: Cons{tail: Cons{tail: Cons as e}}}}:
+		"\(a) \(b) \(e.head)"
+	case Cons{tail: Cons}:
+		"two+"
+	case _:
+		"short"
+	}
+}
+
+func Main(argc int) string {
+	let a = upto(6, argc)
+	let copy = a
+	let longer = Cons{head: 99, tail: a}
+	let xs = []List{a, Nil, upto(2, 3), longer}
+	let mut m = Map[string, List]{}
+	m = m.Put("a", a).Put("b", upto(5, 2))
+	let mut total = 0
+	for l in xs {
+		total = total + sum(l)
+	}
+	let mut fromMap = 0
+	for _, l in m {
+		fromMap = fromMap + sum(l)
+	}
+	let same = match m.Get("a") {
+	case Some as s:
+		s.Value == copy
+	case None:
+		false
+	}
+	"\(sum(copy)) \(copy == a) \(longer == a) \(same) \(total) \(fromMap) \(fifth(a)) \(fifth(xs[2])) \(fifth(Nil))\n"
+}
