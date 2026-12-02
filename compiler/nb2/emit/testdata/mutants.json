@@ -62,6 +62,76 @@
       "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
     },
     {
+      "name": "emit-seq-bounds-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitBoundsCheck",
+      "from": "\te.JumpIf(objfmt.CondLo, ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
+      "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
+      "rule": "OIndex and OSetIndex must reject negative or >= len indices with Go's index defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-index-wrong-stride",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitIndex",
+      "from": "\tif stride > 1 {\n\t\te.MoveImm(t, uint64(stride))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
+      "to": "\tif stride > 0 {\n\t\te.MoveImm(t, uint64(8))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
+      "rule": "OIndex strides by the element layout size (1 for []byte, 2 for []int16), never a fixed 8 bytes.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-index-wrong-width",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitIndex",
+      "from": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, et.Kind == mir.KInt)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
+      "to": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, false)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
+      "rule": "OIndex sign-extends signed narrow slice elements (int8/int16/int32) on narrowing load.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-setindex-cow-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n",
+      "to": "\tif false {\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t}\n",
+      "rule": "OSetIndex must preserve Ergo value semantics so writing a copy never mutates an aliased slice.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-append-cow-dup-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitAppend",
+      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
+      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
+      "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-sub-cap-as-len-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSub",
+      "from": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "to": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-slicemake-neg-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceMake",
+      "from": "\te.JumpIf(objfmt.CondGe, ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
+      "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
+      "rule": "OSliceMake rejects negative capacity with Go's makeslice defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
       "name": "emit-ext-sret-pointer-dropped",
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/extern.ergo",

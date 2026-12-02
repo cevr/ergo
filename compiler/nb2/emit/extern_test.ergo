@@ -1,37 +1,9 @@
-import compiler/nativert
 import compiler/nb2/mir
 import exec
 import fs
 import os
 import strconv
 import strings
-
-let onToolHost = context needs os.TestAmbient {
-	fs.Files:    fs.NewTestHost(),
-	fs.Writes:   fs.NewTestHost(),
-	exec.Runner: exec.NewTestHost(),
-	os.Self:     os.NewTestHost(),
-}
-
-func runTool(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
-}
-
-func compileRuntime() [][]byte fails exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | exec.Runner {
-	for h in nativert.Headers() {
-		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
-	}
-	let mut objs = [][]byte{}
-	for s in nativert.Freestanding() {
-		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
-		let cc = try runTool("/usr/bin/cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(s.Name+".o").Append(s.Name))
-		if cc.Status != 0 {
-			return exec.Failed{Name: "cc", Reason: cc.Stderr}
-		}
-		objs = objs.Append(strings.Bytes(try fs.Files.ReadFile(s.Name + ".o")))
-	}
-	objs
-}
 
 func ext(d int, name string, xs []int) mir.Ins {
 	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
@@ -79,15 +51,15 @@ test RuntimeCallsAgreeOnLiveBlocks {
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	with onToolHost {
+	with onEmitHost {
 		let dir = try os.Self.HomeDir()
-		let rt = try compileRuntime()
+		let rt = try compileFreestandingRuntime()
 		let mut outs = []string{}
 		for i, shape in [][]int{[]int{0, 0}, []int{1, 1}, []int{2, 1}, []int{3, 3}} {
 			let image = try Linked(statsProgram(shape[0], shape[1]), rt)
 			let name = "stats\(i)"
-			try fs.Writes.WriteFileMode(name, image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
-			let run = try runTool(dir+"/"+name, []string{})
+			try fs.Writes.WriteFileMode(name, image.Text(), testExeMode)
+			let run = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
 			assert run.Status == 0
 			outs = outs.Append(strings.TrimSpace(run.Stdout))
 		}

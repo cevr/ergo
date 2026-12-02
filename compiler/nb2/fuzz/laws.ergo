@@ -1,0 +1,967 @@
+import compiler/lawledger
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import os
+import slices
+import strings
+
+// AdmittedLawNames returns the std/slices and std/strings equational laws
+// recorded in std/ergo.laws that GenLaw generates self-asserting MIR programs
+// for.
+func AdmittedLawNames() []string {
+	[]string{
+		"slices.FilterFuses",
+		"slices.TransformFuses",
+		"slices.TransformThenFilter",
+		"strings.TrimSpaceIsIdempotent",
+		"strings.ToLowerIsIdempotent",
+	}
+}
+
+// VerifyAdmittedInLedger parses an ergo.laws ledger using compiler/lawledger
+// and verifies that every law named by AdmittedLawNames is present and
+// admitted (validated or proved). Returns an empty slice when all are found.
+func VerifyAdmittedInLedger(ledgerText string) []string {
+	let mut sc = lawledger.NewScratch()
+	let tab = lawledger.ParseLedger(ledgerText, &sc) catch {
+	case lawledger.LedgerFormatError as e:
+		return []string{"ledger format error: \(e.Message)"}
+	}
+	let mut admitted = []string{}
+	let n = int(lawledger.LedgerCount(tab))
+	for i in 0..n {
+		let e = lawledger.LedgerEntryAt(tab, uint32(i))
+		if (e.Kind == "validated" || e.Kind == "proved") && !slices.Contains(admitted, e.Name) {
+			admitted = admitted.Append(e.Name)
+		}
+	}
+	let mut missing = []string{}
+	for name in AdmittedLawNames() {
+		if !slices.Contains(admitted, name) {
+			missing = missing.Append("law \(name) not admitted in ledger")
+		}
+	}
+	missing
+}
+
+func buildSliceEqualFunc(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let a = addParam(&fg, ts.sliceInt)
+	let b = addParam(&fg, ts.sliceInt)
+	let la = addLocal(&fg, mir.TInt)
+	markUse(&fg, a)
+	emitIns(&fg, insOf(mir.OLen, la, a, -1, -1))
+	let lb = addLocal(&fg, mir.TInt)
+	markUse(&fg, b)
+	emitIns(&fg, insOf(mir.OLen, lb, b, -1, -1))
+	let sameLen = emitBin(&fg, mir.BEq, la, lb)
+	let lLoop = newLbl(&fg)
+	let lNo = newLbl(&fg)
+	let lBody = newLbl(&fg)
+	let lYes = newLbl(&fg)
+	let lCont = newLbl(&fg)
+	emitBranch(&fg, sameLen, lLoop, lNo)
+
+	emitLabel(&fg, lLoop)
+	let i = emitConst(&fg, mir.TInt, 0)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let lHead = newLbl(&fg)
+	emitLabel(&fg, lHead)
+	let more = emitBin(&fg, mir.BLt, i, la)
+	emitBranch(&fg, more, lBody, lYes)
+
+	emitLabel(&fg, lBody)
+	let xa = addLocal(&fg, mir.TInt)
+	markUse(&fg, a)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, xa, a, i, -1))
+	let xb = addLocal(&fg, mir.TInt)
+	markUse(&fg, b)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, xb, b, i, -1))
+	let eq = emitBin(&fg, mir.BEq, xa, xb)
+	emitBranch(&fg, eq, lCont, lNo)
+
+	emitLabel(&fg, lCont)
+	let ni = emitBin(&fg, mir.BAdd, i, one)
+	emitMoveTo(&fg, i, ni)
+	emitJump(&fg, lHead)
+
+	emitLabel(&fg, lYes)
+	let kTrue = emitConst(&fg, mir.TBool, 1)
+	markUse(&fg, kTrue)
+	emitIns(&fg, insOf(mir.ORet, -1, kTrue, -1, -1))
+
+	emitLabel(&fg, lNo)
+	let kFalse = emitConst(&fg, mir.TBool, 0)
+	markUse(&fg, kFalse)
+	emitIns(&fg, insOf(mir.ORet, -1, kFalse, -1, -1))
+
+	mir.Func{
+		Name:    "std.slices.Equal",
+		Params:  2,
+		Locals:  fg.locals,
+		Result:  mir.TBool,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false, false},
+	}
+}
+
+func buildSliceFilterFunc(tab mir.Table, ts typeset, predFnTy int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let xs = addParam(&fg, ts.sliceInt)
+	let keep = addParam(&fg, predFnTy)
+	let out = addLocal(&fg, ts.sliceInt)
+	emitIns(&fg, insOf(mir.OSlice, out, -1, -1, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	emitIns(&fg, insOf(mir.OLen, n, xs, -1, -1))
+	let i = emitConst(&fg, mir.TInt, 0)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let lHead = newLbl(&fg)
+	let lBody = newLbl(&fg)
+	let lTake = newLbl(&fg)
+	let lNext = newLbl(&fg)
+	let lDone = newLbl(&fg)
+	emitLabel(&fg, lHead)
+	let more = emitBin(&fg, mir.BLt, i, n)
+	emitBranch(&fg, more, lBody, lDone)
+
+	emitLabel(&fg, lBody)
+	let x = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, x, xs, i, -1))
+	let ok = addLocal(&fg, mir.TBool)
+	markUse(&fg, keep)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallValue, ok, keep, -1, -1), Xs: []int{x}})
+	emitBranch(&fg, ok, lTake, lNext)
+
+	emitLabel(&fg, lTake)
+	let out2 = addLocal(&fg, ts.sliceInt)
+	markUse(&fg, out)
+	markUse(&fg, x)
+	emitIns(&fg, insOf(mir.OAppend, out2, out, x, -1))
+	emitMoveTo(&fg, out, out2)
+
+	emitLabel(&fg, lNext)
+	let ni = emitBin(&fg, mir.BAdd, i, one)
+	emitMoveTo(&fg, i, ni)
+	emitJump(&fg, lHead)
+
+	emitLabel(&fg, lDone)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "std.slices.Filter",
+		Params:  2,
+		Locals:  fg.locals,
+		Result:  ts.sliceInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false, false},
+	}
+}
+
+func buildSliceTransformFunc(tab mir.Table, ts typeset, mapFnTy int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let xs = addParam(&fg, ts.sliceInt)
+	let fn = addParam(&fg, mapFnTy)
+	let out = addLocal(&fg, ts.sliceInt)
+	emitIns(&fg, insOf(mir.OSlice, out, -1, -1, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	emitIns(&fg, insOf(mir.OLen, n, xs, -1, -1))
+	let i = emitConst(&fg, mir.TInt, 0)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let lHead = newLbl(&fg)
+	let lBody = newLbl(&fg)
+	let lDone = newLbl(&fg)
+	emitLabel(&fg, lHead)
+	let more = emitBin(&fg, mir.BLt, i, n)
+	emitBranch(&fg, more, lBody, lDone)
+
+	emitLabel(&fg, lBody)
+	let x = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, x, xs, i, -1))
+	let y = addLocal(&fg, mir.TInt)
+	markUse(&fg, fn)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallValue, y, fn, -1, -1), Xs: []int{x}})
+	let out2 = addLocal(&fg, ts.sliceInt)
+	markUse(&fg, out)
+	markUse(&fg, y)
+	emitIns(&fg, insOf(mir.OAppend, out2, out, y, -1))
+	emitMoveTo(&fg, out, out2)
+	let ni = emitBin(&fg, mir.BAdd, i, one)
+	emitMoveTo(&fg, i, ni)
+	emitJump(&fg, lHead)
+
+	emitLabel(&fg, lDone)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "std.slices.Transform",
+		Params:  2,
+		Locals:  fg.locals,
+		Result:  ts.sliceInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false, false},
+	}
+}
+
+func buildSliceTransformFilterFunc(tab mir.Table, ts typeset, mapFnTy int, predFnTy int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let xs = addParam(&fg, ts.sliceInt)
+	let fn = addParam(&fg, mapFnTy)
+	let keep = addParam(&fg, predFnTy)
+	let out = addLocal(&fg, ts.sliceInt)
+	emitIns(&fg, insOf(mir.OSlice, out, -1, -1, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	emitIns(&fg, insOf(mir.OLen, n, xs, -1, -1))
+	let i = emitConst(&fg, mir.TInt, 0)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let lHead = newLbl(&fg)
+	let lBody = newLbl(&fg)
+	let lTake = newLbl(&fg)
+	let lNext = newLbl(&fg)
+	let lDone = newLbl(&fg)
+	emitLabel(&fg, lHead)
+	let more = emitBin(&fg, mir.BLt, i, n)
+	emitBranch(&fg, more, lBody, lDone)
+
+	emitLabel(&fg, lBody)
+	let x = addLocal(&fg, mir.TInt)
+	markUse(&fg, xs)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, x, xs, i, -1))
+	let y = addLocal(&fg, mir.TInt)
+	markUse(&fg, fn)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallValue, y, fn, -1, -1), Xs: []int{x}})
+	let ok = addLocal(&fg, mir.TBool)
+	markUse(&fg, keep)
+	markUse(&fg, y)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallValue, ok, keep, -1, -1), Xs: []int{y}})
+	emitBranch(&fg, ok, lTake, lNext)
+
+	emitLabel(&fg, lTake)
+	let out2 = addLocal(&fg, ts.sliceInt)
+	markUse(&fg, out)
+	markUse(&fg, y)
+	emitIns(&fg, insOf(mir.OAppend, out2, out, y, -1))
+	emitMoveTo(&fg, out, out2)
+
+	emitLabel(&fg, lNext)
+	let ni = emitBin(&fg, mir.BAdd, i, one)
+	emitMoveTo(&fg, i, ni)
+	emitJump(&fg, lHead)
+
+	emitLabel(&fg, lDone)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "std.slices.TransformFilter",
+		Params:  3,
+		Locals:  fg.locals,
+		Result:  ts.sliceInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false, false, false},
+	}
+}
+
+func buildPredFunc(tab mir.Table, ts typeset, name string, r mut rng) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let x = addParam(&fg, mir.TInt)
+	let mode = nextN(r, 3)
+	let res = if mode == 0 {
+		let m = emitConst(&fg, mir.TInt, nextN(r, 7)+1)
+		let z = emitConst(&fg, mir.TInt, 0)
+		let masked = emitBin(&fg, mir.BAnd, x, m)
+		emitBin(&fg, mir.BNe, masked, z)
+	} else if mode == 1 {
+		let d = emitConst(&fg, mir.TInt, nextN(r, 5)+2)
+		let z = emitConst(&fg, mir.TInt, 0)
+		let rem = emitBin(&fg, mir.BRem, x, d)
+		emitBin(&fg, mir.BEq, rem, z)
+	} else {
+		let thr = emitConst(&fg, mir.TInt, nextSigned(r, 40))
+		emitBin(&fg, mir.BGt, x, thr)
+	}
+	markUse(&fg, res)
+	emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+	mir.Func{
+		Name:    name,
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TBool,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func buildPredAndFunc(tab mir.Table, ts typeset, pIdx int, qIdx int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let x = addParam(&fg, mir.TInt)
+	let rp = addLocal(&fg, mir.TBool)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, rp, pIdx, -1, -1), Xs: []int{x}})
+	let lQ = newLbl(&fg)
+	let lFalse = newLbl(&fg)
+	emitBranch(&fg, rp, lQ, lFalse)
+
+	emitLabel(&fg, lQ)
+	let rq = addLocal(&fg, mir.TBool)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, rq, qIdx, -1, -1), Xs: []int{x}})
+	markUse(&fg, rq)
+	emitIns(&fg, insOf(mir.ORet, -1, rq, -1, -1))
+
+	emitLabel(&fg, lFalse)
+	let kf = emitConst(&fg, mir.TBool, 0)
+	markUse(&fg, kf)
+	emitIns(&fg, insOf(mir.ORet, -1, kf, -1, -1))
+	mir.Func{
+		Name:    "fuzz.predPQ",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TBool,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func buildMapFnFunc(tab mir.Table, ts typeset, name string, r mut rng) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let x = addParam(&fg, mir.TInt)
+	let mulK = emitConst(&fg, mir.TInt, nextSigned(r, 9)|1)
+	let addK = emitConst(&fg, mir.TInt, nextSigned(r, 50))
+	let xorK = emitConst(&fg, mir.TInt, nextN(r, 63))
+	let p = emitBin(&fg, mir.BMul, x, mulK)
+	let s = emitBin(&fg, mir.BAdd, p, addK)
+	let out = emitBin(&fg, mir.BXor, s, xorK)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    name,
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func buildComposeFunc(tab mir.Table, ts typeset, fIdx int, gIdx int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let x = addParam(&fg, mir.TInt)
+	let y = addLocal(&fg, mir.TInt)
+	markUse(&fg, x)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, y, fIdx, -1, -1), Xs: []int{x}})
+	let z = addLocal(&fg, mir.TInt)
+	markUse(&fg, y)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, z, gIdx, -1, -1), Xs: []int{y}})
+	markUse(&fg, z)
+	emitIns(&fg, insOf(mir.ORet, -1, z, -1, -1))
+	mir.Func{
+		Name:    "fuzz.composeGF",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func emitSeedSlice(fg mut fgen, r mut rng, argc int) int {
+	let n = nextN(r, 8)
+	let mut elts = []int{}
+	for i in 0..n {
+		let k = emitConst(fg, mir.TInt, nextSigned(r, 80))
+		let v = if i == 0 { emitBin(fg, mir.BAdd, k, argc) } else { k }
+		markUse(fg, v)
+		elts = elts.Append(v)
+	}
+	let xs = addLocal(fg, fg.ts.sliceInt)
+	emitIns(fg, mir.Ins{..insOf(mir.OSlice, xs, -1, -1, -1), Xs: elts})
+	xs
+}
+
+func emitFoldSliceToInt(fg mut fgen, xs int, argc int) int {
+	let n = addLocal(fg, mir.TInt)
+	markUse(fg, xs)
+	emitIns(fg, insOf(mir.OLen, n, xs, -1, -1))
+	let i = emitConst(fg, mir.TInt, 0)
+	let one = emitConst(fg, mir.TInt, 1)
+	let p31 = emitConst(fg, mir.TInt, 31)
+	let acc = emitBin(fg, mir.BAdd, n, argc)
+	let lHead = newLbl(fg)
+	let lBody = newLbl(fg)
+	let lDone = newLbl(fg)
+	emitLabel(fg, lHead)
+	let more = emitBin(fg, mir.BLt, i, n)
+	emitBranch(fg, more, lBody, lDone)
+
+	emitLabel(fg, lBody)
+	let elem = addLocal(fg, mir.TInt)
+	markUse(fg, xs)
+	markUse(fg, i)
+	emitIns(fg, insOf(mir.OIndex, elem, xs, i, -1))
+	let m = emitBin(fg, mir.BMul, acc, p31)
+	let next = emitBin(fg, mir.BXor, m, elem)
+	emitMoveTo(fg, acc, next)
+	let ni = emitBin(fg, mir.BAdd, i, one)
+	emitMoveTo(fg, i, ni)
+	emitJump(fg, lHead)
+
+	emitLabel(fg, lDone)
+	acc
+}
+
+func buildIsAsciiSpaceFunc(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let b = addParam(&fg, ts.tu8)
+	let sp = emitConst(&fg, ts.tu8, 32)
+	let tb = emitConst(&fg, ts.tu8, 9)
+	let nl = emitConst(&fg, ts.tu8, 10)
+	let cr = emitConst(&fg, ts.tu8, 13)
+	let c1 = emitBin(&fg, mir.BEq, b, sp)
+	let c2 = emitBin(&fg, mir.BEq, b, tb)
+	let c3 = emitBin(&fg, mir.BEq, b, nl)
+	let c4 = emitBin(&fg, mir.BEq, b, cr)
+	let lYes = newLbl(&fg)
+	let l2 = newLbl(&fg)
+	let l3 = newLbl(&fg)
+	let l4 = newLbl(&fg)
+	let lNo = newLbl(&fg)
+	emitBranch(&fg, c1, lYes, l2)
+	emitLabel(&fg, l2)
+	emitBranch(&fg, c2, lYes, l3)
+	emitLabel(&fg, l3)
+	emitBranch(&fg, c3, lYes, l4)
+	emitLabel(&fg, l4)
+	emitBranch(&fg, c4, lYes, lNo)
+	emitLabel(&fg, lYes)
+	let kt = emitConst(&fg, mir.TBool, 1)
+	markUse(&fg, kt)
+	emitIns(&fg, insOf(mir.ORet, -1, kt, -1, -1))
+	emitLabel(&fg, lNo)
+	let kf = emitConst(&fg, mir.TBool, 0)
+	markUse(&fg, kf)
+	emitIns(&fg, insOf(mir.ORet, -1, kf, -1, -1))
+	mir.Func{
+		Name:    "std.strings.isSpace",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TBool,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func buildTrimSpaceFunc(tab mir.Table, ts typeset, isSpaceIdx int) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let s = addParam(&fg, mir.TString)
+	let lo = emitConst(&fg, mir.TInt, 0)
+	let hi = addLocal(&fg, mir.TInt)
+	markUse(&fg, s)
+	emitIns(&fg, insOf(mir.OLen, hi, s, -1, -1))
+	let one = emitConst(&fg, mir.TInt, 1)
+
+	let lLead = newLbl(&fg)
+	let lLeadChk = newLbl(&fg)
+	let lLeadStep = newLbl(&fg)
+	let lTrail = newLbl(&fg)
+	let lTrailChk = newLbl(&fg)
+	let lTrailStep = newLbl(&fg)
+	let lDone = newLbl(&fg)
+
+	emitLabel(&fg, lLead)
+	let m1 = emitBin(&fg, mir.BLt, lo, hi)
+	emitBranch(&fg, m1, lLeadChk, lTrail)
+	emitLabel(&fg, lLeadChk)
+	let b1 = addLocal(&fg, ts.tu8)
+	markUse(&fg, s)
+	markUse(&fg, lo)
+	emitIns(&fg, insOf(mir.OIndex, b1, s, lo, -1))
+	let sp1 = addLocal(&fg, mir.TBool)
+	markUse(&fg, b1)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, sp1, isSpaceIdx, -1, -1), Xs: []int{b1}})
+	emitBranch(&fg, sp1, lLeadStep, lTrail)
+	emitLabel(&fg, lLeadStep)
+	let nlo = emitBin(&fg, mir.BAdd, lo, one)
+	emitMoveTo(&fg, lo, nlo)
+	emitJump(&fg, lLead)
+
+	emitLabel(&fg, lTrail)
+	let m2 = emitBin(&fg, mir.BLt, lo, hi)
+	emitBranch(&fg, m2, lTrailChk, lDone)
+	emitLabel(&fg, lTrailChk)
+	let prev = emitBin(&fg, mir.BSub, hi, one)
+	let b2 = addLocal(&fg, ts.tu8)
+	markUse(&fg, s)
+	markUse(&fg, prev)
+	emitIns(&fg, insOf(mir.OIndex, b2, s, prev, -1))
+	let sp2 = addLocal(&fg, mir.TBool)
+	markUse(&fg, b2)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, sp2, isSpaceIdx, -1, -1), Xs: []int{b2}})
+	emitBranch(&fg, sp2, lTrailStep, lDone)
+	emitLabel(&fg, lTrailStep)
+	emitMoveTo(&fg, hi, prev)
+	emitJump(&fg, lTrail)
+
+	emitLabel(&fg, lDone)
+	let out = addLocal(&fg, mir.TString)
+	markUse(&fg, s)
+	markUse(&fg, lo)
+	markUse(&fg, hi)
+	emitIns(&fg, insOf(mir.OSub, out, s, lo, hi))
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "std.strings.TrimSpace",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TString,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func buildToLowerFunc(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let s = addParam(&fg, mir.TString)
+	let bs = addLocal(&fg, ts.sliceU8)
+	markUse(&fg, s)
+	emitIns(&fg, insOf(mir.OStringBytes, bs, s, -1, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, bs)
+	emitIns(&fg, insOf(mir.OLen, n, bs, -1, -1))
+	let i = emitConst(&fg, mir.TInt, 0)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let kA = emitConst(&fg, ts.tu8, 65)
+	let kZ = emitConst(&fg, ts.tu8, 90)
+	let kDiff = emitConst(&fg, ts.tu8, 32)
+	let lHead = newLbl(&fg)
+	let lBody = newLbl(&fg)
+	let lChkZ = newLbl(&fg)
+	let lConv = newLbl(&fg)
+	let lNext = newLbl(&fg)
+	let lDone = newLbl(&fg)
+
+	emitLabel(&fg, lHead)
+	let more = emitBin(&fg, mir.BLt, i, n)
+	emitBranch(&fg, more, lBody, lDone)
+	emitLabel(&fg, lBody)
+	let b = addLocal(&fg, ts.tu8)
+	markUse(&fg, bs)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OIndex, b, bs, i, -1))
+	let geA = emitBin(&fg, mir.BGe, b, kA)
+	emitBranch(&fg, geA, lChkZ, lNext)
+	emitLabel(&fg, lChkZ)
+	let leZ = emitBin(&fg, mir.BLe, b, kZ)
+	emitBranch(&fg, leZ, lConv, lNext)
+	emitLabel(&fg, lConv)
+	let low = emitBin(&fg, mir.BAdd, b, kDiff)
+	markUse(&fg, low)
+	markUse(&fg, i)
+	emitIns(&fg, insOf(mir.OSetIndex, bs, low, i, -1))
+	emitLabel(&fg, lNext)
+	let ni = emitBin(&fg, mir.BAdd, i, one)
+	emitMoveTo(&fg, i, ni)
+	emitJump(&fg, lHead)
+
+	emitLabel(&fg, lDone)
+	let out = addLocal(&fg, mir.TString)
+	markUse(&fg, bs)
+	emitIns(&fg, insOf(mir.OBytesText, out, bs, -1, -1))
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "std.strings.ToLower",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TString,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
+func emitSeedString(fg mut fgen, r mut rng, poolLen int) int {
+	let parts = nextN(r, 4) + 1
+	let mut acc = emitStr(fg, nextN(r, poolLen))
+	for _ in 1..parts {
+		let nxt = emitStr(fg, nextN(r, poolLen))
+		acc = emitBin(fg, mir.BAdd, acc, nxt)
+	}
+	acc
+}
+
+func emitFoldStrToInt(fg mut fgen, s int, argc int) int {
+	let ln = addLocal(fg, mir.TInt)
+	markUse(fg, s)
+	emitIns(fg, insOf(mir.OLen, ln, s, -1, -1))
+	let z = emitConst(fg, mir.TInt, 0)
+	let hasAny = emitBin(fg, mir.BGt, ln, z)
+	let out = addLocal(fg, mir.TInt)
+	let lNonEmpty = newLbl(fg)
+	let lEmpty = newLbl(fg)
+	let lEnd = newLbl(fg)
+	emitBranch(fg, hasAny, lNonEmpty, lEmpty)
+	emitLabel(fg, lNonEmpty)
+	let b0 = addLocal(fg, fg.ts.tu8)
+	markUse(fg, s)
+	markUse(fg, z)
+	emitIns(fg, insOf(mir.OIndex, b0, s, z, -1))
+	let b0i = emitConv(fg, b0, mir.TInt)
+	let p31 = emitConst(fg, mir.TInt, 31)
+	let m = emitBin(fg, mir.BMul, ln, p31)
+	let s1 = emitBin(fg, mir.BAdd, m, b0i)
+	let s2 = emitBin(fg, mir.BAdd, s1, argc)
+	emitMoveTo(fg, out, s2)
+	emitJump(fg, lEnd)
+	emitLabel(fg, lEmpty)
+	let e1 = emitBin(fg, mir.BAdd, ln, argc)
+	emitMoveTo(fg, out, e1)
+	emitLabel(fg, lEnd)
+	out
+}
+
+func emitAssertLaw(fg mut fgen, ok int, defectStrIdx int) {
+	let lOk = newLbl(fg)
+	let lFail = newLbl(fg)
+	emitBranch(fg, ok, lOk, lFail)
+	emitLabel(fg, lFail)
+	emitIns(fg, insOf(mir.ODefect, -1, defectStrIdx, -1, -1))
+	emitLabel(fg, lOk)
+}
+
+// GenLaw builds a self-asserting mir.Program for seed and an admitted std
+// law named in AdmittedLawNames (from std/ergo.laws). The program computes
+// both sides of the law identity on seeded inputs, traps with ODefect
+// ("panic: law violated: <lawName>") if the identity fails, and returns a
+// folded int summary when it holds.
+func GenLaw(seed int, lawName string) mir.Program {
+	let mut r = newRng(seed)
+	let mut tab = mir.NewTable()
+	let ts = buildTypes(&tab)
+	let predFnTy = mir.FuncOf(&tab, []int{mir.TInt}, mir.TBool, false)
+	let mapFnTy = mir.FuncOf(&tab, []int{mir.TInt}, mir.TInt, false)
+	let errMsg = "panic: law violated: \(lawName)"
+
+	if lawName == "slices.FilterFuses" {
+		let fEq = buildSliceEqualFunc(tab, ts)
+		let fFilter = buildSliceFilterFunc(tab, ts, predFnTy)
+		let fP = buildPredFunc(tab, ts, "fuzz.predP", &r)
+		let fQ = buildPredFunc(tab, ts, "fuzz.predQ", &r)
+		let fPQ = buildPredAndFunc(tab, ts, 2, 3)
+
+		let mut fg = newFgen(tab, ts)
+		let argc = addParam(&fg, mir.TInt)
+		let xs = emitSeedSlice(&fg, &r, argc)
+		let refP = addLocal(&fg, predFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refP, 2, -1, -1))
+		let refQ = addLocal(&fg, predFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refQ, 3, -1, -1))
+		let refPQ = addLocal(&fg, predFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refPQ, 4, -1, -1))
+
+		let step1 = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refP)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, step1, 1, -1, -1), Xs: []int{xs, refP}})
+		let lhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, step1)
+		markUse(&fg, refQ)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, lhs, 1, -1, -1), Xs: []int{step1, refQ}})
+		let rhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refPQ)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, rhs, 1, -1, -1), Xs: []int{xs, refPQ}})
+
+		let ok = addLocal(&fg, mir.TBool)
+		markUse(&fg, lhs)
+		markUse(&fg, rhs)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, ok, 0, -1, -1), Xs: []int{lhs, rhs}})
+		emitAssertLaw(&fg, ok, 0)
+		let res = emitFoldSliceToInt(&fg, lhs, argc)
+		markUse(&fg, res)
+		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fFilter, fP, fQ, fPQ, fMain}, Strs: []string{errMsg}, Entry: 5}
+	}
+
+	if lawName == "slices.TransformFuses" {
+		let fEq = buildSliceEqualFunc(tab, ts)
+		let fTrans = buildSliceTransformFunc(tab, ts, mapFnTy)
+		let fF = buildMapFnFunc(tab, ts, "fuzz.fnF", &r)
+		let fG = buildMapFnFunc(tab, ts, "fuzz.fnG", &r)
+		let fGF = buildComposeFunc(tab, ts, 2, 3)
+
+		let mut fg = newFgen(tab, ts)
+		let argc = addParam(&fg, mir.TInt)
+		let xs = emitSeedSlice(&fg, &r, argc)
+		let refF = addLocal(&fg, mapFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refF, 2, -1, -1))
+		let refG = addLocal(&fg, mapFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refG, 3, -1, -1))
+		let refGF = addLocal(&fg, mapFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refGF, 4, -1, -1))
+
+		let step1 = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refF)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, step1, 1, -1, -1), Xs: []int{xs, refF}})
+		let lhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, step1)
+		markUse(&fg, refG)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, lhs, 1, -1, -1), Xs: []int{step1, refG}})
+		let rhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refGF)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, rhs, 1, -1, -1), Xs: []int{xs, refGF}})
+
+		let ok = addLocal(&fg, mir.TBool)
+		markUse(&fg, lhs)
+		markUse(&fg, rhs)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, ok, 0, -1, -1), Xs: []int{lhs, rhs}})
+		emitAssertLaw(&fg, ok, 0)
+		let res = emitFoldSliceToInt(&fg, lhs, argc)
+		markUse(&fg, res)
+		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fF, fG, fGF, fMain}, Strs: []string{errMsg}, Entry: 5}
+	}
+
+	if lawName == "slices.TransformThenFilter" {
+		let fEq = buildSliceEqualFunc(tab, ts)
+		let fTrans = buildSliceTransformFunc(tab, ts, mapFnTy)
+		let fFilter = buildSliceFilterFunc(tab, ts, predFnTy)
+		let fTF = buildSliceTransformFilterFunc(tab, ts, mapFnTy, predFnTy)
+		let fF = buildMapFnFunc(tab, ts, "fuzz.fnF", &r)
+		let fP = buildPredFunc(tab, ts, "fuzz.predP", &r)
+
+		let mut fg = newFgen(tab, ts)
+		let argc = addParam(&fg, mir.TInt)
+		let xs = emitSeedSlice(&fg, &r, argc)
+		let refF = addLocal(&fg, mapFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refF, 4, -1, -1))
+		let refP = addLocal(&fg, predFnTy)
+		emitIns(&fg, insOf(mir.OFuncRef, refP, 5, -1, -1))
+
+		let mapped = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refF)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, mapped, 1, -1, -1), Xs: []int{xs, refF}})
+		let lhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, mapped)
+		markUse(&fg, refP)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, lhs, 2, -1, -1), Xs: []int{mapped, refP}})
+		let rhs = addLocal(&fg, ts.sliceInt)
+		markUse(&fg, xs)
+		markUse(&fg, refF)
+		markUse(&fg, refP)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, rhs, 3, -1, -1), Xs: []int{xs, refF, refP}})
+
+		let ok = addLocal(&fg, mir.TBool)
+		markUse(&fg, lhs)
+		markUse(&fg, rhs)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, ok, 0, -1, -1), Xs: []int{lhs, rhs}})
+		emitAssertLaw(&fg, ok, 0)
+		let res = emitFoldSliceToInt(&fg, lhs, argc)
+		markUse(&fg, res)
+		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fFilter, fTF, fF, fP, fMain}, Strs: []string{errMsg}, Entry: 6}
+	}
+
+	if lawName == "strings.TrimSpaceIsIdempotent" {
+		let pool = []string{"", " ", "\t", "\n", "\r ", "  hi  ", "Ergo", " a\tb ", "   \t\n  "}
+		let fSp = buildIsAsciiSpaceFunc(tab, ts)
+		let fTrim = buildTrimSpaceFunc(tab, ts, 0)
+		let mut fg = newFgen(tab, ts)
+		let argc = addParam(&fg, mir.TInt)
+		let s = emitSeedString(&fg, &r, pool.Len())
+		let once = addLocal(&fg, mir.TString)
+		markUse(&fg, s)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, once, 1, -1, -1), Xs: []int{s}})
+		let twice = addLocal(&fg, mir.TString)
+		markUse(&fg, once)
+		emitIns(&fg, mir.Ins{..insOf(mir.OCall, twice, 1, -1, -1), Xs: []int{once}})
+		let ok = emitBin(&fg, mir.BEq, twice, once)
+		emitAssertLaw(&fg, ok, pool.Len())
+		let res = emitFoldStrToInt(&fg, once, argc)
+		markUse(&fg, res)
+		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fSp, fTrim, fMain}, Strs: pool.Append(errMsg), Entry: 2}
+	}
+
+	let pool = []string{"", "ABC", "xyz", "ErGo-42!", "Hello WORLD", "AZaz09", "  MixED  "}
+	let fLow = buildToLowerFunc(tab, ts)
+	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	let s = emitSeedString(&fg, &r, pool.Len())
+	let once = addLocal(&fg, mir.TString)
+	markUse(&fg, s)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, once, 0, -1, -1), Xs: []int{s}})
+	let twice = addLocal(&fg, mir.TString)
+	markUse(&fg, once)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, twice, 0, -1, -1), Xs: []int{once}})
+	let ok = emitBin(&fg, mir.BEq, twice, once)
+	emitAssertLaw(&fg, ok, pool.Len())
+	let res = emitFoldStrToInt(&fg, once, argc)
+	markUse(&fg, res)
+	emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+	let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+	mir.Program{Types: tab, Funcs: []mir.Func{fLow, fMain}, Strs: pool.Append(errMsg), Entry: 1}
+}
+
+// LawSweepSummary records how many self-asserting law programs passed on the
+// interpreter and how many were judged, agreed, refused, or disagreed on
+// compiler/nb2/emit.
+type LawSweepSummary {
+	Total         int,
+	InterpPassed  int,
+	NativeJudged  int,
+	NativeAgreed  int,
+	NativeRefused int,
+	Disagreed     int,
+	Findings      []string,
+}
+
+// RunLawSweep runs every admitted law in AdmittedLawNames for seeds
+// 0..seedsPerLaw on both RunInterp and RunNative, asserting that every law
+// holds on interp and that every native-judged seed agrees (refusals count
+// as NativeRefused, never NativeAgreed).
+func RunLawSweep(seedsPerLaw int) LawSweepSummary needs fs.Writes | exec.Runner | os.Self {
+	let mut total = 0
+	let mut interpOk = 0
+	let mut judged = 0
+	let mut agreed = 0
+	let mut refused = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	for name in AdmittedLawNames() {
+		for seed in 0..seedsPerLaw {
+			total = total + 1
+			let p = GenLaw(seed, name)
+			let a = RunInterp(p)
+			if a.Kind != interp.RValue {
+				disagreed = disagreed + 1
+				findings = findings.Append("law=\(name) seed=\(seed) interp=\(FormatOutcome(a))")
+				continue
+			}
+			interpOk = interpOk + 1
+			let b = RunNative(p)
+			if b.Kind == RRefused {
+				refused = refused + 1
+			} else if SameOutcome(a, b) {
+				judged = judged + 1
+				agreed = agreed + 1
+			} else {
+				judged = judged + 1
+				disagreed = disagreed + 1
+				findings = findings.Append("law=\(name) seed=\(seed) interp=\(FormatOutcome(a)) native=\(FormatOutcome(b))")
+			}
+		}
+	}
+	LawSweepSummary{Total: total, InterpPassed: interpOk, NativeJudged: judged, NativeAgreed: agreed, NativeRefused: refused, Disagreed: disagreed, Findings: findings}
+}
+
+// AdmittedLawsHoldUnderInterp: across all 5 admitted std/slices and
+// std/strings laws and 40 seeds each (200 programs), every GenLaw program
+// passes Verify, keeps zero dead locals, and preserves the asserted law
+// identity on RunInterp (returning RValue, identical twice).
+law AdmittedLawsHoldUnderInterp() {
+	for name in AdmittedLawNames() {
+		for seed in 0..40 {
+			let p = GenLaw(seed, name)
+			let errs = Verify(p)
+			if errs.Len() > 0 {
+				Unreachable("law \(name) seed \(seed) failed Verify: \(errs[0])\n\(Format(p))")
+			}
+			let live = LivenessStats(p)
+			if live.DeadLocals != 0 {
+				Unreachable("law \(name) seed \(seed) has dead locals: \(live.DeadLocals)\n\(Format(p))")
+			}
+			let a = RunInterp(p)
+			let b = RunInterp(p)
+			if a.Kind != interp.RValue || !SameOutcome(a, b) {
+				Unreachable("law \(name) seed \(seed) violated or nondeterministic: \(FormatOutcome(a)) vs \(FormatOutcome(b))\n\(Format(p))")
+			}
+		}
+	}
+	true
+}
+
+// AdmittedLawViolationTrapsWithDefect: breaking the fused implementation of
+// slices.TransformThenFilter causes the self-asserting program to trap with
+// ODefect ("panic: law violated: slices.TransformThenFilter").
+law AdmittedLawViolationTrapsWithDefect() {
+	let mut trapped = 0
+	for seed in 0..10 {
+		let p = GenLaw(seed, "slices.TransformThenFilter")
+		let f = p.Funcs[3]
+		let broken = mir.Func{
+			..f,
+			Code: []mir.Ins{
+				insOf(mir.OSlice, 3, -1, -1, -1),
+				insOf(mir.ORet, -1, 3, -1, -1),
+			},
+			Labels: 0,
+		}
+		let mut fs = slices.Clone(p.Funcs)
+		fs[3] = broken
+		let bp = mir.Program{..p, Funcs: fs}
+		if Verify(bp).Len() != 0 {
+			return false
+		}
+		let o = RunInterp(bp)
+		if o.Kind == interp.RDefect && strings.HasPrefix(o.Msg, "panic: law violated: slices.TransformThenFilter") {
+			trapped = trapped + 1
+		}
+	}
+	trapped > 0
+}
+
+// LedgerCheckFindsAdmittedLaws: VerifyAdmittedInLedger parses real
+// std/ergo.laws lines via compiler/lawledger, accepts when all 5 laws are
+// admitted, and rejects when one is missing.
+law LedgerCheckFindsAdmittedLaws() {
+	let full = "law slices.FilterFuses under linux/amd64 validated by eval with runtime/v1@a2660ffac84d h1:Jfs/6uQOUf3EOm6YyY51uCjdL79NtvcBXc/XBzRl/kk=\n" +
+		"law slices.TransformFuses validated by eval with go1.27.4 h1:l1FjfyRsPWdYwmRybkJrAoqY8QSBeugC+Wf/HKAoYis=\n" +
+		"law slices.TransformThenFilter under linux/amd64 validated by eval with go1.27.4,runtime/v1@a2660ffac84d h1:Qbn03hy1EoOaMi9d2TqW+TxlQBJWxrq3ifG6D3n5aYM=\n" +
+		"law strings.ToLowerIsIdempotent validated by eval with go1.27.4 h1:SwNS0TqA+rVM04K+mQ6TpySFyuuTrTppM92cQ0RAFwQ=\n" +
+		"law strings.TrimSpaceIsIdempotent validated by eval with go1.27.4 h1:3n3tqIqPhea6/6dpeSVkNsL7lTZhKw/NOOgp6Hiisjs=\n"
+	let partial = "law slices.FilterFuses under linux/amd64 validated by eval with runtime/v1@a2660ffac84d h1:Jfs/6uQOUf3EOm6YyY51uCjdL79NtvcBXc/XBzRl/kk=\n"
+	VerifyAdmittedInLedger(full).Len() == 0 && VerifyAdmittedInLedger(partial).Len() == 4
+}

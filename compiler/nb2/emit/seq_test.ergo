@@ -1,0 +1,462 @@
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import os
+import strings
+
+func compileFreestandingRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
+	for h in nativert.Headers() {
+		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
+	}
+	let mut objs = [][]byte{}
+	for s in nativert.Freestanding() {
+		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
+		let out = s.Name + ".o"
+		let args = nativert.FreestandingFlags().Concat([]string{"-c", "-o", out, s.Name})
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
+		if r.Status != 0 {
+			return fs.Failed{Path: s.Name, Reason: "cc failed: " + r.Stderr}
+		}
+		let raw = try fs.Files.ReadFile(out)
+		objs = objs.Append(raw.Bytes())
+	}
+	objs
+}
+
+func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted {
+	let mut c = newCtx(p)
+	let codeOff = c.Obj.AppendText(defectCode)
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	let mut syms = []uint32{}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	c.fnSyms = syms
+	for fi in 0..p.Funcs.Len() {
+		let mut a = objfmt.NewAmd64Asm()
+		try emitFunc(&c, &a, fi)
+		try place(&c, &a, c.fnSyms[fi])
+	}
+	c.fn = p.Entry
+	let mut a = objfmt.NewAmd64Asm()
+	try entryMain(&c, &a, true)
+	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(&c, &a, mainAt)
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError as o:
+		return refuse(c, "object", o.Reason)
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError as o:
+		return refuse(c, "object", o.Reason)
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rtObjs), objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		return refuse(c, "link", n.Op+": "+n.Reason)
+	}
+	l.Image
+}
+
+func runNativeRt(name string, p mir.Program, rtObjs [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try executableWithRuntime(p, rtObjs)
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+	(r.Status, r.Stdout, r.Stderr)
+}
+
+func interpObs(p mir.Program) string {
+	let mut m = interp.New(p, 100000)
+	let r = interp.Call(&m, p.Entry, []interp.V{interp.IntV(1)})
+	if r.Kind == interp.RDefect {
+		return if strings.HasPrefix(r.Msg, "panic: ") { "defect" } else { "other-defect: " + r.Msg }
+	}
+	if r.Kind != interp.RValue {
+		return "fail"
+	}
+	let rt = p.Types.Types[p.Funcs[p.Entry].Result]
+	if rt.Kind == mir.KString { "str:" + r.V.S } else { "int:\(r.V.N)" }
+}
+
+func nativeObs(status int, stdout string, stderr string, isStr bool) string {
+	if status == 2 && strings.HasPrefix(stderr, "panic: ") {
+		return "defect"
+	}
+	if status != 0 {
+		return "exit \(status): \(stderr)"
+	}
+	let trimmed = strings.TrimSuffix(stdout, "\n")
+	if isStr { "str:" + trimmed } else { "int:" + trimmed }
+}
+
+test EmitSeqByteAndInt16StrideAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let i16 = mir.Int(&t, 2, true)
+	let bsT = mir.SliceOf(&t, u8)
+	let s16T = mir.SliceOf(&t, i16)
+	let recB = mkRecType(&t, "Bytes6", []mir.Field{
+		mir.Field{Name: "B0", T: u8, Off: 0},
+		mir.Field{Name: "B1", T: u8, Off: 0},
+		mir.Field{Name: "B2", T: u8, Off: 0},
+		mir.Field{Name: "B3", T: u8, Off: 0},
+		mir.Field{Name: "B4", T: u8, Off: 0},
+		mir.Field{Name: "B5", T: u8, Off: 0},
+	})
+	let recI = mkRecType(&t, "I16x5", []mir.Field{
+		mir.Field{Name: "I0", T: i16, Off: 0},
+		mir.Field{Name: "I1", T: i16, Off: 0},
+		mir.Field{Name: "I2", T: i16, Off: 0},
+		mir.Field{Name: "I3", T: i16, Off: 0},
+		mir.Field{Name: "I4", T: i16, Off: 0},
+	})
+	// Build []byte{10, 200, 255, 0, 128}, set [1]=42 on a copy (leaving orig[1]==200),
+	// append 77 -> [10, 42, 255, 0, 128, 77], read back EVERY element into recB and verify == expected recB;
+	// Also build []int16{-32000, -1, 0, 1234}, set [2]=999, append -7 -> [-32000, -1, 999, 1234, -7],
+	// read back EVERY element into recI and verify == expected recI.
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, u8, u8, u8, u8, u8, u8, u8, // 0..7
+			bsT, bsT, bsT,                        // 8: orig, 9: mutated copy, 10: appended
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 11..16: indices 0..5
+			u8, u8, u8, u8, u8, u8, u8,                                 // 17..22: read-back bytes, 23: orig[1]
+			recB, recB,                   // 24: gotB, 25: wantB
+			i16, i16, i16, i16, i16, i16, // 26..31: -32000, -1, 0, 1234, 999, -7
+			s16T, s16T,                   // 32: s16, 33: s16 appended
+			i16, i16, i16, i16, i16,      // 34..38: read-back int16s
+			recI, recI,                   // 39: gotI, 40: wantI
+			mir.TBool, mir.TInt,          // 41: cmp, 42: ret
+		},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 200},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 255},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 128},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 42},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 77},
+			mir.Ins{..mkIns(mir.OSlice, 8, -1, -1, -1), Xs: []int{1, 2, 3, 4, 5}},
+			mkIns(mir.OMove, 9, 8, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 12, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 2},
+			mir.Ins{..mkIns(mir.OConst, 14, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.OConst, 15, -1, -1, -1), K: 4},
+			mir.Ins{..mkIns(mir.OConst, 16, -1, -1, -1), K: 5},
+			mkIns(mir.OSetIndex, 9, 6, 12, -1),
+			mkIns(mir.OAppend, 10, 9, 7, -1),
+			mkIns(mir.OIndex, 17, 10, 11, -1),
+			mkIns(mir.OIndex, 18, 10, 12, -1),
+			mkIns(mir.OIndex, 19, 10, 13, -1),
+			mkIns(mir.OIndex, 20, 10, 14, -1),
+			mkIns(mir.OIndex, 21, 10, 15, -1),
+			mkIns(mir.OIndex, 22, 10, 16, -1),
+			mkIns(mir.OIndex, 23, 8, 12, -1),
+			mir.Ins{..mkIns(mir.ORec, 24, -1, -1, -1), Xs: []int{17, 18, 19, 20, 21, 22}},
+			mir.Ins{..mkIns(mir.ORec, 25, -1, -1, -1), Xs: []int{1, 6, 3, 4, 5, 7}},
+			mkIns(mir.OBin, 41, 24, 25, mir.BEq),
+			mkIns(mir.OBranch, -1, 41, 0, 9),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			// Verify orig[1] is still 200 (copy-on-write on []byte SetIndex).
+			mir.Ins{..mkIns(mir.ORec, 24, -1, -1, -1), Xs: []int{23, 23, 23, 23, 23, 23}},
+			mir.Ins{..mkIns(mir.ORec, 25, -1, -1, -1), Xs: []int{2, 2, 2, 2, 2, 2}},
+			mkIns(mir.OBin, 41, 24, 25, mir.BEq),
+			mkIns(mir.OBranch, -1, 41, 1, 9),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			// []int16 stride=2 test
+			mir.Ins{..mkIns(mir.OConst, 26, -1, -1, -1), K: -32000},
+			mir.Ins{..mkIns(mir.OConst, 27, -1, -1, -1), K: -1},
+			mir.Ins{..mkIns(mir.OConst, 28, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 29, -1, -1, -1), K: 1234},
+			mir.Ins{..mkIns(mir.OConst, 30, -1, -1, -1), K: 999},
+			mir.Ins{..mkIns(mir.OConst, 31, -1, -1, -1), K: -7},
+			mir.Ins{..mkIns(mir.OSlice, 32, -1, -1, -1), Xs: []int{26, 27, 28, 29}},
+			mkIns(mir.OSetIndex, 32, 30, 13, -1),
+			mkIns(mir.OAppend, 33, 32, 31, -1),
+			mkIns(mir.OIndex, 34, 33, 11, -1),
+			mkIns(mir.OIndex, 35, 33, 12, -1),
+			mkIns(mir.OIndex, 36, 33, 13, -1),
+			mkIns(mir.OIndex, 37, 33, 14, -1),
+			mkIns(mir.OIndex, 38, 33, 15, -1),
+			mir.Ins{..mkIns(mir.ORec, 39, -1, -1, -1), Xs: []int{34, 35, 36, 37, 38}},
+			mir.Ins{..mkIns(mir.ORec, 40, -1, -1, -1), Xs: []int{26, 27, 30, 29, 31}},
+			mkIns(mir.OBin, 41, 39, 40, mir.BEq),
+			mkIns(mir.OBranch, -1, 41, 2, 9),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.OLen, 42, 10, -1, -1),
+			mkIns(mir.ORet, -1, 42, -1, -1),
+			mkIns(mir.OLabel, -1, 9, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 42, -1, -1, -1), K: -1},
+			mkIns(mir.ORet, -1, 42, -1, -1),
+		},
+		Labels:  10,
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_stride", p, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:6"
+	}
+}
+
+test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	// Test: "ab".Bytes() -> AppendFrom(1, 4) -> "abbbbb" -> AppendString("!") -> Text()
+	// -> slice [1:6] ("bbbbb") -> concat with "-ok" -> "bbbbb-ok" -> compare with "bbbbb-ok" & "bbbbb-oa" -> return string.
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, // 0..5
+			bsT, bsT, bsT,                         // 6..8
+			mir.TInt, mir.TInt, mir.TInt,          // 9: 1, 10: 4, 11: 6
+			mir.TString, mir.TString, mir.TString, // 12: text, 13: sub, 14: joined
+			mir.TBool,                             // 15
+		},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStr, 2, 1, -1, -1),
+			mkIns(mir.OStr, 3, 2, -1, -1),
+			mkIns(mir.OStr, 4, 3, -1, -1),
+			mkIns(mir.OStr, 5, 4, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 4},
+			mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 6},
+			mkIns(mir.OStringBytes, 6, 1, -1, -1),
+			mkIns(mir.OBytesAppendFrom, 7, 6, 9, 10),
+			mkIns(mir.OBytesAppendStr, 8, 7, 2, -1),
+			mkIns(mir.OBytesText, 12, 8, -1, -1),
+			mkIns(mir.OSub, 13, 12, 9, 11),
+			// Test in-place self-concat D == A: 13 = 13 + "-ok"
+			mkIns(mir.OBin, 13, 13, 3, mir.BAdd),
+			// Verify 13 == "bbbbb-ok" and 13 > "bbbbb-oa"
+			mkIns(mir.OBin, 15, 13, 4, mir.BEq),
+			mkIns(mir.OBranch, -1, 15, 0, 9),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 15, 13, 5, mir.BGt),
+			mkIns(mir.OBranch, -1, 15, 1, 9),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.ORet, -1, 13, -1, -1),
+			mkIns(mir.OLabel, -1, 9, -1, -1),
+			mkIns(mir.ORet, -1, 5, -1, -1),
+		},
+		Labels:  10,
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_str", p, rt)
+		assert nativeObs(st, out, err, true) == want
+		assert want == "str:bbbbb-ok"
+	}
+}
+
+test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let intsT = mir.SliceOf(&t, mir.TInt)
+	let rowsT = mir.SliceOf(&t, intsT)
+	let tupT = mir.TupleOf(&t, []int{mir.TInt, intsT})
+	let pairT = mkRecType(&t, "CheckPair", []mir.Field{
+		mir.Field{Name: "A", T: mir.TInt, Off: 0},
+		mir.Field{Name: "B", T: mir.TInt, Off: 0},
+		mir.Field{Name: "C", T: mir.TInt, Off: 0},
+		mir.Field{Name: "D", T: mir.TInt, Off: 0},
+		mir.Field{Name: "E", T: mir.TInt, Off: 0},
+		mir.Field{Name: "F", T: mir.TInt, Off: 0},
+	})
+	// Tests: MakeSlice(4), Append x3 -> [10, 20, 30], forked appends ys=xs.Append(99) & zs=xs.Append(88)
+	// (neither sees the other), reslice [1:3] -> [20, 30], Clone, Repeat(2) -> [20, 30, 20, 30],
+	// TakeAt(1) -> (30, [20, 20, 30]), Concat([20, 20, 30], [10, 20, 30]), Grow(8),
+	// and [][]int (rcslice: counted slice elements!) append & index!
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 0..7: consts
+			intsT, intsT, intsT, intsT, intsT, intsT, intsT,                                // 8:xs, 9:ys, 10:zs, 11:sub, 12:cl, 13:rep, 14:cat
+			tupT, mir.TInt, intsT, // 15:take, 16:takenVal, 17:rest
+			rowsT, intsT,          // 18:rows ([][]int), 19:rows[0]
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 20..25: observed ints
+			pairT, pairT, mir.TBool, mir.TInt,                          // 26..29
+		},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 4},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 10},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 20},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 30},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 99},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 88},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 2},
+			mkIns(mir.OSliceMake, 8, 1, -1, -1),
+			mkIns(mir.OAppend, 8, 8, 2, -1),
+			mkIns(mir.OAppend, 8, 8, 3, -1),
+			mkIns(mir.OAppend, 8, 8, 4, -1),
+			// Forked appends from xs: ys[3] == 99, zs[3] == 88, len(xs) == 3
+			mkIns(mir.OAppend, 9, 8, 5, -1),
+			mkIns(mir.OAppend, 10, 8, 6, -1),
+			// Reslice xs[1:3] -> [20, 30]
+			mir.Ins{..mkIns(mir.OConst, 20, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 21, -1, -1, -1), K: 3},
+			mkIns(mir.OSub, 11, 8, 20, 21),
+			mkIns(mir.OSliceClone, 12, 11, -1, -1),
+			mkIns(mir.OSliceRepeat, 13, 12, 7, -1),
+			mkIns(mir.OSliceTakeAt, 15, 13, 20, -1),
+			mkIns(mir.OField, 16, 15, 0, -1),
+			mkIns(mir.OField, 17, 15, 1, -1),
+			mir.Ins{..mkIns(mir.OExt, 14, -1, -1, -1), Xs: []int{17, 8}, S: "concat"},
+			mkIns(mir.OSliceGrow, 14, 14, 1, -1),
+			// [][]int counted-element slice test
+			mir.Ins{..mkIns(mir.OSlice, 18, -1, -1, -1), Xs: []int{9}},
+			mkIns(mir.OAppend, 18, 18, 10, -1),
+			mir.Ins{..mkIns(mir.OConst, 22, -1, -1, -1), K: 0},
+			mkIns(mir.OIndex, 19, 18, 22, -1),
+			// Check 6 values: ys[3](99), zs[3](88), takenVal(30), len(cat)(6), rows[0][3](99), len(xs)(3)
+			mkIns(mir.OIndex, 20, 9, 21, -1),
+			mkIns(mir.OIndex, 22, 10, 21, -1),
+			mkIns(mir.OLen, 23, 14, -1, -1),
+			mkIns(mir.OIndex, 24, 19, 21, -1),
+			mkIns(mir.OLen, 25, 8, -1, -1),
+			mir.Ins{..mkIns(mir.ORec, 26, -1, -1, -1), Xs: []int{20, 22, 16, 23, 24, 25}},
+			mir.Ins{..mkIns(mir.OConst, 21, -1, -1, -1), K: 6},
+			mir.Ins{..mkIns(mir.OConst, 29, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.ORec, 27, -1, -1, -1), Xs: []int{5, 6, 4, 21, 5, 29}},
+			mkIns(mir.OBin, 28, 26, 27, mir.BEq),
+			mkIns(mir.OBranch, -1, 28, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 23, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 29, -1, -1, -1), K: -1},
+			mkIns(mir.ORet, -1, 29, -1, -1),
+		},
+		Labels:  2,
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_ops", p, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:6"
+	}
+}
+
+test EmitSeqBoundsDefectsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let intsT = mir.SliceOf(&t, mir.TInt)
+	// Case 1: OIndex with idx == -1
+	let pNegIdx = mir.Program{
+		Types: t,
+		Funcs: []mir.Func{mir.Func{
+			Name:   "Main",
+			Params: 1,
+			Locals: []int{mir.TInt, mir.TInt, intsT, mir.TInt, mir.TInt},
+			Result: mir.TInt,
+			Fails:  []int{},
+			Code:   []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 7},
+				mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}},
+				mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: -1},
+				mkIns(mir.OIndex, 4, 2, 3, -1),
+				mkIns(mir.ORet, -1, 4, -1, -1),
+			},
+			Labels:  0,
+			MutArgs: []bool{false},
+		}},
+		Strs:  []string{},
+		Entry: 0,
+	}
+	// Case 2: OSub with hi > len (even when cap > hi after MakeSlice(8) + Append x1!)
+	let pBadSub = mir.Program{
+		Types: t,
+		Funcs: []mir.Func{mir.Func{
+			Name:   "Main",
+			Params: 1,
+			Locals: []int{mir.TInt, mir.TInt, mir.TInt, intsT, mir.TInt, mir.TInt, intsT, mir.TInt},
+			Result: mir.TInt,
+			Fails:  []int{},
+			Code:   []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 8},
+				mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 7},
+				mkIns(mir.OSliceMake, 3, 1, -1, -1),
+				mkIns(mir.OAppend, 3, 3, 2, -1),
+				mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 3},
+				mkIns(mir.OSub, 6, 3, 4, 5),
+				mkIns(mir.OLen, 7, 6, -1, -1),
+				mkIns(mir.ORet, -1, 7, -1, -1),
+			},
+			Labels:  0,
+			MutArgs: []bool{false},
+		}},
+		Strs:  []string{},
+		Entry: 0,
+	}
+	// Case 3: OSliceMake with cap == -1
+	let pNegMake = mir.Program{
+		Types: t,
+		Funcs: []mir.Func{mir.Func{
+			Name:   "Main",
+			Params: 1,
+			Locals: []int{mir.TInt, mir.TInt, intsT, mir.TInt},
+			Result: mir.TInt,
+			Fails:  []int{},
+			Code:   []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: -1},
+				mkIns(mir.OSliceMake, 2, 1, -1, -1),
+				mkIns(mir.OLen, 3, 2, -1, -1),
+				mkIns(mir.ORet, -1, 3, -1, -1),
+			},
+			Labels:  0,
+			MutArgs: []bool{false},
+		}},
+		Strs:  []string{},
+		Entry: 0,
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st1, o1, e1) = try runNativeRt("seq_def_idx", pNegIdx, rt)
+		assert nativeObs(st1, o1, e1, false) == "defect"
+		assert interpObs(pNegIdx) == "defect"
+		let (st2, o2, e2) = try runNativeRt("seq_def_sub", pBadSub, rt)
+		assert nativeObs(st2, o2, e2, false) == "defect"
+		assert interpObs(pBadSub) == "defect"
+		let (st3, o3, e3) = try runNativeRt("seq_def_make", pNegMake, rt)
+		assert nativeObs(st3, o3, e3, false) == "defect"
+		assert interpObs(pNegMake) == "defect"
+	}
+}

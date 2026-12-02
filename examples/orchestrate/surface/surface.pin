@@ -40,6 +40,23 @@ cli decision-record -status string | input.Status (json.Optional[string]) (optio
 cli decision-record -supersedes string | input.Supersedes (json.Optional[string]) (optional)
 cli decision-record -title string | input.Title (string) (required)
 cli decision-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli edge-add -actor string | input.Actor (string) (required)
+cli edge-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli edge-add -next string | input.Next (string) (required)
+cli edge-add -on string | input.On (string) (required)
+cli edge-add -ref string | input.Ref (string) (required)
+cli edge-add -repo string | input.Repo (string) (required)
+cli edge-add -run string | input.Run (string) (required)
+cli edge-add -subject string | input.Subject (string) (required)
+cli edge-add -until string | input.Until (json.Optional[string]) (optional)
+cli edge-add -why string | input.Why (string) (required)
+cli edge-list -input-json string | input (orchestrate.EdgeListInput, as JSON) (required)
+cli edge-meet -actor string | input.Actor (string) (required)
+cli edge-meet -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli edge-meet -on string | input.On (string) (required)
+cli edge-meet -ref string | input.Ref (string) (required)
+cli edge-meet -repo string | input.Repo (string) (required)
+cli edge-meet -run string | input.Run (string) (required)
 cli event-log -actor string | input.Actor (json.Optional[string]) (optional)
 cli event-log -kind string | input.Kind (json.Optional[string]) (optional)
 cli event-log -limit int | input.Limit (json.Optional[int]) (optional)
@@ -143,6 +160,19 @@ cli receipt-record -id string | input.ID (string) (required)
 cli receipt-record -kind string | input.Kind (string) (required)
 cli receipt-record -repo string | input.Repo (string) (required)
 cli receipt-record -run string | input.Run (string) (required)
+cli reconcile -actor string | input.Actor (string) (required)
+cli reconcile -branch string | input.Branch (json.Optional[string]) (optional)
+cli reconcile -checkout string | input.Checkout (json.Optional[string]) (optional)
+cli reconcile -repo string | input.Repo (string) (required)
+cli reconcile -run string | input.Run (string) (required)
+cli run-plan -repo string | input.Repo (string) (required)
+cli run-plan -run string | input.Run (string) (required)
+cli run-set -actor string | input.Actor (string) (required)
+cli run-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli run-set -goal string | input.Goal (string) (required)
+cli run-set -plan string | input.Plan (json.Optional[string]) (optional)
+cli run-set -repo string | input.Repo (string) (required)
+cli run-set -run string | input.Run (string) (required)
 cli run-summary -landings-limit int | input.LandingsLimit (json.Optional[int]) (optional)
 cli run-summary -repo string | input.Repo (string) (required)
 cli run-summary -run string | input.Run (string) (required)
@@ -182,6 +212,13 @@ cli unit-land -head string | input.Head (string) (required)
 cli unit-land -id string | input.ID (string) (required)
 cli unit-land -repo string | input.Repo (string) (required)
 cli unit-land -run string | input.Run (string) (required)
+cli unit-landed-observed -actor string | input.Actor (string) (required)
+cli unit-landed-observed -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-landed-observed -commit string | input.Commit (json.Optional[string]) (optional)
+cli unit-landed-observed -head string | input.Head (string) (required)
+cli unit-landed-observed -id string | input.ID (string) (required)
+cli unit-landed-observed -repo string | input.Repo (string) (required)
+cli unit-landed-observed -run string | input.Run (string) (required)
 cli unit-list -limit int | input.Limit (json.Optional[int]) (optional)
 cli unit-list -offset int | input.Offset (json.Optional[int]) (optional)
 cli unit-list -repo string | input.Repo (json.Optional[string]) (optional)
@@ -196,6 +233,14 @@ cli unit-open -repo string | input.Repo (string) (required)
 cli unit-open -requires string | input.Requires ([]string) (repeated)
 cli unit-open -run string | input.Run (string) (required)
 cli unit-open -title string | input.Title (string) (required)
+cli unit-plan -actor string | input.Actor (string) (required)
+cli unit-plan -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-plan -id string | input.ID (string) (required)
+cli unit-plan -law string | input.Law (json.Optional[string]) (optional)
+cli unit-plan -phase string | input.Phase (json.Optional[string]) (optional)
+cli unit-plan -repo string | input.Repo (string) (required)
+cli unit-plan -round int | input.Round (json.Optional[int]) (optional)
+cli unit-plan -run string | input.Run (string) (required)
 cli unit-state -id string | input.ID (string) (required)
 cli unit-state -repo string | input.Repo (string) (required)
 cli unit-state -run string | input.Run (string) (required)
@@ -247,6 +292,26 @@ mcp decision-record status {"type":"string"}
 mcp decision-record supersedes {"type":"string"}
 mcp decision-record title {"type":"string"} required
 mcp decision-record unitID {"type":"string"}
+mcp edge-add actor {"type":"string"} required
+mcp edge-add commandID {"type":"string"} required
+mcp edge-add next {"type":"string"} required
+mcp edge-add on {"type":"string"} required
+mcp edge-add ref {"type":"string"} required
+mcp edge-add repo {"type":"string"} required
+mcp edge-add run {"type":"string"} required
+mcp edge-add subject {"type":"string"} required
+mcp edge-add until {"type":"string"}
+mcp edge-add why {"type":"string"} required
+mcp edge-list open {"type":"boolean"}
+mcp edge-list repo {"type":"string"} required
+mcp edge-list run {"type":"string"} required
+mcp edge-list subject {"type":"string"}
+mcp edge-meet actor {"type":"string"} required
+mcp edge-meet commandID {"type":"string"} required
+mcp edge-meet on {"type":"string"} required
+mcp edge-meet ref {"type":"string"} required
+mcp edge-meet repo {"type":"string"} required
+mcp edge-meet run {"type":"string"} required
 mcp event-log actor {"type":"string"}
 mcp event-log kind {"type":"string"}
 mcp event-log limit {"type":"integer"}
@@ -350,6 +415,19 @@ mcp receipt-record id {"type":"string"} required
 mcp receipt-record kind {"type":"string"} required
 mcp receipt-record repo {"type":"string"} required
 mcp receipt-record run {"type":"string"} required
+mcp reconcile actor {"type":"string"} required
+mcp reconcile branch {"type":"string"}
+mcp reconcile checkout {"type":"string"}
+mcp reconcile repo {"type":"string"} required
+mcp reconcile run {"type":"string"} required
+mcp run-plan repo {"type":"string"} required
+mcp run-plan run {"type":"string"} required
+mcp run-set actor {"type":"string"} required
+mcp run-set commandID {"type":"string"} required
+mcp run-set goal {"type":"string"} required
+mcp run-set plan {"type":"string"}
+mcp run-set repo {"type":"string"} required
+mcp run-set run {"type":"string"} required
 mcp run-summary landingsLimit {"type":"integer"}
 mcp run-summary repo {"type":"string"} required
 mcp run-summary run {"type":"string"} required
@@ -389,6 +467,13 @@ mcp unit-land head {"type":"string"} required
 mcp unit-land id {"type":"string"} required
 mcp unit-land repo {"type":"string"} required
 mcp unit-land run {"type":"string"} required
+mcp unit-landed-observed actor {"type":"string"} required
+mcp unit-landed-observed commandID {"type":"string"} required
+mcp unit-landed-observed commit {"type":"string"}
+mcp unit-landed-observed head {"type":"string"} required
+mcp unit-landed-observed id {"type":"string"} required
+mcp unit-landed-observed repo {"type":"string"} required
+mcp unit-landed-observed run {"type":"string"} required
 mcp unit-list limit {"type":"integer"}
 mcp unit-list offset {"type":"integer"}
 mcp unit-list repo {"type":"string"}
@@ -403,6 +488,14 @@ mcp unit-open repo {"type":"string"} required
 mcp unit-open requires {"type":"array","items":{"type":"string"}} required
 mcp unit-open run {"type":"string"} required
 mcp unit-open title {"type":"string"} required
+mcp unit-plan actor {"type":"string"} required
+mcp unit-plan commandID {"type":"string"} required
+mcp unit-plan id {"type":"string"} required
+mcp unit-plan law {"type":"string"}
+mcp unit-plan phase {"type":"string"}
+mcp unit-plan repo {"type":"string"} required
+mcp unit-plan round {"type":"integer"}
+mcp unit-plan run {"type":"string"} required
 mcp unit-state id {"type":"string"} required
 mcp unit-state repo {"type":"string"} required
 mcp unit-state run {"type":"string"} required
@@ -503,6 +596,42 @@ out commitment-list $[].status object
 out commitment-list $[].status._tag string
 out commitment-list $[].title string
 out commitment-list $[].updatedAt string
+out edge-add $ object
+out edge-add $.key object
+out edge-add $.key.on string
+out edge-add $.key.ref string
+out edge-add $.key.repo string
+out edge-add $.key.run string
+out edge-add $.key.subject string
+out edge-add $.key.until string
+out edge-add $.metAt object
+out edge-add $.metAt._tag string
+out edge-add $.metAt.value string
+out edge-add $.metBy object
+out edge-add $.metBy._tag string
+out edge-add $.metBy.value string
+out edge-add $.next string
+out edge-add $.since string
+out edge-add $.why string
+out edge-list $ array
+out edge-list $[] object
+out edge-list $[].key object
+out edge-list $[].key.on string
+out edge-list $[].key.ref string
+out edge-list $[].key.repo string
+out edge-list $[].key.run string
+out edge-list $[].key.subject string
+out edge-list $[].key.until string
+out edge-list $[].metAt object
+out edge-list $[].metAt._tag string
+out edge-list $[].metAt.value string
+out edge-list $[].metBy object
+out edge-list $[].metBy._tag string
+out edge-list $[].metBy.value string
+out edge-list $[].next string
+out edge-list $[].since string
+out edge-list $[].why string
+out edge-meet $ array
 out landing-begin $ object
 out landing-begin $.actor string
 out landing-begin $.baseHead string
@@ -511,9 +640,13 @@ out landing-begin $.run string
 out landing-begin $.since string
 out landing-begin $.until string
 out landing-end $ object
+out landing-end $.goal object
+out landing-end $.goal._tag string
 out landing-end $.mainHead object
 out landing-end $.mainHead._tag string
 out landing-end $.mainHead.value string
+out landing-end $.plan object
+out landing-end $.plan._tag string
 out landing-end $.repo string
 out landing-end $.run string
 out landing-end $.updatedAt string
@@ -551,6 +684,50 @@ out receipt-record $.unit object
 out receipt-record $.unit.id string
 out receipt-record $.unit.repo string
 out receipt-record $.unit.run string
+out reconcile $ object
+out reconcile $.branch string
+out reconcile $.checked number
+out reconcile $.edgesMet number
+out reconcile $.landed array
+out reconcile $.repo string
+out reconcile $.run string
+out reconcile $.skipped array
+out run-plan $ object
+out run-plan $.goal object
+out run-plan $.goal._tag string
+out run-plan $.goal.value string
+out run-plan $.plan object
+out run-plan $.plan._tag string
+out run-plan $.plan.value string
+out run-plan $.repo string
+out run-plan $.run string
+out run-plan $.units array
+out run-plan $.units[] object
+out run-plan $.units[].after array
+out run-plan $.units[].after[] string
+out run-plan $.units[].id string
+out run-plan $.units[].law object
+out run-plan $.units[].law._tag string
+out run-plan $.units[].law.value string
+out run-plan $.units[].phase object
+out run-plan $.units[].phase._tag string
+out run-plan $.units[].round number
+out run-plan $.units[].status object
+out run-plan $.units[].status._tag string
+out run-plan $.units[].title string
+out run-set $ object
+out run-set $.goal object
+out run-set $.goal._tag string
+out run-set $.goal.value string
+out run-set $.mainHead object
+out run-set $.mainHead._tag string
+out run-set $.mainHead.value string
+out run-set $.plan object
+out run-set $.plan._tag string
+out run-set $.plan.value string
+out run-set $.repo string
+out run-set $.run string
+out run-set $.updatedAt string
 out run-summary $ object
 out run-summary $.acceptedUnits number
 out run-summary $.closedUnits number
@@ -642,12 +819,19 @@ out unit-accept $.key object
 out unit-accept $.key.id string
 out unit-accept $.key.repo string
 out unit-accept $.key.run string
+out unit-accept $.landed object
+out unit-accept $.landed._tag string
 out unit-accept $.lane object
 out unit-accept $.lane._tag string
 out unit-accept $.lane.value string
+out unit-accept $.law object
+out unit-accept $.law._tag string
 out unit-accept $.owner string
+out unit-accept $.phase object
+out unit-accept $.phase._tag string
 out unit-accept $.requires array
 out unit-accept $.requires[] string
+out unit-accept $.round number
 out unit-accept $.status object
 out unit-accept $.status._tag string
 out unit-accept $.title string
@@ -664,16 +848,52 @@ out unit-land $.key object
 out unit-land $.key.id string
 out unit-land $.key.repo string
 out unit-land $.key.run string
+out unit-land $.landed object
+out unit-land $.landed._tag string
 out unit-land $.lane object
 out unit-land $.lane._tag string
 out unit-land $.lane.value string
+out unit-land $.law object
+out unit-land $.law._tag string
 out unit-land $.owner string
+out unit-land $.phase object
+out unit-land $.phase._tag string
 out unit-land $.requires array
 out unit-land $.requires[] string
+out unit-land $.round number
 out unit-land $.status object
 out unit-land $.status._tag string
 out unit-land $.title string
 out unit-land $.updatedAt string
+out unit-landed-observed $ object
+out unit-landed-observed $.branch object
+out unit-landed-observed $.branch._tag string
+out unit-landed-observed $.createdAt string
+out unit-landed-observed $.head object
+out unit-landed-observed $.head._tag string
+out unit-landed-observed $.head.value string
+out unit-landed-observed $.key object
+out unit-landed-observed $.key.id string
+out unit-landed-observed $.key.repo string
+out unit-landed-observed $.key.run string
+out unit-landed-observed $.landed object
+out unit-landed-observed $.landed._tag string
+out unit-landed-observed $.landed.value string
+out unit-landed-observed $.lane object
+out unit-landed-observed $.lane._tag string
+out unit-landed-observed $.law object
+out unit-landed-observed $.law._tag string
+out unit-landed-observed $.law.value string
+out unit-landed-observed $.owner string
+out unit-landed-observed $.phase object
+out unit-landed-observed $.phase._tag string
+out unit-landed-observed $.requires array
+out unit-landed-observed $.requires[] string
+out unit-landed-observed $.round number
+out unit-landed-observed $.status object
+out unit-landed-observed $.status._tag string
+out unit-landed-observed $.title string
+out unit-landed-observed $.updatedAt string
 out unit-open $ object
 out unit-open $.branch object
 out unit-open $.branch._tag string
@@ -685,13 +905,47 @@ out unit-open $.key object
 out unit-open $.key.id string
 out unit-open $.key.repo string
 out unit-open $.key.run string
+out unit-open $.landed object
+out unit-open $.landed._tag string
 out unit-open $.lane object
 out unit-open $.lane._tag string
 out unit-open $.lane.value string
+out unit-open $.law object
+out unit-open $.law._tag string
 out unit-open $.owner string
+out unit-open $.phase object
+out unit-open $.phase._tag string
 out unit-open $.requires array
 out unit-open $.requires[] string
+out unit-open $.round number
 out unit-open $.status object
 out unit-open $.status._tag string
 out unit-open $.title string
 out unit-open $.updatedAt string
+out unit-plan $ object
+out unit-plan $.branch object
+out unit-plan $.branch._tag string
+out unit-plan $.createdAt string
+out unit-plan $.head object
+out unit-plan $.head._tag string
+out unit-plan $.key object
+out unit-plan $.key.id string
+out unit-plan $.key.repo string
+out unit-plan $.key.run string
+out unit-plan $.landed object
+out unit-plan $.landed._tag string
+out unit-plan $.lane object
+out unit-plan $.lane._tag string
+out unit-plan $.law object
+out unit-plan $.law._tag string
+out unit-plan $.law.value string
+out unit-plan $.owner string
+out unit-plan $.phase object
+out unit-plan $.phase._tag string
+out unit-plan $.requires array
+out unit-plan $.requires[] string
+out unit-plan $.round number
+out unit-plan $.status object
+out unit-plan $.status._tag string
+out unit-plan $.title string
+out unit-plan $.updatedAt string
