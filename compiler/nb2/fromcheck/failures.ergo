@@ -47,20 +47,42 @@ func failUnion(pb mut Pb, failset []int) int {
 	i
 }
 
-// handlerFor is the handler of the call n of a callee failing with fails:
-// the innermost try or catch around n.
-func handlerFor(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) handler fails Refused {
+// callHandler is the handler of the call n of a callee failing with
+// failset (the innermost try or catch around n), and whether the call passes its failures on
+// by itself: a fallible call no try or catch encloses (the tail of a
+// body, an if or match branch, rows.md rule 7; the checker admits no
+// other) gets a handler of its own, which the call site passes on
+// (passOn) after the call, as try does.
+func callHandler(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) (handler, bool) {
 	let at = pnodeIx(fb, n)
+	let l = newLocal(fb, failUnion(pb, failset))
 	let mut j = fb.handlers.Len() - 1
 	for j >= 0 {
 		if fb.handlers[j].node == at {
-			let l = newLocal(fb, failUnion(pb, failset))
 			fb.handlers[j] = handler{..fb.handlers[j], local: l, failset: failset}
-			return fb.handlers[j]
+			return (fb.handlers[j], false)
 		}
 		j = j - 1
 	}
-	refuse("call: a fallible call with no try or catch around it")
+	(handler{node: at, label: newLabel(fb), local: l, failset: failset}, true)
+}
+
+// fallibleCall emits the call i of node n, whose callee fails with
+// failset, under its handler; a call that passes its failures on by
+// itself passes them on right after (after, run between the call and the
+// pass-on, writes the call's mut arguments back).
+func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, failset []int, mark int) fails Refused {
+	if failset.Len() == 0 {
+		emit(fb, i)
+		afterCall(fb, mark)
+		return
+	}
+	let (h, own) = callHandler(pb, fb, n, failset)
+	emit(fb, mir.Ins{..i, B: h.label, C: h.local})
+	afterCall(fb, mark)
+	if own {
+		try passOn(pb, fb, h)
+	}
 }
 
 func unparen(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -95,6 +117,13 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	if h.local < 0 {
 		return v
 	}
+	try passOn(pb, fb, h)
+	v
+}
+
+// passOn is the failure path of handler h: each failure of the call,
+// widened to the member of the function's fails row it is, returned.
+func passOn(pb mut Pb, fb mut Fb, h handler) fails Refused {
 	let end = newLabel(fb)
 	jump(fb, end)
 	label(fb, h.label)
@@ -125,7 +154,6 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: try: no failure matched"), -1, -1))
 	label(fb, end)
-	v
 }
 
 func variantIndexOf(pb mut Pb, u int, v int) int {
