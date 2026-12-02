@@ -84,7 +84,7 @@ func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 
 func insUses(ins mir.Ins) []int {
 	let op = ins.Op
-	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef {
+	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef || op == mir.OZero {
 		return []int{}
 	}
 	if op == mir.ORet {
@@ -100,10 +100,10 @@ func insUses(ins mir.Ins) []int {
 		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
 	}
 	if op == mir.OSetField {
-		return addLoc(addLoc([]int{}, ins.D), ins.A)
+		return addLoc(addLoc([]int{}, if ins.C >= 0 { ins.C } else { ins.D }), ins.A)
 	}
 	if op == mir.OSetIndex {
-		return addLoc(addLoc(addLoc([]int{}, ins.D), ins.A), ins.B)
+		return addLoc(addLoc(addLoc([]int{}, if ins.C >= 0 { ins.C } else { ins.D }), ins.A), ins.B)
 	}
 	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		return ins.Xs
@@ -120,7 +120,13 @@ func insUses(ins mir.Ins) []int {
 
 func insConsumes(ins mir.Ins) []int {
 	let op = ins.Op
-	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSetField || op == mir.OSetIndex || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow {
+	if op == mir.OSetField || op == mir.OSetIndex {
+		if ins.C >= 0 {
+			return addLoc(addLoc([]int{}, ins.C), ins.A)
+		}
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow {
 		return addLoc([]int{}, ins.A)
 	}
 	if op == mir.OAppend {
@@ -138,9 +144,15 @@ func insConsumes(ins mir.Ins) []int {
 func insBorrows(ins mir.Ins) []int {
 	let op = ins.Op
 	if op == mir.OSetField {
+		if ins.C >= 0 {
+			return []int{}
+		}
 		return addLoc([]int{}, ins.D)
 	}
 	if op == mir.OSetIndex {
+		if ins.C >= 0 {
+			return addLoc([]int{}, ins.B)
+		}
 		return addLoc(addLoc([]int{}, ins.D), ins.B)
 	}
 	if op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
@@ -159,7 +171,7 @@ func insBorrows(ins mir.Ins) []int {
 }
 
 func insDef(ins mir.Ins) int {
-	if ins.Op == mir.OSetField || ins.Op == mir.OSetIndex {
+	if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 {
 		return -1
 	}
 	ins.D

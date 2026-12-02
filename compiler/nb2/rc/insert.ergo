@@ -85,6 +85,9 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	if f.Code.Len() == 0 {
 		return f
 	}
+	if f.SSA {
+		return insertFuncSSA(t, funcs, f)
+	}
 	let g = buildCFG(f)
 	let lv = computeLiveness(t, f, g)
 	let nl = f.Locals.Len()
@@ -423,18 +426,27 @@ law PerceusBalancesBranchLoopAndMap() {
 			mir.Ins{Op: mir.OBin, D: 10, A: 10, B: 12, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  2,
-		MutArgs: []bool{false},
+		Labels:      2,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}
 	let rcp = Insert(p)
+	let ssa = mir.ProgramToSSA(p)
+	let rcSSA = Insert(ssa)
 	let mut m1 = interp.New(p, 1000)
 	let w1 = interp.Call(&m1, 0, []interp.V{interp.IntV(1)})
 	let mut m0 = interp.New(p, 1000)
 	let w0 = interp.Call(&m0, 0, []interp.V{interp.IntV(0)})
 	let e1 = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, w1, "")
 	let e0 = interp.CheckRC(rcp, []interp.V{interp.IntV(0)}, w0, "")
-	w1.V.N == 5 && w0.V.N == 4 && e1 == "" && e0 == ""
+	let s1 = interp.CheckRC(rcSSA, []interp.V{interp.IntV(1)}, w1, "")
+	let s0 = interp.CheckRC(rcSSA, []interp.V{interp.IntV(0)}, w0, "")
+	let vErrs = mir.Verify(rcSSA, 0)
+	w1.V.N == 5 && w0.V.N == 4 && e1 == "" && e0 == "" && s1 == "" && s0 == "" && vErrs.Len() == 0
 }
 
 // PerceusBalancesFallibleCalls: rc.Insert drops live caller locals on the
@@ -460,8 +472,12 @@ law PerceusBalancesFallibleCalls() {
 			mir.Ins{Op: mir.OStr, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  2,
-		MutArgs: []bool{false},
+		Labels:      2,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let caller = mir.Func{
 		Name:   "caller",
@@ -478,18 +494,27 @@ law PerceusBalancesFallibleCalls() {
 			mir.Ins{Op: mir.OPayload, D: 5, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  1,
-		MutArgs: []bool{false},
+		Labels:      1,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0}
 	let rcp = Insert(p)
+	let rcSSA = Insert(mir.ProgramToSSA(p))
 	let mut mOk = interp.New(p, 1000)
 	let wOk = interp.Call(&mOk, 0, []interp.V{interp.IntV(0)})
 	let mut mFl = interp.New(p, 1000)
 	let wFl = interp.Call(&mFl, 0, []interp.V{interp.IntV(1)})
 	let eOk = interp.CheckRC(rcp, []interp.V{interp.IntV(0)}, wOk, "")
 	let eFl = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wFl, "")
-	wOk.V.S == "keep:ok" && wFl.V.S == "boom" && eOk == "" && eFl == ""
+	let sOk = interp.CheckRC(rcSSA, []interp.V{interp.IntV(0)}, wOk, "")
+	let sFl = interp.CheckRC(rcSSA, []interp.V{interp.IntV(1)}, wFl, "")
+	let v0 = mir.Verify(rcSSA, 0)
+	let v1 = mir.Verify(rcSSA, 1)
+	wOk.V.S == "keep:ok" && wFl.V.S == "boom" && eOk == "" && eFl == "" && sOk == "" && sFl == "" && v0.Len() == 0 && v1.Len() == 0
 }
 
 func seedNext(s int) int {
@@ -534,8 +559,12 @@ func seededProgram(rawSeed int) mir.Program {
 			mir.Ins{Op: mir.OBin, D: 3, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{false, false, false},
+		Labels:      0,
+		MutArgs:     []bool{false, false, false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 
 	// Locals of main:
@@ -607,29 +636,38 @@ func seededProgram(rawSeed int) mir.Program {
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	}
 	let entry = mir.Func{
-		Name:    "seeded_main",
-		Params:  1,
-		Locals:  []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString},
-		Result:  if retStr { mir.TString } else { mir.TInt },
-		Fails:   []int{},
-		Code:    code,
-		Labels:  6,
-		MutArgs: []bool{false},
+		Name:        "seeded_main",
+		Params:      1,
+		Locals:      []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString},
+		Result:      if retStr { mir.TString } else { mir.TInt },
+		Fails:       []int{},
+		Code:        code,
+		Labels:      6,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0}
 }
 
 // PerceusPreservesValueAndBalancesSeeded: for seeded functions exercising
-// loops, branches, aliasing, maps, records and calls, RC'd mir and plain mir
-// give the same value with 0 live cells and 0 RC errors.
+// loops, branches, aliasing, maps, records and calls, RC'd mir (both pre-SSA
+// and SSA) and plain mir give the same value with 0 live cells, 0 RC errors,
+// and valid post-RC SSA.
 law PerceusPreservesValueAndBalancesSeeded(seed int) {
 	let p = seededProgram(seed)
 	let rcp = Insert(p)
+	let rcSSA = Insert(mir.ProgramToSSA(p))
 	let args = []interp.V{interp.IntV(seed % 11)}
 	let mut m = interp.New(p, 100000)
 	let plain = interp.Call(&m, 0, args)
 	let rcErr = interp.CheckRC(rcp, args, plain, m.Out.String())
-	plain.Kind == interp.RValue && rcErr == ""
+	let ssaErr = interp.CheckRC(rcSSA, args, plain, m.Out.String())
+	let v0 = mir.Verify(rcSSA, 0)
+	let v1 = mir.Verify(rcSSA, 1)
+	plain.Kind == interp.RValue && rcErr == "" && ssaErr == "" && v0.Len() == 0 && v1.Len() == 0
 }
 
 // PerceusBalancesMutParams: mut parameters (copy-in/copy-out across both
@@ -658,8 +696,12 @@ law PerceusBalancesMutParams() {
 			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  2,
-		MutArgs: []bool{true, false},
+		Labels:      2,
+		MutArgs:     []bool{true, false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let caller = mir.Func{
 		Name:   "mut_caller",
@@ -679,8 +721,12 @@ law PerceusBalancesMutParams() {
 			mir.Ins{Op: mir.OBin, D: 7, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  1,
-		MutArgs: []bool{false},
+		Labels:      1,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0}
 	let rcp = Insert(p)

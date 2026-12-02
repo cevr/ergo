@@ -5,7 +5,7 @@ import strings
 import utf8
 
 func isSeqOp(op uint8) bool {
-	op >= mir.OMapLit && op <= mir.OIsUnique
+	mir.Family(op) == mir.FRc || (mir.Family(op) == mir.FSeq && op >= mir.OMapLit)
 }
 
 func zeroVal(t mir.Table, ty int) V {
@@ -1115,6 +1115,33 @@ func writeMutOuts(callee mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lre
 	}
 }
 
+func enterRC(h mut rcHeap, f mir.Func, ls mut []rv, counted []bool, lrefs mut []int, ps []int, args []int, ctx string) {
+	let mut vs = []rv{}
+	for a in args {
+		if counted[a] {
+			if (*lrefs)[a] < 0 {
+				rcErr(h, "edge-after-drop local \(a) in \(ctx)")
+			} else if (*lrefs)[a] > 0 {
+				checkValLive(h, f.Locals[a], (*ls)[a], ctx)
+				(*lrefs)[a] = (*lrefs)[a] - 1
+				if (*lrefs)[a] == 0 {
+					(*lrefs)[a] = -1
+				}
+			}
+		}
+		vs = vs.Append((*ls)[a])
+	}
+	for j, p in ps {
+		if counted[p] && (*lrefs)[p] > 0 {
+			rcErr(h, "edge-overwrite live param \(p) in \(ctx)")
+		}
+		(*ls)[p] = vs[j]
+		if counted[p] {
+			(*lrefs)[p] = 1
+		}
+	}
+}
+
 func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 	let f = h.p.Funcs[fi]
 	let tab = h.p.Types
@@ -1142,11 +1169,22 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			return rcDefect("nb2 interp: step budget spent")
 		}
 		let ins = f.Code[pc]
+		let at = pc
 		pc = pc + 1
 		let op = ins.Op
-		let ctx = "\(f.Name)@\(pc - 1)"
+		let ctx = "\(f.Name)@\(at)"
 
 		if op == mir.OLabel {
+			continue
+		}
+		if op == mir.OZero {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = zeroRV(tab, f.Locals[ins.D])
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
 			continue
 		}
 		if op == mir.ODup {
@@ -1314,6 +1352,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
 				pc = h.labels[fi][ins.B]
 				continue
 			}
@@ -1325,6 +1366,10 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
 			}
 			continue
 		}
@@ -1394,6 +1439,46 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			continue
 		}
 		if op == mir.OSetField {
+			if ins.C >= 0 {
+				if counted[ins.C] {
+					if lrefs[ins.C] < 0 {
+						rcErr(h, "setfield-after-drop local \(ins.C) in \(ctx)")
+					} else if lrefs[ins.C] > 0 {
+						checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
+						lrefs[ins.C] = lrefs[ins.C] - 1
+						if lrefs[ins.C] == 0 {
+							lrefs[ins.C] = -1
+						}
+					}
+				}
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 {
+						rcErr(h, "setfield-val-after-drop local \(ins.A) in \(ctx)")
+					} else if lrefs[ins.A] > 0 {
+						checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+						lrefs[ins.A] = lrefs[ins.A] - 1
+						if lrefs[ins.A] == 0 {
+							lrefs[ins.A] = -1
+						}
+					}
+				}
+				let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
+				let mut r = ls[ins.C]
+				if r.xs.Len() == 0 {
+					r = zeroRV(tab, f.Locals[ins.C])
+				}
+				dropVal(h, fty, r.xs[ins.B], ctx)
+				let mut fxs = slices.Clone(r.xs)
+				fxs[ins.B] = ls[ins.A]
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = rv{..r, xs: fxs}
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
 			if counted[ins.D] {
 				if lrefs[ins.D] < 0 { rcErr(h, "setfield-after-drop local \(ins.D) in \(ctx)") } else { checkValLive(h, f.Locals[ins.D], ls[ins.D], ctx) }
 			}
@@ -1514,6 +1599,43 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			continue
 		}
 		if op == mir.OSetIndex {
+			if ins.C >= 0 {
+				if counted[ins.C] {
+					if lrefs[ins.C] < 0 {
+						rcErr(h, "setindex-after-drop local \(ins.C) in \(ctx)")
+					} else if lrefs[ins.C] > 0 {
+						checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
+						lrefs[ins.C] = lrefs[ins.C] - 1
+						if lrefs[ins.C] == 0 {
+							lrefs[ins.C] = -1
+						}
+					}
+				}
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 {
+						rcErr(h, "setindex-val-after-drop local \(ins.A) in \(ctx)")
+					} else if lrefs[ins.A] > 0 {
+						checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+						lrefs[ins.A] = lrefs[ins.A] - 1
+						if lrefs[ins.A] == 0 {
+							lrefs[ins.A] = -1
+						}
+					}
+				}
+				let elemTy = tab.Types[f.Locals[ins.D]].Elem
+				let ns = sliceSetIndexRC(h, ls[ins.C], elemTy, ls[ins.B].n, ls[ins.A], ctx) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = ns
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
 			if counted[ins.D] {
 				if lrefs[ins.D] < 0 { rcErr(h, "setindex-after-drop local \(ins.D) in \(ctx)") } else { checkValLive(h, f.Locals[ins.D], ls[ins.D], ctx) }
 			}
@@ -1646,11 +1768,22 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			continue
 		}
 		if op == mir.OJump {
+			if f.SSA {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.A], f.EdgeA[at], ctx)
+			}
 			pc = h.labels[fi][ins.A]
 			continue
 		}
 		if op == mir.OBranch {
-			pc = if ls[ins.A].n != 0 { h.labels[fi][ins.B] } else { h.labels[fi][ins.C] }
+			let yes = ls[ins.A].n != 0
+			if f.SSA {
+				if yes {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeA[at], ctx)
+				} else {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.C], f.EdgeB[at], ctx)
+				}
+			}
+			pc = if yes { h.labels[fi][ins.B] } else { h.labels[fi][ins.C] }
 			continue
 		}
 		if op == mir.ORet {
@@ -2310,6 +2443,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
 				pc = h.labels[fi][ins.B]
 				continue
 			}
@@ -2321,6 +2457,10 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
 			}
 			continue
 		}
@@ -2438,8 +2578,12 @@ law MapOpsPreserveOrderAndValueSemantics() {
 			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 10, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -2479,8 +2623,12 @@ law SeqOpsMatchSemantics() {
 			mir.Ins{Op: mir.OBin, D: 14, A: 13, B: 7, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})

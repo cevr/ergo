@@ -54,6 +54,15 @@
       "to": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tif false {\n\t\t\tfor p in 0..f.Params {\n\t\t\t\tif isMutParam(f, p) {\n\t\t\t\t\tout = out.Append(p)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n",
       "rule": "A mut parameter is live out at return and fail so the callee does not drop it before copy-out.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesMutParams"]
+    },
+    {
+      "name": "nb2-rc-skip-ssa-edge-drop",
+      "file": "compiler/nb2/rc/ssa.ergo",
+      "decl": "edgeOpsSSA",
+      "from": "\t\tif c == 0 && !inFree {\n\t\t\tops = ops.Append(mkDrop(u))\n",
+      "to": "\t\tif false && c == 0 && !inFree {\n\t\t\tops = ops.Append(mkDrop(u))\n",
+      "rule": "Counted locals live before an SSA terminator that are not passed as edge arguments or live free in the target must be dropped on that edge.",
+      "killers": ["compiler/nb2/rc:law:PerceusBalancesBranchLoopAndMap", "compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
     }
   ]
 }
