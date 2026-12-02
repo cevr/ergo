@@ -1,6 +1,5 @@
 import compiler/nb2/mir
 import compiler/objfmt
-import go math
 
 // emitCore emits a core op: constants, zero values, moves, labels, jumps, branches,
 // returns, defects and global slot loads and stores (through E2's
@@ -74,7 +73,7 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 // float's IEEE bits, an integer's two's complement.
 func constBits(lt mir.Type, ins mir.Ins) uint64 {
 	if lt.Kind == mir.KFloat {
-		return if lt.Size == 4 { uint64(math.Float32bits(float32(ins.F))) } else { math.Float64bits(ins.F) }
+		return if lt.Size == 4 { floatBits(float64(float32(ins.F)), 8, 23) } else { floatBits(ins.F, 11, 52) }
 	}
 	uint64(ins.K)
 }
