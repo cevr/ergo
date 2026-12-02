@@ -1,0 +1,246 @@
+// Same-width sign changes: the integer of one width read with the other
+// sign, the bits kept (types.md, Conversions 6). A conversion T(x) keeps
+// x's value and faults when T cannot hold it; these keep x's bits, as
+// math.Float64bits keeps a float's. Each is declared "// ergo:builtin
+// intbits": its body is its meaning in checked Ergo, and every route
+// lowers a call of it to the one unchecked conversion (Go's uint32(x) of
+// an int32), which the law beside it holds equal to the body. A
+// narrowing and a sign change is two steps: Unsigned32(int32(disp)), the
+// first the checked value conversion.
+
+// maxInt8 is the largest int8; lowBits8 the same bits as a uint8, every bit
+// below the sign bit; signBit8 the sign bit alone.
+let maxInt8 int8 = 0x7f
+let lowBits8 uint8 = 0x7f
+let signBit8 uint8 = 0x80
+
+// Unsigned8 is the bits of x read as a uint8: x when x is at least 0, else
+// x + 2^8 (Go's uint8(x) of an int8).
+//
+// ergo:builtin intbits
+func Unsigned8(x int8) uint8 { unsigned8(x) }
+
+// unsigned8 is Unsigned8's meaning: the bits below the sign, the sign bit
+// set again when x is negative. Both conversions are proven (the masks
+// bound them), so it carries no check.
+func unsigned8(x int8) uint8 {
+	let low = uint8(x & maxInt8)
+	if x < 0 { low | signBit8 } else { low }
+}
+
+// Signed8 is the bits of x read as an int8: x when x is below 2^7,
+// else x - 2^8 (Go's int8(x) of a uint8).
+//
+// ergo:builtin intbits
+func Signed8(x uint8) int8 { signed8(x) }
+
+// signed8 is Signed8's meaning: the bits below the sign, less 2^7
+// when the sign bit is set.
+func signed8(x uint8) int8 {
+	let low = int8(x & lowBits8)
+	if x > lowBits8 { low - maxInt8 - 1 } else { low }
+}
+
+// Unsigned8Licence: a call of Unsigned8, which every route lowers to the
+// unchecked conversion, is its body; and Signed8 undoes it.
+law Unsigned8Licence(x int8) { Unsigned8(x) == unsigned8(x) && Signed8(Unsigned8(x)) == x }
+
+// Signed8Licence: the same for Signed8, which Unsigned8 undoes.
+law Signed8Licence(x uint8) { Signed8(x) == signed8(x) && Unsigned8(Signed8(x)) == x }
+
+// Unsigned8KeepsValues: a value at least 0 is its own bits (x & the mask is x
+// there, written so the conversion is proven).
+law Unsigned8KeepsValues(x int8) { x < 0 || Unsigned8(x) == uint8(x&maxInt8) }
+
+// maxInt16 is the largest int16; lowBits16 the same bits as a uint16, every bit
+// below the sign bit; signBit16 the sign bit alone.
+let maxInt16 int16 = 0x7fff
+let lowBits16 uint16 = 0x7fff
+let signBit16 uint16 = 0x8000
+
+// Unsigned16 is the bits of x read as a uint16: x when x is at least 0, else
+// x + 2^16 (Go's uint16(x) of an int16).
+//
+// ergo:builtin intbits
+func Unsigned16(x int16) uint16 { unsigned16(x) }
+
+// unsigned16 is Unsigned16's meaning: the bits below the sign, the sign bit
+// set again when x is negative. Both conversions are proven (the masks
+// bound them), so it carries no check.
+func unsigned16(x int16) uint16 {
+	let low = uint16(x & maxInt16)
+	if x < 0 { low | signBit16 } else { low }
+}
+
+// Signed16 is the bits of x read as an int16: x when x is below 2^15,
+// else x - 2^16 (Go's int16(x) of a uint16).
+//
+// ergo:builtin intbits
+func Signed16(x uint16) int16 { signed16(x) }
+
+// signed16 is Signed16's meaning: the bits below the sign, less 2^15
+// when the sign bit is set.
+func signed16(x uint16) int16 {
+	let low = int16(x & lowBits16)
+	if x > lowBits16 { low - maxInt16 - 1 } else { low }
+}
+
+// Unsigned16Licence: a call of Unsigned16, which every route lowers to the
+// unchecked conversion, is its body; and Signed16 undoes it.
+law Unsigned16Licence(x int16) { Unsigned16(x) == unsigned16(x) && Signed16(Unsigned16(x)) == x }
+
+// Signed16Licence: the same for Signed16, which Unsigned16 undoes.
+law Signed16Licence(x uint16) { Signed16(x) == signed16(x) && Unsigned16(Signed16(x)) == x }
+
+// Unsigned16KeepsValues: a value at least 0 is its own bits (x & the mask is x
+// there, written so the conversion is proven).
+law Unsigned16KeepsValues(x int16) { x < 0 || Unsigned16(x) == uint16(x&maxInt16) }
+
+// maxInt32 is the largest int32; lowBits32 the same bits as a uint32, every bit
+// below the sign bit; signBit32 the sign bit alone.
+let maxInt32 int32 = 0x7fffffff
+let lowBits32 uint32 = 0x7fffffff
+let signBit32 uint32 = 0x80000000
+
+// Unsigned32 is the bits of x read as a uint32: x when x is at least 0, else
+// x + 2^32 (Go's uint32(x) of an int32).
+//
+// ergo:builtin intbits
+func Unsigned32(x int32) uint32 { unsigned32(x) }
+
+// unsigned32 is Unsigned32's meaning: the bits below the sign, the sign bit
+// set again when x is negative. Both conversions are proven (the masks
+// bound them), so it carries no check.
+func unsigned32(x int32) uint32 {
+	let low = uint32(x & maxInt32)
+	if x < 0 { low | signBit32 } else { low }
+}
+
+// Signed32 is the bits of x read as an int32: x when x is below 2^31,
+// else x - 2^32 (Go's int32(x) of a uint32).
+//
+// ergo:builtin intbits
+func Signed32(x uint32) int32 { signed32(x) }
+
+// signed32 is Signed32's meaning: the bits below the sign, less 2^31
+// when the sign bit is set.
+func signed32(x uint32) int32 {
+	let low = int32(x & lowBits32)
+	if x > lowBits32 { low - maxInt32 - 1 } else { low }
+}
+
+// Unsigned32Licence: a call of Unsigned32, which every route lowers to the
+// unchecked conversion, is its body; and Signed32 undoes it.
+law Unsigned32Licence(x int32) { Unsigned32(x) == unsigned32(x) && Signed32(Unsigned32(x)) == x }
+
+// Signed32Licence: the same for Signed32, which Unsigned32 undoes.
+law Signed32Licence(x uint32) { Signed32(x) == signed32(x) && Unsigned32(Signed32(x)) == x }
+
+// Unsigned32KeepsValues: a value at least 0 is its own bits (x & the mask is x
+// there, written so the conversion is proven).
+law Unsigned32KeepsValues(x int32) { x < 0 || Unsigned32(x) == uint32(x&maxInt32) }
+
+// maxInt64 is the largest int64; lowBits64 the same bits as a uint64, every bit
+// below the sign bit; signBit64 the sign bit alone.
+let maxInt64 int64 = 0x7fffffffffffffff
+let lowBits64 uint64 = 0x7fffffffffffffff
+let signBit64 uint64 = 0x8000000000000000
+
+// Unsigned64 is the bits of x read as a uint64: x when x is at least 0, else
+// x + 2^64 (Go's uint64(x) of an int64).
+//
+// ergo:builtin intbits
+func Unsigned64(x int64) uint64 { unsigned64(x) }
+
+// unsigned64 is Unsigned64's meaning: the bits below the sign, the sign bit
+// set again when x is negative. Both conversions are proven (the masks
+// bound them), so it carries no check.
+func unsigned64(x int64) uint64 {
+	let low = uint64(x & maxInt64)
+	if x < 0 { low | signBit64 } else { low }
+}
+
+// Signed64 is the bits of x read as an int64: x when x is below 2^63,
+// else x - 2^64 (Go's int64(x) of a uint64).
+//
+// ergo:builtin intbits
+func Signed64(x uint64) int64 { signed64(x) }
+
+// signed64 is Signed64's meaning: the bits below the sign, less 2^63
+// when the sign bit is set.
+func signed64(x uint64) int64 {
+	let low = int64(x & lowBits64)
+	if x > lowBits64 { low - maxInt64 - 1 } else { low }
+}
+
+// Unsigned64Licence: a call of Unsigned64, which every route lowers to the
+// unchecked conversion, is its body; and Signed64 undoes it.
+law Unsigned64Licence(x int64) { Unsigned64(x) == unsigned64(x) && Signed64(Unsigned64(x)) == x }
+
+// Signed64Licence: the same for Signed64, which Unsigned64 undoes.
+law Signed64Licence(x uint64) { Signed64(x) == signed64(x) && Unsigned64(Signed64(x)) == x }
+
+// Unsigned64KeepsValues: a value at least 0 is its own bits (x & the mask is x
+// there, written so the conversion is proven).
+law Unsigned64KeepsValues(x int64) { x < 0 || Unsigned64(x) == uint64(x&maxInt64) }
+
+// maxIntW is the largest int; lowBitsW the same bits as a uint, every bit
+// below the sign bit; signBitW the sign bit alone.
+let maxIntW int = 0x7fffffffffffffff
+let lowBitsW uint = 0x7fffffffffffffff
+let signBitW uint = 0x8000000000000000
+
+// Uint is the bits of x read as a uint: x when x is at least 0, else
+// x + 2^64 (Go's uint(x) of an int).
+//
+// ergo:builtin intbits
+func Uint(x int) uint { uintBits(x) }
+
+// uintBits is Uint's meaning: the bits below the sign, the sign bit
+// set again when x is negative. Both conversions are proven (the masks
+// bound them), so it carries no check.
+func uintBits(x int) uint {
+	let low = uint(x & maxIntW)
+	if x < 0 { low | signBitW } else { low }
+}
+
+// Int is the bits of x read as an int: x when x is below 2^63,
+// else x - 2^64 (Go's int(x) of a uint).
+//
+// ergo:builtin intbits
+func Int(x uint) int { intBits(x) }
+
+// intBits is Int's meaning: the bits below the sign, less 2^63
+// when the sign bit is set.
+func intBits(x uint) int {
+	let low = int(x & lowBitsW)
+	if x > lowBitsW { low - maxIntW - 1 } else { low }
+}
+
+// UintLicence: a call of Uint, which every route lowers to the
+// unchecked conversion, is its body; and Int undoes it.
+law UintLicence(x int) { Uint(x) == uintBits(x) && Int(Uint(x)) == x }
+
+// IntLicence: the same for Int, which Uint undoes.
+law IntLicence(x uint) { Int(x) == intBits(x) && Uint(Int(x)) == x }
+
+// UintKeepsValues: a value at least 0 is its own bits (x & the mask is x
+// there, written so the conversion is proven).
+law UintKeepsValues(x int) { x < 0 || Uint(x) == uint(x&maxIntW) }
+
+// SmallWidthsExhaustive: every int8, uint8, int16 and uint16 is its
+// body's value under the licence, and round-trips.
+law SmallWidthsExhaustive() {
+	let mut ok = true
+	for i in 0..65536 {
+		let u = uint16(i & 0xffff)
+		let s = Signed16(u)
+		ok = ok && s == signed16(u) && Unsigned16(s) == u && unsigned16(s) == u
+		if i < 256 {
+			let b = uint8(i & 0xff)
+			let c = Signed8(b)
+			ok = ok && c == signed8(b) && Unsigned8(c) == b && unsigned8(c) == b
+		}
+	}
+	ok
+}
