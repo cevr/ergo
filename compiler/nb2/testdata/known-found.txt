@@ -1,0 +1,1 @@
+failorder MIR/DESC: a method whose failset differs from the operation's (reverse order, subset) gets its own failure index read as the op union's tag (Go 9589916, native 9444272, interp crashes index out of range in interp.Run); off the nb2agree list until MIR's fix, since the interp crash takes the corpus down (found-iface.md)
