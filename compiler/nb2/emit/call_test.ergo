@@ -1,0 +1,92 @@
+import compiler/nb2/mir
+import os
+
+func fn(name string, params int, locals []int, result int, failset []int, labels int, code []mir.Ins) mir.Func {
+	let mut muts = []bool{}
+	for _ in 0..params {
+		muts = muts.Append(false)
+	}
+	mir.Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+}
+
+func kIns(d int, k int) mir.Ins { mir.Ins{..mkIns(mir.OConst, d, -1, -1, -1), K: k} }
+
+func xsIns(op uint8, d int, a int, xs []int) mir.Ins { mir.Ins{..mkIns(op, d, a, -1, -1), Xs: xs} }
+
+func ints(n int) []int {
+	let mut out = []int{}
+	for _ in 0..n {
+		out = out.Append(mir.TInt)
+	}
+	out
+}
+
+// stackAndBuffer: a seventh parameter on the stack and a 24-byte result
+// through the caller's buffer; Main gives the result's field A, the
+// seventh argument (16).
+func stackAndBuffer() mir.Program {
+	let mut t = mir.NewTable()
+	let rec3 = mkRecType(&t, "Rec3", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}, mir.Field{Name: "C", T: mir.TInt, Off: 0}})
+	let seventh = fn("seventh", 7, ints(7), mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.ORet, -1, 6, -1, -1)})
+	let triple = fn("triple", 1, []int{mir.TInt, mir.TInt, mir.TInt, rec3}, rec3, []int{}, 0, []mir.Ins{kIns(1, 70), kIns(2, 80), xsIns(mir.ORec, 3, -1, []int{0, 1, 2}), mkIns(mir.ORet, -1, 3, -1, -1)})
+	let mut code = []mir.Ins{}
+	for i in 1..7 {
+		code = code.Append(kIns(i, 10+i))
+	}
+	code = code.Concat([]mir.Ins{xsIns(mir.OCall, 7, 0, []int{0, 1, 2, 3, 4, 5, 6}), xsIns(mir.OCall, 8, 1, []int{7}), mkIns(mir.OField, 9, 8, 0, -1), mkIns(mir.ORet, -1, 9, -1, -1)})
+	let main = fn("Main", 1, ints(8).Concat([]int{rec3, mir.TInt}), mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{seventh, triple, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// failing: pick fails with Big (24 bytes: the buffer) or, with small,
+// fails with Bad (8 bytes: a register); Main catches it and gives Big's Z
+// (99) or Bad's N (55).
+func failing(small bool) mir.Program {
+	let mut t = mir.NewTable()
+	let bad = mkRecType(&t, "Bad", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let big = mkRecType(&t, "Big", []mir.Field{mir.Field{Name: "X", T: mir.TInt, Off: 0}, mir.Field{Name: "Y", T: mir.TInt, Off: 0}, mir.Field{Name: "Z", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "fails", []int{bad, big})
+	let which = if small { 0 } else { 1 }
+	let pick = fn("pick", 1, []int{mir.TBool, big, mir.TInt, mir.TInt, mir.TInt, bad}, mir.TInt, []int{bad, big}, 2, []mir.Ins{kIns(2, 7), kIns(3, 8), kIns(4, 99), xsIns(mir.ORec, 1, -1, []int{2, 3, 4}), xsIns(mir.ORec, 5, -1, []int{2}), kIns(2, 55), xsIns(mir.ORec, 5, -1, []int{2}), mkIns(mir.OBranch, -1, 0, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OFail, -1, if small { 5 } else { 1 }, which, -1), mkIns(mir.OLabel, -1, 1, -1, -1), mkIns(mir.ORet, -1, 3, -1, -1)})
+	let code = []mir.Ins{kIns(1, 1), mir.Ins{..xsIns(mir.OCall, 2, 0, []int{1}), B: 0, C: 3}, mkIns(mir.ORet, -1, 2, -1, -1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OPayload, if small { 6 } else { 4 }, 3, -1, -1), mkIns(mir.OField, 5, if small { 6 } else { 4 }, if small { 0 } else { 2 }, -1), mkIns(mir.ORet, -1, 5, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TBool, mir.TInt, u, big, mir.TInt, bad}, mir.TInt, []int{}, 1, code)
+	mir.Program{Types: t, Funcs: []mir.Func{pick, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// closures: a closure over k (41) of a function of seven own parameters
+// (two of them on the stack in its thunk and in the call), called with
+// 21..27; Main gives the capture, or with last the seventh argument (27).
+func closures(last bool) mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, ints(7), mir.TInt, false)
+	let lam = fn("lam", 8, ints(8), mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.ORet, -1, if last { 7 } else { 0 }, -1, -1)})
+	let mut code = []mir.Ins{kIns(1, 41)}
+	for i in 0..7 {
+		code = code.Append(kIns(2+i, 21+i))
+	}
+	code = code.Concat([]mir.Ins{xsIns(mir.OClosure, 9, 0, []int{1}), xsIns(mir.OCallClo, 10, 9, []int{2, 3, 4, 5, 6, 7, 8}), mkIns(mir.ORet, -1, 10, -1, -1)})
+	let main = fn("Main", 1, ints(9).Concat([]int{ft, mir.TInt}), mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{lam, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// InternalCallsAgreeWithInterp runs programs of internal calls (stack
+// parameters, a result through the caller's buffer, failures in a
+// register and in the buffer, closures through thunks) natively and by
+// mir's interpreter. It runs them: the claim is the convention the caller
+// and the callee's code meet on.
+test InternalCallsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let progs = []mir.Program{stackAndBuffer(), failing(false), failing(true), closures(false), closures(true)}
+	let wants = []string{"int:16", "int:99", "int:55", "int:41", "int:27"}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for i, p in progs {
+			let (st, out, err) = try runNativeRt("calls\(i)", p, rt)
+			assert interpObs(p) == wants[i]
+			assert nativeObs(st, out, err, false) == wants[i]
+		}
+	}
+}

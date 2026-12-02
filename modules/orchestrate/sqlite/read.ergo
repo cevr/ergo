@@ -259,7 +259,7 @@ func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs s
 		sql.Null
 	}
 	let _ = try execTx(
-		"INSERT OR REPLACE INTO sessions (id, rev, repo, run, unit_id, role, round, parent, agent, model, host, started, ended, outcome, verdict, file, head, session_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT OR REPLACE INTO sessions (id, rev, repo, run, unit_id, role, round, parent, agent, model, host, started, ended, outcome, verdict, file, head, harness, first_start, session_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		[]sql.Value{
 			sql.Text{s.ID},
 			sql.Int{int64(s.Rev)},
@@ -278,6 +278,8 @@ func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs s
 			optTextVal(s.Verdict),
 			optTextVal(s.File),
 			optTextVal(s.Head),
+			optTextVal(s.Harness),
+			optTextVal(s.FirstStart),
 			sql.Text{json.Encode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, s)},
 		},
 	)
@@ -286,6 +288,54 @@ func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs s
 func decodeSession(text string) orchestrate.Session fails orchestrate.StoreFailed {
 	json.Decode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return orchestrate.StoreFailed{"corrupt session json"}
+		let old = json.Decode(json.Codec[sessionV7]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+		case _:
+			return orchestrate.StoreFailed{"corrupt session json"}
+		}
+		return orchestrate.Session{
+			ID:         old.ID,
+			Rev:        old.Rev,
+			Repo:       old.Repo,
+			Run:        old.Run,
+			Unit:       old.Unit,
+			Role:       old.Role,
+			Round:      old.Round,
+			Parent:     old.Parent,
+			Agent:      old.Agent,
+			Model:      old.Model,
+			Host:       old.Host,
+			Started:    old.Started,
+			Ended:      old.Ended,
+			Outcome:    old.Outcome,
+			Verdict:    old.Verdict,
+			File:       old.File,
+			Head:       old.Head,
+			Revs:       old.Revs,
+			Harness:    option.None,
+			FirstStart: old.Started,
+			HarnessRev: 0,
+		}
 	}
+}
+
+// sessionV7 is a session row as schema 7 wrote it, before harness and first start.
+type sessionV7 {
+	ID      string,
+	Rev     int,
+	Repo    option.Option[string],
+	Run     option.Option[string],
+	Unit    option.Option[string],
+	Role    option.Option[string],
+	Round   option.Option[int],
+	Parent  option.Option[string],
+	Agent   option.Option[string],
+	Model   option.Option[string],
+	Host    option.Option[string],
+	Started option.Option[string],
+	Ended   option.Option[string],
+	Outcome option.Option[string],
+	Verdict option.Option[string],
+	File    option.Option[string],
+	Head    option.Option[string],
+	Revs    orchestrate.SessionRevs,
 }

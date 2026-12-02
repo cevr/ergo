@@ -1,6 +1,8 @@
 import json
 import option
+import slices
 import strings
+import time
 
 // Session is one agent session as its host reported it. Each field holds the value of the newest report that carried it (Revs names that report's rev), so reports applied in any order, or more than once, give the same row, and a field once set is never cleared.
 type Session {
@@ -22,6 +24,12 @@ type Session {
 	File    option.Option[string],
 	Head    option.Option[string],
 	Revs    SessionRevs,
+	// Harness is what runs the session: opencode-subagent, agy-pane, agy-subagent or acp.
+	Harness option.Option[string],
+	// FirstStart is the earliest start any report carried; a later report never moves it, so a list ordered by it stays put.
+	FirstStart option.Option[string],
+	// HarnessRev is the rev of the report that set Harness; 0 when none has.
+	HarnessRev int,
 }
 
 // SessionRevs holds, for each field of a Session, the rev of the report that set it; 0 when no report has.
@@ -62,6 +70,7 @@ type ReportSession {
 	Verdict option.Option[string],
 	File    option.Option[string],
 	Head    option.Option[string],
+	Harness option.Option[string],
 }
 
 // SessionReported records the session row after a report merged into it.
@@ -88,29 +97,33 @@ type SessionReportInput {
 	Verdict   json.Optional[string],
 	File      json.Optional[string],
 	Head      json.Optional[string],
+	Harness   json.Optional[string],
 }
 
 // SessionOf is the session id's row before any report: no field set.
 func SessionOf(id string) Session {
 	Session{
-		ID:      id,
-		Rev:     0,
-		Repo:    option.None,
-		Run:     option.None,
-		Unit:    option.None,
-		Role:    option.None,
-		Round:   option.None,
-		Parent:  option.None,
-		Agent:   option.None,
-		Model:   option.None,
-		Host:    option.None,
-		Started: option.None,
-		Ended:   option.None,
-		Outcome: option.None,
-		Verdict: option.None,
-		File:    option.None,
-		Head:    option.None,
-		Revs:    SessionRevs{Repo: 0, Run: 0, Unit: 0, Role: 0, Round: 0, Parent: 0, Agent: 0, Model: 0, Host: 0, Started: 0, Ended: 0, Outcome: 0, Verdict: 0, File: 0, Head: 0},
+		ID:         id,
+		Rev:        0,
+		Repo:       option.None,
+		Run:        option.None,
+		Unit:       option.None,
+		Role:       option.None,
+		Round:      option.None,
+		Parent:     option.None,
+		Agent:      option.None,
+		Model:      option.None,
+		Host:       option.None,
+		Started:    option.None,
+		Ended:      option.None,
+		Outcome:    option.None,
+		Verdict:    option.None,
+		File:       option.None,
+		Head:       option.None,
+		Revs:       SessionRevs{Repo: 0, Run: 0, Unit: 0, Role: 0, Round: 0, Parent: 0, Agent: 0, Model: 0, Host: 0, Started: 0, Ended: 0, Outcome: 0, Verdict: 0, File: 0, Head: 0},
+		Harness:    option.None,
+		FirstStart: option.None,
+		HarnessRev: 0,
 	}
 }
 
@@ -131,25 +144,29 @@ func MergeSession(cur Session, r ReportSession) Session {
 	let (verdict, verdictRev) = pickText(cur.Verdict, cur.Revs.Verdict, r.Verdict, r.Rev)
 	let (file, fileRev) = pickText(cur.File, cur.Revs.File, r.File, r.Rev)
 	let (head, headRev) = pickText(cur.Head, cur.Revs.Head, r.Head, r.Rev)
+	let (harness, harnessRev) = pickText(cur.Harness, cur.HarnessRev, r.Harness, r.Rev)
 	Session{
-		ID:      cur.ID,
-		Rev:     if r.Rev > cur.Rev { r.Rev } else { cur.Rev },
-		Repo:    repo,
-		Run:     run,
-		Unit:    unit,
-		Role:    role,
-		Round:   round,
-		Parent:  parent,
-		Agent:   agent,
-		Model:   model,
-		Host:    host,
-		Started: started,
-		Ended:   ended,
-		Outcome: outcome,
-		Verdict: verdict,
-		File:    file,
-		Head:    head,
-		Revs:    SessionRevs{Repo: repoRev, Run: runRev, Unit: unitRev, Role: roleRev, Round: roundRev, Parent: parentRev, Agent: agentRev, Model: modelRev, Host: hostRev, Started: startedRev, Ended: endedRev, Outcome: outcomeRev, Verdict: verdictRev, File: fileRev, Head: headRev},
+		ID:         cur.ID,
+		Rev:        if r.Rev > cur.Rev { r.Rev } else { cur.Rev },
+		Repo:       repo,
+		Run:        run,
+		Unit:       unit,
+		Role:       role,
+		Round:      round,
+		Parent:     parent,
+		Agent:      agent,
+		Model:      model,
+		Host:       host,
+		Started:    started,
+		Ended:      ended,
+		Outcome:    outcome,
+		Verdict:    verdict,
+		File:       file,
+		Head:       head,
+		Revs:       SessionRevs{Repo: repoRev, Run: runRev, Unit: unitRev, Role: roleRev, Round: roundRev, Parent: parentRev, Agent: agentRev, Model: modelRev, Host: hostRev, Started: startedRev, Ended: endedRev, Outcome: outcomeRev, Verdict: verdictRev, File: fileRev, Head: headRev},
+		Harness:    harness,
+		FirstStart: earliest(cur.FirstStart, r.Started),
+		HarnessRev: harnessRev,
 	}
 }
 
@@ -190,6 +207,59 @@ law SessionEndMonotone(codes []int) {
 	}
 }
 
+// FirstStartIsWriteOnce verifies that a session's first start is the earliest start any of its reports carried, whatever their order or revs, and that once set no report with a start not earlier than it moves it, so the dock's order by first start never shifts with later activity.
+law FirstStartIsWriteOnce(codes []int) {
+	let reports = lawReports(codes)
+	let mut state = EmptyState()
+	let mut first option.Option[string] = option.None
+	for i, r in reports {
+		state = lawApply(state, lawEnv("w-\(i)", "host", i, r))
+		let row = match state.Sessions.Get("s") {
+		case option.Some[Session] as s:
+			s.Value
+		case option.None:
+			return false
+		}
+		let want = earliest(first, r.Started)
+		if row.FirstStart != want {
+			return false
+		}
+		match (first, r.Started) {
+		case (option.Some[string] as f, option.Some[string] as st):
+			if startUnix(st.Value) >= startUnix(f.Value) && row.FirstStart != first {
+				return false
+			}
+		case _:
+		}
+		first = row.FirstStart
+	}
+	let mut min option.Option[string] = option.None
+	for r in reports {
+		match r.Started {
+		case option.Some[string] as st:
+			match min {
+			case option.Some[string] as m:
+				if startUnix(st.Value) < startUnix(m.Value) {
+					min = r.Started
+				}
+			case option.None:
+				min = r.Started
+			}
+		case option.None:
+		}
+	}
+	(min == option.None) == (first == option.None) && startOf(min) == startOf(first)
+}
+
+func startOf(o option.Option[string]) int64 {
+	match o {
+	case option.Some[string] as s:
+		startUnix(s.Value)
+	case option.None:
+		-1
+	}
+}
+
 func lawReports(codes []int) []ReportSession {
 	let mut out = []ReportSession{}
 	for c in codes {
@@ -209,12 +279,13 @@ func lawReports(codes []int) []ReportSession {
 			Agent:   option.None,
 			Model:   option.None,
 			Host:    option.None,
-			Started: option.None,
+			Started: if (a/120)%2 == 0 { option.Some[string]{lawAt((a / 240) * 60)} } else { option.None },
 			Ended:   ended,
 			Outcome: if ended != option.None { option.Some{"succeeded"} } else { option.None },
 			Verdict: verdict,
 			File:    option.None,
 			Head:    option.None,
+			Harness: if (a/7)%3 == 0 { option.Some[string]{Harnesses[a%4]} } else { option.None },
 		})
 	}
 	out
@@ -248,6 +319,26 @@ func newestText(reports []ReportSession, field func(r ReportSession) option.Opti
 		}
 	}
 	best
+}
+
+// Harnesses are the harnesses a session report may name.
+let Harnesses = []string{"opencode-subagent", "agy-pane", "agy-subagent", "acp"}
+
+// earliest is the earlier of have and got: a start that is not earlier than the one kept never moves it.
+func earliest(have option.Option[string], got option.Option[string]) option.Option[string] {
+	match (have, got) {
+	case (option.Some[string] as h, option.Some[string] as g):
+		if startUnix(g.Value) < startUnix(h.Value) || (startUnix(g.Value) == startUnix(h.Value) && strings.Compare(g.Value, h.Value) < 0) { got } else { have }
+	case (option.None, _):
+		got
+	case (_, option.None):
+		have
+	}
+}
+
+func startUnix(at string) int64 {
+	let t = time.Parse(time.RFC3339, at) catch { case _: return 0 }
+	time.UnixSeconds(t)
 }
 
 func pickText(have option.Option[string], haveRev int, got option.Option[string], gotRev int) (option.Option[string], int) {
@@ -305,6 +396,18 @@ func decideReportSession(state State, c ReportSession, at string) []Event fails 
 	try requireOptionalText("verdict", c.Verdict)
 	try requireOptionalText("file", c.File)
 	try requireOptionalText("head", c.Head)
+	match c.Harness {
+	case option.Some[string] as h:
+		if !slices.Contains(Harnesses, h.Value) {
+			return InvalidInput{Field: "harness", Why: "must be one of " + strings.Join(Harnesses, ", ")}
+		}
+	case option.None:
+	}
+	match c.Started {
+	case option.Some[string] as st:
+		let _ = time.Parse(time.RFC3339, st.Value) catch { case _: return InvalidInput{Field: "started", Why: "must be an RFC 3339 time"} }
+	case option.None:
+	}
 	match c.Round {
 	case option.Some[int] as n:
 		if n.Value < 0 {
@@ -342,6 +445,7 @@ func SessionReport(s Service, req SessionReportInput) Session fails NotFound | A
 		Verdict: json.OptionOf[string](req.Verdict),
 		File:    json.OptionOf[string](req.File),
 		Head:    json.OptionOf[string](req.Head),
+		Harness: json.OptionOf[string](req.Harness),
 	}
 	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {

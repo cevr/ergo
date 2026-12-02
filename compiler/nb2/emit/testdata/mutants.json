@@ -66,9 +66,19 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitBoundsCheck",
-      "from": "\te.JumpIf(objfmt.CondLo, ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
-      "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
+      "from": "\te.JumpIf(objfmt.CondLo, ok)\n\tif idxReg != c.regs.args[0] {\n",
+      "to": "\te.Jump(ok)\n\tif idxReg != c.regs.args[0] {\n",
       "rule": "OIndex and OSetIndex must reject negative or >= len indices with Go's index defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-bounds-oob-len-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r2",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "ensureIndexOobSym",
+      "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
+      "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
+      "rule": "Non-negative out-of-range indices must report [i] with length n, and negative indices must report [i] without length.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
     {
@@ -320,6 +330,106 @@
       "to": "\t\te.Load(t, addr, 0, w, false)\n\t\tstoreFrom(c, e, dst, off, t, w)\n",
       "rule": "EmitGlobalLoad reads multi-word globals at each chunk offset, not offset 0.",
       "killers": ["compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"]
+    },
+    {
+      "name": "emit-seq-map-noncomparable-key-accepted",
+      "origin": "wf10 NB2-EMIT-AGG r2",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "mapKeyDescSym",
+      "from": "\tif !tdIsComparable(c.P.Types, ty, []int{}) {\n\t\treturn refuse(*c, \"map\", \"map key type \\(lt.Name) is not comparable\")\n\t}\n",
+      "to": "\tif false && !tdIsComparable(c.P.Types, ty, []int{}) {\n\t\treturn refuse(*c, \"map\", \"map key type \\(lt.Name) is not comparable\")\n\t}\n",
+      "rule": "mapKeyDescSym refuses non-comparable map key types instead of emitting a descriptor without hash/equal.",
+      "killers": ["compiler/nb2/emit:law:SeqRefusesInvalidTargets"]
+    },
+    {
+      "name": "emit-ext-sret-pointer-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\taddrTo(*c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
+      "to": "\t\tr = 0\n",
+      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
+      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+    },
+    {
+      "name": "emit-ext-result-width-narrowed",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 8 { 8 } else { size })\n",
+      "to": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 4 { 4 } else { size })\n",
+      "rule": "A C result's first word is stored at its destination's full width (up to 8 bytes): a pointer result is never truncated.",
+      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+    },
+    {
+      "name": "emit-call-stack-param-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "arriveParams",
+      "from": "\t\t\t\te.Load(t, c.regs.frame, 16+s.Stack+off, w, false)\n",
+      "to": "\t\t\t\te.Load(t, c.regs.frame, 8+s.Stack+off, w, false)\n",
+      "rule": "A parameter passed on the stack is read from frame register + 16 (past the saved frame register and return address) + its slot.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-result-buffer-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "bufBytes",
+      "from": "else { roundTo(s.Size, 16) }",
+      "to": "else { 0 }",
+      "rule": "A result that does not fit the result registers gets a caller-made buffer above the stack arguments.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-fail-tag-off-by-one",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "emitCall",
+      "from": "\t\ttry retWith(c, e, ins.A, ins.B+1)\n",
+      "to": "\t\ttry retWith(c, e, ins.A, ins.B)\n",
+      "rule": "Failure i returns tag i+1; tag 0 is the value.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-fail-payload-width",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "shapeOf",
+      "from": "\tRetShape{Fails: true, Size: size, Regs: one}\n",
+      "to": "\tRetShape{Fails: true, Size: size, Regs: true}\n",
+      "rule": "A failing function's payload rides in RetReg(1) only when every member fits one word; else in the buffer.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-thunk-capture-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "capLayout",
+      "from": "\tlet mut off = 8\n",
+      "to": "\tlet mut off = 0\n",
+      "rule": "A closure's captures start after its code word (byte 8).",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-thunk-own-stack-param",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t\t\tat = 16 + inSlots[j-n].Stack\n",
+      "to": "\t\t\tat = inSlots[j-n].Stack\n",
+      "rule": "The thunk reads its own stack parameters from frame register + 16 + slot.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-closure-env-hidden-arg",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "callInternal",
+      "from": "\tlet (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())\n",
+      "to": "\tlet (slots, area) = planOf(c.P.Types, ps, 0, c.regs.args.Len())\n",
+      "rule": "A closure call keeps the first argument register for the closure; its arguments start at the second.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
     }
   ]
 }

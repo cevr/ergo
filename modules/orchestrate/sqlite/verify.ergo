@@ -41,6 +41,9 @@ type PersistenceChecks {
 	// CheckMigrationV6ToV7 fills a store through every command, turns it back into schema 6, opens it under the current schema, and compares every column of every table before and after.
 	CheckMigrationV6ToV7() bool,
 
+	// CheckMigrationV7ToV8 fills a store through every command and a session report, turns it back into schema 7, opens it under the current schema, and compares every column of every table before and after.
+	CheckMigrationV7ToV8() bool,
+
 	// CheckQueryNeverWrites runs every kind of write as a query, on a file store and a :memory: one, and on the file store also straight on the read-only connection without ReadStatement, then reads the ledger.
 	CheckQueryNeverWrites() bool,
 
@@ -52,6 +55,11 @@ type PersistenceChecks {
 	// MigrationV6ToV7PreservesExistingData verifies that opening a populated schema 6 store under schema 7 keeps every row of every column of every table, adds empty edges and signals tables, gives each unit phase new, round 0 and no law, keeps the run head, moves both version marks to 7, and takes an edge and a run goal.
 	law MigrationV6ToV7PreservesExistingData() {
 		CheckMigrationV6ToV7()
+	},
+
+	// MigrationV7ToV8PreservesExistingData verifies that opening a populated schema 7 store under schema 8 keeps every row of every column of every table, reads a session written at schema 7 with its start as first start and no harness, keeps that first start when a later report starts later, fills the harness and first_start columns, and moves both version marks to 8.
+	law MigrationV7ToV8PreservesExistingData() {
+		CheckMigrationV7ToV8()
 	},
 
 	// QueryNeverWrites verifies that a query refuses every write as InvalidInput and leaves every table as it was; that the read-only connection refuses each write even with ReadStatement bypassed; that a SELECT over units gives the rows unit-list gives; and that the limit truncates.

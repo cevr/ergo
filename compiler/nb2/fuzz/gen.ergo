@@ -1801,13 +1801,13 @@ func Gen(seed int, size int) mir.Program {
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 	}
 	if tier == 4 {
-		let (f0, leafP1Ty) = buildScalarLeafFunc(tab, ts, &r, sz)
-		let f1 = buildCoreCallsMainFunc(tab, ts, &r, sz, leafP1Ty, allowDefect)
-		return mir.Program{Types: tab, Funcs: []mir.Func{f0, f1}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
+		return buildCallsClosuresProgram(&tab, ts, strs, &r, sz, allowDefect)
+	}
+	if tier == 5 {
+		return buildIfaceProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
 	let (f0, leafP1Ty) = buildLeafFunc(tab, ts, &r, sz)
 	let f1 = buildMidFunc(tab, ts, &r, sz, leafP1Ty)
-	let mainTier = if tier == 5 { 4 } else { 5 }
-	let f2 = buildMainFunc(tab, ts, &r, sz, leafP1Ty, mainTier, allowDefect)
+	let f2 = buildMainFunc(tab, ts, &r, sz, leafP1Ty, 5, allowDefect)
 	mir.Program{Types: tab, Funcs: []mir.Func{f0, f1, f2}, Strs: strs, Entry: 2, Globals: []int{}, Inits: []int{}}
 }
