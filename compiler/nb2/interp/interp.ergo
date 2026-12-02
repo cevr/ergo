@@ -331,7 +331,7 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 			boolV(a.F >= b.F)
 		}
 	}
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { boolV(deepEq(a, b)) } else { boolV(!deepEq(a, b)) }
 	}
 	let x = a.N

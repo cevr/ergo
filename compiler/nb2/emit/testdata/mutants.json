@@ -784,6 +784,42 @@
       "killers": [
         "compiler/nb2/emit:EmitSeqMapAtBoundsDefectsAgreeWithInterp"
       ]
+    },
+    {
+      "name": "emit-agg-slice-eq-len-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "ensureEqFn",
+      "from": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\ta.JumpIf(objfmt.CondNe, retFalse)\n\t\tif et.Size == 0 {",
+      "to": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\tif et.Size == 0 {",
+      "rule": "Slice equality must reject slices of differing lengths before comparing elements.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggSliceEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-slice-eq-elem-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "ensureEqFn",
+      "from": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n\t\t\t\ta.JumpIf(objfmt.CondEq, retFalse)\n",
+      "to": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n",
+      "rule": "Compound slice equality must return false when any element pair compares unequal.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggSliceEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-seq-conv-rune-width-wrong",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals int-to-string)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitConvToStr",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_std_rune_text\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: ft.Size, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_std_rune_text\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 1, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})",
+      "rule": "Integer-to-string rune conversion must load the source operand's full width, not truncate to 1 byte.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqRuneConvAgreeWithInterp"
+      ]
     }
   ]
 }

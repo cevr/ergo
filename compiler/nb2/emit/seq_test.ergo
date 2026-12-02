@@ -1025,3 +1025,69 @@ test EmitSeqMapAtBoundsDefectsAgreeWithInterp {
 	}
 }
 
+test EmitSeqRuneConvAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let i32 = mir.Int(&t, 4, true)
+	let u8 = mir.Int(&t, 1, false)
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt,    // 0: argc
+			i32, i32, i32, i32, i32, i32, i32, // 1..7: 'A', 0xE9, 0x20AC, 0x1F600, -1, 0xD800, 0x110000
+			u8,          // 8: 'Z' (90)
+			mir.TString, mir.TString, mir.TString, mir.TString, // 9..12
+			mir.TString, mir.TString, mir.TString, mir.TString, // 13..16
+			mir.TString, // 17: acc
+		},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 65},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 233},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 8364},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 128512},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: -1},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 55296},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 1114112},
+			mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 90},
+			mkIns(mir.OConv, 9, 1, -1, -1),
+			mkIns(mir.OConv, 10, 2, -1, -1),
+			mkIns(mir.OConv, 11, 3, -1, -1),
+			mkIns(mir.OConv, 12, 4, -1, -1),
+			mkIns(mir.OConv, 13, 5, -1, -1),
+			mkIns(mir.OConv, 14, 6, -1, -1),
+			mkIns(mir.OConv, 15, 7, -1, -1),
+			mkIns(mir.OConv, 16, 8, -1, -1),
+			mkIns(mir.OBin, 17, 9, 10, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 11, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 12, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 13, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 14, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 15, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 16, mir.BAdd),
+			mkIns(mir.ORet, -1, 17, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_rune_conv", p, rt)
+		assert nativeObs(st, out, err, true) == want
+		assert want == "str:Aé€😀���Z"
+	}
+}
+
+

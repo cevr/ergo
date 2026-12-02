@@ -43,6 +43,8 @@ func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try emitSub(c, e, ins)
 	} else if op == mir.OBin {
 		try emitStrBin(c, e, ins)
+	} else if op == mir.OConv {
+		try emitConvToStr(c, e, ins)
 	} else if op == mir.OExt && ins.S == "concat" {
 		try emitSliceConcat(c, e, ins)
 	} else if op == mir.OStringBytes {
@@ -494,6 +496,23 @@ func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		return
 	}
 	refuse(*c, "sub", "slice of \(at.Name) (kind \(at.Kind))")
+}
+
+func emitConvToStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let ft = typeOf(*c, ins.A)
+	let tt = typeOf(*c, ins.D)
+	if tt.Kind != mir.KString {
+		return refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")
+	}
+	if ft.Kind == mir.KString {
+		copyBytes(*c, e, ins.D, ins.A, tt.Size)
+		return
+	}
+	if ft.Kind == mir.KInt || ft.Kind == mir.KUint {
+		try callC(c, e, rtSym(c, "ergo_std_rune_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: ft.Size, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})
+		return
+	}
+	refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")
 }
 
 func emitStrBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
