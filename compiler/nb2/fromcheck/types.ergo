@@ -124,10 +124,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
-				return try recordOf(pb, at, key + argKey(pb, sub), name, r.Fields, sub)
+				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
 			}
 			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
+				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
 					try hostType(pb, at, name)
 				}
 				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
@@ -148,8 +148,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let key = path + "." + name + argKey(pb, args)
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.
-		if isHandleType(path + "." + name) && args.Len() == 1 {
-			return mir.Handle(&pb.tab, path + "." + name, args[0])
+		if isHandleType(path+"."+name) && args.Len() == 1 {
+			return mir.Handle(&pb.tab, path+"."+name, args[0])
 		}
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
@@ -161,7 +161,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:" + path + "." + name)) {
+				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
 					try hostType(pb, dep, name)
 				}
 				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})

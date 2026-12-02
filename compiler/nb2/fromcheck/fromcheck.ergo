@@ -72,11 +72,11 @@ type Pb {
 	rows    Map[string, nativert.Row],
 	// owed counts the nodes handleCallType and localType typed (Types the
 	// checker owes).
-	owed    int,
+	owed int,
 	// self is the provider type a member law runs at (BindSelf), -1 when
 	// none; ops are the provider's function for each operation name.
-	self    int,
-	ops     Map[string, OpImpl],
+	self int,
+	ops  Map[string, OpImpl],
 }
 
 // OpImpl is the provider's function of one operation: function fn of

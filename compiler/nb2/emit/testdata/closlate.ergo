@@ -3,11 +3,11 @@
 // closure sees the later value.
 func Main(argc int) int {
 	let mut w = argc + 8
-	let f = func(x int) int { x * 10 + w }
+	let f = func(x int) int { x*10 + w }
 	w = w * 5
 	let a = f(1)
 	for i in 0..3 {
 		w = w + i
 	}
-	a * 1000 + f(2)
+	a*1000 + f(2)
 }

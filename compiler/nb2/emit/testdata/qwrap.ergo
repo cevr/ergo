@@ -10,7 +10,7 @@ type Pool { q queue.Queue[Job], label string }
 
 func fill(p Pool, from int, count int) int {
 	let mut ok = 0
-	for i in from..from + count {
+	for i in from..from+count {
 		p.q.Offer(Job{name: "job-" + "\(i)", n: i}) catch {
 		case queue.Full:
 			continue
@@ -35,7 +35,7 @@ func Main(argc int) string {
 	let copies = []Pool{p, p}
 	let mut log = ""
 	for round in 0..7 {
-		let got = fill(copies[round % 2], round * 10, 2 + argc)
+		let got = fill(copies[round%2], round*10, 2+argc)
 		log = log + "\(got)" + take(p.q) + ","
 	}
 	let left = queue.New[Job](4)

@@ -9,5 +9,5 @@ func pick(n int) int {
 }
 
 func Main(argc int) int {
-	pick(argc) + pick(argc - 5)
+	pick(argc) + pick(argc-5)
 }

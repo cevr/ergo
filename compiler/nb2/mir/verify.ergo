@@ -22,7 +22,7 @@ func Verify(p Program, fi int) []string {
 			if x.Op == OLabel && i != blk.Start {
 				errs = errs.Append("\(f.Name): label \(x.A) inside a block")
 			}
-			if IsTerm(x) != (i == blk.End - 1) {
+			if IsTerm(x) != (i == blk.End-1) {
 				errs = errs.Append("\(f.Name): block \(b): op \(x.Op) at \(i) is \(if IsTerm(x) { "a terminator before the end" } else { "no terminator at the end" })")
 			}
 			for l in Succs(x) {

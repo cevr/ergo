@@ -9,7 +9,7 @@ func Main(argc int) int {
 	let z32 = float32(argc - argc)
 	let mut acc = 0
 	for x in []float64{z, -z, -(-z), float64(-z32), z * -1.0} {
-		acc = acc * 2 + (if math.Atan2(x, -1.0) < 0.0 { 1 } else { 0 })
+		acc = acc*2 + (if math.Atan2(x, -1.0) < 0.0 { 1 } else { 0 })
 	}
 	acc
 }

@@ -385,7 +385,7 @@ func mutArgRoots(fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int {
 	}
 	let mut out = []int{}
 	for i, a in args {
-		if i + 3 <= ops.Len() - 1 && store.KindOfType(s, ops[i]) == store.KPointer {
+		if i+3 <= ops.Len()-1 && store.KindOfType(s, ops[i]) == store.KPointer {
 			out = out.Concat(placeRoots(fb, a))
 		}
 	}

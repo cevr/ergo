@@ -8,13 +8,13 @@ import option
 // not be (a start entry deleted and put back counts as inserted, so Go
 // may visit it again); every other start entry is visited. Prints how many seeds keep
 // the rule and the facts every run fixes.
-func op(seed int, k int) int { ((k + 1) * (seed + 3) + seed / 7) % 5 }
+func op(seed int, k int) int { ((k+1)*(seed+3) + seed/7) % 5 }
 
 func turns(seed int) []int {
-	let n = 6 + seed % 7
+	let n = 6 + seed%7
 	let mut m = Map[int, int]{}
 	for i in 0..n {
-		m = m.Put(i, i * 10)
+		m = m.Put(i, i*10)
 	}
 	let mut out = []int{}
 	for k, v in m {
@@ -25,9 +25,9 @@ func turns(seed int) []int {
 		} else if o == 1 {
 			m = m.Delete((k + 1) % n)
 		} else if o == 2 {
-			m = m.Put(k + 100, k)
+			m = m.Put(k+100, k)
 		} else if o == 3 {
-			m = m.Put((k + 2) % n, 1000 + k)
+			m = m.Put((k+2)%n, 1000+k)
 		}
 	}
 	out
@@ -35,17 +35,17 @@ func turns(seed int) []int {
 
 // keepsRule replays the turns (key, value pairs) on a model Map and checks Go's rule.
 func keepsRule(seed int, out []int) bool {
-	let n = 6 + seed % 7
+	let n = 6 + seed%7
 	let mut cur = Map[int, int]{}
 	for i in 0..n {
-		cur = cur.Put(i, i * 10)
+		cur = cur.Put(i, i*10)
 	}
 	let mut seen = Map[int, bool]{}
 	let mut gone = Map[int, bool]{}
 	let mut since = Map[int, bool]{}
-	for j in 0..out.Len() / 2 {
-		let k = out[2 * j]
-		let v = out[2 * j + 1]
+	for j in 0..out.Len()/2 {
+		let k = out[2*j]
+		let v = out[2*j+1]
 		if since.Get(k) != option.None {
 			return false
 		}
@@ -66,12 +66,12 @@ func keepsRule(seed int, out []int) bool {
 			since = since.Delete(k)
 		} else if o == 1 {
 			cur = cur.Delete((k + 1) % n)
-			gone = gone.Put((k + 1) % n, true)
+			gone = gone.Put((k+1)%n, true)
 			since = since.Delete((k + 1) % n)
 		} else if o == 2 {
-			cur = cur.Put(k + 100, k)
+			cur = cur.Put(k+100, k)
 		} else if o == 3 {
-			cur = cur.Put((k + 2) % n, 1000 + k)
+			cur = cur.Put((k+2)%n, 1000+k)
 		}
 	}
 	for i in 0..n {
@@ -87,10 +87,10 @@ func Main(argc int) string {
 	let mut starts = 0
 	for seed in 0..60 {
 		let out = turns(seed + argc - 1)
-		if keepsRule(seed + argc - 1, out) {
+		if keepsRule(seed+argc-1, out) {
 			good = good + 1
 		}
-		starts = starts + 6 + (seed + argc - 1) % 7
+		starts = starts + 6 + (seed+argc-1)%7
 	}
 	"\(good) of 60, \(starts) start entries"
 }

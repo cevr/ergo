@@ -7,8 +7,8 @@ func inner(argc int) []int {
 	let mut m = Map[string, []int]{}
 	for i in 0..5 {
 		let mut row = []int{}
-		for j in 0..i + 1 {
-			row = row.Append(i * 10 + j + argc)
+		for j in 0..i+1 {
+			row = row.Append(i*10 + j + argc)
 		}
 		outer = outer.Append(row)
 		m = m.Put("k\(i)", row)
@@ -27,7 +27,7 @@ func Main(argc int) string {
 	let xs = inner(argc)
 	let mut sum = 0
 	for x in xs {
-		sum = sum * 7 + x
+		sum = sum*7 + x
 	}
-	"\(sum) \(xs.Len()) \(xs[0]) \(xs[xs.Len() - 1])"
+	"\(sum) \(xs.Len()) \(xs[0]) \(xs[xs.Len()-1])"
 }

@@ -235,7 +235,7 @@ law HandBackMovesTheStage(tag int) {
 		ReportSession{..report, Session: "impl2", Rev: 1, Ended: option.Some{lawAt(180)}, Verdict: option.Some{"ready"}},
 	}
 	for i, r in steps {
-		s = lawApply(s, lawEnv("r-\(i)", "host", i + 1, r))
+		s = lawApply(s, lawEnv("r-\(i)", "host", i+1, r))
 		match UnitByKey(s, key) {
 		case option.Some[Unit] as u:
 			stages = stages.Append(StageOf(u.Value))

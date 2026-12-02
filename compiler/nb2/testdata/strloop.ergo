@@ -8,7 +8,7 @@ func Main(argc int) string {
 	}
 	let mut total = 0
 	for o in olds {
-		total = total * 3 + o.Len()
+		total = total*3 + o.Len()
 	}
-	"\(total) \(s.Len()) \(olds[5]) \(s[s.Len() - 3:s.Len()]) \(olds[0])\(argc)"
+	"\(total) \(s.Len()) \(olds[5]) \(s[s.Len()-3 : s.Len()]) \(olds[0])\(argc)"
 }

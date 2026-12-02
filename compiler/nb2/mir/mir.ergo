@@ -587,7 +587,7 @@ func LayoutKey(t Table, i int) string { layoutKey(t, i, []int{}) }
 func layoutKey(t Table, i int, seen []int) string {
 	for j, s in seen {
 		if s == i {
-			return "@\(seen.Len()-j)"
+			return "@\(seen.Len() - j)"
 		}
 	}
 	let ty = t.Types[i]
@@ -638,12 +638,12 @@ func ShownName(t Type, entry string) string {
 	let root = if dot < 0 { "" } else { entry[0:dot] }
 	let at = strings.Index(t.Key, "[")
 	let key = if at < 0 { t.Key } else { t.Key[0:at] }
-	if !strings.HasSuffix(key, "." + t.Name) {
+	if !strings.HasSuffix(key, "."+t.Name) {
 		return t.Name
 	}
 	let path = key[0 : key.Len()-t.Name.Len()-1]
 	if path == root {
 		return t.Name
 	}
-	path[strings.LastIndex(path, "/")+1 : path.Len()] + "." + t.Name
+	path[strings.LastIndex(path, "/")+1:path.Len()] + "." + t.Name
 }
