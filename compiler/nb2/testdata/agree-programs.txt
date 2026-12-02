@@ -23,6 +23,7 @@ failstmt=compiler/nb2/testdata/failstmt.ergo
 fallibletail=compiler/nb2/testdata/fallibletail.ergo
 filepaths=compiler/nb2/testdata/filepaths.ergo
 floats=compiler/nb2/emit/testdata/floats.ergo
+floattext=compiler/nb2/testdata/floattext.ergo
 fnan=compiler/nb2/emit/testdata/fnan.ergo
 fnarrow=compiler/nb2/emit/testdata/fnarrow.ergo
 fneg=compiler/nb2/emit/testdata/fneg.ergo

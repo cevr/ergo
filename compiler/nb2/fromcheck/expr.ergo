@@ -586,7 +586,43 @@ func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: "btoa"})
 		return d
 	}
+	if t.Kind == mir.KFloat {
+		return try floatText(pb, fb, l, t.Width)
+	}
 	refuse("interpolation: a value of \(t.Name)")
+}
+
+// floatText is the float l as interpolation writes it: the Go route's
+// strconv.FormatFloat(f, 'g', -1, bits), lowered through that call's
+// native.externs row to the std function it names (one algorithm, in
+// Ergo, on every tier). A program that loads no std/strconv is refused by
+// name.
+func floatText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let target = "strconv.FormatFloat"
+	let row = try rowFor(pb, target)
+	if row.Package == "" {
+		return refuse("interpolation: the \(target) row names no std function")
+	}
+	if pb.index.Get(row.Package) == option.None {
+		return refuse("interpolation: a float's text is \(row.Package).\(row.Function) (the \(target) row), and the program loads no \(row.Package): import it")
+	}
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let f64 = mir.Float(&pb.tab, 8)
+	let x = if fb.locals[l] == f64 {
+		l
+	} else {
+		let c = newLocal(fb, f64)
+		emit(fb, ins(mir.OConv, c, l, -1, -1))
+		c
+	}
+	let g = constInt(fb, mir.Int(&pb.tab, 1, false), 103)
+	let prec = constInt(fb, mir.TInt, -1)
+	let bits = constInt(fb, mir.TInt, width * 8)
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{x, g, prec, bits}})
+	d
 }
 
 func unescapeSegment(tk uint8, raw string) string {
