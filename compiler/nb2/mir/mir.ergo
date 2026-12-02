@@ -111,6 +111,10 @@ let OBytesText = uint8(77)
 let OBytesAppendStr = uint8(78)
 let OBytesAppendFrom = uint8(79)
 let OSliceGrow = uint8(80)
+let ODup = uint8(81)
+let ODrop = uint8(82)
+let OShare = uint8(83)
+let OIsUnique = uint8(84)
 
 // Binary operators (OBin's C).
 let BAdd = 1

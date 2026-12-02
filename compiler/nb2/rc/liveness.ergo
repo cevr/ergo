@@ -1,0 +1,201 @@
+import compiler/nb2/mir
+
+func isCounted(t mir.Table, f mir.Func, loc int) bool {
+	if loc < 0 || loc >= f.Locals.Len() {
+		return false
+	}
+	let ty = f.Locals[loc]
+	ty >= 0 && ty < t.Types.Len() && t.Types[ty].Desc.Drop
+}
+
+func addLoc(xs []int, x int) []int {
+	if x < 0 {
+		return xs
+	}
+	xs.Append(x)
+}
+
+func insUses(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef {
+		return []int{}
+	}
+	if op == mir.ORet {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OFail || op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
+	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
+		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
+	}
+	if op == mir.OSetField {
+		return addLoc(addLoc([]int{}, ins.D), ins.A)
+	}
+	if op == mir.OSetIndex {
+		return addLoc(addLoc(addLoc([]int{}, ins.D), ins.A), ins.B)
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+		return ins.Xs
+	}
+	if op == mir.OCallValue {
+		let mut out = addLoc([]int{}, ins.A)
+		for x in ins.Xs {
+			out = addLoc(out, x)
+		}
+		return out
+	}
+	[]int{}
+}
+
+func insConsumes(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSetField || op == mir.OSetIndex || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OAppend {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
+	if op == mir.OMapPut {
+		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
+	}
+	if op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OCallValue {
+		return ins.Xs
+	}
+	[]int{}
+}
+
+func insBorrows(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OSetField {
+		return addLoc([]int{}, ins.D)
+	}
+	if op == mir.OSetIndex {
+		return addLoc(addLoc([]int{}, ins.D), ins.B)
+	}
+	if op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		return addLoc([]int{}, ins.B)
+	}
+	if op == mir.OBytesAppendFrom {
+		return addLoc(addLoc([]int{}, ins.B), ins.C)
+	}
+	if op == mir.OCallValue {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall {
+		return []int{}
+	}
+	insUses(ins)
+}
+
+func insDef(ins mir.Ins) int {
+	if ins.Op == mir.OSetField || ins.Op == mir.OSetIndex {
+		return -1
+	}
+	ins.D
+}
+
+type liveness {
+	liveIn  [][]bool,
+	liveOut [][]bool,
+}
+
+func newBoolVec(n int) []bool {
+	let mut v = []bool{}
+	for _ in 0..n {
+		v = v.Append(false)
+	}
+	v
+}
+
+func cloneBoolVec(v []bool) []bool {
+	let mut out = []bool{}
+	for b in v {
+		out = out.Append(b)
+	}
+	out
+}
+
+func computeLiveness(t mir.Table, f mir.Func, g cfg) liveness {
+	let nb = g.blocks.Len()
+	let nl = f.Locals.Len()
+	let mut counted = newBoolVec(nl)
+	for i in 0..nl {
+		counted[i] = isCounted(t, f, i)
+	}
+	let mut liveIn = [][]bool{}
+	let mut liveOut = [][]bool{}
+	for _ in 0..nb {
+		liveIn = liveIn.Append(newBoolVec(nl))
+		liveOut = liveOut.Append(newBoolVec(nl))
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !g.reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			let b = g.blocks[bi]
+			let mut outV = newBoolVec(nl)
+			if b.failCall {
+				let callIns = f.Code[b.end-1]
+				if b.normSucc >= 0 {
+					let ns = b.normSucc
+					for l in 0..nl {
+						if liveIn[ns][l] && l != callIns.D {
+							outV[l] = true
+						}
+					}
+				}
+				if b.failSucc >= 0 {
+					let fs = b.failSucc
+					for l in 0..nl {
+						if liveIn[fs][l] && l != callIns.C {
+							outV[l] = true
+						}
+					}
+				}
+			} else {
+				for s in b.succs {
+					for l in 0..nl {
+						if liveIn[s][l] {
+							outV[l] = true
+						}
+					}
+				}
+			}
+			let mut cur = cloneBoolVec(outV)
+			let mut k = b.end - 1
+			for k >= b.start {
+				let ins = f.Code[k]
+				if !(b.failCall && k == b.end-1) {
+					let d = insDef(ins)
+					if d >= 0 && d < nl {
+						cur[d] = false
+					}
+				}
+				for u in insUses(ins) {
+					if u >= 0 && u < nl && counted[u] {
+						cur[u] = true
+					}
+				}
+				k = k - 1
+			}
+			for l in 0..nl {
+				if outV[l] != liveOut[bi][l] || cur[l] != liveIn[bi][l] {
+					changed = true
+				}
+			}
+			liveOut[bi] = outV
+			liveIn[bi] = cur
+			bi = bi - 1
+		}
+	}
+	liveness{liveIn: liveIn, liveOut: liveOut}
+}

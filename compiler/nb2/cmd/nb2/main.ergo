@@ -28,6 +28,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import filepath
 import fs
 import io
@@ -117,6 +118,12 @@ func observe(prog mir.Program, result string) string {
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	let r = interp.Call(&m, prog.Entry, args)
 	let out = m.Out.String()
+	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
+		let rcErr = interp.CheckRC(rc.Insert(prog), args, r, out)
+		if rcErr != "" {
+			return "rc-error " + rcErr
+		}
+	}
 	if result != "main" {
 		if r.Kind == interp.RDefect {
 			return if strings.HasPrefix(r.Msg, "panic: ") { "defect" } else { "refused " + r.Msg }
