@@ -368,8 +368,12 @@ func runtimeObjects(dir string) [][]byte fails os.Exit needs exec.Runner | fs.Fi
 			continue
 		}
 		let res = exec.Runner.Run(exec.New("cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", obj, src})).WithDir(dir)) catch {
-		case exec.NotFound, exec.Denied, exec.Failed:
-			return os.Exit{Code: 1, Message: "nb2: the runtime is compiled by cc, and cc did not run"}
+		case exec.NotFound:
+			return os.Exit{Code: 1, Message: "nb2: the runtime is compiled by cc, and no cc is on the PATH"}
+		case exec.Denied as d:
+			return os.Exit{Code: 1, Message: "nb2: cc: \(d.Name): execution denied"}
+		case exec.Failed as f:
+			return os.Exit{Code: 1, Message: "nb2: cc: \(f.Name): \(f.Reason)"}
 		}
 		if res.Status != 0 {
 			return os.Exit{Code: 1, Message: "nb2: cc \(s.Name): " + strings.TrimSpace(res.Stderr)}
@@ -537,7 +541,7 @@ func causeKey(why string) string {
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())) } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()
