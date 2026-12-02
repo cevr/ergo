@@ -20,16 +20,9 @@ func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	try retValue(pb, fb, v)
 }
 
-// retValue returns l: as the result when it is (or widens to) the
-// result's type, else as the failure of the function's fails row it is.
+// retValue returns l as the result, widened to the result's type (a
+// failure is written fail, q106: failLocal).
 func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
-	let have = fb.locals[l]
-	for i, f in fb.failset {
-		if have == f && have != fb.result {
-			emit(fb, ins(mir.OFail, -1, l, i, -1))
-			return
-		}
-	}
 	let r = try coerce(pb, fb, l, fb.result)
 	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
 }
@@ -171,8 +164,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 				try failLocal(pb, fb, v)
 				return
 			}
-			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
-			let v = try lowerExpr(pb, fb, x.Value, want)
+			let v = try lowerExpr(pb, fb, x.Value, fb.result)
 			try retValue(pb, fb, v)
 		case option.None:
 			emit(fb, ins(mir.ORet, -1, -1, -1, -1))

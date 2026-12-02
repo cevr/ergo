@@ -22,7 +22,7 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut missing = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{}}
 	for st in w.sites {
-		if st.lit || isUnhandled(st.kind) || st.kind == kInfallible {
+		if st.lit || isUnhandled(st.kind) || st.kind == kInfallible || st.kind == kImplicitFail {
 			continue
 		}
 		let mk = if st.kind == kUsesAt { kUses } else { st.kind }
@@ -45,6 +45,10 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
 		if st.kind == kInfallible {
 			out = out.Append(infallible(f.File, at, length))
+			continue
+		}
+		if st.kind == kImplicitFail {
+			out = out.Append(implicitFail(s, names, p, f, at, length, st))
 			continue
 		}
 		if isUnhandled(st.kind) {
@@ -74,6 +78,12 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	out
 }
 
+// implicitFail is the S108 of an error value a function with no result
+// gives back (kImplicitFail; q106).
+func implicitFail(s store.Store, names types.Names, p syntax.Parsed, f expr.Fn, at int, length int, st site) diag.Diag {
+	diag.Diag{File: f.File, Offset: at, Length: length, Code: "S108", Message: "\(types.RowText(s, names, st.extra)) is a failure here, and \(types.NameText(p, f.Name)) returns no value: write fail to fail with it (q106; rows.md, Error rows 4)"}
+}
+
 // reportTest is the diagnostics of the sites of the test f's body: a test
 // has no clause to write (pend asks for one only of a function), so its
 // messages end at the row.
@@ -92,6 +102,10 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 		let at = syntax.NodePos(p, st.at)
 		if st.kind == kInfallible {
 			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at))))
+			continue
+		}
+		if st.kind == kImplicitFail {
+			out = out.Append(implicitFail(s, names, p, f, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
 			continue
 		}
 		if isUnhandled(st.kind) {

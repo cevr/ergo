@@ -56,6 +56,10 @@ let kUsesAt = 4
 let kCaughtArg = 5
 let kCaughtArgOnly = 6
 
+// kImplicitFail is an error value a function with no result returns or
+// yields: failing is written fail (q106), so it is S108.
+let kImplicitFail = 7
+
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
 type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, block bool, depth int, decl []dense.ID[store.TKey] }
@@ -82,7 +86,6 @@ type rowEnv {
 	provides   []expr.DecodeRow,
 	failures   []dense.ID[store.TKey],
 	failureSet Map[uint32, bool],
-	recSet     Map[string, bool],
 	// facts is whether the pass records with facts (RowsAndWiths): it
 	// then also walks law bodies, for their withs only.
 	facts bool,
@@ -285,12 +288,6 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		}
 	}
 	let (failures, failureSet, errSteps) = errorTypes(s, k)
-	let mut recSet = Map[string, bool]{}
-	for r in k.Recs {
-		if !r.Op {
-			recSet[r.Name] = true
-		}
-	}
 	let base = addSat(addSat(store.PoolSpent(s), uint32(expr.Steps(t))), errSteps)
 	let mut items = []declItem{}
 	for idx, f in k.Fns {
@@ -334,7 +331,6 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		provides:   t.Provides,
 		failures:   failures,
 		failureSet: failureSet,
-		recSet:     recSet,
 		facts:      facts,
 	}
 	if base > limit {
@@ -618,7 +614,7 @@ func tailStmt(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 		if syntax.KindOf(tr, y) == syntax.KIfStmt || syntax.KindOf(tr, y) == syntax.KSwitchStmt || syntax.KindOf(tr, y) == syntax.KTypeSwitchStmt {
 			tailStmt(env, w, s, k, y)
 		} else {
-			valueAt(env, w, s, k, es.X, es.X)
+			valueAt(env, w, s, k, es.X, es.X, true)
 		}
 	case syntax.IfStmt as is:
 		walk(env, w, s, k, is.Cond)
@@ -666,32 +662,27 @@ func clauses(env rowEnv, w mut walker, s store.Store, k expr.Pkg, l syntax.List)
 }
 
 // valueAt walks x, a value that leaves the body (returned or its tail):
-// when x is a call that can fail, its failure escapes at at.
-func valueAt(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
+// when x is a call that can fail, its failure escapes at at; when exit,
+// an error value given back by a function with no result is refused
+// (unitExit).
+func valueAt(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], at dense.ID[syntax.Node], exit bool) {
 	let tr = k.Parsed[w.file].Tree
 	let y = un(tr, x)
+	if exit {
+		unitExit(env, w, s, k, x)
+	}
 	if syntax.KindOf(tr, y) == syntax.KCallExpr {
 		call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{Value: at})
 	} else {
 		walk(env, w, s, k, x)
-		errorValue(env, w, s, k, x, at)
 	}
 }
 
-// errorValue records the escape of x, a value that leaves the body at at,
-// when it is of an error type (stmt.go returnedErrorRow): a failure, not
-// the success value. This part reads a function whose one result is no
-// union and no type parameter: a result that is the value's own type
-// makes it the success value (a constructor, K1); a union result may take
-// it as a variant (variantExit), which this part does not decide.
-func errorValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
-	if w.lit || w.meter.Out {
-		return
-	}
-	let r = match w.result {
-	case option.Some[dense.ID[store.TKey]] as r:
-		r.Value
-	case option.None:
+// unitExit records x, an error value that a function with no result
+// returns or yields, as kImplicitFail (q106; touched for FAIL-EXPLICIT):
+// failing is written fail.
+func unitExit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
+	if w.lit || w.meter.Out || isSome(w.result) {
 		return
 	}
 	let n = bind.PNodeOf(k.Ps, w.file, un(k.Parsed[w.file].Tree, x))
@@ -700,18 +691,9 @@ func errorValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 	}
 	match dense.Unpack(dense.Of(env.types, n)) {
 	case option.Some[dense.ID[store.TKey]] as ty:
-		let t = ty.Value
-		if t == r || !isSome(env.failureSet.Get(uint32(dense.Index(t)))) {
-			return
+		if isSome(env.failureSet.Get(uint32(dense.Index(ty.Value)))) {
+			w.sites = w.sites.Append(site{at: x, kind: kImplicitFail, extra: []dense.ID[store.TKey]{ty.Value}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 		}
-		let rk = store.KindOfType(s, r)
-		if rk == store.KNamed && !isSome(env.recSet.Get(store.TypeNameText(s, store.ArgOf(s, r)))) {
-			return
-		}
-		if rk != store.KBasic && rk != store.KNamed && rk != store.KSlice && rk != store.KMap {
-			return
-		}
-		escape(w, at, []dense.ID[store.TKey]{t})
 	case option.None:
 	}
 }
@@ -847,14 +829,14 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				failValue(env, w, s, k, r.Value)
 				return
 			}
-			valueAt(env, w, s, k, r.Value, r.Value)
+			valueAt(env, w, s, k, r.Value, r.Value, true)
 		case option.None:
 		}
 		return
 	}
 	if kind == syntax.KDieStmt {
 		let d = syntax.DieStmtOf(tr, x)
-		valueAt(env, w, s, k, d.X, d.X)
+		valueAt(env, w, s, k, d.X, d.X, false)
 		return
 	}
 	for c in syntax.Children(tr, x, []uint32{}) {
@@ -1306,6 +1288,77 @@ func runRowsSrc(src string, limit uint32, threads int) (int, uint32, []diag.Diag
 	let (ds, verdict) = RowsWithLimit(s, k, t, limit, threads)
 	let floor = addSat(store.PoolSpent(s), uint32(expr.Steps(t)))
 	(packageNodes(k), floor, ds, verdict)
+}
+
+// failShapeSrc is a function f with no error row whose one exit gives
+// back F{} (form 0: return, 1: fail) under the result shape: 0 int, 1 F,
+// 2 a union naming F as a variant, 3 G (another error type), 4 none.
+func failShapeSrc(form int, shape int) string {
+	let res = if shape == 0 { " int" } else if shape == 1 { " F" } else if shape == 2 { " U" } else if shape == 3 { " G" } else { "" }
+	let word = if form == 0 { "return" } else { "fail" }
+	"type F { A int }\ntype G { B int }\ntype Other { N int }\ntype U = F | Other\nfunc seed(b bool) fails F | G {\n\tif b {\n\t\tfail F{A: 1}\n\t}\n\tfail G{B: 2}\n}\nfunc f()" + res + " {\n\t" + word + " F{A: 3}\n}\n"
+}
+
+// failDiags is the typer's and the rows' diagnostics of src.
+func failDiags(src string) ([]expr.LookupDiag, []diag.Diag) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (ds, _) = RowsWithLimit(s, k, t, uint32(4294967295), 1)
+	(t.LookupDiags, ds)
+}
+
+// failVerdict is the codes of failDiags(src).
+func failVerdict(src string) []string {
+	let (ls, ds) = failDiags(src)
+	let mut out = []string{}
+	for d in ls {
+		out = out.Append(d.Code)
+	}
+	for d in ds {
+		out = out.Append(d.Code)
+	}
+	out
+}
+
+// The implicit form in a function with no result names fail, at the value.
+test ImplicitFailInAUnitFunctionSaysWriteFail {
+	let src = failShapeSrc(0, 4)
+	let (ls, ds) = failDiags(src)
+	assert ls.Len() == 0
+	assert ds.Len() == 1
+	assert ds[0].Code == "S108"
+	assert ds[0].Message == "F is a failure here, and f returns no value: write fail to fail with it (q106; rows.md, Error rows 4)"
+	assert ds[0].Offset == strings.LastIndex(src, "F{A: 3}")
+}
+
+// The implicit form in an int function names fail, at the value.
+test ImplicitFailInAnIntFunctionSaysWriteFail {
+	let (ls, ds) = failDiags(failShapeSrc(0, 0))
+	assert ds.Len() == 0
+	assert ls.Len() == 1
+	assert ls[0].Code == "S108"
+	assert ls[0].Message == "F is a failure here, not a value of int: write fail to fail with it (q106; rows.md, Error rows 4)"
+}
+
+// An error value F{} given back by return is the function's value only
+// when the result is F or a union naming F as a variant (q106); anywhere
+// else it is S108, never a failure. fail F{} always fails: with no error
+// row, S101 at f, and never S108.
+law ReturnIsAValueAndFailFails(n int) {
+	let form = ((n % 2) + 2) % 2
+	let shape = (((n / 2) % 5) + 5) % 5
+	let codes = failVerdict(failShapeSrc(form, shape))
+	if form == 1 {
+		return codes.Len() == 1 && codes[0] == "S101"
+	}
+	if shape == 1 || shape == 2 {
+		return codes.Len() == 0
+	}
+	codes.Len() == 1 && codes[0] == "S108"
 }
 
 func rowShapeSrc(m int) string {
