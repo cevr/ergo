@@ -190,6 +190,14 @@ func pureExtern(name string, ns []int, fs []float64) option.Option[(int, float64
 	case "ergo_std_fma":
 		// x*y + z rounded once, as ergo_std.c's software form and Go's.
 		option.Some[(int, float64)]{Value: (0, math.FMA(fs[0], fs[1], fs[2]))}
+	case "ergo_std_float64_bits":
+		option.Some[(int, float64)]{Value: (float64Bits(fs[0]), 0.0)}
+	case "ergo_std_float64_frombits":
+		option.Some[(int, float64)]{Value: (0, float64FromBits(ns[0]))}
+	case "ergo_std_float32_bits":
+		option.Some[(int, float64)]{Value: (float32Bits(fs[0]), 0.0)}
+	case "ergo_std_float32_frombits":
+		option.Some[(int, float64)]{Value: (0, float32FromBits(ns[0]))}
 	case "ergo_std_ones_count64":
 		option.Some[(int, float64)]{Value: (bits.OnesCount64(uint64(ns[0])), 0.0)}
 	case "ergo_std_leading_zeros64":
