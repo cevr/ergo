@@ -24,6 +24,58 @@ func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	false
 }
 
+func rcNeedsInlineWalk(t mir.Table, ty int, seen []int) bool {
+	if tdHasInt(seen, ty) {
+		return false
+	}
+	let lt = t.Types[ty]
+	if lt.Kind == mir.KUnion || lt.Kind == mir.KFunc {
+		return lt.Desc.Drop
+	}
+	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
+		let next = seen.Append(ty)
+		for f in lt.Fields {
+			if rcNeedsInlineWalk(t, f.T, next) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// closureShareSym is the symbol of the local routine that marks a closure
+// cell shared via ergo_rc_share and, when it transitions from unshared to
+// shared and holds a captures descriptor in word 1, marks its captures
+// at byte 16 shared via ergo_desc_share. Emitted once per object.
+func closureShareSym(c mut Ctx) uint32 fails NotEmitted {
+	let name = c.Obj.Names.Intern("nb2.closure.share")
+	for i in 0..c.Obj.SymNameID.Len() {
+		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
+			return uint32(i)
+		}
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.closure.share", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	let r = c.regs
+	objfmt.Open(&a, shape)
+	let done = a.Label()
+	a.Store(r.args[0], r.frame, -8, 8)
+	a.Call(rtSym(c, "ergo_rc_share"))
+	a.CompareImm(r.rets[0], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	a.Load(r.args[1], r.frame, -8, 8, false)
+	a.Load(r.args[0], r.args[1], 8, 8, false)
+	a.CompareImm(r.args[0], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	a.ArithImm(objfmt.ArithAdd, r.args[1], 16)
+	a.Call(rtSym(c, "ergo_desc_share"))
+	a.Place(done)
+	objfmt.Close(&a, shape)
+	try place(c, &a, sym)
+	sym
+}
+
 func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) fails NotEmitted {
 	if baseOff == 0 {
 		try callC(c, e, rtSym(c, sym), []CArg{ArgSym{Sym: descSym}, ArgAddr{V: v}}, NoResult)
@@ -121,7 +173,7 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
-		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+		if !rcNeedsInlineWalk(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
 			try rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
 			return
@@ -158,7 +210,12 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KFunc {
+	if k == mir.KFunc {
+		let shareFn = try closureShareSym(c)
+		try callC(c, e, shareFn, []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if k == mir.KString {
 		try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
@@ -182,7 +239,7 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
-		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+		if !rcNeedsInlineWalk(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
 			try rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
 			return

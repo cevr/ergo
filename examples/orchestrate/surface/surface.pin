@@ -40,6 +40,8 @@ cli decision-record -status string | input.Status (json.Optional[string]) (optio
 cli decision-record -supersedes string | input.Supersedes (json.Optional[string]) (optional)
 cli decision-record -title string | input.Title (string) (required)
 cli decision-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli dock -repo string | input.Repo (json.Optional[string]) (optional)
+cli dock -run string | input.Run (json.Optional[string]) (optional)
 cli edge-add -actor string | input.Actor (string) (required)
 cli edge-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli edge-add -next string | input.Next (string) (required)
@@ -305,6 +307,8 @@ mcp decision-record status {"type":"string"}
 mcp decision-record supersedes {"type":"string"}
 mcp decision-record title {"type":"string"} required
 mcp decision-record unitID {"type":"string"}
+mcp dock repo {"type":"string"}
+mcp dock run {"type":"string"}
 mcp edge-add actor {"type":"string"} required
 mcp edge-add commandID {"type":"string"} required
 mcp edge-add next {"type":"string"} required

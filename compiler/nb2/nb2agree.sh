@@ -15,7 +15,29 @@ out=${1:?usage: nb2agree.sh OUT}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
-"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -pkg hello=examples/native-hello/hello/hello.ergo -pkg retconst=compiler/nb2/emit/testdata/const.ergo -pkg arith=compiler/nb2/emit/testdata/arith.ergo -pkg divzero=compiler/nb2/emit/testdata/divzero.ergo -pkg minint=compiler/nb2/emit/testdata/minint.ergo -pkg shifts=compiler/nb2/emit/testdata/shifts.ergo -pkg negshift=compiler/nb2/emit/testdata/negshift.ergo -pkg floats=compiler/nb2/emit/testdata/floats.ergo -pkg strret=compiler/nb2/emit/testdata/strret.ergo -pkg strslice=compiler/nb2/emit/testdata/strslice.ergo -pkg fnarrow=compiler/nb2/emit/testdata/fnarrow.ergo -pkg fuint64=compiler/nb2/emit/testdata/fuint64.ergo -pkg fnan=compiler/nb2/emit/testdata/fnan.ergo -pkg bigframe=compiler/nb2/emit/testdata/bigframe.ergo -pkg strides=compiler/nb2/emit/testdata/strides.ergo -pkg padeq=compiler/nb2/emit/testdata/padeq.ergo -pkg unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo -pkg bytes256=compiler/nb2/emit/testdata/bytes256.ergo -pkg aliasing=compiler/nb2/emit/testdata/aliasing.ergo -pkg maporder=compiler/nb2/emit/testdata/maporder.ergo -pkg globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo -pkg manyargs=compiler/nb2/emit/testdata/manyargs.ergo -pkg recursion=compiler/nb2/emit/testdata/recursion.ergo -pkg failures=compiler/nb2/emit/testdata/failures.ergo -pkg closures=compiler/nb2/emit/testdata/closures.ergo -pkg mutargs=compiler/nb2/emit/testdata/mutargs.ergo -pkg litkeys=compiler/nb2/emit/testdata/litkeys.ergo -pkg fneg=compiler/nb2/emit/testdata/fneg.ergo -pkg fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo -pkg mutcall=compiler/nb2/testdata/mutcall.ergo -pkg arrays=compiler/nb2/testdata/arrays.ergo -pkg arraysoob=compiler/nb2/testdata/arraysoob.ergo -pkg unioneq=compiler/nb2/testdata/unioneq.ergo -pkg mapemptyfind=compiler/nb2/emit/testdata/mapemptyfind.ergo -pkg mapemptydel=compiler/nb2/emit/testdata/mapemptydel.ergo -pkg mapemptyrange=compiler/nb2/emit/testdata/mapemptyrange.ergo -pkg sliceooblen=compiler/nb2/emit/testdata/sliceooblen.ergo -pkg sliceemptyidx=compiler/nb2/emit/testdata/sliceemptyidx.ergo -pkg strooblen=compiler/nb2/emit/testdata/strooblen.ergo -pkg stremptyidx=compiler/nb2/emit/testdata/stremptyidx.ergo -pkg sliceeq=compiler/nb2/emit/testdata/sliceeq.ergo -pkg runetext=compiler/nb2/emit/testdata/runetext.ergo
+# The corpus's own programs: compiler/nb2/testdata/agree-programs.txt, one
+# NAME=PATH per line (# starts a comment); a missing file or a repeated
+# name fails the run.
+list="$root/compiler/nb2/testdata/agree-programs.txt"
+set --
+seen=" "
+while read -r spec; do
+	case "$spec" in '' | '#'*) continue ;; esac
+	name=${spec%%=*}
+	path=${spec#*=}
+	if [ ! -f "$root/$path" ]; then
+		echo "nb2agree: $list: no file $path" >&2
+		exit 2
+	fi
+	case "$seen" in *" $name "*)
+		echo "nb2agree: $list: the name $name repeats" >&2
+		exit 2
+		;;
+	esac
+	seen="$seen$name "
+	set -- "$@" -pkg "$name=$path"
+done <"$list"
+"$out/nb2" corpus -o "$out/corpus" -std "$root/std" "$@"
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
 observation() {

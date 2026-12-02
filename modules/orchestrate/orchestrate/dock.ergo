@@ -1,0 +1,183 @@
+import cmp
+import json
+import option
+import slices
+
+// DockRow is one row of the dock: a job (an agent session) or a shell, in fixed columns name, phase, agent, model, status and first start, each "" when empty, then the row's kind and where it comes from.
+type DockRow {
+	Name       string,
+	Phase      string,
+	Agent      string,
+	Model      string,
+	Status     string,
+	FirstStart string,
+	Kind       string,
+	Harness    string,
+	Session    string,
+	Repo       string,
+	Run        string,
+	Unit       string,
+}
+
+// DockInput lists the dock's rows, optionally of one repo and run.
+type DockInput {
+	Repo json.Optional[string],
+	Run  json.Optional[string],
+}
+
+// DockRows is one row per session, jobs and shells alike, ordered by first start (rows without one last) then session id, so a later report never moves a row. Phase is the unit's stage (implement, verify, land), "planning" or "closed"; Status is the verdict or outcome of an ended session, what a running session's unit waits on, or "running".
+func DockRows(state State, repo option.Option[string], run option.Option[string]) []DockRow {
+	let mut sessions = []Session{}
+	for _, s in state.Sessions {
+		if (repo == option.None || s.Repo == repo) && (run == option.None || s.Run == run) {
+			sessions = sessions.Append(s)
+		}
+	}
+	sessions = slices.SortFunc(sessions, func(a Session, b Session) int {
+		let byStart = cmp.Compare(dockStartKey(a), dockStartKey(b))
+		if byStart != 0 { byStart } else { cmp.Compare(a.ID, b.ID) }
+	})
+	let mut rows = []DockRow{}
+	for s in sessions {
+		rows = rows.Append(dockRow(state, s))
+	}
+	rows
+}
+
+func dockStartKey(s Session) int64 {
+	match s.FirstStart {
+	case option.Some[string] as f:
+		startUnix(f.Value)
+	case option.None:
+		9223372036854775807
+	}
+}
+
+func dockRow(state State, s Session) DockRow {
+	let unit = match SessionUnit(s) {
+	case option.Some[UnitKey] as k:
+		state.Units.Get(k.Value)
+	case option.None:
+		option.None
+	}
+	let phase = match unit {
+	case option.Some[Unit] as u:
+		match StageOf(u.Value) {
+		case option.Some[WorkStage] as st:
+			WorkStageName(st.Value)
+		case option.None:
+			if u.Value.Kind == KindPlanning { "planning" } else { UnitStatusName(u.Value.Status) }
+		}
+	case option.None:
+		""
+	}
+	DockRow{
+		Name:       blank(if s.Unit != option.None { s.Unit } else { option.Some[string]{s.ID} }),
+		Phase:      phase,
+		Agent:      blank(s.Agent),
+		Model:      blank(s.Model),
+		Status:     dockStatus(state, s),
+		FirstStart: blank(s.FirstStart),
+		Kind:       if blank(s.Harness) == "shell" { "shell" } else { "job" },
+		Harness:    blank(s.Harness),
+		Session:    s.ID,
+		Repo:       blank(s.Repo),
+		Run:        blank(s.Run),
+		Unit:       blank(s.Unit),
+	}
+}
+
+func blank(o option.Option[string]) string {
+	match o {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+func dockStatus(state State, s Session) string {
+	if s.Ended != option.None {
+		return if s.Verdict != option.None { blank(s.Verdict) } else if s.Outcome != option.None { blank(s.Outcome) } else { "ended" }
+	}
+	match SessionUnit(s) {
+	case option.Some[UnitKey] as k:
+		let mut waits = []EdgeKey{}
+		for ek, e in state.Edges {
+			if ek.Repo == k.Value.Repo && ek.Run == k.Value.Run && ek.Subject == k.Value.ID && e.MetAt == option.None {
+				waits = waits.Append(ek)
+			}
+		}
+		waits = slices.SortFunc(waits, func(a EdgeKey, b EdgeKey) int { cmp.Compare(a.On+" "+a.Ref, b.On+" "+b.Ref) })
+		if waits.Len() > 0 {
+			return "waits on \(waits[0].On) \(waits[0].Ref)"
+		}
+	case option.None:
+	}
+	"running"
+}
+
+// Dock reads the dock's rows from the store's state.
+func Dock(s Service, req DockInput) []DockRow fails InvalidInput | StoreFailed {
+	let repo = try optTextFilter("repo", req.Repo)
+	let run = try optTextFilter("run", req.Run)
+	DockRows(try s.store.Snapshot(), repo, run)
+}
+
+// DockKeepsItsOrder verifies that after every report of generated reports over three sessions, each starting no earlier than the reports before it, the dock is ordered by first start then session id, and that the rows already there keep their order: later activity never reorders the dock.
+law DockKeepsItsOrder(codes []int) {
+	let mut state = EmptyState()
+	let mut before = []string{}
+	for i, c in codes {
+		let a = ((c % 1000) + 1000) % 1000
+		let r = ReportSession{..lawReports([]int{a})[0], Session: "s-\(a % 3)", Started: option.Some[string]{lawAt((i + (a / 3) % 2) * 60)}}
+		state = lawApply(state, lawEnv("d-\(i)", "host", i, r))
+		let rows = DockRows(state, option.None, option.None)
+		let mut ids = []string{}
+		for row in rows {
+			ids = ids.Append(row.Session)
+		}
+		for j in 1..rows.Len() {
+			let prev = state.Sessions.Get(ids[j-1])
+			let cur = state.Sessions.Get(ids[j])
+			match (prev, cur) {
+			case (option.Some[Session] as p, option.Some[Session] as q):
+				if dockStartKey(p.Value) > dockStartKey(q.Value) || (dockStartKey(p.Value) == dockStartKey(q.Value) && p.Value.ID > q.Value.ID) {
+					return false
+				}
+			case _:
+				return false
+			}
+		}
+		let mut kept = []string{}
+		for id in ids {
+			if slices.Contains(before, id) {
+				kept = kept.Append(id)
+			}
+		}
+		if kept != before {
+			return false
+		}
+		before = ids
+	}
+	true
+}
+
+// DockStatusAlwaysKnown verifies that a dock row always says what its session does: running, what its unit waits on while an edge is open, its verdict once ended; that a shell reads kind shell and a job kind job; and that the model a session reported sits in the model column.
+law DockStatusAlwaysKnown(tag int) {
+	let key = UnitKey{Repo: "repo", Run: "run", ID: "u-\(tag)"}
+	let base = ReportSession{..lawReports([]int{0})[0], Session: "job", Repo: option.Some{"repo"}, Run: option.Some{"run"}, Unit: option.Some[string]{key.ID}, Ended: option.None, Outcome: option.None, Verdict: option.None, Model: option.Some{"opus"}, Harness: option.Some{"agy-subagent"}}
+	let mut s = lawApply(EmptyState(), lawEnv("open", "law", 0, OpenUnit{Key: key, Title: "U", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
+	s = lawApply(s, lawEnv("job-1", "host", 1, ReportSession{..base, Rev: 1}))
+	s = lawApply(s, lawEnv("shell-1", "host", 1, ReportSession{..base, Session: "sh", Rev: 1, Repo: option.None, Run: option.None, Unit: option.None, Model: option.None, Harness: option.Some{"shell"}}))
+	let running = DockRows(s, option.None, option.None)
+	s = lawApply(s, lawEnv("edge", "law", 2, AddEdge{Repo: "repo", Run: "run", Subject: key.ID, On: "owner", Ref: "1", Until: option.None, Why: "asks", Next: "go"}))
+	let waiting = DockRows(s, option.Some{"repo"}, option.None)
+	s = lawApply(s, lawEnv("job-2", "host", 3, ReportSession{..base, Rev: 2, Ended: option.Some{lawAt(60)}, Outcome: option.Some{"succeeded"}, Verdict: option.Some{"ready"}}))
+	let ended = DockRows(s, option.Some{"repo"}, option.None)
+		running.Len() == 2 &&
+		running[0].Status == "running" && running[0].Model == "opus" && running[0].Kind == "job" && running[0].Phase == "implement" &&
+		running[1].Kind == "shell" && running[1].Name == "sh" && running[1].Phase == "" && running[1].Model == "" &&
+		waiting.Len() == 1 && waiting[0].Status == "waits on owner 1" &&
+		ended.Len() == 1 && ended[0].Status == "ready" && ended[0].Phase == "verify"
+}
