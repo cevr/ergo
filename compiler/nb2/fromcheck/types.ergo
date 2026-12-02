@@ -187,7 +187,7 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 		}
 		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
-	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: shownName(pb, at, name), Fields: fs})
 	i
 }
 
@@ -207,8 +207,19 @@ func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKe
 		}
 		ts = ts.Append(vt)
 	}
-	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: name, Variants: ts})
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: shownName(pb, at, name), Variants: ts})
 	i
+}
+
+// shownName is the name a failure's text gives type name of package at,
+// as the Go route's: bare in the program's root package, else qualified
+// by the package's name (fs.NotFound).
+func shownName(pb mut Pb, at int, name string) string {
+	if at == pb.root {
+		return name
+	}
+	let path = pb.paths[at]
+	path[strings.LastIndex(path, "/")+1 : path.Len()] + "." + name
 }
 
 // known is the type of key when interned, refused when a type of key
