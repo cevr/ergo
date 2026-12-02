@@ -251,6 +251,44 @@ func rcEmitDropAtSym[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, ty int, b
 	refuse(*c, "drop", "drop of global \(lt.Name) (kind \(k))")
 }
 
+// rcEmitDropAtBase drops a counted value of type ty at address base+at by its
+// runtime type descriptor (ergo_desc_drop).
+func rcEmitDropAtBase[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let dSym = try TypeDescSym(c, ty)
+	e.AddrSym(c.regs.args[0], dSym, uint64(0))
+	if at == 0 {
+		e.Move(c.regs.args[1], base)
+	} else {
+		e.AddrOf(c.regs.args[1], base, at)
+	}
+	e.Call(rtSym(c, "ergo_desc_drop"))
+}
+
+// rcEmitExitGlobalsAndLeakCheck drops every counted global and, when checkLeak
+// is true, asserts ergo_alloc_stats().live_blocks == 0 using frame slot -96.
+func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLeak bool) fails NotEmitted {
+	for gi, gTy in c.P.Globals {
+		if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
+			try rcEmitDropAtSym(c, e, c.GlobalSyms[gi], gTy, 0)
+		}
+	}
+	if checkLeak {
+		e.AddrOf(c.regs.args[0], c.regs.frame, -96)
+		e.Call(rtSym(c, "ergo_alloc_stats"))
+		let t = scratch(*c, 0)
+		e.Load(t, c.regs.frame, -96, 8, false)
+		let ok = e.Label()
+		e.CompareImm(t, 0)
+		e.JumpIf(objfmt.CondEq, ok)
+		defect(c, e, "fatal error: rc: live blocks at exit")
+		e.Place(ok)
+	}
+}
+
 func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	if !lt.Desc.Drop {

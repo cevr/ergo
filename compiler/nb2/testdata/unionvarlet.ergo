@@ -1,0 +1,16 @@
+// A variable declared with a union type, given a variant, then given
+// another variant. Refused today: "coerce: Tree to Leaf".
+type Tree = Leaf | Node{left Tree, key int, right Tree}
+
+type Leaf {}
+
+func Main(argc int) string {
+	let mut t Tree = Leaf
+	t = Node{left: t, key: argc, right: Leaf}
+	match t {
+	case Leaf:
+		"leaf\n"
+	case Node as n:
+		"node \(n.key)\n"
+	}
+}

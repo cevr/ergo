@@ -163,6 +163,11 @@ func main() needs os.Ambient | go.Foreign {
 			refuse(r.Why)
 			return
 		}
+		let bad = mir.ProgramLayoutErrs(prog)
+		if bad.Len() > 0 {
+			refuse("layout: " + bad[0])
+			return
+		}
 		let ssa = mir.ProgramToSSA(prog)
 		for fi in 0..ssa.Funcs.Len() {
 			let errs = mir.Verify(ssa, fi)

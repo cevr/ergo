@@ -429,6 +429,101 @@ func layout(t Table, ty Type) Type {
 	Type{..ty, Desc: Desc{..ty.Desc, Hash: hashOf(ty.Key)}}
 }
 
+// byValue is the types t's type i holds by value: a record's or a tuple's
+// fields, a union's variants (a slice, a map, a function and a handle are
+// references and hold nothing by value).
+func byValue(t Table, i int) []int {
+	let ty = t.Types[i]
+	if ty.Kind == KRecord || ty.Kind == KTuple {
+		let mut out = []int{}
+		for f in ty.Fields {
+			out = out.Append(f.T)
+		}
+		return out
+	}
+	if ty.Kind == KUnion {
+		return ty.Variants
+	}
+	[]int{}
+}
+
+type sccState {
+	next  int,
+	index []int,
+	low   []int,
+	on    []bool,
+	stack []int,
+	comp  []int,
+	ncomp int,
+}
+
+// strong numbers the strongly connected component of i and of every type
+// it reaches by value (Tarjan's algorithm).
+func strong(t Table, s mut sccState, i int) {
+	s.index[i] = s.next
+	s.low[i] = s.next
+	s.next = s.next + 1
+	s.stack = s.stack.Append(i)
+	s.on[i] = true
+	for j in byValue(t, i) {
+		if j < 0 || j >= t.Types.Len() {
+			continue
+		}
+		if s.index[j] < 0 {
+			strong(t, s, j)
+			if s.low[j] < s.low[i] {
+				s.low[i] = s.low[j]
+			}
+		} else if s.on[j] && s.index[j] < s.low[i] {
+			s.low[i] = s.index[j]
+		}
+	}
+	if s.low[i] == s.index[i] {
+		let mut done = false
+		for !done {
+			let j = s.stack[s.stack.Len()-1]
+			s.stack = s.stack[0:s.stack.Len()-1]
+			s.on[j] = false
+			s.comp[j] = s.ncomp
+			done = j == i
+		}
+		s.ncomp = s.ncomp + 1
+	}
+}
+
+// Components is each type's strongly connected component under by-value
+// holding: two types share one when each holds the other, directly or
+// through others.
+func Components(t Table) []int {
+	let n = t.Types.Len()
+	let mut s = sccState{next: 0, index: slices.Repeat([]int{-1}, n), low: slices.Repeat([]int{0}, n), on: slices.Repeat([]bool{false}, n), stack: []int{}, comp: slices.Repeat([]int{-1}, n), ncomp: 0}
+	for i in 0..n {
+		if s.index[i] < 0 {
+			strong(t, &s, i)
+		}
+	}
+	s.comp
+}
+
+// SelfHolding is every type that holds itself by value: one in a cycle of
+// fields and variants, whose by-value layout would be infinite.
+func SelfHolding(t Table) []int {
+	let comp = Components(t)
+	let mut size = slices.Repeat([]int{0}, t.Types.Len())
+	for c in comp {
+		if c >= 0 {
+			size[c] = size[c] + 1
+		}
+	}
+	let mut out = []int{}
+	for i in 0..t.Types.Len() {
+		if size[comp[i]] > 1 || slices.Contains(byValue(t, i), i) {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
 // hashOf is the FNV-1a hash of a type's key: the descriptor's identity.
 func hashOf(s string) uint64 {
 	let mut h uint64 = 14695981039346656037

@@ -99,6 +99,9 @@ func BindSelf(pb mut Pb, self int, ops Map[string, OpImpl]) {
 // (Types the checker owes): 0 once the checker types them all.
 func Owed(pb Pb) int { pb.owed }
 
+// TableOf is the type table lowering pb has built so far.
+func TableOf(pb Pb) mir.Table { pb.tab }
+
 // want is a function to lower: its package, its index in the package's
 // Fns, and the mir types of its type arguments.
 type want { pkg int, fn int, targs []int, at int }
