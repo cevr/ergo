@@ -300,6 +300,46 @@
       "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
+      "name": "emit-typedesc-op-addr-zeroed",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "EmitTypeDesc",
+      "from": "\te.AddrSym(t, sym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "rule": "OTypeDesc (op 164) must store the relocated address of Types[K]'s ErgoTypeDesc into D, never zero.",
+      "killers": ["compiler/nb2/emit:EmitOTypeDescLoadsRuntimeAndWeakDescriptors"]
+    },
+    {
+      "name": "emit-typedesc-handle-ref-dropped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\tif k == mir.KString || k == mir.KFunc || k == mir.KHandle {\n",
+      "to": "\tif k == mir.KString || k == mir.KFunc {\n",
+      "rule": "mir.KHandle fields in descriptors must emit RefCell so records/tuples/unions/slices share and drop the handle cell.",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
+      "name": "emit-rc-drop-handle-skipped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\tif k == mir.KString || k == mir.KHandle {\n",
+      "to": "\tif k == mir.KString {\n",
+      "rule": "ODrop on a mir.KHandle local must release the handle cell via ergo_rc_drop.",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
+      "name": "emit-typedesc-redacted-flag-cleared",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\tbody = tdPutU32(body, tdFlagsOf(lt))\n",
+      "to": "\tbody = tdPutU32(body, uint32(0))\n",
+      "rule": "ErgoTypeDesc.flags must carry ERGO_DESC_FLAG_REDACTED for config.Redacted so descriptor-driven formatters print \"<redacted>\".",
+      "killers": ["compiler/nb2/emit:EmitRedactedDescFlagAndFormatterNeverRender"]
+    },
+    {
       "name": "emit-typedesc-weak-binding-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
@@ -349,8 +389,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "EmitIsUnique",
-      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {\n",
-      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc) {\n",
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle) {\n",
       "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices, maps and closures.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     },
@@ -710,6 +750,46 @@
       "to": "\t\te.CompareImm(c.regs.rets[0], 0)\n",
       "rule": "A fallible OIfaceCall must branch to the failure handler when rets[0] is non-zero.",
       "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
+    },
+    {
+      "name": "emit-iface-make-failset-guard-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r5",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMapFailTags",
+      "from": "\t\t\tif ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "to": "\t\t\tif false && ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "rule": "OIfaceMake must refuse a legacy FuncOf(..., true) method whose failset differs in types or order from the operation's union at OIfaceCall.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
+    },
+    {
+      "name": "emit-iface-make-outside-op-failset-allowed",
+      "origin": "wf10 NB2-EMIT-DESC r7",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMapFailTags",
+      "from": "\t\t\tif dstIdx < 0 {\n\t\t\t\treturn refuse(c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
+      "to": "\t\t\tif false && dstIdx < 0 {\n\t\t\t\treturn refuse(c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
+      "rule": "OIfaceMake must refuse a method that fails with a type outside opTy.Variants (mir.FailTag < 0).",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
+    },
+    {
+      "name": "emit-iface-thunk-tag-not-translated",
+      "origin": "wf10 NB2-EMIT-DESC r7",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\t\t\t\ta.MoveImm(c.regs.rets[0], uint64(dstIdx+1))\n",
+      "to": "\t\t\t\ta.MoveImm(c.regs.rets[0], uint64(i+1))\n",
+      "rule": "The OIfaceMake thunk must translate the callee's failure tag i+1 to FailTag(op, method.Fails[i])+1.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp"]
+    },
+    {
+      "name": "emit-iface-thunk-narrow-answer-not-widened",
+      "origin": "wf10 NB2-EMIT-DESC r7",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\t\tif sCallee.Regs && !sOp.Regs {\n\t\t\tif sCallee.Size > 0 {\n\t\t\t\ta.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t\t}\n",
+      "to": "\t\tif false && sCallee.Regs && !sOp.Regs {\n\t\t\tif sCallee.Size > 0 {\n\t\t\t\ta.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t\t}\n",
+      "rule": "The OIfaceMake thunk must widen a narrower method's register answer (rets[1]) into the caller's stack buffer at fr+16+inArea when !sOp.Regs.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp"]
     },
     {
       "name": "emit-typedesc-clone-refs-dropped",

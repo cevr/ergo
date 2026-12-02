@@ -91,8 +91,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
 		}
-		let fallible = !emptyRow(s, ops[n+1]) && (try failsOf(pb, at, ops[n+1], subst)).Len() > 0
-		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
+		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
+		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)
 	}
 	if kind == store.KRow {
 		// A row as a type argument (of a row variable): rowArg of its members.

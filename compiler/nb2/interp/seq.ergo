@@ -142,7 +142,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
-		return V{..unit(), Xs: []V{}}
+		return V{..unit(), Xs: []V{}, Cap: n}
 	}
 	if op == mir.OSliceTakeAt {
 		let xs = ls[ins.A].Xs
@@ -695,7 +695,7 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	}
 	if k == mir.KSlice {
 		if v.cell == 0 || v.slen == 0 {
-			return V{..unit(), Xs: []V{}}
+			return V{..unit(), Xs: []V{}, Cap: v.n}
 		}
 		if !checkCellLive(h, v.cell, "fromRV:slice") {
 			return unit()
@@ -704,7 +704,7 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 		for i in 0..v.slen {
 			out = out.Append(fromRV(h, tt.Elem, h.cells[v.cell].elems[i]))
 		}
-		return V{..unit(), Xs: out}
+		return V{..unit(), Xs: out, Cap: v.n}
 	}
 	if k == mir.KMap {
 		if v.cell == 0 {
@@ -1758,6 +1758,13 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			ls[ins.D] = ns
 			continue
 		}
+		if op == mir.OCap {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "cap-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			ls[ins.D] = rvInt(capOf(ls[ins.A].n, ls[ins.A].slen))
+			continue
+		}
 		if op == mir.OLen {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "len-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
@@ -1805,7 +1812,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 			}
 			let elemTy = tab.Types[f.Locals[ins.D]].Elem
-			let res = sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx)
+			let res = rv{..sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx), n: grownCap(ls[ins.A].n, ls[ins.A].slen)}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1857,6 +1864,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 					res = allocSlice(h, elemTy, elems, false)
 				}
+				res = rv{..res, n: capOf(x.n, x.slen) - lo}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -2246,7 +2254,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocSlice(h, elemTy, []rv{}, n > 0)
+			ls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}

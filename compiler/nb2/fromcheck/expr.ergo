@@ -45,6 +45,13 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	if wt.Kind == mir.KCap {
 		return try toIface(pb, fb, l, want)
 	}
+	if mir.FailsWithin(pb.tab, have, want) {
+		// A function value whose failset is within want's: the same value
+		// (a call maps its failure by type).
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OMove, d, l, -1, -1))
+		return d
+	}
 	// A failure of the function's fails row where a value is wanted (the
 	// tail of a body or arm, refuse(…) in an int function): the function
 	// fails with it; the value after it is never read.
