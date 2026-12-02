@@ -1,0 +1,70 @@
+// A binary tree that holds itself by value: inserted into, copied before
+// the insert (the copy keeps its shape), compared, walked, matched five
+// deep, and kept in a slice and a Map.
+type Tree = Leaf | Node{left Tree, key int, right Tree}
+
+type Leaf {}
+
+func insert(t Tree, k int) Tree {
+	match t {
+	case Leaf:
+		Node{left: Leaf, key: k, right: Leaf}
+	case Node as n:
+		if k < n.key {
+			Node{left: insert(n.left, k), key: n.key, right: n.right}
+		} else if k > n.key {
+			Node{left: n.left, key: n.key, right: insert(n.right, k)}
+		} else {
+			t
+		}
+	}
+}
+
+func walk(t Tree) string {
+	match t {
+	case Leaf:
+		""
+	case Node as n:
+		walk(n.left) + " \(n.key)" + walk(n.right)
+	}
+}
+
+func depth(t Tree) int {
+	match t {
+	case Leaf:
+		0
+	case Node as n:
+		let l = depth(n.left)
+		let r = depth(n.right)
+		1 + (if l > r { l } else { r })
+	}
+}
+
+func rightFive(t Tree) int {
+	match t {
+	case Node{right: Node{right: Node{right: Node{right: Node{key: k}}}}}:
+		k
+	case _:
+		-1
+	}
+}
+
+func build(keys []int) Tree { buildFrom(keys, 0, Leaf) }
+
+func buildFrom(keys []int, i int, t Tree) Tree {
+	if i == keys.Len() { t } else { buildFrom(keys, i + 1, insert(t, keys[i])) }
+}
+
+func Main(argc int) string {
+	let t = build([]int{5, 2, 8, 1, 9, 3, 7, 10, 11, 12, argc})
+	let before = t
+	let after = insert(t, 6)
+	let ts = []Tree{t, after, Leaf}
+	let mut m = Map[int, Tree]{}
+	m = m.Put(1, t).Put(2, build([]int{4, 4, 4}))
+	let mut depths = 0
+	for _, x in m {
+		depths = depths + depth(x)
+	}
+	"\(walk(before)) |\(walk(after)) | \(before == t) \(after == t) \(ts[0] == build([]int{5, 2, 8, 1, 9, 3, 7, 10, 11, 12, argc})) \(depth(ts[1])) \(depths) \(rightFive(t)) \(rightFive(ts[2]))\n"
+}

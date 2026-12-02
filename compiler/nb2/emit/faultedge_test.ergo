@@ -1,0 +1,1011 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import os
+import strings
+
+func feCall(d int, fidx int, failLbl int, failLoc int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OCall, D: d, A: fidx, B: failLbl, C: failLoc, K: 0, F: 0.0, Xs: xs, S: ""}
+}
+
+func feExt(d int, xs []int, name string) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+func feTypeDesc(d int, ty int) mir.Ins {
+	mir.Ins{Op: mir.OTypeDesc, D: d, A: -1, B: -1, C: -1, K: ty, F: 0.0, Xs: []int{}, S: ""}
+}
+
+func feFunc(name string, params int, locals []int, result int, failset []int, labels int, mutArgs []bool, code []mir.Ins) mir.Func {
+	mir.Func{
+		Name:        name,
+		Params:      params,
+		Locals:      locals,
+		Result:      result,
+		Fails:       failset,
+		Code:        code,
+		Labels:      labels,
+		MutArgs:     mutArgs,
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+}
+
+func feHasMut(p mir.Program) bool {
+	for f in p.Funcs {
+		for m in f.MutArgs {
+			if m {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func feEmptyIface(t mut mir.Table, name string, key string) int {
+	mir.Intern(t, mir.Type{
+		Kind:       mir.KCap,
+		Name:       name,
+		Size:       16,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        key,
+	})
+}
+
+// genOFailEdges constructs a deterministic 3-function call chain
+// (Main -> mid -> leaf) exercising fault edges A1..A9 plus early returns:
+//   - failLeaf: failure path vs success path
+//   - earlyRet: early ORet from a branch while counted locals are live
+//   - withMutArg: counted mut parameter mutated before OFail/ORet
+//   - withAliasedFail: OFail payload aliased in another live local
+//   - withLoopFail: bounded loop with counted slice/map accumulators failing on iter k
+//   - withRefail: try that propagates (mid catches leaf and re-fails wider union) vs catch
+//   - dropFailUnion: catch discards ins.C (trampoline drops union by descriptor) vs reads it
+//   - bufPayload: 48-byte counted BigErr buffer payload vs 16-byte string / 8-byte int payload
+func genOFailEdges(seed int) mir.Program {
+	let s = if seed < 0 { -seed } else { seed }
+	let failLeaf = (s % 2) == 0
+	let earlyRet = ((s / 2) % 2) == 1
+	let withMutArg = ((s / 4) % 2) == 1
+	let withAliasedFail = ((s / 8) % 2) == 1
+	let withLoopFail = ((s / 16) % 2) == 1
+	let withRefail = ((s / 32) % 2) == 1
+	let dropFailUnion = ((s / 64) % 2) == 1
+	let bufPayload = ((s / 128) % 2) == 1
+
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mapSS = mir.MapOf(&t, mir.TString, mir.TString)
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let recTy = mkRecType(&t, "FeRec", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Label", T: mir.TString, Off: 0},
+		mir.Field{Name: "Items", T: slStr, Off: 0},
+	})
+	let tupTy = mir.TupleOf(&t, []int{mir.TString, slStr})
+	let valU = mkUnionType(&t, "FeVal", []int{mir.TInt, mir.TString, recTy})
+	let anyIface = feEmptyIface(&t, "FeAny", "cap:fe.Any")
+	let bigErr = mkRecType(&t, "BigErr", []mir.Field{
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Msg", T: mir.TString, Off: 0},
+		mir.Field{Name: "Tags", T: slStr, Off: 0},
+	})
+	let leafFails = if bufPayload { []int{mir.TInt, bigErr} } else { []int{mir.TInt, mir.TString} }
+	let leafFailU = mkUnionType(&t, "LeafFail", leafFails)
+	let midFails = []int{mir.TInt, mir.TString, bigErr}
+	let midFailU = mkUnionType(&t, "MidFail", midFails)
+
+	let strs = []string{
+		"L\(s % 7)-",
+		"a",
+		"M\((s / 3) % 7)-",
+		"b",
+		"k0",
+		"v0-",
+		"early-",
+		"err-",
+		"mut-",
+		"ok-",
+		"caught-",
+		"unused-",
+		"base-",
+	}
+
+	// Func 0: leaf(step int, acc mut []string / []string, unused string) string fails leafFails
+	// Builds live counted locals of KString, KSlice, KMap, KRecord, KTuple, KUnion, KHandle, KCap.
+	// Locals:
+	//  0: step (int)
+	//  1: acc ([]string, mut when withMutArg)
+	//  2: unused (string - never used -> entry drops it before OFail/ORet, A8)
+	//  3..5: str pieces -> 6: hs (heap string)
+	//  7: k0, 8: v0, 9: hv (heap string)
+	//  10: sl ([]string = [hs, hv])
+	//  11: mp (Map[string,string] = {k0: hv})
+	//  12: rec (FeRec{step, hs, sl})
+	//  13: tup ((hs, sl))
+	//  14: vu (FeVal wrapping rec)
+	//  15: td (TInt, OTypeDesc TString)
+	//  16: h (sync.Ref[string])
+	//  17: ifc (FeAny boxing rec)
+	//  18: zero (int), 19: cond (bool), 20: tag (int)
+	//  21: errStr (string), 22: errAlias (string), 23: bErr (BigErr), 24: bAlias (BigErr)
+	//  25: mutPiece (string), 26: mutVal (string), 27: out (string), 28: rlen (int)
+	let leafLocals = []int{
+		mir.TInt, slStr, mir.TString,
+		mir.TString, mir.TString, mir.TString, mir.TString,
+		mir.TString, mir.TString, mir.TString,
+		slStr, mapSS, recTy, tupTy, valU,
+		mir.TInt, refStr, anyIface,
+		mir.TInt, mir.TBool, mir.TInt,
+		mir.TString, mir.TString, bigErr, bigErr,
+		mir.TString, mir.TString, mir.TString, mir.TInt,
+	}
+	let mut leafCode = []mir.Ins{
+		mkIns(mir.OStr, 3, 0, -1, -1),
+		mkIns(mir.OStr, 4, 1, -1, -1),
+		mkIns(mir.OBin, 6, 3, 4, mir.BAdd),
+		mkIns(mir.OStr, 7, 4, -1, -1),
+		mkIns(mir.OStr, 8, 5, -1, -1),
+		mkIns(mir.OBin, 9, 8, 6, mir.BAdd),
+		xsIns(mir.OSlice, 10, -1, []int{6, 9}),
+		xsIns(mir.OMapLit, 11, -1, []int{7, 9}),
+		xsIns(mir.ORec, 12, -1, []int{0, 6, 10}),
+		xsIns(mir.ORec, 13, -1, []int{6, 10}),
+		mkIns(mir.OVariant, 14, 12, 2, -1),
+		feTypeDesc(15, mir.TString),
+		feExt(16, []int{15, 6}, "ergo_ref_new"),
+		mir.Ins{Op: mir.OIfaceMake, D: 17, A: 12, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	if withMutArg {
+		leafCode = leafCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 25, 8, -1, -1),
+			mkIns(mir.OBin, 26, 25, 6, mir.BAdd),
+			mkIns(mir.OAppend, 1, 1, 26, -1),
+		})
+	}
+	// Branch on step == 0 (or always fail/succeed depending on seed flags).
+	// Label 0: fail branch, Label 1: early-return branch, Label 2: normal-return branch.
+	let failStep = if withLoopFail { 1 } else { 0 }
+	leafCode = leafCode.Concat([]mir.Ins{
+		kIns(18, if failLeaf { failStep } else { 99 }),
+		mkIns(mir.OBin, 19, 0, 18, mir.BEq),
+		mkIns(mir.OBranch, -1, 19, 0, 1),
+		// Label 0: OFail with all locals 6..17 live right before exit.
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+	})
+	if bufPayload {
+		leafCode = leafCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 5, 7, -1, -1),
+			mkIns(mir.OBin, 21, 5, 6, mir.BAdd),
+			kIns(20, 40+(s%9)),
+			xsIns(mir.ORec, 23, -1, []int{20, 21, 10}),
+		})
+		if withAliasedFail {
+			// Keep an alias of bErr in 24 and inspect 24.Code so 24 stays live through aliasing.
+			leafCode = leafCode.Concat([]mir.Ins{
+				mkIns(mir.OMove, 24, 23, -1, -1),
+				mkIns(mir.OField, 28, 24, 0, -1),
+			})
+		}
+		leafCode = leafCode.Append(mkIns(mir.OFail, -1, 23, 1, -1))
+	} else {
+		leafCode = leafCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 5, 7, -1, -1),
+			mkIns(mir.OBin, 21, 5, 6, mir.BAdd),
+		})
+		if withAliasedFail {
+			leafCode = leafCode.Concat([]mir.Ins{
+				mkIns(mir.OMove, 22, 21, -1, -1),
+				mkIns(mir.OLen, 28, 22, -1, -1),
+			})
+		}
+		leafCode = leafCode.Append(mkIns(mir.OFail, -1, 21, 1, -1))
+	}
+	// Label 1: check early return vs normal return.
+	leafCode = leafCode.Concat([]mir.Ins{
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		kIns(18, if earlyRet { 0 } else { 99 }),
+		mkIns(mir.OBin, 19, 0, 18, mir.BEq),
+		mkIns(mir.OBranch, -1, 19, 2, 3),
+		// Label 2: early return while live locals (10..17) must all drop cleanly.
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OStr, 5, 6, -1, -1),
+		mkIns(mir.OBin, 27, 5, 6, mir.BAdd),
+		mkIns(mir.ORet, -1, 27, -1, -1),
+		// Label 3: normal return using live containers so they stay live past the branch.
+		mkIns(mir.OLabel, -1, 3, -1, -1),
+		mkIns(mir.OMapGet, 21, 11, 7, -1),
+		feExt(22, []int{16}, "ergo_ref_get"),
+		mkIns(mir.OBin, 27, 21, 22, mir.BAdd),
+		mkIns(mir.ORet, -1, 27, -1, -1),
+	})
+	let leafMut = []bool{false, withMutArg, false}
+	let leafF = feFunc("leaf", 3, leafLocals, mir.TString, leafFails, 4, leafMut, leafCode)
+
+	// Func 1: mid(n int, acc mut []string / []string) string fails midFails
+	// Calls leaf (optionally inside a loop with counted slice+map accumulators),
+	// handles failure either by re-failing (try propagates) or catching, and
+	// exercises live-set asymmetry across normSucc and failSucc.
+	// Locals:
+	//  0: n (int)
+	//  1: acc ([]string, mut when withMutArg)
+	//  2..3: str pieces -> 4: mStr (heap string, live on normSucc only)
+	//  5: onlyFail (heap string, live on failSucc only)
+	//  6: bothLive (heap string, live on both normSucc and failSucc)
+	//  7: loopSl ([]string accumulator)
+	//  8: loopMp (Map[string,string] accumulator)
+	//  9: i (int loop counter), 10: limit (int), 11: one (int), 12: cond (bool)
+	//  13: unusedArg (string), 14: leafRes (string), 15: leafErr (LeafFail)
+	//  16: k0 (string), 17: errMsg (string), 18: errRec (BigErr), 19: out (string)
+	//  20: deadTemp (string, dead in both normSucc and failSucc -> drops on both)
+	let midLocals = []int{
+		mir.TInt, slStr,
+		mir.TString, mir.TString, mir.TString,
+		mir.TString, mir.TString,
+		slStr, mapSS,
+		mir.TInt, mir.TInt, mir.TInt, mir.TBool,
+		mir.TString, mir.TString, leafFailU,
+		mir.TString, mir.TString, bigErr, mir.TString,
+		mir.TString,
+	}
+	let mut midCode = []mir.Ins{
+		mkIns(mir.OStr, 2, 2, -1, -1),
+		mkIns(mir.OStr, 3, 3, -1, -1),
+		mkIns(mir.OBin, 4, 2, 3, mir.BAdd),
+		mkIns(mir.OBin, 5, 3, 2, mir.BAdd),
+		mkIns(mir.OBin, 6, 4, 5, mir.BAdd),
+		xsIns(mir.OSlice, 7, -1, []int{4}),
+		mkIns(mir.OStr, 16, 4, -1, -1),
+		xsIns(mir.OMapLit, 8, -1, []int{16, 6}),
+		kIns(9, 0),
+		kIns(10, if withLoopFail { 3 } else { 1 }),
+		kIns(11, 1),
+		// Label 0: loop header
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OBin, 12, 9, 10, mir.BLt),
+		mkIns(mir.OBranch, -1, 12, 1, 2),
+		// Label 1: loop body -> call leaf(i, acc, unusedArg)
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OStr, 2, 11, -1, -1),
+		mkIns(mir.OBin, 13, 2, 4, mir.BAdd),
+		mkIns(mir.OBin, 20, 4, 5, mir.BAdd),
+		feCall(14, 0, 3, 15, []int{9, 1, 13}),
+		// normSucc: append leafRes to loopSl, update loopMp, increment i
+		mkIns(mir.OAppend, 7, 7, 14, -1),
+		mkIns(mir.OMapPut, 8, 8, 16, 4),
+		mkIns(mir.OBin, 9, 9, 11, mir.BAdd),
+	}
+	if earlyRet && !failLeaf && withLoopFail {
+		// Early return from inside the loop while loopSl, loopMp, mStr, onlyFail, bothLive are live.
+		midCode = midCode.Concat([]mir.Ins{
+			mkIns(mir.OBin, 12, 9, 11, mir.BEq),
+			mkIns(mir.OBranch, -1, 12, 4, 0),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mkIns(mir.OBin, 19, 4, 6, mir.BAdd),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+		})
+	} else {
+		midCode = midCode.Append(mkIns(mir.OJump, -1, 0, -1, -1))
+	}
+	midCode = midCode.Concat([]mir.Ins{
+		// Label 2: loop finished cleanly (normSucc)
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OMapGet, 17, 8, 16, -1),
+		mkIns(mir.OBin, 19, 17, 6, mir.BAdd),
+		mkIns(mir.ORet, -1, 19, -1, -1),
+		// Label 3: failSucc from leaf
+		mkIns(mir.OLabel, -1, 3, -1, -1),
+	})
+	if withRefail {
+		// Propagate (try): extract leaf's error payload and OFail with wider midFails union.
+		if bufPayload {
+			midCode = midCode.Concat([]mir.Ins{
+				mkIns(mir.OPayload, 18, 15, -1, -1),
+				mkIns(mir.OFail, -1, 18, 2, -1),
+			})
+		} else {
+			midCode = midCode.Concat([]mir.Ins{
+				mkIns(mir.OPayload, 17, 15, -1, -1),
+				mkIns(mir.OBin, 19, 17, 5, mir.BAdd),
+				mkIns(mir.OFail, -1, 19, 1, -1),
+			})
+		}
+	} else if dropFailUnion {
+		// Catch and ignore ins.C (trampoline must drop leafErr by union descriptor).
+		midCode = midCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 2, 10, -1, -1),
+			mkIns(mir.OBin, 19, 2, 5, mir.BAdd),
+			mkIns(mir.OBin, 19, 19, 6, mir.BAdd),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+		})
+	} else {
+		// Catch and inspect ins.C payload.
+		if bufPayload {
+			midCode = midCode.Concat([]mir.Ins{
+				mkIns(mir.OPayload, 18, 15, -1, -1),
+				mkIns(mir.OField, 17, 18, 1, -1),
+				mkIns(mir.OBin, 19, 17, 5, mir.BAdd),
+				mkIns(mir.ORet, -1, 19, -1, -1),
+			})
+		} else {
+			midCode = midCode.Concat([]mir.Ins{
+				mkIns(mir.OPayload, 17, 15, -1, -1),
+				mkIns(mir.OBin, 19, 17, 6, mir.BAdd),
+				mkIns(mir.ORet, -1, 19, -1, -1),
+			})
+		}
+	}
+	let midMut = []bool{false, withMutArg}
+	let midLabels = if earlyRet && !failLeaf && withLoopFail { 5 } else { 4 }
+	let midF = feFunc("mid", 2, midLocals, mir.TString, midFails, midLabels, midMut, midCode)
+
+	// Func 2: Main(argc int) string
+	// Calls mid(argc, acc) and catches midFailU (reading or ignoring ins.C).
+	// Locals:
+	//  0: argc (int)
+	//  1..2: base pieces -> 3: baseStr (heap string)
+	//  4: acc ([]string)
+	//  5: res (string)
+	//  6: ferr (MidFail)
+	//  7: fMsg (string), 8: fRec (BigErr), 9: out (string), 10: accLen (int), 11: lenStr (string)
+	let mainLocals = []int{
+		mir.TInt,
+		mir.TString, mir.TString, mir.TString,
+		slStr, mir.TString, midFailU,
+		mir.TString, bigErr, mir.TString, mir.TInt, mir.TString,
+	}
+	let mut mainCode = []mir.Ins{
+		mkIns(mir.OStr, 1, 12, -1, -1),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		xsIns(mir.OSlice, 4, -1, []int{3}),
+		feCall(5, 1, 0, 6, []int{0, 4}),
+		// Normal return from mid:
+		mkIns(mir.OLen, 10, 4, -1, -1),
+		feExt(11, []int{10}, "itoa"),
+		mkIns(mir.OBin, 9, 5, 11, mir.BAdd),
+		mkIns(mir.ORet, -1, 9, -1, -1),
+		// Label 0: mid failed
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+	}
+	if dropFailUnion {
+		mainCode = mainCode.Concat([]mir.Ins{
+			mkIns(mir.OLen, 10, 4, -1, -1),
+			feExt(11, []int{10}, "itoa"),
+			mkIns(mir.OBin, 9, 3, 11, mir.BAdd),
+			mkIns(mir.ORet, -1, 9, -1, -1),
+		})
+	} else if bufPayload {
+		mainCode = mainCode.Concat([]mir.Ins{
+			mkIns(mir.OPayload, 8, 6, -1, -1),
+			mkIns(mir.OField, 7, 8, 1, -1),
+			mkIns(mir.OLen, 10, 4, -1, -1),
+			feExt(11, []int{10}, "itoa"),
+			mkIns(mir.OBin, 9, 7, 11, mir.BAdd),
+			mkIns(mir.ORet, -1, 9, -1, -1),
+		})
+	} else {
+		mainCode = mainCode.Concat([]mir.Ins{
+			mkIns(mir.OPayload, 7, 6, -1, -1),
+			mkIns(mir.OLen, 10, 4, -1, -1),
+			feExt(11, []int{10}, "itoa"),
+			mkIns(mir.OBin, 9, 7, 11, mir.BAdd),
+			mkIns(mir.ORet, -1, 9, -1, -1),
+		})
+	}
+	let mainF = feFunc("Main", 1, mainLocals, mir.TString, []int{}, 1, []bool{false}, mainCode)
+	mir.Program{Types: t, Funcs: []mir.Func{leafF, midF, mainF}, Strs: strs, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// FaultEdgeCallChainsBalanceAndEmit: every generated 3-function call chain
+// (failing call, catch, propagating try, early return, mut args, loop-body
+// failure trampolines) balances under interp.CheckRC (plain and SSA) and
+// emits cleanly under rcMode + checkLeak.
+law FaultEdgeCallChainsBalanceAndEmit(seed int) {
+	let p = genOFailEdges(seed)
+	let (wantRes, _) = interpRunObs(p)
+	let rcp = rc.Insert(p)
+	let plainOk = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+	let obj = objectWith(rcp, true, true, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	if !plainOk || obj.Len() == 0 {
+		return false
+	}
+	if feHasMut(p) {
+		return true
+	}
+	let ssaP = mir.ProgramToSSA(p)
+	if mir.Verify(ssaP, 0).Len() > 0 || mir.Verify(ssaP, 1).Len() > 0 || mir.Verify(ssaP, 2).Len() > 0 {
+		return false
+	}
+	let ssaRcp = rc.Insert(ssaP)
+	interp.CheckRC(ssaRcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+}
+
+test EmitFaultEdgeCallChainsAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		// Sweep representative bit patterns covering every combination of:
+		// failLeaf, earlyRet, withMutArg, withAliasedFail, withLoopFail,
+		// withRefail, dropFailUnion, bufPayload.
+		let seeds = []int{
+			0, 1, 2, 3, 4, 5, 6, 7,
+			8, 9, 12, 16, 17, 19, 20, 23, 24, 32,
+			33, 36, 40, 48, 52, 60, 64, 65,
+			96, 100, 128, 129, 132, 136, 144, 160,
+			164, 176, 188, 192, 224, 228, 240, 252,
+			255,
+		}
+		for seed in seeds {
+			let p = genOFailEdges(seed)
+			let (wantRes, wantObs) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			let (st, out, err) = try runNativeRC("fe_chain_\(seed)", rcp, rt, true)
+			assert nativeObs(st, out, err, true) == wantObs
+			if !feHasMut(p) {
+				let ssaP = mir.ProgramToSSA(p)
+				assert mir.Verify(ssaP, 0).Len() == 0
+				assert mir.Verify(ssaP, 1).Len() == 0
+				assert mir.Verify(ssaP, 2).Len() == 0
+				let ssaRcp = rc.Insert(ssaP)
+				assert interp.CheckRC(ssaRcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			}
+		}
+		// Negative check: skipping rc.Insert on a failing call chain trips checkLeak.
+		let (lst, _, lerr) = try runNativeRC("fe_chain_leak", genOFailEdges(0), rt, true)
+		assert lst == 2
+		assert strings.Contains(lerr, "live blocks at exit")
+	}
+}
+
+// genMainFailReport builds a func main() fails Bad / os.Exit with a counted
+// global initialized in Inits and counted locals alive before OFail/ORet.
+func genMainFailReport(mode int) mir.Program {
+	// mode 0: fail with Bad{Code, Msg, Ref}
+	// mode 1: fail with os.Exit{Code: 3, Message: heapStr}
+	// mode 2: normal ORet unit
+	let mut t = mir.NewTable()
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let badTy = mkRecType(&t, "Bad", []mir.Field{
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Msg", T: mir.TString, Off: 0},
+		mir.Field{Name: "Ref", T: refStr, Off: 0},
+	})
+	let exitTy = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "os.Exit",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}, mir.Field{Name: "Message", T: mir.TString, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "os.Exit",
+	})
+	let strs = []string{"glob-", "init", "boom-", "1", "bye-", "live-"}
+	let initF = feFunc("initG", 0, []int{mir.TString, mir.TString, mir.TString}, mir.TUnit, []int{}, 0, []bool{}, []mir.Ins{
+		mkIns(mir.OStr, 0, 0, -1, -1),
+		mkIns(mir.OStr, 1, 1, -1, -1),
+		mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mkIns(mir.OSetGlobal, -1, 0, 2, -1),
+		mkIns(mir.ORet, -1, -1, -1, -1),
+	})
+	// main locals:
+	//  0..1: str pieces, 2: heapMsg, 3: liveStr, 4: td, 5: refH, 6: codeK, 7: badVal, 8: exitVal
+	let locals = []int{mir.TString, mir.TString, mir.TString, mir.TString, mir.TInt, refStr, mir.TInt, badTy, exitTy}
+	let mut code = []mir.Ins{
+		mkIns(mir.OStr, 0, 5, -1, -1),
+		mkIns(mir.OStr, 1, 3, -1, -1),
+		mkIns(mir.OBin, 3, 0, 1, mir.BAdd),
+		feTypeDesc(4, mir.TString),
+		feExt(5, []int{4, 3}, "ergo_ref_new"),
+	}
+	if mode == 0 {
+		code = code.Concat([]mir.Ins{
+			mkIns(mir.OStr, 0, 2, -1, -1),
+			mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			kIns(6, 7),
+			xsIns(mir.ORec, 7, -1, []int{6, 2, 5}),
+			mkIns(mir.OFail, -1, 7, 0, -1),
+		})
+	} else if mode == 1 {
+		code = code.Concat([]mir.Ins{
+			mkIns(mir.OStr, 0, 4, -1, -1),
+			mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			kIns(6, 3),
+			xsIns(mir.ORec, 8, -1, []int{6, 2}),
+			mkIns(mir.OFail, -1, 8, 1, -1),
+		})
+	} else {
+		code = code.Append(mkIns(mir.ORet, -1, -1, -1, -1))
+	}
+	let mainF = feFunc("main", 0, locals, mir.TUnit, []int{badTy, exitTy}, 0, []bool{}, code)
+	mir.Program{Types: t, Funcs: []mir.Func{initF, mainF}, Strs: strs, Entry: 1, Globals: []int{mir.TString}, Inits: []int{0}}
+}
+
+test EmitFaultEdgeMainFailReportDropsAndLeaksZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		// Mode 0: failing main with Bad{Code, Msg, Ref} + counted global -> status 1, 0 live blocks.
+		let p0 = rc.Insert(genMainFailReport(0))
+		let (st0, out0, err0) = try runNativeRC("fe_main_fail_bad", p0, rt, true)
+		assert st0 == 1
+		assert out0 == ""
+		assert err0 == "error: t.Bad{Code:7 Msg:boom-1 Ref:<Ref>}\n"
+		// Mode 1: failing main with os.Exit{Code: 3, Message: heapStr} + counted global -> status 3, 0 live blocks.
+		let p1 = rc.Insert(genMainFailReport(1))
+		let (st1, out1, err1) = try runNativeRC("fe_main_fail_exit", p1, rt, true)
+		assert st1 == 3
+		assert out1 == ""
+		assert err1 == "bye-1\n"
+		// Mode 2: succeeding main with live counted locals + counted global -> status 0, 0 live blocks.
+		let p2 = rc.Insert(genMainFailReport(2))
+		let (st2, out2, err2) = try runNativeRC("fe_main_ok", p2, rt, true)
+		assert st2 == 0
+		assert out2 == ""
+		assert err2 == ""
+		// Negative check: skipping rc.Insert on failing main leaks liveStr and trips checkLeak.
+		let (lst, _, lerr) = try runNativeRC("fe_main_fail_leak", genMainFailReport(0), rt, true)
+		assert lst == 2
+		assert strings.Contains(lerr, "live blocks at exit")
+	}
+}
+
+// genDefectPairs constructs a program with a live counted frame (heap string,
+// []string, Map[string,string], sync.Ref[string]) and a buffered stdout
+// sentinel before a defect point. trigger=true hits the defect; trigger=false
+// takes the non-defect sibling path and drops the entire frame to 0 live blocks.
+// Kinds:
+//  0: DieStatic          1: UnhandledOCallReg   2: UnhandledOCallBuf
+//  3: NilIfaceData       4: SliceOOB            5: SubSliceOOB
+//  6: DivZero            7: ModZero             8: QueueFullPush
+//  9: QueueEmptyPop
+func genDefectPairs(kind int, trigger bool) mir.Program {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mapSS = mir.MapOf(&t, mir.TString, mir.TString)
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let qStr = mir.Handle(&t, "queue.Queue", mir.TString)
+	let qPair = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+	let anyIface = feEmptyIface(&t, "DefAny", "cap:def.Any")
+	let bigErr = mkRecType(&t, "DefBigErr", []mir.Field{
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Msg", T: mir.TString, Off: 0},
+		mir.Field{Name: "Tags", T: slStr, Off: 0},
+	})
+	let strs = []string{
+		"before-fault\n",
+		"def-",
+		"live",
+		"k",
+		"panic: explicit defect",
+	}
+
+	// Helper callee 0: failReg(flag int) int fails [TInt]
+	let failRegF = feFunc("failReg", 1, []int{mir.TInt, mir.TInt, mir.TBool, mir.TInt}, mir.TInt, []int{mir.TInt}, 2, []bool{false}, []mir.Ins{
+		kIns(1, 0),
+		mkIns(mir.OBin, 2, 0, 1, mir.BNe),
+		mkIns(mir.OBranch, -1, 2, 0, 1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		kIns(3, 99),
+		mkIns(mir.OFail, -1, 3, 0, -1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		kIns(3, 42),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	})
+	// Helper callee 1: failBuf(flag int) int fails [DefBigErr]
+	let failBufF = feFunc("failBuf", 1, []int{mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString, mir.TString, slStr, bigErr, mir.TInt}, mir.TInt, []int{bigErr}, 2, []bool{false}, []mir.Ins{
+		kIns(1, 0),
+		mkIns(mir.OBin, 2, 0, 1, mir.BNe),
+		mkIns(mir.OBranch, -1, 2, 0, 1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OStr, 3, 1, -1, -1),
+		mkIns(mir.OStr, 4, 2, -1, -1),
+		mkIns(mir.OBin, 5, 3, 4, mir.BAdd),
+		xsIns(mir.OSlice, 6, -1, []int{5}),
+		kIns(8, 7),
+		xsIns(mir.ORec, 7, -1, []int{8, 5, 6}),
+		mkIns(mir.OFail, -1, 7, 0, -1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		kIns(8, 43),
+		mkIns(mir.ORet, -1, 8, -1, -1),
+	})
+
+	// Main(argc int) int
+	// Locals:
+	//  0: argc (int)
+	//  1: sentinel (string), 2..3: pieces -> 4: hs (heap string)
+	//  5: sl ([]string), 6: k (string), 7: mp (Map[string,string])
+	//  8: td (int), 9: refH (Ref[string])
+	//  10: trig (int), 11: flag (bool), 12: res (int)
+	//  13: ifc (DefAny), 14: unbox (string), 15: idx (int), 16: sub ([]string)
+	//  17: a (int), 18: b (int), 19: qH (Queue[string]), 20: qCap (int)
+	//  21: qSt (int), 22: qRes ((int, string))
+	let locals = []int{
+		mir.TInt,
+		mir.TString, mir.TString, mir.TString, mir.TString,
+		slStr, mir.TString, mapSS,
+		mir.TInt, refStr,
+		mir.TInt, mir.TBool, mir.TInt,
+		anyIface, mir.TString, mir.TInt, slStr,
+		mir.TInt, mir.TInt, qStr, mir.TInt,
+		mir.TInt, qPair,
+	}
+	let mut code = []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OStr, 3, 2, -1, -1),
+		mkIns(mir.OBin, 4, 2, 3, mir.BAdd),
+		xsIns(mir.OSlice, 5, -1, []int{4}),
+		mkIns(mir.OStr, 6, 3, -1, -1),
+		xsIns(mir.OMapLit, 7, -1, []int{6, 4}),
+		feTypeDesc(8, mir.TString),
+		feExt(9, []int{8, 4}, "ergo_ref_new"),
+		feExt(-1, []int{1}, "ergo_io_print"),
+		kIns(10, if trigger { 1 } else { 0 }),
+	}
+	if kind == 0 {
+		code = code.Concat([]mir.Ins{
+			kIns(17, 0),
+			mkIns(mir.OBin, 11, 10, 17, mir.BNe),
+			mkIns(mir.OBranch, -1, 11, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.ODefect, -1, 4, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OLen, 12, 5, -1, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 1 {
+		code = code.Concat([]mir.Ins{
+			feCall(12, 0, -1, -1, []int{10}),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 2 {
+		code = code.Concat([]mir.Ins{
+			feCall(12, 1, -1, -1, []int{10}),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 3 {
+		code = code.Concat([]mir.Ins{
+			kIns(17, 0),
+			mkIns(mir.OBin, 11, 10, 17, mir.BNe),
+			mkIns(mir.OBranch, -1, 11, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OZero, 13, -1, -1, -1),
+			mkIns(mir.OIfaceData, 14, 13, -1, -1),
+			mkIns(mir.OLen, 12, 14, -1, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{Op: mir.OIfaceMake, D: 13, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mkIns(mir.OIfaceData, 14, 13, -1, -1),
+			mkIns(mir.OLen, 12, 14, -1, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 4 {
+		code = code.Concat([]mir.Ins{
+			kIns(15, if trigger { 5 } else { 0 }),
+			mkIns(mir.OIndex, 14, 5, 15, -1),
+			mkIns(mir.OLen, 12, 14, -1, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 5 {
+		code = code.Concat([]mir.Ins{
+			kIns(15, 0),
+			kIns(17, if trigger { 5 } else { 1 }),
+			mkIns(mir.OSub, 16, 5, 15, 17),
+			mkIns(mir.OLen, 12, 16, -1, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 6 {
+		code = code.Concat([]mir.Ins{
+			kIns(17, 10),
+			kIns(18, if trigger { 0 } else { 2 }),
+			mkIns(mir.OBin, 12, 17, 18, mir.BDiv),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 7 {
+		code = code.Concat([]mir.Ins{
+			kIns(17, 10),
+			kIns(18, if trigger { 0 } else { 3 }),
+			mkIns(mir.OBin, 12, 17, 18, mir.BRem),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else if kind == 8 {
+		code = code.Concat([]mir.Ins{
+			kIns(20, 1),
+			feExt(19, []int{8, 20}, "ergo_queue_new"),
+			feExt(21, []int{19, 4}, "ergo_queue_push"),
+			feExt(12, []int{19, 4}, if trigger { "ergo_queue_push" } else { "ergo_queue_offer" }),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else {
+		code = code.Concat([]mir.Ins{
+			kIns(20, 1),
+			feExt(19, []int{8, 20}, "ergo_queue_new"),
+			feExt(22, []int{19}, if trigger { "ergo_queue_pop" } else { "ergo_queue_poll" }),
+			mkIns(mir.OField, 12, 22, 0, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	}
+	let mainF = feFunc("Main", 1, locals, mir.TInt, []int{}, 2, []bool{false}, code)
+	mir.Program{Types: t, Funcs: []mir.Func{failRegF, failBufF, mainF}, Strs: strs, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for kind in 0..10 {
+			// Defect path: exits 2, flushes stdout sentinel before stderr, matches interp defect line.
+			let pDef = genDefectPairs(kind, true)
+			let rcDef = rc.Insert(pDef)
+			let (dst, dout, derr) = try runNativeRC("fe_def_\(kind)", rcDef, rt, true)
+			assert dst == 2
+			assert dout == "before-fault\n"
+			if kind == 3 {
+				assert firstStderrLine(derr) == ifaceNilMsg
+			} else if kind == 1 || kind == 2 {
+				let wantErr = interpDefectLine(pDef)
+				assert firstStderrLine(derr) == "panic: unhandled failure"
+				assert strings.Contains(wantErr, "unhandled failure")
+			} else {
+				let wantErr = interpDefectLine(pDef)
+				assert wantErr != ""
+				assert firstStderrLine(derr) == wantErr
+			}
+			// Non-defect sibling path: drops entire live frame cleanly to 0 live blocks.
+			let pOk = genDefectPairs(kind, false)
+			let (wantRes, wantObs) = interpRunObs(pOk)
+			let rcOk = rc.Insert(pOk)
+			assert interp.CheckRC(rcOk, []interp.V{interp.IntV(1)}, wantRes, "before-fault\n") == ""
+			let (ost, oout, oerr) = try runNativeRC("fe_def_ok_\(kind)", rcOk, rt, true)
+			assert ost == 0
+			assert strings.HasPrefix(oout, "before-fault\n")
+			let tail = oout["before-fault\n".Len():oout.Len()]
+			assert nativeObs(ost, tail, oerr, false) == wantObs
+		}
+	}
+}
+
+// genHandleFaultEdges exercises sync.Ref[string], queue.Queue[string], and
+// config.Redacted[string] across direct and compound container wrappers
+// (Direct, Record, Tuple, Slice, Map, Union, FailPayload), handle mutations
+// (Ref.Set/Get/Update/Modify, Queue.Push/Offer/Slide/Pop/Poll/Drain,
+// Redacted.Reveal), and both OFail and ORet exits (D1..D6).
+func genHandleFaultEdges(seed int) mir.Program {
+	let s = if seed < 0 { -seed } else { seed }
+	let failPath = (s % 2) == 0
+	let dropFail = ((s / 2) % 2) == 1
+	let wrap = (s / 4) % 7
+
+	let mut t = mir.NewTable()
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let qStr = mir.Handle(&t, "queue.Queue", mir.TString)
+	let redStr = mir.Handle(&t, "config.Redacted", mir.TString)
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let qPair = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+	let modPair = mir.TupleOf(&t, []int{mir.TString, mir.TString})
+	let updFnTy = mir.FuncOf(&t, []int{mir.TString}, mir.TString, false)
+	let modFnTy = mir.FuncOf(&t, []int{mir.TString}, modPair, false)
+	let hRec = mkRecType(&t, "HRec", []mir.Field{
+		mir.Field{Name: "R", T: refStr, Off: 0},
+		mir.Field{Name: "Q", T: qStr, Off: 0},
+		mir.Field{Name: "S", T: redStr, Off: 0},
+	})
+	let hTup = mir.TupleOf(&t, []int{refStr, qStr, redStr})
+	let hSl = mir.SliceOf(&t, hRec)
+	let hMap = mir.MapOf(&t, mir.TString, hRec)
+	let hUni = mkUnionType(&t, "HUni", []int{mir.TInt, hRec})
+	let errH = mkRecType(&t, "ErrHandle", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+		mir.Field{Name: "R", T: refStr, Off: 0},
+		mir.Field{Name: "Q", T: qStr, Off: 0},
+		mir.Field{Name: "S", T: redStr, Off: 0},
+	})
+	let failU = mkUnionType(&t, "HFail", []int{errH})
+
+	let strs = []string{"r0-", "q0-", "sec-", "upd!", "mod:", "s1-", "s2-", "k", "x\(s % 5)"}
+
+	// Func 0: updFn(v string) string -> v + "upd!"
+	let updF = feFunc("updFn", 1, []int{mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OStr, 1, 3, -1, -1),
+		mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	})
+	// Func 1: modFn(v string) (string, string) -> (v, "mod:" + v)
+	let modF = feFunc("modFn", 1, []int{mir.TString, mir.TString, mir.TString, modPair}, modPair, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OStr, 1, 4, -1, -1),
+		mkIns(mir.OBin, 2, 1, 0, mir.BAdd),
+		xsIns(mir.ORec, 3, -1, []int{0, 2}),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	})
+
+	// Func 2: work(flag int) string fails [ErrHandle]
+	// Locals:
+	//  0: flag (int)
+	//  1: td (int), 2..4: pieces, 5: rInit, 6: qInit, 7: secInit, 8: s1, 9: s2
+	//  10: refH, 11: qH, 12: qCap, 13: redH
+	//  14: updClo, 15: modClo, 16: modOut (string), 17: qSt (int), 18: slideRes (qPair)
+	//  19: popRes (qPair), 20: pollRes (qPair), 21: drained ([]string), 22: rev (string)
+	//  23: rec (HRec), 24: tup (HTup), 25: sl (HSl), 26: k (string), 27: mp (HMap), 28: uni (HUni)
+	//  29: zero (int), 30: cond (bool), 31: errVal (ErrHandle), 32: tagK (int), 33: got (string)
+	let wLocals = []int{
+		mir.TInt,
+		mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+		refStr, qStr, mir.TInt, redStr,
+		updFnTy, modFnTy, mir.TString, mir.TInt, qPair,
+		qPair, qPair, slStr, mir.TString,
+		hRec, hTup, hSl, mir.TString, hMap, hUni,
+		mir.TInt, mir.TBool, errH, mir.TInt, mir.TString,
+	}
+	let mut wCode = []mir.Ins{
+		feTypeDesc(1, mir.TString),
+		mkIns(mir.OStr, 2, 0, -1, -1),
+		mkIns(mir.OStr, 3, 8, -1, -1),
+		mkIns(mir.OBin, 5, 2, 3, mir.BAdd),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OBin, 6, 2, 3, mir.BAdd),
+		mkIns(mir.OStr, 2, 2, -1, -1),
+		mkIns(mir.OBin, 7, 2, 3, mir.BAdd),
+		mkIns(mir.OStr, 2, 5, -1, -1),
+		mkIns(mir.OBin, 8, 2, 3, mir.BAdd),
+		mkIns(mir.OStr, 2, 6, -1, -1),
+		mkIns(mir.OBin, 9, 2, 3, mir.BAdd),
+		// Create Ref, Queue(cap 2), Redacted.
+		feExt(10, []int{1, 5}, "ergo_ref_new"),
+		kIns(12, 2),
+		feExt(11, []int{1, 12}, "ergo_queue_new"),
+		feExt(13, []int{1, 7}, "ergo_redacted_new"),
+		// Mutate Ref: Set, Update, Modify (0-capture closures).
+		feExt(-1, []int{10, 8}, "ergo_ref_set"),
+		mkIns(mir.OFuncRef, 14, 0, -1, -1),
+		feExt(-1, []int{10, 14}, "ergo_ref_update"),
+		mkIns(mir.OFuncRef, 15, 1, -1, -1),
+		feExt(16, []int{10, 15}, "ergo_ref_modify"),
+		// Mutate Queue: Push, Offer, Slide (evicts oldest), Pop, Poll, Push again so items remain queued!
+		feExt(17, []int{11, 6}, "ergo_queue_push"),
+		feExt(17, []int{11, 8}, "ergo_queue_offer"),
+		feExt(18, []int{11, 9}, "ergo_queue_slide"),
+		feExt(19, []int{11}, "ergo_queue_pop"),
+		feExt(20, []int{11}, "ergo_queue_poll"),
+		feExt(17, []int{11, 6}, "ergo_queue_push"),
+		feExt(17, []int{11, 9}, "ergo_queue_offer"),
+		// Reveal Redacted.
+		feExt(22, []int{13}, "ergo_redacted_reveal"),
+	}
+	// Exercise wrapper kind:
+	if wrap == 1 {
+		wCode = wCode.Append(xsIns(mir.ORec, 23, -1, []int{10, 11, 13}))
+	} else if wrap == 2 {
+		wCode = wCode.Append(xsIns(mir.ORec, 24, -1, []int{10, 11, 13}))
+	} else if wrap == 3 {
+		wCode = wCode.Concat([]mir.Ins{
+			xsIns(mir.ORec, 23, -1, []int{10, 11, 13}),
+			xsIns(mir.OSlice, 25, -1, []int{23}),
+		})
+	} else if wrap == 4 {
+		wCode = wCode.Concat([]mir.Ins{
+			xsIns(mir.ORec, 23, -1, []int{10, 11, 13}),
+			mkIns(mir.OStr, 26, 7, -1, -1),
+			xsIns(mir.OMapLit, 27, -1, []int{26, 23}),
+		})
+	} else if wrap == 5 {
+		wCode = wCode.Concat([]mir.Ins{
+			xsIns(mir.ORec, 23, -1, []int{10, 11, 13}),
+			mkIns(mir.OVariant, 28, 23, 1, -1),
+		})
+	} else if wrap == 6 {
+		// Drain produces a []string of queued heap strings dropped on OFail!
+		wCode = wCode.Append(feExt(21, []int{11}, "ergo_queue_drain"))
+	}
+	wCode = wCode.Concat([]mir.Ins{
+		kIns(29, 0),
+		mkIns(mir.OBin, 30, 0, 29, mir.BNe),
+		mkIns(mir.OBranch, -1, 30, 0, 1),
+		// Label 0: OFail carrying ErrHandle (contains Ref, Queue, Redacted)
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		kIns(32, wrap+1),
+		xsIns(mir.ORec, 31, -1, []int{32, 10, 11, 13}),
+		mkIns(mir.OFail, -1, 31, 0, -1),
+		// Label 1: ORet returning combined string
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		feExt(33, []int{10}, "ergo_ref_get"),
+		mkIns(mir.OBin, 33, 33, 22, mir.BAdd),
+		mkIns(mir.OBin, 33, 33, 16, mir.BAdd),
+		mkIns(mir.ORet, -1, 33, -1, -1),
+	})
+	let workF = feFunc("work", 1, wLocals, mir.TString, []int{errH}, 2, []bool{false}, wCode)
+
+	// Func 3: Main(argc int) string
+	let mLocals = []int{mir.TInt, mir.TInt, mir.TString, failU, errH, refStr, qStr, redStr, mir.TString, mir.TString, mir.TInt, mir.TString}
+	let mut mCode = []mir.Ins{
+		kIns(1, if failPath { 1 } else { 0 }),
+		feCall(2, 2, 0, 3, []int{1}),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+	}
+	if dropFail {
+		// Ignore ins.C so the failure trampoline drops ErrHandle via ERGO_REF_UNION + ERGO_REF_HANDLE!
+		mCode = mCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 8, 8, -1, -1),
+			mkIns(mir.ORet, -1, 8, -1, -1),
+		})
+	} else {
+		mCode = mCode.Concat([]mir.Ins{
+			mkIns(mir.OPayload, 4, 3, -1, -1),
+			mkIns(mir.OField, 5, 4, 1, -1),
+			mkIns(mir.OField, 6, 4, 2, -1),
+			mkIns(mir.OField, 7, 4, 3, -1),
+			feExt(8, []int{5}, "ergo_ref_get"),
+			feExt(9, []int{7}, "ergo_redacted_reveal"),
+			feExt(10, []int{6}, "ergo_queue_len"),
+			feExt(11, []int{10}, "itoa"),
+			mkIns(mir.OBin, 8, 8, 9, mir.BAdd),
+			mkIns(mir.OBin, 8, 8, 11, mir.BAdd),
+			mkIns(mir.ORet, -1, 8, -1, -1),
+		})
+	}
+	let mainF = feFunc("Main", 1, mLocals, mir.TString, []int{}, 1, []bool{false}, mCode)
+	mir.Program{Types: t, Funcs: []mir.Func{updF, modF, workF, mainF}, Strs: strs, Entry: 3, Globals: []int{}, Inits: []int{}}
+}
+
+// FaultEdgeHandlesBalanceAndEmit: every generated handle fault-edge program
+// (Ref, Queue, Redacted in direct/compound/FailPayload shapes) balances under
+// interp.CheckRC and emits cleanly under rcMode + checkLeak.
+law FaultEdgeHandlesBalanceAndEmit(seed int) {
+	let p = genHandleFaultEdges(seed)
+	let (wantRes, _) = interpRunObs(p)
+	let rcp = rc.Insert(p)
+	let obj = objectWith(rcp, true, true, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == "" && obj.Len() > 0
+}
+
+test EmitFaultEdgeHandlesAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for seed in 0..28 {
+			let p = genHandleFaultEdges(seed)
+			let (wantRes, wantObs) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			let (st, out, err) = try runNativeRC("fe_handle_\(seed)", rcp, rt, true)
+			assert nativeObs(st, out, err, true) == wantObs
+		}
+	}
+}

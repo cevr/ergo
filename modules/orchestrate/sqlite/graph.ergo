@@ -34,6 +34,7 @@ func graphColumnsTx() fails orchestrate.StoreFailed needs sql.Tx {
 		let _ = try execTx("UPDATE sessions SET first_start = started", []sql.Value{})
 	}
 	let _ = try execTx("CREATE INDEX IF NOT EXISTS idx_sessions_first ON sessions (first_start, id)", []sql.Value{})
+	try recordsColumnsTx()
 }
 
 func addColumnsTx(cols [][]string) fails orchestrate.StoreFailed needs sql.Tx {
@@ -216,7 +217,7 @@ func scopeGraphTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.S
 		case "unit":
 			try scopeUnitTx(s, orchestrate.UnitKey{Repo: k.Repo, Run: k.Run, ID: k.Ref}, option.None)
 		case "land":
-			let rows = try queryTx("SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at FROM landings WHERE repo = ? AND run = ? AND landing_number = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Int{int64(n)}})
+			let rows = try queryTx("SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at, base_head, coverage_json FROM landings WHERE repo = ? AND run = ? AND landing_number = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Int{int64(n)}})
 			if rows.Len() == 0 {
 				return s
 			}
@@ -229,6 +230,8 @@ func scopeGraphTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.S
 			case option.None:
 				s
 			}
+		case "commitment":
+			try scopeCommitmentTx(s, k.Ref)
 		case _:
 			s
 		}

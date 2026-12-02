@@ -73,7 +73,7 @@ func needsBuild(t testing.TB) {
 }
 
 func roundTrip(t *testing.T, seed uint64, cache string) {
-	p := newProgram(seed)
+	p := newProgramOf(seed, true)
 	dir := t.TempDir()
 	files := p.files()
 	for name, src := range files {
@@ -294,8 +294,9 @@ type program struct {
 	r         *rand.Rand
 	contracts []*contract
 	named     []*ty
-	// optional lets a field be a json.Optional of a string or an int
-	// (TestMcpArgumentsRoundTrip: the CLI has no form for one).
+	// optional lets a field be a json.Optional of a string, an int or a
+	// slice of a plain string, int or bool (TestCliArgsRoundTrip,
+	// TestMcpArgumentsRoundTrip).
 	optional bool
 }
 
@@ -351,6 +352,9 @@ func (p *program) leaf(records []*ty) *ty {
 	case k == 2 && len(records) > 0:
 		return records[p.r.IntN(len(records))]
 	case k == 3 && p.optional:
+		if p.r.IntN(3) == 0 {
+			return &ty{kind: "jsonopt", elem: &ty{kind: "slice", elem: &ty{kind: []string{"string", "int", "bool"}[p.r.IntN(3)]}}}
+		}
 		return &ty{kind: "jsonopt", elem: &ty{kind: []string{"string", "int"}[p.r.IntN(2)]}}
 	}
 	return p.scalarType()
@@ -659,7 +663,11 @@ func (p *program) probeSource() string {
 		}
 	}
 	b.WriteString(policyProbe)
-	return b.String()
+	out := b.String()
+	if strings.Contains(out, "json.") {
+		out = strings.Replace(out, "import api\n", "import api\nimport json\n", 1)
+	}
+	return out
 }
 
 // policyProbe is the probe's tests of c0's policy (AF2), each the

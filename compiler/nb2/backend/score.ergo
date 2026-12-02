@@ -637,6 +637,10 @@ func selfHolding(t mir.Table) []string {
 
 func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
 	let prog = buildTrimmedProbe(snap, f)
+	let layoutErrs = mir.ProgramLayoutErrs(prog)
+	if layoutErrs.Len() > 0 {
+		return option.Some{Refusal{Func: f.Name, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", layoutErrs[0]), Why: layoutErrs[0]}}
+	}
 	let res = emit.ProbeFuncs(prog, []int{0})
 	if res.Len() == 0 {
 		return option.None

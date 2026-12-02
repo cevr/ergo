@@ -38,10 +38,13 @@ func LaneOfLower(why string) string {
 	"CORE"
 }
 
-// LaneOfEmit is the owning lane for an emit refusal: E1 (frame and core),
-// E2 (aggregates and sequences), E3 (calls, ABI, entry and link), or
-// E3b (DESC: type descriptors, RC ops, and interfaces).
+// LaneOfEmit is the owning lane for an emit refusal: MIR (layout),
+// E1 (frame and core), E2 (aggregates and sequences), E3 (calls, ABI,
+// entry and link), or E3b (DESC: type descriptors, RC ops, and interfaces).
 func LaneOfEmit(op string, why string) string {
+	if op == "layout" {
+		return "MIR"
+	}
 	if strings.Contains(why, "E3b") || strings.HasPrefix(op, "iface") || strings.HasPrefix(op, "typedesc") || strings.HasPrefix(op, "rc") {
 		return "E3b"
 	}
@@ -102,7 +105,7 @@ func isLowerLane(lane string) bool {
 }
 
 func isEmitLane(lane string) bool {
-	lane == "E1" || lane == "E2" || lane == "E3" || lane == "E3b"
+	lane == "E1" || lane == "E2" || lane == "E3" || lane == "E3b" || lane == "MIR"
 }
 
 // EveryRefusalNamesALane: every lower or emit refusal maps to a canonical

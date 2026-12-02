@@ -759,7 +759,7 @@ test EmitRcClosureCapturedStringFreedOnceLiveZero {
 		Locals: []int{mir.TString, mir.TInt, mir.TInt, mir.TInt},
 		Result: mir.TInt,
 		Fails:  []int{},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mkIns(mir.OLen, 2, 0, -1, -1),
 			mkIns(mir.OBin, 3, 2, 1, mir.BAdd),
 			mkIns(mir.ODrop, -1, 0, -1, -1),

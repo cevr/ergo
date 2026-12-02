@@ -1,0 +1,224 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+import os
+
+// tAsm is a function body being built: its code and its locals' types.
+type tAsm { code []mir.Ins, locals []int }
+
+func tLoc(a mut tAsm, ty int) int {
+	a.locals = a.locals.Append(ty)
+	a.locals.Len() - 1
+}
+
+func tPut(a mut tAsm, i mir.Ins) { a.code = a.code.Append(i) }
+
+func tRow(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+
+func tK(a mut tAsm, k int) int {
+	let d = tLoc(a, mir.TInt)
+	tPut(a, kIns(d, k))
+	d
+}
+
+func tBin(a mut tAsm, x int, y int, op int) int {
+	let d = tLoc(a, mir.TInt)
+	tPut(a, mkIns(mir.OBin, d, x, y, op))
+	d
+}
+
+// edgeTypes is taskEdges' table and the types it names.
+type edgeTypes { busy int, set int, mt int, wp int, sl int, ssl int, ft int, tr int }
+
+// goes starts member m on the constant k in set s: its status (0 ran,
+// 1 Closed).
+func tGoes(a mut tAsm, ty edgeTypes, s int, k int) int {
+	let kk = tK(a, k)
+	let c = tLoc(a, ty.mt)
+	tPut(a, xsIns(mir.OClosure, c, 0, []int{kk}))
+	let d = tLoc(a, mir.TInt)
+	tPut(a, tRow(d, []int{s, c}, "ergo_set_go"))
+	d
+}
+
+// waitN is the N of the Busy s's Wait fails with, 0 when it does not.
+func tWaitN(a mut tAsm, ty edgeTypes, s int) int {
+	let w = tLoc(a, ty.wp)
+	tPut(a, tRow(w, []int{s}, "ergo_set_wait"))
+	let st = tLoc(a, mir.TInt)
+	tPut(a, mkIns(mir.OField, st, w, 0, -1))
+	let b = tLoc(a, ty.busy)
+	tPut(a, mkIns(mir.OField, b, w, 1, -1))
+	let n = tLoc(a, mir.TInt)
+	tPut(a, mkIns(mir.OField, n, b, 0, -1))
+	tBin(a, st, n, mir.BMul)
+}
+
+// newSet is a FailFast Set of Busy.
+func tNewSet(a mut tAsm, ty edgeTypes, desc int) int {
+	let kind = tK(a, 0)
+	let s = tLoc(a, ty.set)
+	tPut(a, tRow(s, []int{desc, kind}, "ergo_set_new"))
+	s
+}
+
+// taskEdges is std/tasks with one failure type, Busy{N}, at its edges, the
+// native form of /tmp/opencode/ec/fc/taskedges (its Go route gives
+// 2030321155006001): member m(k) fails Busy{k} when k >= 5. Set a: the
+// first member fails; after its Wait a start is Closed; Wait twice gives
+// the failure twice. Set b: the last member fails. Set c: none fails.
+// Set d: stopped before any start, so the start is Closed. Transform of
+// pair (fails Busy{3} at 3, else [x, 10x]) over [1, 2, 3, 4] with limit 2
+// fails Busy{3} after making two slices; over [argc, 2] with limit 1 it
+// gives [[1, 10], [2, 20]].
+func taskEdges() mir.Program {
+	let mut t = mir.NewTable()
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let ssl = mir.SliceOf(&t, sl)
+	let ty = edgeTypes{busy: busy, set: mir.Handle(&t, "tasks.Set", busy), mt: mir.FuncFails(&t, []int{}, mir.TUnit, []int{busy}), wp: mir.TupleOf(&t, []int{mir.TInt, busy}), sl: sl, ssl: ssl, ft: mir.FuncFails(&t, []int{mir.TInt}, sl, []int{busy}), tr: mir.TupleOf(&t, []int{mir.TInt, ssl, busy})}
+	let m = fn("m", 1, []int{mir.TInt, mir.TInt, mir.TBool, busy}, mir.TUnit, []int{busy}, 2, []mir.Ins{kIns(1, 5), mkIns(mir.OBin, 2, 0, 1, mir.BLt), mkIns(mir.OBranch, -1, 2, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.ORet, -1, -1, -1, -1), mkIns(mir.OLabel, -1, 1, -1, -1), xsIns(mir.ORec, 3, -1, []int{0}), mkIns(mir.OFail, -1, 3, 0, -1)})
+	let pair = fn("pair", 1, []int{mir.TInt, mir.TInt, mir.TBool, busy, mir.TInt, mir.TInt, sl}, sl, []int{busy}, 2, []mir.Ins{kIns(1, 3), mkIns(mir.OBin, 2, 0, 1, mir.BEq), mkIns(mir.OBranch, -1, 2, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), xsIns(mir.ORec, 3, -1, []int{0}), mkIns(mir.OFail, -1, 3, 0, -1), mkIns(mir.OLabel, -1, 1, -1, -1), kIns(4, 10), mkIns(mir.OBin, 5, 0, 4, mir.BMul), xsIns(mir.OSlice, 6, -1, []int{0, 5}), mkIns(mir.ORet, -1, 6, -1, -1)})
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let desc = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, desc, -1, -1, -1), K: busy})
+	let sa = tNewSet(&a, ty, desc)
+	let g1 = tGoes(&a, ty, sa, 5)
+	let w1 = tWaitN(&a, ty, sa)
+	let ga = tBin(&a, tBin(&a, tBin(&a, g1, tK(&a, 100), mir.BMul), tBin(&a, tGoes(&a, ty, sa, 1), tK(&a, 10), mir.BMul), mir.BAdd), tGoes(&a, ty, sa, 2), mir.BAdd)
+	let wa = tBin(&a, tBin(&a, w1, tK(&a, 10), mir.BMul), tWaitN(&a, ty, sa), mir.BAdd)
+	let sb = tNewSet(&a, ty, desc)
+	let gb = tBin(&a, tBin(&a, tBin(&a, tGoes(&a, ty, sb, 1), tK(&a, 100), mir.BMul), tBin(&a, tGoes(&a, ty, sb, 2), tK(&a, 10), mir.BMul), mir.BAdd), tGoes(&a, ty, sb, 6), mir.BAdd)
+	let wb = tWaitN(&a, ty, sb)
+	let sc = tNewSet(&a, ty, desc)
+	let gc = tBin(&a, tGoes(&a, ty, sc, 1), tGoes(&a, ty, sc, 2), mir.BAdd)
+	let wc = tWaitN(&a, ty, sc)
+	let sd = tNewSet(&a, ty, desc)
+	tPut(&a, xsIns(mir.OExt, -1, -1, []int{sd}))
+	a.code[a.code.Len()-1] = mir.Ins{..a.code[a.code.Len()-1], S: "ergo_set_stop"}
+	let gd = tGoes(&a, ty, sd, 1)
+	let wd = tWaitN(&a, ty, sd)
+	// Transform
+	let dInt = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dInt, -1, -1, -1), K: mir.TInt})
+	let dSl = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dSl, -1, -1, -1), K: sl})
+	let xs1 = tLoc(&a, sl)
+	tPut(&a, xsIns(mir.OSlice, xs1, -1, []int{tK(&a, 1), tK(&a, 2), tK(&a, 3), tK(&a, 4)}))
+	let f1 = tLoc(&a, ty.ft)
+	tPut(&a, xsIns(mir.OClosure, f1, 1, []int{}))
+	let r1 = tLoc(&a, ty.tr)
+	tPut(&a, tRow(r1, []int{dInt, dSl, xs1, tK(&a, 2), f1}, "ergo_tasks_transform"))
+	let st1 = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OField, st1, r1, 0, -1))
+	let b1 = tLoc(&a, busy)
+	tPut(&a, mkIns(mir.OField, b1, r1, 2, -1))
+	let n1 = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OField, n1, b1, 0, -1))
+	let t1 = tBin(&a, st1, tBin(&a, tK(&a, 300), n1, mir.BAdd), mir.BMul)
+	let xs2 = tLoc(&a, sl)
+	tPut(&a, xsIns(mir.OSlice, xs2, -1, []int{0, tK(&a, 2)}))
+	let f2 = tLoc(&a, ty.ft)
+	tPut(&a, xsIns(mir.OClosure, f2, 1, []int{}))
+	let r2 = tLoc(&a, ty.tr)
+	tPut(&a, tRow(r2, []int{dInt, dSl, xs2, tK(&a, 1), f2}, "ergo_tasks_transform"))
+	let v2 = tLoc(&a, ssl)
+	tPut(&a, mkIns(mir.OField, v2, r2, 1, -1))
+	let len2 = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OLen, len2, v2, -1, -1))
+	let row = tLoc(&a, sl)
+	tPut(&a, mkIns(mir.OIndex, row, v2, tK(&a, 1), -1))
+	let e11 = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OIndex, e11, row, tK(&a, 1), -1))
+	// (t1 * 10 + len) * 1e10 + e11 * 1e14 + ga * 1e8 + wa * 1e6 + gb * 1e4 + wb * 1000 + gc * 100 + wc * 10 + gd + wd
+	let mut acc = tBin(&a, tBin(&a, tBin(&a, t1, tK(&a, 10), mir.BMul), len2, mir.BAdd), tK(&a, 10000000000), mir.BMul)
+	let vs = []int{e11, ga, wa, gb, wb, gc, wc, gd, wd}
+	let ws = []int{100000000000000, 100000000, 1000000, 10000, 1000, 100, 10, 1, 1}
+	for i, v in vs {
+		acc = tBin(&a, acc, tBin(&a, v, tK(&a, ws[i]), mir.BMul), mir.BAdd)
+	}
+	tPut(&a, mkIns(mir.ORet, -1, acc, -1, -1))
+	let main = fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)
+	mir.Program{Types: t, Funcs: []mir.Func{m, pair, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// TasksAtTheirEdgesRunAsGo runs taskEdges natively: FailFast's failure
+// closes a Set and every Wait gives it, a stopped Set admits nothing, a
+// Transform's failure ends it after the values it made: the Go route's
+// value of the same source, 2030321155006001.
+test TasksAtTheirEdgesRunAsGo {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("taskedges", taskEdges(), rt)
+		assert nativeObs(st, out, err, false) == "int:2030321155006001"
+	}
+}
+
+// limitProg is tasks.Transform of inc over [1, 2] with the limit argc +
+// delta, its value's length the result.
+func limitProg(delta int) mir.Program {
+	let mut t = mir.NewTable()
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{busy})
+	let tr = mir.TupleOf(&t, []int{mir.TInt, sl, busy})
+	let inc = fn("inc", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{kIns(1, 1), mkIns(mir.OBin, 2, 0, 1, mir.BAdd), mkIns(mir.ORet, -1, 2, -1, -1)})
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let d = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, d, -1, -1, -1), K: mir.TInt})
+	let xs = tLoc(&a, sl)
+	tPut(&a, xsIns(mir.OSlice, xs, -1, []int{tK(&a, 1), tK(&a, 2)}))
+	let f = tLoc(&a, ft)
+	tPut(&a, xsIns(mir.OClosure, f, 0, []int{}))
+	let r = tLoc(&a, tr)
+	tPut(&a, tRow(r, []int{d, d, xs, tBin(&a, 0, tK(&a, delta), mir.BAdd), f}, "ergo_tasks_transform"))
+	let v = tLoc(&a, sl)
+	tPut(&a, mkIns(mir.OField, v, r, 1, -1))
+	let n = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OLen, n, v, -1, -1))
+	tPut(&a, mkIns(mir.ORet, -1, n, -1, -1))
+	mir.Program{Types: t, Funcs: []mir.Func{inc, fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// TransformLimitBelowOneIsGosDefect runs limitProg natively with the
+// limits 0 and -5 and 2: below 1 the run ends with the Go route's panic
+// line (bin/ergo run of tasks.Transform([]int{1, 2}, 0, …) writes
+// "panic: tasks.Transform: limit 0 is less than 1") and status 2; at 2 it
+// gives both values.
+test TransformLimitBelowOneIsGosDefect {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (s0, _, e0) = try runNativeRt("tlimit0", limitProg(-1), rt)
+		assert (s0, e0) == (2, "panic: tasks.Transform: limit 0 is less than 1\n")
+		let (s5, _, e5) = try runNativeRt("tlimit5", limitProg(-6), rt)
+		assert (s5, e5) == (2, "panic: tasks.Transform: limit -5 is less than 1\n")
+		let (s2, o2, e2) = try runNativeRt("tlimit2", limitProg(1), rt)
+		assert nativeObs(s2, o2, e2, false) == "int:2"
+	}
+}
+
+// TaskProgramsLeakNothingCounted runs taskEdges (closure members with
+// captures, Transform failing after the values it made) and taskUnion
+// counted (rc.Insert, LinkedRC with the leak check): each gives the plain
+// run's value and leaves no live block, so the runtime drops what a
+// failing Transform made and a capture is freed once.
+test TaskProgramsLeakNothingCounted {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (s1, o1, e1) = try runNativeRC("rc_taskedges", rc.Insert(taskEdges()), rt, true)
+		assert nativeObs(s1, o1, e1, false) == "int:2030321155006001"
+		let (s2, o2, e2) = try runNativeRC("rc_taskunion", rc.Insert(taskUnion()), rt, true)
+		assert nativeObs(s2, o2, e2, false) == "int:207207"
+	}
+}

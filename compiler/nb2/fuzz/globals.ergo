@@ -330,7 +330,7 @@ func CompareNativeLinkedGlobals(count int, rt [][]byte) NativeSummary needs fs.W
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: findings}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
 }
 
 // GlobalsVerifyAndPreserveToSSA: across 200 seeds, GenGlobals passes Verify,

@@ -1,0 +1,17 @@
+// mapinsorder prints a Map in iteration order, keys put out of key
+// order: the language's order is insertion (types.md, Loops and len 1;
+// q419): putting a present key keeps its place, a key deleted and put
+// again goes to the end. nb2 prints "a2 c3 b9 d4". The Go route folds this
+// Main at build time and its evaluator visits keys ascending ("a2 b9 c3
+// d4"; oracle-wrong.txt), and Go's own order at run time is random.
+func Main(argc int) string {
+	let mut m = Map[string, int]{}.Put("b", 1).Put("a", 2).Put("c", 3)
+	m = m.Put("a", 2)
+	m = m.Delete("b")
+	m = m.Put("b", 9).Put("d", 4)
+	let mut s = ""
+	for k, v in m {
+		s = s + (if s == "" { "" } else { " " }) + k + "\(v)"
+	}
+	s
+}
