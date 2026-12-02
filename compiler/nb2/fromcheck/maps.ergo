@@ -130,7 +130,7 @@ func mapMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	let mt = pb.tab.Types[fb.locals[m]]
 	if name == "Get" && nargs == 1 {
 		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
-		let optT = try typeOf(pb, *fb, n)
+		let optT = try typeOf(pb, fb, n)
 		return try emitMapGetOption(pb, fb, m, k, optT)
 	}
 	if name == "Put" && nargs == 2 {
@@ -148,7 +148,7 @@ func mapMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	}
 	if name == "Take" && nargs == 1 {
 		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
-		let tupT = try typeOf(pb, *fb, n)
+		let tupT = try typeOf(pb, fb, n)
 		return try emitMapTakeOption(pb, fb, m, k, tupT)
 	}
 	if name == "Clone" && nargs == 0 {

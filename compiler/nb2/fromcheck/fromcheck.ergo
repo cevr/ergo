@@ -204,7 +204,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		if i < f.Names.Len() {
 			match dense.Unpack(f.Names[i]) {
 			case option.Some as nm:
-				fb.vars = fb.vars.Put(pnodeIx(fb, nm.Value), l)
+				fb.vars = fb.vars.Put(pnodeIx(&fb, nm.Value), l)
 			case option.None:
 			}
 		}
@@ -291,19 +291,19 @@ func label(fb mut Fb, l int) { emit(fb, ins(mir.OLabel, -1, l, -1, -1)) }
 
 func jump(fb mut Fb, l int) { emit(fb, ins(mir.OJump, -1, l, -1, -1)) }
 
-func pnodeIx(fb Fb, n dense.ID[syntax.Node]) int { dense.Index(bind.PNodeOf(fb.d.K.Ps, fb.file, n)) }
+func pnodeIx(fb mut Fb, n dense.ID[syntax.Node]) int { dense.Index(bind.PNodeOf(fb.d.K.Ps, fb.file, n)) }
 
-func pnode(fb Fb, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(fb.d.K.Ps, fb.file, n) }
+func pnode(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(fb.d.K.Ps, fb.file, n) }
 
 // checkedType is the checker's type of the expression n, none when it
 // left n untyped.
-func checkedType(fb Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func checkedType(fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
 	dense.Unpack(dense.SideOf(fb.types, pnode(fb, n)))
 }
 
 // typeOf is the mir type of the expression n, refused when the checker
 // left it untyped.
-func typeOf(pb mut Pb, fb Fb, n dense.ID[syntax.Node]) int fails Refused {
+func typeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match checkedType(fb, n) {
 	case option.Some as t:
 		try typeIn(pb, fb.pkg, t.Value, fb.subst)
@@ -312,7 +312,7 @@ func typeOf(pb mut Pb, fb Fb, n dense.ID[syntax.Node]) int fails Refused {
 	}
 }
 
-func kindName(fb Fb, n dense.ID[syntax.Node]) string { "node of kind \(syntax.KindOf(fb.p.Tree, n))" }
+func kindName(fb mut Fb, n dense.ID[syntax.Node]) string { "node of kind \(syntax.KindOf(fb.p.Tree, n))" }
 
 func strIndex(pb mut Pb, s string) int {
 	match pb.strAt.Get(s) {
@@ -325,6 +325,6 @@ func strIndex(pb mut Pb, s string) int {
 	pb.strs.Len() - 1
 }
 
-func text(fb Fb, n dense.ID[syntax.Node]) string { nameText(fb.p, n) }
+func text(fb mut Fb, n dense.ID[syntax.Node]) string { nameText(fb.p, n) }
 
 func depOf(d load.Typed, f expr.Fn) int { expr.DepOf(f) }

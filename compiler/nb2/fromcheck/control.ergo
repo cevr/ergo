@@ -76,7 +76,7 @@ func joinLocal(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int {
 	if want >= 0 {
 		return newLocal(fb, want)
 	}
-	newLocal(fb, optType(pb, *fb, n))
+	newLocal(fb, optType(pb, fb, n))
 }
 
 // armInto lowers an arm's value into the join local d; the first arm to
@@ -197,14 +197,14 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	let k = syntax.Len(vs.Names)
 	if k == 1 {
 		let nm = syntax.Item(tr, vs.Names, 0)
-		let want = optType(pb, *fb, nm)
+		let want = optType(pb, fb, nm)
 		let v = try exprTo(pb, fb, value, want)
-		if text(*fb, nm) == "_" {
+		if text(fb, nm) == "_" {
 			return
 		}
 		let l = newLocal(fb, if want >= 0 { want } else { fb.locals[v] })
 		emit(fb, ins(mir.OMove, l, v, -1, -1))
-		fb.vars = fb.vars.Put(pnodeIx(*fb, nm), l)
+		fb.vars = fb.vars.Put(pnodeIx(fb, nm), l)
 		return
 	}
 	let v = try lowerExpr(pb, fb, value, -1)
@@ -214,12 +214,12 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	}
 	for i in 0..k {
 		let nm = syntax.Item(tr, vs.Names, i)
-		if text(*fb, nm) == "_" {
+		if text(fb, nm) == "_" {
 			continue
 		}
 		let l = newLocal(fb, tt.Fields[i].T)
 		emit(fb, ins(mir.OField, l, v, i, -1))
-		fb.vars = fb.vars.Put(pnodeIx(*fb, nm), l)
+		fb.vars = fb.vars.Put(pnodeIx(fb, nm), l)
 	}
 }
 
@@ -231,12 +231,12 @@ func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Ref
 	case syntax.ParenExpr as pe:
 		try bindPattern(pb, fb, pe.X, l)
 	case syntax.Name:
-		if text(*fb, p) == "_" {
+		if text(fb, p) == "_" {
 			return
 		}
 		let c = newLocal(fb, fb.locals[l])
 		emit(fb, ins(mir.OMove, c, l, -1, -1))
-		fb.vars = fb.vars.Put(pnodeIx(*fb, p), c)
+		fb.vars = fb.vars.Put(pnodeIx(fb, p), c)
 	case syntax.TupleExpr as te:
 		let tt = pb.tab.Types[fb.locals[l]]
 		let k = syntax.Len(te.Elts)
@@ -254,7 +254,7 @@ func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Ref
 }
 
 // varOf is the local a name assigns.
-func varOf(fb Fb, n dense.ID[syntax.Node]) int fails Refused {
+func varOf(fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
@@ -273,11 +273,11 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 	let op = if tk == syntax.Assign { 0 } else { binOp(tk) }
 	match syntax.ViewOf(tr, a.Lhs) {
 	case syntax.Name:
-		if text(*fb, a.Lhs) == "_" {
+		if text(fb, a.Lhs) == "_" {
 			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
 			return
 		}
-		try assignLocal(pb, fb, try varOf(*fb, a.Lhs), a.Rhs, op)
+		try assignLocal(pb, fb, try varOf(fb, a.Lhs), a.Rhs, op)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
 		try assignLocal(pb, fb, try placeRead(pb, fb, a.Lhs), a.Rhs, op)
@@ -285,7 +285,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 	case syntax.SelectorExpr as se:
 		let mark = fb.backs.Len()
 		let base = try placeRead(pb, fb, se.X)
-		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
+		let fi = try fieldIndex(pb, fb, fb.locals[base], text(fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
 		if op != 0 {
@@ -361,7 +361,7 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 	case syntax.StarExpr as st:
 		try localPlace(pb, fb, st.X)
 	case syntax.Name:
-		try varOf(*fb, n)
+		try varOf(fb, n)
 	case _:
 		refuse("mut: a nested place outside a mut argument")
 	}
@@ -379,7 +379,7 @@ func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	let tr = fb.p.Tree
 	match syntax.ViewOf(tr, n) {
 	case syntax.Name:
-		try varOf(*fb, n)
+		try varOf(fb, n)
 	case syntax.ParenExpr as pe:
 		try placeRead(pb, fb, pe.X)
 	case syntax.StarExpr as st:
@@ -388,9 +388,9 @@ func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		let base = try placeRead(pb, fb, se.X)
 		let bt = pb.tab.Types[fb.locals[base]]
 		if bt.Kind != mir.KRecord && bt.Kind != mir.KTuple {
-			return refuse("place: .\(text(*fb, se.Sel)) of a \(bt.Name)")
+			return refuse("place: .\(text(fb, se.Sel)) of a \(bt.Name)")
 		}
-		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
+		let fi = try fieldIndex(pb, fb, fb.locals[base], text(fb, se.Sel))
 		let t = newLocal(fb, bt.Fields[fi].T)
 		emit(fb, ins(mir.OField, t, base, fi, -1))
 		fb.backs = fb.backs.Append(back{into: base, from: t, field: fi, index: -1})
@@ -511,8 +511,8 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 	match syntax.ViewOf(tr, rs.X) {
 	case syntax.BinaryExpr as b:
 		if syntax.TokKind(fb.p, b.Op) == syntax.DotDot {
-			let t0 = optType(pb, *fb, b.X)
-			let t1 = optType(pb, *fb, b.Y)
+			let t0 = optType(pb, fb, b.X)
+			let t1 = optType(pb, fb, b.Y)
 			let it = if t0 >= 0 { t0 } else if t1 >= 0 { t1 } else { mir.TInt }
 			lo = try exprTo(pb, fb, b.X, it)
 			hi = try exprTo(pb, fb, b.Y, it)
@@ -567,12 +567,12 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 func bindName(fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
 	match syntax.ViewOf(fb.p.Tree, n) {
 	case syntax.Name:
-		if text(*fb, n) == "_" {
+		if text(fb, n) == "_" {
 			return
 		}
 		let c = newLocal(fb, fb.locals[l])
 		emit(fb, ins(mir.OMove, c, l, -1, -1))
-		fb.vars = fb.vars.Put(pnodeIx(*fb, n), c)
+		fb.vars = fb.vars.Put(pnodeIx(fb, n), c)
 	case _:
 		refuse("range: a pattern binding")
 	}

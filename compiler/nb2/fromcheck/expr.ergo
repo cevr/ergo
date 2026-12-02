@@ -107,7 +107,7 @@ func constStr(pb mut Pb, fb mut Fb, s string) int {
 }
 
 // litType is the literal n's type: the checker's, else want, else dflt.
-func litType(pb mut Pb, fb Fb, n dense.ID[syntax.Node], want int, dflt int) int fails Refused {
+func litType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int, dflt int) int fails Refused {
 	match checkedType(fb, n) {
 	case option.Some as t:
 		return try typeIn(pb, fb.pkg, t.Value, fb.subst)
@@ -126,7 +126,7 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 	let tk = syntax.TokKind(fb.p, bl.Tok)
 	let raw = syntax.TokText(fb.p, bl.Tok)
 	if tk == syntax.Int {
-		let t = try litType(pb, *fb, n, want, mir.TInt)
+		let t = try litType(pb, fb, n, want, mir.TInt)
 		let v = try parseInt(raw)
 		if pb.tab.Types[t].Kind == mir.KFloat {
 			let d = newLocal(fb, t)
@@ -136,7 +136,7 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 		return constInt(fb, t, v)
 	}
 	if tk == syntax.Float {
-		let t = try litType(pb, *fb, n, want, mir.Float(&pb.tab, 8))
+		let t = try litType(pb, fb, n, want, mir.Float(&pb.tab, 8))
 		let f = strconv.ParseFloat(stripUnderscores(raw)) catch {
 		case _:
 			return refuse("literal: float \(raw)")
@@ -157,7 +157,7 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 		case _:
 			return refuse("literal: rune \(raw)")
 		}
-		let t = try litType(pb, *fb, n, want, mir.Int(&pb.tab, 4, true))
+		let t = try litType(pb, fb, n, want, mir.Int(&pb.tab, 4, true))
 		return constInt(fb, t, int(utf8.DecodeRuneInString(s).Rune))
 	}
 	refuse("literal: token kind \(tk)")
@@ -220,7 +220,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 	if name == "true" || name == "false" {
 		return constInt(fb, mir.TBool, if name == "true" { 1 } else { 0 })
 	}
-	let pn = pnode(*fb, n)
+	let pn = pnode(fb, n)
 	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pn) {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
@@ -228,14 +228,14 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 			return l.Value
 		case option.None:
 		}
-		match try localLet(pb, *fb, dc.At, name) {
+		match try localLet(pb, fb, dc.At, name) {
 		case option.Some as g:
 			return try globalOf(pb, fb, g.Value)
 		case option.None:
 		}
 		let fi = expr.FnAt(fb.d.K, dc.At)
 		if fi >= 0 {
-			let t = try typeOf(pb, *fb, n)
+			let t = try typeOf(pb, fb, n)
 			let r = try funcRef(pb, fb.pkg, fi, []int{})
 			let d = newLocal(fb, t)
 			emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
@@ -249,7 +249,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 // unitValue is a name that is a value of a record of no fields (a variant
 // such as None), by its checked type.
 func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
-	let t = typeOf(pb, *fb, n) catch {
+	let t = typeOf(pb, fb, n) catch {
 	case Refused:
 		return refuse("name: \(name) is no local, function or value the checker typed")
 	}
@@ -333,7 +333,7 @@ func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, wa
 	if tk == syntax.And {
 		return try localPlace(pb, fb, u.X)
 	}
-	let t = try litType(pb, *fb, n, want, -1)
+	let t = try litType(pb, fb, n, want, -1)
 	if tk == syntax.Sub {
 		match syntax.ViewOf(fb.p.Tree, u.X) {
 		case syntax.BasicLit as bl:
@@ -380,12 +380,12 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	if op == 0 {
 		return refuse("binary: operator \(tk)")
 	}
-	let rt = try litType(pb, *fb, n, want, -1)
+	let rt = try litType(pb, fb, n, want, -1)
 	let cmp = op >= mir.BEq
 	// An operand's type: the checker's for each side; a constant side
 	// takes the other side's.
-	let xt0 = optType(pb, *fb, b.X)
-	let yt0 = optType(pb, *fb, b.Y)
+	let xt0 = optType(pb, fb, b.X)
+	let yt0 = optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
 	let xt = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
 	let yt = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt }
@@ -397,7 +397,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 }
 
 // optType is n's checked mir type, -1 when untyped.
-func optType(pb mut Pb, fb Fb, n dense.ID[syntax.Node]) int {
+func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
 	match checkedType(fb, n) {
 	case option.Some as t:
 		typeIn(pb, fb.pkg, t.Value, fb.subst) catch {

@@ -163,8 +163,8 @@ func makeSliceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Call
 	let tr = fb.p.Tree
 	match syntax.ViewOf(tr, ix.X) {
 	case syntax.Name:
-		if text(*fb, ix.X) == "MakeSlice" && syntax.Len(ce.Args) == 1 {
-			let to = try typeOf(pb, *fb, n)
+		if text(fb, ix.X) == "MakeSlice" && syntax.Len(ce.Args) == 1 {
+			let to = try typeOf(pb, fb, n)
 			let cap = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
 			let d = newLocal(fb, to)
 			emit(fb, ins(mir.OSliceMake, d, cap, -1, -1))

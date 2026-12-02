@@ -60,7 +60,7 @@ func letOf(p syntax.Parsed, dn dense.ID[syntax.Node]) option.Option[letDecl] {
 
 // localLet is the package let of fb's package a name resolved to its
 // declaration at names, none when at is no package let.
-func localLet(pb mut Pb, fb Fb, at dense.ID[store.PNode], name string) option.Option[letDecl] fails Refused {
+func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) option.Option[letDecl] fails Refused {
 	match (try lets(pb, fb.pkg)).Get(name) {
 	case option.Some as g:
 		if bind.PNodeOf(fb.d.K.Ps, g.Value.file, g.Value.name) == at {
@@ -74,7 +74,7 @@ func localLet(pb mut Pb, fb Fb, at dense.ID[store.PNode], name string) option.Op
 
 // importedLet is the package let an imported name ref names, none when it
 // names no let of a loaded package.
-func importedLet(pb mut Pb, fb Fb, ref store.XRef) option.Option[letDecl] fails Refused {
+func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fails Refused {
 	let imp = int(ref.Import)
 	if imp < 1 || imp > fb.d.K.Ifaces.Len() {
 		return option.None
@@ -98,7 +98,7 @@ func importedLet(pb mut Pb, fb Fb, ref store.XRef) option.Option[letDecl] fails 
 // once into the program's Init.
 func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
 	let mut gfb = try letFb(pb, g)
-	let t = try letType(pb, gfb, g)
+	let t = try letType(pb, &gfb, g)
 	let v = try lowerExpr(pb, &gfb, g.value, t)
 	if gfb.code.Len() == 1 && (gfb.code[0].Op == mir.OConst || gfb.code[0].Op == mir.OStr) && gfb.code[0].D == v {
 		let d = newLocal(fb, gfb.locals[v])
@@ -127,7 +127,7 @@ func letFb(pb mut Pb, g letDecl) Fb fails Refused {
 
 // letType is the type of the let g: its name's checked type, else its
 // value's.
-func letType(pb mut Pb, gfb Fb, g letDecl) int fails Refused {
+func letType(pb mut Pb, gfb mut Fb, g letDecl) int fails Refused {
 	match checkedType(gfb, g.name) {
 	case option.Some as t:
 		return try typeIn(pb, gfb.pkg, t.Value, gfb.subst)

@@ -32,7 +32,7 @@ func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
 
 // patName is the type name a pattern names (Circle, option.None,
 // option.Some[int]): its last identifier.
-func patName(fb Fb, p dense.ID[syntax.Node]) string {
+func patName(fb mut Fb, p dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(fb.p.Tree, p) {
 	case syntax.Name:
 		text(fb, p)
@@ -69,15 +69,15 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return try patTest(pb, fb, pe.X, s, no)
 	case syntax.AsPattern as ap:
 		let inner = try patTest(pb, fb, ap.X, s, no)
-		if text(*fb, ap.Name) != "_" {
+		if text(fb, ap.Name) != "_" {
 			let b = newLocal(fb, fb.locals[inner])
 			emit(fb, ins(mir.OMove, b, inner, -1, -1))
-			fb.vars = fb.vars.Put(pnodeIx(*fb, ap.Name), b)
+			fb.vars = fb.vars.Put(pnodeIx(fb, ap.Name), b)
 		}
 		return inner
 	case _:
 	}
-	let name = patName(*fb, p)
+	let name = patName(fb, p)
 	if name == "_" {
 		return s
 	}
@@ -181,7 +181,7 @@ func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.Switch
 			return refuse("switch: clause kind \(syntax.KindOf(tr, cn))")
 		}
 		let k = syntax.Len(cc.List)
-		if k == 0 || k == 1 && patName(*fb, syntax.Item(tr, cc.List, 0)) == "_" {
+		if k == 0 || k == 1 && patName(fb, syntax.Item(tr, cc.List, 0)) == "_" {
 			dflt = i
 			continue
 		}
