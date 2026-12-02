@@ -32,7 +32,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	}
 	if ins.Op == mir.OCallClo {
 		let c = (*ls)[ins.A]
-		return callInto(m, ins, ls, c.N, c.Xs)
+		return callInto(m, f, ins, ls, c.N, c.Xs)
 	}
 	if ins.Op == mir.OIfaceMake {
 		let mut xs = []V{(*ls)[ins.A]}
@@ -55,7 +55,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 		let ops = m.P.Types.Types[f.Locals[ins.A]].Fields
 		for k, op in ops {
 			if op.Name == ins.S {
-				return callInto(m, ins, ls, v.Xs[k+1].N, []V{v.Xs[0]})
+				return callInto(m, f, ins, ls, v.Xs[k+1].N, []V{v.Xs[0]})
 			}
 		}
 		return stop(defect("nb2 interp: no operation \(ins.S)"))
@@ -65,7 +65,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 
 // callInto calls function fn with lead and then ins's Xs, its result to
 // D, its failure (when ins handles it) to C and on to label B.
-func callInto(m mut Machine, ins mir.Ins, ls mut []V, fn int, lead []V) step {
+func callInto(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, lead []V) step {
 	let mut vs = lead
 	for x in ins.Xs {
 		vs = vs.Append((*ls)[x])
@@ -78,7 +78,11 @@ func callInto(m mut Machine, ins mir.Ins, ls mut []V, fn int, lead []V) step {
 		if ins.B < 0 {
 			return stop(defect("nb2 interp: unhandled failure"))
 		}
-		(*ls)[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
+		let tag = failTag(m.P, f, ins, fn, r.Fail) catch {
+		case Defect as d:
+			return stop(defect(d.Msg))
+		}
+		(*ls)[ins.C] = V{..unit(), N: tag, Xs: []V{r.V}}
 		return step{Jump: ins.B, Ret: false, R: r}
 	}
 	if ins.D >= 0 {
@@ -229,4 +233,19 @@ func pairExtern(name string, ns []int) option.Option[(int, int)] fails Defect {
 	case _:
 		option.None
 	}
+}
+
+// failTag is the variant of the failure local ins.C that holds failure i
+// of function fn (its index in fn's own failset), by type (mir.FailTag):
+// a method may fail with its failures in another order than its
+// operation, or a subset of them. A failure no variant holds is a defect
+// that names it.
+func failTag(p mir.Program, f mir.Func, ins mir.Ins, fn int, i int) int fails Defect {
+	let g = p.Funcs[fn]
+	let ft = if i >= 0 && i < g.Fails.Len() { g.Fails[i] } else { -1 }
+	let tag = if ft >= 0 { mir.FailTag(p.Types, f.Locals[ins.C], ft) } else { -1 }
+	if tag < 0 {
+		return Defect{Msg: "nb2 interp: failure \(i) of \(g.Name) (type \(ft)) has no variant in the union of local \(ins.C) (type \(f.Locals[ins.C]))"}
+	}
+	tag
 }
