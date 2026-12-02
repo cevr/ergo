@@ -1,3 +1,5 @@
+import bits
+
 // Emitter is the machine-code vocabulary a lowering drives, the same for
 // every target: Amd64Asm and Arm64Asm keep it, so a lowering written over
 // [E Emitter] picks its target by the one value it starts from.
@@ -276,8 +278,8 @@ func condValid(c uint8) bool {
 
 // condHolds is cond on the flags of x - y.
 func condHolds(c uint8, x uint64, y uint64) bool {
-	let sx = int64(x)
-	let sy = int64(y)
+	let sx = bits.Signed64(x)
+	let sy = bits.Signed64(y)
 	if c == CondEq { x == y } else if c == CondNe { x != y } else if c == CondHs { x >= y } else if c == CondLo { x < y } else if c == CondHi { x > y } else if c == CondLs { x <= y } else if c == CondGe { sx >= sy } else if c == CondLt { sx < sy } else if c == CondGt { sx > sy } else { sx <= sy }
 }
 
@@ -380,11 +382,11 @@ func corpusExt(x uint64, width int, signed bool) uint64 {
 		return x
 	}
 	let sh = uint64(64 - 8*width)
-	if signed { uint64(int64(x<<sh) >> sh) } else { (x << sh) >> sh }
+	if signed { bits.Unsigned64(bits.Signed64(x<<sh) >> sh) } else { (x << sh) >> sh }
 }
 
 func corpusShift(op int, x uint64, n uint64) uint64 {
-	if op == ShiftLeft { x << n } else if op == ShiftRight { x >> n } else { uint64(int64(x) >> n) }
+	if op == ShiftLeft { x << n } else if op == ShiftRight { x >> n } else { bits.Unsigned64(bits.Signed64(x) >> n) }
 }
 
 // corpusRun is f on arguments a and b by the reference model: the meaning
@@ -394,12 +396,12 @@ func corpusRun(f corpusFn, a uint64, b uint64) uint64 {
 	for o in f.Ops {
 		let k = o.Kind
 		let x = v[o.Dst]
-		let y = if o.Src < 0 { uint64(int64(o.Imm)) } else { v[o.Src] }
+		let y = if o.Src < 0 { bits.Unsigned64(int64(o.Imm)) } else { v[o.Src] }
 		if k == 0 {
 			let ops = []uint64{x + y, x - y, x * y, x & y, x | y, x ^ y}
 			v[o.Dst] = ops[o.Op]
 		} else if k == 1 {
-			v[o.Dst] = if o.Op == ArithAdd { x + uint64(int64(o.Imm)) } else { x - uint64(int64(o.Imm)) }
+			v[o.Dst] = if o.Op == ArithAdd { x + bits.Unsigned64(int64(o.Imm)) } else { x - bits.Unsigned64(int64(o.Imm)) }
 		} else if k == 2 {
 			v[o.Dst] = if o.Op == UnaryNeg { uint64(0) - x } else { ^x }
 		} else if k == 3 {
@@ -413,15 +415,15 @@ func corpusRun(f corpusFn, a uint64, b uint64) uint64 {
 		} else if k == 7 {
 			let taken = o.Op == 10 || condHolds(corpusConds[o.Op], x, y)
 			if !taken {
-				v[o.Aux] = v[o.Aux] + uint64(int64(o.Imm2))
+				v[o.Aux] = v[o.Aux] + bits.Unsigned64(int64(o.Imm2))
 			}
 		} else if k == 8 {
-			let d = uint64(int64(o.Imm))
+			let d = bits.Unsigned64(int64(o.Imm))
 			let signed = o.Op%2 == 1
 			let rem = o.Op >= 2
 			let n = v[o.Src]
 			v[0] = if signed {
-				if rem { uint64(int64(n) % int64(d)) } else { uint64(int64(n) / int64(d)) }
+				if rem { bits.Unsigned64(bits.Signed64(n) % bits.Signed64(d)) } else { bits.Unsigned64(bits.Signed64(n) / bits.Signed64(d)) }
 			} else {
 				if rem { n % d } else { n / d }
 			}
@@ -504,7 +506,7 @@ func corpusEmit[E Emitter](e mut E, abi corpusABI, f corpusFn, table uint32) {
 				e.Place(skip)
 			}
 		} else if k == 8 {
-			e.MoveImm(scr, uint64(int64(o.Imm)))
+			e.MoveImm(scr, bits.Unsigned64(int64(o.Imm)))
 			e.Move(v[0], v[o.Src])
 			e.Divide(v[0], scr, o.Op%2 == 1, o.Op >= 2)
 		} else if k == 9 {
