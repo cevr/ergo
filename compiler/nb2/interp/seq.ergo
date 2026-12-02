@@ -278,6 +278,7 @@ type rcHeap {
 	inPlace int,
 	errors  []string,
 	globals []rv,
+	files   []HostFile,
 }
 
 type rcResult {
@@ -313,7 +314,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1047,7 +1048,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		let lo = args[1].n
 		let hi = args[2].n
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
 		}
 		return allocStr(h, s[lo:hi])
 	}
@@ -1104,6 +1105,17 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if name == "ergo_std_rune_text" {
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
+	}
+	if name == "ergo_fs_read_file" || name == "ergo_fs_read_dir" {
+		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:" + name))
+		if name == "ergo_fs_read_dir" {
+			let mut ns = []rv{}
+			for s in a.Names {
+				ns = ns.Append(allocStr(h, s))
+			}
+			return rv{..rvZero(), xs: []rv{allocSlice(h, mir.TString, ns, false), rvInt(a.Errno)}}
+		}
+		return rv{..rvZero(), xs: []rv{allocStr(h, a.Text), rvInt(a.Errno)}}
 	}
 	let (modelled, pure) = try rcPure(name, args)
 	if modelled {
@@ -1822,7 +1834,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, true))
 				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1836,7 +1848,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, false))
 				}
 				let mut res = rvZero()
 				if lo == hi {
@@ -2719,7 +2731,14 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 // counting, tracking live heap cells and checking for leaks, double-drops
 // and use-after-drop.
 func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
+	CallCheckedHost(p, fi, args, steps, []HostFile{})
+}
+
+// CallCheckedHost is CallChecked with the host files a host entry read
+// (RunHost's Machine.Files).
+func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFile) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
+	h.files = files
 	let f = p.Funcs[fi]
 	for t in p.Globals {
 		h.globals = h.globals.Append(zeroRV(p.Types, t))
@@ -2786,7 +2805,12 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 // result and stdout equal (want, wantOut), no RC error occurred, and
 // non-defect runs end with 0 live heap cells.
 func CheckRC(p mir.Program, args []V, want Result, wantOut string) string {
-	let (got, gotOut, stats) = CallChecked(p, p.Entry, args, 100000000)
+	CheckRCHost(p, args, want, wantOut, []HostFile{})
+}
+
+// CheckRCHost is CheckRC with the host files a host entry read.
+func CheckRCHost(p mir.Program, args []V, want Result, wantOut string, files []HostFile) string {
+	let (got, gotOut, stats) = CallCheckedHost(p, p.Entry, args, 100000000, files)
 	if stats.Errors.Len() > 0 {
 		return "rc: " + strings.Join(stats.Errors, "; ")
 	}

@@ -620,3 +620,20 @@ law BytesAreOneByteApart() {
 	let r = Intern(&t, Type{..scalar(KRecord, "R", 0, 1), Fields: []Field{Field{Name: "a", T: TBool, Off: 0}, Field{Name: "b", T: Int(&t, 2, false), Off: 0}, Field{Name: "c", T: Int(&t, 4, false), Off: 0}}, Key: "p.R"})
 	t.Types[t.Types[s].Elem].Size == 1 && t.Types[r].Size == 8 && t.Types[r].Fields[2].Off == 4
 }
+
+// ShownName (POLY) is the name a failure's text gives t, as the Go route's:
+// bare for a type of the package of the function entry (a Func's Name,
+// prog.main), else qualified by its package's name (fs.NotFound).
+func ShownName(t Type, entry string) string {
+	let root = entry[0:strings.LastIndex(entry, ".")]
+	let at = strings.Index(t.Key, "[")
+	let key = if at < 0 { t.Key } else { t.Key[0:at] }
+	if !strings.HasSuffix(key, "." + t.Name) {
+		return t.Name
+	}
+	let path = key[0 : key.Len()-t.Name.Len()-1]
+	if path == root {
+		return t.Name
+	}
+	path[strings.LastIndex(path, "/")+1 : path.Len()] + "." + t.Name
+}
