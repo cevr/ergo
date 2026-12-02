@@ -2608,7 +2608,7 @@ func lowerStmtListOne(ctx mut execCtx, sNode dense.ID[syntax.Node]) []uint32 fai
 		let rs = syntax.ReturnStmtOf(tr, sNode)
 		match dense.Unpack(rs.Result) {
 		case option.Some{Value: rx}:
-			let isFail = try isFailReturnValue(*ctx, rx)
+			let isFail = rs.Fail || try isFailReturnValue(*ctx, rx)
 			let vHint = if isFail { "error" } else if ctx.results.Len() > 0 && (!ctx.errSig || ctx.results.Len() == 2) { ctx.results[0] } else { "" }
 			let mark = (*ctx).exprStmts.Len()
 			let rIR = try lowerExpr(ctx, rx, vHint)

@@ -11,12 +11,16 @@ import (
 // TestSitesAreTheCheckersFailures: in one package, the return and the
 // tail the checker classifies as failures are the only sites, and apply
 // spells them fail; the constructor whose result is its own error type
-// returns its value and stays.
+// returns its value and stays, and so does the where of a refined type,
+// whose parse body the checker makes.
 //
-// Mutant: failexplicit-success-sites (sites takes ReturnedValues true too).
+// Mutants: failexplicit-success-sites (sites takes ReturnedValues true
+// too); failexplicit-made-tails (a tail need not be a statement).
 func TestSitesAreTheCheckersFailures(t *testing.T) {
 	dir := t.TempDir()
 	src := `type Missing { Key string }
+
+type Small int where it < 10
 
 func missing(k string) Missing { Missing{Key: k} }
 
@@ -45,6 +49,8 @@ func get(k string) int fails Missing {
 	}
 	got := apply(files[0].Src, sites(pkg.Info, files[0]))
 	want := `type Missing { Key string }
+
+type Small int where it < 10
 
 func missing(k string) Missing { Missing{Key: k} }
 

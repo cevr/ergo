@@ -1029,7 +1029,7 @@ func stmt(p mut Printer, x dense.ID[syntax.Node]) {
 		p.assignRHS(s.Rhs)
 	} else if k == syntax.KReturnStmt {
 		let s = syntax.ReturnStmtOf(p.P.Tree, x)
-		p.token(p.tp(s.Return), "return")
+		p.token(p.tp(s.Return), if s.Fail { "fail" } else { "return" })
 		if some(s.Result) {
 			p.space()
 			p.expr1(the(s.Result), 1)

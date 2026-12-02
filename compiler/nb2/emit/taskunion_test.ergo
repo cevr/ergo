@@ -1,0 +1,58 @@
+import compiler/nb2/mir
+import os
+
+// taskUnion is std/tasks' Set and std/task's Task with a failure type of
+// two failures, E = Miss{A, B} | Busy{N}, as the front gives them to the
+// rows of NB2-TASKS/call-abi.md: a member and a Task body failing Busy{k}
+// (failure 1 of the closure's set), with k = argc + 6. Main reads the
+// failure out of Wait's (int, E) and exit's (int, E) by E's tag and
+// payload: 200 + N for Busy, 100 + A for Miss, and gives
+// wait * 1000 + exit. The Go route (task.Go, tasks.NewSet[Miss | Busy],
+// Wait, ExitOf on the same source) gives 207207 (the verifier's FOUND
+// task-1, NB2-EMIT-CORE/found-task-1.md).
+func taskUnion() mir.Program {
+	let mut t = mir.NewTable()
+	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}})
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "MissOrBusy", []int{miss, busy})
+	let set = mir.Handle(&t, "tasks.Set", u)
+	let tk = mir.Handle(&t, "task.Task", mir.TUnit)
+	let mt = mir.FuncFails(&t, []int{}, mir.TUnit, []int{miss, busy})
+	let wp = mir.TupleOf(&t, []int{mir.TInt, u})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	// member(k): fails Busy{k}, failure 1 of [Miss, Busy]
+	let member = fn("member", 1, []int{mir.TInt, busy}, mir.TUnit, []int{miss, busy}, 0, []mir.Ins{xsIns(mir.ORec, 1, -1, []int{0}), mkIns(mir.OFail, -1, 1, 1, -1)})
+	// shown(u) of a local holding E: 200 + N for Busy, 100 + A for Miss
+	let shown = fn("shown", 1, []int{u, mir.TInt, mir.TInt, mir.TBool, busy, mir.TInt, mir.TInt, miss, mir.TInt, mir.TInt}, mir.TInt, []int{}, 2, []mir.Ins{
+		mkIns(mir.OTag, 1, 0, -1, -1), kIns(2, 1), mkIns(mir.OBin, 3, 1, 2, mir.BEq), mkIns(mir.OBranch, -1, 3, 0, 1),
+		mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OPayload, 4, 0, 1, -1), mkIns(mir.OField, 5, 4, 0, -1), kIns(6, 200), mkIns(mir.OBin, 6, 6, 5, mir.BAdd), mkIns(mir.ORet, -1, 6, -1, -1),
+		mkIns(mir.OLabel, -1, 1, -1, -1), mkIns(mir.OPayload, 7, 0, 0, -1), mkIns(mir.OField, 8, 7, 0, -1), kIns(9, 100), mkIns(mir.OBin, 9, 9, 8, mir.BAdd), mkIns(mir.ORet, -1, 9, -1, -1),
+	})
+	// 0 argc, 1 six, 2 k, 3 desc E, 4 kind, 5 set, 6 clo, 7 go, 8 wait, 9 E, 10 w,
+	// 11 clo, 12 desc unit, 13 task, 14 exit, 15 E, 16 x, 17 thousand, 18 w*1000, 19 sum
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, set, mt, mir.TInt, wp, u, mir.TInt, mt, mir.TInt, tk, wp, u, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{
+		kIns(1, 6), mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mir.Ins{..mkIns(mir.OTypeDesc, 3, -1, -1, -1), K: u}, kIns(4, 0), ext(5, []int{3, 4}, "ergo_set_new"),
+		xsIns(mir.OClosure, 6, 0, []int{2}), ext(7, []int{5, 6}, "ergo_set_go"),
+		ext(8, []int{5}, "ergo_set_wait"), mkIns(mir.OField, 9, 8, 1, -1), xsIns(mir.OCall, 10, 1, []int{9}),
+		xsIns(mir.OClosure, 11, 0, []int{2}), mir.Ins{..mkIns(mir.OTypeDesc, 12, -1, -1, -1), K: mir.TUnit}, ext(13, []int{11, 12, 3}, "ergo_task_go"),
+		ext(14, []int{13}, "ergo_task_exit"), mkIns(mir.OField, 15, 14, 1, -1), xsIns(mir.OCall, 16, 1, []int{15}),
+		kIns(17, 1000), mkIns(mir.OBin, 18, 10, 17, mir.BMul), mkIns(mir.OBin, 19, 18, 16, mir.BAdd), mkIns(mir.ORet, -1, 19, -1, -1),
+	})
+	mir.Program{Types: t, Funcs: []mir.Func{member, shown, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// TaskFailuresOfTwoTypesKeepWhichOne runs taskUnion natively: the
+// failure a Set's Wait and a Task's exit give is the member's own, Busy
+// with its N, as the Go route gives (207207).
+test TaskFailuresOfTwoTypesKeepWhichOne {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("taskunion", taskUnion(), rt)
+		assert nativeObs(st, out, err, false) == "int:207207"
+	}
+}
