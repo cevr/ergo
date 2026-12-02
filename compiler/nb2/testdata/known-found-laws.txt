@@ -1,0 +1,5 @@
+# Known disagreements in nb2laws.sh's light set, one per line:
+#   PKG.LAW ROUTE OWNER: reason
+# A listed row that disagrees prints KNOWN FOUND and counts apart; a listed
+# row that no longer disagrees fails nb2laws.sh with STALE ROW so the fixing
+# head deletes its row.
