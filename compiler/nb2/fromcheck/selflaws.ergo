@@ -1,0 +1,62 @@
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// Member laws (self-laws-contract.md): a law of an operation type over
+// x Self runs once per provider. The law runner binds Self to the
+// provider's type and each operation to the provider's function
+// (BindSelf); typeIn reads Self from that binding, and selfOpCall lowers
+// x.Op(args) on a Self receiver as a call of the bound function.
+
+// selfOpCall is x.name(args) when x's checked type is Self and pb binds
+// name: the provider's function called with x first. None otherwise.
+func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) option.Option[int] fails Refused {
+	if pb.self < 0 {
+		return option.None
+	}
+	let tr = fb.p.Tree
+	let se = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return option.None
+	}
+	let rk = match checkedType(fb, se.X) {
+	case option.Some as t:
+		store.KindOfType(fb.d.S, t.Value)
+	case option.None:
+		return option.None
+	}
+	if rk != store.KSelf {
+		return option.None
+	}
+	let name = text(fb, se.Sel)
+	let op = match pb.ops.Get(name) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return refuse("law: the provider binds no operation \(name)")
+	}
+	let cd = try typedAt(pb, op.Pkg)
+	let cf = cd.K.Fns[op.Fn]
+	let ops = store.OperandsOf(cd.S, cf.Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs + 1 {
+		return refuse("law: \(nargs + 1) arguments for \(name)'s \(np) parameters")
+	}
+	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
+	let mark = fb.backs.Len()
+	for i in 0..nargs {
+		let pt = try typeIn(pb, op.Pkg, ops[i+1], op.Targs)
+		args = args.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+	}
+	let rt = try typeIn(pb, op.Pkg, ops[np], op.Targs)
+	let failset = try failsOf(pb, op.Pkg, ops[np+1], op.Targs)
+	let r = try funcRef(pb, op.Pkg, op.Fn, op.Targs)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}

@@ -31,6 +31,7 @@ type Scoreboard {
 	Causes         []CauseRow,
 	PkgErrors      []string,
 	Uninstantiated []string,
+	Link           LinkSummary,
 }
 
 // ClosureFilter restricts a scoreboard to the packages and functions listed
@@ -59,6 +60,7 @@ type fnOutcome {
 
 type instOutcome {
 	DeclKey string,
+	InstKey string,
 	Display string,
 	InBuild bool,
 	Lowered bool,
@@ -324,13 +326,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 						Lane:  LaneOfLower(rf.Why),
 						Why:   rf.Why,
 					}
-					insts = insts.Append(instOutcome{DeclKey: dKey, Display: disp, InBuild: inBuildPhase, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+					insts = insts.Append(instOutcome{DeclKey: dKey, InstKey: w.Key, Display: disp, InBuild: inBuildPhase, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
 					for nw in fromcheck.DrainPending(&pb) {
 						nextWork = nextWork.Append(nw)
 					}
 					continue
 				}
-				insts = insts.Append(instOutcome{DeclKey: dKey, Display: disp, InBuild: inBuildPhase, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
+				insts = insts.Append(instOutcome{DeclKey: dKey, InstKey: w.Key, Display: disp, InBuild: inBuildPhase, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
 				for nw in fromcheck.DrainPending(&pb) {
 					nextWork = nextWork.Append(nw)
 				}
@@ -339,28 +341,43 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		}
 	}
 	// Phase 3: probe emission for every lowered non-generic function and every
-	// lowered generic instance.
+	// lowered generic instance, collecting emitted build-closure functions for
+	// the whole-program link check.
+	let mut emittedBuildFuncs = []mir.Func{}
+	let mut emittedByName = Map[string, mir.Func]{}
+	let mut linkSnap = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	if checkEmit {
-		let mut snap = fromcheck.Snapshot(&pb)
+		linkSnap = fromcheck.Snapshot(&pb)
 		for li, f in lowerFuncs {
 			let oi = lowerOutIdx[li]
-			match probeEmitOne(&snap, f) {
+			match probeEmitOne(&linkSnap, f) {
 			case option.Some as er:
 				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: false, HasRef: true, Ref: er.Value}
 			case option.None:
 				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: true}
+				let mKey = "\(metas[oi].Pkg)#\(metas[oi].Fi)"
+				emittedByName = emittedByName.Put(mKey, f)
+				if !hasCl || outcomes[oi].InBuild {
+					emittedBuildFuncs = emittedBuildFuncs.Append(f)
+				}
 			}
 		}
 		for ii, inst in insts {
 			if !inst.Lowered {
 				continue
 			}
-			match probeEmitOne(&snap, inst.Func) {
+			match probeEmitOne(&linkSnap, inst.Func) {
 			case option.Some as er:
 				let named = Refusal{..er.Value, Func: inst.Display}
 				insts[ii] = instOutcome{..inst, Emitted: false, HasRef: true, Ref: named}
 			case option.None:
 				insts[ii] = instOutcome{..inst, Emitted: true}
+				if inst.InstKey != "" {
+					emittedByName = emittedByName.Put(inst.InstKey, inst.Func)
+				}
+				if !hasCl || inst.InBuild {
+					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
+				}
 			}
 		}
 	}
@@ -455,13 +472,25 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Causes:         groupCauses(refusals),
 		PkgErrors:      pkgErrs,
 		Uninstantiated: uninst,
+		Link:           emptyLinkSummary(),
 	}
-	let build = if hasCl {
+	let mut build = if hasCl {
 		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
 	} else {
 		wide
 	}
-	(build, wide)
+	if checkEmit {
+		let root = closureRootOf(p, cl, hasCl)
+		let mut entryEmitted = false
+		for o in outcomes {
+			if o.Pkg == root && (o.Name == "main" || o.Name == "Main") && o.Emitted {
+				entryEmitted = true
+			}
+		}
+		let allEmitted = build.Total > 0 && build.Emitted == build.Total
+		build = Scoreboard{..build, Link: linkClosure(p, root, externsText, &linkSnap, emittedBuildFuncs, emittedByName, entryEmitted, allEmitted)}
+	}
+	(build, if hasCl { wide } else { build })
 }
 
 func appendPkgRef(m Map[string, []Refusal], pkg string, r Refusal) Map[string, []Refusal] {
@@ -588,6 +617,7 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		Causes:         groupCauses(bRefs),
 		PkgErrors:      pkgErrs,
 		Uninstantiated: bUninst,
+		Link:           emptyLinkSummary(),
 	}
 }
 
@@ -1015,6 +1045,18 @@ func FormatTable(s Scoreboard) string {
 	out.String()
 }
 
+func closureRootOf(p load.Program, cl ClosureFilter, hasCl bool) string {
+	if hasCl && cl.Packages.Len() > 0 {
+		return cl.Packages[0]
+	}
+	for dep in p.Loaded {
+		if dep.Path != "prelude" && entryFuncName(dep) != "" {
+			return dep.Path
+		}
+	}
+	""
+}
+
 // FormatByCause renders the self-build refusal tables in Markdown for
 // lowering and for emission (refusal cause, owning lane, functions),
 // each sorted by descending function count.
@@ -1022,9 +1064,13 @@ func FormatByCause(s Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(SummaryLine(s) + "\n")
+	if s.Link.Checked {
+		out.WriteString(BuildLinkLine(s) + "\n")
+	}
 	for e in s.PkgErrors {
 		out.WriteString("\n" + e + "\n")
 	}
+	writeUndefinedTable(&out, "Undefined link symbols", s.Link)
 	writeStageTable(&out, "Lowering refusals", "lower", stageCount(s.Causes, "lower"), s.Causes)
 	writeStageTable(&out, "Emission refusals", "emit", stageCount(s.Causes, "emit"), s.Causes)
 	writeUninstantiated(&out, "Uninstantiated generics", s.Uninstantiated)
@@ -1037,10 +1083,14 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(BuildSummaryLine(build) + "\n")
+	if build.Link.Checked {
+		out.WriteString(BuildLinkLine(build) + "\n")
+	}
 	out.WriteString(SummaryLine(wide) + "\n")
 	for e in wide.PkgErrors {
 		out.WriteString("\n" + e + "\n")
 	}
+	writeUndefinedTable(&out, "Build-closure undefined symbols", build.Link)
 	writeStageTable(&out, "Build-closure lowering refusals", "lower", stageCount(build.Causes, "lower"), build.Causes)
 	writeStageTable(&out, "Build-closure emission refusals", "emit", stageCount(build.Causes, "emit"), build.Causes)
 	writeUninstantiated(&out, "Build-closure uninstantiated generics", build.Uninstantiated)
@@ -1139,6 +1189,7 @@ test CausesSortedDescending {
 		Causes:         rows,
 		PkgErrors:      []string{},
 		Uninstantiated: []string{},
+		Link:           emptyLinkSummary(),
 	}
 	let md = FormatByCause(sb)
 	assert strings.Contains(md, "## Lowering refusals (4 functions)")

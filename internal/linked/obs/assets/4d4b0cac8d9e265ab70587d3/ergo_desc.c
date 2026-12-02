@@ -33,11 +33,53 @@ void ergo_rc_drop_elems(void *p, const ErgoTypeDesc *elem) {
     ergo_rc_free(p);
 }
 
+/* Every handle cell's payload starts with the routine that drops what it
+   holds (ergo_ref.c, ergo_queue.c). */
+void ergo_handle_drop(void *h) {
+    if (h != NULL) {
+        ergo_rc_drop(h, *(ErgoDropFn *)h);
+    }
+}
+
+/* Closure cell layout (compiler/nb2/emit/call.ergo): word 0 thunk, word 1
+   boxed entry, word 2 captures ErgoTypeDesc* (NULL if none counted),
+   bytes 24+ the captures tuple. */
+static void closure_drop_payload(void *clo) {
+    const ErgoTypeDesc *desc = ((const ErgoTypeDesc *const *)clo)[2];
+    if (desc != NULL) {
+        ergo_desc_drop(desc, (uint8_t *)clo + 24u);
+    }
+}
+
+void ergo_closure_drop(void *clo) {
+    ergo_rc_drop(clo, closure_drop_payload);
+}
+
+uint32_t ergo_closure_share(void *clo) {
+    if (!ergo_rc_share(clo)) {
+        return 0u;
+    }
+    const ErgoTypeDesc *desc = ((const ErgoTypeDesc *const *)clo)[2];
+    if (desc != NULL) {
+        (void)ergo_desc_share(desc, (uint8_t *)clo + 24u);
+    }
+    return 1u;
+}
+
 void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                ergo_desc_drop(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
         void *w = desc_word(v, ref->offset);
-        switch (ref->kind) {
+        switch (k) {
         case ERGO_REF_CELL:
             ergo_rc_drop(w, NULL);
             break;
@@ -53,6 +95,12 @@ void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
         case ERGO_REF_MAP:
             ergo_map_drop((ErgoMap *)w);
             break;
+        case ERGO_REF_HANDLE:
+            ergo_handle_drop(w);
+            break;
+        case ERGO_REF_CLOSURE:
+            ergo_closure_drop(w);
+            break;
         default:
             break;
         }
@@ -62,7 +110,16 @@ void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
 void ergo_desc_dup(const ErgoTypeDesc *d, void *v) {
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
-        uint32_t off = ref->kind == ERGO_REF_IFACE ? ref->offset + 8u : ref->offset;
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                ergo_desc_dup(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
+        uint32_t off = k == ERGO_REF_IFACE ? ref->offset + 8u : ref->offset;
         (void)ergo_rc_dup(desc_word(v, off));
     }
 }
@@ -86,8 +143,17 @@ uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v) {
     uint32_t any = 0u;
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                any |= ergo_desc_share(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
         void *w = desc_word(v, ref->offset);
-        switch (ref->kind) {
+        switch (k) {
         case ERGO_REF_CELL:
             any |= desc_share_cell(w, NULL);
             break;
@@ -101,6 +167,12 @@ uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v) {
             break;
         case ERGO_REF_MAP:
             any |= ergo_map_share((ErgoMap *)w);
+            break;
+        case ERGO_REF_HANDLE:
+            /* A handle's cell is shared from its birth (ergo_ref.c). */
+            break;
+        case ERGO_REF_CLOSURE:
+            any |= ergo_closure_share(w);
             break;
         default:
             break;
@@ -187,6 +259,54 @@ static int slice_itoa(int64_t v, char *out) {
     return k;
 }
 
+static int64_t desc_fmt_bytes(const uint8_t *src, int64_t n, uint8_t *buf, int64_t cap) {
+    if (buf != NULL && cap > 0) {
+        int64_t take = n < cap ? n : cap;
+        if (take > 0) {
+            __builtin_memcpy(buf, src, (size_t)take);
+        }
+    }
+    return n;
+}
+
+int64_t ergo_desc_format(const ErgoTypeDesc *d, const void *v, uint8_t *buf, int64_t cap) {
+    if (d == NULL) {
+        return desc_fmt_bytes((const uint8_t *)"<nil>", 5, buf, cap);
+    }
+    if ((d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {
+        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);
+    }
+    if (v == NULL) {
+        return desc_fmt_bytes((const uint8_t *)"<nil>", 5, buf, cap);
+    }
+    if (d->id == 1u) {
+        char tmp[24];
+        int64_t n = (int64_t)slice_itoa(*(const int64_t *)v, tmp);
+        return desc_fmt_bytes((const uint8_t *)tmp, n, buf, cap);
+    }
+    if (d->id == 2u) {
+        char tmp[24];
+        int64_t n = (int64_t)slice_itoa((int64_t)(*(const uint8_t *)v), tmp);
+        return desc_fmt_bytes((const uint8_t *)tmp, n, buf, cap);
+    }
+    if (d->id == 3u) {
+        if (*(const uint8_t *)v != 0u) {
+            return desc_fmt_bytes((const uint8_t *)"true", 4, buf, cap);
+        }
+        return desc_fmt_bytes((const uint8_t *)"false", 5, buf, cap);
+    }
+    if (d->id == 5u) {
+        const ErgoStr *s = (const ErgoStr *)v;
+        return desc_fmt_bytes(s->ptr, s->len, buf, cap);
+    }
+    if (d->nrefs == 1u && (d->refs[0].kind & 0xffu) == ERGO_REF_IFACE && d->refs[0].offset == 0u) {
+        const ErgoTypeDesc *inner = *(const ErgoTypeDesc *const *)v;
+        const void *box = *(const void *const *)((const uint8_t *)v + 8u);
+        return ergo_desc_format(inner, box, buf, cap);
+    }
+    return desc_fmt_bytes((const uint8_t *)"{...}", 5, buf, cap);
+}
+
 /* Go's message: "slice bounds out of range [:j] with capacity c" when j
    passes the capacity, else "[i:j]". */
 static __attribute__((noreturn, cold)) void slice_bounds(int64_t i, int64_t j, int64_t cap) {
@@ -262,7 +382,7 @@ ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *s
         if (__builtin_add_overflow(s.len, n, &need)) {
             slice_defect("fatal error: runtime: out of memory\n");
         }
-        int64_t c = ergo_std_grown(s.cap, need);
+        int64_t c = (n <= s.cap - s.len) ? s.cap : ergo_std_grown(s.cap, need);
         uint8_t *q = slice_block(c, elem);
         if (unique) {
             /* The values move: the old block is freed without dropping

@@ -34,6 +34,18 @@ func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
 	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
 }
 
+// failLocal fails the function with l, a failure of its fails row.
+func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let have = fb.locals[l]
+	for i, f in fb.failset {
+		if have == f {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			return
+		}
+	}
+	refuse("fail: \(pb.tab.Types[have].Name) is not in the fails row")
+}
+
 // valueOf is the value of the statement or expression n, as want (-1:
 // its own type): a block's tail, an if's or a match's arm.
 func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
@@ -152,6 +164,13 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case syntax.ReturnStmt as r:
 		match dense.Unpack(r.Result) {
 		case option.Some as x:
+			if r.Fail {
+				// fail e (q106; touched for FAIL-EXPLICIT, a seam for CORE):
+				// the function fails with e whatever its result type is.
+				let v = try lowerExpr(pb, fb, x.Value, -1)
+				try failLocal(pb, fb, v)
+				return
+			}
 			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
 			let v = try lowerExpr(pb, fb, x.Value, want)
 			try retValue(pb, fb, v)
@@ -176,27 +195,45 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case syntax.RangeStmt as rs:
 		try rangeStmt(pb, fb, rs)
 	case syntax.DieStmt as ds:
-		let _ = try lowerExpr(pb, fb, ds.X, -1)
-		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: die"), -1, -1))
+		try dieStmt(pb, fb, n, ds.X)
 	case syntax.AssertStmt as a:
-		try assertStmt(pb, fb, n, a.X)
+		try assertStmt(pb, fb, n, a.X, "assert failed")
+	case syntax.AlwaysStmt as a:
+		try assertStmt(pb, fb, n, a.X, "always failed")
+	case syntax.SometimesStmt:
+		refuse("statement: sometimes (the law runner registers its site and counts its hits: LAWS, routed.md)")
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
 	}
 }
 
-// assertStmt is assert x (a test's or a law's body) as the Go route's
-// harness reports it: when x is false the run stops with the defect
-// "assert failed at FILE:LINE:COL: SOURCE" ($Assertion.String), and a
-// comparison of two operands not both constant adds ": left L, right R",
-// each operand's Ergo literal. A multi-line string comparison, whose report
-// adds a line diff, stops with a refusal instead.
-func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
+// dieStmt is die x as the Go route raises it (runtime DieAt): a defect
+// whose text is "die at FILE:LINE:COL: " and x's text form.
+func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
 	let src = syntax.SourceOf(fb.p)
 	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
 	let file = fb.d.K.Files[fb.file].Name
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
-	let head = "assert failed at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
+	let head = "die at \(base):\(pos.Line):\(pos.Column): "
+	let v = try lowerExpr(pb, fb, x, -1)
+	let msg = cat(fb, constStr(pb, fb, head), try textOf(pb, fb, v))
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
+}
+
+// assertStmt is assert x (a test's or a law's body), or always x (a law's
+// body; what is "always failed"), as the Go route's harness reports it:
+// when x is false the run stops with the defect
+// "WHAT at FILE:LINE:COL: SOURCE" ($Assertion.String), and a
+// comparison of two operands not both constant adds ": left L, right R",
+// each operand's Ergo literal. A multi-line string comparison, whose report
+// adds a line diff, stops with a refusal instead.
+func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node], what string) fails Refused {
+	let src = syntax.SourceOf(fb.p)
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
+	let file = fb.d.K.Files[fb.file].Name
+	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
+	let head = what + " at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
 	let cmp = shownCompare(pb, fb, x)
 	let ok = newLabel(fb)
 	let bad = newLabel(fb)

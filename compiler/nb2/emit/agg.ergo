@@ -57,10 +57,14 @@ func emitRec[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	let mut prev = 0
 	for f in dt.Fields {
+		let ft = c.P.Types.Types[f.T]
+		if f.Off+ft.Size > dt.Size {
+			return refuse(*c, "rec", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
+		}
 		if f.Off > prev {
 			zeroRange(*c, e, ins.D, prev, f.Off-prev)
 		}
-		prev = f.Off + c.P.Types.Types[f.T].Size
+		prev = f.Off + ft.Size
 	}
 	if dt.Size > prev {
 		zeroRange(*c, e, ins.D, prev, dt.Size-prev)
@@ -82,7 +86,13 @@ func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	}
 	let f = at.Fields[ins.B]
 	let ft = c.P.Types.Types[f.T]
+	if f.Off+ft.Size > at.Size {
+		return refuse(*c, "field", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(at.Name) (\(at.Size) B)")
+	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, f.T, 0)
+	}
 }
 
 func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -98,6 +108,12 @@ func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 	let f = dt.Fields[ins.B]
 	let ft = c.P.Types.Types[f.T]
+	if f.Off+ft.Size > dt.Size {
+		return refuse(*c, "setfield", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
+	}
+	if c.rcMode {
+		try rcEmitDropAt(c, e, ins.D, f.T, f.Off)
+	}
 	copyLocalSlice(*c, e, ins.D, f.Off, ins.A, 0, ft.Size)
 }
 
@@ -143,6 +159,9 @@ func emitPayload[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 		return refuse(*c, "payload", "payload \(dt.Name) (\(dt.Size) B) exceeds union \(at.Name) (\(at.Size) B)")
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+	}
 }
 
 func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

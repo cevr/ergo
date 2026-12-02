@@ -716,6 +716,25 @@ func errorValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 	}
 }
 
+// failValue records the escape of x, the value of fail x (q106): a
+// failure whatever the function's result is.
+func failValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
+	if w.lit || w.meter.Out {
+		return
+	}
+	let n = bind.PNodeOf(k.Ps, w.file, un(k.Parsed[w.file].Tree, x))
+	if !dense.In(env.types, n) {
+		return
+	}
+	match dense.Unpack(dense.Of(env.types, n)) {
+	case option.Some[dense.ID[store.TKey]] as ty:
+		if isSome(env.failureSet.Get(uint32(dense.Index(ty.Value)))) {
+			escape(w, x, []dense.ID[store.TKey]{ty.Value})
+		}
+	case option.None:
+	}
+}
+
 // oneResult is a signature's result when it is one type: none for no
 // result (the empty tuple) or a tuple of several.
 func oneResult(s store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
@@ -820,8 +839,14 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		return
 	}
 	if kind == syntax.KReturnStmt {
-		match dense.Unpack(syntax.ReturnStmtOf(tr, x).Result) {
+		let rs = syntax.ReturnStmtOf(tr, x)
+		match dense.Unpack(rs.Result) {
 		case option.Some[dense.ID[syntax.Node]] as r:
+			if rs.Fail {
+				walk(env, w, s, k, r.Value)
+				failValue(env, w, s, k, r.Value)
+				return
+			}
 			valueAt(env, w, s, k, r.Value, r.Value)
 		case option.None:
 		}
