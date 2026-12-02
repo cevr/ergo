@@ -6,7 +6,7 @@
 //	ergo-nb2 check [paths...]
 //	ergo-nb2 build [-o OUT] [path]
 //	ergo-nb2 test [path]
-//	ergo-nb2 self [-by-cause] [path]
+//	ergo-nb2 self [-by-cause] [-closure PATH] [path]
 //
 // check type-checks the packages as ergo check does and prints each
 // finding as ergo check does. build checks, lowers with fromcheck, emits
@@ -77,7 +77,7 @@ func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdo
 }
 
 func usage() int needs io.Stderr {
-	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [-by-cause] [path]")
+	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [-by-cause] [-closure PATH] [path]")
 	2
 }
 
@@ -239,14 +239,22 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 
 func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
 	let mut byCause = false
+	let mut closureFlag = ""
 	let mut targets = []string{}
-	for arg in args {
+	let mut i = 0
+	for i < args.Len() {
+		let arg = args[i]
 		if arg == "-by-cause" {
 			byCause = true
+			i = i + 1
+		} else if arg == "-closure" && i+1 < args.Len() {
+			closureFlag = args[i+1]
+			i = i + 2
 		} else if strings.HasPrefix(arg, "-") {
 			return usage()
 		} else {
 			targets = targets.Append(arg)
+			i = i + 1
 		}
 	}
 	if targets.Len() > 1 {
@@ -269,6 +277,27 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		}
 	} else {
 		""
+	}
+	let cl = if closureFlag != "" {
+		let closureText = fs.Files.ReadFile(closureFlag) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("ergo-nb2 self: cannot read " + closureFlag)
+			return 2
+		}
+		backend.ParseClosure(closureText)
+	} else {
+		backend.BuildClosureOf(c.Program, c.Root)
+	}
+	if backend.HasClosure(cl) {
+		let (build, wide) = backend.SelfScorePair(c.Program, externsText, cl)
+		if byCause {
+			io.Stdout.Print(backend.FormatByCausePair(build, wide))
+			return 0
+		}
+		io.Stdout.Println(backend.BuildSummaryLine(build))
+		io.Stdout.Println(backend.SummaryLine(wide))
+		io.Stdout.Print(backend.FormatTable(build))
+		return 0
 	}
 	let s = backend.SelfScore(c.Program, externsText)
 	if byCause {

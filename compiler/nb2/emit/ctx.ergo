@@ -7,6 +7,7 @@
 
 import compiler/nb2/mir
 import compiler/objfmt
+import option
 
 // Home is where a local lives: Stack at Off bytes below the frame
 // register, or Imm, a constant the local is set to once, whose slot at
@@ -28,13 +29,16 @@ type Ctx {
 	Obj        objfmt.Object,
 	GlobalSyms []uint32,
 	fnSyms     []uint32,
-	strSyms  []int,
-	defectAt uint32,
-	fn       int,
-	homes    []Home,
-	shape    objfmt.FrameShape,
-	labels   []uint32,
-	regs     Regs,
+	strSyms    []int,
+	rtSyms     Map[string, uint32],
+	tdSyms     Map[string, int],
+	probing    bool,
+	defectAt   uint32,
+	fn         int,
+	homes      []Home,
+	shape      objfmt.FrameShape,
+	labels     []uint32,
+	regs       Regs,
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -52,7 +56,20 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+}
+
+func tdLookup(c Ctx, name string) int {
+	match c.tdSyms.Get(name) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+func tdRemember(c mut Ctx, name string, sym uint32) {
+	c.tdSyms = c.tdSyms.Put(name, int(sym))
 }
 
 test GlobalSlotsHaveBssSymbols {
@@ -66,7 +83,7 @@ test GlobalSlotsHaveBssSymbols {
 		sizes = sizes.Append(int(c.Obj.SymSize[int(s)]))
 	}
 	assert sizes == []int{8, 1, mir.StringBytes}
-	assert c.Obj.SymValue[int(c.GlobalSyms[2])] % 8 == 0
+	assert c.Obj.SymValue[int(c.GlobalSyms[2])]%8 == 0
 	assert c.GlobalSyms[0] != c.GlobalSyms[1]
 }
 
