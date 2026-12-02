@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std sha256, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sum256-sigma1-rotation",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "rotr(e, 11) ^ rotr(e, 25)",
+      "to": "rotr(e, 11) ^ rotr(e, 24)",
+      "rule": "Σ1 rotates e by 6, 11 and 25, as FIPS 180-4 and Go's sha256.",
+      "killers": [
+        "std/sha256:law:SumAgreesWithGo"
+      ]
+    }
+  ]
+}

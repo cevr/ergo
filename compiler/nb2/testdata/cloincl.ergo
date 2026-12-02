@@ -1,0 +1,40 @@
+// A closure held in a closure: an adder made by a maker, captured by
+// another closure that calls it, stored in a slice and a record, and called
+// after the maker returned.
+import sync
+
+type Holder { f func(int) int }
+
+func maker(k int) func(int) int {
+	let base = k * 10
+	func(x int) int { x + base }
+}
+
+func compose(f own func(int) int, g own func(int) int) func(int) int {
+	func(x int) int { g(f(x)) }
+}
+
+func Main(argc int) string {
+	let add = maker(argc)
+	let twice = func(x int) int { add(add(x)) }
+	let outer = func(n int) func(int) int {
+		func(x int) int { twice(x) + n }
+	}
+	let h = Holder{f: outer(7)}
+	let fs = []func(int) int{add, twice, h.f, compose(add, h.f)}
+	let mut acc = 0
+	for f in fs {
+		acc = acc * 100 + f(1)
+	}
+	let counter = func() func() int {
+		let c = sync.NewRef(0)
+		func() int {
+			c.Update(func(v int) int { v + 1 })
+			c.Get()
+		}
+	}
+	let next = counter()
+	next()
+	next()
+	"\(acc) \(h.f(2)) \(next())\n"
+}
