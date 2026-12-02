@@ -31,7 +31,7 @@ func SetRows(pb mut Pb, rows []nativert.Row) {
 
 // rowFor is the row of the extern target (PATH.NAME), refused by name
 // when no row holds it.
-func rowFor(pb Pb, target string) nativert.Row fails Refused {
+func rowFor(pb mut Pb, target string) nativert.Row fails Refused {
 	match pb.rows.Get(target) {
 	case option.Some as r:
 		r.Value
@@ -41,7 +41,7 @@ func rowFor(pb Pb, target string) nativert.Row fails Refused {
 }
 
 // rowOf is the package and function of the extern target's Ergo row.
-func rowOf(pb Pb, row nativert.Row) (int, string) fails Refused {
+func rowOf(pb mut Pb, row nativert.Row) (int, string) fails Refused {
 	(try pkgIndex(pb, row.Package), row.Function)
 }
 
@@ -134,7 +134,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == "len" {
 		return try lenFunc(pb, pkg, f, ops, targs)
 	}
-	let row = try rowFor(*pb, target)
+	let row = try rowFor(pb, target)
 	let n = ops.Len() - 3
 	let mut locals = []int{}
 	let mut args = []int{}
@@ -150,14 +150,15 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		muts = muts.Append(false)
 	}
 	if row.Package == "" {
-		if row.Extern.Params.Len() != n || !sameLayout(*pb, try cResult(pb, row), result) {
+		let cr = try cResult(pb, row)
+		if row.Extern.Params.Len() != n || !sameLayout(pb, cr, result) {
 			return refuse("extern: \(target)'s c row does not match its declaration")
 		}
 		locals = locals.Append(result)
 		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { n }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1)}
-		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	}
-	let (at, name) = try rowOf(*pb, row)
+	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
 	if ps.Len() != n {
@@ -166,18 +167,18 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if cfails.Len() > 0 {
 		return refuse("extern: \(pb.paths[at]).\(name) can fail")
 	}
-	if !sameLayout(*pb, rt, result) {
+	if !sameLayout(pb, rt, result) {
 		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
 	}
 	let r = try funcRef(pb, at, fi, []int{})
 	locals = locals.Append(result)
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
-	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 }
 
 // sameLayout is whether a value of a passes as one of b unchanged.
-func sameLayout(pb Pb, a int, b int) bool {
+func sameLayout(pb mut Pb, a int, b int) bool {
 	a == b || mir.LayoutKey(pb.tab, a) == mir.LayoutKey(pb.tab, b)
 }
 
@@ -248,7 +249,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		return option.None
 	}
 	let target = path + "." + text(*fb, se.Sel)
-	let row = try rowFor(*pb, target)
+	let row = try rowFor(pb, target)
 	let tr = fb.p.Tree
 	if row.Package == "" {
 		if row.Extern.Params.Len() != syntax.Len(ce.Args) {
@@ -264,7 +265,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: cargs, S: row.Extern.Symbol})
 		return option.Some{Value: if d < 0 { unitLocal(fb) } else { d }}
 	}
-	let (at, name) = try rowOf(*pb, row)
+	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
 	if ps.Len() != syntax.Len(ce.Args) {
@@ -273,7 +274,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	let mut args = []int{}
 	for i, pt in ps {
 		let a = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, i), pt)
-		if !sameLayout(*pb, fb.locals[a], pt) {
+		if !sameLayout(pb, fb.locals[a], pt) {
 			args = args.Append(try coerce(pb, fb, a, pt))
 		} else {
 			args = args.Append(a)
@@ -303,5 +304,5 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 }

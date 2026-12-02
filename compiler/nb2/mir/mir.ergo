@@ -63,66 +63,159 @@ type Desc { Drop bool, Share bool, Hash uint64 }
 type Table { Types []Type, by Map[string, int] }
 
 // Op is an instruction's operation.
+// Ops are numbered by family, each family one range of numbers, so an
+// emitter dispatches on Family(op) and each family's ops sit in one file:
+// Core 0..39, Agg 40..79, Seq 80..159, Call 160..199, Rc 200..227, Iface
+// 228..255. Within a family the first numbers are MIR's, then one block
+// each for the CORE, POLY and SEQ lanes (the seam rule's blocks, marked
+// below with their ranges): a lane appends in its own block, never
+// renumbers another's.
+let FCore = uint8(0)
+let FAgg = uint8(1)
+let FSeq = uint8(2)
+let FCall = uint8(3)
+let FRc = uint8(4)
+let FIface = uint8(5)
+
+// Family is the family of op.
+func Family(op uint8) uint8 {
+	if op < 40 {
+		return FCore
+	}
+	if op < 80 {
+		return FAgg
+	}
+	if op < 160 {
+		return FSeq
+	}
+	if op < 200 {
+		return FCall
+	}
+	if op < 228 {
+		return FRc
+	}
+	FIface
+}
+
+// Core: scalars, copies and control.
 let OConst = uint8(1)
-let OStr = uint8(2)
-let OMove = uint8(3)
-let OBin = uint8(4)
-let OUn = uint8(5)
-let OConv = uint8(6)
-let OCall = uint8(7)
-let OExt = uint8(8)
-let ORec = uint8(9)
-let OField = uint8(10)
-let OSetField = uint8(11)
-let OVariant = uint8(12)
-let OTag = uint8(13)
-let OPayload = uint8(14)
-let OSlice = uint8(15)
-let OIndex = uint8(16)
-let OSetIndex = uint8(17)
-let OLen = uint8(18)
-let OAppend = uint8(19)
-let OSub = uint8(20)
-let OJump = uint8(21)
-let OBranch = uint8(22)
-let OLabel = uint8(23)
-let ORet = uint8(24)
-let OFail = uint8(25)
-let ODefect = uint8(26)
-let OFuncRef = uint8(27)
-let OCallValue = uint8(28)
-let OIsFail = uint8(29)
+let OMove = uint8(2)
+let OBin = uint8(3)
+let OUn = uint8(4)
+let OConv = uint8(5)
+// OZero D: D holds the zero value (SSA form: a local read before any
+// assignment).
+let OZero = uint8(6)
+let OJump = uint8(7)
+let OBranch = uint8(8)
+let OLabel = uint8(9)
+let ORet = uint8(10)
+let OFail = uint8(11)
+let ODefect = uint8(12)
+// ops: CORE in Core (20..26, append only)
+// ops: POLY in Core (27..33, append only)
+// ops: SEQ in Core (34..39, append only)
 
-// ops: SEQ
-let OMapLit = uint8(64)
-let OMapHas = uint8(65)
-let OMapGet = uint8(66)
-let OMapPut = uint8(67)
-let OMapDelete = uint8(68)
-let OMapNext = uint8(69)
-let OMapKeyAt = uint8(70)
-let OMapValAt = uint8(71)
-let OSliceRepeat = uint8(72)
-let OSliceClone = uint8(73)
-let OSliceMake = uint8(74)
-let OSliceTakeAt = uint8(75)
-let OStringBytes = uint8(76)
-let OBytesText = uint8(77)
-let OBytesAppendStr = uint8(78)
-let OBytesAppendFrom = uint8(79)
-let OSliceGrow = uint8(80)
+// Agg: records, tuples and unions.
+let ORec = uint8(40)
+let OField = uint8(41)
+let OSetField = uint8(42)
+let OVariant = uint8(43)
+let OTag = uint8(44)
+let OPayload = uint8(45)
+let OIsFail = uint8(46)
+// ops: CORE in Agg (60..66, append only)
+// ops: POLY in Agg (67..73, append only)
+// ops: SEQ in Agg (74..79, append only)
 
-// ops: POLY (numbered from 96; append only)
+// Seq: strings and slices.
+let OStr = uint8(80)
+let OSlice = uint8(81)
+let OIndex = uint8(82)
+let OSetIndex = uint8(83)
+let OLen = uint8(84)
+let OAppend = uint8(85)
+let OSub = uint8(86)
+// ops: CORE in Seq (100..109, append only)
+// ops: POLY in Seq (110..119, append only)
+// ops: SEQ in Seq (120..159, append only): see the SEQ block below
+
+// Call: calls, externs and function values.
+let OCall = uint8(160)
+let OExt = uint8(161)
+let OFuncRef = uint8(162)
+let OCallValue = uint8(163)
+// ops: CORE in Call (175..181, append only)
+// ops: POLY (Call family, 182..193, append only)
 
 // OClosure D A Xs: a closure of function A over the locals Xs (its
 // captures, which A takes ahead of its own parameters).
-let OClosure = uint8(96)
+let OClosure = uint8(182)
 
 // OCallClo D A Xs: a call of the function value A (a closure, or an
 // OFuncRef's function) with Xs after its captures; on a failure, its
 // index into the callee's set and value land in local C as the failure
 // union and control goes to label B (B < 0: the failure is unhandled).
-let OCallClo = uint8(97)
+let OCallClo = uint8(183)
+// ops: SEQ in Call (194..199, append only)
+
+// Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
+// SEQ's rc/ pass, which defines their operands and semantics
+// (interp/seq.ergo) and their roles in ssa.ergo.
+let ODup = uint8(200)
+let ODrop = uint8(201)
+let OShare = uint8(202)
+let OIsUnique = uint8(203)
+// ops: CORE in Rc (210..214, append only)
+// ops: POLY in Rc (215..219, append only)
+// ops: SEQ in Rc (220..227, append only)
+
+// Iface: interface values. None yet.
+// ops: CORE in Iface (236..241, append only)
+// ops: POLY in Iface (242..249, append only)
+// An interface value (a capability, or an operation type used as a
+// value) has a type of kind KCap whose Fields are the operations, each a
+// function type without the receiver; it holds a value of its dynamic
+// type and, for each operation in order, the function that implements
+// it, taking the value first.
+
+// OIfaceMake D A Xs: D (an interface) holds A, of A's own type, with the
+// function values Xs (OFuncRef locals) implementing D's operations.
+let OIfaceMake = uint8(242)
+
+// OIfaceIs D A K: D (bool) is whether interface A holds a value of type K.
+let OIfaceIs = uint8(243)
+
+// OIfaceData D A: D holds the value interface A holds (its type D's,
+// which an OIfaceIs has checked).
+let OIfaceData = uint8(244)
+
+// OIfaceCall D A Xs S: a call of interface A's operation named S with
+// the value A holds, then Xs; its failure exits as OCall's (B, C, and K
+// in the SSA form). A capability call is this call on the capability.
+let OIfaceCall = uint8(245)
+// ops: SEQ in Iface (250..255, append only)
+
+// ops: SEQ (Seq family, 120..159, append only)
+let OMapLit = uint8(120)
+let OMapHas = uint8(121)
+let OMapGet = uint8(122)
+let OMapPut = uint8(123)
+let OMapDelete = uint8(124)
+let OMapNext = uint8(125)
+let OMapKeyAt = uint8(126)
+let OMapValAt = uint8(127)
+let OSliceRepeat = uint8(128)
+let OSliceClone = uint8(129)
+let OSliceMake = uint8(130)
+let OSliceTakeAt = uint8(131)
+let OStringBytes = uint8(132)
+let OBytesText = uint8(133)
+let OBytesAppendStr = uint8(134)
+let OBytesAppendFrom = uint8(135)
+let OSliceGrow = uint8(136)
+
+
 
 // Binary operators (OBin's C).
 let BAdd = 1
@@ -168,6 +261,11 @@ type Func {
 	Code    []Ins,
 	Labels  int,
 	MutArgs []bool,
+	// SSA form (ssa.ergo): set by ToSSA; empty before.
+	SSA         bool,
+	LabelParams [][]int,
+	EdgeA       [][]int,
+	EdgeB       [][]int,
 }
 
 // Program is a lowered program: its types, functions and texts, and the
@@ -181,9 +279,15 @@ func NewTable() Table {
 	Intern(&t, scalar(KUnit, "unit", 0, 1))
 	Intern(&t, scalar(KBool, "bool", 1, 1))
 	Intern(&t, scalar(KInt, "int", 8, 8))
-	Intern(&t, scalar(KString, "string", 16, 8))
+	Intern(&t, scalar(KString, "string", StringBytes, 8))
 	t
 }
+
+// StringBytes and SliceBytes are the string and slice headers' sizes:
+// the one place they are named (nativert's ErgoStr {ptr, len} and
+// ErgoSlice {ptr, len, cap}); an owner pointer grows them here only.
+let StringBytes = 16
+let SliceBytes = 24
 
 // TUnit and the next are the indexes NewTable gives its types.
 let TUnit = 0
@@ -277,7 +381,7 @@ func layout(t Table, ty Type) Type {
 		return Type{..ty, PayloadOff: pay, Size: roundUp(pay + size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
 	}
 	if k == KSlice {
-		return Type{..ty, Size: 24, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+		return Type{..ty, Size: SliceBytes, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
 	}
 	if k == KMap || k == KFunc || k == KCap || k == KParam {
 		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: k != KParam, Share: k != KParam, Hash: hashOf(ty.Key)}}
@@ -310,7 +414,7 @@ func Float(t mut Table, width int) int {
 
 // SliceOf is the slice type of elements e.
 func SliceOf(t mut Table, e int) int {
-	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, 24, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
 }
 
 // MapOf is the map type of keys k and values v.

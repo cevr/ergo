@@ -6,9 +6,18 @@ let famCore = 0
 let famAgg = 1
 let famSeq = 2
 let famCall = 3
+let famRc = 4
+let famIface = 5
 
-// family is op's family. It stands in for mir.Family until mir has it.
+// family is op's family.
 func family(op uint8) int {
+	let f = mir.Family(op)
+	if f == mir.FRc {
+		return famRc
+	}
+	if f == mir.FIface {
+		return famIface
+	}
 	if op == mir.ORec || op == mir.OField || op == mir.OSetField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload {
 		return famAgg
 	}
@@ -62,6 +71,10 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			try emitSeq(c, e, ins)
 		} else if fam == famCall {
 			try emitCall(c, e, ins)
+		} else if fam == famRc {
+			try emitRc(c, e, ins)
+		} else if fam == famIface {
+			try emitIface(c, e, ins)
 		} else {
 			try emitCore(c, e, ins)
 		}
