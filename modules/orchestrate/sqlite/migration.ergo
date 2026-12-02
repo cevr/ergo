@@ -521,6 +521,30 @@ func CheckMigrationV6ToV7(_ livePersistence) bool needs go.Foreign {
 	})
 }
 
+func CheckMigrationV7ToV8(_ livePersistence) bool needs go.Foreign {
+	migKeeps(7, func(again Store) bool needs go.Foreign {
+		let kept = again.Session("ses-kept") catch { case orchestrate.StoreFailed: option.None }
+		let old = match kept {
+		case option.Some[orchestrate.Session] as s:
+			s.Value.FirstStart == s.Value.Started && s.Value.Started != option.None && s.Value.Harness == option.None
+		case option.None:
+			false
+		}
+		let later = orchestrate.ReportSession{..migReport("ses-kept", 2), Started: option.Some{"2026-11-29T10:00:00Z"}}
+		let reported = migExec(again, migEnv(53, "root", later))
+		let row = again.Session("ses-kept") catch { case orchestrate.StoreFailed: option.None }
+		let moved = match row {
+		case option.Some[orchestrate.Session] as s:
+			s.Value.FirstStart == (option.Some{"2026-11-28T10:00:00Z"}) && s.Value.Started == (option.Some{"2026-11-29T10:00:00Z"}) && s.Value.Harness == (option.Some{"opencode-subagent"})
+		case option.None:
+			false
+		}
+		let column = again.Query("SELECT harness, first_start FROM sessions WHERE id = 'ses-kept'", 1) catch { case _: return false }
+		let opened = migExec(again, migEnv(54, "root", orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u8"}, Title: "after", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
+		old && reported && moved && opened && column.Rows == [][]orchestrate.Cell{[]orchestrate.Cell{orchestrate.CellText{"opencode-subagent"}, orchestrate.CellText{"2026-11-28T10:00:00Z"}}}
+	})
+}
+
 func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs go.Foreign {
 	let (dir, name) = nextVerifyDBPath("mig-keep-v\(from)") catch {
 	case orchestrate.StoreFailed:
@@ -532,7 +556,7 @@ func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let filled = migRunEveryCommand(st) && migDowngrade(st, from)
+	let filled = migRunEveryCommand(st) && (from < 6 || migExec(st, migEnv(49, "root", migReport("ses-kept", 1)))) && migDowngrade(st, from)
 	let cols = migColumns(st)
 	let before = migDump(st, cols)
 	st.Close() catch { case orchestrate.StoreFailed: }
@@ -561,14 +585,20 @@ func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs
 }
 
 func migReport(id string, rev int) orchestrate.ReportSession {
-	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some{"repo"}, Run: option.Some{"mig"}, Unit: option.Some{"u1"}, Role: option.Some{"implementor"}, Round: option.Some{1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"box"}, Started: option.Some{"2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
+	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some{"repo"}, Run: option.Some{"mig"}, Unit: option.Some{"u1"}, Role: option.Some{"implementor"}, Round: option.Some{1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"box"}, Started: option.Some{"2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None, Harness: option.Some{"opencode-subagent"}}
 }
 
 func migDowngrade(st Store, to int) bool needs go.Foreign {
 	let db = openDB(st.db, st.err) catch { case orchestrate.StoreFailed: return false }
-	let mut ddl = "DROP INDEX idx_edges_open; DROP INDEX idx_edges_target; DROP TABLE edges; DROP TABLE signals;"
-	for c in graphColumns {
+	let mut ddl = "DROP INDEX idx_sessions_first; UPDATE sessions SET session_json = json_remove(session_json, '$.harness', '$.firstStart', '$.harnessRev');"
+	for c in v8Columns {
 		ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+	}
+	if to <= 6 {
+		ddl = ddl + "DROP INDEX idx_edges_open; DROP INDEX idx_edges_target; DROP TABLE edges; DROP TABLE signals;"
+		for c in graphColumns {
+			ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+		}
 	}
 	if to <= 5 {
 		ddl = ddl + "DROP INDEX idx_sessions_open; DROP INDEX idx_sessions_unit; DROP TABLE sessions;"
