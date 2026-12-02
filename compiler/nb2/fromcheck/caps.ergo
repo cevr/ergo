@@ -33,6 +33,14 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
 		return capRef{key: pb.paths[at] + "." + name, at: at, name: name}
 	}
+	// A row variable (needs R) and wired[P] stand for capabilities an
+	// instance names: one value, a bundle of them the caller packs.
+	if k == store.KParam {
+		return capRef{key: "row:P\(store.ArgOf(s, t))", at: at, name: ""}
+	}
+	if k == store.KWiredNeeds {
+		return capRef{key: "wired:P\(store.ArgOf(s, store.OperandsOf(s, t)[0]))", at: at, name: ""}
+	}
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
 		if name == "" {
@@ -50,6 +58,9 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 // signature (in the pool of c's package); none for an authority (a type
 // of no fields).
 func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
+	if c.name == "" {
+		return []expr.Field{}
+	}
 	let d = try typedAt(pb, c.at)
 	for r in d.K.Recs {
 		if r.Name == c.name {
