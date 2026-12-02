@@ -666,7 +666,7 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 	case _:
 	}
 	if lo < 0 {
-		seq = try lowerExpr(pb, fb, rs.X, -1)
+		seq = try rangeOver(pb, fb, rs)
 		let st = pb.tab.Types[fb.locals[seq]]
 		if st.Kind == mir.KMap {
 			try mapRange(pb, fb, rs, seq, st)

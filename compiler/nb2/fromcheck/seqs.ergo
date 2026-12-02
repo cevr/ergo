@@ -316,6 +316,70 @@ func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExp
 	d
 }
 
+// rangeOver is the sequence a for ranges, its operand evaluated once. A
+// variable the body may change is held at its start value in a local of
+// its own, as Go's range evaluates its operand once: a Map the body names
+// (mapRange then reads current values through the variable), a slice or a
+// string the body binds anew (a body that only writes elements reads the
+// variable, so it sees those writes as Go's loop does). Any other loop
+// reads the operand's local, with no extra share.
+func rangeOver(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) int fails Refused {
+	let v = try lowerExpr(pb, fb, rs.X, -1)
+	let (_, use) = varUse(fb, rs)
+	let k = pb.tab.Types[fb.locals[v]].Kind
+	if use == useNone || use == useNamed && k != mir.KMap {
+		return v
+	}
+	let d = newLocal(fb, fb.locals[v])
+	emit(fb, ins(mir.OMove, d, v, -1, -1))
+	d
+}
+
+let useNone = 0
+let useNamed = 1
+let useBound = 2
+
+// varUse is the local of the variable a for ranges and how its body uses
+// it: not at all, by name (a read or an element write), or bound anew (an
+// assignment to the name, or &name, which a mut parameter may rebind).
+// Ergo has no shadowing, so the name in the body is the variable.
+func varUse(fb mut Fb, rs syntax.RangeStmt) (int, int) {
+	let tr = fb.p.Tree
+	if syntax.KindOf(tr, rs.X) != syntax.KIdent {
+		return (-1, useNone)
+	}
+	let l = varOf(fb, rs.X) catch {
+	case Refused:
+		-1
+	}
+	if l < 0 {
+		return (-1, useNone)
+	}
+	let name = text(fb, rs.X)
+	let mut use = useNone
+	let mut stack = []uint32{uint32(dense.Index(rs.Body))}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KIdent && text(fb, x) == name {
+			use = useNamed
+		} else if kd == syntax.KAssignStmt && isName(fb, syntax.AssignStmtOf(tr, x).Lhs, name) {
+			return (l, useBound)
+		} else if kd == syntax.KUnaryExpr && isName(fb, syntax.UnaryExprOf(tr, x).X, name) {
+			return (l, useBound)
+		}
+		kids = syntax.Children(tr, x, kids[0:0])
+		stack = stack.Concat(kids)
+	}
+	(l, use)
+}
+
+func isName(fb mut Fb, n dense.ID[syntax.Node], name string) bool {
+	syntax.KindOf(fb.p.Tree, n) == syntax.KIdent && text(fb, n) == name
+}
+
 // stringRange lowers a for over a string as the Go route ranges one: the
 // key is the byte offset of each rune, the value the rune, decoded as
 // utf8.DecodeRuneInString does (an invalid byte is U+FFFD, one byte wide).
