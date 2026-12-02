@@ -281,6 +281,17 @@
       "killers": [
         "compiler/nb2/emit:TransformLimitBelowOneIsGosDefect"
       ]
+    },
+    {
+      "name": "nativert-transform-fail-keeps-made",
+      "origin": "wf10 NB2-EMIT-CORE r4",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "            if (acc.ptr != NULL) {\n                ergo_rc_drop_elems(acc.ptr, b);\n            }\n",
+      "to": "",
+      "rule": "A Transform that fails drops the values it made before the failure (counted: no live block at exit).",
+      "killers": [
+        "compiler/nb2/emit:TaskProgramsLeakNothingCounted"
+      ]
     }
   ]
 }

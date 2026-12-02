@@ -879,7 +879,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 			Locals: []int{provT, mir.TInt, mir.TInt, mir.TInt, busyT},
 			Result: mir.TInt,
 			Fails:  mFails,
-			Code: []mir.Ins{
+			Code:   []mir.Ins{
 				mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 7},
 				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
 				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
@@ -901,7 +901,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 			Locals: []int{mir.TInt, mir.TInt, provT, opSig, storeT, mir.TInt, failU, mir.TInt, busyT, mir.TInt, mir.TInt, mir.TInt},
 			Result: mir.TInt,
 			Fails:  []int{},
-			Code: []mir.Ins{
+			Code:   []mir.Ins{
 				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 5},
 				mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
 				mkIns(mir.OFuncRef, 3, 0, -1, -1),
@@ -988,7 +988,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 		let fGet = mir.Func{
 			Name: "Get", Params: 2, Locals: []int{provT, mir.TInt}, Result: mir.TInt, Fails: mFails,
 			Code: []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, Labels: 0, MutArgs: []bool{false, false},
-			SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+			SSA:  false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
 		}
 		let fMain = mir.Func{
 			Name: "Main", Params: 1, Locals: []int{mir.TInt, provT, opSig, storeT}, Result: mir.TInt, Fails: []int{},
@@ -1039,19 +1039,19 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	let wideOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errB, errC})
 	let wideIface = mkIfaceType(&t, "WideStore", []mir.Field{mir.Field{Name: "Op", T: wideOpSig, Off: 0}})
 	let wideFailU = mir.Intern(&t, mir.Type{
-		Kind: mir.KUnion, Name: "WideFailU", Size: 0, Align: 1, Width: 0,
+		Kind:   mir.KUnion, Name: "WideFailU", Size: 0, Align: 1, Width: 0,
 		Fields: []mir.Field{}, Variants: []int{errA, errB, errC}, PayloadOff: 0,
-		Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
-		Key: "t.WideFailU",
+		Elem:   -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:    "t.WideFailU",
 	})
 
 	let regOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errC})
 	let regIface = mkIfaceType(&t, "RegStore", []mir.Field{mir.Field{Name: "Op", T: regOpSig, Off: 0}})
 	let regFailU = mir.Intern(&t, mir.Type{
-		Kind: mir.KUnion, Name: "RegFailU", Size: 0, Align: 1, Width: 0,
+		Kind:   mir.KUnion, Name: "RegFailU", Size: 0, Align: 1, Width: 0,
 		Fields: []mir.Field{}, Variants: []int{errA, errC}, PayloadOff: 0,
-		Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
-		Key: "t.RegFailU",
+		Elem:   -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:    "t.RegFailU",
 	})
 
 	// All 15 ordered non-empty subsets of {0, 1, 2} plus infallible [].
@@ -1116,9 +1116,9 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 		code = code.Append(mkIns(mir.ORet, -1, 2, -1, -1))
 		let fIdx = funcs.Len()
 		funcs = funcs.Append(mir.Func{
-			Name: "t.\(prefix)Op\(idx)", Params: 2,
-			Locals: []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC},
-			Result: mir.TInt, Fails: mFails, Code: code, Labels: lbl,
+			Name:    "t.\(prefix)Op\(idx)", Params: 2,
+			Locals:  []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC},
+			Result:  mir.TInt, Fails: mFails, Code: code, Labels: lbl,
 			MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
 		})
 		(pTy, fIdx)
@@ -1139,10 +1139,10 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	// Locals: 0: iface, 1: k, 2: res, 3: failU, 4: tag, 5: tmp, 6: cmp, 7: rA, 8: rB, 9: rC, 10: s, 11: u8, 12: acc
 	let wideCallerIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name: "t.callWide", Params: 2,
+		Name:   "t.callWide", Params: 2,
 		Locals: []int{wideIface, mir.TInt, mir.TInt, wideFailU, mir.TInt, mir.TInt, mir.TBool, errA, errB, errC, mir.TString, u8Ty, mir.TInt},
 		Result: mir.TInt, Fails: []int{},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
 			mkIns(mir.ORet, -1, 2, -1, -1),
 			mkIns(mir.OLabel, -1, 0, -1, -1),
@@ -1183,10 +1183,10 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	// Caller helper for RegStore: calls Op(k) and decodes tag + payload into one int.
 	let regCallerIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name: "t.callReg", Params: 2,
+		Name:   "t.callReg", Params: 2,
 		Locals: []int{regIface, mir.TInt, mir.TInt, regFailU, mir.TInt, mir.TInt, mir.TBool, errA, errC, u8Ty, mir.TInt},
 		Result: mir.TInt, Fails: []int{},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
 			mkIns(mir.ORet, -1, 2, -1, -1),
 			mkIns(mir.OLabel, -1, 0, -1, -1),
@@ -1252,8 +1252,8 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	mCode = mCode.Append(mkIns(mir.ORet, -1, 1, -1, -1))
 	let mainIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name: "t.Main", Params: 1, Locals: mLocals, Result: mir.TInt, Fails: []int{},
-		Code: mCode, Labels: 0, MutArgs: []bool{false}, SSA: false,
+		Name:        "t.Main", Params: 1, Locals: mLocals, Result: mir.TInt, Fails: []int{},
+		Code:        mCode, Labels: 0, MutArgs: []bool{false}, SSA: false,
 		LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
 	})
 	let prog = mir.Program{Types: t, Funcs: funcs, Strs: []string{"widekey"}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}

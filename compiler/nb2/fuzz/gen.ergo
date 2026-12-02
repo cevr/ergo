@@ -969,9 +969,14 @@ func emitControlledDefect(fg mut fgen, r mut rng, x int) int {
 	}
 	let m = addLocal(fg, fg.ts.mapII)
 	emitIns(fg, insOf(mir.OMapLit, m, -1, -1, -1))
-	let bad = emitConst(fg, mir.TInt, 0)
-	let out = addLocal(fg, mir.TInt)
+	// A key read reads at a cursor (mir.Verify): the empty map's cursor is
+	// -1, past its end, so the read is the index defect.
+	let start = emitConst(fg, mir.TInt, 0)
+	let bad = addLocal(fg, mir.TInt)
 	markUse(fg, m)
+	markUse(fg, start)
+	emitIns(fg, insOf(mir.OMapNext, bad, m, start, -1))
+	let out = addLocal(fg, mir.TInt)
 	markUse(fg, bad)
 	emitIns(fg, insOf(mir.OMapKeyAt, out, m, bad, -1))
 	emitBin(fg, mir.BAdd, x, out)

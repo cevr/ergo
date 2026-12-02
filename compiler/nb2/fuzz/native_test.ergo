@@ -1,3 +1,5 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
 import exec
 import fs
 import os
@@ -28,14 +30,82 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 			[][]byte{}
 		}
 		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
 		} else {
 			CompareNativeLinked(1000, rt)
 		}
 	}
 	assert compileErr == ""
-	if sum.UnexpectedFindings.Len() > 0 {
-		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
+		assert report == ""
+	}
+	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
+}
+
+// NativeLinkedRCAgreesAndLeaksZeroOn100Seeds: light-set native RC check across
+// 100 generated seeds (rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true))
+// plus a negative leak check proving checkLeak traps uncounted heap blocks.
+test NativeLinkedRCAgreesAndLeaksZeroOn100Seeds {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = PrebuiltRuntime()
+	let (sum, leakOut) = with onNativeHost {
+		let s = CompareNativeLinkedRC(100, rt)
+		// Deliberate leak: heap string concat without rc.Insert must trip checkLeak.
+		let leakP = mir.Program{
+			Types: mir.NewTable(),
+			Funcs: []mir.Func{mir.Func{
+				Name:   "fuzz.leak_check",
+				Params: 1,
+				Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt},
+				Result: mir.TInt,
+				Fails:  []int{},
+				Code:   []mir.Ins{
+					mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+					mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+					mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: int(mir.BAdd), K: 0, F: 0.0, Xs: []int{}, S: ""},
+					mir.Ins{Op: mir.OLen, D: 4, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+					mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				},
+				Labels:      0,
+				MutArgs:     []bool{false},
+				SSA:         false,
+				LabelParams: [][]int{},
+				EdgeA:       [][]int{},
+				EdgeB:       [][]int{},
+				Outs:        [][]int{},
+			}},
+			Strs:    []string{"leak-", "probe"},
+			Entry:   0,
+			Globals: []int{},
+			Inits:   []int{},
+		}
+		(s, RunNativeLinkedRCRaw(leakP, rt, true))
+	}
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
+		assert report == ""
+	}
+	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
+	assert leakOut.Kind == interp.RDefect && strings.Contains(leakOut.Msg, "fatal error: rc: live blocks at exit")
+}
+
+// NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds: runs all 1,000 generated seeds
+// through rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true) against
+// nativert's prebuilt freestanding runtime; every judged seed must agree with
+// interp and exit with 0 live blocks.
+test NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = PrebuiltRuntime()
+	let sum = with onNativeHost { CompareNativeLinkedRC(1000, rt) }
+	if sum.Findings.Len() > 0 {
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
 		assert report == ""
 	}
 	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
@@ -66,12 +136,29 @@ test GlobalsEmitAgreesWithInterpWhenEmitted {
 			[][]byte{}
 		}
 		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
 		} else {
 			CompareNativeLinkedGlobals(100, rt)
 		}
 	}
 	assert compileErr == ""
+	if sum.Findings.Len() > 0 {
+		assert sum.Findings[0] == ""
+	}
+	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
+}
+
+// GlobalsLinkedRCAgreesAndLeaksZeroOn100Seeds: runs GenGlobals across 100 seeds
+// through rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true) against
+// nativert's prebuilt runtime; every seed must agree with interp and end with
+// 0 live blocks at exit (including dropping counted globals).
+test GlobalsLinkedRCAgreesAndLeaksZeroOn100Seeds {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = PrebuiltRuntime()
+	let sum = with onNativeHost { CompareNativeLinkedRCGlobals(100, rt) }
 	if sum.Findings.Len() > 0 {
 		assert sum.Findings[0] == ""
 	}
