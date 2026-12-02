@@ -13,14 +13,15 @@ import (
 
 // A Pkg is one package of a closure.
 type Pkg struct {
-	Path     string            // its import path
-	Kind     string            // "compiler", "std" or "module"
-	Dir      string            // its folder, relative to the repository root
-	Funcs    int               // its functions a build compiles (reached)
-	AllFuncs int               // every top-level func it declares
-	GoImp    []string          // "file: import go path" sites a reached declaration uses
-	Deps     map[string]string // import path -> "file:declaration", the first reached user
-	Chain    []string          // the shortest import chain from the root to it, root first
+	Path      string            // its import path
+	Kind      string            // "compiler", "std" or "module"
+	Dir       string            // its folder, relative to the repository root
+	Funcs     int               // its functions a build compiles (reached)
+	AllFuncs  int               // every top-level func it declares
+	FuncNames []string          // reached func names in declaration order (len == Funcs)
+	GoImp     []string          // "file: import go path" sites a reached declaration uses
+	Deps      map[string]string // import path -> "file:declaration", the first reached user
+	Chain     []string          // the shortest import chain from the root to it, root first
 }
 
 // A Closure is every package a command's build reaches.
@@ -251,6 +252,7 @@ func readPkg(repo, dir string) (Pkg, error) {
 			p.AllFuncs++
 			if reached[i] {
 				p.Funcs++
+				p.FuncNames = append(p.FuncNames, d.name)
 			}
 		}
 	}

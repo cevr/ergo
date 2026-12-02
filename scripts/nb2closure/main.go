@@ -23,10 +23,24 @@ func (c *cutFlags) Set(v string) error { *c = append(*c, v); return nil }
 
 func main() {
 	var cuts cutFlags
+	funcs := flag.Bool("funcs", false, "print the tab-separated package and function closure table")
+	writeLean := flag.Bool("write-lean", false, "regenerate scripts/nb2closure/lean.funcs for compiler/cmd/ergo-nb2")
 	flag.Var(&cuts, "cut", "leave out the import edge from=to (repeatable)")
 	flag.Parse()
+	if *writeLean {
+		c, err := Of(".", "compiler/cmd/ergo-nb2")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "nb2closure:", err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile("scripts/nb2closure/lean.funcs", []byte(FuncsTable(c)), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "nb2closure:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if flag.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "use: nb2closure [-cut from=to]... <cmd dir> [more roots...]")
+		fmt.Fprintln(os.Stderr, "use: nb2closure [-funcs] [-write-lean] [-cut from=to]... <cmd dir> [more roots...]")
 		os.Exit(2)
 	}
 	c, err := OfCut(".", cuts, flag.Args()...)
@@ -34,7 +48,28 @@ func main() {
 		fmt.Fprintln(os.Stderr, "nb2closure:", err)
 		os.Exit(1)
 	}
+	if *funcs {
+		fmt.Print(FuncsTable(c))
+		return
+	}
 	fmt.Print(Report(c))
+}
+
+// FuncsTable is the closure's reached packages and functions in a flat
+// tab-separated format (one source of truth read by ergo-nb2 self and
+// guarded by TestLeanClosureTableIsFresh).
+func FuncsTable(c Closure) string {
+	var b strings.Builder
+	pkgs, funcs := c.Count("")
+	fmt.Fprintf(&b, "# Build closure of %s\n", strings.Join(c.Roots, ", "))
+	fmt.Fprintf(&b, "# Packages: %d, Functions: %d\n", pkgs, funcs)
+	for _, p := range c.Pkgs {
+		fmt.Fprintf(&b, "pkg\t%s\t%s\t%d\n", p.Path, p.Kind, p.Funcs)
+		for _, fn := range p.FuncNames {
+			fmt.Fprintf(&b, "fn\t%s\t%s\n", p.Path, fn)
+		}
+	}
+	return b.String()
 }
 
 // Report is the closure as Markdown.

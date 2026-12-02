@@ -110,6 +110,26 @@
       "to": "\t\tif false && row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
       "rule": "FormatByCause separates lowering refusals and emission refusals into their own tables.",
       "killers": ["compiler/nb2/backend:CausesSortedDescending"]
+    },
+    {
+      "name": "nb2-backend-build-closure-keeps-tests",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "filterScoreboard",
+      "from": "\t\tif !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Build-closure filtering counts only func declarations, never laws or tests.",
+      "killers": ["compiler/nb2/backend:BuildClosureFiltersAndMatchesHeadline"]
+    },
+    {
+      "name": "nb2-backend-emit-op-collapses-to-digits",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "emitCauseKey",
+      "from": "\tif opAt >= 0 {\n",
+      "to": "\tif false && opAt >= 0 {\n",
+      "rule": "Emit op refusals preserve each MIR op's name so each unemitted op gets its own row.",
+      "killers": ["compiler/nb2/backend:EmitOpRefusalNamesEachOp"]
     }
   ]
 }

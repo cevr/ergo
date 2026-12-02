@@ -57,3 +57,25 @@ func TestLeanClosureIsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// TestLeanClosureTableIsFresh guards scripts/nb2closure/lean.funcs against
+// drift: ergo-nb2 self reads this checked-in table for its build-closure
+// headline so there is one source of truth for the lean build closure.
+func TestLeanClosureTableIsFresh(t *testing.T) {
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Of(repo, "compiler/cmd/ergo-nb2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FuncsTable(c)
+	got, err := os.ReadFile("lean.funcs")
+	if err != nil {
+		t.Fatalf("read lean.funcs: %v (run: go run ./scripts/nb2closure -write-lean)", err)
+	}
+	if string(got) != want {
+		t.Fatalf("scripts/nb2closure/lean.funcs is stale (regenerate with: go run ./scripts/nb2closure -write-lean)")
+	}
+}
