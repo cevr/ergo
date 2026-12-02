@@ -1,0 +1,100 @@
+// ifacewidths: failures of three widths (Tiny 1 byte, Mid 8, Wide 24)
+// under two operations that order them differently (Store: Wide | Tiny |
+// Mid; Other: Tiny | Mid | Wide), implemented by methods failing in yet
+// other orders or subsets, and the same value bound to both operations.
+// A failure must reach each handler as the failure it is, with its payload.
+type Tiny { B uint8 }
+
+type Mid { N int }
+
+type Wide { S string, N int }
+
+type Store {
+	Get(k int) int fails Wide | Tiny | Mid,
+}
+
+type Other {
+	Get(k int) int fails Tiny | Mid | Wide,
+}
+
+type Rev { Base int } implements Store, Other
+
+func Get(r Rev, k int) int fails Mid | Tiny | Wide {
+	if k < 0 {
+		return Wide{S: "rev", N: k * 5}
+	}
+	if k > 300 {
+		return Tiny{B: uint8(k % 256)}
+	}
+	if k > 100 {
+		return Mid{N: k + r.Base}
+	}
+	r.Base + k
+}
+
+type Small { Base int } implements Store, Other
+
+func Get(s Small, k int) int fails Tiny {
+	if k > 100 {
+		return Tiny{B: uint8(k % 200)}
+	}
+	s.Base * k
+}
+
+type Pair { Base int } implements Store, Other
+
+func Get(p Pair, k int) int fails Mid | Wide {
+	if k < 0 {
+		return Wide{S: "pair-wide", N: k - p.Base}
+	}
+	if k > 100 {
+		return Mid{N: k * 3}
+	}
+	p.Base - k
+}
+
+func show(w Wide) int {
+	w.N * 11 + w.S.Len()
+}
+
+func viaStore(k int) int needs Store {
+	let v = Store.Get(k) catch {
+	case Wide as w:
+		return 1000 + show(w)
+	case Tiny as t:
+		return 2000 + int(t.B)
+	case Mid as m:
+		return 3000 + m.N
+	}
+	v
+}
+
+func viaOther(k int) int needs Other {
+	let v = Other.Get(k) catch {
+	case Tiny as t:
+		return 4000 + int(t.B)
+	case Mid as m:
+		return 5000 + m.N
+	case Wide as w:
+		return 6000 + show(w)
+	}
+	v
+}
+
+func both(argc int) int needs Store | Other {
+	let mut acc = 0
+	for k in []int{3, -2, 200, 333, argc} {
+		acc = (acc * 31 + viaStore(k) * 2 + viaOther(k)) % 1000000007
+	}
+	acc
+}
+
+func Main(argc int) int {
+	let r = Rev{Base: 5}
+	let a = with context { Store: r, Other: r } { both(argc) }
+	let s = Small{Base: 9}
+	let b = with context { Store: s, Other: s } { both(argc) }
+	let p = Pair{Base: 4}
+	let c = with context { Store: p, Other: p } { both(argc) }
+	(a * 7 + b * 3 + c) % 1000000007
+}

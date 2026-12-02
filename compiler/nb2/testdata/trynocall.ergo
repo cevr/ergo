@@ -1,0 +1,27 @@
+// try over an expression that is no call (try f(x) << 5): each call in
+// it passes its failure on.
+
+type Bad { Op string, N int }
+
+func reg(op string, n int) uint32 fails Bad {
+	if n < 0 || n > 31 {
+		return Bad{Op: op, N: n}
+	}
+	uint32(n)
+}
+
+func pair(op string, a int, b int) uint32 fails Bad {
+	(try reg(op, a) << uint32(5)) | try reg(op, b)
+}
+
+func show(op string, a int, b int) string {
+	let v = pair(op, a, b) catch {
+	case Bad as e:
+		return "bad \(e.Op) \(e.N)"
+	}
+	"ok \(v)"
+}
+
+func Main(argc int) string {
+	show("add", argc, 2) + " " + show("sub", 40, argc) + " " + show("mul", 3, -argc)
+}
