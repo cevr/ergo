@@ -113,3 +113,60 @@ test CheckerStillOwesHandleCalls {
 		assert Owed(pb) > 0
 	}
 }
+
+test CheckerStillOwesPatternBoundTypes {
+	// Stale-row test for checker ask 10 (Types the checker owes,
+	// fromcheck.ergo): the checker records no type at the use of a local a
+	// generic variant's pattern bound, so lowering G types r itself (Owed > 0). When
+	// this fails, the checker types it: delete localType and this test.
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/m/opt") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/opt/opt.ergo", "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "import m/opt\n\nfunc G(x opt.Opt[[]int]) int {\n\tmatch x {\n\tcase opt.Some{Value: r}:\n\t\tr.Len()\n\tcase opt.None:\n\t\t0\n\t}\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./opt"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let _ = Func(&pb, at, 0, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert Owed(pb) > 0
+	}
+}

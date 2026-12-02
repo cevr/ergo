@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import option
 import strings
 
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
@@ -83,6 +84,55 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
 	}
+}
+
+// ProbeFuncs probes native emission for each function index in targets
+// against one shared Ctx (emitting each target once via emitFunc, never
+// emitting stubs, entryMain, or serializing ELF objects).
+func ProbeFuncs(p mir.Program, targets []int) []option.Option[NotEmitted] {
+	let mut c = initProbeCtx(p)
+	let mut out = []option.Option[NotEmitted]{}
+	for fi in targets {
+		out = out.Append(probeOneInCtx(&c, fi))
+	}
+	out
+}
+
+func initProbeCtx(p mir.Program) Ctx {
+	let mut c = newCtx(p)
+	c.probing = true
+	let codeOff = c.Obj.AppendText(defectCode)
+	let raw = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut da = objfmt.NewAmd64Asm()
+	flushThenDefect(&c, &da, raw)
+	place(&c, &da, c.defectAt) catch {
+	case NotEmitted:
+	}
+	let mut syms = []uint32{}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	c.fnSyms = syms
+	c
+}
+
+func probeOneInCtx(c mut Ctx, fi int) option.Option[NotEmitted] {
+	let mut a = objfmt.NewAmd64Asm()
+	emitFunc(c, &a, fi) catch {
+	case NotEmitted as n:
+		return option.Some{n}
+	}
+	let _ = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return option.Some{refuse(*c, "finish", "a jump to a label never placed")}
+	case objfmt.Unencodable as u:
+		return option.Some{refuse(*c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")}
+	}
+	option.None
 }
 
 // capturesOf is, for each function of p, how many captures its closures
