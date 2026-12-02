@@ -1,0 +1,298 @@
+import os
+import filepath
+import strings
+
+// The host provider's writes (Host's WriteFile … Remove) are Ergo over the
+// write primitives: the raw externs below, compiler/nativert's ergo_fs.c
+// on the native route and runtime/v1's FSHost* twins on the Go route
+// (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo holds the
+// two equal). Each takes the Host, the authority. WriteBodiesAgreeWithGo
+// holds each equal to its Go binding (goWriteFile … goRemove).
+
+func hostWriteFile(h Host, path string, text string) fails NotFound | Denied | Failed {
+	try hostWriteVia(h, path, text, 0, 0)
+}
+
+func hostWriteFileMode(h Host, path string, text string, perm int) fails NotFound | Denied | Failed {
+	try hostWriteVia(h, path, text, perm, 1)
+}
+
+func hostAppendFile(h Host, path string, text string) fails NotFound | Denied | Failed {
+	try hostWriteVia(h, path, text, 0, 2)
+}
+
+func hostMkdirAll(h Host, path string) fails Denied | Failed {
+	try allFails(path, hostMkdirAllVia(h, path, 511, false))
+}
+
+func hostMkdirAllMode(h Host, path string, perm int) fails Denied | Failed {
+	try allFails(path, hostMkdirAllVia(h, path, perm, true))
+}
+
+// hostWriteVia is runtime/v1's FSWriteFile (how 0), FSWriteFileMode
+// (how 1, exactly perm) or FSAppendFile (how 2): a directory at the path
+// is EISDIR, Failed "is a directory".
+func hostWriteVia(_ Host, path string, text string, perm int, how int) fails NotFound | Denied | Failed {
+	try errnoFails(path, rawWriteFile(path, text, perm, how))
+}
+
+// hostMkdir is runtime/v1's FSMkdir: os.Mkdir, EEXIST as Exists, then
+// exactly perm (os.Chmod).
+func hostMkdir(_ Host, path string, perm int) fails NotFound | Denied | Failed | Exists {
+	let e = rawMkdir(path, perm)
+	if e == 17 {
+		return Exists{Path: path}
+	}
+	try errnoFails(path, e)
+	try errnoFails(path, rawChmod(path, perm))
+}
+
+func hostChmod(_ Host, path string, perm int) fails NotFound | Denied | Failed {
+	try errnoFails(path, rawChmod(path, perm))
+}
+
+func hostRemove(_ Host, path string) fails NotFound | Denied | Failed {
+	try errnoFails(path, rawRemove(path))
+}
+
+// hostRename is runtime/v1's FSRename: EXDEV is CrossDevice; a missing
+// name is to when something is at from, else from; any other failure
+// names from.
+func hostRename(_ Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {
+	let e = rawRename(from, to)
+	if e == 18 {
+		return CrossDevice{From: from, To: to}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = rawLstat(from)
+		if le == 0 {
+			return NotFound{Path: to}
+		}
+		return NotFound{Path: from}
+	}
+	try errnoFails(from, e)
+}
+
+// hostMkdirAllVia is the errno of Go's os.MkdirAll(path, perm) (exact
+// false: each parent found by the path's text, the umask left to narrow
+// perm) or of runtime/v1's mkdirAllExact (exact: each parent by
+// filepath.Dir, each directory made given exactly perm).
+func hostMkdirAllVia(h Host, path string, perm int, exact bool) int {
+	let (_, mode, _, _, se) = rawStat(path)
+	if se == 0 {
+		if isDirMode(mode) {
+			return 0
+		}
+		return 20
+	}
+	if exact {
+		let trimmed = strings.TrimRight(path, "/")
+		let parent = filepath.Dir(trimmed)
+		if trimmed != "" && parent != trimmed && parent != "." {
+			let pe = hostMkdirAllVia(h, parent, perm, exact)
+			if pe != 0 {
+				return pe
+			}
+		}
+	} else {
+		let k = strings.LastIndex(strings.TrimRight(path, "/"), "/")
+		if k > 0 {
+			let pe = hostMkdirAllVia(h, path.Slice(0, k), perm, exact)
+			if pe != 0 {
+				return pe
+			}
+		}
+	}
+	let me = rawMkdir(path, perm)
+	if me != 0 {
+		let (_, lmode, _, _, le) = rawLstat(path)
+		if le == 0 && isDirMode(lmode) {
+			return 0
+		}
+		return me
+	}
+	if exact {
+		return rawChmod(path, perm)
+	}
+	0
+}
+
+func isDirMode(mode int) bool { mode&61440 == 16384 }
+
+// allFails is FSMkdirAll's failure of errno e: a missing name is Failed
+// with the host's reason (its row has no NotFound).
+func allFails(path string, e int) fails Denied | Failed {
+	if e == 1 || e == 13 {
+		return Denied{Path: path}
+	}
+	if e != 0 {
+		return Failed{Path: path, Reason: os.ErrnoText(e)}
+	}
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func rawWriteFile(path string, text string, perm int, how int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func rawMkdir(path string, perm int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostChmod func rawChmod(path string, perm int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRename func rawRename(from string, to string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func rawRemove(path string) int
+
+// WriteBodiesAgreeWithGo: each host write gives what its Go binding
+// gives, the failure and the tree it leaves included, over a script of
+// writes from an empty folder of a fresh name in /tmp (seed k picks the
+// modes and texts): each failure the bindings name (Exists, NotFound,
+// Denied, Failed with the host's reason, CrossDevice cannot occur in one
+// folder). The law calls the bodies and Go's bindings itself: a law holds
+// no host provider; it gives the writes the Host the host provider is.
+law WriteBodiesAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-writes-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let h = Host{root: ""}
+		let viaGo = writesScript(h, base+"/go", k, false)
+		let viaBody = writesScript(h, base+"/body", k, true)
+		writesClean(h, base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// writesScript runs the law's script in root, by the host writes or by Go's
+// bindings, and gives each step's outcome with root cut from its paths.
+func writesScript(h Host, root string, k int, body bool) string {
+	let perms = []int{448, 493, 384, 416, 420, 320}
+	let p = perms[((k%6)+6)%6]
+	let q = perms[((k/6%6)+6)%6]
+	let text = "t\(k)"
+	let at = func(n string) string { root + "/" + n }
+	let mut out = []string{}
+	out = out.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+		if body { try hostMkdir(h, root, 448) } else { try goMkdir(root, 448) }
+		"ok"
+	}))
+	for n in []string{"f", "d/f", "", "a\x00b"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			if body { try hostWriteFile(h, at(n), text) } else { try goWriteFile(at(n), text) }
+			"ok"
+		}))
+	}
+	for n in []string{"d", "d", "d/e/g", "f/x"} {
+		out = out.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+			if body { try hostMkdir(h, at(n), p) } else { try goMkdir(at(n), p) }
+			"ok"
+		}))
+	}
+	for n in []string{"m", "f"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			if body { try hostWriteFileMode(h, at(n), text, q) } else { try goWriteFileMode(at(n), text, q) }
+			"ok"
+		}))
+	}
+	for n in []string{"d", "g", "g"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			if body { try hostAppendFile(h, at(n), text) } else { try goAppendFile(at(n), text) }
+			"ok"
+		}))
+	}
+	for n in []string{"x/y/z", "x/y/z/", "f/z", "x//w/./v"} {
+		out = out.Append(stepAll(func() string fails Denied | Failed {
+			if body { try hostMkdirAll(h, at(n)) } else { try goMkdirAll(at(n)) }
+			"ok"
+		}))
+		out = out.Append(stepAll(func() string fails Denied | Failed {
+			if body { try hostMkdirAllMode(h, at("M"+n), q) } else { try goMkdirAllMode(at("M"+n), q) }
+			"ok"
+		}))
+	}
+	for n in []string{"f", "missing"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			if body { try hostChmod(h, at(n), p) } else { try goChmod(at(n), p) }
+			"ok"
+		}))
+	}
+	for pr in [](string, string){("f", "d"), ("f", "h"), ("missing", "z"), ("h", "nope/z"), ("h", "d/h"), ("d", "d/e")} {
+		let (a, b) = pr
+		out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+			if body { try hostRename(h, at(a), at(b)) } else { try goRename(at(a), at(b)) }
+			"ok"
+		}))
+	}
+	for n in []string{"d", "d/h", "missing", "g", "m"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			if body { try hostRemove(h, at(n)) } else { try goRemove(at(n)) }
+			"ok"
+		}))
+	}
+	for n in []string{"", "d", "h", "x/y", "Mx/y/z", "d/h"} {
+		let (names, re) = rawReadDir(at(n))
+		let (_, mode, _, _, se) = rawStat(at(n))
+		let (t, te) = rawReadFile(at(n))
+		out = out.Append("\(n): \(re) \(strings.Join(names, ",")) \(se) \(mode & 4095) \(te) \(t)")
+	}
+	strings.ReplaceAll(strings.Join(out, "\n"), root, "R")
+}
+
+// stepOf, stepMk, stepAll and stepRn are f's outcome as text, one for
+// each failure row the writes have (each closure fails exactly its
+// writes' row).
+func stepOf(f func() string fails NotFound | Denied | Failed) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func stepMk(f func() string fails NotFound | Denied | Failed | Exists) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case Exists as x:
+		return "Exists \(x.Path)"
+	}
+	t
+}
+
+func stepAll(f func() string fails Denied | Failed) string {
+	let t = f() catch {
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func stepRn(f func() string fails NotFound | Denied | Failed | CrossDevice) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case CrossDevice as c:
+		return "CrossDevice \(c.From) \(c.To)"
+	}
+	t
+}
+
+// writesClean removes what the law's scripts left under base.
+func writesClean(_ Host, base string) {
+	for r in []string{base + "/go", base + "/body"} {
+		for n in []string{"d/e", "d/h", "d/f", "d", "h", "f", "m", "g", "x/y/z", "x/y", "x//w/./v", "x//w", "x", "Mx/y/z", "Mx/y", "Mx//w/./v", "Mx//w", "Mx", "Mf/z", "Mf", "Mx/y/z/", ""} {
+			let p = if n == "" { r } else { r + "/" + n }
+			let _ = rawChmod(p, 448)
+			let _ = rawRemove(p)
+		}
+	}
+	let _ = rawRemove(base)
+}

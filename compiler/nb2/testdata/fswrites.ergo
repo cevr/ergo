@@ -1,0 +1,80 @@
+// package prog
+import fs
+import io
+import strings
+
+// fswrites: std fs's writes through the host provider (fs.Writes) in a
+// folder of its own under /tmp, each outcome printed: what Write, Mkdir,
+// MkdirAll, Chmod, Rename and Remove give and the failures they name.
+// It removes what it made, first and last.
+
+type Stop { Code int }
+
+func shown(f func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes) string needs fs.Writes {
+	f() catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case fs.Exists as x:
+		return "Exists \(x.Path)"
+	case fs.CrossDevice as c:
+		return "CrossDevice \(c.From) \(c.To)"
+	}
+	"ok"
+}
+
+func clean(root string) needs fs.Writes {
+	for n in []string{"d/e", "d/h", "d", "f", "h", "g", "m", "x/y/z", "x/y", "x", ""} {
+		let p = if n == "" { root } else { root + "/" + n }
+		let _ = shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(p) })
+	}
+}
+
+func run(root string) int needs fs.Writes | fs.Files | io.Stdout {
+	let at = func(n string) string { root + "/" + n }
+	let mut steps = []string{}
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(root, fs.SharedDir()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("f"), "one") }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("d/f"), "x") }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(at("d"), fs.SharedDir()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(at("d"), fs.SharedDir()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("d"), "x") }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFileMode(at("m"), "mode", fs.Private()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.AppendFile(at("g"), "a") }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.AppendFile(at("g"), "b") }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.MkdirAll(at("x/y/z")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.MkdirAll(at("f/z")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Chmod(at("f"), fs.Private()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Chmod(at("nope"), fs.Private()) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("f"), at("d")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("f"), at("h")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("nope"), at("h2")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("h"), at("d/h")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(at("d")) }))
+	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(at("nope")) }))
+	let text = fs.Files.ReadFile(at("d/h")) catch {
+	case _:
+		"unread"
+	}
+	let g = fs.Files.ReadFile(at("g")) catch {
+	case _:
+		"unread"
+	}
+	io.Stdout.Print(strings.ReplaceAll(strings.Join(steps, "\n"), root, "R") + "\n" + text + " " + g + "\n")
+	steps.Len()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let root = "/tmp/nb2-fswrites-oracle"
+		clean(root)
+		let n = run(root)
+		clean(root)
+		if n != 19 {
+			return Stop{Code: n}
+		}
+	}
+}
