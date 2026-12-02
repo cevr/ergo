@@ -8,13 +8,14 @@ import slices
 import strings
 
 // A capability (a needs row's member: an operation type, or an authority
-// such as Ambient) is a value at run time: a record holding, for each of
-// its operations in order, a closure of the provider's function for it
-// over the provider. A function whose row needs capabilities takes them
+// such as Ambient) is a value at run time: an interface value (mir.KCap,
+// OIfaceMake) holding its provider and, for each of its operations in
+// order, the provider's function for it. A function whose row needs capabilities takes them
 // after its own parameters, in its row's order; a call passes the
 // caller's capability of each key its callee's row lists; with context
 // binds each entry's provider for its block. The record's type is keyed
-// "cap:PATH.NAME" by the capability's declaration.
+// "cap:PATH.NAME" by the capability's declaration; an operation call is
+// OIfaceCall.
 
 // capRef is a capability type of the checker's: its key (PATH.NAME), the
 // package declaring it and its name there.
@@ -40,7 +41,7 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		if targs.Len() > 0 {
 			return refuse("capability: generic \(path).\(name)")
 		}
-		return capRef{key: path + "." + name, at: try pkgIndex(*pb, path), name: name}
+		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name}
 	}
 	refuse("capability: a type of kind \(k)")
 }
@@ -76,7 +77,7 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 	for op in try capOps(pb, c) {
 		fs = fs.Append(mir.Field{Name: op.Name, T: try opType(pb, c.at, op.T), Off: 0})
 	}
-	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KRecord, Name: c.name, Fields: fs, Key: key})
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KCap, Name: c.name, Fields: fs, Key: key})
 }
 
 // opType is the function type of an operation's signature t (of package
@@ -132,8 +133,7 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) []int fails Refused
 }
 
 // capCall is the call n of operation op of the capability the checker
-// charged it to (expr.CapCall T): through the closure the capability holds
-// for op.
+// charged it to (expr.CapCall T): an interface call on the capability.
 func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, t dense.ID[store.TKey], op string) int fails Refused {
 	let c = try capOf(pb, fb.pkg, t)
 	let l = match fb.caps.Get(c.key) {
@@ -152,15 +152,12 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	if k < 0 {
 		return refuse("capability: \(c.key) has no operation \(op)")
 	}
-	let ct = pb.tab.Types[fb.locals[l]]
-	let f = newLocal(fb, ct.Fields[k].T)
-	emit(fb, ins(mir.OField, f, l, k, -1))
 	let tr = fb.p.Tree
 	let mut argNodes = []dense.ID[syntax.Node]{}
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
-	try callSig(pb, fb, n, f, c.at, ops[k].T, []int{}, argNodes)
+	try callSig(pb, fb, n, l, op, c.at, ops[k].T, []int{}, argNodes)
 }
 
 // capCallOf is the capability type the checker charged the call n to.
@@ -172,30 +169,77 @@ func capCallOf(fb Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey
 	option.Some{Value: fb.d.T.Caps[ix-1].T}
 }
 
-// withCall is with context { K: v, ... } { block }: each provider v
-// made a capability of the key K its conversion names, bound for the
-// block, whose value is the call's.
+// withCall is with C { block }: C a context literal (context { K: v,
+// ... }) or a named context of the package; each provider v made the
+// capability of each key K names, bound for the block, whose value is
+// the call's.
 func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, block dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = fb.p.Tree
 	if syntax.Len(ce.Args) != 1 {
 		return refuse("with: \(syntax.Len(ce.Args)) contexts")
 	}
-	let cl = match syntax.ViewOf(tr, syntax.Item(tr, ce.Args, 0)) {
-	case syntax.ContextLit as x:
-		x
+	let arg = syntax.Item(tr, ce.Args, 0)
+	let saved = fb.caps
+	match syntax.ViewOf(tr, arg) {
+	case syntax.ContextLit as cl:
+		if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
+			return refuse("with: a context literal with a header")
+		}
+		try provideAll(pb, fb, cl.Body, false)
+	case syntax.Name:
+		let (file, cd) = try namedContext(*fb, text(*fb, arg))
+		if dense.Unpack(cd.Fails) != option.None {
+			return refuse("with: a named context whose header fails")
+		}
+		let (sf, sp) = (fb.file, fb.p)
+		fb.file = file
+		fb.p = fb.d.K.Parsed[file]
+		provideAll(pb, fb, cd.Body, true) catch {
+		case Refused as e:
+			fb.file = sf
+			fb.p = sp
+			return e
+		}
+		fb.file = sf
+		fb.p = sp
 	case _:
-		return refuse("with: a named context or a context value")
+		return refuse("with: a context of kind \(kindName(*fb, arg))")
 	}
-	if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
-		return refuse("with: a context literal with a header")
+	let r = try valueOf(pb, fb, block, want)
+	fb.caps = saved
+	r
+}
+
+// namedContext is the package's context declaration name: its file and
+// declaration.
+func namedContext(fb Fb, name string) (int, syntax.ContextDecl) fails Refused {
+	for f, p in fb.d.K.Parsed {
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.ContextDecl as cd:
+				if nameText(p, cd.Name) == name {
+					return (f, cd)
+				}
+			case _:
+			}
+		}
 	}
-	let entries = match syntax.ViewOf(tr, cl.Body) {
+	refuse("with: \(name) is no context of the package (a context value)")
+}
+
+// provideAll binds, in fb.caps, each entry of the context body (of fb's
+// file): its provider made the capability of each of its keys, read from
+// the checker's Provides (named, a named context's) or from the
+// conversion it recorded at the provider (a literal's).
+func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fails Refused {
+	let tr = fb.p.Tree
+	let entries = match syntax.ViewOf(tr, body) {
 	case syntax.ContextBody as b:
 		b.Entries
 	case _:
-		return refuse("with: a context body of kind \(kindName(*fb, cl.Body))")
+		return refuse("with: a context body of kind \(kindName(*fb, body))")
 	}
-	let saved = fb.caps
+	let mut add = Map[string, int]{}
 	for i in 0..syntax.Len(entries) {
 		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
 		case syntax.ContextEntry as x:
@@ -203,24 +247,41 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		case _:
 			return refuse("with: an entry of kind \(kindName(*fb, syntax.Item(tr, entries, i)))")
 		}
-		if syntax.Len(e.Keys) > 0 {
-			return refuse("with: an entry of several keys")
-		}
 		let v = match dense.Unpack(e.Value) {
 		case option.Some as x:
 			x.Value
 		case option.None:
 			return refuse("with: an entry of no value")
 		}
-		let conv = try convAt(*fb, v)
-		let c = try capOf(pb, fb.pkg, conv.To)
+		let keys = if named {
+			try providesAt(*fb, e.Key)
+		} else {
+			if syntax.Len(e.Keys) > 0 {
+				return refuse("with: a context literal's entry of several keys")
+			}
+			[]dense.ID[store.TKey]{(try convAt(*fb, v)).To}
+		}
 		let prov = try lowerExpr(pb, fb, v, -1)
-		let capl = try provide(pb, fb, c, prov)
-		fb.caps = fb.caps.Put(c.key, capl)
+		for t in keys {
+			let c = try capOf(pb, fb.pkg, t)
+			add = add.Put(c.key, try provide(pb, fb, c, prov))
+		}
 	}
-	let r = try valueOf(pb, fb, block, want)
-	fb.caps = saved
-	r
+	for k, l in add {
+		fb.caps = fb.caps.Put(k, l)
+	}
+}
+
+// providesAt is the capabilities the named context's entry whose first
+// key is key provides (the checker's Provides).
+func providesAt(fb Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
+	let at = pnode(fb, key)
+	for p in fb.d.T.Provides {
+		if p.Call == at {
+			return p.Errs
+		}
+	}
+	refuse("with: no capabilities recorded at a named context's entry (checker)")
 }
 
 // convAt is the operations conversion the checker recorded at the value
@@ -238,9 +299,10 @@ func convAt(fb Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
 	refuse("with: no conversion recorded at the provider (checker)")
 }
 
-// provide is the capability c of the provider in local prov: for each of
-// c's operations, a closure of the provider's function of its name whose
-// first parameter is the provider's type.
+// provide is the capability c of the provider in local prov: an
+// interface value of the provider and, for each of c's operations, the
+// provider's function of its name whose first parameter is the provider's
+// type.
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ct = try capType(pb, c)
@@ -251,11 +313,11 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
 		let r = try funcRef(pb, at, fi, []int{})
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
-		emit(fb, mir.Ins{..ins(mir.OClosure, f, r, -1, -1), Xs: []int{prov}})
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
 	}
 	let d = newLocal(fb, ct)
-	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: fs})
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
 	d
 }
 

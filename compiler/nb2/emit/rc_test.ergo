@@ -1,0 +1,426 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import os
+
+func rcLocalOff(c Ctx, v int) int {
+	-slotOff(HomeOf(c, v))
+}
+
+func rcEmitAllocStrLocal(c mut Ctx, a mut objfmt.Amd64Asm, v int, text string) {
+	tdEmitAllocStr(a, &c.Obj, c.regs, rcLocalOff(*c, v), text)
+}
+
+func rcEmitAssertBoolLocal(c Ctx, a mut objfmt.Amd64Asm, v int, want int, frame uint32, failCode uint64) {
+	loadTo(c, a, c.regs.tmps[0], v, 0, 1, false)
+	tdEmitAssertEqImm(a, c.regs, c.regs.tmps[0], want, frame, failCode)
+}
+
+test EmitRcOpsLifecycleAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let mapStrSl = mir.MapOf(&t, mir.TString, slInt)
+	let vNum = mkRecType(&t, "Num", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let vTxt = mkRecType(&t, "Txt", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	// Overlapping counted union: Num puts an integer at PayloadOff+0 where Txt puts a string pointer!
+	let ovU = mkUnionType(&t, "Overlap", []int{vNum, vTxt})
+	let wrapT = mkRecType(&t, "Wrap", []mir.Field{
+		mir.Field{Name: "Label", T: mir.TString, Off: 0},
+		mir.Field{Name: "U", T: ovU, Off: 0},
+	})
+	// Locals:
+	// 0: s (string), 1: uniq (bool), 2: ss ([]string), 3: tmpSl ([]string),
+	// 4: mp (Map[string, []int]), 5: ints ([]int), 6: elemInt (int),
+	// 7: ov (Overlap), 8: wrap (Wrap), 9: statsRec (64 B buffer for ErgoAllocStats)
+	let statsBuf = mkRecType(&t, "StatsBuf", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	let f = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{mir.TString, mir.TBool, slStr, slStr, mapStrSl, slInt, mir.TInt, ovU, wrapT, statsBuf},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let mut c = newCtx(p)
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.homes = homes
+	let frame = uint32(bytes)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let statsOff = rcLocalOff(c, 9)
+	let dStr = TypeDescSym(&c, mir.TString) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dInt = TypeDescSym(&c, mir.TInt) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dSlInt = TypeDescSym(&c, slInt) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+
+	// 1. String: fresh unique -> dup (not unique) -> drop (unique) -> share (flag set) -> drop (0 live)
+	rcEmitAllocStrLocal(&c, &a, 0, "hello")
+	EmitIsUnique(&c, &a, 1, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 1, frame, uint64(10))
+	EmitDup(&c, &a, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 1, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 0, frame, uint64(11))
+	EmitDrop(&c, &a, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 1, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 1, frame, uint64(12))
+	EmitShare(&c, &a, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 0, Off: 0, Width: 8, Signed: false}})
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(13))
+	EmitDrop(&c, &a, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(14))
+
+	// 2. []string: build {"one", "two"}, isUnique == 1, dup -> 0, share (both block & elem shared), drop x2 -> 0 live
+	tdEmitZeroMem(&a, r, rcLocalOff(c, 2), 24)
+	rcEmitAllocStrLocal(&c, &a, 0, "one")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, rcLocalOff(c, 2), rcLocalOff(c, 3), dStr, rcLocalOff(c, 0))
+	rcEmitAllocStrLocal(&c, &a, 0, "two")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, rcLocalOff(c, 2), rcLocalOff(c, 3), dStr, rcLocalOff(c, 0))
+	EmitIsUnique(&c, &a, 1, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 1, frame, uint64(20))
+	EmitDup(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 1, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 0, frame, uint64(21))
+	EmitShare(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// Check that element 0's string ptr ALSO got ERGO_RC_FLAG_SHARED!
+	loadTo(c, &a, r.tmps[0], 2, 0, 8, false)
+	a.Load(r.args[0], r.tmps[0], 0, 8, false)
+	a.Call(c.Obj.EnsureUndefSym("ergo_rc_flags"))
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(22))
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(23))
+
+	// 3. Map[string, []int]: put {"k": [42]}, isUnique == 1, dup -> 0, share, drop x2 -> 0 live
+	tdEmitZeroMem(&a, r, rcLocalOff(c, 4), 8)
+	tdEmitZeroMem(&a, r, rcLocalOff(c, 5), 24)
+	a.MoveImm(r.tmps[0], uint64(42))
+	storeFrom(c, &a, 6, 0, r.tmps[0], 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, rcLocalOff(c, 5), rcLocalOff(c, 3), dInt, rcLocalOff(c, 6))
+	rcEmitAllocStrLocal(&c, &a, 0, "k")
+	a.Load(r.args[0], r.frame, rcLocalOff(c, 4), 8, false)
+	a.AddrSym(r.args[1], dStr, uint64(0))
+	a.AddrSym(r.args[2], dSlInt, uint64(0))
+	addrTo(c, &a, r.args[3], 0)
+	addrTo(c, &a, r.args[4], 5)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	storeFrom(c, &a, 4, 0, r.rets[0], 8)
+	EmitIsUnique(&c, &a, 1, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 1, frame, uint64(30))
+	EmitDup(&c, &a, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 1, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 1, 0, frame, uint64(31))
+	EmitShare(&c, &a, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(32))
+
+	// 4. Overlapping counted union: Num{0xdeadbeef} must NOT dereference 0xdeadbeef!
+	let ovOff = rcLocalOff(c, 7)
+	tdEmitZeroMem(&a, r, ovOff, 24)
+	a.MoveImm(r.tmps[0], uint64(0))
+	a.Store(r.tmps[0], r.frame, ovOff, 1)
+	a.MoveImm(r.tmps[0], uint64(0xdeadbeef))
+	a.Store(r.tmps[0], r.frame, ovOff+8, 8)
+	EmitDup(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitShare(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(40))
+
+	// 5. Overlapping counted union: Txt{"owned"} must dup, share, and drop cleanly!
+	tdEmitZeroMem(&a, r, ovOff, 24)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, ovOff, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, ovOff+8, "owned")
+	EmitDup(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitShare(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 7, Off: 8, Width: 8, Signed: false}})
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(41))
+	EmitDrop(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 7) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(42))
+
+	// 6. Record holding an overlapping counted union: Wrap{"lbl", Txt{"inner"}} & Wrap{"lbl2", Num{999}}
+	let wOff = rcLocalOff(c, 8)
+	tdEmitZeroMem(&a, r, wOff, 40)
+	tdEmitAllocStr(&a, &c.Obj, r, wOff, "lbl")
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, wOff+16, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, wOff+24, "inner")
+	EmitDup(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitShare(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(50))
+
+	tdEmitZeroMem(&a, r, wOff, 40)
+	tdEmitAllocStr(&a, &c.Obj, r, wOff, "lbl2")
+	a.MoveImm(r.tmps[0], uint64(0))
+	a.Store(r.tmps[0], r.frame, wOff+16, 1)
+	a.MoveImm(r.tmps[0], uint64(0x12345678))
+	a.Store(r.tmps[0], r.frame, wOff+24, 8)
+	EmitDup(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 8) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(51))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("rc_lifecycle", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/rc_lifecycle", []string{}))
+		assert res.Status == 0
+	}
+}
+
+test EmitRcMirOpsDispatchThroughFunc {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let intsT = mir.SliceOf(&t, mir.TInt)
+	// MIR Main(argc): build s = []int{10, 20}, check OIsUnique(s) == true,
+	// ODup(s), check OIsUnique(s) == false, OShare(s), ODrop(s), check
+	// OIsUnique(s) == true, ODrop(s), return 1.
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, intsT, mir.TBool, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+			mir.Ins{..mkIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{1, 2}},
+			mkIns(mir.OIsUnique, 4, 3, -1, -1),
+			mkIns(mir.OBranch, -1, 4, 0, 9),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.ODup, -1, 3, -1, -1),
+			mkIns(mir.OIsUnique, 4, 3, -1, -1),
+			mkIns(mir.OBranch, -1, 4, 9, 1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OShare, -1, 3, -1, -1),
+			mkIns(mir.ODrop, -1, 3, -1, -1),
+			mkIns(mir.OIsUnique, 4, 3, -1, -1),
+			mkIns(mir.OBranch, -1, 4, 2, 9),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.ODrop, -1, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 7},
+			mkIns(mir.ORet, -1, 5, -1, -1),
+			mkIns(mir.OLabel, -1, 9, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: -1},
+			mkIns(mir.ORet, -1, 5, -1, -1),
+		},
+		Labels:      10,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("rc_mir_ops", p, rt)
+		assert nativeObs(st, out, err, false) == "int:7"
+	}
+}
