@@ -244,10 +244,16 @@ int64_t ergo_map_next(const ErgoMap *m, int64_t i) {
 }
 
 void *ergo_map_key_at(const ErgoMap *m, int64_t i) {
+    if (m == NULL || i < 0 || i >= m->used || !m->live[i]) {
+        return NULL;
+    }
     return map_key(m, i);
 }
 
 void *ergo_map_val_at(const ErgoMap *m, int64_t i) {
+    if (m == NULL || i < 0 || i >= m->used || !m->live[i]) {
+        return NULL;
+    }
     return map_val(m, i);
 }
 

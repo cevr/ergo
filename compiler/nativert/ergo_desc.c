@@ -351,7 +351,7 @@ ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *s
         if (__builtin_add_overflow(s.len, n, &need)) {
             slice_defect("fatal error: runtime: out of memory\n");
         }
-        int64_t c = ergo_std_grown(s.cap, need);
+        int64_t c = (n <= s.cap - s.len) ? s.cap : ergo_std_grown(s.cap, need);
         uint8_t *q = slice_block(c, elem);
         if (unique) {
             /* The values move: the old block is freed without dropping

@@ -1,0 +1,29 @@
+import compiler/nb2
+import embed
+import fs
+import os
+
+let fallcapSrc = embed.File[string]("testdata/fallcap.ergo")
+
+// FallibleInterfaceCallsRunNatively compiles testdata/fallcap.ergo (a
+// capability whose operations can fail: the value exit, both failure
+// exits, a failure payload wider than a word, a result wider than a word,
+// and a method answering in registers) and runs it natively: the answer is
+// Go's (bin/ergo run of the program, Main(1)), as the interpreter's is.
+test FallibleInterfaceCallsRunNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("fallcapprog")
+		try fs.Writes.WriteFile("fallcapprog/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("fallcapprog/prog.ergo", fallcapSrc)
+		let prog = try nb2.Compile("fallcapprog", "", []string{"."}, "prog", "Main")
+		let want = "int:144081218112"
+		assert interpObs(prog) == want
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("fallcap", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}

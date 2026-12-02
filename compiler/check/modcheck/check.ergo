@@ -473,9 +473,9 @@ law ImportedNewtypesHaveTheirUnderlyingType(n int) {
 
 // GenericReexportsAreTheirDeclaration: a generic type a std package
 // re-exports by an alias directive (machines.Decision, core.Seq) is the
-// declaration it names, one type with it: its variants are the prelude
-// union's, a function value is a core.Seq, and core.Seq[T] is
-// collections.Seq[T].
+// declaration it names, one type with it and never the invalid type: its
+// variants are the prelude union's, a function value is a core.Seq, and
+// core.Seq[T] is collections.Seq[T].
 law GenericReexportsAreTheirDeclaration(n int) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/std/collections", "/std/core", "/std/machines", "/ws/app"} {
@@ -489,13 +489,13 @@ law GenericReexportsAreTheirDeclaration(n int) {
 		"// ergo:alias Seq\ntype Seq[T own] {}\n",
 		"// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Decision\ntype Decision {}\n",
 		"",
-		"type Console {\n\tPrintln(line string),\n}\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Decision[S, O] = Enter[S] | Stay[S]\n",
-		"import collections\nimport core\nimport machines\n\nfunc Step(n int) machines.Decision[int, int] {\n\tif n > \(n % 7) { machines.Enter[int]{Next: n} } else { machines.Stay[int]{Next: n} }\n}\n\nfunc Next(n int) int {\n\tmatch Step(n) {\n\tcase machines.Enter[int] as e:\n\t\te.Next\n\tcase machines.Stay[int] as st:\n\t\tst.Next\n\t}\n}\n\nfunc Ones() core.Seq[int] {\n\tfunc(yield func(v int) bool) {\n\t\tif yield(1) {\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc All[T](s core.Seq[T]) []T { collections.Collect(s) }\n",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n",
+		"import collections\nimport core\nimport machines\n\nfunc Step(n int) machines.Decision[int, int] {\n\tif n > \(n % 7) { machines.Enter[int]{Next: n} } else { machines.Stay[int]{Next: n} }\n}\n\nfunc Next(n int) int {\n\tmatch Step(n) {\n\tcase machines.Enter[int] as e:\n\t\te.Next\n\tcase machines.Stay[int] as st:\n\t\tst.Next\n\tcase _:\n\t\t0\n\t}\n}\n\nfunc Ones() core.Seq[int] {\n\tfunc(yield func(v int) bool) {\n\t\tif yield(1) {\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc All[T](s core.Seq[T]) []T { collections.Collect(s) }\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
 		let st = driver.Discover("/ws", []string{"./app"}) catch {
 		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 			return false
@@ -505,7 +505,22 @@ law GenericReexportsAreTheirDeclaration(n int) {
 			return false
 		}
 	}
-	r.Checked
+	// And each expression has its type, none the invalid type.
+	let mut typed = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let mut ts = tk.S
+		for e in tk.T.Entries {
+			if store.KindOfType(ts, e.T) == store.KBasic && store.BasicOrdinal(&ts, e.T) == 0 {
+				return false
+			}
+			typed = typed + 1
+		}
+	}
+	r.Checked && typed > 0
 }
 
 // ImportedLetsAreTyped: an import's package let read in a package let

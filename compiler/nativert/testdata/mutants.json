@@ -232,6 +232,15 @@
       "to": "    if (false && (d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {\n        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);\n    }",
       "rule": "ergo_desc_format must check ERGO_DESC_FLAG_REDACTED and render ERGO_REDACTED_TEXT (\"<redacted>\") without reading the payload.",
       "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "slice-append-shared-grows-early",
+      "origin": "wf10 NB2-EMIT-AGG r4 (OCap growth policy)",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "        int64_t c = (n <= s.cap - s.len) ? s.cap : ergo_std_grown(s.cap, need);",
+      "to": "        int64_t c = ergo_std_grown(s.cap, need);",
+      "rule": "Appending to a non-unique slice with room (n <= cap - len) copies into a fresh block of the same capacity rather than growing early.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
     }
   ]
 }
