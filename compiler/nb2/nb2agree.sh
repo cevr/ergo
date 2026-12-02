@@ -11,12 +11,7 @@
 # never agreement).
 # Run from the repository root.
 set -e
-with_rc=0
-if [ "${1:-}" = "-rc" ]; then
-	with_rc=1
-	shift
-fi
-out=${1:?usage: nb2agree.sh [-rc] OUT}
+out=${1:?usage: nb2agree.sh OUT}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
@@ -42,11 +37,7 @@ while read -r spec; do
 	seen="$seen$name "
 	set -- "$@" -pkg "$name=$path"
 done <"$list"
-if [ "$with_rc" = 1 ]; then
-	"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -rc "$@"
-else
-	"$out/nb2" corpus -o "$out/corpus" -std "$root/std" "$@"
-fi
+"$out/nb2" corpus -o "$out/corpus" -std "$root/std" "$@"
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
 observation() {
@@ -71,7 +62,6 @@ listed() {
 }
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
-rcagree=0; rcleak=0; rcrefused=0; rcdisagree=0
 owrong=0; kfound=0; stale=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
@@ -103,30 +93,6 @@ while read -r name kind seed result; do
 		nobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
 		if [ "$nobs" = "$goobs" ]; then
 			nagree=$((nagree+1))
-			if [ "$with_rc" = 1 ]; then
-				if [ -f "$out/corpus/$name.native.rc" ]; then
-					set +e
-					(ulimit -v 1048576; exec "$out/corpus/$name.native.rc") >"$out/stdout" 2>"$out/stderr"
-					rcstatus=$?
-					set -e
-					if [ "$rcstatus" = 2 ] && grep -q 'fatal error: rc: live blocks at exit' "$out/stderr"; then
-						rcleak=$((rcleak+1))
-						echo "RC LEAK $name: $(head -n 1 "$out/stderr")"
-					else
-						rcobs=$(observation "$result" "$rcstatus" "$out/stdout" "$out/stderr")
-						if [ "$rcobs" = "$goobs" ]; then
-							rcagree=$((rcagree+1))
-						else
-							rcdisagree=$((rcdisagree+1))
-							echo "RC DISAGREE $name: rc [$rcobs] go [$goobs] stderr [$(head -n 1 "$out/stderr")]"
-						fi
-					fi
-				else
-					rcrefused=$((rcrefused+1))
-					rcwhy=$(cat "$out/corpus/$name.native.rc.why" 2>/dev/null || echo "refused")
-					echo "RC REFUSED $name: $rcwhy"
-				fi
-			fi
 		else
 			ndisagree=$((ndisagree+1))
 			echo "NATIVE DISAGREE $name: native [$nobs] go [$goobs]"
@@ -150,8 +116,5 @@ done <"$out/corpus/manifest.txt"
 oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
 echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
 echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
-if [ "$with_rc" = 1 ]; then
-	echo "rc native agree $rcagree leak $rcleak refused $rcrefused of $nagree"
-fi
 echo "oracle wrong $owrong known found $kfound stale rows $stale"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$stale" = 0 ] && [ "$rcleak" = 0 ] && [ "$rcdisagree" = 0 ]
+[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$stale" = 0 ]

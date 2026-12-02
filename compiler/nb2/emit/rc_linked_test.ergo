@@ -684,9 +684,10 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 }
 
 // EmitLinkedRCSeed23MapDeleteTombstone verifies NB2-FUZZ/found-1.md seed 23
-// under LinkedRC: shrunk seed 23 has no emitMapPut at all; native LinkedRC
-// agrees with RC interp (both leave a tombstone at slot 0 -> [0] with length 1)
-// while plain interp compacts (-> [1] with length 1).
+// under LinkedRC: shrunk seed 23 has no emitMapPut at all. It reads at an
+// index no OMapNext gave, which mir.Verify refuses; both interpreters read
+// the live entry of that ordinal ([1] with length 1), native the slot
+// ([0] with length 1).
 test EmitLinkedRCSeed23MapDeleteTombstone {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -731,7 +732,10 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 	assert plainRes.Kind == interp.RDefect
 	assert rcRes.Kind == interp.RDefect
 	assert strings.Contains(plainRes.Msg, "[1] with length 1")
-	assert strings.Contains(rcRes.Msg, "[0] with length 2")
+	// One model: a cursor is the ordinal of a live entry in both interpreters.
+	assert strings.Contains(rcRes.Msg, "[1] with length 1")
+	// The shape reads at an index no OMapNext gave: Verify refuses it.
+	assert mir.Verify(mir.ProgramToSSA(p), 0).Len() > 0
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		let (st, _, err) = try runNativeRC("rc_seed23", rcp, rt, true)
@@ -887,4 +891,98 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 		let want = "hi-therehi-1truehi-hi-there!hi-therehihi-there\n"
 		assert "\(st)|\(out)|\(err)" == "0|\(want)|"
 	}
+}
+
+// EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit proves NB2-EMIT-CORE/found-rc-1:
+// LinkedRC refuses a program with a type that holds itself by value using the
+// form's layout message before any RC emission (preventing stack overflow in
+// rcEmitDupAt / rcEmitDropAt / rcContainsUnion).
+test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
+	let rt = nativert.PrebuiltLinuxAmd64()
+	// 1. Recursive union: List = Nil | Cons{head string, tail List} (receq/reclist shape)
+	let mut t1 = mir.NewTable()
+	let uTy = mir.Reserve(&t1, "test.List")
+	let rTy = mir.Reserve(&t1, "test.Cons")
+	mir.Fill(&t1, rTy, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Cons",
+		Size:       16,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "head", T: mir.TString, Off: 0}, mir.Field{Name: "tail", T: uTy, Off: 16}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "test.Cons",
+	})
+	mir.Fill(&t1, uTy, mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "List",
+		Size:       24,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{mir.TUnit, rTy},
+		PayloadOff: 8,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "test.List",
+	})
+	let f1 = mir.NewFunc("Main", 0, []int{uTy, uTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mkIns(mir.OZero, 0, -1, -1, -1),
+		mkIns(mir.OMove, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	let p1 = mir.Program{Types: t1, Funcs: []mir.Func{f1}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut op1 = ""
+	let mut why1 = ""
+	let _ = LinkedRC(rc.Insert(p1), rt, true) catch {
+	case NotEmitted as n:
+		op1 = n.Op
+		why1 = n.Why
+		[]byte{}
+	}
+	assert op1 == "layout"
+	assert strings.Contains(why1, "holds itself by value")
+	// 2. Direct self-holding record: Box{s string, next Box}
+	let mut t2 = mir.NewTable()
+	let boxTy = mir.Reserve(&t2, "test.Box")
+	mir.Fill(&t2, boxTy, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Box",
+		Size:       16,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "s", T: mir.TString, Off: 0}, mir.Field{Name: "next", T: boxTy, Off: 16}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "test.Box",
+	})
+	let f2 = mir.NewFunc("Main", 0, []int{boxTy, boxTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mkIns(mir.OZero, 0, -1, -1, -1),
+		mkIns(mir.OMove, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	let p2 = mir.Program{Types: t2, Funcs: []mir.Func{f2}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut op2 = ""
+	let mut why2 = ""
+	let _ = LinkedRC(rc.Insert(p2), rt, true) catch {
+	case NotEmitted as n:
+		op2 = n.Op
+		why2 = n.Why
+		[]byte{}
+	}
+	assert op2 == "layout"
+	assert strings.Contains(why2, "holds itself by value")
 }

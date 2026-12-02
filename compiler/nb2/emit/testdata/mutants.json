@@ -1358,6 +1358,18 @@
       "killers": [
         "compiler/nb2/emit:EmitIfaceAndClosureRCValueOpsLeakZero"
       ]
+    },
+    {
+      "name": "emit-linkedrc-self-holding-stack-overflow",
+      "origin": "wf10 NB2-RC-NATIVE r4 (NB2-EMIT-CORE/found-rc-1: LinkedRC refuses self-holding types by layout before RC emit)",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "LinkedRC",
+      "from": "\tlet bad = mir.ProgramLayoutErrs(p)\n\tif bad.Len() > 0 {\n\t\tlet fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { \"\" }\n\t\treturn NotEmitted{Func: fn, Op: \"layout\", Why: bad[0]}\n\t}\n",
+      "to": "",
+      "rule": "LinkedRC must refuse any program with a type that holds itself by value via mir.ProgramLayoutErrs before RC emission so rcEmitDupAt/rcEmitDropAt do not recurse until stack overflow (found-rc-1).",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit"
+      ]
     }
   ]
 }

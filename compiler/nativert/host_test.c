@@ -6,12 +6,17 @@
 
    Modes:
      batch            lines "OP HEX [HEX]" on stdin, OP one of readfile,
-                      stat, lstat, readdir, confine, confinelast; each
+                      stat, lstat, readdir, confine, confinelast, and the
+                      writes: mkdir and chmod (PATH, octal PERM), remove,
+                      rename (FROM, TO), write, writemode (perm 0640) and
+                      append (PATH, TEXT), perm (lstat's mode bits); each
                       argument hex-encoded (a path may hold any byte)
      args A...        the arguments after "args"
      has ENVHEX KEYHEX   get ENVHEX KEYHEX   environ ENVHEX
                       (ENVHEX: the entries joined by NUL, the envp)
      getwd            stdin-all        stdin-lines
+     eprint HEX       "out" on standard output, then HEX's text on
+                      standard error (std io's Eprint)
      --laws           the laws that need no Go
      --big            ReadFile of a 5 GiB sparse file (full tier)
 
@@ -46,6 +51,11 @@ ErgoStr ergo_os_getenv(const uint8_t *k, int64_t kn);
 ErgoSlice ergo_os_env_entries(void);
 ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
+int64_t ergo_fs_mkdir(const uint8_t *p, int64_t n, int64_t perm);
+int64_t ergo_fs_chmod(const uint8_t *p, int64_t n, int64_t perm);
+int64_t ergo_fs_remove(const uint8_t *p, int64_t n);
+int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m);
+int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how);
 ErgoHostLine ergo_io_line(void);
 int64_t ergo_host_read_cap(int64_t size);
 int64_t ergo_host_read_grow(int64_t cap);
@@ -139,6 +149,21 @@ static int batch(void) {
             put_text(c.v);
             printf("\n");
             drop_text(c.v);
+        } else if (strcmp(op, "mkdir") == 0 || strcmp(op, "chmod") == 0) {
+            char pb[24] = {0};
+            memcpy(pb, a2, (size_t)(n2 < 23 ? n2 : 23));
+            int64_t perm = strtoll(pb, NULL, 8);
+            printf("E %lld\n", (long long)(op[0] == 'm' ? ergo_fs_mkdir(a1, n1, perm) : ergo_fs_chmod(a1, n1, perm)));
+        } else if (strcmp(op, "remove") == 0) {
+            printf("E %lld\n", (long long)ergo_fs_remove(a1, n1));
+        } else if (strcmp(op, "rename") == 0) {
+            printf("E %lld\n", (long long)ergo_fs_rename(a1, n1, a2, n2));
+        } else if (strcmp(op, "write") == 0 || strcmp(op, "writemode") == 0 || strcmp(op, "append") == 0) {
+            int64_t how = op[0] == 'a' ? 2 : op[5] == 'm' ? 1 : 0;
+            printf("E %lld\n", (long long)ergo_fs_write_file(a1, n1, a2, n2, 0640, how));
+        } else if (strcmp(op, "perm") == 0) {
+            ErgoHostStat s = ergo_fs_lstat(a1, n1);
+            printf("P %lld %llo\n", (long long)s.err, (unsigned long long)(s.mode & 07777));
         } else {
             fprintf(stderr, "host_test: no op %s\n", op);
             return 2;
@@ -336,7 +361,13 @@ int main(int argc, char **argv, char **envp) {
         return 0;
     }
     if (strcmp(m, "tty") == 0) {
-        printf("T %lld\n", (long long)ergo_io_stdin_is_terminal());
+        printf("T %lld %lld\n", (long long)ergo_io_stdin_is_terminal(), (long long)ergo_io_stderr_is_terminal());
+        return 0;
+    }
+    if (strcmp(m, "eprint") == 0 && argc == 3) {
+        int64_t n = unhex(argv[2], a1, ARG_MAX_BYTES);
+        ergo_io_print((const uint8_t *)"out", 3);
+        ergo_io_eprint(a1, n);
         return 0;
     }
     if (strcmp(m, "getwd") == 0) {

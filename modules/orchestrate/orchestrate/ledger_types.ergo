@@ -1,3 +1,4 @@
+import json
 import option
 
 // RunKey identifies one orchestrated run within a repository.
@@ -116,6 +117,12 @@ type Decision {
 	Supersedes option.Option[string],
 	Actor      string,
 	CreatedAt  string,
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+	// Owner answers for the decision; absent in decisions written before schema 9.
+	Owner json.Optional[string],
+	// ReviewBy is when the decision is next looked at; absent in decisions written before schema 9.
+	ReviewBy json.Optional[string],
 }
 
 // DecisionPage is a paginated slice of Decision records.
@@ -153,6 +160,10 @@ type Landing {
 	Summary       string,
 	LogPath       option.Option[string],
 	LandedAt      string,
+	// BaseHead is the default branch head the landing started from; absent in landings written before schema 9.
+	BaseHead json.Optional[string],
+	// Coverage is the JSON document of how each tip was covered (held, missing, moved, red); absent in landings written before schema 9.
+	Coverage json.Optional[string],
 }
 
 // LandingSummary is the compact summary of one landing included in RunOverview.

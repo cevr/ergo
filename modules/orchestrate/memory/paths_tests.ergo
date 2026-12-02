@@ -1,6 +1,7 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import core
 import explore
-import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
 import option
 import sync
 import testing
@@ -29,9 +30,9 @@ func omEnvelope(cmd omCmd, step int) orchestrate.Envelope {
 	case omReuseConflict:
 		orchestrate.Envelope{ID: orchestrate.CommandID("paths-open-u1"), Actor: "coord", At: ts, Command: orchestrate.OpenUnit{Key: omKey, Title: "Conflict Title", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}}
 	case omGreen:
-		orchestrate.Envelope{ID: orchestrate.CommandID("paths-green-\(step)"), Actor: "w1", At: ts, Command: orchestrate.RecordReceipt{Unit: omKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok"}}
+		orchestrate.Envelope{ID: orchestrate.CommandID("paths-green-\(step)"), Actor: "w1", At: ts, Command: orchestrate.RecordReceipt{Unit: omKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}}
 	case omRed:
-		orchestrate.Envelope{ID: orchestrate.CommandID("paths-red-\(step)"), Actor: "w1", At: ts, Command: orchestrate.RecordReceipt{Unit: omKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 1, ExitLines: "FAIL"}}
+		orchestrate.Envelope{ID: orchestrate.CommandID("paths-red-\(step)"), Actor: "w1", At: ts, Command: orchestrate.RecordReceipt{Unit: omKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 1, ExitLines: "FAIL", Tree: json.Absent, DurationMs: json.Absent}}
 	case omAccept:
 		orchestrate.Envelope{ID: orchestrate.CommandID("paths-accept-\(step)"), Actor: "coord", At: ts, Command: orchestrate.AcceptUnit{Unit: omKey, Head: "h"}}
 	case omLand:

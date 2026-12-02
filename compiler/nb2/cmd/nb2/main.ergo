@@ -52,7 +52,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-rc] [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -342,16 +342,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 	let mut std = ""
 	let mut srcgen = 0
 	let mut onlySrcgen = false
-	let mut withRC = false
 	let mut i = 0
 	for i < args.Len() {
 		if args[i] == "-only-srcgen" {
 			onlySrcgen = true
-			i = i + 1
-			continue
-		}
-		if args[i] == "-rc" {
-			withRC = true
 			i = i + 1
 			continue
 		}
@@ -377,7 +371,9 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
 			}
-			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: agree.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
+			// touched for CALL: a program with func main() runs as build's does.
+			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
 		} else {
 			return usage()
 		}
@@ -413,21 +409,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
-			if withRC {
-				try drop(dir + "/" + e.name + ".native.rc")
-				try write(dir+"/"+e.name+".native.rc.why", "refused "+r.Why+"\n")
-			}
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
 		}
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
-		let okNative = try native(dir+"/"+e.name+".native", prog, rt)
-		if withRC && okNative {
-			let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
-		} else if withRC {
-			try drop(dir + "/" + e.name + ".native.rc")
-			try drop(dir + "/" + e.name + ".native.rc.why")
-		}
+		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	try write(dir+"/manifest.txt", manifest.String())
@@ -501,23 +487,6 @@ func drop(path string) fails os.Exit needs fs.Writes {
 // refuses it to out.why; whether it wrote the executable.
 func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
 	let image = emit.Linked(prog, rt) catch {
-	case emit.NotEmitted as n:
-		try drop(out)
-		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
-		return false
-	}
-	try drop(out + ".why")
-	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
-	}
-	true
-}
-
-// nativeRC writes prog's LinkedRC executable (with rc.Insert and checkLeak) to
-// out, or why emit refuses it to out.why; whether it wrote the executable.
-func nativeRC(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
-	let image = emit.LinkedRC(rc.Insert(prog), rt, true) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")

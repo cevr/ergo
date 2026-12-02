@@ -1,0 +1,172 @@
+import json
+import option
+
+// StartStarted is a start the host made as asked.
+type StartStarted {}
+
+// StartHeld is a start the host held back (a pace or quota hold), until a time or a release.
+type StartHeld {}
+
+// StartDenied is a start the host refused.
+type StartDenied {}
+
+// StartLowered is a start the host made on a lower model or effort than asked.
+type StartLowered {}
+
+// StartOutcome is what the host did with one asked start.
+type StartOutcome = StartStarted | StartHeld | StartDenied | StartLowered
+
+let startOutcomeWire = wireNames[StartOutcome]{
+	Values: []StartOutcome{StartStarted, StartHeld, StartDenied, StartLowered},
+	Names:  []string{"started", "held", "denied", "lowered"},
+}
+
+// StartOutcomeName is the canonical external name of a StartOutcome.
+func StartOutcomeName(o StartOutcome) string { wireName(startOutcomeWire, o) }
+
+// ParseStartOutcome parses a canonical external start outcome name.
+func ParseStartOutcome(text string) option.Option[StartOutcome] { parseWire(startOutcomeWire, text) }
+
+// StartOutcomeNameRoundTrips verifies that every StartOutcome survives formatting and parsing.
+law StartOutcomeNameRoundTrips(o StartOutcome) {
+	ParseStartOutcome(StartOutcomeName(o)) == option.Some[StartOutcome]{o}
+}
+
+// Start is the routing fact of one asked start, by its call id: the session that asked, the child session it started, the agent, the model asked for and the model given, what the host did and why, and until when a hold lasts. A later record of the same call replaces it (a held start later started).
+type Start {
+	CallID     string,
+	Session    string,
+	Child      option.Option[string],
+	Agent      string,
+	Asked      option.Option[string],
+	Model      option.Option[string],
+	Outcome    StartOutcome,
+	Why        option.Option[string],
+	Until      option.Option[string],
+	RecordedBy string,
+	At         string,
+}
+
+// RecordStart records what the host did with one asked start; every outcome but started says why.
+type RecordStart {
+	CallID  string,
+	Session string,
+	Child   option.Option[string],
+	Agent   string,
+	Asked   option.Option[string],
+	Model   option.Option[string],
+	Outcome StartOutcome,
+	Why     option.Option[string],
+	Until   option.Option[string],
+}
+
+// StartRecorded records the routing fact of one asked start.
+type StartRecorded { Start Start }
+
+// StartRecordInput records what the host did with the start asked by call id: started, held, denied or lowered, and why.
+type StartRecordInput {
+	CommandID CommandID,
+	Actor     string,
+	CallID    string,
+	Session   string,
+	Child     json.Optional[string],
+	Agent     string,
+	Asked     json.Optional[string],
+	Model     json.Optional[string],
+	Outcome   string,
+	Why       json.Optional[string],
+	Until     json.Optional[string],
+}
+
+func decideRecordStart(c RecordStart, actor string, at string) []Event fails InvalidInput {
+	try requireText("callId", c.CallID)
+	try requireText("session", c.Session)
+	try requireText("agent", c.Agent)
+	try requireOptionalText("child", c.Child)
+	try requireOptionalText("asked", c.Asked)
+	try requireOptionalText("model", c.Model)
+	try requireOptionalText("why", c.Why)
+	match c.Until {
+	case option.Some[string] as u:
+		let _ = try unixAt(u.Value)
+	case option.None:
+	}
+	if c.Outcome != StartStarted && c.Why == option.None {
+		return InvalidInput{Field: "why", Why: "a \(StartOutcomeName(c.Outcome)) start says why"}
+	}
+	[]Event{StartRecorded{Start{
+		CallID:     c.CallID,
+		Session:    c.Session,
+		Child:      c.Child,
+		Agent:      c.Agent,
+		Asked:      c.Asked,
+		Model:      c.Model,
+		Outcome:    c.Outcome,
+		Why:        c.Why,
+		Until:      c.Until,
+		RecordedBy: actor,
+		At:         at,
+	}}}
+}
+
+// StartRecord executes RecordStart and returns the start's routing fact.
+func StartRecord(s Service, req StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let outcome = match ParseStartOutcome(req.Outcome) {
+	case option.Some[StartOutcome] as o:
+		o.Value
+	case option.None:
+		return InvalidInput{Field: "outcome", Why: "must be started, held, denied or lowered"}
+	}
+	let cmd = RecordStart{CallID: req.CallID, Session: req.Session, Child: json.OptionOf(req.Child), Agent: req.Agent, Asked: json.OptionOf(req.Asked), Model: json.OptionOf(req.Model), Outcome: outcome, Why: json.OptionOf(req.Why), Until: json.OptionOf(req.Until)}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	for ev in done.Events {
+		match ev {
+		case StartRecorded as e:
+			return e.Start
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Starts.Get(req.CallID) {
+	case option.Some[Start] as found:
+		found.Value
+	case option.None:
+		StoreFailed{"start missing after execute"}
+	}
+}
+
+// StartRecordKeepsTheLatest verifies that a start's row is the latest accepted record of its call, that a held, denied or lowered record without a reason is refused, and that records of other calls never touch it.
+law StartRecordKeepsTheLatest(codes []int) {
+	let mut s = EmptyState()
+	let mut want = Map[string, StartOutcome]{}
+	for i, code in codes {
+		let c = ((code % 10) + 10) % 10
+		let call = "call-\(c % 2)"
+		let outcome = []StartOutcome{StartStarted, StartHeld, StartDenied, StartLowered}[(c/2)%4]
+		let why = if c == 9 { option.None } else { option.Some[string]{"pace \(i)"} }
+		let cmd = RecordStart{CallID: call, Session: "ses-root", Child: option.None, Agent: "implementor", Asked: option.Some{"opus"}, Model: option.None, Outcome: outcome, Why: why, Until: option.None}
+		let ok = outcome == StartStarted || why != option.None
+		match decideOutcome(s, lawEnv("st-\(i)", "host", i, cmd)) {
+		case decidedEvents as d:
+			if !ok {
+				return false
+			}
+			s = ApplyAll(s, d.Events)
+			want = want.Put(call, outcome)
+		case decidedRefused:
+			if ok {
+				return false
+			}
+		}
+		for k, o in want {
+			match s.Starts.Get(k) {
+			case option.Some[Start] as got:
+				if got.Value.Outcome != o {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+	}
+	s.Starts.Len() == want.Len()
+}

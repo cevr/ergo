@@ -23,6 +23,11 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 // drops Main's result and counted globals and asserts
 // ergo_alloc_stats().live_blocks == 0 (touched for NB2-RC-NATIVE).
 func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
 	try linkedWith(p, rt, true, checkLeak)
 }
 

@@ -50,8 +50,17 @@ law UnitPhaseNameRoundTrips(p UnitPhase) {
 	ParseUnitPhase(UnitPhaseName(p)) == option.Some[UnitPhase]{p}
 }
 
-// PlanUnit sets a unit's Done law, round and phase; an absent field keeps its value.
-type PlanUnit { Unit UnitKey, Law option.Option[string], Round option.Option[int], Phase option.Option[UnitPhase] }
+// PlanUnit sets a unit's Done law, round, phase and spec document; an absent field keeps its value.
+type PlanUnit {
+	Unit  UnitKey,
+	Law   option.Option[string],
+	Round option.Option[int],
+	Phase option.Option[UnitPhase],
+	Spec  json.Optional[string],
+}
+
+// UnitSpecSet records the spec document a unit's owner gave it.
+type UnitSpecSet { Unit UnitKey, Spec string, At string }
 
 // UnitPlanned records a unit's law, round and phase after a plan or a session report moved them.
 type UnitPlanned { Unit UnitKey, Law option.Option[string], Round int, Phase UnitPhase, At string }
@@ -72,6 +81,7 @@ type UnitPlanInput {
 	Law       json.Optional[string],
 	Round     json.Optional[int],
 	Phase     json.Optional[string],
+	Spec      json.Optional[string],
 }
 
 // RunSetInput sets the goal and plan text of the run (repo, run).
@@ -104,6 +114,7 @@ type RunPlanView { Repo string, Run string, Goal option.Option[string], Plan opt
 func decidePlanUnit(state State, c PlanUnit, actor string, at string) []Event fails Refusal {
 	try requireKey(c.Unit)
 	try requireOptionalText("law", c.Law)
+	try requireOptionalWire("spec", c.Spec)
 	match c.Round {
 	case option.Some[int] as n:
 		if n.Value < 0 {
@@ -137,7 +148,22 @@ func decidePlanUnit(state State, c PlanUnit, actor string, at string) []Event fa
 	case option.None:
 		u.Phase
 	}
-	[]Event{UnitPlanned{Unit: c.Unit, Law: lawText, Round: round, Phase: phase, At: at}}
+	let planned = []Event{UnitPlanned{Unit: c.Unit, Law: lawText, Round: round, Phase: phase, At: at}}
+	match c.Spec {
+	case json.Present[string] as spec:
+		planned.Append(UnitSpecSet{Unit: c.Unit, Spec: spec.Value, At: at})
+	case json.Absent:
+		planned
+	}
+}
+
+func applyUnitSpec(state State, e UnitSpecSet) State {
+	match state.Units.Get(e.Unit) {
+	case option.Some[Unit] as cur:
+		State{..state, Units: state.Units.Put(e.Unit, Unit{..cur.Value, Spec: option.Some[string]{e.Spec}, UpdatedAt: e.At})}
+	case option.None:
+		state
+	}
 }
 
 func decideSetRun(c SetRun, at string) []Event fails InvalidInput {
@@ -235,7 +261,7 @@ law HandBackMovesTheStage(tag int) {
 		ReportSession{..report, Session: "impl2", Rev: 1, Ended: option.Some{lawAt(180)}, Verdict: option.Some{"ready"}},
 	}
 	for i, r in steps {
-		s = lawApply(s, lawEnv("r-\(i)", "host", i + 1, r))
+		s = lawApply(s, lawEnv("r-\(i)", "host", i+1, r))
 		match UnitByKey(s, key) {
 		case option.Some[Unit] as u:
 			stages = stages.Append(StageOf(u.Value))
@@ -296,7 +322,7 @@ law RunPlanReadsBack(codes []int) {
 		case option.None:
 			PhaseNew
 		}
-		s = lawApply(s, lawEnv("plan-\(i)", "root", i, PlanUnit{Unit: key, Law: lawText, Round: option.Some[int]{a % 4}, Phase: option.Some[UnitPhase]{phase}}))
+		s = lawApply(s, lawEnv("plan-\(i)", "root", i, PlanUnit{Unit: key, Law: lawText, Round: option.Some[int]{a % 4}, Phase: option.Some[UnitPhase]{phase}, Spec: json.Absent}))
 		let mut after = []string{}
 		for j in 0..i {
 			if (a/(j+1))%2 == 1 {
@@ -325,7 +351,7 @@ func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists 
 		option.None
 	}
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	runUnitCommand(s, req.CommandID, req.Actor, key, PlanUnit{Unit: key, Law: json.OptionOf[string](req.Law), Round: json.OptionOf[int](req.Round), Phase: phase})
+	runUnitCommand(s, req.CommandID, req.Actor, key, PlanUnit{Unit: key, Law: json.OptionOf[string](req.Law), Round: json.OptionOf[int](req.Round), Phase: phase, Spec: req.Spec})
 }
 
 // RunSet executes SetRun and returns the run's RunMeta with its goal and plan text.
