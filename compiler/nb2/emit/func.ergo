@@ -1,0 +1,60 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// The op families: which file's emitter takes an op.
+let famCore = 0
+let famAgg = 1
+let famSeq = 2
+let famCall = 3
+
+// family is op's family. It stands in for mir.Family until mir has it.
+func family(op uint8) int {
+	if op == mir.ORec || op == mir.OField || op == mir.OSetField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload {
+		return famAgg
+	}
+	if op >= mir.OMapLit && op <= mir.OSliceGrow || op == mir.OSlice || op == mir.OIndex || op == mir.OSetIndex || op == mir.OLen || op == mir.OAppend || op == mir.OSub {
+		return famSeq
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail {
+		return famCall
+	}
+	famCore
+}
+
+let opNames = []string{"?", "const", "str", "move", "bin", "un", "conv", "call", "ext", "rec", "field", "setfield", "variant", "tag", "payload", "slice", "index", "setindex", "len", "append", "sub", "jump", "branch", "label", "ret", "fail", "defect", "funcref", "callvalue", "isfail"}
+
+// opName is op's name, for refusals.
+func opName(op uint8) string { if int(op) < opNames.Len() { opNames[int(op)] } else { "op \(op)" } }
+
+// emitFunc writes function fi through e: its frame, its parameters'
+// arrival, then each instruction by its family's emitter.
+func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
+	let f = c.P.Funcs[fi]
+	c.fn = fi
+	if f.Fails.Len() > 0 {
+		return refuse(*c, "func", "a function that fails returns a tagged union (the call ABI, E3)")
+	}
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.homes = homes
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+	let mut ls = []uint32{}
+	for _ in 0..f.Labels {
+		ls = ls.Append(e.Label())
+	}
+	c.labels = ls
+	objfmt.Open(e, c.shape)
+	try arrive(c, e, f)
+	for ins in f.Code {
+		let fam = family(ins.Op)
+		if fam == famAgg {
+			try emitAgg(c, e, ins)
+		} else if fam == famSeq {
+			try emitSeq(c, e, ins)
+		} else if fam == famCall {
+			try emitCall(c, e, ins)
+		} else {
+			try emitCore(c, e, ins)
+		}
+	}
+	objfmt.Close(e, c.shape)
+}
