@@ -1687,7 +1687,9 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		return ""
 	}
 	if !isBodyLaw(k, t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, t, ug0) || isErrorReturnType(s, k, ug0)) {
-		return ""
+		// touched for FAIL-EXPLICIT: an error value is returned only as a
+		// value of the result (q106); failing is written fail.
+		return implicitFail(s, k, t, uw0, ug0)
 	}
 	let p = k.Parsed[t.file]
 	let underW = underType(s, k, k.facts, uw0)
@@ -4758,6 +4760,31 @@ func roleAssignable(s store.Store, k Pkg, claimed dense.ID[store.TKey], target d
 	case _:
 		false
 	}
+}
+
+// implicitFail is the refusal of returning or yielding got, an error
+// value, where want is the result (q106): "" when want is got's own type
+// or a union naming it (or, for a row value, each of its members) as a
+// variant, so the value is returned; else S108 that asks for fail.
+func implicitFail(s mut store.Store, k Pkg, t Typer, want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
+	let target = if isAliasType(*s, k, want) { underType(s, k, k.facts, want) } else { want }
+	let vs = unionVariantsOf(s, k, k.facts, target)
+	let gs = if store.KindOfType(*s, got) == store.KRowValue { store.OperandsOf(*s, got) } else { []dense.ID[store.TKey]{got} }
+	let mut all = vs.Len() > 0
+	for g in gs {
+		let mut named = false
+		for v in vs {
+			if identicalType(*s, k, g, v) {
+				named = true
+				break
+			}
+		}
+		all = all && named
+	}
+	if all {
+		return ""
+	}
+	"\(typePrint(*s, k, t, got)) is a failure here, not a value of \(typePrint(*s, k, t, want)): write fail to fail with it (q106; rows.md, Error rows 4)"
 }
 
 func failsReturnAllowed(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey]) bool {
