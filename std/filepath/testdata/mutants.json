@@ -1,0 +1,77 @@
+{
+  "about": "Mutants of std filepath, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "clean-dotdot-keeps-element",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "clean",
+      "from": "\t\t\t\tout = out[0:w]\n",
+      "to": "\t\t\t\tout = out[0:out.Len()]\n",
+      "rule": "x/.. removes the element x, as Go's Clean.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "rel-misses-dotdot-base",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "rel",
+      "from": "\tif b[b0:bi] == \"..\" {\n",
+      "to": "\tif b[b0:bi] == \"...\" {\n",
+      "rule": "A base left with a .. element is NotRelative, as Go's Rel.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-drops-dot",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "ext",
+      "from": "\t\t\treturn path[i:path.Len()]\n",
+      "to": "\t\t\treturn path[i+1 : path.Len()]\n",
+      "rule": "Ext starts at the last dot, as Go's Ext.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-class-negation",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "matchChunk",
+      "from": "\t\t\tfailed = failed || hit == negated\n",
+      "to": "\t\t\tfailed = failed || hit != negated\n",
+      "rule": "A class matches when its hit differs from its negation, as Go's matchChunk.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-star-in-class",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "scanChunk",
+      "from": "\t\t} else if c == '*' && !inrange {\n",
+      "to": "\t\t} else if c == '*' && inrange {\n",
+      "rule": "A star inside a class does not end the chunk, as Go's scanChunk.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-esc-last",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "getEsc",
+      "from": "\t(d.Rune, rest, (d.Rune == rune(65533) && d.Size == 1) || rest.Len() == 0)\n",
+      "to": "\t(d.Rune, rest, d.Rune == rune(65533) && d.Size == 1)\n",
+      "rule": "A class rune with nothing after it is malformed, as Go's getEsc.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    }
+  ]
+}

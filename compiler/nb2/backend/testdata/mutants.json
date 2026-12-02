@@ -66,8 +66,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/score.ergo",
       "decl": "score",
-      "from": "\t\t\tlowered = lowered + 1\n",
-      "to": "\t\t\tlowered = lowered + 2\n",
+      "from": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)\n\t\t\tlowered = lowered + 1\n\t\t}\n",
+      "to": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)\n\t\t\tlowered = lowered + 2\n\t\t}\n",
       "rule": "SelfScore never reports more lowered functions than total functions (L <= N).",
       "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
     },
@@ -76,8 +76,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/score.ergo",
       "decl": "score",
-      "from": "\t\t\t\t\temitted = emitted + 1\n",
-      "to": "\t\t\t\t\temitted = emitted + 2\n",
+      "from": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)\n\t\t\temitted = emitted + 1\n\t\t}\n",
+      "to": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)\n\t\t\temitted = emitted + 2\n\t\t}\n",
       "rule": "SelfScore never reports more emitted functions than lowered functions (E <= L).",
       "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
     },
@@ -110,6 +110,66 @@
       "to": "\t\tif false && row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
       "rule": "FormatByCause separates lowering refusals and emission refusals into their own tables.",
       "killers": ["compiler/nb2/backend:CausesSortedDescending"]
+    },
+    {
+      "name": "nb2-backend-build-closure-keeps-tests",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "filterScoreboard",
+      "from": "\t\tif !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Build-closure filtering counts only func declarations, never laws or tests.",
+      "killers": ["compiler/nb2/backend:BuildClosureFiltersAndMatchesHeadline"]
+    },
+    {
+      "name": "nb2-backend-emit-op-collapses-to-digits",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "emitCauseKey",
+      "from": "\tif opAt >= 0 {\n",
+      "to": "\tif false && opAt >= 0 {\n",
+      "rule": "Emit op refusals preserve each MIR op's name so each unemitted op gets its own row.",
+      "killers": ["compiler/nb2/backend:EmitOpRefusalNamesEachOp"]
+    },
+    {
+      "name": "nb2-backend-closure-walks-tests",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/closure.ergo",
+      "decl": "closureReachPkg",
+      "from": "\t\t\tif k == syntax.KLawDecl || k == syntax.KTestDecl {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && (k == syntax.KLawDecl || k == syntax.KTestDecl) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "BuildClosureOf excludes top-level law and test declarations and test-only imports.",
+      "killers": ["compiler/nb2/backend:BuildClosureMatchesReachRule"]
+    },
+    {
+      "name": "nb2-backend-iface-stub-drops-receiver",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "probeStubFor",
+      "from": "\t\tif ins.Op == mir.OFuncRef {\n",
+      "to": "\t\tif false && ins.Op == mir.OFuncRef {\n",
+      "rule": "probeStubFor prepends the concrete receiver parameter for OFuncRef methods boxed by OIfaceMake.",
+      "killers": ["compiler/nb2/backend:ProbeStubForIfaceOpIncludesReceiver"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-desc",
+      "origin": "wf10 NB2-LINK r5",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E3b\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Interface, typedesc, and rc emit refusals route to DESC's lane (E3b).",
+      "killers": ["compiler/nb2/backend:DescEmitOpsRouteToE3b"]
+    },
+    {
+      "name": "nb2-backend-generic-lowers-without-targs",
+      "origin": "wf10 NB2-LINK r5",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tif m.IsGeneric {\n\t\t\t\toutcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && m.IsGeneric {\n\t\t\t\toutcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "Generic functions are never lowered without type arguments; they are scored from their concrete instances.",
+      "killers": ["compiler/nb2/backend:GenericScoredByInstancesAndUninstantiated"]
     }
   ]
 }

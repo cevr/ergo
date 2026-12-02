@@ -1,0 +1,1 @@
+bytewrap CHECKER ask 16: int(s[i] - '0') of a byte below '0' wraps in byte on the Go route (255); the checker types the subtraction int, so nb2 refuses "coerce: uint8 to int" (checker-asks.md)
