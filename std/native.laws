@@ -64,6 +64,7 @@ github.com/cevr/ergo/runtime/v1.FSConfine	fs.ConfineAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.ConfineAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSEnviron	os.EnvironAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSGetwd	os.GetwdAgreesWithGo
+crypto/sha256.Sum256	sha256.SumAgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
 strings.Fields	strings.SplitAgreesWithGo
 strings.TrimSpace	strings.TrimAgreesWithGo
