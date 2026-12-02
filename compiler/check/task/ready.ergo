@@ -5,6 +5,7 @@ import option
 import queue
 import scope
 import slices
+import strings
 import sync
 import task
 import tasks
@@ -212,7 +213,8 @@ type ended[T] { At int, V T }
 // owns: a stop of the caller stops every job and waits for each. work
 // runs on other tasks: what it captures is read by all of them at once,
 // so it captures only values no job writes, or sync handles (sync.Ref)
-// whose operations are atomic.
+// whose operations are atomic. A defect in a job stops the others and
+// ends Ready with that defect, its text unchanged.
 func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work own func(i int, ins []option.Option[T]) T) []T {
 	let n = inputs.Len()
 	let mut q = newReady(inputs, weights, threads)
@@ -233,8 +235,25 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 				insOf(inputs[i], done)
 			}
 			let at = i
-			tasks.Go(crew) { try results.Push(ended[T]{At: at, V: work(at, ins)}) } catch {
+			// A job that ends without its result (a defect, or a stop
+			// after one) ends the queue, so the Pop below cannot wait for
+			// it and crew.Wait raises the defect with its own text.
+			tasks.Go(crew) {
+				let mut pushed = false
+				scope.OnExit() {
+					if !pushed {
+						results.End()
+					}
+				}
+				try results.Push(ended[T]{At: at, V: work(at, ins)})
+				pushed = true
+			} catch {
 			case tasks.Closed:
+				// A job's defect closed the Set (at once where Go runs
+				// the job inline): Wait raises it with its own text.
+				crew.Wait() catch {
+				case queue.Closed:
+				}
 				Unreachable("check/task: the job Set closed while jobs were left")
 			}
 			i = take(&q)
@@ -248,6 +267,10 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 		waited(&q)
 		let e = results.Pop() catch {
 		case queue.Closed:
+			// A job ended without its result: Wait raises its defect.
+			crew.Wait() catch {
+			case queue.Closed:
+			}
 			Unreachable("check/task: the result queue closed while jobs ran")
 			return []T{}
 		}
@@ -715,6 +738,34 @@ law ReadyGivesEachJobItsInputs(picks []int, one bool) {
 		ok = ok && got == want && runs.Get() == total
 	}
 	ok
+}
+
+// ReadyRaisesAJobsDefect: a defect in a seeded job ends Ready with that
+// defect's own text, at any number of threads, and never leaves Ready
+// waiting for the result that job would have pushed.
+law ReadyRaisesAJobsDefect(picks []int, n int, bad int) {
+	let pkgs = dagOf(picks)
+	let inputs = importsOf(pkgs)
+	let weights = weightsOf(picks, pkgs.Len())
+	if pkgs.Len() == 0 {
+		return true
+	}
+	let at = modOf(bad, pkgs.Len())
+	let threads = 1 + modOf(n, 4)
+	let t = task.Go() {
+		Ready(inputs, weights, threads, Together, func(i int, ins []option.Option[int]) int {
+			if i == at {
+				Unreachable("job \(at) defected")
+			}
+			i + ins.Len()
+		})
+	}
+	match task.ExitOf(t) {
+	case task.Defected as d:
+		strings.Contains(d.Reason, "job \(at) defected")
+	case _:
+		false
+	}
 }
 
 // StopEndsEveryPackageTask: a stop of the task that runs Check, at a
