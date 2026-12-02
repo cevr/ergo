@@ -75,7 +75,7 @@ static void str_drop(ErgoStr s) { ergo_desc_drop(&ergo_desc_string, &s); }
 
 /* A closure cell as compiler/nb2/emit lays it out: its thunk, its boxed
    entry, its captures' descriptor (none here). */
-typedef void (*BoxedFn)(void *clo, const void *arg, void *out);
+typedef int64_t (*BoxedFn)(void *clo, const void *arg, void *out);
 typedef struct Clo {
     void *thunk;
     BoxedFn boxed;
@@ -83,12 +83,13 @@ typedef struct Clo {
 } Clo;
 
 /* Update's f: v -> 3v+1, taking v over. */
-static void bump(void *clo, const void *arg, void *out) {
+static int64_t bump(void *clo, const void *arg, void *out) {
     (void)clo;
     ErgoStr v = *(const ErgoStr *)arg;
     uint64_t n = num_of(v);
     str_drop(v);
     *(ErgoStr *)out = str_of(n * 3u + 1u);
+    return 0;
 }
 
 /* Modify's f: v -> (len(v), v+7), the pair (int, string). */
@@ -97,7 +98,7 @@ typedef struct Pair {
     ErgoStr t;
 } Pair;
 
-static void split(void *clo, const void *arg, void *out) {
+static int64_t split(void *clo, const void *arg, void *out) {
     (void)clo;
     ErgoStr v = *(const ErgoStr *)arg;
     uint64_t n = num_of(v);
@@ -106,6 +107,7 @@ static void split(void *clo, const void *arg, void *out) {
     str_drop(v);
     p.t = str_of(n + 7u);
     *(Pair *)out = p;
+    return 0;
 }
 
 /* Get, Set, Update and Modify agree with a number held aside; a Get's
@@ -158,9 +160,10 @@ static void law_ref_model(void) {
 }
 
 /* A Ref of an uncounted T (int64): Update and Modify by its bytes. */
-static void inc(void *clo, const void *arg, void *out) {
+static int64_t inc(void *clo, const void *arg, void *out) {
     (void)clo;
     *(int64_t *)out = *(const int64_t *)arg + 1;
+    return 0;
 }
 
 static void law_ref_int(void) {
@@ -301,8 +304,105 @@ static void law_handles_by_desc(void) {
     }
 }
 
+/* A Set's member and Transform's f: a closure failing with a string
+   (tag 1) when its counter reaches fail_at, else counting. */
+typedef struct Counter {
+    void *thunk;
+    BoxedFn boxed;
+    void *desc;
+    int64_t runs;
+    int64_t fail_at;
+} Counter;
+
+static int64_t member(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Counter *c = (Counter *)clo;
+    c->runs++;
+    if (c->runs == c->fail_at) {
+        *(ErgoStr *)out = str_of((uint64_t)c->runs);
+        return 1;
+    }
+    return 0;
+}
+
+static int64_t square(void *clo, const void *arg, void *out) {
+    Counter *c = (Counter *)clo;
+    int64_t x = *(const int64_t *)arg;
+    c->runs++;
+    if (x == c->fail_at) {
+        *(ErgoStr *)out = str_of((uint64_t)x);
+        return 1;
+    }
+    *(int64_t *)out = x * x;
+    return 0;
+}
+
+/* FailFast: members run inline in order; the first failure closes the
+   Set (a later Go is Closed and runs nothing) and every Wait gives it.
+   Transform is f of each element in order, or the first failure. */
+static void law_set_failfast(void) {
+    for (int k = 0; k < 16; k++) {
+        int64_t fail_at = (int64_t)(next_rand() % 6u);
+        Counter c = {0, member, 0, 0, fail_at};
+        void *s = ergo_set_new(&ergo_desc_string, 0);
+        int64_t ran = 0;
+        for (int i = 0; i < 5; i++) {
+            int64_t st = ergo_set_go(s, &c);
+            ran += st == 0 ? 1 : 0;
+            LAW("ClosedAfterFailure", k, st == ((fail_at >= 1 && i >= fail_at) ? 1 : 0));
+        }
+        LAW("MembersRanInline", k, c.runs == ran);
+        for (int w = 0; w < 2; w++) {
+            struct {
+                int64_t st;
+                ErgoStr e;
+            } got = {0, {0, 0}};
+            ergo_set_wait(&got, s, 8u);
+            LAW("WaitGivesTheFailure", k, got.st == (fail_at >= 1 && fail_at <= 5 ? 1 : 0));
+            if (got.st == 1) {
+                LAW("TheFirstFailure", k, num_of(got.e) == (uint64_t)fail_at);
+                str_drop(got.e);
+            }
+        }
+        ergo_handle_drop(s);
+        /* A Task runs at Go: its exit is the member's end, its value moved
+           out once. */
+        Counter m = {0, member, 0, 0, fail_at == 1 ? 1 : 0};
+        void *tk = ergo_task_go(&m, &ergo_desc_int64, &ergo_desc_string);
+        struct {
+            int64_t st;
+            ErgoStr e;
+        } ex = {0, {0, 0}};
+        ergo_task_exit(&ex, tk, 8u);
+        LAW("TaskRanAtGo", k, m.runs == 1 && ex.st == (fail_at == 1 ? 1 : 0));
+        if (ex.st == 1) {
+            LAW("TaskFailure", k, num_of(ex.e) == 1u);
+            str_drop(ex.e);
+        }
+        ergo_handle_drop(tk);
+        int64_t xs[5] = {1, 2, 3, 4, 5};
+        ErgoSlice sl = ergo_slice_append((ErgoSlice){NULL, 0, 0}, &ergo_desc_int64, xs, 5);
+        Counter f = {0, square, 0, 0, fail_at};
+        struct {
+            int64_t st;
+            ErgoSlice s;
+            ErgoStr e;
+        } out;
+        ergo_tasks_transform(&out, &ergo_desc_int64, &ergo_desc_int64, &sl, 2, &f, 8u, 32u, sizeof(ErgoStr));
+        if (fail_at >= 1 && fail_at <= 5) {
+            LAW("TransformFails", k, out.st == 1 && num_of(out.e) == (uint64_t)fail_at && f.runs == fail_at);
+            str_drop(out.e);
+        } else {
+            LAW("TransformMaps", k, out.st == 0 && out.s.len == 5 && ((int64_t *)out.s.ptr)[4] == 25);
+            ergo_rc_drop(out.s.ptr, NULL);
+        }
+        ergo_rc_drop(sl.ptr, NULL);
+    }
+}
+
 int main(void) {
     law_ref_model();
+    law_set_failfast();
     law_handles_by_desc();
     law_queue_model();
     law_ref_int();

@@ -191,7 +191,7 @@ Uses count tokens, so neither a comment nor a string, in the 2075 `.ergo` files 
 | P2 Effect's core guarantees | typed rows, I1/I2, automatic release, exit causes |
 | P3 Go simplicity | Go keywords and spelling, 28 keywords, no lifetime annotations |
 | P4 laws and proofs | laws by name, composition laws in [rows.md](rows.md#composition-laws) |
-| P5 error and dependency tracking | `fails`, `needs`, `provides`, `context`, `with` |
+| P5 error and dependency tracking | `fails`, `needs`, `context`, `with` |
 | P6 agent interpretability | stable diagnostic codes, inlay hints, `ergo inspect`, `ergo ps` |
 | P7 performance | lowering by erasure, direct Go calls, no closure per step |
 

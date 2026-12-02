@@ -71,7 +71,7 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 		if boxable(p.Funcs[fi], n) {
 			c.fn = fi
 			let mut b = objfmt.NewAmd64Asm()
-			try boxedOf(&c, &b, fi)
+			try boxedOf(&c, &b, fi, n) // touched for CALL
 			try place(&c, &b, c.fnSyms[2*p.Funcs.Len()+fi])
 		}
 	}

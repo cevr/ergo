@@ -2,6 +2,30 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "emit-boxed-tag-dropped",
+      "origin": "wf10 NB2-TASKS r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "boxedOf",
+      "from": "\t\te.Load(c.regs.rets[0], fr, -32, 8, false)\n",
+      "to": "\t\te.MoveImm(c.regs.rets[0], uint64(0))\n",
+      "rule": "A boxed entry returns its thunk's failure tag, so the runtime (a Set, Transform, a Task) sees a member's failure.",
+      "killers": [
+        "compiler/nb2/emit:SetRunsMembersInline"
+      ]
+    },
+    {
+      "name": "emit-task-pair-e-offset",
+      "origin": "wf10 NB2-TASKS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "[]CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: dt.Fields[1].Off}}",
+      "to": "[]CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: 0}}",
+      "rule": "A Set's Wait and a Task's exit write the failure at the pair's E offset, after the status.",
+      "killers": [
+        "compiler/nb2/emit:SetRunsMembersInline"
+      ]
+    },
+    {
       "name": "emit-frame-slots-overlap",
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/frame.ergo",
