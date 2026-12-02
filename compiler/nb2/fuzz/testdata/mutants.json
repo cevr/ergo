@@ -90,6 +90,26 @@
       "to": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
       "rule": "A route refusal (NotEmitted) is counted as not judged and never as agreement.",
       "killers": ["compiler/nb2/fuzz:law:RefusalNeverCountsAsAgreement"]
+    },
+    {
+      "name": "nb2-fuzz-law-assert-branch-skipped",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "emitAssertLaw",
+      "from": "\temitBranch(fg, ok, lOk, lFail)\n",
+      "to": "\temitJump(fg, lOk)\n",
+      "rule": "Self-asserting law programs must branch to ODefect when LHS != RHS rather than skipping the check.",
+      "killers": ["compiler/nb2/fuzz:law:AdmittedLawViolationTrapsWithDefect"]
+    },
+    {
+      "name": "nb2-fuzz-ledger-ignores-missing-law",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "VerifyAdmittedInLedger",
+      "from": "\t\tif !slices.Contains(admitted, name) {\n",
+      "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
+      "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
+      "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
     }
   ]
 }

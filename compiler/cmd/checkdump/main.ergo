@@ -69,7 +69,7 @@ func isSome[T](o option.Option[T]) bool {
 
 // specUnit is the package sp names, its inline derives expanded
 // (contentmap.ExpandUnit): the generated files join it after its own.
-func specUnit(sp spec, std string) contentmap.Expanded fails os.Exit needs fs.Files {
+func specUnit(sp spec, std string) modcheck.Expanded fails os.Exit needs fs.Files {
 	let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 	let mut files = []bind.File{}
 	let mut srcs = []string{}
@@ -103,7 +103,7 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 
 // dumpOne is package i's "@pkg I" line, then its diagnostics (modcheck.Diags)
 // as JSON lines.
-func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
+func dumpOne(i int, x modcheck.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
 	let mut lines = []syntax.Lines{}
 	for src in x.Srcs {
 		lines = lines.Append(syntax.LinesOf(src))
@@ -121,7 +121,7 @@ func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map
 // TARGET" line, then each finding of `ergo check TARGET` run in the
 // folder root (modcheck.Check), its file relative to root, as a JSON line, or one "@error"
 // line when the check cannot run.
-func programs(root string, dirs []string, std string, threads int, facts bool) string needs fs.Files {
+func programs(root string, dirs []string, std string, threads int, facts bool) string needs fs.Files | modcheck.Expander {
 	let mut b = strings.NewBuilder()
 	for dir in dirs {
 		b.WriteString("@prog \(dir)\n")
@@ -155,7 +155,7 @@ func programs(root string, dirs []string, std string, threads int, facts bool) s
 	b.String()
 }
 
-func programOf(root string, target string, std string, threads int, facts bool) modcheck.Report fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func programOf(root string, target string, std string, threads int, facts bool) modcheck.Report fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | modcheck.Expander {
 	let store = try driver.Discover(root, []string{target})
 	if facts {
 		return try modcheck.CheckFacts(store, root, std, threads)
@@ -166,16 +166,16 @@ func programOf(root string, target string, std string, threads int, facts bool) 
 // derivedOf is package i's expansion under -derived: its "@pkg I" line,
 // then one JSON object per generated file, {"target","source"}, and one
 // per expansion diagnostic, {"code","message"}, unchecked.
-func derivedOf(i int, x contentmap.Expanded) string {
+func derivedOf(i int, x modcheck.Expanded) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("@pkg \(i)\n")
 	for g in x.Gen {
 		let t = json.NewText()
 		t.BeginObject(2)
 		t.Key("target")
-		t.String(g.DeriveTarget)
+		t.String(g.Target)
 		t.Key("source")
-		t.String(g.File.Src)
+		t.String(g.Source)
 		t.EndObject()
 		b.WriteString(t.Written() + "\n")
 	}
@@ -224,7 +224,7 @@ func threadsOf(s string) int {
 	n
 }
 
-func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
+func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
 	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
 	let mut std = ""
 	let mut threads = 1
@@ -316,7 +316,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let plan = load.PlanOf(paths, imports)
 	if plan.Whole {
 		let mut units = []load.Unit{}
-		let mut xs = []contentmap.Expanded{}
+		let mut xs = []modcheck.Expanded{}
 		for sp in specs {
 			let x = try specUnit(sp, std)
 			units = units.Append(x.Unit)
@@ -410,7 +410,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
 		try run(os.Process.Args())
 	}
 }

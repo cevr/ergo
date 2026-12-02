@@ -57,9 +57,7 @@
       "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)\n",
       "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, ft.Size)\n",
       "rule": "OField reads the field from its layout byte offset f.Off, never offset 0.",
-      "killers": [
-        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"]
     },
     {
       "name": "emit-agg-field-bounds-dropped",
@@ -69,9 +67,7 @@
       "from": "\tif ins.B < 0 || ins.B >= at.Fields.Len() {\n",
       "to": "\tif false && (ins.B < 0 || ins.B >= at.Fields.Len()) {\n",
       "rule": "OField refuses an out-of-range field index with NotEmitted.",
-      "killers": [
-        "compiler/nb2/emit:law:AggRefusesInvalidIndices"
-      ]
+      "killers": ["compiler/nb2/emit:law:AggRefusesInvalidIndices"]
     },
     {
       "name": "emit-agg-setfield-ssa-copy-dropped",
@@ -81,9 +77,7 @@
       "from": "\tif ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
       "to": "\tif false && ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
       "rule": "SSA OSetField copies source record C into D before overwriting field B.",
-      "killers": [
-        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"]
     },
     {
       "name": "emit-agg-payload-wrong-offset",
@@ -93,9 +87,7 @@
       "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)\n",
       "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, dt.Size)\n",
       "rule": "OPayload reads the variant payload from the union's PayloadOff, not offset 0.",
-      "killers": [
-        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
     },
     {
       "name": "emit-agg-eq-union-tag-skipped",
@@ -105,9 +97,7 @@
       "from": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
       "to": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n",
       "rule": "Union equality rejects two variants with different tags even when payload bytes match.",
-      "killers": [
-        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
     },
     {
       "name": "emit-agg-eq-string-bytes-skipped",
@@ -117,9 +107,77 @@
       "from": "\t\te.Compare(b0, b1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
       "to": "\t\te.Compare(b0, b1)\n",
       "rule": "String equality inside an aggregate compares each byte, not only lengths.",
-      "killers": [
-        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-bounds-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitBoundsCheck",
+      "from": "\te.JumpIf(objfmt.CondLo, ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
+      "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: index out of range\")\n",
+      "rule": "OIndex and OSetIndex must reject negative or >= len indices with Go's index defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-index-wrong-stride",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitIndex",
+      "from": "\tif stride > 1 {\n\t\te.MoveImm(t, uint64(stride))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
+      "to": "\tif stride > 0 {\n\t\te.MoveImm(t, uint64(8))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
+      "rule": "OIndex strides by the element layout size (1 for []byte, 2 for []int16), never a fixed 8 bytes.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-index-wrong-width",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitIndex",
+      "from": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, et.Kind == mir.KInt)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
+      "to": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, false)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
+      "rule": "OIndex sign-extends signed narrow slice elements (int8/int16/int32) on narrowing load.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-setindex-cow-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n",
+      "to": "\tif false {\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t}\n",
+      "rule": "OSetIndex must preserve Ergo value semantics so writing a copy never mutates an aliased slice.",
+      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-append-cow-dup-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitAppend",
+      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
+      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
+      "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-sub-cap-as-len-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSub",
+      "from": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "to": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-slicemake-neg-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceMake",
+      "from": "\te.JumpIf(objfmt.CondGe, ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
+      "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
+      "rule": "OSliceMake rejects negative capacity with Go's makeslice defect.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     }
   ]
 }
