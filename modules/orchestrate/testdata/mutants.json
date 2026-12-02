@@ -277,8 +277,8 @@
       "name": "orch4-api-commitment-decide-drops-withdraw",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/api.ergo",
-      "from": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw})\n",
-      "to": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: false})\n",
+      "from": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw, Close: req.Close})\n",
+      "to": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: false, Close: req.Close})\n",
       "rule": "CommitmentDecide must forward req.Withdraw to DecideCommitment: ApiCommitmentLifecycleRoundTrips.",
       "killers": [
         "modules/orchestrate/memory:law:orchestrate.Api.ApiCommitmentLifecycleRoundTrips"
@@ -1442,6 +1442,102 @@
       "rule": "The SQL projection keeps a decision's references as Fold does: PersistenceChecks.SqliteAgreesWithMemory and MigrationV8ToV9PreservesExistingData.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV8ToV9PreservesExistingData"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-queue-opens-unreviewed",
+      "file": "modules/orchestrate/orchestrate/leftover.ergo",
+      "from": "\t\t\tif state.Queue.Get(e.Item.Key) == option.None {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A new queue entry gets its opener as owner and a review seven days on: NothingIsLeftOverUnseen.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-close-without-reason",
+      "file": "modules/orchestrate/orchestrate/leftover.ergo",
+      "from": "\tif strings.TrimSpace(reason) == \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "A thing closed other than by landing has a reason: NothingIsLeftOverUnseen.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-run-close-with-open-units",
+      "file": "modules/orchestrate/orchestrate/leftover.ergo",
+      "from": "\tif open.Len() > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A run plan closes only with no open unit in the run: NothingIsLeftOverUnseen.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-review-never-past",
+      "file": "modules/orchestrate/orchestrate/leftover.ergo",
+      "from": "\t\tif time.UnixSeconds(at) <= now { \"past review\" } else { \"\" }\n",
+      "to": "\t\tif false { \"past review\" } else { \"\" }\n",
+      "rule": "A thing whose review time is not ahead is left over: NothingIsLeftOverUnseen against the model.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-lane-on-main-left-over",
+      "file": "modules/orchestrate/orchestrate/leftover.ergo",
+      "from": "\tif l.OnMain != option.None || (l.Ahead == 0 && l.Uncommitted == 0) {\n",
+      "to": "\tif l.Ahead == 0 && l.Uncommitted == 0 {\n",
+      "rule": "A lane whose head main holds is not left over: NothingIsLeftOverUnseen against the model.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v10-review-not-projected",
+      "file": "modules/orchestrate/sqlite/leftover.ergo",
+      "from": "\"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by",
+      "to": "\"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = reviews.review_by",
+      "rule": "The SQL projection moves a review as Fold does: PersistenceChecks.SqliteAgreesWithMemory (SetReview over reviews opened by their commands).",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
       ]
     }
   ]

@@ -7,13 +7,13 @@ import os/host
 
 // Request is one call of orchestrate.Api: a variant per operation, whose fields
 // are the operation's parameters. It is the request every transport carries.
-type Request = UnitOpenRequest{Input orchestrate.UnitOpenInput} | ReceiptRecordRequest{Input orchestrate.ReceiptRecordInput} | UnitStateRequest{Input orchestrate.UnitStateInput} | UnitAcceptRequest{Input orchestrate.UnitVerdictInput} | UnitLandRequest{Input orchestrate.UnitVerdictInput} | UnitCloseRequest{Input orchestrate.UnitCloseInput} | PlanningOpenRequest{Input orchestrate.PlanningOpenInput} | DockRequest{Input orchestrate.DockInput} | VerifyRecordRequest{Input orchestrate.VerifyRecordInput} | HandBackRecordRequest{Input orchestrate.HandBackInput} | HandBackRouteRequest{Input orchestrate.HandBackRouteInput} | StartRecordRequest{Input orchestrate.StartRecordInput} | RunReceiptRequest{Input orchestrate.RunReceiptInput} | UnitResultRequest{Input orchestrate.UnitResultInput} | CommitmentAddRequest{Input orchestrate.CommitmentAddInput} | CommitmentAssignRequest{Input orchestrate.CommitmentAssignInput} | CommitmentLandRequest{Input orchestrate.CommitmentLandInput} | CommitmentDecideRequest{Input orchestrate.CommitmentDecideInput} | CommitmentListRequest{Input orchestrate.CommitmentListInput} | QueueUpsertRequest{Input orchestrate.QueueUpsertInput} | QueueRemoveRequest{Input orchestrate.QueueRemoveInput} | QueueListRequest{Input orchestrate.QueueListInput} | QuestionAskRequest{Input orchestrate.QuestionAskInput} | QuestionAnswerRequest{Input orchestrate.QuestionAnswerInput} | QuestionListRequest{Input orchestrate.QuestionListInput} | UnitTransferRequest{Input orchestrate.UnitTransferInput} | LandingBeginRequest{Input orchestrate.LandingBeginInput} | LandingEndRequest{Input orchestrate.LandingEndInput} | RunSummaryRequest{Input orchestrate.RunSummaryInput} | UnitListRequest{Input orchestrate.UnitListInput} | DecisionRecordRequest{Input orchestrate.DecisionRecordInput} | DecisionListRequest{Input orchestrate.DecisionListInput} | LandingRecordRequest{Input orchestrate.LandingRecordInput} | LandingListRequest{Input orchestrate.LandingListInput} | EventRecordRequest{Input orchestrate.EventRecordInput} | EventLogRequest{Input orchestrate.EventLogInput} | ImportPlanRequest{Input orchestrate.ImportPlanInput} | HostStatusRequest{Input orchestrate.HostStatusInput} | HostProcessesRequest{Input orchestrate.HostProcessesInput} | HostReadinessRequest{Input orchestrate.HostReadinessInput} | EventsSinceRequest{Input orchestrate.EventsSinceInput} | QueryRequest{Input orchestrate.QueryInput} | SessionReportRequest{Input orchestrate.SessionReportInput} | UnitPlanRequest{Input orchestrate.UnitPlanInput} | RunSetRequest{Input orchestrate.RunSetInput} | RunPlanRequest{Input orchestrate.RunPlanInput} | EdgeAddRequest{Input orchestrate.EdgeAddInput} | EdgeMeetRequest{Input orchestrate.EdgeMeetInput} | EdgeListRequest{Input orchestrate.EdgeListInput} | UnitLandedObservedRequest{Input orchestrate.UnitLandedObservedInput} | ReconcileRequest{Input orchestrate.ReconcileInput}
+type Request = UnitOpenRequest{Input orchestrate.UnitOpenInput} | ReceiptRecordRequest{Input orchestrate.ReceiptRecordInput} | UnitStateRequest{Input orchestrate.UnitStateInput} | UnitAcceptRequest{Input orchestrate.UnitVerdictInput} | UnitLandRequest{Input orchestrate.UnitVerdictInput} | UnitCloseRequest{Input orchestrate.UnitCloseInput} | PlanningOpenRequest{Input orchestrate.PlanningOpenInput} | DockRequest{Input orchestrate.DockInput} | VerifyRecordRequest{Input orchestrate.VerifyRecordInput} | HandBackRecordRequest{Input orchestrate.HandBackInput} | HandBackRouteRequest{Input orchestrate.HandBackRouteInput} | StartRecordRequest{Input orchestrate.StartRecordInput} | ReviewSetRequest{Input orchestrate.ReviewSetInput} | RunCloseRequest{Input orchestrate.RunCloseInput} | LaneReportRequest{Input orchestrate.LaneReportInput} | LaneListRequest{Input orchestrate.LaneListInput} | LeftoverRequest{Input orchestrate.LeftoverInput} | RunReceiptRequest{Input orchestrate.RunReceiptInput} | UnitResultRequest{Input orchestrate.UnitResultInput} | CommitmentAddRequest{Input orchestrate.CommitmentAddInput} | CommitmentAssignRequest{Input orchestrate.CommitmentAssignInput} | CommitmentLandRequest{Input orchestrate.CommitmentLandInput} | CommitmentDecideRequest{Input orchestrate.CommitmentDecideInput} | CommitmentListRequest{Input orchestrate.CommitmentListInput} | QueueUpsertRequest{Input orchestrate.QueueUpsertInput} | QueueRemoveRequest{Input orchestrate.QueueRemoveInput} | QueueListRequest{Input orchestrate.QueueListInput} | QuestionAskRequest{Input orchestrate.QuestionAskInput} | QuestionAnswerRequest{Input orchestrate.QuestionAnswerInput} | QuestionListRequest{Input orchestrate.QuestionListInput} | UnitTransferRequest{Input orchestrate.UnitTransferInput} | LandingBeginRequest{Input orchestrate.LandingBeginInput} | LandingEndRequest{Input orchestrate.LandingEndInput} | RunSummaryRequest{Input orchestrate.RunSummaryInput} | UnitListRequest{Input orchestrate.UnitListInput} | DecisionRecordRequest{Input orchestrate.DecisionRecordInput} | DecisionListRequest{Input orchestrate.DecisionListInput} | LandingRecordRequest{Input orchestrate.LandingRecordInput} | LandingListRequest{Input orchestrate.LandingListInput} | EventRecordRequest{Input orchestrate.EventRecordInput} | EventLogRequest{Input orchestrate.EventLogInput} | ImportPlanRequest{Input orchestrate.ImportPlanInput} | HostStatusRequest{Input orchestrate.HostStatusInput} | HostProcessesRequest{Input orchestrate.HostProcessesInput} | HostReadinessRequest{Input orchestrate.HostReadinessInput} | EventsSinceRequest{Input orchestrate.EventsSinceInput} | QueryRequest{Input orchestrate.QueryInput} | SessionReportRequest{Input orchestrate.SessionReportInput} | UnitPlanRequest{Input orchestrate.UnitPlanInput} | RunSetRequest{Input orchestrate.RunSetInput} | RunPlanRequest{Input orchestrate.RunPlanInput} | EdgeAddRequest{Input orchestrate.EdgeAddInput} | EdgeMeetRequest{Input orchestrate.EdgeMeetInput} | EdgeListRequest{Input orchestrate.EdgeListInput} | UnitLandedObservedRequest{Input orchestrate.UnitLandedObservedInput} | ReconcileRequest{Input orchestrate.ReconcileInput}
 
 // Op is an operation of orchestrate.Api: what a policy matches on.
-type Op = UnitOpenOp{} | ReceiptRecordOp{} | UnitStateOp{} | UnitAcceptOp{} | UnitLandOp{} | UnitCloseOp{} | PlanningOpenOp{} | DockOp{} | VerifyRecordOp{} | HandBackRecordOp{} | HandBackRouteOp{} | StartRecordOp{} | RunReceiptOp{} | UnitResultOp{} | CommitmentAddOp{} | CommitmentAssignOp{} | CommitmentLandOp{} | CommitmentDecideOp{} | CommitmentListOp{} | QueueUpsertOp{} | QueueRemoveOp{} | QueueListOp{} | QuestionAskOp{} | QuestionAnswerOp{} | QuestionListOp{} | UnitTransferOp{} | LandingBeginOp{} | LandingEndOp{} | RunSummaryOp{} | UnitListOp{} | DecisionRecordOp{} | DecisionListOp{} | LandingRecordOp{} | LandingListOp{} | EventRecordOp{} | EventLogOp{} | ImportPlanOp{} | HostStatusOp{} | HostProcessesOp{} | HostReadinessOp{} | EventsSinceOp{} | QueryOp{} | SessionReportOp{} | UnitPlanOp{} | RunSetOp{} | RunPlanOp{} | EdgeAddOp{} | EdgeMeetOp{} | EdgeListOp{} | UnitLandedObservedOp{} | ReconcileOp{}
+type Op = UnitOpenOp{} | ReceiptRecordOp{} | UnitStateOp{} | UnitAcceptOp{} | UnitLandOp{} | UnitCloseOp{} | PlanningOpenOp{} | DockOp{} | VerifyRecordOp{} | HandBackRecordOp{} | HandBackRouteOp{} | StartRecordOp{} | ReviewSetOp{} | RunCloseOp{} | LaneReportOp{} | LaneListOp{} | LeftoverOp{} | RunReceiptOp{} | UnitResultOp{} | CommitmentAddOp{} | CommitmentAssignOp{} | CommitmentLandOp{} | CommitmentDecideOp{} | CommitmentListOp{} | QueueUpsertOp{} | QueueRemoveOp{} | QueueListOp{} | QuestionAskOp{} | QuestionAnswerOp{} | QuestionListOp{} | UnitTransferOp{} | LandingBeginOp{} | LandingEndOp{} | RunSummaryOp{} | UnitListOp{} | DecisionRecordOp{} | DecisionListOp{} | LandingRecordOp{} | LandingListOp{} | EventRecordOp{} | EventLogOp{} | ImportPlanOp{} | HostStatusOp{} | HostProcessesOp{} | HostReadinessOp{} | EventsSinceOp{} | QueryOp{} | SessionReportOp{} | UnitPlanOp{} | RunSetOp{} | RunPlanOp{} | EdgeAddOp{} | EdgeMeetOp{} | EdgeListOp{} | UnitLandedObservedOp{} | ReconcileOp{}
 
 // Reply is the value of an operation: a variant per operation.
-type Reply = UnitOpenReply{Value orchestrate.Unit} | ReceiptRecordReply{Value orchestrate.Receipt} | UnitStateReply{Value orchestrate.UnitView} | UnitAcceptReply{Value orchestrate.Unit} | UnitLandReply{Value orchestrate.Unit} | UnitCloseReply{Value orchestrate.Unit} | PlanningOpenReply{Value orchestrate.Unit} | DockReply{Value []orchestrate.DockRow} | VerifyRecordReply{Value orchestrate.Verification} | HandBackRecordReply{Value orchestrate.HandBack} | HandBackRouteReply{Value orchestrate.HandBack} | StartRecordReply{Value orchestrate.Start} | RunReceiptReply{Value orchestrate.Receipt} | UnitResultReply{Value orchestrate.Unit} | CommitmentAddReply{Value orchestrate.Commitment} | CommitmentAssignReply{Value orchestrate.Commitment} | CommitmentLandReply{Value orchestrate.Commitment} | CommitmentDecideReply{Value orchestrate.Commitment} | CommitmentListReply{Value []orchestrate.Commitment} | QueueUpsertReply{Value orchestrate.QueueItem} | QueueRemoveReply{} | QueueListReply{Value []orchestrate.QueueItem} | QuestionAskReply{Value orchestrate.Question} | QuestionAnswerReply{Value orchestrate.Question} | QuestionListReply{Value []orchestrate.Question} | UnitTransferReply{Value orchestrate.Unit} | LandingBeginReply{Value orchestrate.LandingLease} | LandingEndReply{Value orchestrate.RunMeta} | RunSummaryReply{Value orchestrate.RunOverview} | UnitListReply{Value orchestrate.UnitPage} | DecisionRecordReply{Value orchestrate.Decision} | DecisionListReply{Value orchestrate.DecisionPage} | LandingRecordReply{Value orchestrate.Landing} | LandingListReply{Value orchestrate.LandingPage} | EventRecordReply{Value orchestrate.LedgerEvent} | EventLogReply{Value orchestrate.EventPage} | ImportPlanReply{Value orchestrate.ImportReport} | HostStatusReply{Value orchestrate.HostStatusReport} | HostProcessesReply{Value orchestrate.HostProcessList} | HostReadinessReply{Value orchestrate.HostReadinessReport} | EventsSinceReply{Value orchestrate.EventStreamPage} | QueryReply{Value orchestrate.QueryResult} | SessionReportReply{Value orchestrate.Session} | UnitPlanReply{Value orchestrate.Unit} | RunSetReply{Value orchestrate.RunMeta} | RunPlanReply{Value orchestrate.RunPlanView} | EdgeAddReply{Value orchestrate.Edge} | EdgeMeetReply{Value []orchestrate.Edge} | EdgeListReply{Value []orchestrate.Edge} | UnitLandedObservedReply{Value orchestrate.Unit} | ReconcileReply{Value orchestrate.ReconcileReport}
+type Reply = UnitOpenReply{Value orchestrate.Unit} | ReceiptRecordReply{Value orchestrate.Receipt} | UnitStateReply{Value orchestrate.UnitView} | UnitAcceptReply{Value orchestrate.Unit} | UnitLandReply{Value orchestrate.Unit} | UnitCloseReply{Value orchestrate.Unit} | PlanningOpenReply{Value orchestrate.Unit} | DockReply{Value []orchestrate.DockRow} | VerifyRecordReply{Value orchestrate.Verification} | HandBackRecordReply{Value orchestrate.HandBack} | HandBackRouteReply{Value orchestrate.HandBack} | StartRecordReply{Value orchestrate.Start} | ReviewSetReply{Value orchestrate.Review} | RunCloseReply{Value orchestrate.Closed} | LaneReportReply{Value orchestrate.Lane} | LaneListReply{Value []orchestrate.Lane} | LeftoverReply{Value []orchestrate.LeftoverRow} | RunReceiptReply{Value orchestrate.Receipt} | UnitResultReply{Value orchestrate.Unit} | CommitmentAddReply{Value orchestrate.Commitment} | CommitmentAssignReply{Value orchestrate.Commitment} | CommitmentLandReply{Value orchestrate.Commitment} | CommitmentDecideReply{Value orchestrate.Commitment} | CommitmentListReply{Value []orchestrate.Commitment} | QueueUpsertReply{Value orchestrate.QueueItem} | QueueRemoveReply{} | QueueListReply{Value []orchestrate.QueueItem} | QuestionAskReply{Value orchestrate.Question} | QuestionAnswerReply{Value orchestrate.Question} | QuestionListReply{Value []orchestrate.Question} | UnitTransferReply{Value orchestrate.Unit} | LandingBeginReply{Value orchestrate.LandingLease} | LandingEndReply{Value orchestrate.RunMeta} | RunSummaryReply{Value orchestrate.RunOverview} | UnitListReply{Value orchestrate.UnitPage} | DecisionRecordReply{Value orchestrate.Decision} | DecisionListReply{Value orchestrate.DecisionPage} | LandingRecordReply{Value orchestrate.Landing} | LandingListReply{Value orchestrate.LandingPage} | EventRecordReply{Value orchestrate.LedgerEvent} | EventLogReply{Value orchestrate.EventPage} | ImportPlanReply{Value orchestrate.ImportReport} | HostStatusReply{Value orchestrate.HostStatusReport} | HostProcessesReply{Value orchestrate.HostProcessList} | HostReadinessReply{Value orchestrate.HostReadinessReport} | EventsSinceReply{Value orchestrate.EventStreamPage} | QueryReply{Value orchestrate.QueryResult} | SessionReportReply{Value orchestrate.Session} | UnitPlanReply{Value orchestrate.Unit} | RunSetReply{Value orchestrate.RunMeta} | RunPlanReply{Value orchestrate.RunPlanView} | EdgeAddReply{Value orchestrate.Edge} | EdgeMeetReply{Value []orchestrate.Edge} | EdgeListReply{Value []orchestrate.Edge} | UnitLandedObservedReply{Value orchestrate.Unit} | ReconcileReply{Value orchestrate.ReconcileReport}
 
 // Failure is a failure of an operation: a variant per failure type of
 // any row, named like the type (its JSON tag).
@@ -50,6 +50,16 @@ func OpOf(r Request) Op {
 		HandBackRouteOp
 	case StartRecordRequest:
 		StartRecordOp
+	case ReviewSetRequest:
+		ReviewSetOp
+	case RunCloseRequest:
+		RunCloseOp
+	case LaneReportRequest:
+		LaneReportOp
+	case LaneListRequest:
+		LaneListOp
+	case LeftoverRequest:
+		LeftoverOp
 	case RunReceiptRequest:
 		RunReceiptOp
 	case UnitResultRequest:
@@ -158,6 +168,16 @@ func Name(op Op) string {
 		"hand-back-route"
 	case StartRecordOp:
 		"start-record"
+	case ReviewSetOp:
+		"review-set"
+	case RunCloseOp:
+		"run-close"
+	case LaneReportOp:
+		"lane-report"
+	case LaneListOp:
+		"lane-list"
+	case LeftoverOp:
+		"leftover"
 	case RunReceiptOp:
 		"run-receipt"
 	case UnitResultOp:
@@ -266,6 +286,16 @@ func Doc(op Op) string {
 		"HandBackRoute routes an unrouted hand-back, or rejects it with why; a hand-back is routed once."
 	case StartRecordOp:
 		"StartRecord records what the host did with one asked start, by its call id: started, held, denied or lowered, and why; a later record of the call replaces it."
+	case ReviewSetOp:
+		"ReviewSet moves an open thing's review time, and its owner when given, recording who and why; the thing is named by its kind (unit, commitment, queue, question, run, verification, decision) and key."
+	case RunCloseOp:
+		"RunClose closes a run's plan with a kind (done, covered, superseded, duplicate, dropped) and a reason; refused while the run has an open unit."
+	case LaneReportOp:
+		"LaneReport records a lane as its harness sees it now: host, path, repository, branch, head, commits ahead of main, uncommitted files, the unit and session in it, and its last activity (default: now)."
+	case LaneListOp:
+		"LaneList lists the reported lanes, optionally of one repository, by host then path."
+	case LeftoverOp:
+		"Leftover lists every thing left over at a time (default: now): an open unit, commitment, queue entry, question, run plan, verification without a verdict or decision with no owner or a review time not ahead, and a lane not on main holding work with no open unit."
 	case RunReceiptOp:
 		"RunReceipt records one run of a check at a head of the run outside any unit (a merge, accept or deep check on the default branch), with its tree and duration; it never counts toward a unit's verdict."
 	case UnitResultOp:
@@ -343,7 +373,7 @@ func Doc(op Op) string {
 	case UnitLandedObservedOp:
 		"UnitLandedObserved records a landing this ledger did not perform: the unit's head is on the default branch (merged by plain git, on another host); no acceptance or lease is needed, and a landed unit takes it as a no-op."
 	case ReconcileOp:
-		"Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; a second run changes nothing. It never starts or stops agents."
+		"Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; every lane of the repo whose head the branch holds is marked on main; a second run changes nothing. It never starts or stops agents."
 	}
 }
 
@@ -362,7 +392,7 @@ func Schema(op Op) json.Value {
 	case UnitLandOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"id\",\"head\"]}")
 	case UnitCloseOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"id\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"close\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"id\"]}")
 	case PlanningOpenOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"id\",\"title\"]}")
 	case DockOp:
@@ -375,6 +405,16 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"unit\":{\"type\":\"string\"},\"role\":{\"type\":\"string\"},\"round\":{\"type\":\"integer\"},\"reject\":{\"type\":\"boolean\"},\"why\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"unit\",\"role\",\"round\",\"reject\"]}")
 	case StartRecordOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"callID\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"},\"child\":{\"type\":\"string\"},\"agent\":{\"type\":\"string\"},\"asked\":{\"type\":\"string\"},\"model\":{\"type\":\"string\"},\"outcome\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"until\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"callID\",\"session\",\"agent\",\"outcome\"]}")
+	case ReviewSetOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"owner\":{\"type\":\"string\"},\"reviewBy\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"kind\",\"key\",\"reviewBy\",\"why\"]}")
+	case RunCloseOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"close\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"close\",\"reason\"]}")
+	case LaneReportOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"host\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"},\"ahead\":{\"type\":\"integer\"},\"uncommitted\":{\"type\":\"integer\"},\"run\":{\"type\":\"string\"},\"unit\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"},\"activity\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"host\",\"path\",\"repo\",\"branch\",\"head\",\"ahead\",\"uncommitted\"]}")
+	case LaneListOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"}}}")
+	case LeftoverOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"string\"}}}")
 	case RunReceiptOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"},\"exitCode\":{\"type\":\"integer\"},\"exitLines\":{\"type\":\"string\"},\"tree\":{\"type\":\"string\"},\"durationMs\":{\"type\":\"integer\"}},\"required\":[\"commandID\",\"actor\",\"repo\",\"run\",\"kind\",\"command\",\"head\",\"exitCode\",\"exitLines\"]}")
 	case UnitResultOp:
@@ -386,19 +426,19 @@ func Schema(op Op) json.Value {
 	case CommitmentLandOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"landedSHA\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"id\",\"landedSHA\"]}")
 	case CommitmentDecideOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"withdraw\":{\"type\":\"boolean\"}},\"required\":[\"commandID\",\"actor\",\"id\",\"note\",\"withdraw\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"withdraw\":{\"type\":\"boolean\"},\"close\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"id\",\"note\",\"withdraw\"]}")
 	case CommitmentListOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\"},\"owner\":{\"type\":\"string\"}}}")
 	case QueueUpsertOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"priority\":{\"type\":\"integer\"},\"title\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"session\":{\"type\":\"string\"},\"meta\":{\"type\":\"string\"},\"refs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"commandID\",\"actor\",\"key\",\"priority\",\"title\",\"body\",\"status\",\"tags\"]}")
 	case QueueRemoveOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"key\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"close\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"key\"]}")
 	case QueueListOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"}}}")
 	case QuestionAskOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"integer\"},\"prompt\":{\"type\":\"string\"},\"assumption\":{\"type\":\"string\"},\"concreteAction\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"meta\":{\"type\":\"string\"},\"refs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"commandID\",\"actor\",\"prompt\",\"assumption\",\"concreteAction\"]}")
 	case QuestionAnswerOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"integer\"},\"answer\":{\"type\":\"string\"},\"withdraw\":{\"type\":\"boolean\"}},\"required\":[\"commandID\",\"actor\",\"id\",\"answer\",\"withdraw\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"id\":{\"type\":\"integer\"},\"answer\":{\"type\":\"string\"},\"withdraw\":{\"type\":\"boolean\"},\"close\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"id\",\"answer\",\"withdraw\"]}")
 	case QuestionListOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"openOnly\":{\"type\":\"boolean\"}},\"required\":[\"openOnly\"]}")
 	case UnitTransferOp:
@@ -778,6 +818,112 @@ func Call(r Request) Outcome needs orchestrate.Api {
 			return Rejected{Failure: StoreFailed{E: e}}
 		}
 		Done{Reply: StartRecordReply{Value: v}}
+	case ReviewSetRequest as x:
+		let v = orchestrate.Api.ReviewSet(x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: ReviewSetReply{Value: v}}
+	case RunCloseRequest as x:
+		let v = orchestrate.Api.RunClose(x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: RunCloseReply{Value: v}}
+	case LaneReportRequest as x:
+		let v = orchestrate.Api.LaneReport(x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: LaneReportReply{Value: v}}
+	case LaneListRequest as x:
+		let v = orchestrate.Api.LaneList(x.Input) catch {
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: LaneListReply{Value: v}}
+	case LeftoverRequest as x:
+		let v = orchestrate.Api.Leftover(x.Input) catch {
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: LeftoverReply{Value: v}}
 	case RunReceiptRequest as x:
 		let v = orchestrate.Api.RunReceipt(x.Input) catch {
 		case orchestrate.NotFound as e:
@@ -1631,7 +1777,7 @@ func Call(r Request) Outcome needs orchestrate.Api {
 
 // Client provides orchestrate.Api by invoking typed per-operation handlers directly:
 // a direct call returns its exact value or declared failure row with no Outcome boxing.
-type Client { opUnitOpen func(orchestrate.UnitOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opReceiptRecord func(orchestrate.ReceiptRecordInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitState func(orchestrate.UnitStateInput) orchestrate.UnitView fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitAccept func(orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitLand func(orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitClose func(orchestrate.UnitCloseInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opPlanningOpen func(orchestrate.PlanningOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opDock func(orchestrate.DockInput) []orchestrate.DockRow fails orchestrate.InvalidInput | orchestrate.StoreFailed, opVerifyRecord func(orchestrate.VerifyRecordInput) orchestrate.Verification fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHandBackRecord func(orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHandBackRoute func(orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opStartRecord func(orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunReceipt func(orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitResult func(orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentAdd func(orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentAssign func(orchestrate.CommitmentAssignInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentLand func(orchestrate.CommitmentLandInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentDecide func(orchestrate.CommitmentDecideInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentList func(orchestrate.CommitmentListInput) []orchestrate.Commitment fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQueueUpsert func(orchestrate.QueueUpsertInput) orchestrate.QueueItem fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQueueRemove func(orchestrate.QueueRemoveInput) fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQueueList func(orchestrate.QueueListInput) []orchestrate.QueueItem fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQuestionAsk func(orchestrate.QuestionAskInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQuestionAnswer func(orchestrate.QuestionAnswerInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQuestionList func(orchestrate.QuestionListInput) []orchestrate.Question fails orchestrate.StoreFailed, opUnitTransfer func(orchestrate.UnitTransferInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingBegin func(orchestrate.LandingBeginInput) orchestrate.LandingLease fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingEnd func(orchestrate.LandingEndInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunSummary func(orchestrate.RunSummaryInput) orchestrate.RunOverview fails orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitList func(orchestrate.UnitListInput) orchestrate.UnitPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opDecisionRecord func(orchestrate.DecisionRecordInput) orchestrate.Decision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opDecisionList func(orchestrate.DecisionListInput) orchestrate.DecisionPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opLandingRecord func(orchestrate.LandingRecordInput) orchestrate.Landing fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingList func(orchestrate.LandingListInput) orchestrate.LandingPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opEventRecord func(orchestrate.EventRecordInput) orchestrate.LedgerEvent fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEventLog func(orchestrate.EventLogInput) orchestrate.EventPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opImportPlan func(orchestrate.ImportPlanInput) orchestrate.ImportReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHostStatus func(orchestrate.HostStatusInput) orchestrate.HostStatusReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opHostProcesses func(orchestrate.HostProcessesInput) orchestrate.HostProcessList fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opHostReadiness func(orchestrate.HostReadinessInput) orchestrate.HostReadinessReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opEventsSince func(orchestrate.EventsSinceInput) orchestrate.EventStreamPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQuery func(orchestrate.QueryInput) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported, opSessionReport func(orchestrate.SessionReportInput) orchestrate.Session fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitPlan func(orchestrate.UnitPlanInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunSet func(orchestrate.RunSetInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunPlan func(orchestrate.RunPlanInput) orchestrate.RunPlanView fails orchestrate.InvalidInput | orchestrate.StoreFailed, opEdgeAdd func(orchestrate.EdgeAddInput) orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEdgeMeet func(orchestrate.EdgeMeetInput) []orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEdgeList func(orchestrate.EdgeListInput) []orchestrate.Edge fails orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitLandedObserved func(orchestrate.UnitLandedObservedInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opReconcile func(orchestrate.ReconcileInput) orchestrate.ReconcileReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed | orchestrate.GitFailed } implements orchestrate.Api
+type Client { opUnitOpen func(orchestrate.UnitOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opReceiptRecord func(orchestrate.ReceiptRecordInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitState func(orchestrate.UnitStateInput) orchestrate.UnitView fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitAccept func(orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitLand func(orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitClose func(orchestrate.UnitCloseInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opPlanningOpen func(orchestrate.PlanningOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opDock func(orchestrate.DockInput) []orchestrate.DockRow fails orchestrate.InvalidInput | orchestrate.StoreFailed, opVerifyRecord func(orchestrate.VerifyRecordInput) orchestrate.Verification fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHandBackRecord func(orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHandBackRoute func(orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opStartRecord func(orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opReviewSet func(orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunClose func(orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLaneReport func(orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLaneList func(orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed, opLeftover func(orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed, opRunReceipt func(orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitResult func(orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentAdd func(orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentAssign func(orchestrate.CommitmentAssignInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentLand func(orchestrate.CommitmentLandInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentDecide func(orchestrate.CommitmentDecideInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opCommitmentList func(orchestrate.CommitmentListInput) []orchestrate.Commitment fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQueueUpsert func(orchestrate.QueueUpsertInput) orchestrate.QueueItem fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQueueRemove func(orchestrate.QueueRemoveInput) fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQueueList func(orchestrate.QueueListInput) []orchestrate.QueueItem fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQuestionAsk func(orchestrate.QuestionAskInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQuestionAnswer func(orchestrate.QuestionAnswerInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opQuestionList func(orchestrate.QuestionListInput) []orchestrate.Question fails orchestrate.StoreFailed, opUnitTransfer func(orchestrate.UnitTransferInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingBegin func(orchestrate.LandingBeginInput) orchestrate.LandingLease fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingEnd func(orchestrate.LandingEndInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunSummary func(orchestrate.RunSummaryInput) orchestrate.RunOverview fails orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitList func(orchestrate.UnitListInput) orchestrate.UnitPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opDecisionRecord func(orchestrate.DecisionRecordInput) orchestrate.Decision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opDecisionList func(orchestrate.DecisionListInput) orchestrate.DecisionPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opLandingRecord func(orchestrate.LandingRecordInput) orchestrate.Landing fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opLandingList func(orchestrate.LandingListInput) orchestrate.LandingPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opEventRecord func(orchestrate.EventRecordInput) orchestrate.LedgerEvent fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEventLog func(orchestrate.EventLogInput) orchestrate.EventPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opImportPlan func(orchestrate.ImportPlanInput) orchestrate.ImportReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opHostStatus func(orchestrate.HostStatusInput) orchestrate.HostStatusReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opHostProcesses func(orchestrate.HostProcessesInput) orchestrate.HostProcessList fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opHostReadiness func(orchestrate.HostReadinessInput) orchestrate.HostReadinessReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed, opEventsSince func(orchestrate.EventsSinceInput) orchestrate.EventStreamPage fails orchestrate.InvalidInput | orchestrate.StoreFailed, opQuery func(orchestrate.QueryInput) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported, opSessionReport func(orchestrate.SessionReportInput) orchestrate.Session fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opUnitPlan func(orchestrate.UnitPlanInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunSet func(orchestrate.RunSetInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opRunPlan func(orchestrate.RunPlanInput) orchestrate.RunPlanView fails orchestrate.InvalidInput | orchestrate.StoreFailed, opEdgeAdd func(orchestrate.EdgeAddInput) orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEdgeMeet func(orchestrate.EdgeMeetInput) []orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opEdgeList func(orchestrate.EdgeListInput) []orchestrate.Edge fails orchestrate.InvalidInput | orchestrate.StoreFailed, opUnitLandedObserved func(orchestrate.UnitLandedObservedInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed, opReconcile func(orchestrate.ReconcileInput) orchestrate.ReconcileReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed | orchestrate.GitFailed } implements orchestrate.Api
 
 // NewClient is the orchestrate.Api that invokes inner directly per operation.
 func NewClient(inner orchestrate.Api) Client {
@@ -1648,6 +1794,11 @@ func NewClient(inner orchestrate.Api) Client {
 		opHandBackRecord:     func(input orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.HandBackRecord(input) },
 		opHandBackRoute:      func(input orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.HandBackRoute(input) },
 		opStartRecord:        func(input orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.StartRecord(input) },
+		opReviewSet:          func(input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.ReviewSet(input) },
+		opRunClose:           func(input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.RunClose(input) },
+		opLaneReport:         func(input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.LaneReport(input) },
+		opLaneList:           func(input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed { try inner.LaneList(input) },
+		opLeftover:           func(input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed { try inner.Leftover(input) },
 		opRunReceipt:         func(input orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.RunReceipt(input) },
 		opUnitResult:         func(input orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.UnitResult(input) },
 		opCommitmentAdd:      func(input orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { try inner.CommitmentAdd(input) },
@@ -1706,6 +1857,11 @@ func ClientInForce() Client needs orchestrate.Api {
 		opHandBackRecord:     func(input orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.HandBackRecord(input) } },
 		opHandBackRoute:      func(input orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.HandBackRoute(input) } },
 		opStartRecord:        func(input orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.StartRecord(input) } },
+		opReviewSet:          func(input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.ReviewSet(input) } },
+		opRunClose:           func(input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.RunClose(input) } },
+		opLaneReport:         func(input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.LaneReport(input) } },
+		opLaneList:           func(input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed { with held { try orchestrate.Api.LaneList(input) } },
+		opLeftover:           func(input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed { with held { try orchestrate.Api.Leftover(input) } },
 		opRunReceipt:         func(input orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.RunReceipt(input) } },
 		opUnitResult:         func(input orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.UnitResult(input) } },
 		opCommitmentAdd:      func(input orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed { with held { try orchestrate.Api.CommitmentAdd(input) } },
@@ -1806,6 +1962,31 @@ func HandBackRoute(client Client, input orchestrate.HandBackRouteInput) orchestr
 // StartRecord invokes orchestrate.Api's StartRecord directly.
 func StartRecord(client Client, input orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
 	try client.opStartRecord(input)
+}
+
+// ReviewSet invokes orchestrate.Api's ReviewSet directly.
+func ReviewSet(client Client, input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+	try client.opReviewSet(input)
+}
+
+// RunClose invokes orchestrate.Api's RunClose directly.
+func RunClose(client Client, input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+	try client.opRunClose(input)
+}
+
+// LaneReport invokes orchestrate.Api's LaneReport directly.
+func LaneReport(client Client, input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+	try client.opLaneReport(input)
+}
+
+// LaneList invokes orchestrate.Api's LaneList directly.
+func LaneList(client Client, input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try client.opLaneList(input)
+}
+
+// Leftover invokes orchestrate.Api's Leftover directly.
+func Leftover(client Client, input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try client.opLeftover(input)
 }
 
 // RunReceipt invokes orchestrate.Api's RunReceipt directly.
@@ -2493,6 +2674,182 @@ func StartRecordChecked(client CheckedClient, input orchestrate.StartRecordInput
 			return failure.E
 		case _:
 			return rpc.Transport{Reason: "orchestrateapi: StartRecord was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ReviewSetChecked sends orchestrate.Api's ReviewSet over send and validates its Outcome.
+func ReviewSetChecked(client CheckedClient, input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed | rpc.Transport {
+	match try client.send(ReviewSetRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case ReviewSetReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: ReviewSet was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NotFound as failure:
+			return failure.E
+		case AlreadyExists as failure:
+			return failure.E
+		case InvalidTransition as failure:
+			return failure.E
+		case CommandReused as failure:
+			return failure.E
+		case InvalidInput as failure:
+			return failure.E
+		case Unverified as failure:
+			return failure.E
+		case NotAcceptedHead as failure:
+			return failure.E
+		case LaneHeld as failure:
+			return failure.E
+		case NotOwner as failure:
+			return failure.E
+		case LandingBusy as failure:
+			return failure.E
+		case StaleHead as failure:
+			return failure.E
+		case NoLease as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: ReviewSet was answered with a failure outside its row"}
+		}
+	}
+}
+
+// RunCloseChecked sends orchestrate.Api's RunClose over send and validates its Outcome.
+func RunCloseChecked(client CheckedClient, input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed | rpc.Transport {
+	match try client.send(RunCloseRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case RunCloseReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: RunClose was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NotFound as failure:
+			return failure.E
+		case AlreadyExists as failure:
+			return failure.E
+		case InvalidTransition as failure:
+			return failure.E
+		case CommandReused as failure:
+			return failure.E
+		case InvalidInput as failure:
+			return failure.E
+		case Unverified as failure:
+			return failure.E
+		case NotAcceptedHead as failure:
+			return failure.E
+		case LaneHeld as failure:
+			return failure.E
+		case NotOwner as failure:
+			return failure.E
+		case LandingBusy as failure:
+			return failure.E
+		case StaleHead as failure:
+			return failure.E
+		case NoLease as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: RunClose was answered with a failure outside its row"}
+		}
+	}
+}
+
+// LaneReportChecked sends orchestrate.Api's LaneReport over send and validates its Outcome.
+func LaneReportChecked(client CheckedClient, input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed | rpc.Transport {
+	match try client.send(LaneReportRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case LaneReportReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: LaneReport was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NotFound as failure:
+			return failure.E
+		case AlreadyExists as failure:
+			return failure.E
+		case InvalidTransition as failure:
+			return failure.E
+		case CommandReused as failure:
+			return failure.E
+		case InvalidInput as failure:
+			return failure.E
+		case Unverified as failure:
+			return failure.E
+		case NotAcceptedHead as failure:
+			return failure.E
+		case LaneHeld as failure:
+			return failure.E
+		case NotOwner as failure:
+			return failure.E
+		case LandingBusy as failure:
+			return failure.E
+		case StaleHead as failure:
+			return failure.E
+		case NoLease as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: LaneReport was answered with a failure outside its row"}
+		}
+	}
+}
+
+// LaneListChecked sends orchestrate.Api's LaneList over send and validates its Outcome.
+func LaneListChecked(client CheckedClient, input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Transport {
+	match try client.send(LaneListRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case LaneListReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: LaneList was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: LaneList was answered with a failure outside its row"}
+		}
+	}
+}
+
+// LeftoverChecked sends orchestrate.Api's Leftover over send and validates its Outcome.
+func LeftoverChecked(client CheckedClient, input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Transport {
+	match try client.send(LeftoverRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case LeftoverReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: Leftover was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "orchestrateapi: Leftover was answered with a failure outside its row"}
 		}
 	}
 }
@@ -3892,7 +4249,7 @@ func ReconcileChecked(client CheckedClient, input orchestrate.ReconcileInput) or
 
 // Values holds a value of each operation's value type, so a law can
 // answer any operation.
-type Values { UnitOpen orchestrate.Unit, ReceiptRecord orchestrate.Receipt, UnitState orchestrate.UnitView, UnitAccept orchestrate.Unit, UnitLand orchestrate.Unit, UnitClose orchestrate.Unit, PlanningOpen orchestrate.Unit, Dock []orchestrate.DockRow, VerifyRecord orchestrate.Verification, HandBackRecord orchestrate.HandBack, HandBackRoute orchestrate.HandBack, StartRecord orchestrate.Start, RunReceipt orchestrate.Receipt, UnitResult orchestrate.Unit, CommitmentAdd orchestrate.Commitment, CommitmentAssign orchestrate.Commitment, CommitmentLand orchestrate.Commitment, CommitmentDecide orchestrate.Commitment, CommitmentList []orchestrate.Commitment, QueueUpsert orchestrate.QueueItem, QueueList []orchestrate.QueueItem, QuestionAsk orchestrate.Question, QuestionAnswer orchestrate.Question, QuestionList []orchestrate.Question, UnitTransfer orchestrate.Unit, LandingBegin orchestrate.LandingLease, LandingEnd orchestrate.RunMeta, RunSummary orchestrate.RunOverview, UnitList orchestrate.UnitPage, DecisionRecord orchestrate.Decision, DecisionList orchestrate.DecisionPage, LandingRecord orchestrate.Landing, LandingList orchestrate.LandingPage, EventRecord orchestrate.LedgerEvent, EventLog orchestrate.EventPage, ImportPlan orchestrate.ImportReport, HostStatus orchestrate.HostStatusReport, HostProcesses orchestrate.HostProcessList, HostReadiness orchestrate.HostReadinessReport, EventsSince orchestrate.EventStreamPage, Query orchestrate.QueryResult, SessionReport orchestrate.Session, UnitPlan orchestrate.Unit, RunSet orchestrate.RunMeta, RunPlan orchestrate.RunPlanView, EdgeAdd orchestrate.Edge, EdgeMeet []orchestrate.Edge, EdgeList []orchestrate.Edge, UnitLandedObserved orchestrate.Unit, Reconcile orchestrate.ReconcileReport }
+type Values { UnitOpen orchestrate.Unit, ReceiptRecord orchestrate.Receipt, UnitState orchestrate.UnitView, UnitAccept orchestrate.Unit, UnitLand orchestrate.Unit, UnitClose orchestrate.Unit, PlanningOpen orchestrate.Unit, Dock []orchestrate.DockRow, VerifyRecord orchestrate.Verification, HandBackRecord orchestrate.HandBack, HandBackRoute orchestrate.HandBack, StartRecord orchestrate.Start, ReviewSet orchestrate.Review, RunClose orchestrate.Closed, LaneReport orchestrate.Lane, LaneList []orchestrate.Lane, Leftover []orchestrate.LeftoverRow, RunReceipt orchestrate.Receipt, UnitResult orchestrate.Unit, CommitmentAdd orchestrate.Commitment, CommitmentAssign orchestrate.Commitment, CommitmentLand orchestrate.Commitment, CommitmentDecide orchestrate.Commitment, CommitmentList []orchestrate.Commitment, QueueUpsert orchestrate.QueueItem, QueueList []orchestrate.QueueItem, QuestionAsk orchestrate.Question, QuestionAnswer orchestrate.Question, QuestionList []orchestrate.Question, UnitTransfer orchestrate.Unit, LandingBegin orchestrate.LandingLease, LandingEnd orchestrate.RunMeta, RunSummary orchestrate.RunOverview, UnitList orchestrate.UnitPage, DecisionRecord orchestrate.Decision, DecisionList orchestrate.DecisionPage, LandingRecord orchestrate.Landing, LandingList orchestrate.LandingPage, EventRecord orchestrate.LedgerEvent, EventLog orchestrate.EventPage, ImportPlan orchestrate.ImportReport, HostStatus orchestrate.HostStatusReport, HostProcesses orchestrate.HostProcessList, HostReadiness orchestrate.HostReadinessReport, EventsSince orchestrate.EventStreamPage, Query orchestrate.QueryResult, SessionReport orchestrate.Session, UnitPlan orchestrate.Unit, RunSet orchestrate.RunMeta, RunPlan orchestrate.RunPlanView, EdgeAdd orchestrate.Edge, EdgeMeet []orchestrate.Edge, EdgeList []orchestrate.Edge, UnitLandedObserved orchestrate.Unit, Reconcile orchestrate.ReconcileReport }
 
 func inRow(op Op, f Failure) bool {
 	match op {
@@ -3976,6 +4333,41 @@ func inRow(op Op, f Failure) bool {
 	case StartRecordOp:
 		match f {
 		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case ReviewSetOp:
+		match f {
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case RunCloseOp:
+		match f {
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case LaneReportOp:
+		match f {
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case LaneListOp:
+		match f {
+		case InvalidInput, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case LeftoverOp:
+		match f {
+		case InvalidInput, StoreFailed:
 			true
 		case _:
 			false
@@ -4292,6 +4684,16 @@ func OutcomeOf(r Request, g Given) Outcome {
 		Done{Reply: HandBackRouteReply{Value: g.Values.HandBackRoute}}
 	case StartRecordRequest:
 		Done{Reply: StartRecordReply{Value: g.Values.StartRecord}}
+	case ReviewSetRequest:
+		Done{Reply: ReviewSetReply{Value: g.Values.ReviewSet}}
+	case RunCloseRequest:
+		Done{Reply: RunCloseReply{Value: g.Values.RunClose}}
+	case LaneReportRequest:
+		Done{Reply: LaneReportReply{Value: g.Values.LaneReport}}
+	case LaneListRequest:
+		Done{Reply: LaneListReply{Value: g.Values.LaneList}}
+	case LeftoverRequest:
+		Done{Reply: LeftoverReply{Value: g.Values.Leftover}}
 	case RunReceiptRequest:
 		Done{Reply: RunReceiptReply{Value: g.Values.RunReceipt}}
 	case UnitResultRequest:
@@ -4752,6 +5154,137 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 				}
 			}
 			g.Values.StartRecord
+		},
+		opReviewSet: func(input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(ReviewSetRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case NotFound as err:
+					return err.E
+				case AlreadyExists as err:
+					return err.E
+				case InvalidTransition as err:
+					return err.E
+				case CommandReused as err:
+					return err.E
+				case InvalidInput as err:
+					return err.E
+				case Unverified as err:
+					return err.E
+				case NotAcceptedHead as err:
+					return err.E
+				case LaneHeld as err:
+					return err.E
+				case NotOwner as err:
+					return err.E
+				case LandingBusy as err:
+					return err.E
+				case StaleHead as err:
+					return err.E
+				case NoLease as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.ReviewSet
+		},
+		opRunClose: func(input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(RunCloseRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case NotFound as err:
+					return err.E
+				case AlreadyExists as err:
+					return err.E
+				case InvalidTransition as err:
+					return err.E
+				case CommandReused as err:
+					return err.E
+				case InvalidInput as err:
+					return err.E
+				case Unverified as err:
+					return err.E
+				case NotAcceptedHead as err:
+					return err.E
+				case LaneHeld as err:
+					return err.E
+				case NotOwner as err:
+					return err.E
+				case LandingBusy as err:
+					return err.E
+				case StaleHead as err:
+					return err.E
+				case NoLease as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.RunClose
+		},
+		opLaneReport: func(input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(LaneReportRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case NotFound as err:
+					return err.E
+				case AlreadyExists as err:
+					return err.E
+				case InvalidTransition as err:
+					return err.E
+				case CommandReused as err:
+					return err.E
+				case InvalidInput as err:
+					return err.E
+				case Unverified as err:
+					return err.E
+				case NotAcceptedHead as err:
+					return err.E
+				case LaneHeld as err:
+					return err.E
+				case NotOwner as err:
+					return err.E
+				case LandingBusy as err:
+					return err.E
+				case StaleHead as err:
+					return err.E
+				case NoLease as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.LaneReport
+		},
+		opLaneList: func(input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(LaneListRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.LaneList
+		},
+		opLeftover: func(input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(LeftoverRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Leftover
 		},
 		opRunReceipt: func(input orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed {
 			sent.Update(func(rs []Request) []Request { rs.Append(RunReceiptRequest{Input: input}) })
@@ -6142,6 +6675,122 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 			return t
 		}
 		Done{Reply: StartRecordReply{Value: v}}
+	case ReviewSetRequest as x:
+		let v = ReviewSetChecked(client, x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ReviewSetReply{Value: v}}
+	case RunCloseRequest as x:
+		let v = RunCloseChecked(client, x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: RunCloseReply{Value: v}}
+	case LaneReportRequest as x:
+		let v = LaneReportChecked(client, x.Input) catch {
+		case orchestrate.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case orchestrate.AlreadyExists as e:
+			return Rejected{Failure: AlreadyExists{E: e}}
+		case orchestrate.InvalidTransition as e:
+			return Rejected{Failure: InvalidTransition{E: e}}
+		case orchestrate.CommandReused as e:
+			return Rejected{Failure: CommandReused{E: e}}
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.Unverified as e:
+			return Rejected{Failure: Unverified{E: e}}
+		case orchestrate.NotAcceptedHead as e:
+			return Rejected{Failure: NotAcceptedHead{E: e}}
+		case orchestrate.LaneHeld as e:
+			return Rejected{Failure: LaneHeld{E: e}}
+		case orchestrate.NotOwner as e:
+			return Rejected{Failure: NotOwner{E: e}}
+		case orchestrate.LandingBusy as e:
+			return Rejected{Failure: LandingBusy{E: e}}
+		case orchestrate.StaleHead as e:
+			return Rejected{Failure: StaleHead{E: e}}
+		case orchestrate.NoLease as e:
+			return Rejected{Failure: NoLease{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: LaneReportReply{Value: v}}
+	case LaneListRequest as x:
+		let v = LaneListChecked(client, x.Input) catch {
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: LaneListReply{Value: v}}
+	case LeftoverRequest as x:
+		let v = LeftoverChecked(client, x.Input) catch {
+		case orchestrate.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case orchestrate.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: LeftoverReply{Value: v}}
 	case RunReceiptRequest as x:
 		let v = RunReceiptChecked(client, x.Input) catch {
 		case orchestrate.NotFound as e:

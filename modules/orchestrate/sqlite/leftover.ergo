@@ -1,0 +1,193 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import option
+import sql
+import strconv
+
+// lifeDDL creates the tables schema 10 adds: who answers for each open thing and when it is next looked at, how a thing ended other than by landing, and the lanes harnesses report.
+let lifeDDL = "CREATE TABLE IF NOT EXISTS reviews (kind TEXT NOT NULL, key TEXT NOT NULL, owner TEXT NOT NULL, review_by TEXT NOT NULL, set_by TEXT NOT NULL, set_at TEXT NOT NULL, why TEXT NOT NULL, PRIMARY KEY (kind, key));" +
+	"CREATE INDEX IF NOT EXISTS idx_reviews_due ON reviews (review_by);" +
+	"CREATE TABLE IF NOT EXISTS closes (kind TEXT NOT NULL, key TEXT NOT NULL, close_kind TEXT NOT NULL, reason TEXT NOT NULL, closed_by TEXT NOT NULL, closed_at TEXT NOT NULL, PRIMARY KEY (kind, key));" +
+	"CREATE TABLE IF NOT EXISTS lanes (host TEXT NOT NULL, path TEXT NOT NULL, repo TEXT NOT NULL, branch TEXT NOT NULL, head TEXT NOT NULL, ahead INTEGER NOT NULL, uncommitted INTEGER NOT NULL, run TEXT, unit_id TEXT, session_id TEXT, activity TEXT NOT NULL, reported_by TEXT NOT NULL, reported_at TEXT NOT NULL, on_main TEXT, PRIMARY KEY (host, path));" +
+	"CREATE INDEX IF NOT EXISTS idx_lanes_repo ON lanes (repo, on_main);"
+
+// lifeTablesTx brings a store before schema 10 to its tables; it adds tables only and rewrites no row.
+func lifeTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
+	let _ = try execTx(lifeDDL, []sql.Value{})
+}
+
+func applyLifeEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs sql.Tx {
+	match ev {
+	case orchestrate.ReviewWasSet as e:
+		let r = e.Review
+		let _ = try execTx(
+			"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by, set_by = excluded.set_by, set_at = excluded.set_at, why = excluded.why",
+			[]sql.Value{sql.Text{r.Thing.Kind}, sql.Text{r.Thing.Key}, sql.Text{r.Owner}, sql.Text{r.ReviewBy}, sql.Text{r.SetBy}, sql.Text{r.SetAt}, sql.Text{r.Why}},
+		)
+	case orchestrate.ThingWasClosed as e:
+		let c = e.Closed
+		let _ = try execTx(
+			"INSERT INTO closes (kind, key, close_kind, reason, closed_by, closed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET close_kind = excluded.close_kind, reason = excluded.reason, closed_by = excluded.closed_by, closed_at = excluded.closed_at",
+			[]sql.Value{sql.Text{c.Thing.Kind}, sql.Text{c.Thing.Key}, sql.Text{orchestrate.CloseKindName(c.Kind)}, sql.Text{c.Reason}, sql.Text{c.By}, sql.Text{c.At}},
+		)
+	case orchestrate.LaneReported as e:
+		let l = e.Lane
+		let _ = try execTx(
+			"INSERT INTO lanes (host, path, repo, branch, head, ahead, uncommitted, run, unit_id, session_id, activity, reported_by, reported_at, on_main) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(host, path) DO UPDATE SET repo = excluded.repo, branch = excluded.branch, head = excluded.head, ahead = excluded.ahead, uncommitted = excluded.uncommitted, run = excluded.run, unit_id = excluded.unit_id, session_id = excluded.session_id, activity = excluded.activity, reported_by = excluded.reported_by, reported_at = excluded.reported_at, on_main = excluded.on_main",
+			[]sql.Value{sql.Text{l.Key.Host}, sql.Text{l.Key.Path}, sql.Text{l.Repo}, sql.Text{l.Branch}, sql.Text{l.Head}, sql.Int{int64(l.Ahead)}, sql.Int{int64(l.Uncommitted)}, optTextVal(l.Run), optTextVal(l.Unit), optTextVal(l.Session), sql.Text{l.Activity}, sql.Text{l.ReportedBy}, sql.Text{l.ReportedAt}, optTextVal(l.OnMain)},
+		)
+	case orchestrate.LaneWasLanded as e:
+		let _ = try execTx(
+			"UPDATE lanes SET on_main = ? WHERE host = ? AND path = ? AND head = ?",
+			[]sql.Value{sql.Text{e.Commit}, sql.Text{e.Key.Host}, sql.Text{e.Key.Path}, sql.Text{e.Head}},
+		)
+	case orchestrate.RunWasSet as e:
+		let run = orchestrate.RunThing(e.Repo, e.Run)
+		let _ = try execTx("DELETE FROM closes WHERE kind = ? AND key = ?", []sql.Value{sql.Text{run.Kind}, sql.Text{run.Key}})
+	case _:
+	}
+}
+
+func reviewsWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, orchestrate.Review] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.ThingRef, orchestrate.Review]{}
+	for row in try queryTx("SELECT kind, key, owner, review_by, set_by, set_at, why FROM reviews"+where, args) {
+		let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
+		out = out.Put(thing, orchestrate.Review{
+			Thing:    thing,
+			Owner:    try textAt(row, 2, "owner"),
+			ReviewBy: try textAt(row, 3, "review_by"),
+			SetBy:    try textAt(row, 4, "set_by"),
+			SetAt:    try textAt(row, 5, "set_at"),
+			Why:      try textAt(row, 6, "why"),
+		})
+	}
+	out
+}
+
+func closesWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, orchestrate.Closed] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.ThingRef, orchestrate.Closed]{}
+	for row in try queryTx("SELECT kind, key, close_kind, reason, closed_by, closed_at FROM closes"+where, args) {
+		let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
+		let kindText = try textAt(row, 2, "close_kind")
+		let kind = match orchestrate.ParseCloseKind(kindText) {
+		case option.Some[orchestrate.CloseKind] as k:
+			k.Value
+		case option.None:
+			return orchestrate.StoreFailed{"invalid stored close kind: " + kindText}
+		}
+		out = out.Put(thing, orchestrate.Closed{Thing: thing, Kind: kind, Reason: try textAt(row, 3, "reason"), By: try textAt(row, 4, "closed_by"), At: try textAt(row, 5, "closed_at")})
+	}
+	out
+}
+
+func lanesWhereTx(where string, args []sql.Value) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.LaneKey, orchestrate.Lane]{}
+	for row in try queryTx("SELECT host, path, repo, branch, head, ahead, uncommitted, run, unit_id, session_id, activity, reported_by, reported_at, on_main FROM lanes"+where, args) {
+		let key = orchestrate.LaneKey{Host: try textAt(row, 0, "host"), Path: try textAt(row, 1, "path")}
+		out = out.Put(key, orchestrate.Lane{
+			Key:         key,
+			Repo:        try textAt(row, 2, "repo"),
+			Branch:      try textAt(row, 3, "branch"),
+			Head:        try textAt(row, 4, "head"),
+			Ahead:       try intAt(row, 5, "ahead"),
+			Uncommitted: try intAt(row, 6, "uncommitted"),
+			Run:         try optTextAt(row, 7, "run"),
+			Unit:        try optTextAt(row, 8, "unit_id"),
+			Session:     try optTextAt(row, 9, "session_id"),
+			Activity:    try textAt(row, 10, "activity"),
+			ReportedBy:  try textAt(row, 11, "reported_by"),
+			ReportedAt:  try textAt(row, 12, "reported_at"),
+			OnMain:      try optTextAt(row, 13, "on_main"),
+		})
+	}
+	out
+}
+
+let thingWhere = " WHERE kind = ? AND key = ?"
+
+func thingArgs(t orchestrate.ThingRef) []sql.Value { []sql.Value{sql.Text{t.Kind}, sql.Text{t.Key}} }
+
+// scopeLifeTx is out with what the review and close of the command read, as orchestrate's own scope does: the reviews and closes of the things it names, a queue entry it upserts, the thing whose review it moves, a run's open units and plan, a lane.
+func scopeLifeTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let mut s = out
+	for t in orchestrate.CommandThings(env.Command) {
+		for k, r in try reviewsWhereTx(thingWhere, thingArgs(t)) {
+			s = orchestrate.State{..s, Reviews: s.Reviews.Put(k, r)}
+		}
+		for k, c in try closesWhereTx(thingWhere, thingArgs(t)) {
+			s = orchestrate.State{..s, Closes: s.Closes.Put(k, c)}
+		}
+	}
+	match env.Command {
+	case orchestrate.UpsertQueueItem as c:
+		try scopeQueueTx(s, c.Key)
+	case orchestrate.SetReview as c:
+		try scopeThingTx(s, c.Thing)
+	case orchestrate.CloseRun as c:
+		let mut units = s.Units
+		for row in try queryTx(unitColumns+" WHERE repo = ? AND run = ? AND status IN ('open', 'accepted')", []sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}}) {
+			let u = try scanUnit(row)
+			units = units.Put(u.Key, u)
+		}
+		try scopeRunTx(orchestrate.State{..s, Units: units}, c.Repo, c.Run)
+	case orchestrate.ReportLane as c:
+		orchestrate.State{..s, Lanes: try lanesWhereTx(" WHERE host = ? AND path = ?", []sql.Value{sql.Text{c.Host}, sql.Text{c.Path}})}
+	case orchestrate.MarkLaneLanded as c:
+		orchestrate.State{..s, Lanes: try lanesWhereTx(" WHERE host = ? AND path = ?", []sql.Value{sql.Text{c.Host}, sql.Text{c.Path}})}
+	case _:
+		s
+	}
+}
+
+func scopeQueueTx(out orchestrate.State, key string) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json FROM queue WHERE key = ?", []sql.Value{sql.Text{key}})
+	if rows.Len() == 0 {
+		return out
+	}
+	orchestrate.State{..out, Queue: out.Queue.Put(key, try scanQueueItem(rows[0]))}
+}
+
+// scopeThingTx is out with the one thing thing names, found by its key text.
+func scopeThingTx(out orchestrate.State, thing orchestrate.ThingRef) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	match thing.Kind {
+	case "unit":
+		let mut units = out.Units
+		for row in try queryTx(unitColumns+" WHERE repo || '/' || run || '/' || id = ?", []sql.Value{sql.Text{thing.Key}}) {
+			let u = try scanUnit(row)
+			units = units.Put(u.Key, u)
+		}
+		orchestrate.State{..out, Units: units}
+	case "commitment":
+		try scopeCommitmentTx(out, thing.Key)
+	case "queue":
+		try scopeQueueTx(out, thing.Key)
+	case "question":
+		let id = strconv.Atoi(thing.Key) catch { case _: return out }
+		match try queryQuestionTx(id) {
+		case option.Some[orchestrate.Question] as q:
+			orchestrate.State{..out, Questions: out.Questions.Put(id, q.Value)}
+		case option.None:
+			out
+		}
+	case "run":
+		let mut s = out
+		for row in try queryTx("SELECT repo, run FROM run_meta WHERE repo || '/' || run = ?", []sql.Value{sql.Text{thing.Key}}) {
+			s = try scopeRunTx(s, try textAt(row, 0, "repo"), try textAt(row, 1, "run"))
+		}
+		s
+	case "verification":
+		orchestrate.State{..out, Verifications: try verificationsWhereTx(" WHERE repo || '/' || run || '/' || id = ?", []sql.Value{sql.Text{thing.Key}})}
+	case "decision":
+		let mut ds = out.Decisions
+		for row in try queryTx("SELECT repo, run, id FROM decisions WHERE repo || '/' || run || '/' || id = ?", []sql.Value{sql.Text{thing.Key}}) {
+			let k = orchestrate.DecisionKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), ID: try textAt(row, 2, "id")}
+			match try queryDecisionTx(k.Repo, k.Run, k.ID) {
+			case option.Some[orchestrate.Decision] as d:
+				ds = ds.Put(k, d.Value)
+			case option.None:
+			}
+		}
+		orchestrate.State{..out, Decisions: ds}
+	case _:
+		out
+	}
+}
