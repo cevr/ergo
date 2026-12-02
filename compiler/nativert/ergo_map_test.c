@@ -1,0 +1,324 @@
+/* ergo_map_test.c: the laws of type descriptors, maps and slices of any
+   element type (ergo_desc.c, ergo_map.c). Each law runs seeded
+   operations against a reference written the slow, obvious way (an
+   association list in insertion order, a plain array), with counted
+   strings as keys, values and elements, and copies kept across changes
+   (copy on write); at the end no block is left live. A failure prints the
+   law, the case and the line; the seed is fixed, so a rerun replays it.
+   Run hosted, under ASan and UBSan with the count checker, and
+   freestanding (make test-map). */
+
+#include "ergo_rt.h"
+
+static int g_failures = 0;
+static uint64_t g_state = 0x9E3779B97F4A7C15ull;
+
+#define OUT_LIT(s) ((void)ergo_write(2, (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
+
+static void out_u64(uint64_t v) {
+    uint8_t buf[20];
+    int i = 20;
+    do {
+        buf[--i] = (uint8_t)('0' + (v % 10u));
+        v /= 10u;
+    } while (v != 0u);
+    (void)ergo_write(2, buf + i, (int64_t)(20 - i));
+}
+
+#define LAW(name, k, cond)                                  \
+    do {                                                    \
+        if (!(cond)) {                                      \
+            OUT_LIT("FAIL law " name " case ");             \
+            out_u64((uint64_t)(k));                         \
+            OUT_LIT(" line ");                              \
+            out_u64((uint64_t)__LINE__);                    \
+            OUT_LIT("\n");                                 \
+            g_failures++;                                   \
+            return;                                         \
+        }                                                   \
+    } while (0)
+
+static uint64_t next_rand(void) {
+    uint64_t z = (g_state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+
+/* A counted string of the decimal digits of v, and a prefix. */
+static ErgoStr str_of(uint64_t v, char prefix) {
+    uint8_t buf[24];
+    int n = 0;
+    buf[n++] = (uint8_t)prefix;
+    do {
+        buf[n++] = (uint8_t)('0' + (v % 10u));
+        v /= 10u;
+    } while (v != 0u);
+    uint8_t *p = ergo_rc_alloc((uint64_t)n, 0u, 0u);
+    __builtin_memcpy(p, buf, (size_t)n);
+    ErgoStr s;
+    s.ptr = p;
+    s.len = n;
+    return s;
+}
+
+static bool str_eq(ErgoStr a, ErgoStr b) {
+    return a.len == b.len && __builtin_memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
+
+/* The reference map: keys and values (as numbers) in insertion order. */
+enum { MODEL_MAX = 64 };
+
+typedef struct Model {
+    int n;
+    uint64_t keys[MODEL_MAX];
+    uint64_t vals[MODEL_MAX];
+} Model;
+
+static int model_find(const Model *m, uint64_t k) {
+    for (int i = 0; i < m->n; i++) {
+        if (m->keys[i] == k) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void model_put(Model *m, uint64_t k, uint64_t v) {
+    int i = model_find(m, k);
+    if (i >= 0) {
+        m->vals[i] = v;
+        return;
+    }
+    m->keys[m->n] = k;
+    m->vals[m->n] = v;
+    m->n++;
+}
+
+static void model_delete(Model *m, uint64_t k) {
+    int i = model_find(m, k);
+    if (i < 0) {
+        return;
+    }
+    for (int j = i; j + 1 < m->n; j++) {
+        m->keys[j] = m->keys[j + 1];
+        m->vals[j] = m->vals[j + 1];
+    }
+    m->n--;
+}
+
+/* map agrees with model: its length, every lookup, and its iteration in
+   insertion order. */
+static bool agrees_str(const ErgoMap *map, const Model *m) {
+    if (ergo_map_len(map) != m->n) {
+        return false;
+    }
+    int k = 0;
+    for (int64_t i = ergo_map_next(map, 0); i >= 0; i = ergo_map_next(map, i + 1)) {
+        ErgoStr key = *(ErgoStr *)ergo_map_key_at(map, i);
+        ErgoStr val = *(ErgoStr *)ergo_map_val_at(map, i);
+        ErgoStr wk = str_of(m->keys[k], 'k');
+        ErgoStr wv = str_of(m->vals[k], 'v');
+        bool ok = str_eq(key, wk) && str_eq(val, wv);
+        ErgoStr *found = ergo_map_find(map, &wk);
+        ok = ok && found != NULL && str_eq(*found, wv);
+        ergo_rc_drop((void *)(uintptr_t)wk.ptr, NULL);
+        ergo_rc_drop((void *)(uintptr_t)wv.ptr, NULL);
+        if (!ok) {
+            return false;
+        }
+        k++;
+    }
+    return k == m->n;
+}
+
+/* MapAgreesWithTheModel: puts (new and existing keys), deletes (present
+   and absent) and re-puts of deleted keys on a map of counted strings
+   give the reference's lengths, lookups and insertion order; a copy taken
+   before each change (a second reference) still shows the map as it was
+   (copy on write), and dropping both leaves nothing live. */
+static void law_map_model(void) {
+    for (int c = 0; c < 200; c++) {
+        Model m = {0};
+        ErgoMap *map = (c % 3 == 0) ? ergo_map_make(&ergo_desc_string, &ergo_desc_string, (int64_t)(c % 7)) : NULL;
+        int ops = (int)(next_rand() % 60u);
+        for (int o = 0; o < ops; o++) {
+            uint64_t r = next_rand();
+            uint64_t k = r % 13u;
+            ErgoMap *snap = NULL;
+            Model before = m;
+            if (map != NULL && (r >> 8) % 4u == 0u) {
+                snap = ergo_rc_dup(map);
+            }
+            if ((r >> 4) % 3u == 0u) {
+                ErgoStr key = str_of(k, 'k');
+                map = ergo_map_delete(map, &key);
+                ergo_rc_drop((void *)(uintptr_t)key.ptr, NULL);
+                model_delete(&m, k);
+            } else if (m.n < MODEL_MAX) {
+                uint64_t v = r >> 20;
+                ErgoStr key = str_of(k, 'k');
+                ErgoStr val = str_of(v, 'v');
+                map = ergo_map_put(map, &ergo_desc_string, &ergo_desc_string, &key, &val);
+                model_put(&m, k, v);
+            }
+            LAW("MapAgreesWithTheModel", c, agrees_str(map, &m));
+            if (snap != NULL) {
+                LAW("MapAgreesWithTheModel (copy on write)", c, agrees_str(snap, &before));
+                ergo_map_drop(snap);
+            }
+        }
+        ergo_map_drop(map);
+    }
+}
+
+/* MapsOfNumbersHashByBytes: a map of int64 keys (no hash function: the
+   bytes) to int64 values agrees with the model across growth. */
+static void law_map_numbers(void) {
+    for (int c = 0; c < 50; c++) {
+        Model m = {0};
+        ErgoMap *map = NULL;
+        for (int o = 0; o < MODEL_MAX; o++) {
+            uint64_t r = next_rand();
+            uint64_t k = r % 50u;
+            if ((r >> 7) % 5u == 0u) {
+                map = ergo_map_delete(map, &k);
+                model_delete(&m, k);
+            } else {
+                uint64_t v = r >> 32;
+                map = ergo_map_put(map, &ergo_desc_int64, &ergo_desc_int64, &k, &v);
+                model_put(&m, k, v);
+            }
+        }
+        LAW("MapsOfNumbersHashByBytes", c, ergo_map_len(map) == m.n);
+        int k = 0;
+        for (int64_t i = ergo_map_next(map, 0); i >= 0; i = ergo_map_next(map, i + 1)) {
+            LAW("MapsOfNumbersHashByBytes", c, *(uint64_t *)ergo_map_key_at(map, i) == m.keys[k] && *(uint64_t *)ergo_map_val_at(map, i) == m.vals[k]);
+            LAW("MapsOfNumbersHashByBytes", c, *(uint64_t *)ergo_map_find(map, &m.keys[k]) == m.vals[k]);
+            k++;
+        }
+        LAW("MapsOfNumbersHashByBytes", c, k == m.n);
+        ergo_map_drop(map);
+    }
+}
+
+/* SlicesAgreeWithTheModel: appends of counted strings (one or several at
+   a time) and reslices s[i:j] of a []string give the reference's
+   elements, Go's lengths and capacities (cap(s[i:j]) == cap(s) - i,
+   growth by Go's nextslicecap), while earlier views stay as they were;
+   dropping every view leaves nothing live. */
+static void law_slices(void) {
+    for (int c = 0; c < 200; c++) {
+        ErgoSlice s = {NULL, 0, 0};
+        uint64_t ref[256];
+        ErgoSlice keep = {NULL, 0, 0};
+        uint64_t keepRef[256];
+        int ops = (int)(next_rand() % 24u);
+        for (int o = 0; o < ops; o++) {
+            uint64_t r = next_rand();
+            if ((r % 5u) == 0u && s.len > 0) {
+                int64_t i = (int64_t)((r >> 8) % (uint64_t)(s.len + 1));
+                int64_t j = i + (int64_t)((r >> 16) % (uint64_t)(s.len - i + 1));
+                ErgoSlice t = ergo_slice_sub(s, &ergo_desc_string, i, j);
+                LAW("SlicesAgreeWithTheModel (reslice)", c, t.len == j - i && t.cap == s.cap - i);
+                for (int64_t k = 0; k < t.len; k++) {
+                    ref[k] = ref[i + k];
+                }
+                ergo_rc_drop_elems(s.ptr, &ergo_desc_string);
+                s = t;
+            } else {
+                int64_t n = (int64_t)((r >> 8) % 3u) + 1;
+                if (s.len + n > 256) {
+                    break;
+                }
+                ErgoStr add[3];
+                for (int64_t k = 0; k < n; k++) {
+                    ref[s.len + k] = (r >> 20) + (uint64_t)k;
+                    add[k] = str_of(ref[s.len + k], 's');
+                }
+                int64_t old_cap = s.cap;
+                bool room = s.ptr != NULL && ergo_rc_is_unique(s.ptr) && s.cap - s.len >= n;
+                s = ergo_slice_append(s, &ergo_desc_string, add, n);
+                LAW("SlicesAgreeWithTheModel (append cap)", c, room ? s.cap == old_cap : s.cap == ergo_std_grown(old_cap, s.len));
+            }
+            for (int64_t k = 0; k < s.len; k++) {
+                ErgoStr want = str_of(ref[k], 's');
+                bool ok = str_eq(((ErgoStr *)s.ptr)[k], want);
+                ergo_rc_drop((void *)(uintptr_t)want.ptr, NULL);
+                LAW("SlicesAgreeWithTheModel", c, ok);
+            }
+            if (keep.ptr != NULL) {
+                for (int64_t k = 0; k < keep.len; k++) {
+                    ErgoStr want = str_of(keepRef[k], 's');
+                    bool ok = str_eq(((ErgoStr *)keep.ptr)[k], want);
+                    ergo_rc_drop((void *)(uintptr_t)want.ptr, NULL);
+                    LAW("SlicesAgreeWithTheModel (earlier view)", c, ok);
+                }
+            } else if ((r >> 40) % 4u == 0u && s.len > 0) {
+                keep = ergo_slice_sub(s, &ergo_desc_string, 0, s.len);
+                for (int64_t k = 0; k < keep.len; k++) {
+                    keepRef[k] = ref[k];
+                }
+            }
+        }
+        ergo_rc_drop_elems(s.ptr, &ergo_desc_string);
+        ergo_rc_drop_elems(keep.ptr, &ergo_desc_string);
+    }
+}
+
+/* A record { name string, any any } and a box holding a string. */
+static const ErgoTypeRef rec_refs[2] = {{0u, ERGO_REF_CELL, NULL}, {16u, ERGO_REF_IFACE, NULL}};
+static const ErgoTypeDesc rec_desc = {100u, 32u, 8u, 2u, 0u, rec_refs, NULL, NULL, NULL};
+
+/* DescriptorsDropWhatTheyCount: a record holding a string and an
+   interface boxing a string, dup'd and dropped through its descriptor,
+   inside a map's values and a slice's elements, frees every cell; a
+   share marks each cell it reaches. */
+static void law_desc_drop(void) {
+    for (int c = 0; c < 50; c++) {
+        uint8_t rec[32];
+        ErgoStr name = str_of((uint64_t)c, 'n');
+        ErgoStr *box = ergo_rc_alloc(sizeof(ErgoStr), 0u, 0u);
+        *box = str_of((uint64_t)c * 7u, 'b');
+        __builtin_memcpy(rec, &name, 16u);
+        const ErgoTypeDesc *bt = &ergo_desc_string;
+        __builtin_memcpy(rec + 16, &bt, 8u);
+        __builtin_memcpy(rec + 24, &box, 8u);
+        ergo_desc_dup(&rec_desc, rec);
+        LAW("DescriptorsDropWhatTheyCount", c, ergo_rc_count(name.ptr) == 2u && ergo_rc_count(box) == 2u && ergo_rc_count(box->ptr) == 1u);
+        uint64_t key = (uint64_t)c;
+        ErgoMap *m = ergo_map_put(NULL, &ergo_desc_int64, &rec_desc, &key, rec);
+        ErgoSlice s = ergo_slice_append((ErgoSlice){NULL, 0, 0}, &rec_desc, rec, 1);
+        (void)s;
+        ergo_desc_dup(&rec_desc, rec);
+        if (c % 2 == 0) {
+            LAW("DescriptorsDropWhatTheyCount (share)", c, ergo_map_share(m) == 1u && (ergo_rc_flags(box->ptr) & ERGO_RC_FLAG_SHARED) != 0u);
+        }
+        ergo_map_drop(m);
+        ergo_rc_drop_elems(s.ptr, &rec_desc);
+        LAW("DescriptorsDropWhatTheyCount", c, ergo_rc_count(name.ptr) == 1u && ergo_rc_count(box) == 1u);
+        ergo_desc_drop(&rec_desc, rec);
+    }
+}
+
+int main(void) {
+    law_map_model();
+    law_map_numbers();
+    law_slices();
+    law_desc_drop();
+    ErgoAllocStats st = ergo_alloc_stats();
+    if (st.live_blocks != 0u) {
+        OUT_LIT("FAIL ergo_map_test: blocks left live: ");
+        out_u64(st.live_blocks);
+        OUT_LIT("\n");
+        g_failures++;
+    }
+    if (g_failures != 0) {
+        OUT_LIT("ergo_map_test: ");
+        out_u64((uint64_t)g_failures);
+        OUT_LIT(" law case(s) failed\n");
+        return 1;
+    }
+    OUT_LIT("ergo_map_test: all laws hold\n");
+    return 0;
+}
