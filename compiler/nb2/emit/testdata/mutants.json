@@ -1142,6 +1142,18 @@
       "killers": [
         "compiler/nb2/emit:EmitSeqCapAgreesWithInterpAndRC"
       ]
+    },
+    {
+      "name": "emit-agg-eq-cycle-guard-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r6 (self-build cyclic KUnion/KRecord eq stack overflow)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitEqAt",
+      "from": "\tif k == mir.KSlice || inTypes(visiting, ty) {\n",
+      "to": "\tif k == mir.KSlice {\n",
+      "rule": "emitEqAt must delegate cyclic aggregate types to ensureEqFn instead of recursing inline until stack overflow.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggCyclicEqDoesNotOverflow"
+      ]
     }
   ]
 }
