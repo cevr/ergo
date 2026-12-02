@@ -33,7 +33,7 @@ pkgs="$*"
 kf_file=${NB2_KNOWN_FOUND_LAWS:-"$root/compiler/nb2/testdata/known-found-laws.txt"}
 log="$out/laws.out"
 rc=0
-"$out/nb2" laws -std "$root/std" -native-dir "$out/bin" "$@" >"$log" 2>&1 || rc=$?
+"$out/nb2" laws -by-cause -std "$root/std" -native-dir "$out/bin" "$@" >"$log" 2>&1 || rc=$?
 if ! grep -q '^laws holds ' "$log"; then
 	cat "$log"
 	if [ "$rc" -ne 0 ]; then exit "$rc"; fi

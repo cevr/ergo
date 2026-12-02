@@ -317,7 +317,8 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 		if ty.Key == "os.Exit" {
 			try exitReport(c, e, ty, base, at, write)
 		} else {
-			writeText(c, e, 2, "error: "+reportName(f.Name, ty)+"{", write)
+			// touched for POLY: named as the Go route names it.
+			writeText(c, e, 2, "error: "+mir.ShownName(ty, f.Name)+"{", write)
 			for j, fl in ty.Fields {
 				writeText(c, e, 2, (if j > 0 { " " } else { "" })+fl.Name+":", write)
 				try writeValue(c, e, fl.T, base, at+fl.Off, write)
@@ -330,20 +331,6 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 	}
 	e.Trap()
 	e.Place(ok)
-}
-
-// reportName is how runtime/v1's report names a failure type: its own
-// name when main's package declares it, else qualified by the last
-// element of its package path (fs.NotFound), as Go's %T does.
-func reportName(mainName string, ty mir.Type) string {
-	let dot = strings.LastIndex(ty.Key, ".")
-	let own = strings.LastIndex(mainName, ".")
-	if dot < 0 || own < 0 || ty.Key[0:dot] == mainName[0:own] {
-		return ty.Name
-	}
-	let pkg = ty.Key[0:dot]
-	let slash = strings.LastIndex(pkg, "/")
-	pkg[slash+1:pkg.Len()] + "." + ty.Name
 }
 
 // exitReport writes os.Exit's Message and a newline when it is not empty

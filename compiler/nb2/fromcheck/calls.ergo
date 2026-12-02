@@ -270,6 +270,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.None:
 		}
 		let rt = optType(pb, fb, se.X)
+		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
+			return try handleMethod(pb, fb, ce, se, rt, name)
+		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
 		}
