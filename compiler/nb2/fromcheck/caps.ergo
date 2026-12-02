@@ -100,7 +100,7 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 // capParams adds the capabilities of the needs row (of fb's package) as
 // parameters after the function's own, in capSlots' order.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
-	for c in try capSlots(pb, fb, row, fb.subst) {
+	for c in try capSlots(pb, fb.pkg, row, fb.subst) {
 		let l = newLocal(fb, c.t)
 		fb.caps = fb.caps.Put(c.key, l)
 		fb.params = fb.params + 1
@@ -110,14 +110,14 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 // capSlot is a capability a needs row passes: its key and its type.
 type capSlot { key string, t int }
 
-// capSlots is the capabilities of the needs row (of fb's package's pool,
+// capSlots is the capabilities of the needs row (of package at's pool,
 // its type parameters standing for subst), each once, ordered by key so
 // a caller and its callee agree whatever order the row was written in.
 // A row parameter (needs R) stands for its argument's capabilities: an
 // instance's row argument is rowOf their types; none when the body is
 // lowered uninstantiated.
-func capSlots(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
-	let s = fb.d.S
+func capSlots(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
+	let s = (try typedAt(pb, at)).S
 	let mut out = []capSlot{}
 	for t in capMembers(s, row) {
 		let mut got = []capSlot{}
@@ -133,7 +133,7 @@ func capSlots(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []cap
 				}
 			}
 		} else {
-			let c = try capOf(pb, fb.pkg, t)
+			let c = try capOf(pb, at, t)
 			got = got.Append(capSlot{key: c.key, t: try capType(pb, c)})
 		}
 		for g in got {
@@ -169,11 +169,11 @@ func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] 
 }
 
 // capArgs is the caller's capability of each of a callee's needs row (of
-// fb's package's pool, the callee's type parameters standing for subst),
+// package at's pool, the callee's type parameters standing for subst),
 // in capSlots' order.
-func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []int fails Refused {
+func capArgs(pb mut Pb, fb mut Fb, at int, row dense.ID[store.TKey], subst []int) []int fails Refused {
 	let mut out = []int{}
-	for c in try capSlots(pb, fb, row, subst) {
+	for c in try capSlots(pb, at, row, subst) {
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
 			out = out.Append(l.Value)
@@ -213,7 +213,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 }
 
 // capCallOf is the capability type the checker charged the call n to.
-func capCallOf(fb Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func capCallOf(fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
 	let ix = dense.SideOf(fb.capAt, pnode(fb, n))
 	if ix == 0 {
 		return option.None
@@ -239,7 +239,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		try provideAll(pb, fb, cl.Body, false)
 	case syntax.Name:
-		let t = optType(pb, *fb, arg)
+		let t = optType(pb, fb, arg)
 		if t >= 0 && pb.tab.Types[t].Kind == mir.KCap {
 			// A capability value (scope.InForce's): it is the capability.
 			let c = try capRefOf(pb, t)
@@ -248,7 +248,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			fb.caps = saved
 			return r
 		}
-		let (file, cd) = try namedContext(*fb, text(*fb, arg))
+		let (file, cd) = try namedContext(fb, text(fb, arg))
 		if dense.Unpack(cd.Fails) != option.None {
 			return refuse("with: a named context whose header fails")
 		}
@@ -264,7 +264,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		fb.file = sf
 		fb.p = sp
 	case _:
-		return refuse("with: a context of kind \(kindName(*fb, arg))")
+		return refuse("with: a context of kind \(kindName(fb, arg))")
 	}
 	let r = try valueOf(pb, fb, block, want)
 	fb.caps = saved
@@ -273,7 +273,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 
 // namedContext is the package's context declaration name: its file and
 // declaration.
-func namedContext(fb Fb, name string) (int, syntax.ContextDecl) fails Refused {
+func namedContext(fb mut Fb, name string) (int, syntax.ContextDecl) fails Refused {
 	for f, p in fb.d.K.Parsed {
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
@@ -298,7 +298,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 	case syntax.ContextBody as b:
 		b.Entries
 	case _:
-		return refuse("with: a context body of kind \(kindName(*fb, body))")
+		return refuse("with: a context body of kind \(kindName(fb, body))")
 	}
 	let mut add = Map[string, int]{}
 	for i in 0..syntax.Len(entries) {
@@ -306,7 +306,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 		case syntax.ContextEntry as x:
 			x
 		case _:
-			return refuse("with: an entry of kind \(kindName(*fb, syntax.Item(tr, entries, i)))")
+			return refuse("with: an entry of kind \(kindName(fb, syntax.Item(tr, entries, i)))")
 		}
 		let v = match dense.Unpack(e.Value) {
 		case option.Some as x:
@@ -315,12 +315,12 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 			return refuse("with: an entry of no value")
 		}
 		let keys = if named {
-			try providesAt(*fb, e.Key)
+			try providesAt(fb, e.Key)
 		} else {
 			if syntax.Len(e.Keys) > 0 {
 				return refuse("with: a context literal's entry of several keys")
 			}
-			[]dense.ID[store.TKey]{(try convAt(*fb, v)).To}
+			[]dense.ID[store.TKey]{(try convAt(fb, v)).To}
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
 		for t in keys {
@@ -335,7 +335,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 
 // providesAt is the capabilities the named context's entry whose first
 // key is key provides (the checker's Provides).
-func providesAt(fb Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
+func providesAt(fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
 	let at = pnode(fb, key)
 	for p in fb.d.T.Provides {
 		if p.Call == at {
@@ -347,7 +347,7 @@ func providesAt(fb Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails R
 
 // convAt is the operations conversion the checker recorded at the value
 // v (a provider going where a capability is wanted).
-func convAt(fb Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
+func convAt(fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
 	let at = pnode(fb, v)
 	for c in fb.d.T.Convs {
 		if c.At == at {
@@ -368,7 +368,7 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ct = try capType(pb, c)
 	let ops = try capOps(pb, c)
-	let pkgs = try providerPkgs(pb, *fb, c, pt)
+	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
@@ -384,7 +384,7 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 
 // providerPkgs is where a provider's functions may be: the package
 // declaring its type (by its key's path), the capability's and fb's.
-func providerPkgs(pb mut Pb, fb Fb, c capRef, pt int) []int fails Refused {
+func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 	let key = pb.tab.Types[pt].Key
 	let mut out = []int{}
 	let dot = strings.LastIndex(key, ".")

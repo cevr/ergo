@@ -21,17 +21,17 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	if trailing != option.None && ce.TrailingFunc {
 		return refuse("call: a trailing func literal")
 	}
-	let ix = dense.SideOf(fb.callAt, pnode(*fb, n))
+	let ix = dense.SideOf(fb.callAt, pnode(fb, n))
 	if ix == 0 {
 		match trailing {
 		case option.Some as b:
-			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && text(*fb, ce.Fun) == "with" {
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && text(fb, ce.Fun) == "with" {
 				return try withCall(pb, fb, n, ce, b.Value, want)
 			}
 		case option.None:
 		}
 		if trailing != option.None {
-			return refuse("call: trailing block of an unresolved call (\(kindName(*fb, ce.Fun)))")
+			return refuse("call: trailing block of an unresolved call (\(kindName(fb, ce.Fun)))")
 		}
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
@@ -48,7 +48,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
-	let (pkg, fi) = try calleeOf(pb, *fb, to.Callee)
+	let (pkg, fi) = try calleeOf(pb, fb, to.Callee)
 	let cd = try typedAt(pb, pkg)
 	let cf = cd.K.Fns[fi]
 	let s = fb.d.S
@@ -62,7 +62,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return refuse("call: \(argNodes.Len() + nblock) arguments for \(np) parameters")
 	}
 	let mut targs = []int{}
-	let ii = dense.SideOf(fb.instAt, pnode(*fb, n))
+	let ii = dense.SideOf(fb.instAt, pnode(fb, n))
 	if ii > 0 {
 		for a in fb.d.T.Insts[ii-1].Args {
 			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
@@ -79,16 +79,17 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		sub = targs
 	}
 	let mut args = []int{}
+	let mark = fb.backs.Len()
 	for i, an in argNodes {
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
-		args = args.Append(try exprTo(pb, fb, an, pt))
+		args = args.Append(try argTo(pb, fb, an, ops[i], pt))
 	}
 	match trailing {
 	case option.Some as b:
 		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
 	case option.None:
 	}
-	args = args.Concat(try capArgs(pb, fb, ops[np+2], sub))
+	args = args.Concat(try capArgs(pb, fb, fb.pkg, ops[np+2], sub))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
@@ -105,6 +106,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		i = mir.Ins{..i, B: h.label, C: h.local}
 	}
 	emit(fb, i)
+	afterCall(fb, mark)
 	d
 }
 
@@ -151,7 +153,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, rows: Map[string, nativert.Row]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -183,7 +185,7 @@ func instanceOf(pb mut Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string
 }
 
 // calleeOf is the package and function index of a resolved callee.
-func calleeOf(pb mut Pb, fb Fb, f expr.Fn) (int, int) fails Refused {
+func calleeOf(pb mut Pb, fb mut Fb, f expr.Fn) (int, int) fails Refused {
 	let dep = expr.DepOf(f)
 	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, fb.d.K.Deps[dep].Path) }
 	let cd = try typedAt(pb, pkg)
@@ -201,9 +203,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	let nargs = syntax.Len(ce.Args)
 	match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.Name:
-		let name = text(*fb, ce.Fun)
+		let name = text(fb, ce.Fun)
 		if nargs == 1 && slices.Contains(basicNames, name) {
-			let to = try typeOf(pb, *fb, n)
+			let to = try typeOf(pb, fb, n)
 			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
 			if fb.locals[x] == to {
 				return x
@@ -215,7 +217,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
 		}
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, ce.Fun)) {
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, ce.Fun)) {
 		case bind.Declared as dc:
 			if fb.vars.Get(dense.Index(dc.At)) != option.None {
 				return try valueCall(pb, fb, n, ce)
@@ -224,13 +226,13 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
-		let name = text(*fb, se.Sel)
-		match capCallOf(*fb, n) {
+		let name = text(fb, se.Sel)
+		match capCallOf(fb, n) {
 		case option.Some as t:
 			return try capCall(pb, fb, n, ce, t.Value, name)
 		case option.None:
 		}
-		let rt = optType(pb, *fb, se.X)
+		let rt = optType(pb, fb, se.X)
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
 		}
@@ -247,7 +249,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
-		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(*fb, ix.X) == "MakeSlice" {
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}
 		try valueCall(pb, fb, n, ce)

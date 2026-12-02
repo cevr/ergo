@@ -156,3 +156,37 @@ func TestErgoEditsKeepTheStage0Pin(t *testing.T) {
 		}
 	}
 }
+
+// The generator's inputs are the one target's closure (linux/amd64)
+// whatever the host's platform, so the stamp written on linux vouches on a
+// darwin host. Mutant linked-digest-host-platform.
+func TestGeneratorInputsIgnoreTheHost(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux, err := generatorInputs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOOS", "darwin")
+	t.Setenv("GOARCH", "arm64")
+	t.Setenv("CGO_ENABLED", "0")
+	mac, err := generatorInputs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(linux, mac) {
+		t.Errorf("a darwin/arm64 host lists other generator inputs than a linux one:\nonly on darwin: %v\nonly on linux: %v", minus(mac, linux), minus(linux, mac))
+	}
+}
+
+func minus(a, b []string) []string {
+	var out []string
+	for _, f := range a {
+		if !slices.Contains(b, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}

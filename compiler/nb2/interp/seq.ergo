@@ -1148,6 +1148,16 @@ func enterRC(h mut rcHeap, f mir.Func, ls mut []rv, counted []bool, lrefs mut []
 	}
 }
 
+// narrowRC is v as a value of the type ty: a float32 holds its float
+// rounded to single precision, as narrow does for the plain interpreter.
+func narrowRC(t mir.Table, ty int, v rv) rv {
+	let tt = t.Types[ty]
+	if tt.Kind == mir.KFloat && tt.Size == 4 {
+		return rv{..v, f: float64(float32(v.f))}
+	}
+	v
+}
+
 func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 	let f = h.p.Funcs[fi]
 	let tab = h.p.Types
@@ -1242,7 +1252,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 
 		if op == mir.OConst {
 			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { rv{..rvZero(), f: ins.F} } else { rvInt(ins.K) }
+			ls[ins.D] = if k == mir.KFloat { narrowRC(tab, f.Locals[ins.D], rv{..rvZero(), f: ins.F}) } else { rvInt(ins.K) }
 			continue
 		}
 		if op == mir.OStr {
@@ -1292,7 +1302,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
 			let dk = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(tab, f.Locals[ins.D], r.n)) } else { r }
+			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(tab, f.Locals[ins.D], r.n)) } else { narrowRC(tab, f.Locals[ins.D], r) }
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -1316,7 +1326,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			let res = convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+			let res = narrowRC(tab, f.Locals[ins.D], convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A]))
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -2628,7 +2638,7 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		rargs = rargs.Append(toRV(&h, f.Locals[i], a))
 	}
 	let r = callRC(&h, fi, rargs)
-	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg}
+	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg, Muts: []V{}}
 	if r.kind == RValue {
 		if f.Result != mir.TUnit {
 			res = Result{..res, V: fromRV(&h, f.Result, r.v)}
@@ -2639,10 +2649,19 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		res = Result{..res, V: fromRV(&h, fty, r.v)}
 		dropVal(&h, fty, r.v, "entry:fail")
 	}
+	let mut muts = []V{}
 	for pIdx in 0..r.muts.Len() {
 		if pIdx < f.MutArgs.Len() && f.MutArgs[pIdx] {
+			muts = muts.Append(fromRV(&h, f.Locals[pIdx], r.muts[pIdx]))
 			dropVal(&h, f.Locals[pIdx], r.muts[pIdx], "entry:mutout")
+		} else if pIdx < args.Len() {
+			muts = muts.Append(args[pIdx])
+		} else {
+			muts = muts.Append(zeroVal(p.Types, f.Locals[pIdx]))
 		}
+	}
+	if slices.Contains(f.MutArgs, true) {
+		res = Result{..res, Muts: muts}
 	}
 	let stats = RCStats{
 		LiveCells:   h.live,
@@ -2727,7 +2746,7 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
 	r.Kind == RValue && r.V.N == 13
 }
@@ -2772,7 +2791,7 @@ law SeqOpsMatchSemantics() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
 	r.Kind == RValue && r.V.N == 12
 }
