@@ -1,0 +1,215 @@
+// Package laws runs the repository's own top-level laws through compiler/nb2
+// (fromcheck -> mir -> mir-interp and native emit) as a Go-free semantic oracle.
+// Pure, monomorphic, non-equation, non-capability top-level laws are lowered by
+// fromcheck and judged over their inputs (exhaustively within the spec's finite
+// bounds, seeded otherwise). Refusals are counted by cause; disagreements report
+// the smallest failing input.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/syntax
+import filepath
+import fs
+import option
+import slices
+import strings
+
+// LoadError reports a failure discovering, reading, or parsing target packages.
+type LoadError { Why string }
+
+// Loaded is the checked program for a set of target packages, together with
+// the canonical import paths of those targets and the std native.externs rows.
+type Loaded {
+	Program load.Program,
+	Targets []string,
+	Rows    []nativert.Row,
+	StdDir  string,
+}
+
+func isBootstrapPkg(path string) bool {
+	path == "collections" || path == "option" || path == "core" || path == "prelude"
+}
+
+func existsFile(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!st.Dir
+}
+
+func existsDir(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	st.Dir
+}
+
+func walkTargetDirs(startDir string) []string needs fs.Files {
+	let mut out = []string{}
+	walkTargetDirsInto(startDir, startDir, &out)
+	out
+}
+
+func walkTargetDirsInto(root string, dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !driver.AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		if !existsDir(child) {
+			continue
+		}
+		if child != root && (existsFile(filepath.Join([]string{child, "ergo.mod"})) || existsFile(filepath.Join([]string{child, "go.mod"}))) {
+			continue
+		}
+		walkTargetDirsInto(root, child, out)
+	}
+}
+
+// ResolveStdDir locates the repository's std directory from explicit, or by
+// walking ancestors from workDir for a sibling or child std/builtin.ergo.
+func ResolveStdDir(explicit string, workDir string) string needs fs.Files {
+	let cleanWD = filepath.Clean(workDir)
+	if explicit != "" {
+		return filepath.Clean(filepath.AbsFrom(cleanWD, explicit))
+	}
+	let mut cur = cleanWD
+	for true {
+		let cand = filepath.Join([]string{cur, "std"})
+		if existsFile(filepath.Join([]string{cand, "builtin.ergo"})) {
+			return cand
+		}
+		if existsFile(filepath.Join([]string{cur, "builtin.ergo"})) {
+			return cur
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	""
+}
+
+func canonicalPath(dir string, stdDir string) string needs fs.Files {
+	let cleanDir = filepath.Clean(dir)
+	if stdDir != "" {
+		let cleanStd = filepath.Clean(stdDir)
+		if cleanDir == cleanStd {
+			return "prelude"
+		}
+		if strings.HasPrefix(cleanDir, cleanStd+"/") {
+			return cleanDir[cleanStd.Len()+1 : cleanDir.Len()]
+		}
+	}
+	match load.ModuleOf(cleanDir) {
+	case option.Some as m:
+		let modDir = filepath.Clean(m.Value.Dir)
+		if cleanDir == modDir {
+			return m.Value.Path
+		}
+		if strings.HasPrefix(cleanDir, modDir+"/") {
+			return m.Value.Path + cleanDir[modDir.Len():cleanDir.Len()]
+		}
+		return m.Value.Path
+	case option.None:
+		return filepath.Base(cleanDir)
+	}
+}
+
+func readPkg(dir string, path string) modcheck.Pkg fails LoadError needs fs.Files {
+	let files = driver.SourcesOf(dir)
+	let mut srcs = []modcheck.Source{}
+	for fp in files {
+		let text = fs.Files.ReadFile(fp) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return LoadError{Why: "cannot read \(fp)"}
+		}
+		let parsed = syntax.Parse(text)
+		if parsed.Failed {
+			return LoadError{Why: "parse error in \(fp): \(parsed.Line):\(parsed.Column) \(parsed.Message)"}
+		}
+		srcs = srcs.Append(modcheck.Source{Path: fp, Text: text, Parsed: parsed})
+	}
+	modcheck.Pkg{Path: path, Dir: dir, Files: srcs}
+}
+
+// LoadPackages discovers and loads targets relative to workDir, resolving std
+// packages from stdDir (or auto-discovered when stdDir is empty), and parses
+// std/native.externs when present.
+func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails LoadError needs fs.Files | modcheck.Expander {
+	let cleanWD = filepath.Clean(workDir)
+	let stdDir = ResolveStdDir(stdDir0, cleanWD)
+	let mut dirs = []string{}
+	let mut seenDir = Map[string, bool]{}
+	for raw in targets {
+		if raw == "..." || raw == "./..." || strings.HasSuffix(raw, "/...") {
+			let baseRel = if raw == "..." || raw == "./..." { "." } else { strings.TrimSuffix(raw, "/...") }
+			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
+			if !existsDir(startDir) {
+				return LoadError{Why: "target directory does not exist: \(raw)"}
+			}
+			for d in walkTargetDirs(startDir) {
+				if driver.HasErgoFiles(d) && seenDir.Get(d) == option.None {
+					seenDir = seenDir.Put(d, true)
+					dirs = dirs.Append(d)
+				}
+			}
+		} else {
+			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
+			if !existsDir(abs) {
+				return LoadError{Why: "target does not exist: \(raw)"}
+			}
+			if !driver.HasErgoFiles(abs) {
+				return LoadError{Why: "no .ergo files in target: \(raw)"}
+			}
+			if seenDir.Get(abs) == option.None {
+				seenDir = seenDir.Put(abs, true)
+				dirs = dirs.Append(abs)
+			}
+		}
+	}
+	let mut targetPaths = []string{}
+	let mut seenPath = Map[string, bool]{}
+	let mut pkgs = []modcheck.Pkg{}
+	for d in dirs {
+		let p = canonicalPath(d, stdDir)
+		if seenPath.Get(p) != option.None {
+			continue
+		}
+		seenPath = seenPath.Put(p, true)
+		targetPaths = targetPaths.Append(p)
+		if isBootstrapPkg(p) && stdDir != "" {
+			continue
+		}
+		pkgs = pkgs.Append(try readPkg(d, p))
+	}
+	targetPaths = slices.Sort(targetPaths)
+	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())
+	let res = modcheck.Diagnose(pkgs, diagnose, cleanWD, stdDir, 1, false)
+	let mut rows = []nativert.Row{}
+	if stdDir != "" {
+		let extPath = filepath.Join([]string{stdDir, "native.externs"})
+		let extText = fs.Files.ReadFile(extPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		if extText != "" {
+			rows = fromcheck.Rows(extText) catch {
+			case fromcheck.Refused as rf:
+				return LoadError{Why: rf.Why}
+			}
+		}
+	}
+	Loaded{Program: res.Prog, Targets: targetPaths, Rows: rows, StdDir: stdDir}
+}
