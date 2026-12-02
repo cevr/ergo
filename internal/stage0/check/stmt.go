@@ -586,6 +586,10 @@ func (c *checker) returnStmt(s *syntax.ReturnStmt) {
 				return
 			}
 		}
+		if s.Fail {
+			c.failStmt(s.Results[0], op)
+			return
+		}
 		if op.fallible() {
 			c.escape(s.Results[0], op.errs)
 			op.errs = nil
@@ -624,6 +628,23 @@ func (c *checker) returnStmt(s *syntax.ReturnStmt) {
 			c.assign(&op, results[i], "return")
 		}
 	}
+}
+
+// failStmt checks fail x (q106): x is a value of an error type, and the
+// function fails with it whatever its result type is; the written fail
+// decides, so Info.ReturnedValues records x as a failure.
+func (c *checker) failStmt(x syntax.Expr, op operand) {
+	if op.fallible() {
+		c.errorf(x, CodeType, "fail takes a failure value, and this expression can fail: handle its failures first with try or catch (rows.md, Error rows 4)")
+		return
+	}
+	row := c.errorValueRow(op.typ)
+	if row == nil || op.mode != modeValue {
+		c.errorf(x, CodeType, "fail takes a failure: a value of an error type, and this is %s (rows.md, Error rows 4)", op.typ)
+		return
+	}
+	c.pkg.Info.ReturnedValues[x] = false
+	c.escape(x, row)
 }
 
 // returnValue checks the success value of a return against the target's

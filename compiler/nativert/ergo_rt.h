@@ -373,9 +373,12 @@ void ergo_call_closure1(void *clo, const void *arg, void *out);
    member failure (of descriptor fail): go is 0 run, 1 Closed; wait writes
    the pair (int, E) at out: 0, or 1 and the failure at e_off. transform
    writes (int, []B, E) at out: 0 and the slice at s_off, or f's failure
-   tag and the failure (fail_size bytes) at e_off. */
-void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind);
-int64_t ergo_set_go(void *h, void *body);
+   tag and the failure (fail_size bytes) at e_off. A failure is kept as
+   E: when E is a union (poff, its payload offset, >= 0) its tag is byte
+   i of tags for the closure's failure i + 1, its payload the failure;
+   else (poff -1) E is the closure's one failure. */
+void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind, int64_t poff);
+int64_t ergo_set_go(void *h, void *body, uint64_t tags);
 void ergo_set_wait(void *out, void *h, uint64_t e_off);
 void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);
@@ -383,11 +386,11 @@ void ergo_set_drop_payload(void *h);
 /* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
    exit writes (int, E) at out: 0 done, or 1 and the failure at e_off;
    value moves the value (of descriptor t) out. */
-void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e);
+void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
-void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size);
+void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
    byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
