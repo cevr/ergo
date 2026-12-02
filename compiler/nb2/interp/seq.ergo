@@ -232,6 +232,10 @@ let rcKindIface = uint8(5)
 let rcKindRef = uint8(6)
 let rcKindRefPoisoned = uint8(7)
 
+// rcKindQueue is a queue's cell: elems its values, oldest first; capTys
+// [capacity, 1 once ended].
+let rcKindQueue = uint8(8)
+
 type rv {
 	n    int,
 	f    float64,
@@ -461,7 +465,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 	}
 	h.cells[id] = rcCell{..c, rc: 0, freed: true}
 	h.live = h.live - 1
-	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
 		for e in c.elems {
 			dropVal(h, c.elemTy, e, ctx)
 		}
@@ -519,7 +523,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 		return
 	}
 	h.cells[id] = rcCell{..c, shared: true}
-	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
 		for e in c.elems {
 			shareVal(h, c.elemTy, e, ctx)
 		}
@@ -979,6 +983,12 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
+	}
+	if strings.HasPrefix(name, "ergo_queue_") {
+		return try queueExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_redacted_") {
+		return try refExternRC(h, redactedAsRef(name), args, argTys, resTy)
 	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
