@@ -1101,7 +1101,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 	// holding a non-null secret payload (stub string pointer in the handle slot).
 	// Locals: 0: user ("alice"), 1: rawSecret ("SUPER-SECRET-TOKEN"), 2: secretH (redHandle), 3: secretR (redRec), 4: err (AuthErr)
 	let fMain = mir.Func{
-		Name:   "main",
+		Name:   "t.main",
 		Params: 0,
 		Locals: []int{mir.TString, mir.TString, redHandle, redRec, authErr},
 		Result: mir.TUnit,
