@@ -166,23 +166,14 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 		EdgeB:       [][]int{},
 	}
 	let mut fs = []mir.Func{f}
-	let mut remap = Map[int, int]{}
 	let mut code = []mir.Ins{}
 	let mut changed = false
 	for ins in f.Code {
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			changed = true
-			let target = match remap.Get(ins.A) {
-			case option.Some as idx:
-				idx.Value
-			case option.None:
-				let next = fs.Len()
-				let stub = if ins.A < snap.Funcs.Len() { snap.Funcs[ins.A] } else { dummy }
-				fs = fs.Append(stub)
-				remap = remap.Put(ins.A, next)
-				next
-			}
-			code = code.Append(mir.Ins{..ins, A: target})
+			let next = fs.Len()
+			fs = fs.Append(probeStubFor(snap, f, ins))
+			code = code.Append(mir.Ins{..ins, A: next})
 		} else {
 			code = code.Append(ins)
 		}
@@ -198,6 +189,58 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
 	}
 	option.None
+}
+
+func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
+	let name = if ins.A >= 0 && ins.A < snap.Funcs.Len() { snap.Funcs[ins.A].Name } else { "nb2.probe.callee" }
+	let mut locals = []int{}
+	let mut muts = []bool{}
+	for x in ins.Xs {
+		let ty = if x >= 0 && x < f.Locals.Len() { f.Locals[x] } else { mir.TInt }
+		locals = locals.Append(ty)
+		muts = muts.Append(false)
+	}
+	let mut res = mir.TUnit
+	let mut failset = []int{}
+	if ins.Op == mir.OCall {
+		if ins.D >= 0 && ins.D < f.Locals.Len() {
+			res = f.Locals[ins.D]
+		}
+		if ins.B >= 0 && ins.C >= 0 && ins.C < f.Locals.Len() {
+			failset = snap.Types.Types[f.Locals[ins.C]].Variants
+		}
+	} else {
+		if ins.D >= 0 && ins.D < f.Locals.Len() {
+			let ft = snap.Types.Types[f.Locals[ins.D]]
+			if ft.Kind == mir.KFunc {
+				for pt in ft.Params {
+					locals = locals.Append(pt)
+					muts = muts.Append(false)
+				}
+				res = ft.Elem
+			}
+		}
+	}
+	let params = locals.Len()
+	let mut retArg = -1
+	if res != mir.TUnit {
+		retArg = locals.Len()
+		locals = locals.Append(res)
+	}
+	mir.Func{
+		Name:        name,
+		Params:      params,
+		Locals:      locals,
+		Result:      res,
+		Fails:       failset,
+		Code:        []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: retArg, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:      0,
+		MutArgs:     muts,
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
 }
 
 func groupCauses(refusals []Refusal) []CauseRow {
