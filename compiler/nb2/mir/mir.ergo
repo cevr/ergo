@@ -93,17 +93,36 @@ let OFuncRef = uint8(27)
 let OCallValue = uint8(28)
 let OIsFail = uint8(29)
 
-// ops: POLY (numbered from 64; append only)
+// ops: SEQ
+let OMapLit = uint8(64)
+let OMapHas = uint8(65)
+let OMapGet = uint8(66)
+let OMapPut = uint8(67)
+let OMapDelete = uint8(68)
+let OMapNext = uint8(69)
+let OMapKeyAt = uint8(70)
+let OMapValAt = uint8(71)
+let OSliceRepeat = uint8(72)
+let OSliceClone = uint8(73)
+let OSliceMake = uint8(74)
+let OSliceTakeAt = uint8(75)
+let OStringBytes = uint8(76)
+let OBytesText = uint8(77)
+let OBytesAppendStr = uint8(78)
+let OBytesAppendFrom = uint8(79)
+let OSliceGrow = uint8(80)
+
+// ops: POLY (numbered from 96; append only)
 
 // OClosure D A Xs: a closure of function A over the locals Xs (its
 // captures, which A takes ahead of its own parameters).
-let OClosure = uint8(64)
+let OClosure = uint8(96)
 
 // OCallClo D A Xs: a call of the function value A (a closure, or an
 // OFuncRef's function) with Xs after its captures; on a failure, its
 // index into the callee's set and value land in local C as the failure
 // union and control goes to label B (B < 0: the failure is unhandled).
-let OCallClo = uint8(65)
+let OCallClo = uint8(97)
 
 // Binary operators (OBin's C).
 let BAdd = 1
