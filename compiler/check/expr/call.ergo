@@ -350,12 +350,13 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				expr(s, k, t, inner, Unsure)
 			}
 		}
-		match dense.Unpack(c.Trailing) {
+		// with … { body } is its body's value (with context too).
+		return match dense.Unpack(c.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
-			expr(s, k, t, b.Value, Unsure)
+			blockValue(s, k, t, b.Value)
 		case option.None:
+			option.None
 		}
-		return option.None
 	}
 	let (blocked, bt) = trailingCall(s, k, t, x, c, callee, n, indexed)
 	if blocked {
@@ -1624,4 +1625,30 @@ func unsetDiag(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], m
 	let rtStr = typeText(*s, k, *t, rt)
 	let them = if missing.Len() == 1 { "it" } else { "them" }
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
+}
+
+// WithBodiesHaveTheirValue: with context { … } { body } is its body's
+// value, so the local it binds and every call in it are typed, as the Go
+// checker types them (a with's value is its block's tail).
+law WithBodiesHaveTheirValue(n int) {
+	let src = "type Store { Get() int }\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\nfunc g(n int) int { n + \(n % 5) }\n\nfunc f(p int) int {\n\tlet v = with context { Store: Free{n: p} } {\n\t\tg(Store.Get())\n\t}\n\tv + 1\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KCallExpr || kd == syntax.KBinaryExpr {
+			calls = calls + 1
+			if !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+				return false
+			}
+		}
+	}
+	calls == 5
 }
