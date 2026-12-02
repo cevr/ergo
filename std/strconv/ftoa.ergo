@@ -21,20 +21,49 @@ func FormatFloat(f float64, fmt byte, prec int) string {
 	utf8.String(ftoa(MakeSlice[byte](room), f, fmt, prec))
 }
 
+// shortest is dst with the fewest digits that read back as
+// mant * 2^(exp-mantBits) appended in format fmt, for a float of mantBits
+// mantissa bits whose least normal exponent is minExp (shortFloat).
+func shortest(dst []byte, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt byte) []byte {
+	let mut buf = [32]byte{}
+	let mut dp = 0
+	let mut nd = 0
+	let mut digits = -1
+	if mant != uint64(0) {
+		let s = 64 - bits.Len64(mant)
+		let (d, p) = shortFloat(mant<<uint64(s), exp-s-mantBits, mantBits, minExp)
+		let n = numDigits(d)
+		nd = putDigits(&buf, d, n)
+		dp = n + p
+		if fmt == 'e' || fmt == 'E' {
+			digits = if nd > 1 { nd - 1 } else { 0 }
+		} else if fmt == 'f' {
+			digits = if nd > dp { nd - dp } else { 0 }
+		} else if fmt == 'g' || fmt == 'G' {
+			digits = nd
+		}
+	}
+	fmtEFG(dst, neg, buf[0:32], dp, nd, digits, fmt, true)
+}
+
 // formatFloatGo is Go's strconv.FormatFloat(f, fmt, prec, bitSize), the
 // native body of its import go form. bitSize 64 is FormatFloat. bitSize
 // 32 formats float32(f): a precision of digits rounds the same exact
-// value, and 'b' writes the float32's own mantissa and exponent. The
-// shortest float32 text (prec -1 in 'e', 'E', 'f', 'g' or 'G') has no
-// body yet: a defect that names it, an interim limit until the float32
-// shortest search is ported.
-func formatFloatGo(f float64, fmt byte, prec int, bitSize int) string {
+// value, 'b' writes the float32's own mantissa and exponent, and the
+// shortest text is the fewest digits that read back as the float32 (Go's
+// shortFloat[float32]). Another bitSize dies with Go's panic text.
+func formatFloatGo(f float64, fmt byte, prec int, bitSize int) string defects {
 	if bitSize == 64 {
 		return FormatFloat(f, fmt, prec)
 	}
 	if bitSize != 32 {
-		Unreachable("strconv: illegal AppendFloat/FormatFloat bitSize")
+		die "strconv: illegal FormatFloat bitSize"
 	}
+	formatFloat32(f, fmt, prec)
+}
+
+// formatFloat32 is Go's strconv.FormatFloat(f, fmt, prec, 32).
+func formatFloat32(f float64, fmt byte, prec int) string {
 	let x = float64(float32(f))
 	let b = math.Float32bits(float32(f))
 	let biased = int(b>>uint32(23)) & 0xFF
@@ -45,23 +74,24 @@ func formatFloatGo(f float64, fmt byte, prec int, bitSize int) string {
 		return utf8.String(fmtB(MakeSlice[byte](24), b>>uint32(31) != uint32(0), mant, exp-23))
 	}
 	if prec < 0 && biased != 0xFF && (fmt == 'e' || fmt == 'E' || fmt == 'f' || fmt == 'g' || fmt == 'G') {
-		Unreachable("strconv: the shortest text of a float32 has no native body yet")
+		let frac = uint64(b & ((uint32(1) << uint32(23)) - uint32(1)))
+		let exp = if biased == 0 { 1 - 127 } else { biased - 127 }
+		let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(23)) }
+		return utf8.String(shortest(MakeSlice[byte](24), b>>uint32(31) != uint32(0), mant, exp, 23, -189, fmt))
 	}
 	FormatFloat(x, fmt, prec)
 }
 
-// FormatFloat32AgreesWithGo: formatFloatGo of bitSize 32 writes Go's
-// text, on floats drawn as any 32 bits, outside the shortest forms it
-// does not write yet.
-law FormatFloat32AgreesWithGo(b uint32, k int, p int) {
+// FormatFloat32AgreesWithGo: formatFloat32 writes Go's
+// text, on floats drawn as any 32 bits and on float64s that round to a
+// float32, every format and precision.
+law FormatFloat32AgreesWithGo(b uint32, k int, p int, g uint64) {
 	let f = float64(math.Float32frombits(b))
 	let fmt = verbOf(k)
 	let prec = precOf(p)
-	if prec < 0 && f == f && !math.IsInf(f, 0) && (fmt == 'e' || fmt == 'E' || fmt == 'f' || fmt == 'g' || fmt == 'G') {
-		return true
-	}
-	assert formatFloatGo(f, fmt, prec, 32) == strconv.FormatFloat(f, fmt, prec, 32)
-	assert formatFloatGo(f, fmt, prec, 64) == strconv.FormatFloat(f, fmt, prec, 64)
+	let h = math.Float64frombits(g)
+	assert formatFloat32(h, fmt, prec) == strconv.FormatFloat(h, fmt, prec, 32)
+	assert formatFloat32(f, fmt, prec) == strconv.FormatFloat(f, fmt, prec, 32)
 	true
 }
 
@@ -85,26 +115,7 @@ func ftoa(dst []byte, f float64, fmt byte, prec int) []byte {
 	} else if fmt == 'x' || fmt == 'X' {
 		fmtX(dst, prec, fmt, neg, mant, exp)
 	} else if prec < 0 {
-		// The fewest digits that read back as mant * 2^(exp-52).
-		let mut buf = [32]byte{}
-		let mut dp = 0
-		let mut nd = 0
-		let mut digits = -1
-		if mant != uint64(0) {
-			let s = 64 - bits.Len64(mant)
-			let (d, p) = shortFloat(mant<<uint64(s), exp-s-52)
-			let n = numDigits(d)
-			nd = putDigits(&buf, d, n)
-			dp = n + p
-			if fmt == 'e' || fmt == 'E' {
-				digits = if nd > 1 { nd - 1 } else { 0 }
-			} else if fmt == 'f' {
-				digits = if nd > dp { nd - dp } else { 0 }
-			} else if fmt == 'g' || fmt == 'G' {
-				digits = nd
-			}
-		}
-		fmtEFG(dst, neg, buf[0:32], dp, nd, digits, fmt, true)
+		shortest(dst, neg, mant, exp, 52, -1085, fmt)
 	} else {
 		// mant * 2^(exp-52) rounded to prec digits: by unrounded scaling
 		// up to 18 digits, past them from the exact decimal.

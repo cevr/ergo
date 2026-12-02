@@ -128,10 +128,22 @@
       "name": "formatfloat32-b-exponent",
       "origin": "wf10 NB2-FRONT-POLY r3",
       "file": "std/strconv/ftoa.ergo",
-      "decl": "formatFloatGo",
+      "decl": "formatFloat32",
       "from": "mant, exp-23))",
       "to": "mant, exp-22))",
       "rule": "'b' of a float32 writes its own exponent less 23, as Go's FormatFloat(f, 'b', -1, 32).",
+      "killers": [
+        "std/strconv:law:FormatFloat32AgreesWithGo"
+      ]
+    },
+    {
+      "name": "formatfloat32-shortest-minexp",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/strconv/ftoa.ergo",
+      "decl": "formatFloat32",
+      "from": "mant, exp, 23, -189, fmt))",
+      "to": "mant, exp, 23, -1085, fmt))",
+      "rule": "The shortest float32 text uses float32's least normal exponent (-189), as Go's shortFloat[float32].",
       "killers": [
         "std/strconv:law:FormatFloat32AgreesWithGo"
       ]
