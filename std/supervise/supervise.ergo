@@ -1,9 +1,18 @@
+// Package supervise restarts a group of tasks when a member crashes
+// (Erlang/OTP's supervisors; docs/spec/stdlib.md, Tasks and supervision):
+// Supervise runs a group under a Supervision, whose Strategy says which
+// members a crash restarts, whose Intensity caps the restarts in a time,
+// and whose Backoff (a schedule.Schedule) says how long to wait before
+// each; Decide is that answer as a pure function. NewSupervisedSet is a
+// tasks.Set whose members restart by the same answer.
+
 import option
 import queue
 import schedule
 import scope
 import sync
 import task
+import tasks
 import testing
 import time
 
@@ -167,7 +176,7 @@ func stopAllReverse(slots sync.Ref[[]memberSlot]) {
 	}
 }
 
-func spawnMember[E, R](set Set[superviseNoFail], slots sync.Ref[[]memberSlot], box exitBox, failures sync.Ref[[]func() fails E], j int, block own func() fails E needs R) needs R {
+func spawnMember[E, R](set tasks.Set[superviseNoFail], slots sync.Ref[[]memberSlot], box exitBox, failures sync.Ref[[]func() fails E], j int, block own func() fails E needs R) needs R {
 	let stop = sync.NewLatch()
 	let ended = sync.NewLatch()
 	let started = sync.NewLatch()
@@ -177,16 +186,16 @@ func spawnMember[E, R](set Set[superviseNoFail], slots sync.Ref[[]memberSlot], b
 		out[j] = memberSlot{running: true, finished: false, inc: next, stop: stop, ended: ended}
 		(next, out)
 	})
-	Go(set, func() needs R {
+	tasks.Go(set, func() needs R {
 		scope.OnExit() {
 			let _ = sync.Open(started)
 			let _ = sync.Open(ended)
 		}
 		let inner = task.Go() {
-			let pair = NewSet[stopRequested](FailFast)
+			let pair = tasks.NewSet[stopRequested](tasks.FailFast)
 			let blockErr = sync.NewRef[option.Option[func() fails E]](option.None)
 			let blockDone = sync.NewRef[bool](false)
-			Go(pair, func() fails stopRequested needs R {
+			tasks.Go(pair, func() fails stopRequested needs R {
 				let _ = sync.Open(started)
 				block() catch {
 				case err:
@@ -196,13 +205,13 @@ func spawnMember[E, R](set Set[superviseNoFail], slots sync.Ref[[]memberSlot], b
 				blockDone.Set(true)
 				return stopRequested
 			}) catch {
-			case Closed:
+			case tasks.Closed:
 			}
-			Go(pair, func() fails stopRequested {
+			tasks.Go(pair, func() fails stopRequested {
 				sync.Await(stop)
 				return stopRequested
 			}) catch {
-			case Closed:
+			case tasks.Closed:
 			}
 			pair.Wait() catch {
 			case stopRequested:
@@ -231,7 +240,7 @@ func spawnMember[E, R](set Set[superviseNoFail], slots sync.Ref[[]memberSlot], b
 			pushExit(box, memberEvent{member: j, inc: inc, kind: 3, reason: "", failIdx: idx})
 		}
 	}) catch {
-	case Closed:
+	case tasks.Closed:
 		let _ = sync.Open(started)
 		let _ = sync.Open(ended)
 	}
@@ -256,7 +265,7 @@ func Supervise[E, R](s Supervision, members []func() fails E needs R) fails E | 
 		return
 	}
 	let origin = time.Clock.Now()
-	let set = NewSet[superviseNoFail](FailFast)
+	let set = tasks.NewSet[superviseNoFail](tasks.FailFast)
 	let box = newExitBox()
 	let failures = sync.NewRef[[]func() fails E]([]func() fails E{})
 	let mut initSlots = []memberSlot{}
@@ -692,47 +701,74 @@ law CallerStopDrainsCleanup() {
 	}
 }
 
+// crashUpTo counts a run in runs and has a defect while runs is at most times.
+func crashUpTo(runs sync.Ref[int], times int) {
+	if incRef(runs) <= times {
+		triggerDefect()
+	}
+}
+
+// SetRestartUsesDecide: under tasks.Restart{Limit}, a member's body runs
+// again after a defect, Limit times for each member apart, and the defect
+// after them ends the Set; a Set supervised by LimitPolicy(Limit) through
+// Decide does the same, run for run. In each, one member crashes Limit
+// times, one Limit-1 times, and a third, on a Set of its own, always.
 law SetRestartUsesDecide(k int) {
 	let limit = 1 + (k%3+3)%3
-	let r0 = sync.NewRef[int](0)
-	let r1 = sync.NewRef[int](0)
-	let set = NewSet(Restart{Limit: limit})
-	Go(set, func() {
-		let run = incRef(r0)
-		if run <= limit {
-			triggerDefect()
+	let c = testing.NewVirtualClock(0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let r0 = sync.NewRef[int](0)
+		let r1 = sync.NewRef[int](0)
+		let set = tasks.NewSet(tasks.Restart{Limit: limit})
+		tasks.Go(set, func() { crashUpTo(r0, limit) }) catch {
+		case tasks.Closed:
 		}
-	}) catch {
-	case Closed:
-	}
-	Go(set, func() {
-		let run = incRef(r1)
-		if run < limit {
-			triggerDefect()
+		tasks.Go(set, func() { crashUpTo(r1, limit-1) }) catch {
+		case tasks.Closed:
 		}
-	}) catch {
-	case Closed:
-	}
-	set.Wait()
-	let rOver = sync.NewRef[int](0)
-	let over = task.Go() {
-		let s = NewSet(Restart{Limit: limit})
-		Go(s, func() {
-			let _ = incRef(rOver)
-			triggerDefect()
-		}) catch {
-		case Closed:
+		set.Wait()
+		let over = sync.NewRef[int](0)
+		let ended = task.Go() {
+			let s = tasks.NewSet(tasks.Restart{Limit: limit})
+			tasks.Go(s, func() { crashUpTo(over, limit+1) }) catch {
+			case tasks.Closed:
+			}
+			s.Wait()
+			0
 		}
-		s.Wait()
-		0
+		let defected = match task.ExitOf(ended) {
+		case task.Defected:
+			true
+		case _:
+			false
+		}
+		let r0D = sync.NewRef[int](0)
+		let r1D = sync.NewRef[int](0)
+		let setD = NewSupervisedSet(LimitPolicy(limit))
+		tasks.Go(setD, func() { crashUpTo(r0D, limit) }) catch {
+		case tasks.Closed:
+		}
+		tasks.Go(setD, func() { crashUpTo(r1D, limit-1) }) catch {
+		case tasks.Closed:
+		}
+		setD.Wait()
+		let overD = sync.NewRef[int](0)
+		let endedD = task.Go() {
+			let s = NewSupervisedSet(LimitPolicy(limit))
+			tasks.Go(s, func() { crashUpTo(overD, limit+1) }) catch {
+			case tasks.Closed:
+			}
+			s.Wait()
+			0
+		}
+		let defectedD = match task.ExitOf(endedD) {
+		case task.Defected:
+			true
+		case _:
+			false
+		}
+		r0.Get() == limit+1 && r1.Get() == limit && defected && over.Get() == limit+1 && r0D.Get() == r0.Get() && r1D.Get() == r1.Get() && defectedD && overD.Get() == over.Get()
 	}
-	let defected = match task.ExitOf(over) {
-	case task.Defected:
-		true
-	case _:
-		false
-	}
-	r0.Get() == limit+1 && r1.Get() == limit && defected && rOver.Get() == limit+1
 }
 
 law SetSupervisedFollowsDecide(k int) {
@@ -744,7 +780,7 @@ law SetSupervisedFollowsDecide(k int) {
 	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
 		let start = time.Clock.Now()
 		let set = NewSupervisedSet(policy)
-		Go(set, func() needs time.Scheduler | time.Clock {
+		tasks.Go(set, func() needs time.Scheduler | time.Clock {
 			let run = incRef(runs)
 			let at = time.Clock.Now().Sub(start)
 			times.Update(func(xs []duration) []duration { xs.Append(at) })
@@ -756,7 +792,7 @@ law SetSupervisedFollowsDecide(k int) {
 				triggerDefect()
 			}
 		}) catch {
-		case Closed:
+		case tasks.Closed:
 		}
 		set.Wait()
 		times.Get() == []duration{0s, 1s, 3s, 14s} && time.Clock.Now().Sub(start) == 14s
@@ -768,17 +804,17 @@ law SetSupervisedFollowsDecide(k int) {
 		let start = time.Clock.Now()
 		let t = task.Go() {
 			let set = NewSupervisedSet(policy)
-			Go(set, func() needs time.Scheduler {
+			tasks.Go(set, func() needs time.Scheduler {
 				scope.OnExit() { let _ = incRef(siblingCleaned) }
 				time.Scheduler.Sleep(1h)
 			}) catch {
-			case Closed:
+			case tasks.Closed:
 			}
-			Go(set, func() {
+			tasks.Go(set, func() {
 				let _ = incRef(burstRuns)
 				triggerDefect()
 			}) catch {
-			case Closed:
+			case tasks.Closed:
 			}
 			set.Wait()
 			0
@@ -792,3 +828,20 @@ law SetSupervisedFollowsDecide(k int) {
 	}
 	slid && gaveUp
 }
+
+// NewSupervisedSet is an empty Set whose members restart after a defect
+// according to s (Intensity and Backoff through Decide), sleeping any
+// positive backoff on Scheduler before running the member again. A typed
+// failure, or a defect that Decide answers GiveUp, ends the Set as under
+// tasks.FailFast.
+func NewSupervisedSet[E](s Supervision) tasks.Set[E] needs time.Scheduler | time.Clock {
+	let origin = time.Clock.Now()
+	let hist = sync.NewRef[Map[int, []duration]](Map[int, []duration]{})
+	newSupervisedSet(func(id int) duration needs time.Clock {
+		let now = time.Clock.Now().Sub(origin)
+		waitOrGiveUp(nextRestartFor(s, hist, id, now))
+	})
+}
+
+extern go github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet func newSupervisedSet[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler
+
