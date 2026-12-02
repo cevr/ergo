@@ -1092,10 +1092,15 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 
 func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
 
-func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
+// collectMutOuts is the mut parameters' values at a return: the
+// parameters in the plain form, the return's Xs (their last names) in SSA.
+func collectMutOuts(h mut rcHeap, f mir.Func, fin []int, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
 	let mut out = []rv{}
-	for p in 0..f.Params {
-		if p < f.MutArgs.Len() && f.MutArgs[p] {
+	let mut n = 0
+	for q in 0..f.Params {
+		if q < f.MutArgs.Len() && f.MutArgs[q] {
+			let p = if n < fin.Len() { fin[n] } else { q }
+			n = n + 1
 			if counted[p] {
 				if (*lrefs)[p] < 0 {
 					rcErr(h, "mut-out-after-drop local \(p) in \(ctx)")
@@ -1115,9 +1120,19 @@ func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut
 	out
 }
 
-func writeMutOuts(callee mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
-	for i, x in ins.Xs {
+// writeMutOuts writes the callee's mut parameters back: into the
+// arguments in the plain form, into the call's new names (dst, mir.OutsAt)
+// in SSA.
+func writeMutOuts(callee mir.Func, ins mir.Ins, dst []int, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
+	let mut n = 0
+	for i, a in ins.Xs {
 		if i < callee.MutArgs.Len() && callee.MutArgs[i] && i < muts.Len() {
+			let x = if n < dst.Len() { dst[n] } else { a }
+			n = n + 1
+			// In SSA the old name's reference moved into the call.
+			if x != a && counted[a] {
+				(*lrefs)[a] = 0
+			}
 			(*ls)[x] = muts[i]
 			if counted[x] {
 				(*lrefs)[x] = 1
@@ -1387,7 +1402,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if r.kind == RDefect {
 				return r
 			}
-			writeMutOuts(h.p.Funcs[ins.A], ins, &ls, counted, &lrefs, r.muts)
+			writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), &ls, counted, &lrefs, r.muts)
 			if r.kind == RFail {
 				if ins.B < 0 {
 					return rcDefect("nb2 interp: unhandled failure")
@@ -1849,7 +1864,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				retV = ls[ins.A]
 			}
-			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			let muts = collectMutOuts(h, f, ins.Xs, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at return in \(ctx)")
@@ -1870,7 +1885,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 			}
 			let failV = ls[ins.A]
-			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			let muts = collectMutOuts(h, f, ins.Xs, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at fail in \(ctx)")
@@ -2649,7 +2664,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		return rcDefect("nb2 interp rc: unknown op \(op)")
 	}
-	let muts = collectMutOuts(h, f, ls, counted, &lrefs, f.Name)
+	let muts = collectMutOuts(h, f, []int{}, ls, counted, &lrefs, f.Name)
 	for i in 0..nl {
 		if counted[i] && lrefs[i] > 0 {
 			rcErr(h, "unreleased local \(i) at end of \(f.Name)")
@@ -2793,8 +2808,9 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -2838,8 +2854,9 @@ law SeqOpsMatchSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})

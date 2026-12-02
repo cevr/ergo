@@ -1,3 +1,5 @@
+import slices
+
 // Verify checks a function in SSA form and gives what is wrong (empty:
 // valid): every block ends in its one terminator and its labels exist;
 // every local is defined once; every use is dominated by its definition
@@ -51,7 +53,7 @@ func Verify(p Program, fi int) []string {
 			}
 		}
 		for i in blk.Start..blk.End {
-			for d in Defs(f.Code[i]) {
+			for d in Defs(f.Code[i]).Concat(OutsAt(f, i)) {
 				if d < 0 || d >= n || defB[d] >= 0 {
 					errs = errs.Append("\(f.Name): local \(d) defined twice (at \(i))")
 				} else {
@@ -115,6 +117,63 @@ func Verify(p Program, fi int) []string {
 			}
 		}
 	}
+	// A call writes back its mut arguments: their old names are dead after
+	// it (on its exits, in its block after it, and everywhere it reaches).
+	for blk in bs {
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			let olds = mutArgNames(p, x)
+			if olds.Len() != OutsAt(f, i).Len() {
+				errs = errs.Append("\(f.Name): call at \(i) passes \(olds.Len()) mut arguments and names \(OutsAt(f, i).Len()) after it")
+				continue
+			}
+			if olds.Len() == 0 {
+				continue
+			}
+			for u in olds {
+				let mut bad = slices.Contains(f.EdgeA[i].Concat(f.EdgeB[i]), u)
+				for j in i+1..blk.End {
+					bad = bad || slices.Contains(Uses(f.Code[j]), u)
+				}
+				// The blocks after the call, up to one that defines u anew (a loop
+				// back to u's definition starts a new value).
+				let mut seen = boolsOf(nb)
+				let mut work = []int{}
+				for l in Succs(f.Code[blk.End-1]) {
+					work = work.Append(at[l])
+				}
+				for work.Len() > 0 {
+					let c = work[work.Len()-1]
+					work = work[0 : work.Len()-1]
+					if seen[c] || c == defB[u] {
+						continue
+					}
+					seen[c] = true
+					for j in bs[c].Start..bs[c].End {
+						bad = bad || slices.Contains(Uses(f.Code[j]), u) || slices.Contains(f.EdgeA[j], u) || slices.Contains(f.EdgeB[j], u)
+					}
+					for l in Succs(f.Code[bs[c].End-1]) {
+						work = work.Append(at[l])
+					}
+				}
+				if bad {
+					errs = errs.Append("\(f.Name): \(u), passed to a mut parameter at \(i), is read after the call")
+				}
+			}
+		}
+	}
+	// A return or failure reads each mut parameter's last name.
+	let mut nmut = 0
+	for q, m in f.MutArgs {
+		if m && q < f.Params {
+			nmut = nmut + 1
+		}
+	}
+	for i, x in f.Code {
+		if (x.Op == ORet || x.Op == OFail) && x.Xs.Len() != nmut {
+			errs = errs.Append("\(f.Name): return at \(i) gives back \(x.Xs.Len()) of \(nmut) mut parameters")
+		}
+	}
 	// Uses.
 	for b, blk in bs {
 		if !reach[b] {
@@ -131,7 +190,8 @@ func Verify(p Program, fi int) []string {
 					errs = errs.Append("\(f.Name): use of undefined local \(u) at \(i)")
 					continue
 				}
-				let own = call && (u == x.D || u == x.C)
+				// A call's result, failure and mut arguments' new names reach its edges.
+				let own = call && (u == x.D || u == x.C) || !slices.Contains(used, u) && slices.Contains(OutsAt(f, i), u)
 				let ok = if defB[u] == b { defI[u] < i || own } else { dom[b*nb+defB[u]] }
 				if !ok {
 					errs = errs.Append("\(f.Name): use of \(u) at \(i) not dominated by its definition")
@@ -204,3 +264,9 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 }
 
 func tyOf(f Func, l int) int { if l >= 0 && l < f.Locals.Len() { f.Locals[l] } else { -1 } }
+
+// OutsAt is the names the instruction at gives its mut arguments.
+func OutsAt(f Func, at int) []int { if at < f.Outs.Len() { f.Outs[at] } else { []int{} } }
+
+// mutArgNames is the locals the call x passes to mut parameters.
+func mutArgNames(p Program, x Ins) []int { mutLocals(p.Funcs, x) }
