@@ -373,7 +373,8 @@ func Bootstrapped(boot []load.Unit, threads int) ([]load.Unit, []types.Ext, []ty
 
 // PreludeReturnsTypedOptions: with std's bootstrap packages, a Map read
 // m.Get(k) has a type (the prelude's Get returns option's Option), so no
-// expression of a checked package is left with the invalid type.
+// expression of a checked package is left with the invalid type, and it
+// is the option.Option[T] a package importing option names (isSome).
 law PreludeReturnsTypedOptions(n int) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/ws/app"} {
@@ -385,7 +386,7 @@ law PreludeReturnsTypedOptions(n int) {
 		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
 		"extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]\n",
 		"type Console {\n\tPrintln(line string),\n}\n",
-		"func F(m Map[int, int]) int {\n\tmatch m.Get(\(n)) {\n\tcase Some as s:\n\t\ts.Value\n\tcase None:\n\t\t0\n\t}\n}\n",
+		"import option\n\nfunc F(m Map[int, int]) int {\n\tmatch m.Get(\(n)) {\n\tcase Some as s:\n\t\ts.Value\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc isSome[T](o option.Option[T]) bool {\n\tmatch o {\n\tcase option.Some:\n\t\ttrue\n\tcase option.None:\n\t\tfalse\n\t}\n}\n\nfunc G(m Map[int, int]) bool { isSome(m.Get(\(n))) }\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }

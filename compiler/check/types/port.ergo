@@ -48,9 +48,12 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 		return portNamed(s, deps, foreign, path, store.TypeNameText(ds, store.ArgOf(ds, dt)), []dense.ID[store.TKey]{})
 	}
 	if kind == store.KForeign {
+		// A dependency's foreign type (the prelude's Option) is the
+		// declaration it names: the importer's own import of it when it
+		// has one, so option.Option[T] and the prelude's Option[T] are
+		// one type, as in the Go checker; else its foreign entry.
 		let f = sourceForeign[store.ArgOf(ds, dt)]
-		let at = portForeign(foreign, f.Path, f.Name)
-		return if at >= 0 && f.Path != "-" { option.Some{Value: store.TForeign(s, at)} } else { option.None }
+		return portNamed(s, deps, foreign, f.Path, f.Name, []dense.ID[store.TKey]{})
 	}
 	let mut ops = []dense.ID[store.TKey]{}
 	for o in store.OperandsOf(ds, dt) {
@@ -99,8 +102,7 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 		let o = store.OriginOfType(ds, dt)
 		if int(o.Import) == store.ForeignBit {
 			let f = sourceForeign[int(o.Decl)]
-			let at = portForeign(foreign, f.Path, f.Name)
-			return if at >= 0 && f.Path != "-" { option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(at)}, ops)} } else { option.None }
+			return portNamed(s, deps, foreign, f.Path, f.Name, ops)
 		}
 		if o.Import == uint32(0) {
 			return portNamed(s, deps, foreign, path, store.DeclText(ds, int(o.Decl)), ops)

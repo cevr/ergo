@@ -437,10 +437,11 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				// (decl.go aliasDirective): io.Console is Console.
 				for r in e.deps[imp.Value-1].Reexports {
 					if r.Name == sel {
-						// A generic one (Decision, Seq) stays unresolved: its
-						// foreign form does not unify with its variants yet.
+						// A generic one (machines.Decision[S, O], Seq) is
+						// the prelude's, its variants from the foreign
+						// table's unions.
 						let f = foreignIndex(e, "-", r.Target)
-						return if f >= 0 && e.foreign[f].Arity == 0 { HForeign{At: f, Text: r.Target} } else { HNone }
+						return if f >= 0 { HForeign{At: f, Text: r.Target} } else { HNone }
 					}
 				}
 			}
@@ -1450,7 +1451,8 @@ func Text(s store.Store, n Names, t dense.ID[store.TKey]) string {
 		return Text(s, n, ops[0]) + "[" + joined(s, n, ops[2:ops.Len()], ", ") + "]"
 	}
 	if k == store.KNamed {
-		return qualified(n, store.TypeNameText(s, store.ArgOf(s, t)))
+		let d = store.TypeNameText(s, store.ArgOf(s, t))
+		return if preludeReexport(n.Pkg, d) { d } else { qualified(n, d) }
 	}
 	if k == store.KSlice {
 		return "[]" + Text(s, n, ops[0])
@@ -1475,7 +1477,8 @@ func Text(s store.Store, n Names, t dense.ID[store.TKey]) string {
 		return n.Foreign[store.ArgOf(s, t)].Print
 	}
 	if k == store.KTuple {
-		return "(" + joined(s, n, ops, ", ") + ")"
+		// The empty tuple is the Go checker's no value (Task[no value]).
+		return if ops.Len() == 0 { "no value" } else { "(" + joined(s, n, ops, ", ") + ")" }
 	}
 	if k == store.KRow {
 		return rowText(s, n, ops, " | ")
@@ -1503,15 +1506,24 @@ func Text(s store.Store, n Names, t dense.ID[store.TKey]) string {
 			let f = n.Foreign[int(o.Decl)]
 			name = if f.Qual == "-" || f.Print == "" { f.Name } else { f.Print }
 		} else if o.Import != uint32(0) {
-			// Another package's type prints with that package's name.
-			name = n.Deps[int(o.Import)-1].Name + "." + importDecl(n.Deps, o).Name
+			// Another package's type prints with that package's name,
+			// but a type the prelude re-exports prints as the prelude
+			// names it (Option[string], Seq[int]: the Go checker's
+			// IsTransitionalPreludeType).
+			let dep = n.Deps[int(o.Import)-1]
+			let d = importDecl(n.Deps, o).Name
+			name = if preludeReexport(dep.Path, d) { d } else { dep.Name + "." + d }
 		} else {
-			name = qualified(n, store.DeclText(s, int(o.Decl)))
+			let d = store.DeclText(s, int(o.Decl))
+			name = if preludeReexport(n.Pkg, d) { d } else { qualified(n, d) }
 		}
-		if ops.Len() == 0 {
+		// A trailing row argument left empty is not written: Task[int],
+		// tasks.Set (the Go checker's Named.String).
+		let args = trimmedRows(s, ops)
+		if args.Len() == 0 {
 			return name
 		}
-		return name + "[" + joined(s, n, ops, ", ") + "]"
+		return name + "[" + joined(s, n, args, ", ") + "]"
 	}
 	if k == store.KSig {
 		let np = ops.Len() - 3
@@ -1545,6 +1557,41 @@ func Text(s store.Store, n Names, t dense.ID[store.TKey]) string {
 
 // qualified is a local name as the package prints it: with its name,
 // unless the package is the prelude (Pkg "").
+// preludeReexport is whether the type name of the std package path is
+// one the prelude re-exports: option's exported types and collections'
+// Seq.
+func preludeReexport(path string, name string) bool {
+	if path == "collections" {
+		return name == "Seq"
+	}
+	path == "option" && name.Len() > 0 && name[0] >= 65 && name[0] <= 90
+}
+
+// TrailingEmptyRowsAreNotWritten: a type's arguments lose their
+// trailing empty rows and keep everything before them, a full row too.
+law TrailingEmptyRowsAreNotWritten(n int) {
+	let mut s = store.New("p", []string{})
+	let mut ops = []dense.ID[store.TKey]{}
+	for _ in 0..(n%4+4)%4 {
+		ops = ops.Append(store.TBasic(&s, 3))
+	}
+	ops = ops.Append(store.TRow(&s, []dense.ID[store.TKey]{store.TBasic(&s, 2)}))
+	let kept = ops.Len()
+	for _ in 0..2 {
+		ops = ops.Append(store.TRow(&s, []dense.ID[store.TKey]{}))
+	}
+	trimmedRows(s, ops).Len() == kept && trimmedRows(s, ops[0:kept-1]).Len() == kept-1
+}
+
+// trimmedRows is ops without its trailing empty rows.
+func trimmedRows(s store.Store, ops []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut n = ops.Len()
+	for n > 0 && store.KindOfType(s, ops[n-1]) == store.KRow && store.OperandsOf(s, ops[n-1]).Len() == 0 {
+		n = n - 1
+	}
+	ops[0:n]
+}
+
 func qualified(n Names, name string) string { if n.Pkg == "" { name } else { n.Pkg + "." + name } }
 
 func joined(s store.Store, n Names, ts []dense.ID[store.TKey], sep string) string {
