@@ -17,8 +17,27 @@ let graphColumns = [][]string{
 	[]string{"run_meta", "plan", "TEXT"},
 }
 
+// v8Columns are the columns schema 8 adds: a session's harness and first start, a unit's kind and its planning result.
+let v8Columns = [][]string{
+	[]string{"sessions", "harness", "TEXT"},
+	[]string{"sessions", "first_start", "TEXT"},
+	[]string{"units", "kind", "TEXT NOT NULL DEFAULT 'work'"},
+	[]string{"units", "result", "TEXT"},
+}
+
 func graphColumnsTx() fails orchestrate.StoreFailed needs sql.Tx {
-	for c in graphColumns {
+	try addColumnsTx(graphColumns)
+	let fromV7 = !(try hasColumnTx("sessions", "first_start"))
+	try addColumnsTx(v8Columns)
+	if fromV7 {
+		// A row written before schema 8 first started when its start says; its session_json stays as written and decodes through sessionV7.
+		let _ = try execTx("UPDATE sessions SET first_start = started", []sql.Value{})
+	}
+	let _ = try execTx("CREATE INDEX IF NOT EXISTS idx_sessions_first ON sessions (first_start, id)", []sql.Value{})
+}
+
+func addColumnsTx(cols [][]string) fails orchestrate.StoreFailed needs sql.Tx {
+	for c in cols {
 		if !(try hasColumnTx(c[0], c[1])) {
 			let _ = try execTx("ALTER TABLE "+c[0]+" ADD COLUMN "+c[1]+" "+c[2], []sql.Value{})
 		}

@@ -830,8 +830,9 @@ func commandSessionReport() flag.Command[Request] {
 	let f28 = flag.OptionalString("verdict", "input.Verdict (json.Optional[string])")
 	let f30 = flag.OptionalString("file", "input.File (json.Optional[string])")
 	let f32 = flag.OptionalString("head", "input.Head (json.Optional[string])")
+	let f34 = flag.OptionalString("harness", "input.Harness (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.SessionReportOp)
-	flag.Command[Request]{Name: "session-report", Usage: usage, Set: flag.Set{Name: "session-report", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f6, f8, f10, f12, f14, f16, f18, f20, f22, f24, f26, f28, f30, f32}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "session-report", Usage: usage, Set: flag.Set{Name: "session-report", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f6, f8, f10, f12, f14, f16, f18, f20, f22, f24, f26, f28, f30, f32, f34}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u5 = match f4.Get(v) {
 		case option.Some[string] as s:
 			json.Present[string]{Value: s.Value}
@@ -922,7 +923,13 @@ func commandSessionReport() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.SessionReportRequest{Input: orchestrate.SessionReportInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Session: f2.Get(v), Rev: f3.Get(v), Repo: u5, Run: u7, Unit: u9, Role: u11, Round: u13, Parent: u15, Agent: u17, Model: u19, Host: u21, Started: u23, Ended: u25, Outcome: u27, Verdict: u29, File: u31, Head: u33}}
+		let u35 = match f34.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.SessionReportRequest{Input: orchestrate.SessionReportInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Session: f2.Get(v), Rev: f3.Get(v), Repo: u5, Run: u7, Unit: u9, Role: u11, Round: u13, Parent: u15, Agent: u17, Model: u19, Host: u21, Started: u23, Ended: u25, Outcome: u27, Verdict: u29, File: u31, Head: u33, Harness: u35}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -1883,6 +1890,11 @@ func Print(r Request) []string {
 		match x.Input.Head {
 		case json.Present[string] as s:
 			out = out.Append("-head=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Harness {
+		case json.Present[string] as s:
+			out = out.Append("-harness=\(s.Value)")
 		case json.Absent:
 		}
 		out

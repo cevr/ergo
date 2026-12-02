@@ -81,6 +81,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	}
 	let mut sm = s
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if vs.Len() > 0 {
+		pb.typed[at] = option.Some[load.Typed]{load.Typed{..d, S: sm}}
+	}
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
 		let key = pb.paths[at] + "." + name + argKey(pb, subst)
