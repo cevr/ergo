@@ -1,0 +1,92 @@
+import option
+
+// A for over a Map whose body deletes the entry it is on, deletes or
+// overwrites another, or inserts one, chosen per key by a seed, checked
+// for 60 seeds against a model of Go's rule (spec/types.md): an entry
+// present at the start is visited at most once, with its current value;
+// one deleted before it is reached is not visited; one inserted may or may
+// not be (a start entry deleted and put back counts as inserted); every
+// other start entry is visited. Prints how many seeds keep
+// the rule and the facts every run fixes.
+func op(seed int, k int) int { ((k + 1) * (seed + 3) + seed / 7) % 5 }
+
+func turns(seed int) []int {
+	let n = 6 + seed % 7
+	let mut m = Map[int, int]{}
+	for i in 0..n {
+		m = m.Put(i, i * 10)
+	}
+	let mut out = []int{}
+	for k, v in m {
+		out = out.Append(k).Append(v)
+		let o = op(seed, k)
+		if o == 0 {
+			m = m.Delete(k)
+		} else if o == 1 {
+			m = m.Delete((k + 1) % n)
+		} else if o == 2 {
+			m = m.Put(k + 100, k)
+		} else if o == 3 {
+			m = m.Put((k + 2) % n, 1000 + k)
+		}
+	}
+	out
+}
+
+// keepsRule replays the turns (key, value pairs) on a model Map and checks Go's rule.
+func keepsRule(seed int, out []int) bool {
+	let n = 6 + seed % 7
+	let mut cur = Map[int, int]{}
+	for i in 0..n {
+		cur = cur.Put(i, i * 10)
+	}
+	let mut seen = Map[int, bool]{}
+	let mut gone = Map[int, bool]{}
+	for j in 0..out.Len() / 2 {
+		let k = out[2 * j]
+		let v = out[2 * j + 1]
+		if seen.Get(k) != option.None {
+			return false
+		}
+		seen = seen.Put(k, true)
+		match cur.Get(k) {
+		case option.Some as c:
+			if c.Value != v {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		let o = op(seed, k)
+		if o == 0 {
+			cur = cur.Delete(k)
+			gone = gone.Put(k, true)
+		} else if o == 1 {
+			cur = cur.Delete((k + 1) % n)
+			gone = gone.Put((k + 1) % n, true)
+		} else if o == 2 {
+			cur = cur.Put(k + 100, k)
+		} else if o == 3 {
+			cur = cur.Put((k + 2) % n, 1000 + k)
+		}
+	}
+	for i in 0..n {
+		if seen.Get(i) == option.None && gone.Get(i) == option.None {
+			return false
+		}
+	}
+	true
+}
+
+func Main(argc int) string {
+	let mut good = 0
+	let mut starts = 0
+	for seed in 0..60 {
+		let out = turns(seed + argc - 1)
+		if keepsRule(seed + argc - 1, out) {
+			good = good + 1
+		}
+		starts = starts + 6 + (seed + argc - 1) % 7
+	}
+	"\(good) of 60, \(starts) start entries"
+}

@@ -1,0 +1,14 @@
+// String concatenation in a loop while older values are still held.
+func Main(argc int) string {
+	let mut s = "x"
+	let mut olds = []string{}
+	for i in 0..12 {
+		olds = olds.Append(s)
+		s = s + "\(i % 10)" + s[0:1]
+	}
+	let mut total = 0
+	for o in olds {
+		total = total * 3 + o.Len()
+	}
+	"\(total) \(s.Len()) \(olds[5]) \(s[s.Len() - 3:s.Len()]) \(olds[0])\(argc)"
+}

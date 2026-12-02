@@ -1,0 +1,31 @@
+// A sub-slice shares its parent's array; appending to either while both
+// live, then reading both: the facts the Go route fixes.
+func Main(argc int) string {
+	let mut xs = MakeSliceInts(argc)
+	let sub = xs[1:3]
+	let grown = sub.Append(100 + argc)
+	xs[1] = 77
+	let more = xs.Append(5)
+	let mut sum = 0
+	for x in xs {
+		sum = sum * 31 + x
+	}
+	for x in sub {
+		sum = sum * 31 + x
+	}
+	for x in grown {
+		sum = sum * 31 + x
+	}
+	for x in more {
+		sum = sum * 31 + x
+	}
+	"\(sum) \(xs.Len()) \(sub.Len()) \(grown.Len()) \(more.Len()) \(xs[1]) \(sub[0]) \(grown[2])"
+}
+
+func MakeSliceInts(argc int) []int {
+	let mut xs = []int{}
+	for i in 0..6 {
+		xs = xs.Append(i * 10 + argc)
+	}
+	xs
+}
