@@ -145,6 +145,12 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 			ns = ns.Append(a.N)
 			fs = fs.Append(a.F)
 		}
+		match try pairExtern(name, ns) {
+		case option.Some as p:
+			let (a, b) = p.Value
+			return V{..unit(), Xs: []V{IntV(a), IntV(b)}}
+		case option.None:
+		}
 		match pureExtern(name, ns, fs) {
 		case option.Some as r:
 			let (n, f) = r.Value
@@ -179,12 +185,18 @@ func pureExtern(name string, ns []int, fs []float64) option.Option[(int, float64
 
 // rcPure is pureExtern for the counted interpreter's values: whether it
 // models name, and the result.
-func rcPure(name string, args []rv) (bool, rv) {
+func rcPure(name string, args []rv) (bool, rv) fails Defect {
 	let mut ns = []int{}
 	let mut fs = []float64{}
 	for a in args {
 		ns = ns.Append(a.n)
 		fs = fs.Append(a.f)
+	}
+	match try pairExtern(name, ns) {
+	case option.Some as p:
+		let (a, b) = p.Value
+		return (true, rv{..rvZero(), xs: []rv{rvInt(a), rvInt(b)}})
+	case option.None:
 	}
 	match pureExtern(name, ns, fs) {
 	case option.Some as r:
@@ -192,5 +204,29 @@ func rcPure(name string, args []rv) (bool, rv) {
 		(true, rv{..rvInt(n), f: f})
 	case option.None:
 		(false, rvInt(0))
+	}
+}
+
+// pairExtern is the runtime's C symbol name of integer arguments ns with
+// two integer results (math/bits' 128-bit forms), as ergo_std.c computes
+// it; None for any other symbol. Div64's y of 0, or at most hi, is the
+// defect Go's is.
+func pairExtern(name string, ns []int) option.Option[(int, int)] fails Defect {
+	match name {
+	case "ergo_std_mul64":
+		let (hi, lo) = bits.Mul64(uint64(ns[0]), uint64(ns[1]))
+		option.Some[(int, int)]{Value: (int(hi), int(lo))}
+	case "ergo_std_div64":
+		let y = uint64(ns[2])
+		if y == uint64(0) {
+			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		}
+		if y <= uint64(ns[0]) {
+			return Defect{Msg: "panic: runtime error: integer overflow"}
+		}
+		let (q, r) = bits.Div64(uint64(ns[0]), uint64(ns[1]), y)
+		option.Some[(int, int)]{Value: (int(q), int(r))}
+	case _:
+		option.None
 	}
 }

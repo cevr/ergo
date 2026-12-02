@@ -437,11 +437,13 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				// (decl.go aliasDirective): io.Console is Console.
 				for r in e.deps[imp.Value-1].Reexports {
 					if r.Name == sel {
-						// A generic one (machines.Decision[S, O], Seq) is
-						// the prelude's, its variants from the foreign
-						// table's unions.
+						// A generic one (machines.Decision[S, O], core.Seq)
+						// stays unresolved: its foreign form is not the
+						// declaration the prelude re-exports (prelude
+						// Decision, collections.Seq), so it would be a
+						// second identity of one type.
 						let f = foreignIndex(e, "-", r.Target)
-						return if f >= 0 { HForeign{At: f, Text: r.Target} } else { HNone }
+						return if f >= 0 && e.foreign[f].Arity == 0 { HForeign{At: f, Text: r.Target} } else { HNone }
 					}
 				}
 			}

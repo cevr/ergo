@@ -1,0 +1,161 @@
+import compiler/nb2/mir
+
+// A handle (mir.KHandle) is the index N of a cell of the machine: every
+// copy of the value names the same cell, so a write through one copy is
+// seen through all (sync.Ref's "every copy is the same cell"). The cell
+// holds the value; poisoned marks a Ref whose Update or Modify function
+// raised a defect: every later operation of it raises one too.
+//
+// The runtime operations are the native.externs c rows' symbols:
+//   ergo_ref_new(desc, v) handle   ergo_ref_get(h) T     ergo_ref_set(h, v)
+//   ergo_ref_update(h, f)          ergo_ref_modify(h, f) R
+// f is a closure value (interp: its function in N, its captures in Xs);
+// Update's f takes T and gives T, Modify's gives the tuple (R, T).
+
+func refCell(m Machine, h V, op string) int fails Defect {
+	let c = h.N
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
+	}
+	if m.poisoned[c] {
+		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+	}
+	c
+}
+
+// callIn runs the closure f on the value in cell c: a defect poisons the
+// cell and is raised.
+func callIn(m mut Machine, c int, f V) V fails Defect {
+	let r = Call(m, f.N, f.Xs.Append(m.cells[c]))
+	if r.Kind == RDefect {
+		m.poisoned[c] = true
+		return Defect{Msg: r.Msg}
+	}
+	if r.Kind != RValue {
+		return Defect{Msg: "nb2 interp: a Ref function failed"}
+	}
+	r.V
+}
+
+func refExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_ref_new" {
+		m.cells = m.cells.Append(args[1])
+		m.poisoned = m.poisoned.Append(false)
+		return IntV(m.cells.Len() - 1)
+	}
+	let c = try refCell(*m, args[0], name)
+	if name == "ergo_ref_get" {
+		return m.cells[c]
+	}
+	if name == "ergo_ref_set" {
+		m.cells[c] = args[1]
+		return unit()
+	}
+	if name == "ergo_ref_update" {
+		m.cells[c] = try callIn(m, c, args[1])
+		return unit()
+	}
+	if name == "ergo_ref_modify" {
+		let rt = try callIn(m, c, args[1])
+		m.cells[c] = rt.Xs[1]
+		return rt.Xs[0]
+	}
+	Defect{Msg: "nb2 interp: no Ref operation " + name}
+}
+
+// raises is whether the Ref operation name raises a defect.
+func raises(m mut Machine, name string, args []V) bool {
+	let _ = refExtern(m, name, args) catch {
+	case Defect:
+		return true
+	}
+	false
+}
+
+// refExternRC is the Ref operations under reference counting (CheckRC):
+// the cell is counted like any other (a copy of the handle dups it, the
+// last drop frees it and drops the value it holds). Arguments are
+// borrowed, so the cell keeps its own count of a value Set or New stores;
+// a function an Update or Modify calls takes the value over.
+func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_ref_new" {
+		let ty = args[0].n
+		let v = dupVal(h, ty, args[1], "ref:new")
+		let id = allocCell(h, rcCell{kind: rcKindRef, str: "", elems: []rv{v}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: ty, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
+		return Defect{Msg: "nb2 interp: \(name) of no Ref cell"}
+	}
+	let c = h.cells[id]
+	if c.kind == rcKindRefPoisoned {
+		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+	}
+	if name == "ergo_ref_get" {
+		return dupVal(h, c.elemTy, c.elems[0], "ref:get")
+	}
+	if name == "ergo_ref_set" {
+		let v = dupVal(h, c.elemTy, args[1], "ref:set")
+		dropVal(h, c.elemTy, c.elems[0], "ref:set")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		return rvZero()
+	}
+	if name == "ergo_ref_update" || name == "ergo_ref_modify" {
+		let f = args[1]
+		let mut vs = []rv{}
+		if f.cell != 0 && checkCellLive(h, f.cell, name) {
+			let fc = h.cells[f.cell]
+			for i, e in fc.elems {
+				vs = vs.Append(dupVal(h, fc.capTys[i], e, name))
+			}
+		}
+		vs = vs.Append(c.elems[0])
+		let r = callRC(h, f.n, vs)
+		if r.kind == RDefect {
+			h.cells[id] = rcCell{..h.cells[id], kind: rcKindRefPoisoned, elems: []rv{}}
+			return Defect{Msg: r.msg}
+		}
+		if r.kind != RValue {
+			return Defect{Msg: "nb2 interp: a Ref function failed"}
+		}
+		if name == "ergo_ref_update" {
+			h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v}}
+			return rvZero()
+		}
+		h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v.xs[1]}}
+		return r.v.xs[0]
+	}
+	Defect{Msg: "nb2 interp: no Ref operation " + name}
+}
+
+// HandleCopiesShareTheCell: a Set through one copy of a Ref is seen
+// through another; Update and Modify act on the cell; a defect in an
+// Update function poisons the cell, so a later Get raises.
+law HandleCopiesShareTheCell(a int, b int) {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ins = func(op uint8, d int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	// p.inc(v int) int { v + 1 }; p.boom(v int) int { 1 / 0 };
+	// p.pair(v int) (int, int) { (v, v * 2) }
+	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let one = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 1}
+	let inc = mir.NewFunc("p.inc", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{one, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BAdd}, mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 2}}, 0)
+	let boom = mir.NewFunc("p.boom", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{..ins(mir.ODefect, -1, []int{}, ""), A: 0}}, 0)
+	let two = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 2}
+	let pair = mir.NewFunc("p.pair", 1, []int{mir.TInt, mir.TInt, mir.TInt, tup}, tup, []int{}, []mir.Ins{two, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BMul}, ins(mir.ORec, 3, []int{0, 2}, ""), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 3}}, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let _ = ref
+	let mut m = New(p, 100000)
+	let fn = func(i int) V { V{..unit(), N: i} }
+	let h = refExtern(&m, "ergo_ref_new", []V{IntV(mir.TInt), IntV(a)}) catch { case Defect: return false }
+	let copy = h
+	let _ = refExtern(&m, "ergo_ref_set", []V{copy, IntV(b)}) catch { case Defect: return false }
+	let seen = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N == b
+	let _ = refExtern(&m, "ergo_ref_update", []V{h, fn(0)}) catch { case Defect: return false }
+	let got = (refExtern(&m, "ergo_ref_modify", []V{copy, fn(2)}) catch { case Defect: return false }).N
+	let after = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N
+	let poisonedByF = raises(&m, "ergo_ref_update", []V{h, fn(1)})
+	let raisesAfter = raises(&m, "ergo_ref_get", []V{copy})
+	seen && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
+}

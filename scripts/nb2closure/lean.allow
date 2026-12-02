@@ -29,6 +29,3 @@ std task
 std tasks
 std time
 std utf8
-# held by compiler/nb2/emit (direct backend float bit-casts)
-go compiler/nb2/emit/core.ergo: import go math
-go compiler/nb2/emit/func.ergo: import go math

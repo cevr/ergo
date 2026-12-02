@@ -6,6 +6,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import os
 import strings
 
 // Rows is the native.externs text's rows (nativert.ParseRows), refused by
@@ -233,6 +234,28 @@ func goImport(p syntax.Parsed, name string) string {
 		}
 	}
 	""
+}
+
+// goValue is a value of a Go import (import go runtime: runtime.GOOS,
+// runtime.GOARCH), None when se reads no Go import. The executable runs on
+// the host nb2 builds for, so the host's values are the program's, as the
+// Go route's are.
+func goValue(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[int] fails Refused {
+	match syntax.ViewOf(fb.p.Tree, se.X) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	let path = goImport(fb.p, text(fb, se.X))
+	if path == "" {
+		return option.None
+	}
+	let target = path + "." + text(fb, se.Sel)
+	let host = os.Current()
+	let v = if target == "runtime.GOOS" { host.OS } else if target == "runtime.GOARCH" { host.Arch } else { return refuse("extern: the Go value \(target)") }
+	let d = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, d, strIndex(pb, v), -1, -1))
+	option.Some{Value: d}
 }
 
 // goCall is a call of a function of a Go import (import go strings;

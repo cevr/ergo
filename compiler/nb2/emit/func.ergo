@@ -1,11 +1,22 @@
 import compiler/nb2/mir
 import compiler/objfmt
-import go math
+import strings
 
-// opName is op's family and number, for refusals.
+// opName is op's family, mir's name for it and its number, for
+// refusals; the name is the one mir.FuncText prints, so it follows mir.
 func opName(op uint8) string {
 	let names = []string{"core", "agg", "seq", "call", "rc", "iface"}
-	"\(names[int(mir.Family(op))]) op \(op)"
+	let one = mir.Ins{Op: op, D: -1, A: 0, B: 0, C: 0, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let lines = strings.Split(mir.FuncText(mir.NewTable(), mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{one}, 0)), "\n")
+	let words = if lines.Len() > 1 { strings.Fields(lines[1]) } else { []string{} }
+	let name = if words.Len() > 0 { words[0] } else { "?" }
+	"\(names[int(mir.Family(op))]) op \(name) (\(op))"
+}
+
+test OpNamesFollowMir {
+	assert opName(mir.OBin) == "core op bin (3)"
+	assert opName(mir.OSub) == "seq op sub (86)"
+	assert opName(mir.OCall) == "call op call (160)"
 }
 
 // emitFunc writes function fi through e: its frame, its parameters'
@@ -78,7 +89,7 @@ func FuncKey(p mir.Program, fi int) uint64 {
 	}
 	for ins in f.Code {
 		h = keyInt(keyInt(keyInt(h, int(ins.Op)), ins.D), ins.B)
-		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))
+		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))
 		h = keyText(h, ins.S)
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			let g = p.Funcs[ins.A]

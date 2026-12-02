@@ -1,8 +1,108 @@
 {
   "about": "Mutants of compiler/nb2/interp, nb2's reference interpreter of mir. The interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh, the corpus programs named as killers) is the program-level oracle.",
-  "commands": {"nb2agree":["sh","-c","cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"]},
+  "commands": {
+    "nb2agree": [
+      "sh",
+      "-c",
+      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ]
+  },
   "mutants": [
-    {"name":"interp-mut-writeback-skipped-on-failure","origin":"wf10 NB2-FRONT-CORE r2","file":"compiler/nb2/interp/core.ergo","decl":"writeBack","from":"\tif r.Muts.Len() == 0 {\n\t\treturn\n\t}\n","to":"\tif r.Muts.Len() == 0 || r.Kind == RFail {\n\t\treturn\n\t}\n","rule":"A mut parameter is exclusive access to the caller's place: the callee's writes reach the caller on the failure exit as on the value exit (copy-in/copy-out at both OCall exits). No corpus program writes a mut argument and then fails (the probe /tmp/opencode/nb2p/mut.ergo, outside the repo, does): a corpus kind is owed.","killers":[],"gap":"no-corpus-kind"},
-    {"name":"interp-float32-not-narrowed","origin":"wf10 NB2-FRONT-CORE r2","file":"compiler/nb2/interp/core.ergo","decl":"narrow","from":"\tif tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n","to":"","rule":"Every float32 result holds its float rounded to single precision, as Go computes it.","killers":["command:nb2agree"],"gap":"not-run-crunch"}
+    {
+      "name": "interp-mut-writeback-skipped-on-failure",
+      "origin": "wf10 NB2-FRONT-CORE r2",
+      "file": "compiler/nb2/interp/core.ergo",
+      "decl": "writeBack",
+      "from": "\tif r.Muts.Len() == 0 {\n\t\treturn\n\t}\n",
+      "to": "\tif r.Muts.Len() == 0 || r.Kind == RFail {\n\t\treturn\n\t}\n",
+      "rule": "A mut parameter is exclusive access to the caller's place: the callee's writes reach the caller on the failure exit as on the value exit (copy-in/copy-out at both OCall exits). No corpus program writes a mut argument and then fails (the probe /tmp/opencode/nb2p/mut.ergo, outside the repo, does): a corpus kind is owed.",
+      "killers": [],
+      "gap": "no-corpus-kind"
+    },
+    {
+      "name": "interp-float32-not-narrowed",
+      "origin": "wf10 NB2-FRONT-CORE r2",
+      "file": "compiler/nb2/interp/core.ergo",
+      "decl": "narrow",
+      "from": "\tif tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n",
+      "to": "",
+      "rule": "Every float32 result holds its float rounded to single precision, as Go computes it.",
+      "killers": [
+        "command:nb2agree"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "interp-ref-set-not-stored",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExtern",
+      "from": "\t\tm.cells[c] = args[1]\n\t\treturn unit()\n",
+      "to": "\t\treturn unit()\n",
+      "rule": "sync.Ref's Set writes the one cell every copy of the handle names: a Get through another copy sees it.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-ref-defect-does-not-poison",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "callIn",
+      "from": "\t\tm.poisoned[c] = true\n",
+      "to": "",
+      "rule": "A defect in an Update or Modify function poisons the Ref: every later operation of it raises.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-ref-modify-keeps-old-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExtern",
+      "from": "\t\tm.cells[c] = rt.Xs[1]\n",
+      "to": "",
+      "rule": "Modify stores the second element of f's tuple in the cell and gives the first.",
+      "killers": [
+        "compiler/nb2/interp:law:HandleCopiesShareTheCell"
+      ]
+    },
+    {
+      "name": "interp-rc-ref-set-borrows-without-dup",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExternRC",
+      "from": "\t\tlet v = dupVal(h, c.elemTy, args[1], \"ref:set\")\n",
+      "to": "\t\tlet v = args[1]\n",
+      "rule": "The arguments of a runtime operation are borrowed: the cell takes its own count of the value Set stores.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-ref-set-leaks-old-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "refExternRC",
+      "from": "\t\tdropVal(h, c.elemTy, c.elems[0], \"ref:set\")\n",
+      "to": "",
+      "rule": "Set drops the value the cell held.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-handle-cell-keeps-value",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "dropCell",
+      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned {",
+      "to": "if c.kind == rcKindSlice {",
+      "rule": "Freeing a Ref's cell drops the value it holds.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    }
   ]
 }
