@@ -236,26 +236,39 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	e.ArithImm(objfmt.ArithAdd, sp, 48)
 }
 
-// boolText sets ins.D to "true" or "false", text in .rodata.
+// boolText sets ins.D to "true" or "false", static RC blocks in .rodata.
 func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	let t = scratch(*c, 0)
 	let n = scratch(*c, 1)
-	let yes = rodataText(c, "true")
-	let no = rodataText(c, "false")
+	let yes = staticStrBlock(c, "true")
+	let no = staticStrBlock(c, "false")
 	let other = e.Label()
 	let done = e.Label()
 	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
 	e.CompareImm(t, 0)
 	e.JumpIf(objfmt.CondEq, other)
-	e.AddrSym(t, yes, uint64(0))
+	e.AddrSym(t, yes, uint64(16))
 	e.MoveImm(n, uint64(4))
 	e.Jump(done)
 	e.Place(other)
-	e.AddrSym(t, no, uint64(0))
+	e.AddrSym(t, no, uint64(16))
 	e.MoveImm(n, uint64(5))
 	e.Place(done)
 	storeFrom(*c, e, ins.D, 0, t, 8)
 	storeFrom(*c, e, ins.D, 8, n, 8)
+}
+
+// staticStrBlock is a static RC string block in .rodata (16-byte header + bytes).
+func staticStrBlock(c mut Ctx, s string) uint32 {
+	let mut block = []byte{}
+	for w in []int{1, staticFlag, s.Len(), 0} {
+		for b in 0..4 {
+			block = block.Append(byte((w >> (8 * b)) & 0xFF))
+		}
+	}
+	block = block.AppendBytes(s.Bytes())
+	let off = c.Obj.AppendRodataBytes(block, uint32(16))
+	c.Obj.AddLocalRodata(".L.ts\(off)", uint64(off), uint64(block.Len()))
 }
 
 // rodataText is a local symbol over text s in .rodata.
@@ -460,6 +473,11 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try handleCall(c, e, ins)
 		return
 	}
+	if c.rcMode && (ins.S == "ergo_std_append_str" || ins.S == "ergo_std_append_bytes" || ins.S == "ergo_std_append_from" || ins.S == "ergo_std_grow_bytes") {
+		try extBytesOpRC(c, e, ins)
+		return
+	}
+	let symName = if c.rcMode && ins.S == "ergo_std_str_slice" { "ergo_str_sub" } else { ins.S }
 	let res = try resOf(*c, ins.D)
 	let mut ints = match res {
 	case ThroughSret:
@@ -492,7 +510,41 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 			sses = sses + ns
 		}
 	}
-	try callC(c, e, rtSym(c, ins.S), args, res)
+	try callC(c, e, rtSym(c, symName), args, res)
+}
+
+// extBytesOpRC emits an OExt call to ergo_std_append_str, ergo_std_append_bytes,
+// ergo_std_append_from or ergo_std_grow_bytes under rcMode: OExt borrows its
+// []byte argument, so cap is passed as len (preventing in-place mutation of a
+// borrowed buffer) and if the runtime returns the same pointer (e.g. 0-byte
+// append/grow) the result is dup'd so it owns its own reference.
+func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.Xs.Len() < 2 || ins.D < 0 {
+		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
+	}
+	let a = ins.Xs[0]
+	let sp = stackOf(*e)
+	let t0 = scratch(*c, 0)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, a, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
+	let mut args = []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}}
+	let mut i = 1
+	for i < ins.Xs.Len() {
+		let x = ins.Xs[i]
+		let parts = try argsOf(*c, x)
+		args = args.Concat(parts)
+		i = i + 1
+	}
+	try callC(c, e, rtSym(c, ins.S), args, ThroughSret{D: ins.D})
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	loadTo(*c, e, t0, ins.D, 0, 8, false)
+	let diffPtr = e.Label()
+	e.Compare(c.regs.args[0], t0)
+	e.JumpIf(objfmt.CondNe, diffPtr)
+	e.Call(rtSym(c, "ergo_rc_dup"))
+	e.Place(diffPtr)
 }
 // refCall calls a sync.Ref row (mir announce, NB2-EXTERN): the handle, a
 // closure and a descriptor go as words; a T, which the runtime knows only

@@ -739,3 +739,212 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 		assert strings.Contains(err, "[0] with length 1")
 	}
 }
+
+// EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero exercises handles
+// (sync.Ref, queue.Queue, config.Redacted holding heap strings), OExt string
+// and bytes ops (btoa, itoa, ergo_std_str_slice, ergo_std_append_str,
+// ergo_std_append_bytes, ergo_std_append_from, ergo_std_grow_bytes), and
+// counted OConv (string newtype and []string newtype) under rc.Insert +
+// LinkedRC(..., checkLeak=true), proving agreement and 0 live blocks at exit.
+test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let tdTy = mir.TInt
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let qStr = mir.Handle(&t, "queue.Queue", mir.TString)
+	let redStr = mir.Handle(&t, "config.Redacted", mir.TString)
+	let pairIntStr = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let u8 = mir.Int(&t, 1, false)
+	let slByte = mir.SliceOf(&t, u8)
+	let nameTy = mir.Intern(&t, mir.Type{Kind: mir.KString, Name: "Name", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "test.Name"})
+	let tagsTy = mir.Intern(&t, mir.Type{Kind: mir.KSlice, Name: "Tags", Size: 24, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TString, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "test.Tags"})
+	// Locals:
+	//  0: argc (int)
+	//  1: tdStr (int / TypeDesc)
+	//  2: sLit1 ("hi-")
+	//  3: sLit2 ("there")
+	//  4: sHeap ("hi-there")
+	//  5: r (Ref[string])
+	//  6: rGet1 (string)
+	//  7: sNew ("new-1")
+	//  8: rGet2 (string)
+	//  9: c2 (int = 2)
+	// 10: q (Queue[string])
+	// 11: st (int)
+	// 12: popRes ((int, string))
+	// 13: popped (string)
+	// 14: slideRes ((int, string))
+	// 15: drained ([]string)
+	// 16: red (Redacted[string])
+	// 17: rev (string)
+	// 18: bTrue (bool)
+	// 19: bStr (string = btoa(true))
+	// 20: iStr (string = itoa(argc))
+	// 21: c0 (int = 0), 22: c3 (int = 3)
+	// 23: sliced (string = ergo_std_str_slice(sHeap, 0, 3))
+	// 24: emptySlice (string = ergo_std_str_slice(sHeap, 3, 3))
+	// 25: b0 ([]byte = OStringBytes(sHeap))
+	// 26: b1 ([]byte = ergo_std_append_str(b0, ""))
+	// 27: b2 ([]byte = ergo_std_append_str(b1, "!"))
+	// 28: b3 ([]byte = ergo_std_append_bytes(b2, b0))
+	// 29: b4 ([]byte = ergo_std_append_from(b3, 0, 2))
+	// 30: b5 ([]byte = ergo_std_grow_bytes(b4, 0))
+	// 31: b6 ([]byte = ergo_std_grow_bytes(b5, 8))
+	// 32: bText (string = OBytesText(b6))
+	// 33: nm (Name = OConv(sHeap))
+	// 34: nmBack (string = OConv(nm))
+	// 35: tags (Tags = OConv(drained))
+	// 36: tagsBack ([]string = OConv(tags))
+	// 37: sEmpty (""), 38: sBang ("!")
+	// 39: out (string)
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, tdTy, mir.TString, mir.TString, mir.TString,
+			refStr, mir.TString, mir.TString, mir.TString, mir.TInt,
+			qStr, mir.TInt, pairIntStr, mir.TString, pairIntStr,
+			slStr, redStr, mir.TString, mir.TBool, mir.TString,
+			mir.TString, mir.TInt, mir.TInt, mir.TString, mir.TString,
+			slByte, slByte, slByte, slByte, slByte,
+			slByte, slByte, mir.TString, nameTy, mir.TString,
+			tagsTy, slStr, mir.TString, mir.TString, mir.TString,
+		},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TString},
+			mkIns(mir.OStr, 2, 0, -1, -1),
+			mkIns(mir.OStr, 3, 1, -1, -1),
+			mkIns(mir.OStr, 37, 2, -1, -1),
+			mkIns(mir.OStr, 38, 3, -1, -1),
+			mkIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			// Ref: new, get, set, get
+			mir.Ins{..mkIns(mir.OExt, 5, -1, -1, -1), Xs: []int{1, 4}, S: "ergo_ref_new"},
+			mir.Ins{..mkIns(mir.OExt, 6, -1, -1, -1), Xs: []int{5}, S: "ergo_ref_get"},
+			mir.Ins{..mkIns(mir.OExt, 20, -1, -1, -1), Xs: []int{0}, S: "itoa"},
+			mkIns(mir.OBin, 7, 2, 20, mir.BAdd),
+			mir.Ins{..mkIns(mir.OExt, -1, -1, -1, -1), Xs: []int{5, 7}, S: "ergo_ref_set"},
+			mir.Ins{..mkIns(mir.OExt, 8, -1, -1, -1), Xs: []int{5}, S: "ergo_ref_get"},
+			// Queue: new(2), push, offer, slide, pop, drain
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 2},
+			mir.Ins{..mkIns(mir.OExt, 10, -1, -1, -1), Xs: []int{1, 9}, S: "ergo_queue_new"},
+			mir.Ins{..mkIns(mir.OExt, 11, -1, -1, -1), Xs: []int{10, 4}, S: "ergo_queue_push"},
+			mir.Ins{..mkIns(mir.OExt, 11, -1, -1, -1), Xs: []int{10, 7}, S: "ergo_queue_offer"},
+			mir.Ins{..mkIns(mir.OExt, 14, -1, -1, -1), Xs: []int{10, 8}, S: "ergo_queue_slide"},
+			mir.Ins{..mkIns(mir.OExt, 12, -1, -1, -1), Xs: []int{10}, S: "ergo_queue_pop"},
+			mkIns(mir.OField, 13, 12, 1, -1),
+			mir.Ins{..mkIns(mir.OExt, 15, -1, -1, -1), Xs: []int{10}, S: "ergo_queue_drain"},
+			// Redacted: new, reveal
+			mir.Ins{..mkIns(mir.OExt, 16, -1, -1, -1), Xs: []int{1, 6}, S: "ergo_redacted_new"},
+			mir.Ins{..mkIns(mir.OExt, 17, -1, -1, -1), Xs: []int{16}, S: "ergo_redacted_reveal"},
+			// btoa + OExt string/bytes ops
+			mir.Ins{..mkIns(mir.OConst, 18, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OExt, 19, -1, -1, -1), Xs: []int{18}, S: "btoa"},
+			mir.Ins{..mkIns(mir.OConst, 21, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 22, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.OExt, 23, -1, -1, -1), Xs: []int{4, 21, 22}, S: "ergo_std_str_slice"},
+			mir.Ins{..mkIns(mir.OExt, 24, -1, -1, -1), Xs: []int{4, 22, 22}, S: "ergo_std_str_slice"},
+			mkIns(mir.OStringBytes, 25, 4, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 26, -1, -1, -1), Xs: []int{25, 37}, S: "ergo_std_append_str"},
+			mir.Ins{..mkIns(mir.OExt, 27, -1, -1, -1), Xs: []int{26, 38}, S: "ergo_std_append_str"},
+			mir.Ins{..mkIns(mir.OExt, 28, -1, -1, -1), Xs: []int{27, 25}, S: "ergo_std_append_bytes"},
+			mir.Ins{..mkIns(mir.OExt, 29, -1, -1, -1), Xs: []int{28, 21, 9}, S: "ergo_std_append_from"},
+			mir.Ins{..mkIns(mir.OExt, 30, -1, -1, -1), Xs: []int{29, 21}, S: "ergo_std_grow_bytes"},
+			mir.Ins{..mkIns(mir.OExt, 31, -1, -1, -1), Xs: []int{30, 9}, S: "ergo_std_grow_bytes"},
+			mkIns(mir.OBytesText, 32, 31, -1, -1),
+			// Counted OConv: string newtype and []string newtype
+			mkIns(mir.OConv, 33, 4, -1, -1),
+			mkIns(mir.OConv, 34, 33, -1, -1),
+			mkIns(mir.OConv, 35, 15, -1, -1),
+			mkIns(mir.OConv, 36, 35, -1, -1),
+			// Build output string combining results
+			mkIns(mir.OBin, 39, 17, 13, mir.BAdd),
+			mkIns(mir.OBin, 39, 39, 19, mir.BAdd),
+			mkIns(mir.OBin, 39, 39, 23, mir.BAdd),
+			mkIns(mir.OBin, 39, 39, 24, mir.BAdd),
+			mkIns(mir.OBin, 39, 39, 32, mir.BAdd),
+			mkIns(mir.OBin, 39, 39, 34, mir.BAdd),
+			mkIns(mir.ORet, -1, 39, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"hi-", "there", "", "!"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = rc.Insert(p)
+	let rt = nativert.PrebuiltLinuxAmd64()
+	with onEmitHost {
+		let (st, out, err) = try runNativeRC("rc_handles_str_conv", rcp, rt, true)
+		let want = "hi-therehi-1truehi-hi-there!hi-therehihi-there\n"
+		assert "\(st)|\(out)|\(err)" == "0|\(want)|"
+	}
+}
+
+// EmitLinkedRCRefusesUncountedDescriptorPathsByName verifies that paths not
+// yet RC-counted (interface values with methods, interface calls, unhandled
+// counted failure payloads on main) are refused by name under LinkedRC rather
+// than silently leaking.
+test EmitLinkedRCRefusesUncountedDescriptorPathsByName {
+	let rt = nativert.PrebuiltLinuxAmd64()
+	// 1. OIfaceMake with methods
+	let mut t1 = mir.NewTable()
+	let rec1 = mkRecType(&t1, "Impl", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let fnTy = mir.FuncOf(&t1, []int{mir.TInt}, mir.TInt, false)
+	let ifTy = mir.Intern(&t1, mir.Type{Kind: mir.KCap, Name: "Cap", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Op", T: fnTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:t.Cap"})
+	let methF = mir.NewFunc("Impl.Op", 2, []int{rec1, mir.TInt}, mir.TInt, []int{}, []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, 0)
+	let main1 = mir.NewFunc("Main", 0, []int{rec1, fnTy, ifTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mkIns(mir.OZero, 0, -1, -1, -1),
+		mkIns(mir.OFuncRef, 1, 1, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceMake, 2, 0, -1, -1), Xs: []int{1}},
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0},
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, 0)
+	let p1 = mir.Program{Types: t1, Funcs: []mir.Func{main1, methF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut why1 = ""
+	let _ = LinkedRC(rc.Insert(p1), rt, true) catch {
+	case NotEmitted as n:
+		why1 = n.Op + ": " + n.Why
+		[]byte{}
+	}
+	assert strings.Contains(why1, "interface values with methods")
+	// 2. OIfaceCall
+	let main2 = mir.NewFunc("Main", 0, []int{ifTy, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mkIns(mir.OZero, 0, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 1},
+		mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, -1, -1), Xs: []int{1}, S: "Op"},
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	let p2 = mir.Program{Types: t1, Funcs: []mir.Func{main2, methF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut why2 = ""
+	let _ = LinkedRC(rc.Insert(p2), rt, true) catch {
+	case NotEmitted as n:
+		why2 = n.Op + ": " + n.Why
+		[]byte{}
+	}
+	assert strings.Contains(why2, "interface calls")
+	// 3. Unhandled counted failure payload on main
+	let mut t3 = mir.NewTable()
+	let errRec = mkRecType(&t3, "Err", []mir.Field{mir.Field{Name: "Msg", T: mir.TString, Off: 0}})
+	let main3 = mir.NewFunc("prog.main", 0, []int{mir.TString, errRec}, mir.TUnit, []int{errRec}, []mir.Ins{
+		mkIns(mir.OStr, 0, 0, -1, -1),
+		mir.Ins{..mkIns(mir.ORec, 1, -1, -1, -1), Xs: []int{0}},
+		mkIns(mir.OFail, -1, 1, 0, -1),
+	}, 0)
+	let p3 = mir.Program{Types: t3, Funcs: []mir.Func{main3}, Strs: []string{"boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut why3 = ""
+	let _ = LinkedRC(rc.Insert(p3), rt, true) catch {
+	case NotEmitted as n:
+		why3 = n.Op + ": " + n.Why
+		[]byte{}
+	}
+	assert strings.Contains(why3, "unhandled counted failure payload")
+}
