@@ -16,8 +16,11 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	if n == 2 {
 		return mir.TString
 	}
-	if n == 3 || n == 7 || n == 18 {
+	if n == 3 || n == 7 {
 		return mir.TInt
+	}
+	if n == 18 {
+		return durationType(pb)
 	}
 	if n >= 4 && n <= 6 {
 		return mir.Int(&pb.tab, 1<<(n-4), true)
@@ -56,6 +59,23 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			return subst[i]
 		}
 		return mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KParam, Name: "P\(i)", Key: "param\(i)"})
+	}
+	// A row as a type argument (fails E, needs R bound at an instance):
+	// a failure row's members, which failsOf spreads in place of E; a row
+	// whose members are no value types (capabilities) is only a marker.
+	if kind == store.KRow {
+		let mut ms = []int{}
+		let mut ks = []string{}
+		for o in store.OperandsOf(s, t) {
+			let m = typeIn(pb, at, o, subst) catch {
+			case Refused:
+				return mir.Intern(&pb.tab, mir.Type{..unitType(), Name: "row?", Key: "row?"})
+			}
+			ms = ms.Append(m)
+			ks = ks.Append(pb.tab.Types[m].Key)
+		}
+		let key = "row{" + strings.Join(ks, "|") + "}"
+		return mir.Intern(&pb.tab, mir.Type{..unitType(), Name: key, Params: ms, Key: key})
 	}
 	if kind == store.KTuple {
 		let mut ts = []int{}
