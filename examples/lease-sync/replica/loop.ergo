@@ -1,7 +1,6 @@
 import github.com/cevr/ergo/modules/domain
 import option
 import schedule
-import tasks
 import time
 
 // The loops of a replica, apart from the machine that runs them: Send is
@@ -39,7 +38,7 @@ func ConnOf(t Trouble, attempt int) Conn {
 func Send[S any, C comparable, E comparable, F comparable](a Authority[S, C, E, F], pending []domain.Envelope[C], retry schedule.Schedule) Conn needs time.Scheduler | time.Clock {
 	for m in pending {
 		let mut tries = 0
-		let conn = tasks.Retry(retry, func() Conn fails Unavailable {
+		let conn = schedule.Retry(retry, func() Conn fails Unavailable {
 			tries = tries + 1
 			a.Push(m) catch {
 			case Unavailable as u:
@@ -68,7 +67,7 @@ func Send[S any, C comparable, E comparable, F comparable](a Authority[S, C, E, 
 // once retry gives up on Unavailable.
 func Fetch[S any, C comparable, E comparable, F comparable](a Authority[S, C, E, F], by ClientID, from int, retry schedule.Schedule) Signal[S, C, E, F] needs time.Scheduler | time.Clock {
 	let mut tries = 0
-	let frame = tasks.Retry(retry, func() Frame[S, E, F] fails Unavailable | Unauthorized {
+	let frame = schedule.Retry(retry, func() Frame[S, E, F] fails Unavailable | Unauthorized {
 		tries = tries + 1
 		try a.Pull(by, from)
 	}) catch {

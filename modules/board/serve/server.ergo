@@ -12,9 +12,9 @@ import queue
 import rpc
 import schedule
 import strings
+import supervise
 import sync
 import task
-import tasks
 import time
 
 // Config configures a supervised board HTTP/MCP/RPC server.
@@ -47,23 +47,23 @@ func DefaultConfig(addr string) Config {
 }
 
 // SupervisionPolicy builds M10's outer RestForOne supervision policy from cfg.
-func SupervisionPolicy(cfg Config) tasks.Supervision {
+func SupervisionPolicy(cfg Config) supervise.Supervision {
 	let max = if cfg.MaxRestarts > 0 { cfg.MaxRestarts } else { 5 }
 	let period = if cfg.RestartPeriod > 0ns { cfg.RestartPeriod } else { 60s }
-	tasks.Supervision{
-		Strategy:  tasks.RestForOne,
-		Intensity: tasks.Intensity{Max: max, Period: period},
+	supervise.Supervision{
+		Strategy:  supervise.RestForOne,
+		Intensity: supervise.Intensity{Max: max, Period: period},
 		Backoff:   schedule.Forever(),
 	}
 }
 
 // WorkerPolicy builds M10's inner OneForOne policy for workers after the writer.
-func WorkerPolicy(cfg Config) tasks.Supervision {
+func WorkerPolicy(cfg Config) supervise.Supervision {
 	let max = if cfg.MaxRestarts > 0 { cfg.MaxRestarts } else { 5 }
 	let period = if cfg.RestartPeriod > 0ns { cfg.RestartPeriod } else { 60s }
-	tasks.Supervision{
-		Strategy:  tasks.OneForOne,
-		Intensity: tasks.Intensity{Max: max, Period: period},
+	supervise.Supervision{
+		Strategy:  supervise.OneForOne,
+		Intensity: supervise.Intensity{Max: max, Period: period},
 		Backoff:   schedule.Forever(),
 	}
 }
@@ -220,7 +220,7 @@ type ServeError =
 	| ServeBindRefused{Err BindRefused}
 	| ServeListenFailed{Addr string, Reason string}
 	| ServeInvalidLimits{Reason string}
-	| ServeGaveUp{Err tasks.GaveUp}
+	| ServeGaveUp{Err supervise.GaveUp}
 
 // Serve validates s.cfg.Addr against the loopback-or-tailnet bind rules and
 // then against its identity provider (the tailnet provider admits only a
@@ -275,8 +275,8 @@ func Serve(
 				run()
 			})
 		}
-		tasks.Supervise(WorkerPolicy(s.cfg), workers) catch {
-		case tasks.GaveUp as g:
+		supervise.Supervise(WorkerPolicy(s.cfg), workers) catch {
+		case supervise.GaveUp as g:
 			return ServeGaveUp{Err: g}
 		case ServeBindRefused as e:
 			return e
@@ -307,8 +307,8 @@ func Serve(
 		workerGroup,
 	}
 
-	tasks.Supervise(SupervisionPolicy(s.cfg), members) catch {
-	case tasks.GaveUp as g:
+	supervise.Supervise(SupervisionPolicy(s.cfg), members) catch {
+	case supervise.GaveUp as g:
 		return ServeGaveUp{Err: g}
 	case ServeBindRefused as e:
 		return e
