@@ -16,8 +16,32 @@ import option
 type Dep { Path string, S store.Store, K Pkg }
 
 // WithDeps is k reading deps, the program's imported packages, by path:
-// an import the list does not hold has no members to type.
-func WithDeps(k Pkg, deps []Dep) Pkg { Pkg{..k, Deps: deps} }
+// an import the list does not hold has no members to type. A dep whose
+// let types are not read yet has them typed (WithLetTypes), each as its
+// own package types it, so k reads conf.Total.
+func WithDeps(k Pkg, deps []Dep) Pkg {
+	let mut out = []Dep{}
+	for d in deps {
+		if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
+			let mut ds = d.S
+			let dk = WithLetTypes(&ds, d.K)
+			out = out.Append(Dep{Path: d.Path, S: ds, K: dk})
+		} else {
+			out = out.Append(d)
+		}
+	}
+	Pkg{..k, Deps: out}
+}
+
+// whole is whether k still holds its syntax and uses, as Load made it:
+// an Exported one (a streamed dep, whose Lets its art typed) does not.
+func whole(k Pkg) bool { k.Files.Len() > 0 && syntax.NumNodes(k.Files[0].Parsed.Tree) > 0 }
+
+// hasLets is whether k declares a package let.
+func hasLets(k Pkg) bool {
+	let (lets, _) = packageLets(k)
+	lets.Len() > 0
+}
 
 // depOf is the index in k.Deps of the package at path, -1 when none is.
 func depOf(k Pkg, path string) int {

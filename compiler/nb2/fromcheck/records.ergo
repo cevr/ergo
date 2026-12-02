@@ -64,6 +64,9 @@ func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.Composit
 		want
 	}
 	let tt = pb.tab.Types[t]
+	if arrayLen(pb.tab, t) >= 0 {
+		return try arrayLit(pb, fb, t, cl)
+	}
 	if tt.Kind == mir.KSlice {
 		return try sliceLit(pb, fb, t, cl)
 	}
@@ -144,6 +147,32 @@ func recordLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Re
 	d
 }
 
+// arrayLit is [n]T{a, b, …}: its elements, then zero values up to n.
+func arrayLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
+	let tr = fb.p.Tree
+	let n = arrayLen(pb.tab, t)
+	let e = pb.tab.Types[t].Elem
+	if syntax.Len(cl.Elts) > n {
+		return refuse("literal: more elements than the array's length")
+	}
+	let mut xs = []int{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let x = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, x) {
+		case syntax.KeyValueExpr:
+			return refuse("literal: a keyed array element")
+		case _:
+		}
+		xs = xs.Append(try exprTo(pb, fb, x, e))
+	}
+	for xs.Len() < n {
+		xs = xs.Append(zeroOf(pb, fb, e))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
+	d
+}
+
 // zeroOf is a local holding the zero value of t (a field a literal
 // leaves out).
 func zeroOf(pb mut Pb, fb mut Fb, t int) int {
@@ -161,8 +190,12 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 		return d
 	}
 	if tt.Kind == mir.KSlice {
+		let mut xs = []int{}
+		for _ in 0..arrayLen(pb.tab, t) {
+			xs = xs.Append(zeroOf(pb, fb, tt.Elem))
+		}
 		let d = newLocal(fb, t)
-		emit(fb, ins(mir.OSlice, d, -1, -1, -1))
+		emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
 		return d
 	}
 	if tt.Kind == mir.KMap {

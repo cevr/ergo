@@ -913,7 +913,8 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 			rvBool(a.f >= b.f)
 		}
 	}
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+	// A slice compared is an array (fromcheck's arrayOf): elementwise.
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { rvBool(deepEqRC(h, ty, a, b)) } else { rvBool(!deepEqRC(h, ty, a, b)) }
 	}
 	let x = a.n
@@ -1014,6 +1015,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 			}
 		}
 		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_assert_failed" {
+		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
 	if name == "ergo_io_print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
