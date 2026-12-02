@@ -1,0 +1,281 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
+import option
+import sql
+
+// recordsDDL creates the tables schema 9 adds: batch verifications, hand-backs and the routing facts of starts.
+let recordsDDL = "CREATE TABLE IF NOT EXISTS verifications (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, heads_json TEXT NOT NULL, units_json TEXT NOT NULL, round INTEGER NOT NULL, verdict TEXT, findings_md TEXT, owner TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (repo, run, id));" +
+	"CREATE INDEX IF NOT EXISTS idx_verifications_open ON verifications (repo, run, id) WHERE verdict IS NULL;" +
+	"CREATE TABLE IF NOT EXISTS hand_backs (repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, role TEXT NOT NULL, round INTEGER NOT NULL, verdict TEXT NOT NULL, document TEXT NOT NULL, session_id TEXT, head TEXT, routing TEXT NOT NULL, routed_by TEXT, routed_at TEXT, why TEXT, recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL, refs_json TEXT NOT NULL, PRIMARY KEY (repo, run, unit_id, role, round));" +
+	"CREATE INDEX IF NOT EXISTS idx_hand_backs_unrouted ON hand_backs (repo, run, unit_id) WHERE routing = 'unrouted';" +
+	"CREATE TABLE IF NOT EXISTS starts (call_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, child TEXT, agent TEXT NOT NULL, asked TEXT, model TEXT, outcome TEXT NOT NULL, why TEXT, until TEXT, recorded_by TEXT NOT NULL, at TEXT NOT NULL);" +
+	"CREATE INDEX IF NOT EXISTS idx_starts_session ON starts (session_id, at);"
+
+// v9Columns are the columns schema 9 adds: a unit's spec, a receipt's tree and duration, a commitment's run and document, a queue entry's session and document, a question's sessions and document, a landing's base head and coverage, a decision's owner and review time, and the session references of decisions, commitments, queue entries and questions.
+let v9Columns = [][]string{
+	[]string{"units", "spec_md", "TEXT"},
+	[]string{"receipts", "tree", "TEXT"},
+	[]string{"receipts", "duration_ms", "INTEGER"},
+	[]string{"commitments", "repo", "TEXT"},
+	[]string{"commitments", "run", "TEXT"},
+	[]string{"commitments", "meta_json", "TEXT"},
+	[]string{"queue", "session_id", "TEXT"},
+	[]string{"queue", "meta_json", "TEXT"},
+	[]string{"questions", "session_id", "TEXT"},
+	[]string{"questions", "target_session", "TEXT"},
+	[]string{"questions", "meta_json", "TEXT"},
+	[]string{"landings", "base_head", "TEXT"},
+	[]string{"landings", "coverage_json", "TEXT"},
+	[]string{"decisions", "owner", "TEXT"},
+	[]string{"decisions", "review_by", "TEXT"},
+	[]string{"decisions", "refs_json", "TEXT"},
+	[]string{"commitments", "refs_json", "TEXT"},
+	[]string{"queue", "refs_json", "TEXT"},
+	[]string{"questions", "refs_json", "TEXT"},
+}
+
+// receiptsDDL is the receipts table of schema 9: unit_id may be NULL, for a run receipt that belongs to no unit.
+let receiptsDDL = "CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, tree TEXT, duration_ms INTEGER, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));"
+
+// recordsColumnsTx brings a store before schema 9 to its columns and tables. Receipts written before it keep every value: the table is copied, row for row, into one whose unit_id may be NULL.
+func recordsColumnsTx() fails orchestrate.StoreFailed needs sql.Tx {
+	if try unitIDRequiredTx() {
+		let _ = try execTx("ALTER TABLE receipts RENAME TO receipts_v8", []sql.Value{})
+		let _ = try execTx("DROP INDEX IF EXISTS idx_receipts_unit_head", []sql.Value{})
+		let _ = try execTx(receiptsDDL, []sql.Value{})
+		let _ = try execTx(
+			"INSERT INTO receipts (id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by) SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts_v8",
+			[]sql.Value{},
+		)
+		let _ = try execTx("DROP TABLE receipts_v8", []sql.Value{})
+		let _ = try execTx("CREATE INDEX IF NOT EXISTS idx_receipts_unit_head ON receipts (repo, run, unit_id, head, seq_order)", []sql.Value{})
+	}
+	try addColumnsTx(v9Columns)
+	let _ = try execTx(recordsDDL, []sql.Value{})
+}
+
+func unitIDRequiredTx() bool fails orchestrate.StoreFailed needs sql.Tx {
+	for row in try queryTx("PRAGMA table_info(receipts)", []sql.Value{}) {
+		if (try textAt(row, 1, "name")) == "unit_id" {
+			return (try intAt(row, 3, "notnull")) == 1
+		}
+	}
+	false
+}
+
+func applyRecordEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs sql.Tx {
+	match ev {
+	case orchestrate.UnitSpecSet as e:
+		let _ = try execTx(
+			"UPDATE units SET spec_md = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
+			[]sql.Value{sql.Text{e.Spec}, sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
+		)
+	case orchestrate.VerificationRecorded as e:
+		let v = e.Verification
+		let verdict = match v.Verdict {
+		case option.Some[orchestrate.BatchVerdict] as d:
+			sql.Text{orchestrate.BatchVerdictName(d.Value)}
+		case option.None:
+			sql.Null
+		}
+		let _ = try execTx(
+			"INSERT INTO verifications (repo, run, id, heads_json, units_json, round, verdict, findings_md, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, id) DO UPDATE SET heads_json = excluded.heads_json, units_json = excluded.units_json, round = excluded.round, verdict = excluded.verdict, findings_md = excluded.findings_md, updated_at = excluded.updated_at",
+			[]sql.Value{sql.Text{v.Key.Repo}, sql.Text{v.Key.Run}, sql.Text{v.Key.ID}, sql.Text{encodeTags(v.Heads)}, sql.Text{encodeTags(v.Units)}, sql.Int{int64(v.Round)}, verdict, optTextVal(v.Findings), sql.Text{v.Owner}, sql.Text{v.CreatedAt}, sql.Text{v.UpdatedAt}},
+		)
+	case orchestrate.HandBackRecorded as e:
+		try writeHandBackTx(e.HandBack)
+	case orchestrate.HandBackWasRouted as e:
+		try writeHandBackTx(e.HandBack)
+	case orchestrate.StartRecorded as e:
+		let s = e.Start
+		let _ = try execTx(
+			"INSERT INTO starts (call_id, session_id, child, agent, asked, model, outcome, why, until, recorded_by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(call_id) DO UPDATE SET session_id = excluded.session_id, child = excluded.child, agent = excluded.agent, asked = excluded.asked, model = excluded.model, outcome = excluded.outcome, why = excluded.why, until = excluded.until, recorded_by = excluded.recorded_by, at = excluded.at",
+			[]sql.Value{sql.Text{s.CallID}, sql.Text{s.Session}, optTextVal(s.Child), sql.Text{s.Agent}, optTextVal(s.Asked), optTextVal(s.Model), sql.Text{orchestrate.StartOutcomeName(s.Outcome)}, optTextVal(s.Why), optTextVal(s.Until), sql.Text{s.RecordedBy}, sql.Text{s.At}},
+		)
+	case _:
+	}
+}
+
+func writeHandBackTx(h orchestrate.HandBack) fails orchestrate.StoreFailed needs sql.Tx {
+	let _ = try execTx(
+		"INSERT INTO hand_backs (repo, run, unit_id, role, round, verdict, document, session_id, head, routing, routed_by, routed_at, why, recorded_by, recorded_at, refs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, unit_id, role, round) DO UPDATE SET routing = excluded.routing, routed_by = excluded.routed_by, routed_at = excluded.routed_at, why = excluded.why",
+		[]sql.Value{sql.Text{h.Key.Repo}, sql.Text{h.Key.Run}, sql.Text{h.Key.Unit}, sql.Text{h.Key.Role}, sql.Int{int64(h.Key.Round)}, sql.Text{h.Verdict}, sql.Text{h.Document}, optTextVal(h.Session), optTextVal(h.Head), sql.Text{orchestrate.HandBackRoutingName(h.Routing)}, optTextVal(h.RoutedBy), optTextVal(h.RoutedAt), optTextVal(h.Why), sql.Text{h.RecordedBy}, sql.Text{h.RecordedAt}, sql.Text{encodeTags(h.Refs)}},
+	)
+}
+
+func verificationsWhereTx(where string, args []sql.Value) Map[orchestrate.VerificationKey, orchestrate.Verification] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.VerificationKey, orchestrate.Verification]{}
+	for row in try queryTx("SELECT repo, run, id, heads_json, units_json, round, verdict, findings_md, owner, created_at, updated_at FROM verifications"+where, args) {
+		let verdictText = try optTextAt(row, 6, "verdict")
+		let verdict = match verdictText {
+		case option.Some[string] as t:
+			match orchestrate.ParseBatchVerdict(t.Value) {
+			case option.Some[orchestrate.BatchVerdict] as d:
+				option.Some[orchestrate.BatchVerdict]{d.Value}
+			case option.None:
+				return orchestrate.StoreFailed{"invalid stored verdict: " + t.Value}
+			}
+		case option.None:
+			option.None
+		}
+		let key = orchestrate.VerificationKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), ID: try textAt(row, 2, "id")}
+		out = out.Put(key, orchestrate.Verification{
+			Key:       key,
+			Heads:     try decodeTags(try textAt(row, 3, "heads_json")),
+			Units:     try decodeTags(try textAt(row, 4, "units_json")),
+			Round:     try intAt(row, 5, "round"),
+			Verdict:   verdict,
+			Findings:  try optTextAt(row, 7, "findings_md"),
+			Owner:     try textAt(row, 8, "owner"),
+			CreatedAt: try textAt(row, 9, "created_at"),
+			UpdatedAt: try textAt(row, 10, "updated_at"),
+		})
+	}
+	out
+}
+
+func handBacksWhereTx(where string, args []sql.Value) Map[orchestrate.HandBackKey, orchestrate.HandBack] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.HandBackKey, orchestrate.HandBack]{}
+	for row in try queryTx("SELECT repo, run, unit_id, role, round, verdict, document, session_id, head, routing, routed_by, routed_at, why, recorded_by, recorded_at, refs_json FROM hand_backs"+where, args) {
+		let routingText = try textAt(row, 9, "routing")
+		let routing = match orchestrate.ParseHandBackRouting(routingText) {
+		case option.Some[orchestrate.HandBackRouting] as r:
+			r.Value
+		case option.None:
+			return orchestrate.StoreFailed{"invalid stored routing: " + routingText}
+		}
+		let key = orchestrate.HandBackKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), Unit: try textAt(row, 2, "unit_id"), Role: try textAt(row, 3, "role"), Round: try intAt(row, 4, "round")}
+		out = out.Put(key, orchestrate.HandBack{
+			Key:        key,
+			Verdict:    try textAt(row, 5, "verdict"),
+			Document:   try textAt(row, 6, "document"),
+			Session:    try optTextAt(row, 7, "session_id"),
+			Head:       try optTextAt(row, 8, "head"),
+			Routing:    routing,
+			RoutedBy:   try optTextAt(row, 10, "routed_by"),
+			RoutedAt:   try optTextAt(row, 11, "routed_at"),
+			Why:        try optTextAt(row, 12, "why"),
+			RecordedBy: try textAt(row, 13, "recorded_by"),
+			RecordedAt: try textAt(row, 14, "recorded_at"),
+			Refs:       try decodeTags(try textAt(row, 15, "refs_json")),
+		})
+	}
+	out
+}
+
+func startsWhereTx(where string, args []sql.Value) Map[string, orchestrate.Start] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[string, orchestrate.Start]{}
+	for row in try queryTx("SELECT call_id, session_id, child, agent, asked, model, outcome, why, until, recorded_by, at FROM starts"+where, args) {
+		let outcomeText = try textAt(row, 6, "outcome")
+		let outcome = match orchestrate.ParseStartOutcome(outcomeText) {
+		case option.Some[orchestrate.StartOutcome] as o:
+			o.Value
+		case option.None:
+			return orchestrate.StoreFailed{"invalid stored start outcome: " + outcomeText}
+		}
+		let s = orchestrate.Start{
+			CallID:     try textAt(row, 0, "call_id"),
+			Session:    try textAt(row, 1, "session_id"),
+			Child:      try optTextAt(row, 2, "child"),
+			Agent:      try textAt(row, 3, "agent"),
+			Asked:      try optTextAt(row, 4, "asked"),
+			Model:      try optTextAt(row, 5, "model"),
+			Outcome:    outcome,
+			Why:        try optTextAt(row, 7, "why"),
+			Until:      try optTextAt(row, 8, "until"),
+			RecordedBy: try textAt(row, 9, "recorded_by"),
+			At:         try textAt(row, 10, "at"),
+		}
+		out = out.Put(s.CallID, s)
+	}
+	out
+}
+
+func scopeRecordsTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	match env.Command {
+	case orchestrate.RecordVerification as c:
+		orchestrate.State{..out, Verifications: try verificationsWhereTx(" WHERE repo = ? AND run = ? AND id = ?", []sql.Value{sql.Text{c.Key.Repo}, sql.Text{c.Key.Run}, sql.Text{c.Key.ID}})}
+	case orchestrate.RecordHandBack as c:
+		orchestrate.State{..out, HandBacks: try handBacksWhereTx(handBackWhere, handBackArgs(c.Key))}
+	case orchestrate.RouteHandBack as c:
+		orchestrate.State{..out, HandBacks: try handBacksWhereTx(handBackWhere, handBackArgs(c.Key))}
+	case _:
+		out
+	}
+}
+
+let handBackWhere = " WHERE repo = ? AND run = ? AND unit_id = ? AND role = ? AND round = ?"
+
+func handBackArgs(k orchestrate.HandBackKey) []sql.Value {
+	[]sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.Unit}, sql.Text{k.Role}, sql.Int{int64(k.Round)}}
+}
+
+func unitIDAt(row sql.Row, index int) string fails orchestrate.StoreFailed {
+	match try optTextAt(row, index, "unit_id") {
+	case option.Some[string] as id:
+		id.Value
+	case option.None:
+		""
+	}
+}
+
+func optionalTextVal(v json.Optional[string]) sql.Value { optTextVal(json.OptionOf(v)) }
+
+func optionalIntVal(v json.Optional[int]) sql.Value {
+	match v {
+	case json.Present[int] as n:
+		sql.Int{int64(n.Value)}
+	case json.Absent:
+		sql.Null
+	}
+}
+
+func optionalTextAt(row sql.Row, index int, col string) json.Optional[string] fails orchestrate.StoreFailed {
+	match try optTextAt(row, index, col) {
+	case option.Some[string] as s:
+		json.Present[string]{s.Value}
+	case option.None:
+		json.Absent
+	}
+}
+
+func optionalIntAt(row sql.Row, index int, col string) json.Optional[int] fails orchestrate.StoreFailed {
+	if index < 0 || index >= row.Values.Len() {
+		return orchestrate.StoreFailed{"missing column " + col}
+	}
+	match row.Values[index] {
+	case sql.Null:
+		json.Absent
+	case sql.Int as n:
+		json.Present[int]{int(n.N)}
+	case _:
+		orchestrate.StoreFailed{"expected nullable INTEGER for " + col}
+	}
+}
+
+func refsVal(v json.Optional[[]string]) sql.Value {
+	match v {
+	case json.Present[[]string] as r:
+		sql.Text{encodeTags(r.Value)}
+	case json.Absent:
+		sql.Null
+	}
+}
+
+func refsAt(row sql.Row, index int) json.Optional[[]string] fails orchestrate.StoreFailed {
+	match try optTextAt(row, index, "refs_json") {
+	case option.Some[string] as t:
+		json.Present[[]string]{try decodeTags(t.Value)}
+	case option.None:
+		json.Absent
+	}
+}
+
+func refListAt(row sql.Row, index int) []string fails orchestrate.StoreFailed {
+	match try refsAt(row, index) {
+	case json.Present[[]string] as r:
+		r.Value
+	case json.Absent:
+		[]string{}
+	}
+}

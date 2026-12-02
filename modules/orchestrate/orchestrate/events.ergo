@@ -1,3 +1,4 @@
+import json
 import option
 import strconv
 import time
@@ -13,12 +14,14 @@ type OpenUnit {
 
 // RecordReceipt records one run of a check for a unit: kind, command, the head it ran at, exit code and exit lines.
 type RecordReceipt {
-	Unit      UnitKey,
-	Kind      string,
-	Command   string,
-	Head      string,
-	ExitCode  int,
-	ExitLines string,
+	Unit       UnitKey,
+	Kind       string,
+	Command    string,
+	Head       string,
+	ExitCode   int,
+	ExitLines  string,
+	Tree       json.Optional[string],
+	DurationMs json.Optional[int],
 }
 
 // AcceptUnit is the verdict that a unit's work at Head is accepted.
@@ -30,8 +33,17 @@ type LandUnit { Unit UnitKey, Head string }
 // CloseUnit closes a non-terminal unit without landing.
 type CloseUnit { Unit UnitKey }
 
-// AddCommitment registers a new tracked commitment.
-type AddCommitment { ID string, Title string, Kind string }
+// AddCommitment registers a new tracked commitment, of the run (Repo, Run) when it names one, with its JSON object document Meta.
+type AddCommitment {
+	ID    string,
+	Title string,
+	Kind  string,
+	Repo  json.Optional[string],
+	Run   json.Optional[string],
+	Meta  json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+}
 
 // AssignCommitment assigns an open or assigned commitment to an owner and lane.
 type AssignCommitment { ID string, Owner string, Lane string }
@@ -50,6 +62,10 @@ type UpsertQueueItem {
 	Body     string,
 	Status   string,
 	Tags     []string,
+	Session  json.Optional[string],
+	Meta     json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // RemoveQueueItem deletes an existing queue entry by key.
@@ -61,6 +77,11 @@ type AskQuestion {
 	Prompt         string,
 	Assumption     string,
 	ConcreteAction string,
+	Session        json.Optional[string],
+	Target         json.Optional[string],
+	Meta           json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // AnswerQuestion answers or withdraws an open async question.
@@ -88,6 +109,12 @@ type RecordDecision {
 	Status     DecisionStatus,
 	Supersedes option.Option[string],
 	CreatedAt  option.Option[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+	// Owner answers for the decision; absent, the recording actor.
+	Owner json.Optional[string],
+	// ReviewBy is when the decision is next looked at (RFC 3339); absent, seven days after it is recorded.
+	ReviewBy json.Optional[string],
 }
 
 // RecordLanding creates or updates a structured integration landing record.
@@ -101,6 +128,8 @@ type RecordLanding {
 	Summary       string,
 	LogPath       option.Option[string],
 	LandedAt      option.Option[string],
+	BaseHead      json.Optional[string],
+	Coverage      json.Optional[string],
 }
 
 // RecordLedgerEvent appends an operational event to the structured event log.
@@ -118,7 +147,7 @@ type RecordLedgerEvent {
 type IngestPlan { Repo string, Run string, Text string }
 
 // Command is the closed union of all pure orchestrate state-changing commands.
-type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult
+type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult | RecordVerification | RecordHandBack | RouteHandBack | RecordStart | RecordRunReceipt
 
 // Envelope carries a Command together with all explicit caller context required for zero-I/O decisions.
 type Envelope { ID CommandID, Actor string, At string, Command Command }
@@ -149,7 +178,17 @@ type UnitWasLanded { Unit UnitKey, Head string, At string }
 type UnitWasClosed { Unit UnitKey, At string }
 
 // CommitmentAdded records that a new commitment was registered.
-type CommitmentAdded { ID string, Title string, Kind string, At string }
+type CommitmentAdded {
+	ID    string,
+	Title string,
+	Kind  string,
+	At    string,
+	Repo  json.Optional[string],
+	Run   json.Optional[string],
+	Meta  json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+}
 
 // CommitmentWasAssigned records that a commitment was assigned.
 type CommitmentWasAssigned { ID string, Owner string, Lane string, At string }
@@ -203,7 +242,7 @@ type LandingRecorded { Landing Landing }
 type LedgerEventAppended { Event LedgerEvent }
 
 // Event is the closed union of all immutable domain events persisted by orchestrate.
-type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded
+type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded
 
 // Apply evolves State purely by one Event.
 func Apply(state State, ev Event) State {
@@ -228,6 +267,7 @@ func Apply(state State, ev Event) State {
 			Landed:    option.None,
 			Kind:      KindWork,
 			Result:    option.None,
+			Spec:      option.None,
 		}
 		State{..state, Units: state.Units.Put(e.Key, u)}
 	case ReceiptRecorded as e:
@@ -262,6 +302,10 @@ func Apply(state State, ev Event) State {
 			DecisionNote: option.None,
 			CreatedAt:    e.At,
 			UpdatedAt:    e.At,
+			Repo:         json.OptionOf(e.Repo),
+			Run:          json.OptionOf(e.Run),
+			Meta:         json.OptionOf(e.Meta),
+			Refs:         refList(e.Refs),
 		}
 		State{..state, Commitments: state.Commitments.Put(e.ID, c)}
 	case CommitmentWasAssigned as e:
@@ -287,7 +331,7 @@ func Apply(state State, ev Event) State {
 				LandedSHA: option.Some[string]{e.LandedSHA},
 				UpdatedAt: e.At,
 			}
-			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
+			meetCommitmentEdges(State{..state, Commitments: state.Commitments.Put(e.ID, next)}, e.ID, CommitLanded, e.At)
 		case option.None:
 			state
 		}
@@ -300,7 +344,7 @@ func Apply(state State, ev Event) State {
 				DecisionNote: option.Some[string]{e.Note},
 				UpdatedAt:    e.At,
 			}
-			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
+			meetCommitmentEdges(State{..state, Commitments: state.Commitments.Put(e.ID, next)}, e.ID, CommitDecided, e.At)
 		case option.None:
 			state
 		}
@@ -313,7 +357,7 @@ func Apply(state State, ev Event) State {
 				DecisionNote: option.Some[string]{e.Note},
 				UpdatedAt:    e.At,
 			}
-			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
+			meetCommitmentEdges(State{..state, Commitments: state.Commitments.Put(e.ID, next)}, e.ID, CommitWithdrawn, e.At)
 		case option.None:
 			state
 		}
@@ -394,6 +438,16 @@ func Apply(state State, ev Event) State {
 		applyPlanningOpened(state, e)
 	case ResultRecorded as e:
 		applyResultRecorded(state, e)
+	case UnitSpecSet as e:
+		applyUnitSpec(state, e)
+	case VerificationRecorded as e:
+		State{..state, Verifications: state.Verifications.Put(e.Verification.Key, e.Verification)}
+	case HandBackRecorded as e:
+		State{..state, HandBacks: state.HandBacks.Put(e.HandBack.Key, e.HandBack)}
+	case HandBackWasRouted as e:
+		State{..state, HandBacks: state.HandBacks.Put(e.HandBack.Key, e.HandBack)}
+	case StartRecorded as e:
+		State{..state, Starts: state.Starts.Put(e.Start.CallID, e.Start)}
 	case UnitPlanned as e:
 		match state.Units.Get(e.Unit) {
 		case option.Some[Unit] as cur:
@@ -496,7 +550,7 @@ law ReplayMatchesIncremental(steps []int) {
 }
 
 func generatedEnvelope(index int, code int) Envelope {
-	let kind = ((code % 31) + 31) % 31
+	let kind = ((code % 37) + 37) % 37
 	let slot = (((code / 29) % 3) + 3) % 3
 	let id = CommandID("gen-\(index)")
 	let at = time.Format(time.Unix(int64(1795478400+index*30), 0), time.RFC3339)
@@ -509,9 +563,9 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 0:
 		OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{"/lanes/\(slot)"}, Branch: option.None}
 	case 1:
-		RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok"}
+		RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok", Tree: if slot == 1 { json.Present[string]{"tree-\(slot)"} } else { json.Absent }, DurationMs: if slot == 1 { json.Present[int]{1500} } else { json.Absent }}
 	case 2:
-		RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 1, ExitLines: "FAIL"}
+		RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 1, ExitLines: "FAIL", Tree: json.Absent, DurationMs: json.Absent}
 	case 3:
 		AcceptUnit{Unit: key, Head: head}
 	case 4:
@@ -519,7 +573,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 5:
 		CloseUnit{key}
 	case 6:
-		AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part"}
+		AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part", Repo: if slot == 1 { json.Present[string]{"repo"} } else { json.Absent }, Run: if slot == 1 { json.Present[string]{runName} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"rank\":\"B\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 7:
 		AssignCommitment{ID: commitID, Owner: "owner-\(slot)", Lane: "lane-\(slot)"}
 	case 8:
@@ -527,20 +581,20 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 9:
 		DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2}
 	case 10:
-		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}}
+		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}, Session: if slot == 1 { json.Present[string]{"ses-\(slot)"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"owner\":\"mine\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 11:
 		RemoveQueueItem{queueKey}
 	case 12:
-		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes"}
+		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: if slot == 1 { json.Present[string]{"ses-sub"} } else { json.Absent }, Target: if slot == 1 { json.Present[string]{"ses-root"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"header\":\"Storage\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 13:
 		AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2}
 	case 14:
 		BeginLanding{Repo: "repo", Run: runName, ExpectedHead: head, LifetimeSeconds: 60}
 	case 15:
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
-		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: if slot == 1 { NoteCategory } else { "ruling" }, Scope: if slot == 1 { "host" } else { "run" }, UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: if slot == 2 { json.Present[string]{"2027-01-01T00:00:00Z"} } else { json.Absent }}
 	case 16:
-		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None}
+		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present[string]{"{\"u-1\":\"held\"}"} } else { json.Absent }}
 	case 17:
 		RecordLedgerEvent{Repo: "repo", Run: runName, Kind: "dispatched", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Dispatched \(slot)", SourceKey: option.None, CreatedAt: option.None}
 	case 18:
@@ -554,7 +608,7 @@ func generatedEnvelope(index int, code int) Envelope {
 		let ended = if (code/69)%2 == 0 { option.Some[string]{at} } else { option.None }
 		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some{"repo"}, Run: option.Some[string]{runName}, Unit: option.Some[string]{key.ID}, Role: option.Some{"implementor"}, Round: option.Some[int]{slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some{"ready"} } else { option.None }, File: option.None, Head: option.Some[string]{head}, Harness: if slot == 1 { option.Some{"agy-pane"} } else { option.None }}
 	case 22:
-		PlanUnit{Unit: key, Law: option.Some[string]{"law \(slot)"}, Round: option.Some[int]{slot}, Phase: option.Some[UnitPhase]{if slot == 0 { PhaseImplement } else { PhaseVerify }}}
+		PlanUnit{Unit: key, Law: option.Some[string]{"law \(slot)"}, Round: option.Some[int]{slot}, Phase: option.Some[UnitPhase]{if slot == 0 { PhaseImplement } else { PhaseVerify }}, Spec: if slot == 1 { json.Present[string]{"# spec \(index)"} } else { json.Absent }}
 	case 23:
 		SetRun{Repo: "repo", Run: runName, Goal: "goal \(slot)", Plan: if slot == 2 { option.None } else { option.Some[string]{"plan \(slot)"} }}
 	case 24:
@@ -578,6 +632,18 @@ func generatedEnvelope(index int, code int) Envelope {
 		OpenPlanning{Key: key, Title: "Plan \(slot)"}
 	case 29:
 		RecordResult{Unit: key, Result: "docs/plan-\(slot).md"}
+	case 30:
+		RecordVerification{Key: VerificationKey{Repo: "repo", Run: runName, ID: "b-\(slot)"}, Heads: []string{head}, Units: []string{key.ID}, Round: slot, Verdict: if slot == 0 { option.None } else { option.Some[BatchVerdict]{if slot == 1 { VerdictAccepted } else { VerdictChanges }} }, Findings: option.Some{"findings.md"}}
+	case 31:
+		RecordHandBack{Key: HandBackKey{Repo: "repo", Run: runName, Unit: key.ID, Role: "implementor", Round: 1}, Verdict: "ready", Document: "r1.md", Session: option.Some{"ses-\(slot)"}, Head: option.Some[string]{head}, Refs: if slot == 1 { []string{"box:ses_a1/msg_b1"} } else { []string{} }}
+	case 32:
+		RouteHandBack{Key: HandBackKey{Repo: "repo", Run: runName, Unit: key.ID, Role: "implementor", Round: 1}, Reject: slot == 2, Why: option.Some{"stale"}}
+	case 33:
+		RecordStart{CallID: "call-\(slot)", Session: "ses-root", Child: option.None, Agent: "implementor", Asked: option.Some{"opus"}, Model: option.Some{"sonnet"}, Outcome: []StartOutcome{StartStarted, StartHeld, StartLowered}[slot], Why: option.Some{"pace"}, Until: option.None}
+	case 34:
+		RecordRunReceipt{Repo: "repo", Run: runName, Kind: "merge", Command: "gate", Head: head, ExitCode: slot % 2, ExitLines: "ok", Tree: json.Present[string]{"tree"}, DurationMs: json.Absent}
+	case 35:
+		AddEdge{Repo: "repo", Run: runName, Subject: key.ID, On: []string{"commitment", "commit", "manual"}[slot], Ref: if slot == 0 { commitID } else { "ref-\(slot)" }, Until: option.None, Why: "waits", Next: "go"}
 	case _:
 		TransferUnit{Unit: key, To: "actor-\((slot + 1) % 3)"}
 	}
