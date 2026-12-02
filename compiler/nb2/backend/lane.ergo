@@ -1,0 +1,100 @@
+import strings
+
+// Refusal is one construct nb2 does not compile yet: where it sits, the
+// stage that refused it ("lower" or "emit"), the refused node or op,
+// the owning lane, and the underlying reason.
+type Refusal { Func string, Stage string, Node string, Lane string, Why string }
+
+// LaneOfLower is the owning lane for a fromcheck refusal message:
+// CHECKER (untyped expressions or basic 0), MIR (driver/std package),
+// POLY (calls, generics, failures, caps, closures, externs), SEQ
+// (slices, strings, maps), or CORE (everything else in fromcheck).
+func LaneOfLower(why string) string {
+	let fam = NodeOfLower(why)
+	if fam == "untyped" || why == "type: basic 0" {
+		return "CHECKER"
+	}
+	if strings.HasPrefix(why, "call: unresolved selector") {
+		return "MIR"
+	}
+	if fam == "signature" && strings.Contains(why, "capability") {
+		return "POLY"
+	}
+	if fam == "call" || fam == "generic" || fam == "try" || fam == "catch" || fam == "fails" || fam == "extern" || fam == "capability" || fam == "with" || fam == "closure" {
+		if strings.HasPrefix(why, "call: builtin") || strings.HasPrefix(why, "extern: map builtin") {
+			return "SEQ"
+		}
+		return "POLY"
+	}
+	if fam == "index" || fam == "slice" || fam == "map" || fam == "len" || strings.Contains(why, "Map") || why == "type: kind 5" || strings.Contains(why, "slice element") {
+		return "SEQ"
+	}
+	if why == "type: kind 13" || why == "type: kind 16" || strings.HasPrefix(why, "expression: function literal") {
+		return "POLY"
+	}
+	if fam == "std" || fam == "package" {
+		return "MIR"
+	}
+	"CORE"
+}
+
+// LaneOfEmit is the owning lane for an emit refusal: E1 (frame and core),
+// E2 (aggregates and sequences), or E3 (calls, ABI, entry and link).
+func LaneOfEmit(op string, why string) string {
+	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" || op == "typedesc" || op == "rc" || op == "iface" {
+		return "E3"
+	}
+	if strings.Contains(why, "E2") || op == "rec" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" || op == "map" || op == "maplit" || op == "global" {
+		return "E2"
+	}
+	"E1"
+}
+
+// NodeOfLower is the construct or node kind named by a fromcheck refusal.
+func NodeOfLower(why string) string {
+	let colon = strings.Index(why, ":")
+	if colon > 0 {
+		return why[0:colon]
+	}
+	if why == "" { "unknown" } else { why }
+}
+
+// FormatRefusal renders a refusal as a single diagnostic naming the
+// function, the refused node/construct, and the owning lane.
+func FormatRefusal(r Refusal) string {
+	let loc = if r.Func != "" { r.Func + ": " } else { "" }
+	if r.Stage == "emit" {
+		return "\(loc)emit \(r.Node): \(r.Why) [lane \(r.Lane)]"
+	}
+	"\(loc)\(r.Why) [lane \(r.Lane)]"
+}
+
+func isLowerLane(lane string) bool {
+	lane == "CHECKER" || lane == "CORE" || lane == "POLY" || lane == "SEQ" || lane == "MIR"
+}
+
+func isEmitLane(lane string) bool {
+	lane == "E1" || lane == "E2" || lane == "E3"
+}
+
+// EveryRefusalNamesALane: every lower or emit refusal maps to a canonical
+// owning lane and its formatted diagnostic names that lane.
+law EveryRefusalNamesALane(why string, op string) {
+	let ll = LaneOfLower(why)
+	let el = LaneOfEmit(op, why)
+	let lr = FormatRefusal(Refusal{Func: "p.F", Stage: "lower", Node: NodeOfLower(why), Lane: ll, Why: why})
+	let er = FormatRefusal(Refusal{Func: "p.F", Stage: "emit", Node: op, Lane: el, Why: why})
+	isLowerLane(ll) && isEmitLane(el) && strings.Contains(lr, "[lane \(ll)]") && strings.Contains(er, "[lane \(el)]")
+}
+
+// LowerLaneMatchesPrefix: each fromcheck refusal family routes to its
+// owning lane.
+law LowerLaneMatchesPrefix(detail string) {
+	LaneOfLower("untyped: "+detail) == "CHECKER" && LaneOfLower("signature: capability row (needs)"+detail) == "POLY" && LaneOfLower("call: "+detail) == "POLY" && LaneOfLower("map: "+detail) == "SEQ" && LaneOfLower("index: "+detail) == "SEQ" && LaneOfLower("match: "+detail) == "CORE"
+}
+
+// EmitLaneMatchesOpAndWhy: emit refusals route to E1, E2, or E3 by lane
+// tag and op family.
+law EmitLaneMatchesOpAndWhy(detail string) {
+	LaneOfEmit("bin", "not emitted yet (E1: core) "+detail) == "E1" && LaneOfEmit("rec", "not emitted yet (E2: aggregates) "+detail) == "E2" && LaneOfEmit("call", "not emitted yet (E3: calls) "+detail) == "E3"
+}
