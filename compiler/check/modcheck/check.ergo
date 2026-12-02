@@ -3,6 +3,7 @@ import compiler/check/diag
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/lowerfacts
+import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/driver
@@ -216,7 +217,8 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 		}
 	}
 	let bootstrapCount = units.Len()
-	let (pext, pforeign) = PreludeTables(units, threads)
+	let (boot, pext, pforeign) = Bootstrapped(units, threads)
+	units = boot
 	let mut expanded = []Expanded{}
 	for p in pkgs {
 		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
@@ -336,6 +338,83 @@ func PreludeTables(boot []load.Unit, threads int) ([]types.Ext, []types.Foreign)
 		return ([]types.Ext{}, []types.Foreign{})
 	}
 	load.Prelude(load.LoadAll(boot, []types.Iface{}, threads))
+}
+
+// Bootstrapped is the bootstrap units boot as a program loads them, and
+// the tables a checked package reads the prelude's names from
+// (PreludeTables). The prelude's own unit reads option's and
+// collections' names (Option, Some, None, Seq) from the tables of the
+// others, as every package does: its Get and Take return an Option.
+func Bootstrapped(boot []load.Unit, threads int) ([]load.Unit, []types.Ext, []types.Foreign) {
+	let mut units = boot
+	let mut others = []load.Unit{}
+	let mut at = -1
+	for i, u in boot {
+		if u.Path == "prelude" {
+			at = i
+		} else {
+			others = others.Append(u)
+		}
+	}
+	if at >= 0 && others.Len() > 0 {
+		let (ext, foreign) = PreludeTables(others, threads)
+		let mut tab = units[at].Tab
+		for e in ext {
+			tab.Ext = tab.Ext.Append(e)
+		}
+		for f in foreign {
+			tab.Foreign = tab.Foreign.Append(f)
+		}
+		units[at] = load.Unit{..units[at], Tab: tab}
+	}
+	let (ext, foreign) = PreludeTables(units, threads)
+	(units, ext, foreign)
+}
+
+// PreludeReturnsTypedOptions: with std's bootstrap packages, a Map read
+// m.Get(k) has a type (the prelude's Get returns option's Option), so no
+// expression of a checked package is left with the invalid type.
+law PreludeReturnsTypedOptions(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]\n",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"func F(m Map[int, int]) int {\n\tmatch m.Get(\(n)) {\n\tcase Some as s:\n\t\ts.Value\n\tcase None:\n\t\t0\n\t}\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut calls = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let typed = load.TypeAt(p, i)
+		for e in typed.T.Entries {
+			let mut ts = typed.S
+			if store.KindOfType(ts, e.T) == store.KBasic && store.BasicOrdinal(&ts, e.T) == 0 {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	r.Checked && calls > 0
 }
 
 // PkgName is the name of the package at pkgPath: its last element, main
