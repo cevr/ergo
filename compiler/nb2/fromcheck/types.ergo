@@ -2,6 +2,8 @@ import compiler/check/expr
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
+import compiler/syntax
 import compiler/nb2/mir
 import dense
 import option
@@ -112,7 +114,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, at, key, name, r.Fields, subst)
 			}
+			if r.Name == name {
+				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
+			}
 		}
+		try hostType(pb, at, name)
 		return try newtypeIn(pb, at, t, subst, name)
 	}
 	if kind == store.KForeign || kind == store.KInstance {
@@ -134,7 +140,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
+			if r.Name == name {
+				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
+			}
 		}
+		try hostType(pb, dep, name)
 		return try newtypeIn(pb, at, t, subst, path+"."+name)
 	}
 	refuse("type: kind \(kind)")
@@ -157,6 +167,44 @@ func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name stri
 		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
 	}
 	try typeIn(pb, at, u, subst)
+}
+
+// hostType refuses the type name of package at when its values are no
+// Ergo data nb2 lowers: an extern go type (a host value) or a generic
+// operation type used as a value (the checker lists only non-generic
+// ones among its records).
+func hostType(pb mut Pb, at int, name string) fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) != name {
+						continue
+					}
+					match dense.Unpack(td.Extern) {
+					case option.Some:
+						return refuse("type: an extern go type (a host value)")
+					case option.None:
+					}
+					match dense.Unpack(td.Spec) {
+					case option.Some as sp:
+						if syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType {
+							return refuse("type: a generic operation type as a value")
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
 }
 
 // variantsIn is the variants of the union type t of the package at, none
