@@ -15,6 +15,7 @@ import option
 import os
 import schedule
 import strconv
+import supervise
 import sync
 import tasks
 import testing
@@ -216,7 +217,7 @@ func kid() actor.LiveMachine[int, int, int, Never] {
 }
 
 func sup(n int) int needs time.Scheduler | time.Clock {
-	let policy = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: n + 1, Period: 1000000s}, Backoff: schedule.Forever()}
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: n + 1, Period: 1000000s}, Backoff: schedule.Forever()}
 	let s = actor.StartDynamicSupervisor(policy)
 	let slot = sync.NewRef[option.Option[Kid]](option.None)
 	let id = actor.AddChild(s, actor.PermanentChild("k", func() actor.Target needs time.Scheduler {
@@ -224,7 +225,7 @@ func sup(n int) int needs time.Scheduler | time.Clock {
 		slot.Set(option.Some[Kid]{Value: c})
 		actor.FromActor(c)
 	})) catch {
-	case actor.Stopped, tasks.GaveUp:
+	case actor.Stopped, supervise.GaveUp:
 		return 0
 	}
 	for i in 0..n {
@@ -244,7 +245,7 @@ func sup(n int) int needs time.Scheduler | time.Clock {
 	}
 	let r = actor.RestartsOf(s, id)
 	actor.Shutdown(s) catch {
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 	}
 	r
 }
