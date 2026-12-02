@@ -542,7 +542,7 @@ func capRefOf(pb mut Pb, t int) capRef fails Refused {
 	let k = key[4:key.Len()]
 	let dot = strings.LastIndex(k, ".")
 	let path = k[0:dot]
-	capRef{key: k, at: try pkgIndex(pb, path), name: k[dot+1:k.Len()]}
+	capRef{key: k, at: try pkgIndex(pb, path), name: k[dot+1 : k.Len()]}
 }
 
 // toIface is l, a value of a type implementing the operation type want,
