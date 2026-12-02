@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -306,23 +307,23 @@ func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
 		return true
 	}
 	if tt.Kind == mir.KSlice {
-		return printable(pb, fb, tt.Elem, depth + 1)
+		return printable(pb, fb, tt.Elem, depth+1)
 	}
 	if tt.Kind == mir.KMap {
-		return printable(pb, fb, tt.Elem, depth + 1) && printable(pb, fb, tt.Value, depth + 1)
+		return printable(pb, fb, tt.Elem, depth+1) && printable(pb, fb, tt.Value, depth+1)
 	}
 	if tt.Kind == mir.KTuple {
 		for f in tt.Fields {
-			if !printable(pb, fb, f.T, depth + 1) {
+			if !printable(pb, fb, f.T, depth+1) {
 				return false
 			}
 		}
 		return true
 	}
-	let own = tt.Key.Len() > pb.paths[fb.pkg].Len() && tt.Key[0:pb.paths[fb.pkg].Len() + 1] == pb.paths[fb.pkg] + "."
+	let own = tt.Key.Len() > pb.paths[fb.pkg].Len() && tt.Key[0:pb.paths[fb.pkg].Len()+1] == pb.paths[fb.pkg]+"."
 	if tt.Kind == mir.KRecord && own {
 		for f in tt.Fields {
-			if !printable(pb, fb, f.T, depth + 1) {
+			if !printable(pb, fb, f.T, depth+1) {
 				return false
 			}
 		}
@@ -330,7 +331,7 @@ func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
 	}
 	if tt.Kind == mir.KUnion && own {
 		for v in tt.Variants {
-			if !printable(pb, fb, v, depth + 1) {
+			if !printable(pb, fb, v, depth+1) {
 				return false
 			}
 		}
@@ -407,13 +408,13 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
 	let e = pb.tab.Types[t.Elem]
-	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg] + "." + e.Name
+	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
 	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
 	if !own && !basic {
 		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
 	}
 	let s = newLocal(fb, mir.TString)
-	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]" + e.Name + "{"), -1, -1))
+	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+e.Name+"{"), -1, -1))
 	let sep = newLocal(fb, mir.TString)
 	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ""), -1, -1))
 	let n = newLocal(fb, mir.TInt)
@@ -489,7 +490,17 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	let k = syntax.Len(vs.Names)
 	if k == 1 {
 		let nm = syntax.Item(tr, vs.Names, 0)
-		let want = optType(pb, fb, nm)
+		// The checker's record of the local (Go's Info.Defs): a written
+		// type, not the value's (let mut t Tree = Leaf is a Tree).
+		let want = match expr.DefType(fb.d.T, pnode(fb, nm)) {
+		case option.Some as dt:
+			typeIn(pb, fb.pkg, dt.Value, fb.subst) catch {
+			case Refused:
+				optType(pb, fb, nm)
+			}
+		case option.None:
+			optType(pb, fb, nm)
+		}
 		let v = try exprTo(pb, fb, value, want)
 		if text(fb, nm) == "_" {
 			return

@@ -300,8 +300,9 @@ func selfTypeSites(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	sites
 }
 
-// SelfBound is a bracket parameter's Self constraint, if any. Arity is
-// -1 when the constraint does not re-apply Self.
+// SelfBound is a bracket parameter's constraint when it is an operation
+// type (a Self role or not), if any. Arity is -1 when the constraint does
+// not re-apply Self.
 type SelfBound { Op dense.Opt[store.TKey], Arity int }
 
 // SelfBounds reads a declaration's constraints for receiver calls and
@@ -317,11 +318,11 @@ func SelfBounds(s mut store.Store, e Env, roles []Role, at dense.Opt[syntax.Node
 			let bound = match dense.Unpack(f.Type) {
 			case option.Some{Value: x}:
 				let t = Resolve(s, e, x)
-				let sites = match RoleAt(*s, roles, e.deps, t) {
+				let (sites, isRole) = match RoleAt(*s, roles, e.deps, t) {
 				case option.Some{Value: role}:
-					role.Self
+					(role.Self, true)
 				case option.None:
-					0
+					(0, false)
 				}
 				let functionRole = match Nominal(*s, t) {
 				case option.Some{Value: ref}:
@@ -329,7 +330,10 @@ func SelfBounds(s mut store.Store, e Env, roles []Role, at dense.Opt[syntax.Node
 				case option.None:
 					false
 				}
-				if sites != 0 || functionRole {
+				// An operation type with no Self site bounds the parameter
+				// too: a call of its member on a value of the parameter
+				// (e.Label() with E an Emitter) is that member's.
+				if sites != 0 || functionRole || isRole {
 					let arity = if sites == 2 { store.OperandsOf(*s, t).Len() } else { -1 }
 					SelfBound{Op: dense.OptOf(t), Arity: arity}
 				} else {
