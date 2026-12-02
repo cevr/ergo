@@ -38,6 +38,6 @@ strides=compiler/nb2/emit/testdata/strides.ergo
 strrange=compiler/nb2/testdata/strrange.ergo
 strret=compiler/nb2/emit/testdata/strret.ergo
 strslice=compiler/nb2/emit/testdata/strslice.ergo
-unioneq=compiler/nb2/testdata/unioneq.ergo
 uintindex=compiler/nb2/testdata/uintindex.ergo
+unioneq=compiler/nb2/testdata/unioneq.ergo
 unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo
