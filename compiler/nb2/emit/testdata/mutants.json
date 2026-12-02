@@ -2,6 +2,18 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "emit-task-union-payload-at-tag",
+      "origin": "wf10 NB2-TASKS r2",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskTags",
+      "from": "\t(tags, ut.PayloadOff)\n",
+      "to": "\t(tags, 0)\n",
+      "rule": "A task's failure kept as a union E puts the closure's failure at E's payload offset, after the tag naming its type.",
+      "killers": [
+        "compiler/nb2/emit:TaskFailuresOfTwoTypesKeepWhichOne"
+      ]
+    },
+    {
       "name": "emit-boxed-tag-dropped",
       "origin": "wf10 NB2-TASKS r1",
       "file": "compiler/nb2/emit/call.ergo",
