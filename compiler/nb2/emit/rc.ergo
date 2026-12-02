@@ -297,7 +297,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	let mut t = mir.NewTable()
 	let slStr = mir.SliceOf(&t, mir.TString)
 	let mp = mir.MapOf(&t, mir.TString, mir.TInt)
-	let ifaceT = mir.Intern(&t, mir.Type{Kind: kindIface, Name: "Any", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.Any"})
+	let ifaceT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Any", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.Any"})
 	let vNum = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Num"})
 	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
 	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})

@@ -20,10 +20,6 @@ let ErgoTypeDescSize uint64 = uint64(56)
 // ErgoTypeRefSize is sizeof(ErgoTypeRef) in compiler/nativert/ergo_rt.h.
 let ErgoTypeRefSize uint32 = uint32(16)
 
-// kindIface is the MIR kind for a 16-byte interface value {desc*, box*}
-// until mir.KIface lands.
-let kindIface uint8 = uint8(14)
-
 // TypeRef is one counted word inside a value of a MIR type: its byte
 // offset, its ErgoTypeRef kind (RefCell..RefMap), and for RefElems the
 // element's MIR type index (-1 otherwise).
@@ -67,7 +63,7 @@ func tdFindSym(o objfmt.Object, name string) int {
 }
 
 func tdIsIface(lt mir.Type) bool {
-	lt.Kind == kindIface || (lt.Kind == mir.KCap && lt.Size == 16)
+	lt.Kind == mir.KCap
 }
 
 func tdHasInt(xs []int, v int) bool {
@@ -105,9 +101,12 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefMap, ElemTy: -1}}
 	}
 	if tdIsIface(lt) {
+		if lt.Size != 16 {
+			return refuse(c, "typedesc", "interface \(lt.Name) is \(lt.Size) bytes, want 16-byte {ErgoTypeDesc*, box*}")
+		}
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefIface, ElemTy: -1}}
 	}
-	if k == mir.KFunc || k == mir.KCap {
+	if k == mir.KFunc {
 		return refuse(c, "typedesc", "counted \(lt.Name) (kind \(k)) has no runtime descriptor ref kind yet")
 	}
 	if k == mir.KRecord || k == mir.KTuple {

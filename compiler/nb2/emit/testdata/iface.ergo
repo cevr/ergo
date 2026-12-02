@@ -1,0 +1,26 @@
+type Picker {
+	Pick(x int) int,
+}
+
+type Base { N int } implements Picker
+
+func Pick(b Base, x int) int { b.N }
+
+type Pair { A int, B int } implements Picker
+
+func Pick(p Pair, x int) int { p.B }
+
+func Main(argc int) int {
+	let a = with context { Picker: Base{10} } {
+		Picker.Pick(argc)
+	}
+	let b = with context { Picker: Pair{A: 7, B: 42} } {
+		Picker.Pick(argc)
+	}
+	let lhs = Base{a}
+	let rhs = Base{10}
+	if lhs == rhs {
+		return b
+	}
+	a
+}

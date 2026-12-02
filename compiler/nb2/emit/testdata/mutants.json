@@ -229,7 +229,7 @@
       "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
-      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively"]
     },
     {
       "name": "emit-iface-is-inverted",
@@ -239,7 +239,7 @@
       "from": "\te.SetIf(objfmt.CondEq, t0)\n",
       "to": "\te.SetIf(objfmt.CondNe, t0)\n",
       "rule": "IfaceIs must set true iff word 0 equals the concrete type's descriptor address.",
-      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero"]
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMirIsDataAndDropThroughFunc"]
     },
     {
       "name": "emit-iface-call-nil-check-dropped",
@@ -259,7 +259,27 @@
       "from": "\te.Load(t0, t0, 48, 8, false)\n",
       "to": "\te.Load(t0, t0, 40, 8, false)\n",
       "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
-      "killers": ["compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
+      "killers": ["compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively", "compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
+    },
+    {
+      "name": "emit-iface-thunk-second-word-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\tfor w in 0..nRecv {\n\t\ta.Load(c.regs.args[w], box, 8*w, widthOf(st.Size, w), st.Kind == mir.KInt)\n\t}\n",
+      "to": "\tfor w in 0..nRecv {\n\t\ta.Load(c.regs.args[w], box, 0, widthOf(st.Size, w), st.Kind == mir.KInt)\n\t}\n",
+      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from box+8*w.",
+      "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
+    },
+    {
+      "name": "emit-iface-call-op-name-ignored",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallOp",
+      "from": "\tif idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
+      "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
     }
   ]
 }
