@@ -267,11 +267,12 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 		waited(&q)
 		let e = results.Pop() catch {
 		case queue.Closed:
-			// A job ended without its result: Wait raises its defect.
+			// A job ended without its result: a defect, which Wait
+			// raises, or a stop of this task, which ended its jobs and
+			// ends the Wait; the stop discards what Ready returns.
 			crew.Wait() catch {
 			case queue.Closed:
 			}
-			Unreachable("check/task: the result queue closed while jobs ran")
 			return []T{}
 		}
 		done[e.At] = option.Some[T]{Value: e.V}
