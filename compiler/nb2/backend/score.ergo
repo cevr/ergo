@@ -201,7 +201,7 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	let entryAt = fs.Len()
 	fs = fs.Append(dummy)
 	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: strs, Entry: entryAt, Globals: globals, Inits: []int{}}
-	let _ = emit.Executable(probe) catch {
+	let _ = emit.Object(probe, true) catch {
 	case emit.NotEmitted as n:
 		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
 	}
