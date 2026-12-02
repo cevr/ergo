@@ -1,0 +1,246 @@
+import json
+import option
+import slices
+
+// HandBackUnrouted is a hand-back no orchestrator has acted on yet: it is a leftover until routed or rejected.
+type HandBackUnrouted {}
+
+// HandBackRouted is a hand-back the orchestrator routed on (sent to verify, to land, or back to its implementor).
+type HandBackRouted {}
+
+// HandBackRejected is a hand-back the orchestrator refused, with its reason.
+type HandBackRejected {}
+
+// HandBackRouting is where a hand-back stands with the orchestrator.
+type HandBackRouting = HandBackUnrouted | HandBackRouted | HandBackRejected
+
+let handBackRoutingWire = wireNames[HandBackRouting]{
+	Values: []HandBackRouting{HandBackUnrouted, HandBackRouted, HandBackRejected},
+	Names:  []string{"unrouted", "routed", "rejected"},
+}
+
+// HandBackRoutingName is the canonical external name of a HandBackRouting.
+func HandBackRoutingName(r HandBackRouting) string { wireName(handBackRoutingWire, r) }
+
+// ParseHandBackRouting parses a canonical external hand-back routing name.
+func ParseHandBackRouting(text string) option.Option[HandBackRouting] { parseWire(handBackRoutingWire, text) }
+
+// HandBackRoutingNameRoundTrips verifies that every HandBackRouting survives formatting and parsing.
+law HandBackRoutingNameRoundTrips(r HandBackRouting) {
+	ParseHandBackRouting(HandBackRoutingName(r)) == option.Some[HandBackRouting]{r}
+}
+
+// HandBackKey names one hand-back: the unit of the run it is about, the role that handed back, and the round.
+type HandBackKey { Repo string, Run string, Unit string, Role string, Round int }
+
+// HandBack is one worker's hand-back to the orchestrator: its verdict (ready, blocked, pass, issues...), its document, the session and head it came from, and whether the orchestrator routed it.
+type HandBack {
+	Key        HandBackKey,
+	Verdict    string,
+	Document   string,
+	Session    option.Option[string],
+	Head       option.Option[string],
+	Routing    HandBackRouting,
+	RoutedBy   option.Option[string],
+	RoutedAt   option.Option[string],
+	Why        option.Option[string],
+	RecordedBy string,
+	RecordedAt string,
+	Refs       []string,
+}
+
+// RecordHandBack records a hand-back, unrouted; one per unit, role and round.
+type RecordHandBack {
+	Key      HandBackKey,
+	Verdict  string,
+	Document string,
+	Session  option.Option[string],
+	Head     option.Option[string],
+	Refs     []string,
+}
+
+// HandBackRecorded records a hand-back as it arrived.
+type HandBackRecorded { HandBack HandBack }
+
+// RouteHandBack routes an unrouted hand-back, or rejects it with its reason.
+type RouteHandBack { Key HandBackKey, Reject bool, Why option.Option[string] }
+
+// HandBackWasRouted records a hand-back after By routed or rejected it.
+type HandBackWasRouted { HandBack HandBack }
+
+// HandBackInput records the hand-back of role at round for the unit (repo, run, unit): its verdict, its document, and the session and head it came from.
+type HandBackInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	Unit      string,
+	Role      string,
+	Round     int,
+	Verdict   string,
+	Document  string,
+	Session   json.Optional[string],
+	Head      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+}
+
+// HandBackRouteInput routes the hand-back of role at round for the unit (repo, run, unit), or rejects it with why.
+type HandBackRouteInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	Unit      string,
+	Role      string,
+	Round     int,
+	Reject    bool,
+	Why       json.Optional[string],
+}
+
+func handBackText(k HandBackKey) string { "\(k.Repo)/\(k.Run)/\(k.Unit) \(k.Role) r\(k.Round)" }
+
+func requireHandBackKey(k HandBackKey) fails InvalidInput {
+	try requireText("repo", k.Repo)
+	try requireText("run", k.Run)
+	try requireText("unit", k.Unit)
+	try requireText("role", k.Role)
+	if k.Round < 0 {
+		return InvalidInput{Field: "round", Why: "must not be negative"}
+	}
+}
+
+func decideRecordHandBack(state State, c RecordHandBack, actor string, at string) []Event fails Refusal {
+	try requireHandBackKey(c.Key)
+	try requireText("verdict", c.Verdict)
+	try requireText("document", c.Document)
+	try requireOptionalText("session", c.Session)
+	try requireOptionalText("head", c.Head)
+	try requireRefList("refs", c.Refs)
+	if state.HandBacks.Get(c.Key) != option.None {
+		return AlreadyExists{Kind: "hand-back", ID: handBackText(c.Key)}
+	}
+	[]Event{HandBackRecorded{HandBack{
+		Key:        c.Key,
+		Verdict:    c.Verdict,
+		Document:   c.Document,
+		Session:    c.Session,
+		Head:       c.Head,
+		Routing:    HandBackUnrouted,
+		RoutedBy:   option.None,
+		RoutedAt:   option.None,
+		Why:        option.None,
+		RecordedBy: actor,
+		RecordedAt: at,
+		Refs:       slices.Clone(c.Refs),
+	}}}
+}
+
+func decideRouteHandBack(state State, c RouteHandBack, actor string, at string) []Event fails Refusal {
+	try requireHandBackKey(c.Key)
+	try requireOptionalText("why", c.Why)
+	if c.Reject && c.Why == option.None {
+		return InvalidInput{Field: "why", Why: "a rejected hand-back says why"}
+	}
+	let hb = match state.HandBacks.Get(c.Key) {
+	case option.Some[HandBack] as found:
+		found.Value
+	case option.None:
+		return NotFound{Kind: "hand-back", ID: handBackText(c.Key)}
+	}
+	if hb.Routing != HandBackUnrouted {
+		return InvalidTransition{Kind: "hand-back", ID: handBackText(c.Key), From: HandBackRoutingName(hb.Routing), Action: if c.Reject { "reject" } else { "route" }}
+	}
+	[]Event{HandBackWasRouted{HandBack{..hb, Routing: if c.Reject { HandBackRejected } else { HandBackRouted }, RoutedBy: option.Some[string]{actor}, RoutedAt: option.Some[string]{at}, Why: c.Why}}}
+}
+
+// HandBackRecord executes RecordHandBack and returns the hand-back, unrouted.
+func HandBackRecord(s Service, req HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = HandBackKey{Repo: req.Repo, Run: req.Run, Unit: req.Unit, Role: req.Role, Round: req.Round}
+	let cmd = RecordHandBack{Key: key, Verdict: req.Verdict, Document: req.Document, Session: json.OptionOf(req.Session), Head: json.OptionOf(req.Head), Refs: refList(req.Refs)}
+	handBackAfter(s, key, try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd)))
+}
+
+// HandBackRoute executes RouteHandBack and returns the hand-back routed or rejected.
+func HandBackRoute(s Service, req HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = HandBackKey{Repo: req.Repo, Run: req.Run, Unit: req.Unit, Role: req.Role, Round: req.Round}
+	let cmd = RouteHandBack{Key: key, Reject: req.Reject, Why: json.OptionOf(req.Why)}
+	handBackAfter(s, key, try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd)))
+}
+
+func handBackAfter(s Service, key HandBackKey, done ExecuteResult) HandBack fails StoreFailed {
+	for ev in done.Events {
+		match ev {
+		case HandBackRecorded as e:
+			return e.HandBack
+		case HandBackWasRouted as e:
+			return e.HandBack
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).HandBacks.Get(key) {
+	case option.Some[HandBack] as found:
+		found.Value
+	case option.None:
+		StoreFailed{"hand-back missing after execute"}
+	}
+}
+
+// HandBackRoutesOnce verifies that a hand-back is recorded once per unit, role and round, unrouted, that it is routed or rejected exactly once (a rejection only with its reason), and that the stored row is the recorded one with the routing of the first accepted route.
+law HandBackRoutesOnce(codes []int) {
+	let key = HandBackKey{Repo: "repo", Run: "run", Unit: "u1", Role: "implementor", Round: 1}
+	let mut s = EmptyState()
+	let mut recorded = false
+	let mut routing HandBackRouting = HandBackUnrouted
+	for i, code in codes {
+		let c = ((code % 4) + 4) % 4
+		let cmd Command = match c {
+		case 0:
+			RecordHandBack{Key: key, Verdict: "ready", Document: "r\(i).md", Session: option.None, Head: option.Some[string]{"h"}, Refs: []string{}}
+		case 1:
+			RouteHandBack{Key: key, Reject: false, Why: option.None}
+		case 2:
+			RouteHandBack{Key: key, Reject: true, Why: option.Some[string]{"stale head"}}
+		case _:
+			RouteHandBack{Key: key, Reject: true, Why: option.None}
+		}
+		let ok = match c {
+		case 0:
+			!recorded
+		case 3:
+			false
+		case _:
+			recorded && routing == HandBackUnrouted
+		}
+		match decideOutcome(s, lawEnv("h-\(i)", "root", i, cmd)) {
+		case decidedEvents as d:
+			if !ok {
+				return false
+			}
+			s = ApplyAll(s, d.Events)
+			match c {
+			case 0:
+				recorded = true
+			case 1:
+				routing = HandBackRouted
+			case _:
+				routing = HandBackRejected
+			}
+		case decidedRefused:
+			if ok {
+				return false
+			}
+		}
+		match s.HandBacks.Get(key) {
+		case option.Some[HandBack] as got:
+			if !recorded || got.Value.Routing != routing || got.Value.Document == "" || (routing == HandBackRejected) != (got.Value.Why != option.None) {
+				return false
+			}
+		case option.None:
+			if recorded {
+				return false
+			}
+		}
+	}
+	true
+}

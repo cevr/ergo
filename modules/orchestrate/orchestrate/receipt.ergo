@@ -1,0 +1,98 @@
+import json
+import option
+
+// RecordRunReceipt records one run of a check at a head of the run (Repo, Run) that belongs to no unit: a merge, accept or deep check on the default branch. Its receipt's unit id is empty, so it never counts toward a unit's verdict.
+type RecordRunReceipt {
+	Repo       string,
+	Run        string,
+	Kind       string,
+	Command    string,
+	Head       string,
+	ExitCode   int,
+	ExitLines  string,
+	Tree       json.Optional[string],
+	DurationMs json.Optional[int],
+}
+
+// RunReceiptInput records one run of a check at a head of the run (repo, run) outside any unit: its kind, the command, the head, its exit code and exit lines, and the checked tree and duration.
+type RunReceiptInput {
+	CommandID  CommandID,
+	Actor      string,
+	Repo       string,
+	Run        string,
+	Kind       string,
+	Command    string,
+	Head       string,
+	ExitCode   int,
+	ExitLines  string,
+	Tree       json.Optional[string],
+	DurationMs json.Optional[int],
+}
+
+// RunReceiptKey is the key a run receipt's Unit carries: the run, and no unit id.
+func RunReceiptKey(repo string, run string) UnitKey { UnitKey{Repo: repo, Run: run, ID: ""} }
+
+func decideRecordRunReceipt(c RecordRunReceipt, id CommandID, actor string, at string) []Event fails InvalidInput {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("kind", c.Kind)
+	try requireText("command", c.Command)
+	try requireText("head", c.Head)
+	if c.ExitLines.Len() > MaxExitLinesBytes {
+		return InvalidInput{Field: "exitLines", Why: "exceeds 4096 bytes; keep the exit lines, not the log"}
+	}
+	try requireCheckFacts(c.Tree, c.DurationMs)
+	[]Event{ReceiptRecorded{Receipt{
+		ID:         string(id),
+		Unit:       RunReceiptKey(c.Repo, c.Run),
+		Kind:       c.Kind,
+		Command:    c.Command,
+		Head:       c.Head,
+		ExitCode:   c.ExitCode,
+		ExitLines:  c.ExitLines,
+		RecordedAt: at,
+		RecordedBy: actor,
+		Tree:       c.Tree,
+		DurationMs: c.DurationMs,
+	}}}
+}
+
+// RunReceipt executes RecordRunReceipt and returns the receipt.
+func RunReceipt(s Service, req RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let cmd = RecordRunReceipt{Repo: req.Repo, Run: req.Run, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines, Tree: req.Tree, DurationMs: req.DurationMs}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	for ev in done.Events {
+		match ev {
+		case ReceiptRecorded as e:
+			return e.Receipt
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Receipts.Get(string(req.CommandID)) {
+	case option.Some[Receipt] as r:
+		r.Value
+	case option.None:
+		StoreFailed{"receipt missing after execute"}
+	}
+}
+
+// RunReceiptCountsForNoUnit verifies that a run receipt is kept with its tree and duration and an empty unit id, and that green run receipts at a head never let a unit be accepted there: the unit still lacks its own receipt.
+law RunReceiptCountsForNoUnit(exit int, tree bool) {
+	let key = UnitKey{Repo: "repo", Run: "run", ID: "u1"}
+	let mut s = lawApply(EmptyState(), lawEnv("open", "root", 0, OpenUnit{Key: key, Title: "U", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
+	let t = if tree { json.Present[string]{"tree-1"} } else { json.Absent }
+	s = lawApply(s, lawEnv("rr", "host", 1, RecordRunReceipt{Repo: "repo", Run: "run", Kind: "acceptance", Command: "gate", Head: "h", ExitCode: exit, ExitLines: "ok", Tree: t, DurationMs: json.Present[int]{1200}}))
+	let kept = match s.Receipts.Get("rr") {
+	case option.Some[Receipt] as r:
+		r.Value.Unit == RunReceiptKey("repo", "run") && r.Value.Tree == t && r.Value.DurationMs == (json.Present[int]{1200}) && r.Value.ExitCode == exit
+	case option.None:
+		false
+	}
+	let refused = match decideOutcome(s, lawEnv("acc", "root", 2, AcceptUnit{Unit: key, Head: "h"})) {
+	case decidedRefused as r:
+		r.Refusal == (Unverified{Unit: key, Head: "h", Missing: []string{"acceptance"}, Red: []string{}})
+	case decidedEvents:
+		false
+	}
+	kept && refused
+}

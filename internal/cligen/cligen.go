@@ -446,8 +446,9 @@ func (g *gen) command(op rpcgen.Op) *command {
 // flat reports whether t has the command-line form (api.md, ergo gen cli):
 // a basic value or a type defined over one, a choice, a slice of a plain
 // string, int or bool, an Option of a plain string or int, a WireOmittable
-// (such as json.Optional) of a string or int (or a type defined over one),
-// or a record of them that is not recursive.
+// (such as json.Optional) of a string or int (or a type defined over one)
+// or of a slice of a plain string, int or bool, or a record of them that is
+// not recursive.
 func (g *gen) flat(t check.Type, seen map[*check.Named]bool) bool {
 	if _, _, ok := g.scalar(t); ok {
 		return true
@@ -463,6 +464,9 @@ func (g *gen) flat(t check.Type, seen map[*check.Named]bool) bool {
 		return k == "string" || k == "int"
 	}
 	if om, ok := omittableOf(t); ok {
+		if sl, ok := unalias(om.elem).(*check.Slice); ok {
+			return basicElem(sl.Elem) != ""
+		}
 		k, _, ok := g.scalar(om.elem)
 		return ok && (k == "string" || k == "int")
 	}
@@ -619,6 +623,9 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 		}
 	}
 	if om, ok := omittableOf(t); ok {
+		if sl, ok := unalias(om.elem).(*check.Slice); ok && basicElem(sl.Elem) != "" {
+			return g.optionalJSONFlag(c, om, name+"-json", path, acc)
+		}
 		if k, conv, ok := g.scalar(om.elem); ok && (k == "string" || k == "int") {
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, optionalFlagCtor(k), name, usage))
 			presentExpr := g.expr(om.present)
@@ -632,6 +639,25 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 	}
 	g.noForm(c.op.Name, "the field "+path, t)
 	return "?"
+}
+
+// optionalJSONFlag plans the optional flag name whose value is the JSON of
+// om's slice: absent, the field is om's absent value, so a present empty
+// slice and an absent one keep apart on the command line (a repeated flag
+// given no times could be either).
+func (g *gen) optionalJSONFlag(c *command, om omittable, name, path, acc string) string {
+	if c.flags[name] {
+		g.fail("%s.%s: two fields have the flag -%s", g.op, c.op.Name, name)
+		return "?"
+	}
+	c.flags[name] = true
+	f := c.local("f")
+	elem := g.expr(om.elem)
+	c.decls = append(c.decls, fmt.Sprintf("let %s = flag.OptionalString(%q, %q)", f, name, fmt.Sprintf("%s (%s, as JSON)", path, g.expr(om.elem))))
+	u := c.local("u")
+	c.build = append(c.build, fmt.Sprintf("let %s = match %s.Get(v) {\ncase option.Some[string] as s:\n%s{%s: json.Decode(json.Codec[%s]{MaxBytes: %d, MaxDepth: %d}, s.Value) catch {\ncase _:\nreturn flag.Invalid{Name: %q, Text: s.Value, Reason: \"not the JSON of a %s\"}\n}}\ncase option.None:\n%s\n}", u, f, g.expr(om.present), om.field, elem, jsonMaxBytes, jsonMaxDepth, name, strings.ReplaceAll(elem, `"`, `'`), g.expr(om.absent)))
+	c.print = append(c.print, fmt.Sprintf("match %s {\ncase %s as s:\nout = out.Append(\"-%s=\" + json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, s.%s))\ncase %s:\n}", acc, g.expr(om.present), name, elem, om.field, g.expr(om.absent)))
+	return u
 }
 
 func optionalFlagCtor(kind string) string {
