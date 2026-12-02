@@ -200,7 +200,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
 	let tab = c.P.Types
 	let st = tab.Types[srcTy]
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash))"
-	let prev = tdFindSym(c.Obj, name)
+	let prev = tdLookup(*c, name)
 	if prev >= 0 {
 		return uint32(prev)
 	}
@@ -283,6 +283,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
 	}
 	objfmt.Close(&a, shape)
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
 	try place(c, &a, sym)
 	sym
 }

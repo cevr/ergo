@@ -140,6 +140,16 @@
       "to": "\t\t\tif false && (k == syntax.KLawDecl || k == syntax.KTestDecl) {\n\t\t\t\tcontinue\n\t\t\t}\n",
       "rule": "BuildClosureOf excludes top-level law and test declarations and test-only imports.",
       "killers": ["compiler/nb2/backend:BuildClosureMatchesReachRule"]
+    },
+    {
+      "name": "nb2-backend-iface-stub-drops-receiver",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "probeStubFor",
+      "from": "\t\tif ins.Op == mir.OFuncRef {\n",
+      "to": "\t\tif false && ins.Op == mir.OFuncRef {\n",
+      "rule": "probeStubFor prepends the concrete receiver parameter for OFuncRef methods boxed by OIfaceMake.",
+      "killers": ["compiler/nb2/backend:ProbeStubForIfaceOpIncludesReceiver"]
     }
   ]
 }

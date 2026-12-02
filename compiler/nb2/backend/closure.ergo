@@ -105,8 +105,9 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 				}
 			case syntax.FuncDecl as fd:
 				let name = declName(pf, fd.Name)
-				let recv = closureRecvType(pf, fd.Type)
-				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: true, isType: false, recvType: recv})
+				let isExt = dense.Unpack(fd.Extern) != option.None
+				let recv = if isExt { "" } else { closureRecvType(pf, fd.Type) }
+				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: !isExt, isType: false, recvType: recv})
 			case syntax.TypeDecl as td:
 				let name = declName(pf, td.Name)
 				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: true, recvType: ""})
@@ -326,6 +327,14 @@ func closureVarNames(p syntax.Parsed, spec dense.ID[syntax.Node]) []string {
 				out = out.Append(nm)
 			}
 		}
+		match dense.Unpack(vs.Pattern) {
+		case option.Some as pat:
+			let nm = declName(p, pat.Value)
+			if nm != "" {
+				out = out.Append(nm)
+			}
+		case option.None:
+		}
 		out
 	case _:
 		[]string{}
@@ -338,6 +347,7 @@ test BuildClosureMatchesReachRule {
 		"import compiler/testonly",
 		"type box { n int }",
 		"func val(b box) int { b.n }",
+		"let unusedGlobal = testonly.Only()",
 		"func helper() int { val(box{n: used.Pub()}) }",
 		"func testHelper() int { testonly.Only() }",
 		"func main() int { helper() }",

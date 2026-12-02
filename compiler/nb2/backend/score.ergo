@@ -6,6 +6,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
+import dense
 import option
 import strings
 
@@ -209,7 +210,7 @@ func score(p load.Program, externsText string, checkEmit bool) (Scoreboard, []fn
 		for fi, fnDecl in dep.K.Fns {
 			total = total + 1
 			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
-			let isFunc = syntax.KindOf(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl) == syntax.KFuncDecl
+			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
 			case fromcheck.Refused as rf:
 				let item = Refusal{
@@ -243,13 +244,13 @@ func score(p load.Program, externsText string, checkEmit bool) (Scoreboard, []fn
 		}
 	}
 	if checkEmit {
-		let snap = fromcheck.Snapshot(&pb)
+		let mut snap = fromcheck.Snapshot(&pb)
 		for pi, path in pkgPaths {
 			let mut pkgEmit = 0
 			let mut pkgRefs = pkgLowerRefs[pi]
 			for fi, f in pkgFuncs[pi] {
 				let oi = pkgOutIdx[pi][fi]
-				match probeEmitOne(snap, f) {
+				match probeEmitOne(&snap, f) {
 				case option.Some as er:
 					refusals = refusals.Append(er.Value)
 					pkgRefs = pkgRefs.Append(er.Value)
@@ -333,18 +334,46 @@ func filterScoreboard(outcomes []fnOutcome, cl ClosureFilter, pkgErrs []string) 
 	}
 }
 
-func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
-	let dummy = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
+func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
+	let prog = buildTrimmedProbe(snap, f)
+	let res = emit.ProbeFuncs(prog, []int{0})
+	if res.Len() == 0 {
+		return option.None
+	}
+	match res[0] {
+	case option.Some as n:
+		option.Some{Refusal{Func: n.Value.Func, Stage: "emit", Node: n.Value.Op, Lane: LaneOfEmit(n.Value.Op, n.Value.Why), Why: n.Value.Why}}
+	case option.None:
+		option.None
+	}
+}
+
+// buildTrimmedProbe constructs a minimal mir.Program for probing f alone:
+// f at index 0, deduplicated callee stubs, only the strings/globals f
+// references, and only the transitive mir.Types f and its stubs reference
+// (so emit's value-passed Ctx clones ~15 types instead of thousands).
+func buildTrimmedProbe(snap mut mir.Program, f mir.Func) mir.Program {
 	let mut fs = []mir.Func{f}
 	let mut strs = []string{}
 	let mut globals = []int{}
+	let mut stubIdx = Map[string, int]{}
+	let ifaceRecv = ifaceRecvTypes(f)
 	let mut code = []mir.Ins{}
 	let mut changed = false
 	for ins in f.Code {
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			changed = true
-			let next = fs.Len()
-			fs = fs.Append(probeStubFor(snap, f, ins))
+			let st = probeStubFor(snap, f, ins, ifaceRecv)
+			let sk = probeStubKey(st)
+			let next = match stubIdx.Get(sk) {
+			case option.Some as at:
+				at.Value
+			case option.None:
+				let idx = fs.Len()
+				fs = fs.Append(st)
+				stubIdx = stubIdx.Put(sk, idx)
+				idx
+			}
 			code = code.Append(mir.Ins{..ins, A: next})
 		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 && ins.A < snap.Strs.Len() {
 			changed = true
@@ -363,17 +392,160 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	if changed {
 		fs[0] = mir.Func{..f, Code: code}
 	}
-	let entryAt = fs.Len()
-	fs = fs.Append(dummy)
-	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: strs, Entry: entryAt, Globals: globals, Inits: []int{}}
-	let _ = emit.Object(probe, true) catch {
-	case emit.NotEmitted as n:
-		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
-	}
-	option.None
+	trimProbeTypes(&snap.Types, fs, strs, globals)
 }
 
-func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
+func trimProbeTypes(full mut mir.Table, fs []mir.Func, strs []string, globals []int) mir.Program {
+	let mut tt = typeTrim{tab: mir.NewTable(), remap: Map[int, int]{}}
+	for i in 0..tt.tab.Types.Len() {
+		if i < full.Types.Len() {
+			tt.remap = tt.remap.Put(i, i)
+		}
+	}
+	let mut newGlobals = []int{}
+	for g in globals {
+		newGlobals = newGlobals.Append(remapType(full, &tt, g))
+	}
+	let mut newFs = []mir.Func{}
+	for fn in fs {
+		let mut newLocals = []int{}
+		for lt in fn.Locals {
+			newLocals = newLocals.Append(remapType(full, &tt, lt))
+		}
+		let newRes = remapType(full, &tt, fn.Result)
+		let mut newFails = []int{}
+		for fl in fn.Fails {
+			newFails = newFails.Append(remapType(full, &tt, fl))
+		}
+		let mut newLP = [][]int{}
+		for lp in fn.LabelParams {
+			let mut row = []int{}
+			for t in lp {
+				row = row.Append(remapType(full, &tt, t))
+			}
+			newLP = newLP.Append(row)
+		}
+		let mut newCode = []mir.Ins{}
+		let mut codeChanged = false
+		for ins in fn.Code {
+			if ins.Op == mir.OIfaceIs && ins.K >= 0 && ins.K < full.Types.Len() {
+				codeChanged = true
+				let nt = remapType(full, &tt, ins.K)
+				newCode = newCode.Append(mir.Ins{..ins, K: nt})
+			} else {
+				newCode = newCode.Append(ins)
+			}
+		}
+		newFs = newFs.Append(mir.Func{
+			..fn,
+			Locals:      newLocals,
+			Result:      newRes,
+			Fails:       newFails,
+			LabelParams: newLP,
+			Code:        if codeChanged { newCode } else { fn.Code },
+		})
+	}
+	mir.Program{Types: tt.tab, Funcs: newFs, Strs: strs, Entry: 0, Globals: newGlobals, Inits: []int{}}
+}
+
+type typeTrim { tab mir.Table, remap Map[int, int] }
+
+func remapType(full mut mir.Table, tt mut typeTrim, ty int) int {
+	if ty < 0 || ty >= full.Types.Len() {
+		return ty
+	}
+	match tt.remap.Get(ty) {
+	case option.Some as at:
+		return at.Value
+	case option.None:
+	}
+	let orig = full.Types[ty]
+	let id = tt.tab.Types.Len()
+	tt.remap = tt.remap.Put(ty, id)
+	tt.tab.Types = tt.tab.Types.Append(orig)
+	let newElem = remapType(full, tt, orig.Elem)
+	let newVal = remapType(full, tt, orig.Value)
+	let mut newParams = []int{}
+	for p in orig.Params {
+		newParams = newParams.Append(remapType(full, tt, p))
+	}
+	let mut newFields = []mir.Field{}
+	for fl in orig.Fields {
+		newFields = newFields.Append(mir.Field{..fl, T: remapType(full, tt, fl.T)})
+	}
+	let mut newVars = []int{}
+	for v in orig.Variants {
+		newVars = newVars.Append(remapType(full, tt, v))
+	}
+	tt.tab.Types[id] = mir.Type{..orig, Elem: newElem, Value: newVal, Params: newParams, Fields: newFields, Variants: newVars}
+	id
+}
+
+func buildProbeProgram(snap mut mir.Program, funcs []mir.Func) (mir.Program, []int) {
+	let mut fs = []mir.Func{}
+	let mut targets = []int{}
+	let mut stubIdx = Map[string, int]{}
+	for f in funcs {
+		let targetIdx = fs.Len()
+		targets = targets.Append(targetIdx)
+		fs = fs.Append(f)
+		let ifaceRecv = ifaceRecvTypes(f)
+		let mut code = []mir.Ins{}
+		let mut changed = false
+		for ins in f.Code {
+			if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
+				changed = true
+				let st = probeStubFor(snap, f, ins, ifaceRecv)
+				let sk = probeStubKey(st)
+				let next = match stubIdx.Get(sk) {
+				case option.Some as at:
+					at.Value
+				case option.None:
+					let idx = fs.Len()
+					fs = fs.Append(st)
+					stubIdx = stubIdx.Put(sk, idx)
+					idx
+				}
+				code = code.Append(mir.Ins{..ins, A: next})
+			} else {
+				code = code.Append(ins)
+			}
+		}
+		if changed {
+			fs[targetIdx] = mir.Func{..f, Code: code}
+		}
+	}
+	(mir.Program{Types: snap.Types, Funcs: fs, Strs: snap.Strs, Entry: 0, Globals: snap.Globals, Inits: []int{}}, targets)
+}
+
+func probeStubKey(st mir.Func) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(st.Name)
+	b.WriteString("|")
+	for i in 0..st.Params {
+		b.WriteString("\(st.Locals[i]),")
+	}
+	b.WriteString("->\(st.Result)!")
+	for fl in st.Fails {
+		b.WriteString("\(fl),")
+	}
+	b.String()
+}
+
+func ifaceRecvTypes(f mir.Func) Map[int, int] {
+	let mut recv = Map[int, int]{}
+	for ins in f.Code {
+		if ins.Op == mir.OIfaceMake && ins.A >= 0 && ins.A < f.Locals.Len() {
+			let srcTy = f.Locals[ins.A]
+			for m in ins.Xs {
+				recv = recv.Put(m, srcTy)
+			}
+		}
+	}
+	recv
+}
+
+func probeStubFor(snap mut mir.Program, f mir.Func, ins mir.Ins, ifaceRecv Map[int, int]) mir.Func {
 	let name = if ins.A >= 0 && ins.A < snap.Funcs.Len() { snap.Funcs[ins.A].Name } else { "nb2.probe.callee" }
 	let mut locals = []int{}
 	let mut muts = []bool{}
@@ -392,6 +564,14 @@ func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
 			failset = snap.Types.Types[f.Locals[ins.C]].Variants
 		}
 	} else {
+		if ins.Op == mir.OFuncRef {
+			match ifaceRecv.Get(ins.D) {
+			case option.Some as srcTy:
+				locals = locals.Append(srcTy.Value)
+				muts = muts.Append(false)
+			case option.None:
+			}
+		}
 		if ins.D >= 0 && ins.D < f.Locals.Len() {
 			let ft = snap.Types.Types[f.Locals[ins.D]]
 			if ft.Kind == mir.KFunc {
@@ -540,6 +720,18 @@ func getInt(m Map[string, int], k string) int {
 		v.Value
 	case option.None:
 		0
+	}
+}
+
+func isNonExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(t, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as fd:
+		dense.Unpack(fd.Extern) == option.None
+	case _:
+		false
 	}
 }
 
@@ -725,4 +917,46 @@ test EmitOpRefusalNamesEachOp {
 	assert rows.Len() == 2
 	assert rows[0].Cause == "core op bin: not emitted yet (E1: core)" && rows[0].Count == 2
 	assert rows[1].Cause == "core op un: not emitted yet (E1: core)" && rows[1].Count == 1
+}
+
+test ProbeStubForIfaceOpIncludesReceiver {
+	let mut tab = mir.NewTable()
+	let zeroArgOp = mir.FuncOf(&tab, []int{}, mir.TInt, false)
+	let ifaceTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "I", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Get", T: zeroArgOp, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:pkg.I"})
+	let dummyCallee = mir.NewFunc("pkg#1", 0, []int{}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
+	let f = mir.NewFunc(
+		"pkg.BoxZeroArg",
+		1,
+		[]int{mir.TInt, zeroArgOp, ifaceTy},
+		mir.TUnit,
+		[]int{},
+		[]mir.Ins{
+			mir.Ins{Op: mir.OFuncRef, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OIfaceMake, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		0,
+	)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{dummyCallee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let res = probeEmitOne(&snap, f)
+	assert res == option.None
+}
+
+test ProbeFuncsSharesContextAndCountsOnce {
+	let tab = mir.NewTable()
+	let fGood = mir.NewFunc("p.Good", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 42, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let fBad = mir.NewFunc("p.Bad", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: uint8(255), D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (prog, targets) = buildProbeProgram(&snap, []mir.Func{fGood, fBad, fGood})
+	assert targets.Len() == 3
+	let res = emit.ProbeFuncs(prog, targets)
+	assert res.Len() == 3
+	assert res[0] == option.None
+	assert res[1] != option.None
+	assert res[2] == option.None
 }
