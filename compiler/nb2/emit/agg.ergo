@@ -1,0 +1,7 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// emitAgg emits an op of its family. Until E2 fills it, it refuses every op.
+func emitAgg[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	refuse(*c, opName(ins.Op), "not emitted yet (E2: aggregates)")
+}

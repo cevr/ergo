@@ -3,16 +3,20 @@
 // (compiler/nb2/interp).
 //
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
+//	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/nativelower/agree, the 337 of TestNativeAgreesWithGoRoute),
 // DIR/NAME.ergo, DIR/NAME.nb2 (the interpreter's observation, one line:
 // "value TEXT", "defect", "exit STATUS FIRSTLINE|STDOUT", or "refused
-// WHY") and a line "NAME KIND SEED RESULT" of DIR/manifest.txt; and the Go
+// WHY"), DIR/NAME.native (compiler/nb2/emit's executable) or
+// DIR/NAME.native.why (its refusal), and a line "NAME KIND SEED RESULT" of DIR/manifest.txt; and the Go
 // route's module DIR/goroute, one package per program and a main that runs
-// the one its argument names (nb2agree.sh builds and compares it). gap
-// checks the program rooted at the package PATH in the module at DIR, as
+// the one its argument names (nb2agree.sh builds and compares it). build
+// writes the executable compiler/nb2/emit makes of the one-file program
+// FILE, or OUT.why with emit's refusal. gap checks the program rooted at
+// the package PATH in the module at DIR, as
 // ergo check does, lowers every function of every package it loads, one
 // at a time, and prints how many lower and why the others are refused.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
@@ -22,6 +26,7 @@ import compiler/check/modcheck
 import compiler/driver
 import compiler/nativelower/agree
 import compiler/nb2
+import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -35,7 +40,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -83,18 +88,17 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 	try nb2.Check(root, std, targets)
 }
 
-// observe is the interpreter's observation of the program pkgs: its root
-// "prog"'s Main(1) for an int or string result, its func main otherwise.
-func observe(root string, std string, pkgs []Source, result string) string needs fs.Files | fs.Writes {
-	let p = checkSources(root, std, pkgs) catch {
-	case fromcheck.Refused as r:
-		return "refused " + r.Why
-	}
-	let entry = if result == "main" { "main" } else { "Main" }
-	let prog = fromcheck.Program(p, "prog", entry) catch {
-	case fromcheck.Refused as r:
-		return "refused " + r.Why
-	}
+// lowered is the program pkgs checked and lowered from its root "prog"'s
+// Main for an int or string result, its func main otherwise.
+func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes {
+	let p = try checkSources(root, std, pkgs)
+	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" })
+}
+
+// observe is the interpreter's observation of prog (Main(1) for an int or
+// string result, func main otherwise), in both forms: the SSA form must
+// verify and observe the same.
+func observe(prog mir.Program, result string) string {
 	let pre = run(prog, result)
 	if strings.HasPrefix(pre, "refused ") {
 		return pre
@@ -321,11 +325,58 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir + "/" + e.name + ".ergo", all.String())
-		try write(dir + "/" + e.name + ".nb2", observe(dir + "/src/" + e.name, std, e.pkgs, e.result) + "\n")
+		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
+		case fromcheck.Refused as r:
+			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
+			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
+			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
+			continue
+		}
+		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
+		let _ = try native(dir+"/"+e.name+".native", prog)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	try write(dir + "/manifest.txt", manifest.String())
 	try goRoute(dir + "/goroute", es)
+}
+
+let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
+
+// native writes prog's executable (compiler/nb2/emit) to out, or why emit
+// refuses it to out.why; whether it wrote the executable.
+func native(out string, prog mir.Program) bool fails os.Exit needs fs.Writes {
+	let image = emit.Executable(prog) catch {
+	case emit.NotEmitted as n:
+		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+		return false
+	}
+	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
+	}
+	true
+}
+
+// build writes the executable of the one-file program src (package
+// "prog") to out, lowered from its func main, or its Main when it has no
+// main.
+func build(args []string) fails os.Exit needs fs.Files | fs.Writes {
+	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
+		return usage()
+	}
+	let out = args[1]
+	let src = fs.Files.ReadFile(args[4]) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
+	}
+	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result) catch {
+	case fromcheck.Refused as r:
+		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
+	}
+	if !try native(out, prog) {
+		return os.Exit{Code: 1, Message: "nb2: emit refused it: see \(out).why"}
+	}
 }
 
 // A closure is a package list (scripts/nb2closure's table: "| path | kind
@@ -550,6 +601,8 @@ func main() fails os.Exit needs os.Ambient {
 		}
 		if args[0] == "corpus" {
 			try corpus(args[1:args.Len()])
+		} else if args[0] == "build" {
+			try build(args[1:args.Len()])
 		} else if args[0] == "gap" {
 			try gap(args[1:args.Len()])
 		} else {
