@@ -1247,7 +1247,7 @@ test GenericScoredByInstancesAndUninstantiated {
 		"func UseId() int { id(7) }",
 		"func eqOf[T](a T, b T) bool { a == b }",
 		"func UseGood() bool { eqOf(1, 2) }",
-		"func UseBad(xs []string) bool { eqOf(xs, xs) }",
+		"func UseBad(m Map[string, int]) bool { eqOf(m, m) }",
 		"func Unused[T](x T) T { x }",
 	}, "\n") + "\n"
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
@@ -1256,13 +1256,13 @@ test GenericScoredByInstancesAndUninstantiated {
 	let (build, wide) = SelfScorePair(prog, "", cl)
 	// Non-generic funcs: UseId, UseGood, UseBad (3).
 	// Instantiated generics: id (1 instance: int -> lowers & emits),
-	// eqOf (2 instances: int emits, []string refuses emit).
+	// eqOf (2 instances: int emits, Map[string, int] refuses emit).
 	// Uninstantiated generic: Unused (0 instances -> leaves denominator).
 	assert build.Total == 5
 	assert build.Lowered == 5
 	assert build.Emitted == 4
 	assert build.Refusals.Len() == 1
-	assert build.Refusals[0].Func == "p.eqOf[[]string]"
+	assert build.Refusals[0].Func == "p.eqOf[Map]"
 	assert build.Refusals[0].Stage == "emit"
 	assert !strings.Contains(build.Refusals[0].Why, "P0")
 	assert build.Uninstantiated.Len() == 1 && build.Uninstantiated[0] == "p.Unused"
