@@ -1,0 +1,95 @@
+{
+  "about": "compiler/nb2/backend: direct Backend provider (fromcheck + emit), owning-lane refusal classification, and shared gap/self scoreboard counter (unit NB2-LINK).",
+  "mutants": [
+    {
+      "name": "nb2-backend-lane-lower-untyped",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "to": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Untyped checker expressions route to the CHECKER lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-lower-caps",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"POLY\"\n\t}\n",
+      "to": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Capability-row signature refusals route to the POLY lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-e2",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E2\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Aggregate and sequence emitter refusals route to the E2 lane.",
+      "killers": ["compiler/nb2/backend:law:EmitLaneMatchesOpAndWhy"]
+    },
+    {
+      "name": "nb2-backend-format-omits-lane",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "FormatRefusal",
+      "from": "\t\"\\(loc)\\(r.Why) [lane \\(r.Lane)]\"\n",
+      "to": "\t\"\\(loc)\\(r.Why)\"\n",
+      "rule": "Formatted refusal diagnostics always name the owning lane.",
+      "killers": ["compiler/nb2/backend:law:EveryRefusalNamesALane"]
+    },
+    {
+      "name": "nb2-backend-cause-key-keeps-digits",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "CauseKey",
+      "from": "\t\tif c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "CauseKey normalizes decimal digits to N so refusal families group across numeric ids.",
+      "killers": ["compiler/nb2/backend:law:CauseKeyNormalizesDigits"]
+    },
+    {
+      "name": "nb2-backend-build-empty-refusal",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "buildDirect",
+      "from": "\tif at < 0 {\n\t\treturn Refused{FormatRefusal(Refusal{Func: root, Stage: \"lower\", Node: \"package\", Lane: \"CORE\", Why: \"package \\(root) is not loaded\"})}\n\t}\n",
+      "to": "\tif at < 0 {\n\t\treturn Refused{\"\"}\n\t}\n",
+      "rule": "Direct.Build always attaches a non-empty refusal diagnostic naming the owning lane.",
+      "killers": ["compiler/nb2/backend:law:Backend.RefusesWithAReason"]
+    },
+    {
+      "name": "nb2-backend-self-lowered-over-total",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tlowered = lowered + 1\n",
+      "to": "\t\t\tlowered = lowered + 2\n",
+      "rule": "SelfScore never reports more lowered functions than total functions (L <= N).",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-self-emitted-over-lowered",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\t\t\temitted = emitted + 1\n",
+      "to": "\t\t\t\t\temitted = emitted + 2\n",
+      "rule": "SelfScore never reports more emitted functions than lowered functions (E <= L).",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-summary-line-prefix",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "SummaryLine",
+      "from": "\t\"self: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "to": "\t\"score: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "rule": "SummaryLine emits the stable 'self: lowered L of N, emitted E of N' scoreboard line.",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    }
+  ]
+}
