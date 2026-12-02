@@ -355,7 +355,7 @@ law RedactedRevealsTheValue(v int) {
 // Update function poisons the cell, so a later Get raises.
 law HandleCopiesShareTheCell(a int, b int) {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "cell:t.Cell", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
 	let ins = func(op uint8, d int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
 	// p.inc(v int) int { v + 1 }; p.boom(v int) int { 1 / 0 };
 	// p.pair(v int) (int, int) { (v, v * 2) }

@@ -271,7 +271,7 @@ test TheRuntimeCallsClosures {
 // Main gives 15 + 103 + 101 = 219.
 func refOps() mir.Program {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "cell:t.Cell", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
 	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let fp = mir.FuncOf(&t, []int{mir.TInt}, pair, false)
