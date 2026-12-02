@@ -10,15 +10,18 @@ type ActLand {}
 // ActClose closes a non-terminal unit without landing.
 type ActClose {}
 
+// ActObserveLand records a land made outside this ledger: the unit's head is on the default branch. Its name is land's: a refusal reads the same either way.
+type ActObserveLand {}
+
 // UnitAction is a lifecycle transition action on a unit.
-type UnitAction = ActAccept | ActLand | ActClose
+type UnitAction = ActAccept | ActLand | ActClose | ActObserveLand
 
 // UnitActionName is the canonical name of a UnitAction.
 func UnitActionName(a UnitAction) string {
 	match a {
 	case ActAccept:
 		"accept"
-	case ActLand:
+	case ActLand | ActObserveLand:
 		"land"
 	case ActClose:
 		"close"
@@ -28,9 +31,9 @@ func UnitActionName(a UnitAction) string {
 // UnitFinal reports whether a unit status is terminal and admits no further transitions.
 func UnitFinal(s UnitStatus) bool {
 	match s {
-	case UnitLanded, UnitClosed:
+	case UnitLanded | UnitClosed:
 		true
-	case UnitOpen, UnitAccepted:
+	case UnitOpen | UnitAccepted:
 		false
 	}
 }
@@ -50,7 +53,9 @@ func StepUnit(s UnitStatus, a UnitAction) machines.Decision[UnitStatus, core.Nev
 		machines.Enter[UnitStatus]{Next: UnitLanded}
 	case (UnitAccepted, ActClose):
 		machines.Enter[UnitStatus]{Next: UnitClosed}
-	case (UnitLanded | UnitClosed, ActAccept | ActLand | ActClose):
+	case (UnitOpen | UnitAccepted, ActObserveLand):
+		machines.Enter[UnitStatus]{Next: UnitLanded}
+	case (UnitLanded | UnitClosed, ActAccept | ActLand | ActClose | ActObserveLand):
 		machines.Reject
 	}
 }
@@ -62,7 +67,7 @@ law LandRequiresAccept(s UnitStatus) {
 		s == UnitAccepted
 	case machines.Stay[UnitStatus]:
 		false
-	case machines.Ignore, machines.Reject:
+	case machines.Ignore | machines.Reject:
 		s != UnitAccepted
 	}
 }
@@ -75,7 +80,7 @@ law FinalUnitTakesNoAction(s UnitStatus, a UnitAction) {
 	match StepUnit(s, a) {
 	case machines.Reject:
 		true
-	case machines.Enter[UnitStatus], machines.Stay[UnitStatus], machines.Ignore:
+	case machines.Enter[UnitStatus] | machines.Stay[UnitStatus] | machines.Ignore:
 		false
 	}
 }
@@ -87,7 +92,7 @@ func unitCanClose(s UnitStatus) bool {
 	match machines.Next(s, StepUnit(s, ActClose)) {
 	case UnitClosed:
 		true
-	case UnitOpen, UnitAccepted, UnitLanded:
+	case UnitOpen | UnitAccepted | UnitLanded:
 		false
 	}
 }
@@ -123,7 +128,7 @@ type QuestionAction = ActAnswer | ActWithdraw
 // QuestionFinal reports whether a question status is terminal.
 func QuestionFinal(s QuestionStatus) bool {
 	match s {
-	case QuestionAnswered, QuestionWithdrawn:
+	case QuestionAnswered | QuestionWithdrawn:
 		true
 	case QuestionOpen:
 		false
@@ -150,7 +155,7 @@ law FinalQuestionTakesNoAction(s QuestionStatus, a QuestionAction) {
 	match StepQuestion(s, a) {
 	case machines.Reject:
 		true
-	case machines.Enter[QuestionStatus], machines.Stay[QuestionStatus], machines.Ignore:
+	case machines.Enter[QuestionStatus] | machines.Stay[QuestionStatus] | machines.Ignore:
 		false
 	}
 }

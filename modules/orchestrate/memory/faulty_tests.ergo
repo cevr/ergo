@@ -53,7 +53,7 @@ law ServiceHandlesFaultyStoreCleanly() {
 		}) catch {
 		case _:
 			openFailed = true
-			orchestrate.Unit{Key: orchestrate.UnitKey{Repo: "", Run: "", ID: ""}, Owner: "", Title: "", Requires: []string{}, Lane: option.None, Branch: option.None, Status: orchestrate.UnitClosed, Head: option.None, CreatedAt: "", UpdatedAt: ""}
+			orchestrate.Unit{Key: orchestrate.UnitKey{Repo: "", Run: "", ID: ""}, Owner: "", Title: "", Requires: []string{}, Lane: option.None, Branch: option.None, Status: orchestrate.UnitClosed, Head: option.None, CreatedAt: "", UpdatedAt: "", Law: option.None, Round: 0, Phase: orchestrate.PhaseNew, Landed: option.None}
 		}
 		if faulty.Execute.Faults().Len() > execFaults0 {
 			writeFault = true

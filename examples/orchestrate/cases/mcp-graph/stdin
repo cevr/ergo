@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"case","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"unit-open","arguments":{"commandID":"open-a","actor":"root","repo":"ergo","run":"wf10","id":"A","title":"schema","requires":["acceptance"]}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"unit-open","arguments":{"commandID":"open-b","actor":"root","repo":"ergo","run":"wf10","id":"B","title":"reader","requires":["acceptance"]}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"edge-add","arguments":{"commandID":"edge-b-a","actor":"root","repo":"ergo","run":"wf10","subject":"B","on":"unit","ref":"A","why":"reads A's tables","next":"start B"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"edge-add","arguments":{"commandID":"edge-b-w","actor":"root","repo":"ergo","run":"wf10","subject":"B","on":"wake","ref":"w1","why":"after the owner's wake","next":"start B"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"edge-meet","arguments":{"commandID":"meet-w1","actor":"root","repo":"ergo","run":"wf10","on":"wake","ref":"w1"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"edge-list","arguments":{"repo":"ergo","run":"wf10","open":true}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"unit-landed-observed","arguments":{"commandID":"obs-a","actor":"root","repo":"ergo","run":"wf10","id":"A","head":"a1b2c3","commit":"d4e5f6"}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"unit-landed-observed","arguments":{"commandID":"obs-a-2","actor":"root","repo":"ergo","run":"wf10","id":"A","head":"a1b2c3","commit":"d4e5f6"}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"edge-list","arguments":{"repo":"ergo","run":"wf10","subject":"B"}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"run-set","arguments":{"commandID":"run-set","actor":"root","repo":"ergo","run":"wf10","goal":"one ledger","plan":"A, then B"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"unit-plan","arguments":{"commandID":"plan-b","actor":"root","repo":"ergo","run":"wf10","id":"B","law":"ReaderAgrees","round":1,"phase":"implement"}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"run-plan","arguments":{"repo":"ergo","run":"wf10"}}}
+{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"reconcile","arguments":{"actor":"root","repo":"ergo","run":"wf10"}}}
+{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"reconcile","arguments":{"actor":"root","repo":"ergo","run":"wf10"}}}
