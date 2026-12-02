@@ -160,7 +160,7 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	case option.None:
 	}
 	let at = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}})
+	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
 	if pb.follow {
@@ -222,7 +222,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..fb.params {
 		muts = muts.Append(i < f.Rows.Len() && false)
 	}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(p, f.Name), Params: fb.params, Locals: fb.locals, Result: fb.result, Fails: fb.failset, Code: fb.code, Labels: fb.labels, MutArgs: muts}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(p, f.Name), Params: fb.params, Locals: fb.locals, Result: fb.result, Fails: fb.failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 }
 
 func newLocal(fb mut Fb, t int) int {
