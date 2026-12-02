@@ -1,2 +1,1 @@
-failorder MIR/DESC: a method whose failset differs from the operation's (reverse order, subset) gets its own failure index read as the op union's tag (Go 9589916, native 9444272, the interpreter maps by type since MIR's abf72a2b0); DESC's guard, then its tag and shape translation (found-iface.md)
 cloorder CALL/MIR: a function value of type func(int) int fails Miss | Busy bound to functions failing Busy | Miss or Busy reads the callee's own failure index as the type's union tag (Go 10924749, native 10873686); function value types carry no failset (found-iface.md)
