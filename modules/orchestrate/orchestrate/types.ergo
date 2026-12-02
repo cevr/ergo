@@ -122,6 +122,8 @@ type Unit {
 	Round     int,
 	Phase     UnitPhase,
 	Landed    option.Option[string],
+	Kind      UnitKind,
+	Result    option.Option[string],
 }
 
 // Receipt is one run of a check for a unit: its kind, the command, the head it ran at, its exit code and exit lines.

@@ -373,7 +373,7 @@ law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain, fMeth}, Strs: []string{}, Entry: 0})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain, fMeth}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.F", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let sMeth = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.Apply", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	c.fnSyms = []uint32{sMain, sMeth}

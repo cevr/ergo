@@ -1,0 +1,272 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// letDecl is a package let: its package, its file, its name node and its
+// value node.
+type letDecl { pkg int, file int, name dense.ID[syntax.Node], value dense.ID[syntax.Node] }
+
+// lets is the package lets of the loaded package at, by name, read once.
+func lets(pb mut Pb, at int) Map[string, letDecl] fails Refused {
+	match pb.lets[at] {
+	case option.Some as m:
+		return m.Value
+	case option.None:
+	}
+	let d = try typedAt(pb, at)
+	let mut m = Map[string, letDecl]{}
+	for fi, p in d.K.Parsed {
+		for dn in syntax.TopDecls(p) {
+			match letOf(p, dn) {
+			case option.Some as g:
+				m = m.Put(nameText(p, g.Value.name), letDecl{..g.Value, pkg: at, file: fi})
+			case option.None:
+			}
+		}
+	}
+	pb.lets[at] = option.Some[Map[string, letDecl]]{Value: m}
+	m
+}
+
+// letOf is the top-level declaration dn as a let of one name with a
+// value (an extern let has none of its own: none).
+func letOf(p syntax.Parsed, dn dense.ID[syntax.Node]) option.Option[letDecl] {
+	match syntax.ViewOf(p.Tree, dn) {
+	case syntax.VarDecl as vd:
+		if dense.Unpack(vd.Extern) != option.None {
+			return option.None
+		}
+		match syntax.ViewOf(p.Tree, vd.Spec) {
+		case syntax.VarSpec as vs:
+			if syntax.Len(vs.Names) != 1 || dense.Unpack(vs.Pattern) != option.None {
+				return option.None
+			}
+			match dense.Unpack(vs.Value) {
+			case option.Some as v:
+				option.Some[letDecl]{Value: letDecl{pkg: 0, file: 0, name: syntax.Item(p.Tree, vs.Names, 0), value: v.Value}}
+			case option.None:
+				option.None
+			}
+		case _:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// localLet is the package let of fb's package a name resolved to its
+// declaration at names, none when at is no package let.
+func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) option.Option[letDecl] fails Refused {
+	match (try lets(pb, fb.pkg)).Get(name) {
+	case option.Some as g:
+		if bind.PNodeOf(fb.d.K.Ps, g.Value.file, g.Value.name) == at {
+			return option.Some[letDecl]{Value: g.Value}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// importedLet is the package let an imported name ref names, none when it
+// names no let of a loaded package.
+func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fails Refused {
+	let imp = int(ref.Import)
+	if imp < 1 || imp > fb.d.K.Ifaces.Len() {
+		return option.None
+	}
+	let ifc = fb.d.K.Ifaces[imp-1]
+	let di = int(ref.Decl)
+	if di < 0 || di >= ifc.Decls.Len() || ifc.Decls[di].Type {
+		return option.None
+	}
+	let at = match pb.index.Get(ifc.Path) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return option.None
+	}
+	(try lets(pb, at)).Get(ifc.Decls[di].Name)
+}
+
+// globalOf is the value of the package let g where fb reads it: a literal
+// in place, else a read of g's slot (OGlobal), its initializer lowered
+// once into the program's Init.
+func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
+	let mut gfb = try letFb(pb, g)
+	let t = try letType(pb, &gfb, g)
+	let v = try lowerExpr(pb, &gfb, g.value, t)
+	if gfb.code.Len() == 1 && (gfb.code[0].Op == mir.OConst || gfb.code[0].Op == mir.OStr) && gfb.code[0].D == v {
+		let d = newLocal(fb, gfb.locals[v])
+		emit(fb, mir.Ins{..gfb.code[0], D: d})
+		return try coerce(pb, fb, d, t)
+	}
+	let key = pb.paths[g.pkg] + "." + nameText(gfb.p, g.name)
+	let slot = match pb.gslot.Get(key) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		pb.gtypes = pb.gtypes.Append(t)
+		pb.gdecls = pb.gdecls.Append(g)
+		pb.gslot = pb.gslot.Put(key, pb.gtypes.Len()-1)
+		pb.gtypes.Len() - 1
+	}
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OGlobal, d, slot, -1, -1))
+	d
+}
+
+// letFb is a lowering in the file of the let g: its value lowers there.
+func letFb(pb mut Pb, g letDecl) Fb fails Refused {
+	try newFb(pb, g.pkg, g.file, []int{}, 0)
+}
+
+// letType is the type of the let g: its name's checked type, else its
+// value's.
+func letType(pb mut Pb, gfb mut Fb, g letDecl) int fails Refused {
+	match checkedType(gfb, g.name) {
+	case option.Some as t:
+		return try typeIn(pb, gfb.pkg, t.Value, gfb.subst)
+	case option.None:
+	}
+	try typeOf(pb, gfb, g.value)
+}
+
+// initFuncs is the program's Inits: one function that fills the global
+// slots, each by its initializer lowered as a function of its own, in an
+// order where each runs after every global it reads (through the
+// functions it calls too); globals no order forces keep package and
+// declaration order. None when there is no global.
+func initFuncs(pb mut Pb) []int fails Refused {
+	if pb.gdecls.Len() == 0 {
+		return []int{}
+	}
+	let mut inits = []int{}
+	let mut s = 0
+	for s < pb.gdecls.Len() {
+		let g = pb.gdecls[s]
+		let mut gfb = try letFb(pb, g)
+		gfb.result = pb.gtypes[s]
+		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
+		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
+		let key = pb.paths[g.pkg] + "." + nameText(gfb.p, g.name) + "$init"
+		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: gfb.locals, Result: gfb.result, Fails: []int{}, Code: gfb.code, Labels: gfb.labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}})
+		pb.keys = pb.keys.Append(key)
+		inits = inits.Append(pb.funcs.Len() - 1)
+		try drain(pb)
+		s = s + 1
+	}
+	let order = initOrder(pb, inits)
+	let mut fb = try newFb(pb, pb.gdecls[0].pkg, pb.gdecls[0].file, []int{}, 0)
+	for k in order {
+		let d = newLocal(&fb, pb.gtypes[k])
+		emit(&fb, mir.Ins{..ins(mir.OCall, d, inits[k], -1, -1), Xs: []int{}})
+		emit(&fb, ins(mir.OSetGlobal, -1, k, d, -1))
+	}
+	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	pb.funcs = pb.funcs.Append(mir.Func{Name: "init", Params: 0, Locals: fb.locals, Result: mir.TUnit, Fails: []int{}, Code: fb.code, Labels: fb.labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}})
+	pb.keys = pb.keys.Append("init")
+	[]int{pb.funcs.Len() - 1}
+}
+
+// initOrder is the slots in the order their initializers run: repeatedly
+// the first slot in package and declaration order whose reads are all
+// done.
+func initOrder(pb mut Pb, inits []int) []int {
+	let n = inits.Len()
+	let mut reads = [][]int{}
+	for k in 0..n {
+		reads = reads.Append(globalsRead(pb, inits[k]))
+	}
+	let mut byDecl = []int{}
+	for k in 0..n {
+		byDecl = byDecl.Append(k)
+	}
+	byDecl = sortByDecl(pb, byDecl)
+	let mut done = []bool{}
+	for _ in 0..n {
+		done = done.Append(false)
+	}
+	let mut order = []int{}
+	for order.Len() < n {
+		let mut picked = -1
+		for k in byDecl {
+			if picked < 0 && !done[k] {
+				let mut ready = true
+				for r in reads[k] {
+					ready = ready && (r == k || done[r])
+				}
+				if ready {
+					picked = k
+				}
+			}
+		}
+		if picked < 0 {
+			// A cycle the checker let through: keep declaration order.
+			for k in byDecl {
+				if picked < 0 && !done[k] {
+					picked = k
+				}
+			}
+		}
+		done[picked] = true
+		order = order.Append(picked)
+	}
+	order
+}
+
+// sortByDecl is the slots ks ordered by package, file and declaration.
+func sortByDecl(pb mut Pb, ks []int) []int {
+	let mut out = ks
+	for i in 1..out.Len() {
+		let mut j = i
+		for j > 0 && declBefore(pb.gdecls[out[j]], pb.gdecls[out[j-1]]) {
+			let t = out[j]
+			out[j] = out[j-1]
+			out[j-1] = t
+			j = j - 1
+		}
+	}
+	out
+}
+
+func declBefore(a letDecl, b letDecl) bool {
+	if a.pkg != b.pkg {
+		return a.pkg < b.pkg
+	}
+	if a.file != b.file {
+		return a.file < b.file
+	}
+	dense.Index(a.name) < dense.Index(b.name)
+}
+
+// globalsRead is the slots function fi reads, itself or through the
+// functions it calls or names.
+func globalsRead(pb mut Pb, fi int) []int {
+	let mut seen = Map[int, bool]{}
+	let mut stack = []int{fi}
+	let mut out = []int{}
+	let mut got = Map[int, bool]{}
+	for stack.Len() > 0 {
+		let f = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if seen.Get(f) != option.None {
+			continue
+		}
+		seen = seen.Put(f, true)
+		for i in pb.funcs[f].Code {
+			if i.Op == mir.OGlobal && got.Get(i.A) == option.None {
+				got = got.Put(i.A, true)
+				out = out.Append(i.A)
+			}
+			if i.Op == mir.OCall || i.Op == mir.OFuncRef {
+				stack = stack.Append(i.A)
+			}
+		}
+	}
+	out
+}

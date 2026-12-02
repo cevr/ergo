@@ -8,7 +8,7 @@ import machines
 import option
 import schedule
 import sync
-import tasks
+import supervise
 import testing
 import time
 
@@ -97,19 +97,19 @@ type DaemonSupervisor {
 }
 
 // DefaultCorePolicy returns the RestForOne supervision policy governing core daemon subsystems.
-func DefaultCorePolicy() tasks.Supervision {
-	tasks.Supervision{
-		Strategy:  tasks.RestForOne,
-		Intensity: tasks.Intensity{Max: 8, Period: 30s},
+func DefaultCorePolicy() supervise.Supervision {
+	supervise.Supervision{
+		Strategy:  supervise.RestForOne,
+		Intensity: supervise.Intensity{Max: 8, Period: 30s},
 		Backoff:   schedule.Forever(),
 	}
 }
 
 // DefaultWorkerPolicy returns the OneForOne supervision policy governing dynamic handle and turn workers.
-func DefaultWorkerPolicy() tasks.Supervision {
-	tasks.Supervision{
-		Strategy:  tasks.OneForOne,
-		Intensity: tasks.Intensity{Max: 16, Period: 30s},
+func DefaultWorkerPolicy() supervise.Supervision {
+	supervise.Supervision{
+		Strategy:  supervise.OneForOne,
+		Intensity: supervise.Intensity{Max: 16, Period: 30s},
 		Backoff:   schedule.Forever(),
 	}
 }
@@ -309,7 +309,7 @@ type HoldSchedLaunch {
 	Config     DaemonConfig,
 	Checkpoint sync.Ref[option.Option[HoldSchedState]],
 	Initial    HoldSchedState,
-	Policy     tasks.Supervision,
+	Policy     supervise.Supervision,
 }
 
 // StartHoldSchedulerWithPolicy launches the durable pool-hold scheduler actor under an explicit supervision policy.
@@ -391,7 +391,7 @@ func StartDaemonSupervisor(
 	let core = actor.SuperviseSet[time.Clock]([]actor.ChildSpec[time.Clock]{}, DefaultCorePolicy()) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "core supervisor stopped during start"}
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "core supervisor gave up: \(g.Reason)"}
 	}
 	let storeOwnerID = actor.AddChild(core, actor.PermanentChild[time.Clock]("store-owner", func() actor.Target needs time.Clock | time.Scheduler {
@@ -401,13 +401,13 @@ func StartDaemonSupervisor(
 	})) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "store-owner stopped"}
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "store-owner gave up: \(g.Reason)"}
 	}
 	let holdSchedID = actor.AddChild(core, actor.PermanentChild[time.Clock]("pool-hold-scheduler", func() actor.Target needs time.Clock | time.Scheduler {
-		let zeroSelfPolicy = tasks.Supervision{
-			Strategy:  tasks.OneForOne,
-			Intensity: tasks.Intensity{Max: 0, Period: 30s},
+		let zeroSelfPolicy = supervise.Supervision{
+			Strategy:  supervise.OneForOne,
+			Intensity: supervise.Intensity{Max: 0, Period: 30s},
 			Backoff:   schedule.Forever(),
 		}
 		let sched = StartHoldSchedulerWithPolicy(HoldSchedLaunch{
@@ -422,7 +422,7 @@ func StartDaemonSupervisor(
 	})) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "pool-hold-scheduler stopped"}
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "pool-hold-scheduler gave up: \(g.Reason)"}
 	}
 	let handleSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("handle-kernel-sup", func() actor.Target needs time.Clock | time.Scheduler {
@@ -432,7 +432,7 @@ func StartDaemonSupervisor(
 	})) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "handle-kernel-sup stopped"}
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
 	}
 	let turnSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("turn-subagent-sup", func() actor.Target needs time.Clock | time.Scheduler {
@@ -442,7 +442,7 @@ func StartDaemonSupervisor(
 	})) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "turn-subagent-sup stopped"}
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "turn-subagent-sup gave up: \(g.Reason)"}
 	}
 	DaemonSupervisor{
@@ -459,7 +459,7 @@ func StartDaemonSupervisor(
 // ShutdownDaemonSupervisor cleanly shuts down all supervised subsystems in reverse startup order.
 func ShutdownDaemonSupervisor(sup DaemonSupervisor) fails ServeError {
 	actor.Shutdown(sup.Core) catch {
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return SupervisionFailed{Reason: "shutdown gave up: \(g.Reason)"}
 	}
 }
@@ -577,9 +577,9 @@ test HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce {
 	let wokeLatch = sync.NewLatch()
 	with context { time.Scheduler: clk, time.Clock: clk } {
 		let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{Value: initialHoldSchedState(boot)})
-		let schedPolicy = tasks.Supervision{
-			Strategy:  tasks.OneForOne,
-			Intensity: tasks.Intensity{Max: 8, Period: 30s},
+		let schedPolicy = supervise.Supervision{
+			Strategy:  supervise.OneForOne,
+			Intensity: supervise.Intensity{Max: 8, Period: 30s},
 			Backoff:   schedule.Forever(),
 		}
 		let sched = StartHoldSchedulerWithPolicy(HoldSchedLaunch{

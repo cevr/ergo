@@ -14,6 +14,7 @@ import os
 import queue
 import schedule
 import strconv
+import supervise
 import sync
 import tasks
 import testing
@@ -343,14 +344,14 @@ func spec(k int, mode int, slot sync.Ref[option.Option[Kid]], starts sync.Ref[in
 	actor.TemporaryChild("k", start)
 }
 
-func strategyOf(s int) tasks.Strategy {
+func strategyOf(s int) supervise.Strategy {
 	if s == 1 {
-		return tasks.AllForOne
+		return supervise.AllForOne
 	}
 	if s == 2 {
-		return tasks.RestForOne
+		return supervise.RestForOne
 	}
-	tasks.OneForOne
+	supervise.OneForOne
 }
 
 func has(ids []actor.ChildID, id actor.ChildID) bool {
@@ -368,7 +369,7 @@ func has(ids []actor.ChildID, id actor.ChildID) bool {
 // restarts. The driver knows each op's answer (scripts/actoragree, dyn)
 // and waits for it: a restart of k, k gone, or the give-up.
 func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
-	let policy = tasks.Supervision{Strategy: strategyOf(xs[1]), Intensity: tasks.Intensity{Max: xs[2], Period: 60s}, Backoff: schedule.Forever()}
+	let policy = supervise.Supervision{Strategy: strategyOf(xs[1]), Intensity: supervise.Intensity{Max: xs[2], Period: 60s}, Backoff: schedule.Forever()}
 	let sup = actor.StartDynamicSupervisor(policy)
 	let nk = xs[3]
 	let mut ids = []actor.ChildID{}
@@ -383,7 +384,7 @@ func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
 		case actor.Stopped:
 			emit(log, 9, k, 0, 0)
 			return
-		case tasks.GaveUp:
+		case supervise.GaveUp:
 			emit(log, 9, k, 1, 0)
 			return
 		}
@@ -465,7 +466,7 @@ func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
 	}
 	let mut gave = 0
 	actor.Shutdown(sup) catch {
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		gave = 1
 	}
 	emit(log, 10, gave, 0, 0)

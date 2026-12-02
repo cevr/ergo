@@ -113,6 +113,10 @@ let ORet = uint8(10)
 let OFail = uint8(11)
 let ODefect = uint8(12)
 // ops: CORE in Core (20..26, append only)
+// OGlobal D A: D := the program's global slot A. OSetGlobal A B: global
+// slot A := local B (only the functions of Program.Inits write one).
+let OGlobal = uint8(20)
+let OSetGlobal = uint8(21)
 // ops: POLY in Core (27..33, append only)
 // ops: SEQ in Core (34..39, append only)
 
@@ -267,8 +271,10 @@ type Func {
 }
 
 // Program is a lowered program: its types, functions and texts, and the
-// entry function's index.
-type Program { Types Table, Funcs []Func, Strs []string, Entry int }
+// entry function's index; Globals is the type of each global slot (its
+// package lets) and Inits the functions that fill them, run in order
+// before the entry.
+type Program { Types Table, Funcs []Func, Strs []string, Entry int, Globals []int, Inits []int }
 
 // NewTable is a table holding unit, bool, int, the integer widths, the
 // floats and string at fixed indexes (TUnit and so on).

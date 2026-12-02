@@ -59,7 +59,7 @@ test EmitRcOpsLifecycleAndLeakZero {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
@@ -425,7 +425,7 @@ test EmitRcMirOpsDispatchThroughFunc {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		let (st, out, err) = try runNativeRt("rc_mir_ops", p, rt)

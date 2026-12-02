@@ -378,7 +378,7 @@ func MachineStart[S, E, D, W any](span Site, t *rt.Task, sl Sleeper, graph Graph
 }
 
 // MachineSupervise is std actor's start: MachineStart for an actor that
-// restarts after a defect (rule 16) according to decide (tasks.Decide), each
+// restarts after a defect (rule 16) according to decide (supervise.Decide), each
 // new incarnation from fresh's state; initial is the first incarnation's.
 // StartMachine passes limit 0, which restarts none and never calls fresh or
 // decide. A typed failure of fresh is a defect of the incarnation
@@ -610,7 +610,7 @@ func (a *Actor[S, E, D]) runner(at *rt.Task) (struct{}, error) {
 
 // supervise runs a supervised actor's incarnations (rule 16): each one is
 // a loop, and one that ends with a defect while admission is open is
-// answered by decide (tasks.Decide), cleaned up (crash), backed off if
+// answered by decide (supervise.Decide), cleaned up (crash), backed off if
 // wait is positive, and followed by the next incarnation from a fresh state.
 func (a *Actor[S, E, D]) supervise(at *rt.Task) (struct{}, error) {
 	for runs := 1; ; runs++ {

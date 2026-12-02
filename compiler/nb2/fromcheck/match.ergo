@@ -32,7 +32,7 @@ func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
 
 // patName is the type name a pattern names (Circle, option.None,
 // option.Some[int]): its last identifier.
-func patName(fb Fb, p dense.ID[syntax.Node]) string {
+func patName(fb mut Fb, p dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(fb.p.Tree, p) {
 	case syntax.Name:
 		text(fb, p)
@@ -69,15 +69,15 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return try patTest(pb, fb, pe.X, s, no)
 	case syntax.AsPattern as ap:
 		let inner = try patTest(pb, fb, ap.X, s, no)
-		if text(*fb, ap.Name) != "_" {
+		if text(fb, ap.Name) != "_" {
 			let b = newLocal(fb, fb.locals[inner])
 			emit(fb, ins(mir.OMove, b, inner, -1, -1))
-			fb.vars = fb.vars.Put(pnodeIx(*fb, ap.Name), b)
+			fb.vars = fb.vars.Put(pnodeIx(fb, ap.Name), b)
 		}
 		return inner
 	case _:
 	}
-	let name = patName(*fb, p)
+	let name = patName(fb, p)
 	if name == "_" {
 		return s
 	}
@@ -154,6 +154,63 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 		label(fb, next)
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	label(fb, end)
+	if fb.locals[d] < 0 {
+		fb.locals[d] = mir.TUnit
+	}
+	d
+}
+
+// switchValue lowers a switch on a value: each case's values compared
+// with the subject in order, the first equal one running its body; a case
+// of no values (or _) is the default, taken when none is equal. With no
+// default a value switch no case takes is a defect (the checker proved it
+// exhaustive), a statement switch does nothing.
+func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.SwitchStmt, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let s = try lowerExpr(pb, fb, ss.Tag, -1)
+	let d = joinLocal(pb, fb, n, want)
+	let end = newLabel(fb)
+	let mut dflt = -1
+	for i in 0..syntax.Len(ss.Clauses) {
+		let cn = syntax.Item(tr, ss.Clauses, i)
+		let cc = match syntax.ViewOf(tr, cn) {
+		case syntax.CaseClause as c:
+			c
+		case _:
+			return refuse("switch: clause kind \(syntax.KindOf(tr, cn))")
+		}
+		let k = syntax.Len(cc.List)
+		if k == 0 || k == 1 && patName(fb, syntax.Item(tr, cc.List, 0)) == "_" {
+			dflt = i
+			continue
+		}
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		for j in 0..k {
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			let v = try exprTo(pb, fb, syntax.Item(tr, cc.List, j), fb.locals[s])
+			let c = newLocal(fb, mir.TBool)
+			emit(fb, ins(mir.OBin, c, s, v, mir.BEq))
+			emit(fb, ins(mir.OBranch, -1, c, body, miss))
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, body)
+		try armList(pb, fb, d, cc.Body)
+		jump(fb, end)
+		label(fb, next)
+	}
+	if dflt >= 0 {
+		match syntax.ViewOf(tr, syntax.Item(tr, ss.Clauses, dflt)) {
+		case syntax.CaseClause as c:
+			try armList(pb, fb, d, c.Body)
+		case _:
+		}
+	} else if fb.locals[d] >= 0 && fb.locals[d] != mir.TUnit {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	}
 	label(fb, end)
 	if fb.locals[d] < 0 {
 		fb.locals[d] = mir.TUnit
