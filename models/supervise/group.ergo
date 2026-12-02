@@ -1,9 +1,9 @@
 import slices
 
 // The group model: a supervisor of three members under a restart strategy
-// (tasks.OneForOne, tasks.AllForOne, tasks.RestForOne) and an intensity
-// window (tasks.Intensity: at most Max restarts in any Period), the design
-// of tasks.Supervise. Members are in start order M0, M1, M2. A member
+// (supervise.OneForOne, supervise.AllForOne, supervise.RestForOne) and an intensity
+// window (supervise.Intensity: at most Max restarts in any Period), the design
+// of supervise.Supervise. Members are in start order M0, M1, M2. A member
 // runs, crashes (its exit is queued, tagged with its incarnation) or
 // finishes (a normal end: it is never restarted). The supervisor takes the
 // queued exits one at a time (React):
@@ -20,7 +20,7 @@ import slices
 //     and ends.
 //
 // Tick moves the clock by one unit. The supervisor keeps only the restart
-// instants still in the window (tasks.Recent), so the state stays small.
+// instants still in the window (supervise.Recent), so the state stays small.
 // The scope: Max 2 restarts in a Period of 2 units, the clock up to 4.
 // "Proved" means proved in this scope.
 //

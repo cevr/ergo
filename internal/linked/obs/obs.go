@@ -25087,56 +25087,52 @@ func ergo__ClonetypeInfo(v compiler_scheck_sdiag__typeInfo) compiler_scheck_sdia
 }
 
 func tasks__NewSet(env *ergo__Env, p tasks__Policy) *ergo.Set {
-	/*line std/tasks/tasks.ergo:497:1*/ var fs ergo.Scope
-	/*line std/tasks/tasks.ergo:497:1*/ fs = ergo.NewScope(env.task)
-	/*line std/tasks/tasks.ergo:497:1*/ defer (&fs).End(nil)
-	/*line std/tasks/tasks.ergo:497:1*/ env.task.Check()
-	/*line std/tasks/tasks.ergo:498:1*/ s3 := p
-	/*line std/tasks/tasks.ergo:498:1*/ switch s3.tag {
+	/*line std/tasks/tasks.ergo:104:1*/ var fs ergo.Scope
+	/*line std/tasks/tasks.ergo:104:1*/ fs = ergo.NewScope(env.task)
+	/*line std/tasks/tasks.ergo:104:1*/ defer (&fs).End(nil)
+	/*line std/tasks/tasks.ergo:104:1*/ env.task.Check()
+	/*line std/tasks/tasks.ergo:105:1*/ s3 := p
+	/*line std/tasks/tasks.ergo:105:1*/ switch s3.tag {
 	case uint8(0):
-		/*line std/tasks/tasks.ergo:500:2*/ v := ergo.TasksNewSetPolicy(&fs, 0, 0, func(t *rt.Task, p_1 int) time.Duration {
-			/*line std/tasks/tasks.ergo:500:2*/ e := *env
-			/*line std/tasks/tasks.ergo:500:2*/ e.task = t
-			/*line std/tasks/tasks.ergo:500:45*/ r_1, err := func(env_1 *ergo__Env, id int) (time.Duration, error) {
-				/*line std/tasks/tasks.ergo:500:45*/ return time.Duration(-1), nil
+		/*line std/tasks/tasks.ergo:107:2*/ v := ergo.TasksNewSetPolicy(&fs, 0, 0, func(t *rt.Task, p_1 int) time.Duration {
+			/*line std/tasks/tasks.ergo:107:2*/ e := *env
+			/*line std/tasks/tasks.ergo:107:2*/ e.task = t
+			/*line std/tasks/tasks.ergo:107:45*/ r_1, err := func(env_1 *ergo__Env, id int) (time.Duration, error) {
+				/*line std/tasks/tasks.ergo:107:45*/ return time.Duration(-1), nil
 			}(&e, p_1)
-			/*line std/tasks/tasks.ergo:500:45*/ _ = err
-			/*line std/tasks/tasks.ergo:500:2*/ return r_1
+			/*line std/tasks/tasks.ergo:107:45*/ _ = err
+			/*line std/tasks/tasks.ergo:107:2*/ return r_1
 		})
-		/*line std/tasks/tasks.ergo:500:2*/ return v
+		/*line std/tasks/tasks.ergo:107:2*/ return v
 	case uint8(1):
-		/*line std/tasks/tasks.ergo:502:2*/ v_1 := ergo.TasksNewSetPolicy(&fs, 1, 0, func(t_1 *rt.Task, p_2 int) time.Duration {
-			/*line std/tasks/tasks.ergo:502:2*/ e_1 := *env
-			/*line std/tasks/tasks.ergo:502:2*/ e_1.task = t_1
-			/*line std/tasks/tasks.ergo:502:45*/ r_2, err_1 := func(env_2 *ergo__Env, id_1 int) (time.Duration, error) {
-				/*line std/tasks/tasks.ergo:502:45*/ return time.Duration(-1), nil
+		/*line std/tasks/tasks.ergo:109:2*/ v_1 := ergo.TasksNewSetPolicy(&fs, 1, 0, func(t_1 *rt.Task, p_2 int) time.Duration {
+			/*line std/tasks/tasks.ergo:109:2*/ e_1 := *env
+			/*line std/tasks/tasks.ergo:109:2*/ e_1.task = t_1
+			/*line std/tasks/tasks.ergo:109:45*/ r_2, err_1 := func(env_2 *ergo__Env, id_1 int) (time.Duration, error) {
+				/*line std/tasks/tasks.ergo:109:45*/ return time.Duration(-1), nil
 			}(&e_1, p_2)
-			/*line std/tasks/tasks.ergo:502:45*/ _ = err_1
-			/*line std/tasks/tasks.ergo:502:2*/ return r_2
+			/*line std/tasks/tasks.ergo:109:45*/ _ = err_1
+			/*line std/tasks/tasks.ergo:109:2*/ return r_2
 		})
-		/*line std/tasks/tasks.ergo:502:2*/ return v_1
+		/*line std/tasks/tasks.ergo:109:2*/ return v_1
 	case uint8(2):
-		/*line std/tasks/tasks.ergo:503:1*/ r := s3.as2()
-		/*line std/tasks/tasks.ergo:504:2*/ var sup tasks__Supervision
-		/*line std/tasks/tasks.ergo:504:2*/ {
-			/*line std/tasks/tasks.ergo:504:26*/ p0_inls0 := r.Limit
-			/*line std/tasks/tasks.ergo:504:12*/ sup = tasks__Supervision{Strategy: tasks__Strategy{}.of0(tasks__OneForOne{}), Intensity: tasks__Intensity{Max: p0_inls0, Period: time.Duration(1000000000)}, Backoff: schedule__Schedule(schedule__spaced{every: time.Duration(0)})}
-		}
-		/*line std/tasks/tasks.ergo:505:13*/ hist := ergo.NewRef[*ergo.IntMap[int, []time.Duration]](ergo.NewIntMap[int, []time.Duration](0))
-		/*line std/tasks/tasks.ergo:506:2*/ v_4 := ergo.TasksNewSetPolicy(&fs, 2, r.Limit, func(t_2 *rt.Task, p_3 int) time.Duration {
-			/*line std/tasks/tasks.ergo:506:2*/ e_2 := *env
-			/*line std/tasks/tasks.ergo:506:2*/ e_2.task = t_2
-			/*line std/tasks/tasks.ergo:507:3*/ r_3, err_2 := func(env_3 *ergo__Env, id_2 int) (time.Duration, error) {
-				/*line std/tasks/tasks.ergo:506:27*/ env_3.task.Check()
-				/*line std/tasks/tasks.ergo:507:16*/ v_3 := sup.nextRestartFor(env_3, hist, id_2, time.Duration(0))
-				/*line std/tasks/tasks.ergo:507:3*/ return tasks__waitOrGiveUp(v_3), nil
+		/*line std/tasks/tasks.ergo:110:1*/ r := s3.as2()
+		/*line std/tasks/tasks.ergo:111:15*/ v_2 := ergo.NewRef[map[int]int](map[int]int{})
+		/*line std/tasks/tasks.ergo:111:2*/ counts := v_2
+		/*line std/tasks/tasks.ergo:112:2*/ v_4 := ergo.TasksNewSetPolicy(&fs, 2, r.Limit, func(t_2 *rt.Task, p_3 int) time.Duration {
+			/*line std/tasks/tasks.ergo:112:2*/ e_2 := *env
+			/*line std/tasks/tasks.ergo:112:2*/ e_2.task = t_2
+			/*line std/tasks/tasks.ergo:112:51*/ r_3, err_2 := func(env_3 *ergo__Env, id_2 int) (time.Duration, error) {
+				/*line std/tasks/tasks.ergo:112:27*/ env_3.task.Check()
+				/*line std/tasks/tasks.ergo:112:51*/ v_3 := tasks__restartWait(env_3, counts, id_2, r.Limit)
+				/*line std/tasks/tasks.ergo:112:51*/ return v_3, nil
 			}(&e_2, p_3)
-			/*line std/tasks/tasks.ergo:507:3*/ _ = err_2
-			/*line std/tasks/tasks.ergo:506:2*/ return r_3
+			/*line std/tasks/tasks.ergo:112:51*/ _ = err_2
+			/*line std/tasks/tasks.ergo:112:2*/ return r_3
 		})
-		/*line std/tasks/tasks.ergo:506:2*/ return v_4
+		/*line std/tasks/tasks.ergo:112:2*/ return v_4
 	default:
-		/*line std/tasks/tasks.ergo:509:1*/ panic("ergo: defect: no case of the match at std/tasks/tasks.ergo:498:2 matched")
+		/*line std/tasks/tasks.ergo:113:1*/ panic("ergo: defect: no case of the match at std/tasks/tasks.ergo:105:2 matched")
 	}
 }
 
@@ -26712,105 +26708,47 @@ func dense__SideSideSetMono_i2764192226(s *dense__Side[compiler_scheck_sstore__D
 
 //line obs.go:7110
 
-func tasks__LimitPolicy(limit int) tasks__Supervision {
-	/*line std/tasks/supervise.ergo:13:1*/ return tasks__Supervision{Strategy: tasks__Strategy{}.of0(tasks__OneForOne{}), Intensity: tasks__Intensity{Max: limit, Period: time.Duration(1000000000)}, Backoff: schedule__Schedule(schedule__spaced{every: time.Duration(0)})}
+func tasks__restartWait(env *ergo__Env, counts *ergo.Ref[map[int]int], id int, limit int) time.Duration {
+	/*line std/tasks/tasks.ergo:118:1*/ env.task.Check()
+	/*line std/tasks/tasks.ergo:119:1*/ v_2 := ergo.RefModifyOwned[map[int]int, time.Duration](env.task, counts, func(p map[int]int) struct {
+		F0 time.Duration
+		F1 map[int]int
+	} {
+		/*line std/tasks/tasks.ergo:129:2*/ r, err := func(env_1 *ergo__Env, m map[int]int) (struct {
+			F0 time.Duration
+			F1 map[int]int
+		}, error) {
+			/*line std/tasks/tasks.ergo:120:10*/ var m6 int
+			/*line std/tasks/tasks.ergo:120:10*/ v, ok := m[id]
+			/*line std/tasks/tasks.ergo:120:10*/ if ok {
+				/*line std/tasks/tasks.ergo:121:2*/ c_1 := option__Some[int]{Value: v}
+				/*line std/tasks/tasks.ergo:122:3*/ m6 = c_1.Value
+			} else {
+				/*line std/tasks/tasks.ergo:124:3*/ m6 = 0
+			}
+			/*line std/tasks/tasks.ergo:120:2*/ n := m6
+			/*line std/tasks/tasks.ergo:126:2*/ if n >= limit {
+				/*line std/tasks/tasks.ergo:127:3*/ return struct {
+					F0 time.Duration
+					F1 map[int]int
+				}{F0: time.Duration(-1), F1: m}, nil
+			}
+			/*line std/tasks/tasks.ergo:129:8*/ m_1 := m
+			/*line std/tasks/tasks.ergo:129:8*/ m_1[id] = n + 1
+			/*line std/tasks/tasks.ergo:129:2*/ return struct {
+				F0 time.Duration
+				F1 map[int]int
+			}{F0: time.Duration(0), F1: m_1}, nil
+		}(env, p)
+		/*line std/tasks/tasks.ergo:129:2*/ _ = err
+		/*line std/tasks/tasks.ergo:119:1*/ return r
+	}, func(v_1 map[int]int) map[int]int {
+		/*line std/tasks/tasks.ergo:119:1*/ return maps.Clone[map[int]int, int, int](v_1)
+	}, true, true)
+	/*line std/tasks/tasks.ergo:119:1*/ return v_2
 }
 
 //line obs.go:7112
-
-type tasks__Supervision struct {
-	Strategy  tasks__Strategy
-	Backoff   schedule__Schedule
-	Intensity tasks__Intensity
-}
-
-func tasks__waitOrGiveUp(v tasks__Verdict) time.Duration {
-	/*line std/tasks/supervise.ergo:31:1*/ s1 := v
-	/*line std/tasks/supervise.ergo:31:1*/ switch s1.tag {
-	case uint8(0):
-		/*line std/tasks/supervise.ergo:32:1*/ r := s1.as0()
-		/*line std/tasks/supervise.ergo:33:2*/ if r.Wait < time.Duration(0) {
-			/*line std/tasks/supervise.ergo:34:3*/ return time.Duration(0)
-		}
-		/*line std/tasks/supervise.ergo:36:2*/ return r.Wait
-	case uint8(1):
-		/*line std/tasks/supervise.ergo:38:2*/ return time.Duration(-1)
-	default:
-		/*line std/tasks/supervise.ergo:39:1*/ panic("ergo: defect: no case of the match at std/tasks/supervise.ergo:31:2 matched")
-	}
-}
-
-//line obs.go:7120
-
-func (s tasks__Supervision) nextRestartFor(env *ergo__Env, hist *ergo.Ref[*ergo.IntMap[int, []time.Duration]], id int, now time.Duration) tasks__Verdict {
-	/*line std/tasks/supervise.ergo:42:1*/ env.task.Check()
-	/*line std/tasks/supervise.ergo:43:1*/ v_4 := ergo.RefModifyOwned[*ergo.IntMap[int, []time.Duration], tasks__Verdict](env.task, hist, func(p *ergo.IntMap[int, []time.Duration]) struct {
-		F0 tasks__Verdict
-		F1 *ergo.IntMap[int, []time.Duration]
-	} {
-		/*line std/tasks/supervise.ergo:51:2*/ r, err := func(env_1 *ergo__Env, m *ergo.IntMap[int, []time.Duration]) (struct {
-			F0 tasks__Verdict
-			F1 *ergo.IntMap[int, []time.Duration]
-		}, error) {
-			/*line std/tasks/supervise.ergo:43:19*/ env_1.task.Check()
-			/*line std/tasks/supervise.ergo:44:13*/ var m7 []time.Duration
-			/*line std/tasks/supervise.ergo:44:13*/ v_1, ok := m.Get(id)
-			/*line std/tasks/supervise.ergo:44:13*/ if ok {
-				/*line std/tasks/supervise.ergo:45:2*/ xs_1 := option__Some[[]time.Duration]{Value: v_1}
-				/*line std/tasks/supervise.ergo:46:3*/ m7 = xs_1.Value
-			} else {
-				/*line std/tasks/supervise.ergo:48:3*/ m7 = []time.Duration{}
-			}
-			/*line std/tasks/supervise.ergo:44:2*/ past := m7
-			/*line std/tasks/supervise.ergo:50:10*/ v_2 := s.Decide(env_1, past, now)
-			/*line std/tasks/supervise.ergo:50:2*/ v := v_2
-			/*line std/tasks/supervise.ergo:51:2*/ s14 := v
-			/*line std/tasks/supervise.ergo:51:2*/ switch s14.tag {
-			case uint8(0):
-				/*line std/tasks/supervise.ergo:53:7*/ t := m
-				/*line std/tasks/supervise.ergo:53:7*/ t.Put(id, s.Intensity.Recent(append(slices.Clip[[]time.Duration, time.Duration](past), now), now))
-				/*line std/tasks/supervise.ergo:53:3*/ return struct {
-					F0 tasks__Verdict
-					F1 *ergo.IntMap[int, []time.Duration]
-				}{F0: v, F1: t}, nil
-			case uint8(1):
-				/*line std/tasks/supervise.ergo:55:3*/ return struct {
-					F0 tasks__Verdict
-					F1 *ergo.IntMap[int, []time.Duration]
-				}{F0: v, F1: m}, nil
-			default:
-				/*line std/tasks/supervise.ergo:56:2*/ panic("ergo: defect: no case of the match at std/tasks/supervise.ergo:51:3 matched")
-			}
-		}(env, p)
-		/*line std/tasks/supervise.ergo:51:2*/ _ = err
-		/*line std/tasks/supervise.ergo:43:1*/ return r
-	}, func(v_3 *ergo.IntMap[int, []time.Duration]) *ergo.IntMap[int, []time.Duration] {
-		/*line std/tasks/supervise.ergo:43:1*/ return v_3.Clone()
-	}, true, false)
-	/*line std/tasks/supervise.ergo:43:1*/ return v_4
-}
-
-//line obs.go:7122
-
-type tasks__RestartAfter struct {
-	Wait time.Duration
-}
-
-type tasks__GiveUp struct {
-}
-
-type tasks__Verdict struct {
-	tag uint8
-	p0  time.Duration
-}
-
-func (tasks__Verdict) of0(v tasks__RestartAfter) tasks__Verdict {
-	return tasks__Verdict{tag: 0, p0: v.Wait}
-}
-func (u tasks__Verdict) as0() tasks__RestartAfter         { return tasks__RestartAfter{Wait: u.p0} }
-func (tasks__Verdict) of1(_ tasks__GiveUp) tasks__Verdict { return tasks__Verdict{tag: 1} }
-
-func (x tasks__Verdict) ErgoVariant() string { return [...]string{"RestartAfter", "GiveUp"}[x.tag] }
 
 func cmp__Compare[T ergoOrdered](a T, b T) int {
 	/*line std/cmp/cmp.ergo:21:1*/ if a != a {
@@ -26831,7 +26769,7 @@ func cmp__Compare[T ergoOrdered](a T, b T) int {
 	/*line std/cmp/cmp.ergo:36:1*/ return 0
 }
 
-//line obs.go:7144
+//line obs.go:7114
 
 func cmp__CompareMono_i398550328(a string, b string) int {
 	/*line std/cmp/cmp.ergo:21:1*/ if a != a {
@@ -26852,7 +26790,7 @@ func cmp__CompareMono_i398550328(a string, b string) int {
 	/*line std/cmp/cmp.ergo:36:1*/ return 0
 }
 
-//line obs.go:7146
+//line obs.go:7116
 
 func dense__fnv(text string) uint32 {
 	/*line std/dense/intern.ergo:146:1*/ h := uint32(2166136261)
@@ -26863,19 +26801,19 @@ func dense__fnv(text string) uint32 {
 	/*line std/dense/intern.ergo:150:1*/ return h
 }
 
-//line obs.go:7148
+//line obs.go:7118
 
 func slices__WithCapacityMono_i3320569705(n int) []dense__ID[compiler_ssyntax__Node] {
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__ID[compiler_ssyntax__Node], 0, n)
 }
 
-//line obs.go:7150
+//line obs.go:7120
 
 func strings__ToUpper(s string) string {
 	/*line std/strings/strings.ergo:64:32*/ return go__strings.ToUpper(s)
 }
 
-//line obs.go:7152
+//line obs.go:7122
 
 func strconv__ParseFloat(s string) (float64, error) {
 	/*line std/strconv/atof.ergo:15:1*/ sp := strconv__special(s)
@@ -26944,7 +26882,7 @@ func strconv__ParseFloat(s string) (float64, error) {
 	/*line std/strconv/atof.ergo:72:1*/ return go__math.Float64frombits(b.Bits), nil
 }
 
-//line obs.go:7154
+//line obs.go:7124
 
 func ergo__CloneNativeObjArena(v compiler_seval__NativeObjArena) compiler_seval__NativeObjArena {
 	c := v
@@ -27015,13 +26953,13 @@ func (s dense__Interner[T]) Interned() int {
 	/*line std/dense/intern.ergo:102:49*/ return len(s.rows)
 }
 
-//line obs.go:7221
+//line obs.go:7191
 
 func dense__InternerInternedMono_i4128569600(s dense__Interner[compiler_scheck_sstore__TKey]) int {
 	/*line std/dense/intern.ergo:102:49*/ return len(s.rows)
 }
 
-//line obs.go:7223
+//line obs.go:7193
 
 func (s *dense__Interner[T]) Intern(v T) dense__ID[T] {
 	/*line std/dense/intern.ergo:32:1*/ v_1, ok := s.ids[v]
@@ -27044,7 +26982,7 @@ func (s *dense__Interner[T]) Intern(v T) dense__ID[T] {
 	}
 }
 
-//line obs.go:7225
+//line obs.go:7195
 
 func dense__InternerInternMono_i4128569600(s *dense__Interner[compiler_scheck_sstore__TKey], v compiler_scheck_sstore__TKey) dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/dense/intern.ergo:32:1*/ v_1, ok := s.ids[v]
@@ -27067,13 +27005,13 @@ func dense__InternerInternMono_i4128569600(s *dense__Interner[compiler_scheck_ss
 	}
 }
 
-//line obs.go:7227
+//line obs.go:7197
 
 func dense__ColPushMono_i229794944(c *dense__Col[compiler_scheck_sstore__TKey, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7229
+//line obs.go:7199
 
 func dense__SideSideOfMono_i82272682(s dense__Side[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27083,7 +27021,7 @@ func dense__SideSideOfMono_i82272682(s dense__Side[compiler_scheck_sstore__PNode
 	}
 }
 
-//line obs.go:7231
+//line obs.go:7201
 
 func dense__SideSideOfMono_i3801827304(s dense__Side[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27093,7 +27031,7 @@ func dense__SideSideOfMono_i3801827304(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:7233
+//line obs.go:7203
 
 // ergo__compiler_ssyntax__tabfixedWordsV are fixedWords's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabfixedWordsK [256]ergo.MemoFlag
@@ -27142,7 +27080,7 @@ func (t compiler_ssyntax__Tree) children(x uint32, out []uint32) []uint32 {
 	/*line syntax/parse.ergo:202:5*/ return t.ergo__compiler_ssyntax__childrenOwned(x, slices.Clone[[]uint32, uint32](out))
 }
 
-//line obs.go:7278
+//line obs.go:7248
 
 func ergo__ClonefailureExit(v compiler_slower__failureExit) compiler_slower__failureExit {
 	c := v
@@ -27154,7 +27092,7 @@ func strconv__FormatInt(n int64, base int) string {
 	/*line std/strconv/strconv.ergo:61:43*/ return strconv.FormatInt(n, base)
 }
 
-//line obs.go:7286
+//line obs.go:7256
 
 func ergo__EqualSlice_61(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
@@ -27200,13 +27138,13 @@ func slices__WithCapacityMono_i1298541596(n int) []dense__ID[compiler_scheck_sst
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__ID[compiler_scheck_sstore__TKey], 0, n)
 }
 
-//line obs.go:7328
+//line obs.go:7298
 
 func slices__CloneMono_1_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
 }
 
-//line obs.go:7330
+//line obs.go:7300
 
 func dense__SideSideOfMono_i229794944(s dense__Side[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27216,7 +27154,7 @@ func dense__SideSideOfMono_i229794944(s dense__Side[compiler_scheck_sstore__TKey
 	}
 }
 
-//line obs.go:7332
+//line obs.go:7302
 
 func (a *strconv__decimal) trimDecimal() {
 	/*line std/strconv/decimal.ergo:18:1*/ for a.nd > 0 && a.d[a.nd-1] == uint8(48) {
@@ -27227,7 +27165,7 @@ func (a *strconv__decimal) trimDecimal() {
 	}
 }
 
-//line obs.go:7334
+//line obs.go:7304
 
 func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:183:1*/ delta := strconv__leftDelta[k]
@@ -27279,7 +27217,7 @@ func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:226:1*/ a.trimDecimal()
 }
 
-//line obs.go:7336
+//line obs.go:7306
 
 func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:53:1*/ r := 0
@@ -27330,7 +27268,7 @@ func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:96:1*/ a.trimDecimal()
 }
 
-//line obs.go:7338
+//line obs.go:7308
 
 func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:253:1*/ if nd < 0 || nd >= a.nd {
@@ -27345,7 +27283,7 @@ func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:262:1*/ return a.d[nd] >= uint8(53)
 }
 
-//line obs.go:7340
+//line obs.go:7310
 
 func (c *dense__Count[K]) Next() dense__ID[K] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[K]
@@ -27360,7 +27298,7 @@ func (c *dense__Count[K]) Next() dense__ID[K] {
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7342
+//line obs.go:7312
 
 func dense__CountNextMono_i2427209043(c *dense__Count[compiler_ssyntax__Tok]) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Tok]
@@ -27375,25 +27313,25 @@ func dense__CountNextMono_i2427209043(c *dense__Count[compiler_ssyntax__Tok]) de
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7344
+//line obs.go:7314
 
 func utf8__IsLetter(r int32) bool {
 	/*line std/utf8/utf8.ergo:53:29*/ return go__unicode.IsLetter(r)
 }
 
-//line obs.go:7346
+//line obs.go:7316
 
 func utf8__IsDigit(r int32) bool {
 	/*line std/utf8/utf8.ergo:49:28*/ return go__unicode.IsDigit(r)
 }
 
-//line obs.go:7348
+//line obs.go:7318
 
 func dense__CountTotalMono_i1428406671(c dense__Count[compiler_ssyntax__Node]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:7350
+//line obs.go:7320
 
 func dense__CountNextMono_i1428406671(c *dense__Count[compiler_ssyntax__Node]) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Node]
@@ -27408,7 +27346,7 @@ func dense__CountNextMono_i1428406671(c *dense__Count[compiler_ssyntax__Node]) d
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7352
+//line obs.go:7322
 
 func ergo__GoStdEncoding() *go__encoding_sbase64.Encoding {
 	return (*go__encoding_sbase64.Encoding)(go__encoding_sbase64.StdEncoding)
@@ -27418,7 +27356,7 @@ func base64__encodeStd(s string) string {
 	/*line std/base64/base64.ergo:52:34*/ return ergo__GoStdEncoding().EncodeToString(strings__Bytes_1(s))
 }
 
-//line obs.go:7358
+//line obs.go:7328
 
 func ergo__GoURLEncoding() *go__encoding_sbase64.Encoding {
 	return (*go__encoding_sbase64.Encoding)(go__encoding_sbase64.URLEncoding)
@@ -27428,157 +27366,20 @@ func base64__encodeURL(s string) string {
 	/*line std/base64/base64.ergo:54:34*/ return ergo__GoURLEncoding().EncodeToString(strings__Bytes_1(s))
 }
 
-//line obs.go:7364
+//line obs.go:7334
 
 // compiler_scheck_sexpr__written copies its owned arguments into ergo__compiler_scheck_sexpr__writtenOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__written(s compiler_scheck_sstore__Store, p compiler_ssyntax__Parsed, ft dense__ID[compiler_ssyntax__Node], ops []dense__ID[compiler_scheck_sstore__TKey], n int, out0 []bool) compiler_scheck_sexpr__writtenTakes {
 	/*line check/expr/pkg.ergo:238:5*/ return ergo__compiler_scheck_sexpr__writtenOwned(s, p, ft, ops, n, slices.Clone[[]bool, bool](out0))
 }
 
-//line obs.go:7367
+//line obs.go:7337
 
 func dense__NewSideMono_i2163014161(zero int) dense__Side[compiler_scheck_sstore__TKey, int] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, int]{xs: []int{}, zero: zero}
 }
 
-//line obs.go:7369
-
-type tasks__OneForOne struct {
-}
-
-type tasks__AllForOne struct {
-}
-
-type tasks__RestForOne struct {
-}
-
-type tasks__Strategy struct {
-	tag uint8
-}
-
-func (tasks__Strategy) of0(_ tasks__OneForOne) tasks__Strategy  { return tasks__Strategy{tag: 0} }
-func (tasks__Strategy) of1(_ tasks__AllForOne) tasks__Strategy  { return tasks__Strategy{tag: 1} }
-func (tasks__Strategy) of2(_ tasks__RestForOne) tasks__Strategy { return tasks__Strategy{tag: 2} }
-
-func (x tasks__Strategy) ErgoVariant() string {
-	return [...]string{"OneForOne", "AllForOne", "RestForOne"}[x.tag]
-}
-
-type tasks__Intensity struct {
-	Max    int
-	Period time.Duration
-}
-
-type schedule__spaced struct {
-	every time.Duration
-}
-
-type schedule__Schedule interface{ isschedule__Schedule() }
-
-func (schedule__spaced) isschedule__Schedule() {}
-
-type schedule__exponential struct {
-	base   time.Duration
-	factor float64
-	cap    time.Duration
-}
-
-func (schedule__exponential) isschedule__Schedule() {}
-
-type schedule__recurs struct {
-	times int
-}
-
-func (schedule__recurs) isschedule__Schedule() {}
-
-type schedule__upTo struct {
-	inner schedule__Schedule
-	limit time.Duration
-}
-
-func (schedule__upTo) isschedule__Schedule() {}
-
-type schedule__jitter struct {
-	inner schedule__Schedule
-	low   float64
-	high  float64
-	seed  uint64
-}
-
-func (schedule__jitter) isschedule__Schedule() {}
-
-type schedule__both struct {
-	first  schedule__Schedule
-	second schedule__Schedule
-}
-
-func (schedule__both) isschedule__Schedule() {}
-
-type schedule__either struct {
-	first  schedule__Schedule
-	second schedule__Schedule
-}
-
-func (schedule__either) isschedule__Schedule() {}
-
-type schedule__cronAt struct {
-	zone  tz__Zone
-	expr  cron__Expr
-	start time__Time
-}
-
-func (schedule__cronAt) isschedule__Schedule() {}
-
-func (s tasks__Supervision) Decide(env *ergo__Env, past []time.Duration, now time.Duration) tasks__Verdict {
-	/*line std/tasks/tasks.ergo:415:1*/ env.task.Check()
-	/*line std/tasks/tasks.ergo:416:1*/ n := 0
-	/*line std/tasks/tasks.ergo:417:1*/ first := now
-	/*line std/tasks/tasks.ergo:418:1*/ pc := 1024
-	/*line std/tasks/tasks.ergo:418:1*/ for _, t := range past {
-		/*line std/tasks/tasks.ergo:419:2*/ if t > now-s.Intensity.Period && t <= now {
-			/*line std/tasks/tasks.ergo:420:3*/ if n == 0 {
-				/*line std/tasks/tasks.ergo:421:4*/ first = t
-			}
-			/*line std/tasks/tasks.ergo:423:3*/ n = n + 1
-		}
-		/*line std/tasks/tasks.ergo:424:2*/ {
-			/*line std/tasks/tasks.ergo:418:1*/ pc -= 1
-			/*line std/tasks/tasks.ergo:424:2*/ if pc == 0 {
-				/*line std/tasks/tasks.ergo:418:1*/ pc = 1024
-				/*line std/tasks/tasks.ergo:418:1*/ env.task.Check()
-			}
-		}
-	}
-	/*line std/tasks/tasks.ergo:426:1*/ if n >= s.Intensity.Max {
-		/*line std/tasks/tasks.ergo:427:2*/ return tasks__Verdict{}.of1(tasks__GiveUp{})
-	}
-	/*line std/tasks/tasks.ergo:429:7*/ v := schedule__Decide(env, s.Backoff, n+1, now-first)
-	/*line std/tasks/tasks.ergo:429:1*/ s9 := v
-	/*line std/tasks/tasks.ergo:429:1*/ switch s9.tag {
-	case uint8(0):
-		/*line std/tasks/tasks.ergo:430:1*/ c := s9.as0()
-		/*line std/tasks/tasks.ergo:431:2*/ return tasks__Verdict{}.of0(tasks__RestartAfter{Wait: c.After})
-	case uint8(1):
-		/*line std/tasks/tasks.ergo:433:2*/ return tasks__Verdict{}.of1(tasks__GiveUp{})
-	default:
-		/*line std/tasks/tasks.ergo:434:1*/ panic("ergo: defect: no case of the match at std/tasks/tasks.ergo:429:2 matched")
-	}
-}
-
-//line obs.go:7457
-
-func (i tasks__Intensity) Recent(past []time.Duration, now time.Duration) []time.Duration {
-	/*line std/tasks/tasks.ergo:330:1*/ i_Period := i.Period
-	/*line std/tasks/tasks.ergo:331:1*/ out := []time.Duration{}
-	/*line std/tasks/tasks.ergo:332:1*/ for _, t := range past {
-		/*line std/tasks/tasks.ergo:333:2*/ if t > now-i_Period && t <= now {
-			/*line std/tasks/tasks.ergo:334:3*/ out = append(out, t)
-		}
-	}
-	/*line std/tasks/tasks.ergo:337:1*/ return out
-}
-
-//line obs.go:7459
+//line obs.go:7339
 
 func ergo__CloneWithFact(v compiler_scheck_srows__WithFact) compiler_scheck_srows__WithFact {
 	c := v
@@ -27618,20 +27419,20 @@ func compiler_scheck_sdiag__typeMarks(s compiler_scheck_sstore__Store, k compile
 	/*line check/diag/own.ergo:364:5*/ return ergo__compiler_scheck_sdiag__typeMarksOwned(s, k, res, p, f, infos, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:7495
+//line obs.go:7375
 
 // compiler_scheck_sdiag__harnessMembers copies its owned arguments into ergo__compiler_scheck_sdiag__harnessMembersOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sdiag__harnessMembers(k compiler_scheck_sexpr__Pkg, p compiler_ssyntax__Parsed, f int, td compiler_ssyntax__TypeDecl, it dense__ID[compiler_ssyntax__Node], out0 []compiler_scheck_sdiag__Diag) []compiler_scheck_sdiag__Diag {
 	/*line check/diag/harness.ergo:45:5*/ return ergo__compiler_scheck_sdiag__harnessMembersOwned(k, p, f, td, it, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:7498
+//line obs.go:7378
 
 func strings__Compare(a string, b string) int {
 	/*line std/strings/pad.ergo:6:39*/ return go__strings.Compare(a, b)
 }
 
-//line obs.go:7500
+//line obs.go:7380
 
 func slices__ContainsMono_i1853213581(xs []dense__ID[compiler_scheck_sstore__PNode], x dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -27642,14 +27443,14 @@ func slices__ContainsMono_i1853213581(xs []dense__ID[compiler_scheck_sstore__PNo
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:7502
+//line obs.go:7382
 
 // mutCaptures copies its owned arguments into ergo__compiler_scheck_sdiag__mutCapturesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (cf compiler_scheck_sdiag__capFile) mutCaptures(n dense__ID[compiler_ssyntax__Node], out []compiler_scheck_sdiag__Diag) []compiler_scheck_sdiag__Diag {
 	/*line check/diag/captures.ergo:325:5*/ return cf.ergo__compiler_scheck_sdiag__mutCapturesOwned(n, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out))
 }
 
-//line obs.go:7505
+//line obs.go:7385
 
 func slices__Any[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool, error)) (bool, error) {
 	/*line std/slices/select.ergo:45:1*/ env.task.Check()
@@ -27666,7 +27467,7 @@ func slices__Any[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool
 	/*line std/slices/select.ergo:51:1*/ return false, nil
 }
 
-//line obs.go:7509
+//line obs.go:7389
 
 func ergo__slices__AnyKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) (bool, error) {
 	/*line std/slices/select.ergo:46:1*/ for _, x := range xs {
@@ -27678,9 +27479,9 @@ func ergo__slices__AnyKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) 
 	/*line std/slices/select.ergo:51:1*/ return false, nil
 }
 
-//line obs.go:7513
+//line obs.go:7393
 
-func ergo__CloneTuple_48(v struct {
+func ergo__CloneTuple_47(v struct {
 	F0 []int
 	F1 []dense__ID[compiler_scheck_sstore__PNode]
 }) struct {
@@ -27701,7 +27502,7 @@ func (c compiler_scheck_sdiag__overlapCtx) reached(ctxs []dense__ID[compiler_sch
 	/*line check/diag/context_cycles.ergo:77:5*/ return c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, x, seen, slices.Clone[[]int, int](acc))
 }
 
-//line obs.go:7532
+//line obs.go:7412
 
 func dense__SideSideOfMono_i1585289469(s dense__Side[compiler_scheck_sstore__PNode, uint8], id dense__ID[compiler_scheck_sstore__PNode]) uint8 {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27711,7 +27512,7 @@ func dense__SideSideOfMono_i1585289469(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:7534
+//line obs.go:7414
 
 func ergo__Cloneslot(v compiler_scheck_sdiag__slot) compiler_scheck_sdiag__slot {
 	c := v
@@ -27782,7 +27583,7 @@ func (w *compiler_scheck_sdiag__walker) report(ws compiler_scheck_sstore__Store,
 	/*line check/diag/flow.ergo:260:5*/ return w.ergo__compiler_scheck_sdiag__reportOwned(ws, wk, wt, f, decl, close_2, src, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:7601
+//line obs.go:7481
 
 func dense__SideSideOfMono_i2764192226(s dense__Side[compiler_scheck_sstore__Decl, int], id dense__ID[compiler_scheck_sstore__Decl]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27792,49 +27593,49 @@ func dense__SideSideOfMono_i2764192226(s dense__Side[compiler_scheck_sstore__Dec
 	}
 }
 
-//line obs.go:7603
+//line obs.go:7483
 
 func dense__TableRowsMono_i3315485141(t dense__Table[compiler_scheck_sstore__Func]) []compiler_scheck_sstore__Func {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7605
+//line obs.go:7485
 
 func dense__TableRowsMono_i2231727100(t dense__Table[compiler_scheck_sstore__Var]) []compiler_scheck_sstore__Var {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7607
+//line obs.go:7487
 
 func dense__TableRowsMono_i207165618(t dense__Table[compiler_scheck_sstore__Const]) []compiler_scheck_sstore__Const {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7609
+//line obs.go:7489
 
 func dense__TableRowsMono_i1771791542(t dense__Table[compiler_scheck_sstore__Context_1]) []compiler_scheck_sstore__Context_1 {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7611
+//line obs.go:7491
 
 func dense__TableRowsMono_i4103937029(t dense__Table[compiler_scheck_sstore__Law]) []compiler_scheck_sstore__Law {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7613
+//line obs.go:7493
 
 func dense__TableRowsMono_i3498542131(t dense__Table[compiler_scheck_sstore__Test]) []compiler_scheck_sstore__Test {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7615
+//line obs.go:7495
 
 func dense__TableRowsMono_i3202745252(t dense__Table[compiler_scheck_sstore__PkgName]) []compiler_scheck_sstore__PkgName {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:7617
+//line obs.go:7497
 
 func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:105:1*/ if len(s) == 0 {
@@ -27871,7 +27672,7 @@ func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:124:1*/ return strconv__specialFloat{F: 0.0, N: 0}
 }
 
-//line obs.go:7619
+//line obs.go:7499
 
 type strconv__specialFloat struct {
 	F float64
@@ -28036,7 +27837,7 @@ func strconv__readFloat(s string) strconv__floatText {
 	/*line std/strconv/atof.ergo:268:1*/ return strconv__floatText{Mant: mant, Exp: exp, Flags: flags}
 }
 
-//line obs.go:7626
+//line obs.go:7506
 
 type strconv__floatText struct {
 	Mant  uint64
@@ -28082,7 +27883,7 @@ func strconv__atofHex(mant0 uint64, exp0 int, neg bool, trunc bool) strconv__par
 	/*line std/strconv/atof.ergo:383:1*/ return strconv__bitsOf(0, mant, exp, neg)
 }
 
-//line obs.go:7634
+//line obs.go:7514
 
 type strconv__parsedBits struct {
 	Bits uint64
@@ -28114,7 +27915,7 @@ func strconv__exactFloat(mant uint64, exp0 int, neg bool) strconv__exact {
 	/*line std/strconv/atof.ergo:343:1*/ return strconv__exact{F: 0.0, Ok: false}
 }
 
-//line obs.go:7641
+//line obs.go:7521
 
 type strconv__exact struct {
 	F  float64
@@ -28141,7 +27942,7 @@ func strconv__parseFloat64(d uint64, p int, sign uint64) strconv__parsed {
 	/*line std/strconv/uscale.ergo:144:1*/ return strconv__pack64(sign|strconv__unRound(u), -e)
 }
 
-//line obs.go:7648
+//line obs.go:7528
 
 type strconv__parsed struct {
 	F    float64
@@ -28235,7 +28036,7 @@ func (b *strconv__decimal) setDecimal(s string) bool {
 	/*line std/strconv/decimal.ergo:473:1*/ return i == len(s)
 }
 
-//line obs.go:7655
+//line obs.go:7535
 
 func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:334:1*/ exp := 0
@@ -28295,7 +28096,7 @@ func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:376:1*/ return strconv__bitsOf(0, mant, exp, d.neg)
 }
 
-//line obs.go:7657
+//line obs.go:7537
 
 // ergo__compiler_seval__tabcompoundAssignBinOpV are compoundAssignBinOp's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_seval__tabcompoundAssignBinOpK [256]ergo.MemoFlag
@@ -28320,13 +28121,13 @@ func slices__ContainsMono_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKe
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:7673
+//line obs.go:7553
 
 func dense__ColOfMono_i1826054323(c dense__Col[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7675
+//line obs.go:7555
 
 func ergo__CloneeqWork(v compiler_scheck_sexpr__eqWork) compiler_scheck_sexpr__eqWork {
 	c := v
@@ -28350,7 +28151,7 @@ func compiler_scheck_sexpr__satisfiesConstraint(env *ergo__Env, s *compiler_sche
 	/*line check/expr/assign.ergo:2840:5*/ return ergo__compiler_scheck_sexpr__satisfiesConstraintOwned(env, s, k, t, callerCons, arg, ergo__CloneparamCons(req))
 }
 
-//line obs.go:7695
+//line obs.go:7575
 
 func ergo__ClonemcResolved(v compiler_scheck_sexpr__mcResolved) compiler_scheck_sexpr__mcResolved {
 	c := v
@@ -28431,7 +28232,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) flattenRow(row []compiler_scheck_se
 	/*line check/expr/match_checks.ergo:1076:5*/ return sp.ergo__compiler_scheck_sexpr__flattenRowOwned(slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](row))
 }
 
-//line obs.go:7772
+//line obs.go:7652
 
 func ergo__ClonemcCaseItem(v compiler_scheck_sexpr__mcCaseItem) compiler_scheck_sexpr__mcCaseItem {
 	c := v
@@ -28465,7 +28266,7 @@ func dense__next[K any](n int) dense__ID[K] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[K]{n: uint32(n)}
 }
 
-//line obs.go:7799
+//line obs.go:7679
 
 func dense__nextMono_i4128569600(n int) dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -28474,13 +28275,13 @@ func dense__nextMono_i4128569600(n int) dense__ID[compiler_scheck_sstore__TKey] 
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__TKey]{n: uint32(n)}
 }
 
-//line obs.go:7801
+//line obs.go:7681
 
 func dense__ColOfMono_i3822899723(c dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7803
+//line obs.go:7683
 
 func ergo__EqualSome_1(a, b option__Some[[]compiler_scheck_sexpr__Dep]) bool {
 	return ergo__EqualSlice_13(a.Value, b.Value)
@@ -28494,7 +28295,7 @@ func dense__NewSideMono_i1826054323(zero bool) dense__Side[compiler_scheck_sstor
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, bool]{xs: []bool{}, zero: zero}
 }
 
-//line obs.go:7813
+//line obs.go:7693
 
 func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode], v bool) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28504,7 +28305,7 @@ func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7815
+//line obs.go:7695
 
 func ergo__EqualSome_3(a, b option__Some[[]dense__ID[compiler_ssyntax__Node]]) bool {
 	return ergo__EqualSlice_61(a.Value, b.Value)
@@ -28526,7 +28327,7 @@ func dense__ColOfMono_i229794944(c dense__Col[compiler_scheck_sstore__TKey, bool
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7833
+//line obs.go:7713
 
 func dense__SideSideOfMono_i3790158436(s dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout], id dense__ID[compiler_scheck_sstore__TKey]) []compiler_scheck_sstore__ClaimLayout {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -28536,7 +28337,7 @@ func dense__SideSideOfMono_i3790158436(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:7835
+//line obs.go:7715
 
 func dense__SideSideSetMono_i3570656575(s *dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__TKey], v compiler_scheck_sstore__XRef) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28546,7 +28347,7 @@ func dense__SideSideSetMono_i3570656575(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7837
+//line obs.go:7717
 
 func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey], v bool) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28556,7 +28357,7 @@ func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TK
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7839
+//line obs.go:7719
 
 // ergo__compiler_snative__tabhexValV are hexVal's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_snative__tabhexValK [256]ergo.MemoFlag
@@ -28602,7 +28403,7 @@ func (a *strconv__decimal) digitsBelow(s string) bool {
 	/*line std/strconv/decimal.ergo:178:1*/ return false
 }
 
-//line obs.go:7866
+//line obs.go:7746
 
 var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
@@ -28613,7 +28414,7 @@ func dense__nextMono_i2427209043(n int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Tok]{n: uint32(n)}
 }
 
-//line obs.go:7870
+//line obs.go:7750
 
 func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Cmt]
@@ -28628,19 +28429,19 @@ func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) de
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7872
+//line obs.go:7752
 
 func dense__ColPushMono_i2843391274(c *dense__Col[compiler_ssyntax__Cmt, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7874
+//line obs.go:7754
 
 func strings__ContainsRune(s string, r int32) bool {
 	/*line std/strings/strings.ergo:117:43*/ return go__strings.ContainsRune(s, r)
 }
 
-//line obs.go:7876
+//line obs.go:7756
 
 func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -28649,7 +28450,7 @@ func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Node]{n: uint32(n)}
 }
 
-//line obs.go:7878
+//line obs.go:7758
 
 // ergo__compiler_ssyntax__tabwflagV are wflag's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabwflagK [2]ergo.MemoFlag
@@ -28669,49 +28470,49 @@ func dense__NewCol[K any, V any]() dense__Col[K, V] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[K, V]{xs: []V{}}
 }
 
-//line obs.go:7894
+//line obs.go:7774
 
 func dense__NewColMono_i1795292127() dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]]{xs: []dense__Opt[compiler_scheck_sstore__Decl]{}}
 }
 
-//line obs.go:7896
+//line obs.go:7776
 
 func dense__New[T any]() dense__Table[T] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[T]{rows: []T{}}
 }
 
-//line obs.go:7898
+//line obs.go:7778
 
 func dense__NewMono_i3113427931() dense__Table[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Decl]{rows: []compiler_scheck_sstore__Decl{}}
 }
 
-//line obs.go:7900
+//line obs.go:7780
 
 func dense__NewColMono_i2389044963() dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints]{xs: []compiler_scheck_sstore__Prints{}}
 }
 
-//line obs.go:7902
+//line obs.go:7782
 
 func dense__NewCountMono_i2382804285() dense__Count[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scheck_sstore__PNode]{n: uint32(0)}
 }
 
-//line obs.go:7904
+//line obs.go:7784
 
 func dense__ColWithCapMono_i3822899723(n int) dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]]{xs: slices__WithCapacityMono_i2989420625(n)}
 }
 
-//line obs.go:7906
+//line obs.go:7786
 
 func dense__CountTotalMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:7908
+//line obs.go:7788
 
 func dense__CountNextMono_i2382804285(c *dense__Count[compiler_scheck_sstore__PNode]) dense__ID[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scheck_sstore__PNode]
@@ -28726,19 +28527,19 @@ func dense__CountNextMono_i2382804285(c *dense__Count[compiler_scheck_sstore__PN
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7910
+//line obs.go:7790
 
 func dense__ColPushMono_i3822899723(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], v dense__Opt[compiler_scheck_sstore__PNode]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7912
+//line obs.go:7792
 
 func dense__ColSetOfMono_i3822899723(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[compiler_scheck_sstore__PNode]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:7914
+//line obs.go:7794
 
 func dense__SideSideSetMono_i3790158436(s *dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout], id dense__ID[compiler_scheck_sstore__TKey], v []compiler_scheck_sstore__ClaimLayout) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28748,13 +28549,13 @@ func dense__SideSideSetMono_i3790158436(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7916
+//line obs.go:7796
 
 func dense__CountTotalMono_i2183611865(c dense__Count[compiler_scheck_sstore__FunctionClaim]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:7918
+//line obs.go:7798
 
 func dense__CountIDAtMono_i2183611865(c dense__Count[compiler_scheck_sstore__FunctionClaim], i int) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -28763,7 +28564,7 @@ func dense__CountIDAtMono_i2183611865(c dense__Count[compiler_scheck_sstore__Fun
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_scheck_sstore__FunctionClaim]{n: uint32(i)}
 }
 
-//line obs.go:7920
+//line obs.go:7800
 
 func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]], id dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -28773,7 +28574,7 @@ func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:7922
+//line obs.go:7802
 
 func slices__Equal_2[T comparable](a []T, b []T) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -28787,7 +28588,7 @@ func slices__Equal_2[T comparable](a []T, b []T) bool {
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:7924
+//line obs.go:7804
 
 func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -28801,7 +28602,7 @@ func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:7926
+//line obs.go:7806
 
 func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember, b []compiler_scheck_sstore__FunctionMember) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -28815,7 +28616,7 @@ func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember,
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:7928
+//line obs.go:7808
 
 func dense__CountNextMono_i2183611865(c *dense__Count[compiler_scheck_sstore__FunctionClaim]) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scheck_sstore__FunctionClaim]
@@ -28830,43 +28631,43 @@ func dense__CountNextMono_i2183611865(c *dense__Count[compiler_scheck_sstore__Fu
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7930
+//line obs.go:7810
 
 func dense__ColPushMono_i520772626(c *dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]], v dense__ID[compiler_scheck_sstore__TKey]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7932
+//line obs.go:7812
 
 func dense__ColPushMono_i2822413395(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []bool], v []bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7934
+//line obs.go:7814
 
 func dense__ColPushMono_i2794223880(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []int], v []int) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7936
+//line obs.go:7816
 
 func dense__ColPushMono_i1112162161(c *dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm], v [][]compiler_scheck_sstore__ClaimTerm) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7938
+//line obs.go:7818
 
 func dense__ColPushMono_i2255260719(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember], v []compiler_scheck_sstore__FunctionMember) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7940
+//line obs.go:7820
 
 func dense__ColPushMono_i356554207(c *dense__Col[compiler_scheck_sstore__FunctionClaim, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7942
+//line obs.go:7822
 
 func dense__SideSideSetMono_i3848774760(s *dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]], id dense__ID[compiler_scheck_sstore__TKey], v []dense__ID[compiler_scheck_sstore__FunctionClaim]) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28876,7 +28677,7 @@ func dense__SideSideSetMono_i3848774760(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7944
+//line obs.go:7824
 
 func dense__SideSideSetMono_i2163014161(s *dense__Side[compiler_scheck_sstore__TKey, int], id dense__ID[compiler_scheck_sstore__TKey], v int) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -28886,228 +28687,39 @@ func dense__SideSideSetMono_i2163014161(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7946
+//line obs.go:7826
 
 // compiler_scheck_stypes__sortStrings copies its owned arguments into ergo__compiler_scheck_stypes__sortStringsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__sortStrings(xs []string) []string {
 	/*line check/types/resolve.ergo:1580:5*/ return ergo__compiler_scheck_stypes__sortStringsOwned(slices.Clone[[]string, string](xs))
 }
 
-//line obs.go:7949
-
-type tz__Zone struct {
-	name  string
-	at    []int64
-	kind  []int
-	kinds []tz__Offset
-	rule  tz__rule
-	first int
-	least int64
-	most  int64
-}
-
-type cron__Expr struct {
-	Minute cron__Field
-	Hour   cron__Field
-	Dom    cron__Field
-	Month  cron__Field
-	Dow    cron__Field
-}
-
-type time__Time struct {
-	sec     int64
-	nsec    int64
-	mono    int64
-	hasMono bool
-}
-
-type schedule__Continue struct {
-	After time.Duration
-}
-
-type schedule__Stop struct {
-}
-
-type schedule__Next struct {
-	tag uint8
-	p0  time.Duration
-}
-
-func (schedule__Next) of0(v schedule__Continue) schedule__Next {
-	return schedule__Next{tag: 0, p0: v.After}
-}
-func (u schedule__Next) as0() schedule__Continue           { return schedule__Continue{After: u.p0} }
-func (schedule__Next) of1(_ schedule__Stop) schedule__Next { return schedule__Next{tag: 1} }
-
-func (x schedule__Next) ErgoVariant() string { return [...]string{"Continue", "Stop"}[x.tag] }
-
-func schedule__Decide(env *ergo__Env, s schedule__Schedule, runs int, elapsed time.Duration) schedule__Next {
-	/*line std/schedule/schedule.ergo:275:1*/ env.task.Check()
-	/*line std/schedule/schedule.ergo:276:1*/ s4 := s
-	/*line std/schedule/schedule.ergo:276:1*/ switch s4.(type) {
-	case schedule__spaced:
-		/*line std/schedule/schedule.ergo:277:1*/ p := s4.(schedule__spaced)
-		/*line std/schedule/schedule.ergo:278:2*/ return schedule__Next{}.of0(schedule__Continue{After: p.every})
-	case schedule__exponential:
-		/*line std/schedule/schedule.ergo:279:1*/ e := s4.(schedule__exponential)
-		/*line std/schedule/schedule.ergo:280:2*/ return schedule__Next{}.of0(schedule__Continue{After: schedule__grow(e.base, e.factor, e.cap, runs)})
-	case schedule__recurs:
-		/*line std/schedule/schedule.ergo:281:1*/ r := s4.(schedule__recurs)
-		/*line std/schedule/schedule.ergo:282:2*/ if runs <= r.times {
-			/*line std/schedule/schedule.ergo:283:3*/ return schedule__Next{}.of0(schedule__Continue{After: time.Duration(0)})
-		}
-		/*line std/schedule/schedule.ergo:285:2*/ return schedule__Next{}.of1(schedule__Stop{})
-	case schedule__upTo:
-		/*line std/schedule/schedule.ergo:286:1*/ u := s4.(schedule__upTo)
-		/*line std/schedule/schedule.ergo:287:8*/ v := schedule__Decide(env, u.inner, runs, elapsed)
-		/*line std/schedule/schedule.ergo:287:2*/ s10 := v
-		/*line std/schedule/schedule.ergo:287:2*/ switch s10.tag {
-		case uint8(0):
-			/*line std/schedule/schedule.ergo:288:2*/ c := s10.as0()
-			/*line std/schedule/schedule.ergo:289:3*/ if c.After > u.limit-elapsed {
-				/*line std/schedule/schedule.ergo:290:4*/ return schedule__Next{}.of1(schedule__Stop{})
-			}
-			/*line std/schedule/schedule.ergo:292:3*/ return schedule__Next{}.of0(c)
-		case uint8(1):
-			/*line std/schedule/schedule.ergo:294:3*/ return schedule__Next{}.of1(schedule__Stop{})
-		default:
-			/*line std/schedule/schedule.ergo:295:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:287:3 matched")
-		}
-	case schedule__jitter:
-		/*line std/schedule/schedule.ergo:296:1*/ j := s4.(schedule__jitter)
-		/*line std/schedule/schedule.ergo:297:8*/ v_1 := schedule__Decide(env, j.inner, runs, elapsed)
-		/*line std/schedule/schedule.ergo:297:2*/ s14 := v_1
-		/*line std/schedule/schedule.ergo:297:2*/ switch s14.tag {
-		case uint8(0):
-			/*line std/schedule/schedule.ergo:298:2*/ c_1 := s14.as0()
-			/*line std/schedule/schedule.ergo:301:3*/ span := j.high - j.low
-			/*line std/schedule/schedule.ergo:302:3*/ return schedule__Next{}.of0(schedule__Continue{After: schedule__scale(c_1.After, j.low) + schedule__scale(c_1.After, float64(span*schedule__unit(j.seed, runs)))})
-		case uint8(1):
-			/*line std/schedule/schedule.ergo:304:3*/ return schedule__Next{}.of1(schedule__Stop{})
-		default:
-			/*line std/schedule/schedule.ergo:305:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:297:3 matched")
-		}
-	case schedule__both:
-		/*line std/schedule/schedule.ergo:306:1*/ b := s4.(schedule__both)
-		/*line std/schedule/schedule.ergo:307:9*/ v_2 := schedule__Decide(env, b.first, runs, elapsed)
-		/*line std/schedule/schedule.ergo:307:2*/ s19 := v_2
-		/*line std/schedule/schedule.ergo:307:41*/ v_3 := schedule__Decide(env, b.second, runs, elapsed)
-		/*line std/schedule/schedule.ergo:307:2*/ s21 := v_3
-		/*line std/schedule/schedule.ergo:307:2*/ {
-			/*line std/schedule/schedule.ergo:307:2*/ switch s19.tag {
-			case uint8(0):
-				/*line std/schedule/schedule.ergo:307:2*/ n_2 := s19.as0()
-				/*line std/schedule/schedule.ergo:307:2*/ switch s21.tag {
-				case uint8(0):
-					/*line std/schedule/schedule.ergo:307:2*/ n_1_1 := s21.as0()
-					/*line std/schedule/schedule.ergo:307:2*/ x := n_2
-					/*line std/schedule/schedule.ergo:307:2*/ y := n_1_1
-					/*line std/schedule/schedule.ergo:309:3*/ if x.After >= y.After {
-						/*line std/schedule/schedule.ergo:309:27*/ return schedule__Next{}.of0(x)
-					} else {
-						/*line std/schedule/schedule.ergo:309:38*/ return schedule__Next{}.of0(y)
-					}
-				default:
-					/*line std/schedule/schedule.ergo:307:2*/ goto arm1
-				}
-			default:
-				/*line std/schedule/schedule.ergo:307:2*/ goto arm1
-			}
-			/*line std/schedule/schedule.ergo:312:2*/ arm1:
-			/*line std/schedule/schedule.ergo:312:2*/ {
-				/*line std/schedule/schedule.ergo:311:3*/ return schedule__Next{}.of1(schedule__Stop{})
-			}
-		}
-	case schedule__cronAt:
-		/*line std/schedule/schedule.ergo:313:1*/ c_2 := s4.(schedule__cronAt)
-		/*line std/schedule/schedule.ergo:314:2*/ now := c_2.start.Add(elapsed)
-		/*line std/schedule/schedule.ergo:315:8*/ v_4 := c_2.expr.Next(env, c_2.zone, now)
-		/*line std/schedule/schedule.ergo:315:2*/ s29 := v_4
-		/*line std/schedule/schedule.ergo:315:2*/ switch s29.tag {
-		case uint8(0):
-			/*line std/schedule/schedule.ergo:316:2*/ n_3 := s29.as0()
-			/*line std/schedule/schedule.ergo:317:3*/ return schedule__Next{}.of0(schedule__Continue{After: n_3.Value.Sub(now)})
-		case uint8(1):
-			/*line std/schedule/schedule.ergo:319:3*/ return schedule__Next{}.of1(schedule__Stop{})
-		default:
-			/*line std/schedule/schedule.ergo:320:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:315:3 matched")
-		}
-	case schedule__either:
-		/*line std/schedule/schedule.ergo:321:1*/ e_1 := s4.(schedule__either)
-		/*line std/schedule/schedule.ergo:322:9*/ v_5 := schedule__Decide(env, e_1.first, runs, elapsed)
-		/*line std/schedule/schedule.ergo:322:2*/ s33 := v_5
-		/*line std/schedule/schedule.ergo:322:41*/ v_6 := schedule__Decide(env, e_1.second, runs, elapsed)
-		/*line std/schedule/schedule.ergo:322:2*/ s35 := v_6
-		/*line std/schedule/schedule.ergo:322:2*/ switch s33.tag {
-		case uint8(0):
-			/*line std/schedule/schedule.ergo:322:2*/ n_2_1 := s33.as0()
-			/*line std/schedule/schedule.ergo:322:2*/ switch s35.tag {
-			case uint8(0):
-				/*line std/schedule/schedule.ergo:322:2*/ n_3_1 := s35.as0()
-				/*line std/schedule/schedule.ergo:322:2*/ x_1 := n_2_1
-				/*line std/schedule/schedule.ergo:322:2*/ y_1 := n_3_1
-				/*line std/schedule/schedule.ergo:324:3*/ if x_1.After <= y_1.After {
-					/*line std/schedule/schedule.ergo:324:27*/ return schedule__Next{}.of0(x_1)
-				} else {
-					/*line std/schedule/schedule.ergo:324:38*/ return schedule__Next{}.of0(y_1)
-				}
-			case uint8(1):
-				/*line std/schedule/schedule.ergo:322:2*/ n_3_2 := schedule__Stop{}
-				/*line std/schedule/schedule.ergo:322:2*/ _ = n_3_2
-				/*line std/schedule/schedule.ergo:322:2*/ x_2 := n_2_1
-				/*line std/schedule/schedule.ergo:326:3*/ return schedule__Next{}.of0(x_2)
-			default:
-				/*line std/schedule/schedule.ergo:331:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:322:3 matched")
-			}
-		case uint8(1):
-			/*line std/schedule/schedule.ergo:322:2*/ n_2_2 := schedule__Stop{}
-			/*line std/schedule/schedule.ergo:322:2*/ _ = n_2_2
-			/*line std/schedule/schedule.ergo:331:2*/ switch s35.tag {
-			case uint8(0):
-				/*line std/schedule/schedule.ergo:322:2*/ n_4_1 := s35.as0()
-				/*line std/schedule/schedule.ergo:322:2*/ y_2 := n_4_1
-				/*line std/schedule/schedule.ergo:328:3*/ return schedule__Next{}.of0(y_2)
-			case uint8(1):
-				/*line std/schedule/schedule.ergo:322:2*/ n_4_2 := schedule__Stop{}
-				/*line std/schedule/schedule.ergo:322:2*/ _ = n_4_2
-				/*line std/schedule/schedule.ergo:330:3*/ return schedule__Next{}.of1(schedule__Stop{})
-			default:
-				/*line std/schedule/schedule.ergo:331:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:322:3 matched")
-			}
-		default:
-			/*line std/schedule/schedule.ergo:331:2*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:322:3 matched")
-		}
-	default:
-		/*line std/schedule/schedule.ergo:332:1*/ panic("ergo: defect: no case of the match at std/schedule/schedule.ergo:276:2 matched")
-	}
-}
-
-//line obs.go:7997
+//line obs.go:7829
 
 func slices__WithCapacityMono_i2106431708(n int) []compiler_scheck_sstore__BodyMeter {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__BodyMeter, 0, n)
 }
 
-//line obs.go:7999
+//line obs.go:7831
 
 func utf8__IsUpper(r int32) bool {
 	/*line std/utf8/utf8.ergo:55:28*/ return go__unicode.IsUpper(r)
 }
 
-//line obs.go:8001
+//line obs.go:7833
 
 // compiler_scheck_sdiag__takesFix copies its owned arguments into ergo__compiler_scheck_sdiag__takesFixOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sdiag__takesFix(p compiler_ssyntax__Parsed, f compiler_scheck_sexpr__Fn, missing []int, src string) string {
 	/*line check/diag/flow.ergo:297:5*/ return ergo__compiler_scheck_sdiag__takesFixOwned(p, f, slices.Clone[[]int, int](missing), src)
 }
 
-//line obs.go:8004
+//line obs.go:7836
 
 func dense__IDIndexMono_i290092329(id dense__ID[dense__Str]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8006
+//line obs.go:7838
 
 func (s *dense__Strings) InternText(text string) dense__ID[dense__Str] {
 	/*line std/dense/intern.ergo:219:1*/ s2 := (*s).FindText(text)
@@ -29141,7 +28753,7 @@ func (s *dense__Strings) InternText(text string) dense__ID[dense__Str] {
 	/*line std/dense/intern.ergo:238:1*/ return id
 }
 
-//line obs.go:8008
+//line obs.go:7840
 
 func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:89:9*/ var if2 int
@@ -29163,7 +28775,7 @@ func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:99:1*/ return n
 }
 
-//line obs.go:8010
+//line obs.go:7842
 
 func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:276:1*/ s := s0
@@ -29201,7 +28813,7 @@ func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:306:1*/ return saw != int32(95)
 }
 
-//line obs.go:8012
+//line obs.go:7844
 
 func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:392:1*/ b := mant&uint64(4503599627370495) | uint64((exp+1023)&2047)<<uint64(52)
@@ -29211,7 +28823,7 @@ func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBi
 	/*line std/strconv/decimal.ergo:396:1*/ return strconv__parsedBits{Bits: b, Over: over == 1}
 }
 
-//line obs.go:8014
+//line obs.go:7846
 
 var strconv__float64pow10 []float64 = []float64{float64((1.0)), float64((10.0)), float64((100.0)), float64((1000.0)), float64((10000.0)), float64((100000.0)), float64((1000000.0)), float64((10000000.0)), float64((100000000.0)), float64((1000000000.0)), float64((10000000000.0)), float64((100000000000.0)), float64((1000000000000.0)), float64((10000000000000.0)), float64((100000000000000.0)), float64((1000000000000000.0)), float64((10000000000000000.0)), float64((100000000000000000.0)), float64((1000000000000000000.0)), float64((10000000000000000000.0)), float64((100000000000000000000.0)), float64((1000000000000000000000.0)), float64((10000000000000000000000.0))}
 
@@ -29225,7 +28837,7 @@ func strconv__pack64(m uint64, e int) strconv__parsed {
 	/*line std/strconv/uscale.ergo:156:1*/ return strconv__parsed{F: go__math.Float64frombits(m&uint64(18442240474082181119) | uint64(1075+e)<<uint64(52)), Over: false}
 }
 
-//line obs.go:8018
+//line obs.go:7850
 
 var strconv__powtab []int = []int{int(1), int(3), int(6), int(9), int(13), int(16), int(19), int(23), int(26)}
 
@@ -29249,7 +28861,7 @@ func (a *strconv__decimal) roundedInteger() uint64 {
 	/*line std/strconv/decimal.ergo:308:1*/ return n
 }
 
-//line obs.go:8022
+//line obs.go:7854
 
 // ergo__compiler_scheck_sfacts__tabflippedV are flipped's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_scheck_sfacts__tabflippedK [256]ergo.MemoFlag
@@ -29279,7 +28891,7 @@ func ergo__compiler_seval__tabminSignedBitsFill(i int, a0 uint8) uint64 {
 	return v
 }
 
-func ergo__CloneTuple_42(v struct {
+func ergo__CloneTuple_41(v struct {
 	F0 []dense__ID[compiler_scheck_sstore__TKey]
 	F1 dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -29291,7 +28903,7 @@ func ergo__CloneTuple_42(v struct {
 	return c
 }
 
-func ergo__CloneTuple_179(v struct {
+func ergo__CloneTuple_175(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -29316,7 +28928,7 @@ func compiler_slower__makeOptionMemberType(env *ergo__Env, s0 compiler_scheck_ss
 	/*line lower/union_shape.ergo:1426:5*/ return ergo__compiler_slower__makeOptionMemberTypeOwned(env, ergo__CloneStore(s0), k, alias, name, args)
 }
 
-//line obs.go:8085
+//line obs.go:7917
 
 func dense__SideSideOfMono_i1826054323(s dense__Side[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -29326,7 +28938,7 @@ func dense__SideSideOfMono_i1826054323(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:8087
+//line obs.go:7919
 
 func strconv__FormatFloat(f float64, fmt uint8, prec int) string {
 	/*line std/strconv/ftoa.ergo:20:12*/ var if3 int
@@ -29339,13 +28951,13 @@ func strconv__FormatFloat(f float64, fmt uint8, prec int) string {
 	/*line std/strconv/ftoa.ergo:21:1*/ return ergo.UTF8String(ergo__strconv__ftoaOwned(make([]uint8, 0, room), f, fmt, prec))
 }
 
-//line obs.go:8089
+//line obs.go:7921
 
 func utf8__RuneCount(s string) int {
 	/*line std/utf8/utf8.ergo:13:31*/ return go__unicode_sutf8.RuneCountInString(s)
 }
 
-//line obs.go:8091
+//line obs.go:7923
 
 func ergo__CloneSlice_110(v []compiler_slower__matchArm) []compiler_slower__matchArm {
 	if v == nil {
@@ -29457,7 +29069,7 @@ func compiler_snative__sortIntList(xs []int) []int {
 	/*line native/native.ergo:1503:5*/ return ergo__compiler_snative__sortIntListOwned(slices.Clone[[]int, int](xs))
 }
 
-//line obs.go:8199
+//line obs.go:8031
 
 func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -29466,97 +29078,97 @@ func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Cmt]{n: uint32(n)}
 }
 
-//line obs.go:8201
+//line obs.go:8033
 
 func dense__NewMono_i3315485141() dense__Table[compiler_scheck_sstore__Func] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Func]{rows: []compiler_scheck_sstore__Func{}}
 }
 
-//line obs.go:8203
+//line obs.go:8035
 
 func dense__NewMono_i2231727100() dense__Table[compiler_scheck_sstore__Var] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Var]{rows: []compiler_scheck_sstore__Var{}}
 }
 
-//line obs.go:8205
+//line obs.go:8037
 
 func dense__NewMono_i3042907964() dense__Table[compiler_scheck_sstore__TypeName] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__TypeName]{rows: []compiler_scheck_sstore__TypeName{}}
 }
 
-//line obs.go:8207
+//line obs.go:8039
 
 func dense__NewMono_i207165618() dense__Table[compiler_scheck_sstore__Const] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Const]{rows: []compiler_scheck_sstore__Const{}}
 }
 
-//line obs.go:8209
+//line obs.go:8041
 
 func dense__NewMono_i1771791542() dense__Table[compiler_scheck_sstore__Context_1] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Context_1]{rows: []compiler_scheck_sstore__Context_1{}}
 }
 
-//line obs.go:8211
+//line obs.go:8043
 
 func dense__NewMono_i4103937029() dense__Table[compiler_scheck_sstore__Law] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Law]{rows: []compiler_scheck_sstore__Law{}}
 }
 
-//line obs.go:8213
+//line obs.go:8045
 
 func dense__NewMono_i3498542131() dense__Table[compiler_scheck_sstore__Test] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Test]{rows: []compiler_scheck_sstore__Test{}}
 }
 
-//line obs.go:8215
+//line obs.go:8047
 
 func dense__NewMono_i3202745252() dense__Table[compiler_scheck_sstore__PkgName] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__PkgName]{rows: []compiler_scheck_sstore__PkgName{}}
 }
 
-//line obs.go:8217
+//line obs.go:8049
 
 func dense__NewInterner[T comparable]() dense__Interner[T] {
 	/*line std/dense/intern.ergo:27:47*/ return dense__Interner[T]{ids: map[T]dense__ID[T]{}, rows: []T{}}
 }
 
-//line obs.go:8219
+//line obs.go:8051
 
 func dense__NewInternerMono_i4128569600() dense__Interner[compiler_scheck_sstore__TKey] {
 	/*line std/dense/intern.ergo:27:47*/ return dense__Interner[compiler_scheck_sstore__TKey]{ids: map[compiler_scheck_sstore__TKey]dense__ID[compiler_scheck_sstore__TKey]{}, rows: []compiler_scheck_sstore__TKey{}}
 }
 
-//line obs.go:8221
+//line obs.go:8053
 
 func dense__NewColMono_i229794944() dense__Col[compiler_scheck_sstore__TKey, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__TKey, bool]{xs: []bool{}}
 }
 
-//line obs.go:8223
+//line obs.go:8055
 
 func dense__NewSideMono_i3570656575(zero compiler_scheck_sstore__XRef) dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef]{xs: []compiler_scheck_sstore__XRef{}, zero: zero}
 }
 
-//line obs.go:8225
+//line obs.go:8057
 
 func dense__NewSideMono_i3790158436(zero []compiler_scheck_sstore__ClaimLayout) dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout]{xs: [][]compiler_scheck_sstore__ClaimLayout{}, zero: zero}
 }
 
-//line obs.go:8227
+//line obs.go:8059
 
 func dense__NewSideMono_i229794944(zero bool) dense__Side[compiler_scheck_sstore__TKey, bool] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, bool]{xs: []bool{}, zero: zero}
 }
 
-//line obs.go:8229
+//line obs.go:8061
 
 func slices__WithCapacityMono_i2989420625(n int) []dense__Opt[compiler_scheck_sstore__PNode] {
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__Opt[compiler_scheck_sstore__PNode], 0, n)
 }
 
-//line obs.go:8231
+//line obs.go:8063
 
 func dense__nextMono_i2382804285(n int) dense__ID[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -29565,43 +29177,43 @@ func dense__nextMono_i2382804285(n int) dense__ID[compiler_scheck_sstore__PNode]
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__PNode]{n: uint32(n)}
 }
 
-//line obs.go:8233
+//line obs.go:8065
 
 func dense__ColOfMono_i520772626(c dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__FunctionClaim]) dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8235
+//line obs.go:8067
 
 func dense__ColOfMono_i2822413395(c dense__Col[compiler_scheck_sstore__FunctionClaim, []bool], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8237
+//line obs.go:8069
 
 func dense__ColOfMono_i2794223880(c dense__Col[compiler_scheck_sstore__FunctionClaim, []int], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []int {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8239
+//line obs.go:8071
 
 func dense__ColOfMono_i1112162161(c dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm], id dense__ID[compiler_scheck_sstore__FunctionClaim]) [][]compiler_scheck_sstore__ClaimTerm {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8241
+//line obs.go:8073
 
 func dense__ColOfMono_i2255260719(c dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []compiler_scheck_sstore__FunctionMember {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8243
+//line obs.go:8075
 
 func dense__ColOfMono_i356554207(c dense__Col[compiler_scheck_sstore__FunctionClaim, bool], id dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8245
+//line obs.go:8077
 
 func dense__nextMono_i2183611865(n int) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -29610,401 +29222,25 @@ func dense__nextMono_i2183611865(n int) dense__ID[compiler_scheck_sstore__Functi
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__FunctionClaim]{n: uint32(n)}
 }
 
-//line obs.go:8247
-
-type tz__Offset struct {
-	Abbreviation string
-	Seconds      int
-	DST          bool
-}
-
-type tz__rule interface{ istz__rule() }
-
-type tz__noRule struct {
-}
-
-func (tz__noRule) istz__rule() {}
-
-type tz__always struct {
-	Offset tz__Offset
-}
-
-func (tz__always) istz__rule() {}
-
-type tz__seasonal struct {
-	Std   tz__Offset
-	Dst   tz__Offset
-	Start tz__when
-	End   tz__when
-}
-
-func (tz__seasonal) istz__rule() {}
-
-type cron__Field struct {
-	bits uint64
-	star bool
-}
-
-func schedule__grow(base time.Duration, factor float64, cap_1 time.Duration, runs int) time.Duration {
-	/*line std/schedule/schedule.ergo:369:1*/ if base == time.Duration(0) {
-		/*line std/schedule/schedule.ergo:370:2*/ return time.Duration(0)
-	}
-	/*line std/schedule/schedule.ergo:372:9*/ var if4 int
-	/*line std/schedule/schedule.ergo:372:9*/ if runs > 1 {
-		/*line std/schedule/schedule.ergo:372:23*/ if4 = runs - 1
-	} else {
-		/*line std/schedule/schedule.ergo:372:41*/ if4 = 0
-	}
-	/*line std/schedule/schedule.ergo:372:1*/ n := if4
-	/*line std/schedule/schedule.ergo:373:1*/ x := float64(float64(int64(base)) * math__Pow(factor, float64(n)))
-	/*line std/schedule/schedule.ergo:374:1*/ if x >= float64(int64(cap_1)) {
-		/*line std/schedule/schedule.ergo:375:2*/ return cap_1
-	}
-	/*line std/schedule/schedule.ergo:377:1*/ return time.Duration(ergo.FloatToInt64(x))
-}
-
-//line obs.go:8282
-
-func schedule__scale(d time.Duration, f float64) time.Duration {
-	/*line std/schedule/schedule.ergo:383:1*/ x := float64(float64(int64(d)) * f)
-	/*line std/schedule/schedule.ergo:384:1*/ if x >= 4.6e+18 {
-		/*line std/schedule/schedule.ergo:385:2*/ return time.Duration(4600000000000000000)
-	}
-	/*line std/schedule/schedule.ergo:387:1*/ return time.Duration(ergo.FloatToInt64(x))
-}
-
-//line obs.go:8284
-
-func schedule__unit(seed uint64, n int) float64 {
-	/*line std/schedule/schedule.ergo:393:1*/ return float64(schedule__mix(seed+uint64(n))>>int(11)) / 9.007199254740992e+15
-}
-
-//line obs.go:8286
-
-func (t time__Time) Add(d time.Duration) time__Time {
-	/*line std/time/time.ergo:127:1*/ ns := int64(d)
-	/*line std/time/time.ergo:128:1*/ s := t.sec + ns/int64(1000000000)
-	/*line std/time/time.ergo:129:1*/ n := t.nsec + ns%int64(1000000000)
-	/*line std/time/time.ergo:130:1*/ if n >= int64(1000000000) {
-		/*line std/time/time.ergo:131:2*/ s = s + int64(1)
-		/*line std/time/time.ergo:132:2*/ n = n - int64(1000000000)
-	} else {
-		/*line std/time/time.ergo:133:8*/ if n < int64(0) {
-			/*line std/time/time.ergo:134:2*/ s = s - int64(1)
-			/*line std/time/time.ergo:135:2*/ n = n + int64(1000000000)
-		}
-	}
-	/*line std/time/time.ergo:137:1*/ mono := t.mono + ns
-	/*line std/time/time.ergo:138:1*/ keep := t.hasMono && ns < int64(0) == (mono < t.mono)
-	/*line std/time/time.ergo:141:12*/ var if7 int64
-	/*line std/time/time.ergo:141:12*/ if keep {
-		/*line std/time/time.ergo:141:22*/ if7 = mono
-	} else {
-		/*line std/time/time.ergo:141:36*/ if7 = int64(0)
-	}
-	/*line std/time/time.ergo:141:1*/ kept := if7
-	/*line std/time/time.ergo:142:1*/ return time__Time{sec: s, nsec: n, mono: kept, hasMono: keep}
-}
-
-//line obs.go:8288
-
-func (e cron__Expr) Next(env *ergo__Env, z tz__Zone, t time__Time) option__Option[time__Time] {
-	/*line std/cron/next.ergo:19:1*/ env.task.Check()
-	/*line std/cron/next.ergo:20:1*/ var c civil__DateTime
-	/*line std/cron/next.ergo:20:1*/ {
-		/*line std/cron/next.ergo:20:18*/ p0_inls0 := z
-		/*line std/cron/next.ergo:20:21*/ p1_inls0 := t
-		/*line std/cron/next.ergo:20:9*/ var o_inls0 tz__Offset
-		/*line std/cron/next.ergo:20:9*/ {
-			/*line std/cron/next.ergo:20:9*/ p1_inls1 := p1_inls0.UnixSeconds()
-			/*line std/cron/next.ergo:20:9*/ n_inls1 := len(p0_inls0.at)
-			/*line std/cron/next.ergo:20:9*/ if n_inls1 == 0 {
-				/*line std/cron/next.ergo:20:9*/ o_inls0 = tz__Offset{}
-				/*line std/cron/next.ergo:20:9*/ r_1_inls1 := p0_inls0.rule
-				/*line std/cron/next.ergo:20:9*/ {
-					/*line std/cron/next.ergo:20:9*/ var o_1_inls1 option__Some[tz__Offset]
-					/*line std/cron/next.ergo:20:9*/ {
-						/*line std/cron/next.ergo:20:9*/ s6_1_inls1 := r_1_inls1
-						/*line std/cron/next.ergo:20:9*/ switch s6_1_inls1.(type) {
-						case tz__noRule:
-							/*line std/cron/next.ergo:20:9*/ _ = option__None{}
-							/*line std/cron/next.ergo:20:9*/ goto fuse2_inls1
-						case tz__always:
-							/*line std/cron/next.ergo:20:9*/ a_inls1 := s6_1_inls1.(tz__always)
-							/*line std/cron/next.ergo:20:9*/ o_1_inls1 = option__Some[tz__Offset]{Value: a_inls1.Offset}
-							/*line std/cron/next.ergo:20:9*/ goto fuse1_inls1
-						case tz__seasonal:
-							/*line std/cron/next.ergo:20:9*/ s_inls1 := s6_1_inls1.(tz__seasonal)
-							/*line std/cron/next.ergo:20:9*/ p_1_inls1 := tz__yearAndDay(tz__floorDiv(p1_inls1, int64(86400)))
-							/*line std/cron/next.ergo:20:9*/ y_inls1 := p_1_inls1.F0
-							/*line std/cron/next.ergo:20:9*/ yday_inls1 := p_1_inls1.F1
-							/*line std/cron/next.ergo:20:9*/ ysec_inls1 := yday_inls1*int64(86400) + (p1_inls1 - tz__floorDiv(p1_inls1, int64(86400))*int64(86400))
-							/*line std/cron/next.ergo:20:9*/ start_inls1 := tz__ruleTime(y_inls1, s_inls1.Start, s_inls1.Std.Seconds)
-							/*line std/cron/next.ergo:20:9*/ end_inls1 := tz__ruleTime(y_inls1, s_inls1.End, s_inls1.Dst.Seconds)
-							/*line std/cron/next.ergo:20:9*/ if end_inls1 < start_inls1 {
-								/*line std/cron/next.ergo:20:9*/ var if15_1_inls1 tz__Offset
-								/*line std/cron/next.ergo:20:9*/ if ysec_inls1 < end_inls1 || ysec_inls1 >= start_inls1 {
-									/*line std/cron/next.ergo:20:9*/ if15_1_inls1 = s_inls1.Dst
-								} else {
-									/*line std/cron/next.ergo:20:9*/ if15_1_inls1 = s_inls1.Std
-								}
-								/*line std/cron/next.ergo:20:9*/ o_1_inls1 = option__Some[tz__Offset]{Value: if15_1_inls1}
-								/*line std/cron/next.ergo:20:9*/ goto fuse1_inls1
-							} else {
-								/*line std/cron/next.ergo:20:9*/ var if16_1_inls1 tz__Offset
-								/*line std/cron/next.ergo:20:9*/ if ysec_inls1 < start_inls1 || ysec_inls1 >= end_inls1 {
-									/*line std/cron/next.ergo:20:9*/ if16_1_inls1 = s_inls1.Std
-								} else {
-									/*line std/cron/next.ergo:20:9*/ if16_1_inls1 = s_inls1.Dst
-								}
-								/*line std/cron/next.ergo:20:9*/ o_1_inls1 = option__Some[tz__Offset]{Value: if16_1_inls1}
-								/*line std/cron/next.ergo:20:9*/ goto fuse1_inls1
-							}
-						default:
-							/*line std/cron/next.ergo:20:9*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/cron/next.ergo:20:9*/ fuse1_inls1:
-					/*line std/cron/next.ergo:20:9*/ {
-						/*line std/cron/next.ergo:20:9*/ o_inls0 = o_1_inls1.Value
-						/*line std/cron/next.ergo:20:9*/ goto fuse3_inls1
-					}
-					/*line std/cron/next.ergo:20:9*/ fuse2_inls1:
-					/*line std/cron/next.ergo:20:9*/ {
-						/*line std/cron/next.ergo:20:9*/ o_inls0 = p0_inls0.kinds[0]
-					}
-					/*line std/cron/next.ergo:20:9*/ fuse3_inls1:
-					/*line std/cron/next.ergo:20:9*/ {
-					}
-				}
-				/*line std/cron/next.ergo:20:9*/ goto inls1
-			}
-			/*line std/cron/next.ergo:20:9*/ if p1_inls1 < p0_inls0.at[0] {
-				/*line std/cron/next.ergo:20:9*/ o_inls0 = p0_inls0.kinds[p0_inls0.first]
-				/*line std/cron/next.ergo:20:9*/ goto inls1
-			}
-			/*line std/cron/next.ergo:20:9*/ i_inls1 := tz__lastAtOrBefore(p0_inls0.at, p1_inls1)
-			/*line std/cron/next.ergo:20:9*/ if i_inls1 == n_inls1-1 {
-				/*line std/cron/next.ergo:20:9*/ r_2_1_inls1 := p0_inls0.rule
-				/*line std/cron/next.ergo:20:9*/ {
-					/*line std/cron/next.ergo:20:9*/ var o_2_inls1 option__Some[tz__Offset]
-					/*line std/cron/next.ergo:20:9*/ {
-						/*line std/cron/next.ergo:20:9*/ s20_1_inls1 := r_2_1_inls1
-						/*line std/cron/next.ergo:20:9*/ switch s20_1_inls1.(type) {
-						case tz__noRule:
-							/*line std/cron/next.ergo:20:9*/ _ = option__None{}
-							/*line std/cron/next.ergo:20:9*/ goto fuse5_inls1
-						case tz__always:
-							/*line std/cron/next.ergo:20:9*/ a_1_1_inls1 := s20_1_inls1.(tz__always)
-							/*line std/cron/next.ergo:20:9*/ o_2_inls1 = option__Some[tz__Offset]{Value: a_1_1_inls1.Offset}
-							/*line std/cron/next.ergo:20:9*/ goto fuse4_inls1
-						case tz__seasonal:
-							/*line std/cron/next.ergo:20:9*/ s_1_1_inls1 := s20_1_inls1.(tz__seasonal)
-							/*line std/cron/next.ergo:20:9*/ p_2_1_inls1 := tz__yearAndDay(tz__floorDiv(p1_inls1, int64(86400)))
-							/*line std/cron/next.ergo:20:9*/ y_1_1_inls1 := p_2_1_inls1.F0
-							/*line std/cron/next.ergo:20:9*/ yday_1_1_inls1 := p_2_1_inls1.F1
-							/*line std/cron/next.ergo:20:9*/ ysec_1_1_inls1 := yday_1_1_inls1*int64(86400) + (p1_inls1 - tz__floorDiv(p1_inls1, int64(86400))*int64(86400))
-							/*line std/cron/next.ergo:20:9*/ start_1_1_inls1 := tz__ruleTime(y_1_1_inls1, s_1_1_inls1.Start, s_1_1_inls1.Std.Seconds)
-							/*line std/cron/next.ergo:20:9*/ end_1_1_inls1 := tz__ruleTime(y_1_1_inls1, s_1_1_inls1.End, s_1_1_inls1.Dst.Seconds)
-							/*line std/cron/next.ergo:20:9*/ if end_1_1_inls1 < start_1_1_inls1 {
-								/*line std/cron/next.ergo:20:9*/ var if29_1_inls1 tz__Offset
-								/*line std/cron/next.ergo:20:9*/ if ysec_1_1_inls1 < end_1_1_inls1 || ysec_1_1_inls1 >= start_1_1_inls1 {
-									/*line std/cron/next.ergo:20:9*/ if29_1_inls1 = s_1_1_inls1.Dst
-								} else {
-									/*line std/cron/next.ergo:20:9*/ if29_1_inls1 = s_1_1_inls1.Std
-								}
-								/*line std/cron/next.ergo:20:9*/ o_2_inls1 = option__Some[tz__Offset]{Value: if29_1_inls1}
-								/*line std/cron/next.ergo:20:9*/ goto fuse4_inls1
-							} else {
-								/*line std/cron/next.ergo:20:9*/ var if30_1_inls1 tz__Offset
-								/*line std/cron/next.ergo:20:9*/ if ysec_1_1_inls1 < start_1_1_inls1 || ysec_1_1_inls1 >= end_1_1_inls1 {
-									/*line std/cron/next.ergo:20:9*/ if30_1_inls1 = s_1_1_inls1.Std
-								} else {
-									/*line std/cron/next.ergo:20:9*/ if30_1_inls1 = s_1_1_inls1.Dst
-								}
-								/*line std/cron/next.ergo:20:9*/ o_2_inls1 = option__Some[tz__Offset]{Value: if30_1_inls1}
-								/*line std/cron/next.ergo:20:9*/ goto fuse4_inls1
-							}
-						default:
-							/*line std/cron/next.ergo:20:9*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/cron/next.ergo:20:9*/ fuse4_inls1:
-					/*line std/cron/next.ergo:20:9*/ {
-						/*line std/cron/next.ergo:20:9*/ o_inls0 = o_2_inls1.Value
-						/*line std/cron/next.ergo:20:9*/ goto inls1
-					}
-					/*line std/cron/next.ergo:20:9*/ fuse5_inls1:
-					/*line std/cron/next.ergo:20:9*/ {
-					}
-				}
-			}
-			/*line std/cron/next.ergo:20:9*/ o_inls0 = p0_inls0.kinds[p0_inls0.kind[i_inls1]]
-		}
-		/*line std/cron/next.ergo:20:9*/ inls1:
-		/*line std/cron/next.ergo:20:9*/ {
-		}
-		/*line std/cron/next.ergo:20:9*/ {
-			/*line std/cron/next.ergo:20:9*/ p0_inls2 := time__Unix(p1_inls0.UnixSeconds()+int64(o_inls0.Seconds), int64(p1_inls0.Nanosecond()))
-			/*line std/cron/next.ergo:20:9*/ days_inls2 := civil__floorDiv(p0_inls2.UnixSeconds(), int64(86400))
-			/*line std/cron/next.ergo:20:9*/ if days_inls2 < int64(-719162) {
-				/*line std/cron/next.ergo:20:9*/ c = civil__DateTime{Date: civil__Date{day: int32(-719162)}, Time: civil__TimeOfDay{ns: int64(0)}}
-				/*line std/cron/next.ergo:20:9*/ goto inls0
-			}
-			/*line std/cron/next.ergo:20:9*/ if days_inls2 > int64(2932896) {
-				/*line std/cron/next.ergo:20:9*/ c = civil__DateTime{Date: civil__Date{day: int32(2932896)}, Time: civil__TimeOfDay{ns: int64(86399999999999)}}
-				/*line std/cron/next.ergo:20:9*/ goto inls0
-			}
-			/*line std/cron/next.ergo:20:9*/ c = civil__DateTime{Date: civil__Date{day: int32(days_inls2)}, Time: civil__TimeOfDay{ns: (p0_inls2.UnixSeconds()-days_inls2*int64(86400))*int64(1000000000) + p0_inls2.Nanosecond()}}
-			/*line std/cron/next.ergo:20:9*/ goto inls0
-		}
-	}
-	/*line std/cron/next.ergo:20:9*/ inls0:
-	/*line std/cron/next.ergo:20:9*/ {
-	}
-	/*line std/cron/next.ergo:21:1*/ limit := c.Date.Year() + 28
-	/*line std/cron/next.ergo:24:13*/ var arg int64
-	/*line std/cron/next.ergo:24:13*/ {
-		/*line std/cron/next.ergo:24:24*/ p0_inls3 := c
-		/*line std/cron/next.ergo:24:13*/ arg = p0_inls3.Date.UnixDays()*int64(1440) + int64(p0_inls3.Time.Hour()*60+p0_inls3.Time.Minute())
-	}
-	/*line std/cron/next.ergo:24:29*/ v := cron__gapBehind(env, z, t)
-	/*line std/cron/next.ergo:24:1*/ w := arg - v/int64(60) - int64(1)
-	/*line std/cron/next.ergo:25:1*/ pc := 1024
-	/*line std/cron/next.ergo:25:1*/ for {
-		/*line std/cron/next.ergo:26:2*/ s9 := e.nextAt(w, limit)
-		/*line std/cron/next.ergo:26:2*/ switch s9.tag {
-		case uint8(0):
-			/*line std/cron/next.ergo:27:2*/ n := s9.as0()
-			/*line std/cron/next.ergo:28:3*/ var p struct {
-				F0 time__Time
-				F1 time.Duration
-			}
-			/*line std/cron/next.ergo:28:3*/ {
-				/*line std/cron/next.ergo:28:37*/ p0_inls4 := z
-				/*line std/cron/next.ergo:28:40*/ p1_inls4 := cron__wallOf(n.Value)
-				/*line std/cron/next.ergo:28:18*/ var p_inls4 struct {
-					F0 int64
-					F1 int64
-				}
-				/*line std/cron/next.ergo:28:18*/ {
-					/*line std/cron/next.ergo:28:18*/ p0_inls5 := p1_inls4
-					/*line std/cron/next.ergo:28:18*/ inDay_inls5 := int64(p0_inls5.Time.SinceMidnight())
-					/*line std/cron/next.ergo:28:18*/ p_inls4 = struct {
-						F0 int64
-						F1 int64
-					}{F0: p0_inls5.Date.UnixDays()*int64(86400) + inDay_inls5/int64(1000000000), F1: inDay_inls5 % int64(1000000000)}
-				}
-				/*line std/cron/next.ergo:28:18*/ u_inls4 := p_inls4.F0
-				/*line std/cron/next.ergo:28:18*/ ns_inls4 := p_inls4.F1
-				/*line std/cron/next.ergo:28:18*/ p_1_inls4 := p0_inls4.showings(u_inls4)
-				/*line std/cron/next.ergo:28:18*/ found_inls4 := p_1_inls4.F0
-				/*line std/cron/next.ergo:28:18*/ first_inls4 := p_1_inls4.F1
-				/*line std/cron/next.ergo:28:18*/ if found_inls4 > 0 {
-					/*line std/cron/next.ergo:28:18*/ p = struct {
-						F0 time__Time
-						F1 time.Duration
-					}{F0: time__Unix(first_inls4, ns_inls4), F1: time.Duration(0)}
-					/*line std/cron/next.ergo:28:18*/ goto inls4
-				}
-				/*line std/cron/next.ergo:28:18*/ p_2_inls4 := p0_inls4.gapOf(u_inls4)
-				/*line std/cron/next.ergo:28:18*/ before_inls4 := p_2_inls4.F0
-				/*line std/cron/next.ergo:28:18*/ after_inls4 := p_2_inls4.F1
-				/*line std/cron/next.ergo:28:18*/ p = struct {
-					F0 time__Time
-					F1 time.Duration
-				}{F0: time__Unix(u_inls4-before_inls4, ns_inls4), F1: time.Duration((after_inls4 - before_inls4) * int64(1000000000))}
-			}
-			/*line std/cron/next.ergo:28:18*/ inls4:
-			/*line std/cron/next.ergo:28:18*/ {
-			}
-			/*line std/cron/next.ergo:28:3*/ s := p.F0
-			/*line std/cron/next.ergo:28:3*/ gap := p.F1
-			/*line std/cron/next.ergo:29:3*/ if s.After(t) {
-				/*line std/cron/next.ergo:30:4*/ if gap > time.Duration(0) {
-					/*line std/cron/next.ergo:33:5*/ return option__Option[time__Time]{}.of0(option__Some[time__Time]{Value: e.earliestWithin(z, t, n.Value, s, gap, limit)})
-				}
-				/*line std/cron/next.ergo:35:4*/ return option__Option[time__Time]{}.of0(option__Some[time__Time]{Value: s})
-			}
-			/*line std/cron/next.ergo:37:3*/ w = n.Value
-		case uint8(1):
-			/*line std/cron/next.ergo:39:3*/ return option__Option[time__Time]{}.of1(option__None{})
-		}
-		/*line std/cron/next.ergo:40:2*/ {
-			/*line std/cron/next.ergo:25:1*/ pc -= 1
-			/*line std/cron/next.ergo:40:2*/ if pc == 0 {
-				/*line std/cron/next.ergo:25:1*/ pc = 1024
-				/*line std/cron/next.ergo:25:1*/ env.task.Check()
-			}
-		}
-	}
-}
-
-//line obs.go:8290
-
-func (t time__Time) Sub(u time__Time) time.Duration {
-	/*line std/time/time.ergo:171:1*/ if t.hasMono && u.hasMono {
-		/*line std/time/time.ergo:172:2*/ m := t.mono - u.mono
-		/*line std/time/time.ergo:173:2*/ if m < int64(0) && t.mono > u.mono {
-			/*line std/time/time.ergo:174:3*/ return time.Duration(int64(9223372036854775807))
-		}
-		/*line std/time/time.ergo:176:2*/ if m > int64(0) && t.mono < u.mono {
-			/*line std/time/time.ergo:177:3*/ return time.Duration(int64(-9223372036854775808))
-		}
-		/*line std/time/time.ergo:179:2*/ return time.Duration(m)
-	}
-	/*line std/time/time.ergo:181:1*/ ts := t.sec + int64(62135596800)
-	/*line std/time/time.ergo:182:1*/ us := u.sec + int64(62135596800)
-	/*line std/time/time.ergo:183:1*/ d := (ts-us)*int64(1000000000) + (t.nsec - u.nsec)
-	/*line std/time/time.ergo:184:1*/ dsec := d / int64(1000000000)
-	/*line std/time/time.ergo:185:1*/ n := u.nsec + d%int64(1000000000)
-	/*line std/time/time.ergo:186:1*/ if n >= int64(1000000000) {
-		/*line std/time/time.ergo:187:2*/ dsec = dsec + int64(1)
-		/*line std/time/time.ergo:188:2*/ n = n - int64(1000000000)
-	} else {
-		/*line std/time/time.ergo:189:8*/ if n < int64(0) {
-			/*line std/time/time.ergo:190:2*/ dsec = dsec - int64(1)
-			/*line std/time/time.ergo:191:2*/ n = n + int64(1000000000)
-		}
-	}
-	/*line std/time/time.ergo:193:1*/ s := us + dsec
-	/*line std/time/time.ergo:194:1*/ if s > us != (dsec > int64(0)) {
-		/*line std/time/time.ergo:195:6*/ var if9 int64
-		/*line std/time/time.ergo:195:6*/ if dsec > int64(0) {
-			/*line std/time/time.ergo:195:20*/ if9 = int64(9223372036854775807)
-		} else {
-			/*line std/time/time.ergo:195:41*/ if9 = int64(-9223372036854775807)
-		}
-		/*line std/time/time.ergo:195:2*/ s = if9
-	}
-	/*line std/time/time.ergo:197:1*/ if s == ts && n == t.nsec {
-		/*line std/time/time.ergo:198:2*/ return time.Duration(d)
-	}
-	/*line std/time/time.ergo:200:1*/ if ts < us || ts == us && t.nsec < u.nsec {
-		/*line std/time/time.ergo:201:2*/ return time.Duration(int64(-9223372036854775808))
-	}
-	/*line std/time/time.ergo:203:1*/ return time.Duration(int64(9223372036854775807))
-}
-
-//line obs.go:8292
+//line obs.go:8079
 
 func slices__CloneMono_1_i2106431708(xs []compiler_scheck_sstore__BodyMeter) []compiler_scheck_sstore__BodyMeter {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sstore__BodyMeter](slices.Clip[[]compiler_scheck_sstore__BodyMeter, compiler_scheck_sstore__BodyMeter](xs))
 }
 
-//line obs.go:8294
+//line obs.go:8081
 
 func slices__WithCapacityMono_i3240181594(n int) []compiler_scheck_srows__bodyResult {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_srows__bodyResult, 0, n)
 }
 
-//line obs.go:8296
+//line obs.go:8083
 
 func slices__WithCapacityMono_i2996198199(n int) []compiler_scheck_srows__bodySpan {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_srows__bodySpan, 0, n)
 }
 
-//line obs.go:8298
+//line obs.go:8085
 
 func ergo__Clonesite(v compiler_scheck_srows__site) compiler_scheck_srows__site {
 	c := v
@@ -30028,7 +29264,7 @@ func dense__IDIndexMono_i2427209043(id dense__ID[compiler_ssyntax__Tok]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8318
+//line obs.go:8105
 
 func dense__CountIDAtMono_i2427209043(c dense__Count[compiler_ssyntax__Tok], i int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -30037,7 +29273,7 @@ func dense__CountIDAtMono_i2427209043(c dense__Count[compiler_ssyntax__Tok], i i
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_ssyntax__Tok]{n: uint32(i)}
 }
 
-//line obs.go:8320
+//line obs.go:8107
 
 func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x dense__ID[compiler_ssyntax__Node]) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -30048,13 +29284,13 @@ func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x 
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:8322
+//line obs.go:8109
 
 func (s dense__Strings) Texts() int {
 	/*line std/dense/intern.ergo:131:28*/ return len(s.spans)/2 + len(s.tail)
 }
 
-//line obs.go:8324
+//line obs.go:8111
 
 func dense__nextMono_i290092329(n int) dense__ID[dense__Str] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -30063,7 +29299,7 @@ func dense__nextMono_i290092329(n int) dense__ID[dense__Str] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[dense__Str]{n: uint32(n)}
 }
 
-//line obs.go:8326
+//line obs.go:8113
 
 func (s *dense__Strings) grow() {
 	/*line std/dense/intern.ergo:183:1*/ n := len(s.slots) * 2
@@ -30084,7 +29320,7 @@ func (s *dense__Strings) grow() {
 	}
 }
 
-//line obs.go:8328
+//line obs.go:8115
 
 func (s *dense__Strings) place(id dense__ID[dense__Str], text string) {
 	/*line std/dense/intern.ergo:172:1*/ mask := len(s.slots) - 1
@@ -30096,7 +29332,7 @@ func (s *dense__Strings) place(id dense__ID[dense__Str], text string) {
 	/*line std/dense/intern.ergo:178:1*/ s.used = s.used + 1
 }
 
-//line obs.go:8330
+//line obs.go:8117
 
 func (s *dense__Strings) settle() {
 	/*line std/dense/intern.ergo:201:1*/ start := len(s.text)
@@ -30112,7 +29348,7 @@ func (s *dense__Strings) settle() {
 	/*line std/dense/intern.ergo:213:1*/ s.pending = 0
 }
 
-//line obs.go:8332
+//line obs.go:8119
 
 func ergo__GoIEEETable() *go__hash_scrc32.Table {
 	return (*go__hash_scrc32.Table)(go__hash_scrc32.IEEETable)
@@ -30122,7 +29358,7 @@ func dense__ColInMono_i1795292127(c dense__Col[dense__Str, dense__Opt[compiler_s
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:8338
+//line obs.go:8125
 
 func ergo__CloneclaimCandidate(v compiler_scheck_sexpr__claimCandidate) compiler_scheck_sexpr__claimCandidate {
 	c := v
@@ -30145,27 +29381,27 @@ func strings__IndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:77:44*/ return go__strings.IndexAny(s, chars)
 }
 
-//line obs.go:8357
+//line obs.go:8144
 
 // solverUseful copies its owned arguments into ergo__compiler_scheck_sexpr__solverUsefulOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (sp *compiler_scheck_sexpr__mcPatSpace) solverUseful(env *ergo__Env, rows0 [][]compiler_scheck_sexpr__mcCell, q0 []compiler_scheck_sexpr__mcCell) bool {
 	/*line check/expr/match_checks.ergo:1332:5*/ return sp.ergo__compiler_scheck_sexpr__solverUsefulOwned(env, ergo__CloneSlice_15(rows0), slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](q0))
 }
 
-//line obs.go:8360
+//line obs.go:8147
 
 // compiler_slower__variantsStore copies its owned arguments into ergo__compiler_slower__variantsStoreOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_slower__variantsStore(env *ergo__Env, s0 compiler_scheck_sstore__Store, u compiler_scheck_sinfer__Unions, t dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line lower/cache.ergo:1651:5*/ return ergo__compiler_slower__variantsStoreOwned(env, ergo__CloneStore(s0), u, t)
 }
 
-//line obs.go:8363
+//line obs.go:8150
 
 func slices__WithCapacityMono_i2306030532(n int) []compiler_slower__matchArm {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_slower__matchArm, 0, n)
 }
 
-//line obs.go:8365
+//line obs.go:8152
 
 func ergo__Clonefstate(v compiler_snative__fstate) compiler_snative__fstate {
 	c := v
@@ -30194,67 +29430,67 @@ func dense__NewCountMono_i2183611865() dense__Count[compiler_scheck_sstore__Func
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scheck_sstore__FunctionClaim]{n: uint32(0)}
 }
 
-//line obs.go:8390
+//line obs.go:8177
 
 func dense__NewColMono_i520772626() dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]]{xs: []dense__ID[compiler_scheck_sstore__TKey]{}}
 }
 
-//line obs.go:8392
+//line obs.go:8179
 
 func dense__NewColMono_i2822413395() dense__Col[compiler_scheck_sstore__FunctionClaim, []bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []bool]{xs: [][]bool{}}
 }
 
-//line obs.go:8394
+//line obs.go:8181
 
 func dense__NewColMono_i2794223880() dense__Col[compiler_scheck_sstore__FunctionClaim, []int] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []int]{xs: [][]int{}}
 }
 
-//line obs.go:8396
+//line obs.go:8183
 
 func dense__NewColMono_i1112162161() dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm]{xs: [][][]compiler_scheck_sstore__ClaimTerm{}}
 }
 
-//line obs.go:8398
+//line obs.go:8185
 
 func dense__NewColMono_i2255260719() dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember]{xs: [][]compiler_scheck_sstore__FunctionMember{}}
 }
 
-//line obs.go:8400
+//line obs.go:8187
 
 func dense__NewColMono_i356554207() dense__Col[compiler_scheck_sstore__FunctionClaim, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, bool]{xs: []bool{}}
 }
 
-//line obs.go:8402
+//line obs.go:8189
 
 func dense__NewSideMono_i3848774760(zero []dense__ID[compiler_scheck_sstore__FunctionClaim]) dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]{xs: [][]dense__ID[compiler_scheck_sstore__FunctionClaim]{}, zero: zero}
 }
 
-//line obs.go:8404
+//line obs.go:8191
 
 func dense__ColSetOfMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints], id dense__ID[compiler_scheck_sstore__Decl], v compiler_scheck_sstore__Prints) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:8406
+//line obs.go:8193
 
 func dense__NewStack[T any]() dense__Stack[T] {
 	/*line std/dense/dense.ergo:557:30*/ return dense__Stack[T]{items: []T{}, top: 0}
 }
 
-//line obs.go:8408
+//line obs.go:8195
 
 func dense__NewStackMono_i1188892464() dense__Stack[compiler_scheck_sbind__local] {
 	/*line std/dense/dense.ergo:557:30*/ return dense__Stack[compiler_scheck_sbind__local]{items: []compiler_scheck_sbind__local{}, top: 0}
 }
 
-//line obs.go:8410
+//line obs.go:8197
 
 type dense__Stack[T any] struct {
 	items []T
@@ -30265,7 +29501,7 @@ func dense__NewColMono_i4273438022() dense__Col[dense__Str, uint32] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[dense__Str, uint32]{xs: []uint32{}}
 }
 
-//line obs.go:8417
+//line obs.go:8204
 
 func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PNode, uint32], id dense__ID[compiler_scheck_sstore__PNode], v uint32) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30275,7 +29511,7 @@ func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PN
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8419
+//line obs.go:8206
 
 func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__PNode, uint8], id dense__ID[compiler_scheck_sstore__PNode], v uint8) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30285,7 +29521,7 @@ func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8421
+//line obs.go:8208
 
 func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__PNode], v compiler_scheck_sstore__XRef) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30295,13 +29531,13 @@ func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8423
+//line obs.go:8210
 
 func dense__IDOptOfMono_i290092329(id dense__ID[dense__Str]) dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[dense__Str]{n: id.n + uint32(1)}
 }
 
-//line obs.go:8425
+//line obs.go:8212
 
 func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[dense__Str]) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30311,573 +29547,7 @@ func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8427
-
-type tz__when struct {
-	On   tz__day
-	Time int
-}
-
-func math__Pow(x float64, y float64) float64 {
-	/*line std/math/math.ergo:35:41*/ return go__math.Pow(x, y)
-}
-
-//line obs.go:8434
-
-func schedule__mix(x uint64) uint64 {
-	/*line std/schedule/schedule.ergo:398:1*/ z := x + uint64(11400714819323198485)
-	/*line std/schedule/schedule.ergo:399:1*/ z = (z ^ z>>int(30)) * uint64(13787848793156543929)
-	/*line std/schedule/schedule.ergo:400:1*/ z = (z ^ z>>int(27)) * uint64(10723151780598845931)
-	/*line std/schedule/schedule.ergo:401:1*/ return z ^ z>>int(31)
-}
-
-//line obs.go:8436
-
-func (z tz__Zone) Civil(t time__Time) civil__DateTime {
-	/*line std/tz/zone.ergo:85:1*/ var o tz__Offset
-	/*line std/tz/zone.ergo:85:1*/ {
-		/*line std/tz/zone.ergo:85:19*/ p1_inls0 := t.UnixSeconds()
-		/*line std/tz/zone.ergo:85:9*/ n_inls0 := len(z.at)
-		/*line std/tz/zone.ergo:85:9*/ if n_inls0 == 0 {
-			/*line std/tz/zone.ergo:85:9*/ o = tz__Offset{}
-			/*line std/tz/zone.ergo:85:9*/ r_1_inls0 := z.rule
-			/*line std/tz/zone.ergo:85:9*/ {
-				/*line std/tz/zone.ergo:85:9*/ var o_1_inls0 option__Some[tz__Offset]
-				/*line std/tz/zone.ergo:85:9*/ {
-					/*line std/tz/zone.ergo:85:9*/ s6_1_inls0 := r_1_inls0
-					/*line std/tz/zone.ergo:85:9*/ switch s6_1_inls0.(type) {
-					case tz__noRule:
-						/*line std/tz/zone.ergo:85:9*/ _ = option__None{}
-						/*line std/tz/zone.ergo:85:9*/ goto fuse2_inls0
-					case tz__always:
-						/*line std/tz/zone.ergo:85:9*/ a_inls0 := s6_1_inls0.(tz__always)
-						/*line std/tz/zone.ergo:85:9*/ o_1_inls0 = option__Some[tz__Offset]{Value: a_inls0.Offset}
-						/*line std/tz/zone.ergo:85:9*/ goto fuse1_inls0
-					case tz__seasonal:
-						/*line std/tz/zone.ergo:85:9*/ s_inls0 := s6_1_inls0.(tz__seasonal)
-						/*line std/tz/zone.ergo:85:9*/ p_1_inls0 := tz__yearAndDay(tz__floorDiv(p1_inls0, int64(86400)))
-						/*line std/tz/zone.ergo:85:9*/ y_inls0 := p_1_inls0.F0
-						/*line std/tz/zone.ergo:85:9*/ yday_inls0 := p_1_inls0.F1
-						/*line std/tz/zone.ergo:85:9*/ ysec_inls0 := yday_inls0*int64(86400) + (p1_inls0 - tz__floorDiv(p1_inls0, int64(86400))*int64(86400))
-						/*line std/tz/zone.ergo:85:9*/ start_inls0 := tz__ruleTime(y_inls0, s_inls0.Start, s_inls0.Std.Seconds)
-						/*line std/tz/zone.ergo:85:9*/ end_inls0 := tz__ruleTime(y_inls0, s_inls0.End, s_inls0.Dst.Seconds)
-						/*line std/tz/zone.ergo:85:9*/ if end_inls0 < start_inls0 {
-							/*line std/tz/zone.ergo:85:9*/ var if15_1_inls0 tz__Offset
-							/*line std/tz/zone.ergo:85:9*/ if ysec_inls0 < end_inls0 || ysec_inls0 >= start_inls0 {
-								/*line std/tz/zone.ergo:85:9*/ if15_1_inls0 = s_inls0.Dst
-							} else {
-								/*line std/tz/zone.ergo:85:9*/ if15_1_inls0 = s_inls0.Std
-							}
-							/*line std/tz/zone.ergo:85:9*/ o_1_inls0 = option__Some[tz__Offset]{Value: if15_1_inls0}
-							/*line std/tz/zone.ergo:85:9*/ goto fuse1_inls0
-						} else {
-							/*line std/tz/zone.ergo:85:9*/ var if16_1_inls0 tz__Offset
-							/*line std/tz/zone.ergo:85:9*/ if ysec_inls0 < start_inls0 || ysec_inls0 >= end_inls0 {
-								/*line std/tz/zone.ergo:85:9*/ if16_1_inls0 = s_inls0.Std
-							} else {
-								/*line std/tz/zone.ergo:85:9*/ if16_1_inls0 = s_inls0.Dst
-							}
-							/*line std/tz/zone.ergo:85:9*/ o_1_inls0 = option__Some[tz__Offset]{Value: if16_1_inls0}
-							/*line std/tz/zone.ergo:85:9*/ goto fuse1_inls0
-						}
-					default:
-						/*line std/tz/zone.ergo:85:9*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-					}
-				}
-				/*line std/tz/zone.ergo:85:9*/ fuse1_inls0:
-				/*line std/tz/zone.ergo:85:9*/ {
-					/*line std/tz/zone.ergo:85:9*/ o = o_1_inls0.Value
-					/*line std/tz/zone.ergo:85:9*/ goto fuse3_inls0
-				}
-				/*line std/tz/zone.ergo:85:9*/ fuse2_inls0:
-				/*line std/tz/zone.ergo:85:9*/ {
-					/*line std/tz/zone.ergo:85:9*/ o = z.kinds[0]
-				}
-				/*line std/tz/zone.ergo:85:9*/ fuse3_inls0:
-				/*line std/tz/zone.ergo:85:9*/ {
-				}
-			}
-			/*line std/tz/zone.ergo:85:9*/ goto inls0
-		}
-		/*line std/tz/zone.ergo:85:9*/ if p1_inls0 < z.at[0] {
-			/*line std/tz/zone.ergo:85:9*/ o = z.kinds[z.first]
-			/*line std/tz/zone.ergo:85:9*/ goto inls0
-		}
-		/*line std/tz/zone.ergo:85:9*/ i_inls0 := tz__lastAtOrBefore(z.at, p1_inls0)
-		/*line std/tz/zone.ergo:85:9*/ if i_inls0 == n_inls0-1 {
-			/*line std/tz/zone.ergo:85:9*/ r_2_1_inls0 := z.rule
-			/*line std/tz/zone.ergo:85:9*/ {
-				/*line std/tz/zone.ergo:85:9*/ var o_2_inls0 option__Some[tz__Offset]
-				/*line std/tz/zone.ergo:85:9*/ {
-					/*line std/tz/zone.ergo:85:9*/ s20_1_inls0 := r_2_1_inls0
-					/*line std/tz/zone.ergo:85:9*/ switch s20_1_inls0.(type) {
-					case tz__noRule:
-						/*line std/tz/zone.ergo:85:9*/ _ = option__None{}
-						/*line std/tz/zone.ergo:85:9*/ goto fuse5_inls0
-					case tz__always:
-						/*line std/tz/zone.ergo:85:9*/ a_1_1_inls0 := s20_1_inls0.(tz__always)
-						/*line std/tz/zone.ergo:85:9*/ o_2_inls0 = option__Some[tz__Offset]{Value: a_1_1_inls0.Offset}
-						/*line std/tz/zone.ergo:85:9*/ goto fuse4_inls0
-					case tz__seasonal:
-						/*line std/tz/zone.ergo:85:9*/ s_1_1_inls0 := s20_1_inls0.(tz__seasonal)
-						/*line std/tz/zone.ergo:85:9*/ p_2_1_inls0 := tz__yearAndDay(tz__floorDiv(p1_inls0, int64(86400)))
-						/*line std/tz/zone.ergo:85:9*/ y_1_1_inls0 := p_2_1_inls0.F0
-						/*line std/tz/zone.ergo:85:9*/ yday_1_1_inls0 := p_2_1_inls0.F1
-						/*line std/tz/zone.ergo:85:9*/ ysec_1_1_inls0 := yday_1_1_inls0*int64(86400) + (p1_inls0 - tz__floorDiv(p1_inls0, int64(86400))*int64(86400))
-						/*line std/tz/zone.ergo:85:9*/ start_1_1_inls0 := tz__ruleTime(y_1_1_inls0, s_1_1_inls0.Start, s_1_1_inls0.Std.Seconds)
-						/*line std/tz/zone.ergo:85:9*/ end_1_1_inls0 := tz__ruleTime(y_1_1_inls0, s_1_1_inls0.End, s_1_1_inls0.Dst.Seconds)
-						/*line std/tz/zone.ergo:85:9*/ if end_1_1_inls0 < start_1_1_inls0 {
-							/*line std/tz/zone.ergo:85:9*/ var if29_1_inls0 tz__Offset
-							/*line std/tz/zone.ergo:85:9*/ if ysec_1_1_inls0 < end_1_1_inls0 || ysec_1_1_inls0 >= start_1_1_inls0 {
-								/*line std/tz/zone.ergo:85:9*/ if29_1_inls0 = s_1_1_inls0.Dst
-							} else {
-								/*line std/tz/zone.ergo:85:9*/ if29_1_inls0 = s_1_1_inls0.Std
-							}
-							/*line std/tz/zone.ergo:85:9*/ o_2_inls0 = option__Some[tz__Offset]{Value: if29_1_inls0}
-							/*line std/tz/zone.ergo:85:9*/ goto fuse4_inls0
-						} else {
-							/*line std/tz/zone.ergo:85:9*/ var if30_1_inls0 tz__Offset
-							/*line std/tz/zone.ergo:85:9*/ if ysec_1_1_inls0 < start_1_1_inls0 || ysec_1_1_inls0 >= end_1_1_inls0 {
-								/*line std/tz/zone.ergo:85:9*/ if30_1_inls0 = s_1_1_inls0.Std
-							} else {
-								/*line std/tz/zone.ergo:85:9*/ if30_1_inls0 = s_1_1_inls0.Dst
-							}
-							/*line std/tz/zone.ergo:85:9*/ o_2_inls0 = option__Some[tz__Offset]{Value: if30_1_inls0}
-							/*line std/tz/zone.ergo:85:9*/ goto fuse4_inls0
-						}
-					default:
-						/*line std/tz/zone.ergo:85:9*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-					}
-				}
-				/*line std/tz/zone.ergo:85:9*/ fuse4_inls0:
-				/*line std/tz/zone.ergo:85:9*/ {
-					/*line std/tz/zone.ergo:85:9*/ o = o_2_inls0.Value
-					/*line std/tz/zone.ergo:85:9*/ goto inls0
-				}
-				/*line std/tz/zone.ergo:85:9*/ fuse5_inls0:
-				/*line std/tz/zone.ergo:85:9*/ {
-				}
-			}
-		}
-		/*line std/tz/zone.ergo:85:9*/ o = z.kinds[z.kind[i_inls0]]
-	}
-	/*line std/tz/zone.ergo:85:9*/ inls0:
-	/*line std/tz/zone.ergo:85:9*/ {
-	}
-	/*line std/tz/zone.ergo:86:1*/ {
-		/*line std/tz/zone.ergo:86:18*/ p0_inls1 := time__Unix(t.UnixSeconds()+int64(o.Seconds), int64(t.Nanosecond()))
-		/*line std/tz/zone.ergo:86:1*/ days_inls1 := civil__floorDiv(p0_inls1.UnixSeconds(), int64(86400))
-		/*line std/tz/zone.ergo:86:1*/ if days_inls1 < int64(-719162) {
-			/*line std/tz/zone.ergo:86:1*/ return civil__DateTime{Date: civil__Date{day: int32(-719162)}, Time: civil__TimeOfDay{ns: int64(0)}}
-		}
-		/*line std/tz/zone.ergo:86:1*/ if days_inls1 > int64(2932896) {
-			/*line std/tz/zone.ergo:86:1*/ return civil__DateTime{Date: civil__Date{day: int32(2932896)}, Time: civil__TimeOfDay{ns: int64(86399999999999)}}
-		}
-		/*line std/tz/zone.ergo:86:1*/ return civil__DateTime{Date: civil__Date{day: int32(days_inls1)}, Time: civil__TimeOfDay{ns: (p0_inls1.UnixSeconds()-days_inls1*int64(86400))*int64(1000000000) + p0_inls1.Nanosecond()}}
-	}
-}
-
-//line obs.go:8438
-
-type civil__DateTime struct {
-	Time civil__TimeOfDay
-	Date civil__Date
-}
-
-func (d civil__Date) Year() int {
-	/*line std/civil/date.ergo:78:24*/ return int(civil__civilFromDays(int64(d.day)).year)
-}
-
-//line obs.go:8445
-
-func cron__wallMinute(dt civil__DateTime) int64 {
-	/*line std/cron/wall.ergo:49:1*/ return dt.Date.UnixDays()*int64(1440) + int64(dt.Time.Hour()*60+dt.Time.Minute())
-}
-
-//line obs.go:8447
-
-func cron__gapBehind(env *ergo__Env, z tz__Zone, t time__Time) int64 {
-	/*line std/cron/next.ergo:129:1*/ env.task.Check()
-	/*line std/cron/next.ergo:130:1*/ g := int64(0)
-	/*line std/cron/next.ergo:131:10*/ seq := z.Transitions(time__Unix(t.UnixSeconds()-int64(172800), int64(0)), t)
-	/*line std/cron/next.ergo:131:1*/ pc := 1024
-	/*line std/cron/next.ergo:131:1*/ for c := range func(yield func(tz__Transition) bool) {
-		/*line std/cron/next.ergo:131:10*/ r, err := seq(env, func(e *ergo__Env, v tz__Transition) (bool, error) {
-			/*line std/cron/next.ergo:131:74*/ return yield(v), nil
-		})
-		/*line std/cron/next.ergo:131:10*/ _ = r
-		/*line std/cron/next.ergo:131:10*/ _ = err
-	} {
-		/*line std/cron/next.ergo:132:2*/ d := int64(c.After.Seconds - c.Before.Seconds)
-		/*line std/cron/next.ergo:133:6*/ var if12 int64
-		/*line std/cron/next.ergo:133:6*/ if d > int64(0) && t.UnixSeconds() < c.At.UnixSeconds()+d {
-			/*line std/cron/next.ergo:133:67*/ if12 = d
-		} else {
-			/*line std/cron/next.ergo:133:78*/ if12 = int64(0)
-		}
-		/*line std/cron/next.ergo:133:2*/ g = if12
-		/*line std/cron/next.ergo:134:1*/ {
-			/*line std/cron/next.ergo:134:1*/ pc -= 1
-			/*line std/cron/next.ergo:134:1*/ if pc == 0 {
-				/*line std/cron/next.ergo:134:1*/ pc = 1024
-				/*line std/cron/next.ergo:134:1*/ env.task.Check()
-			}
-		}
-	}
-	/*line std/cron/next.ergo:135:1*/ return g
-}
-
-//line obs.go:8449
-
-func (e cron__Expr) nextAt(w int64, limit int) option__Option[int64] {
-	/*line std/cron/wall.ergo:144:1*/ at := w + int64(1)
-	/*line std/cron/wall.ergo:145:1*/ var c cron__cal
-	/*line std/cron/wall.ergo:145:1*/ {
-		/*line std/cron/wall.ergo:145:19*/ p0_inls0 := cron__dayOf(at)
-		/*line std/cron/wall.ergo:145:13*/ var d_inls0 civil__Date
-		/*line std/cron/wall.ergo:145:13*/ {
-			/*line std/cron/wall.ergo:145:13*/ if p0_inls0 < int64(-719162) {
-				/*line std/cron/wall.ergo:145:13*/ d_inls0 = civil__Date{day: int32(-719162)}
-				/*line std/cron/wall.ergo:145:13*/ goto inls1
-			} else {
-				/*line std/cron/wall.ergo:145:13*/ if p0_inls0 > int64(2932896) {
-					/*line std/cron/wall.ergo:145:13*/ d_inls0 = civil__Date{day: int32(2932896)}
-					/*line std/cron/wall.ergo:145:13*/ goto inls1
-				} else {
-					/*line std/cron/wall.ergo:145:13*/ d_inls0 = civil__Date{day: int32(p0_inls0)}
-					/*line std/cron/wall.ergo:145:13*/ goto inls1
-				}
-			}
-		}
-		/*line std/cron/wall.ergo:145:13*/ inls1:
-		/*line std/cron/wall.ergo:145:13*/ {
-		}
-		/*line std/cron/wall.ergo:145:13*/ var arg_inls0 int
-		/*line std/cron/wall.ergo:145:13*/ {
-			/*line std/cron/wall.ergo:145:13*/ arg_inls0 = int(civil__civilFromDays(int64(d_inls0.day)).year)
-		}
-		/*line std/cron/wall.ergo:145:13*/ var a_inls0 time__Month
-		/*line std/cron/wall.ergo:145:13*/ {
-			/*line std/cron/wall.ergo:145:13*/ a_inls0 = civil__monthOf(civil__civilFromDays(int64(d_inls0.day)).month)
-		}
-		/*line std/cron/wall.ergo:145:13*/ i_inls0 := 0
-		/*line std/cron/wall.ergo:145:13*/ i_inls0 = i_inls0*12 + int(a_inls0.tag)
-		/*line std/cron/wall.ergo:145:13*/ var v_inls0 int
-		/*line std/cron/wall.ergo:145:13*/ if (&ergo__time__tabMonthNumberK[i_inls0]).Ready() {
-			/*line std/cron/wall.ergo:145:13*/ v_inls0 = ergo__time__tabMonthNumberV[i_inls0]
-		} else {
-			/*line std/cron/wall.ergo:145:13*/ v_inls0 = ergo__time__tabMonthNumberFill(i_inls0, a_inls0)
-		}
-		/*line std/cron/wall.ergo:145:13*/ var arg_1_inls0 int
-		/*line std/cron/wall.ergo:145:13*/ {
-			/*line std/cron/wall.ergo:145:13*/ arg_1_inls0 = int(civil__civilFromDays(int64(d_inls0.day)).day)
-		}
-		/*line std/cron/wall.ergo:145:13*/ var a_1_inls0 time__Weekday
-		/*line std/cron/wall.ergo:145:13*/ {
-			/*line std/cron/wall.ergo:145:13*/ a_1_inls0 = civil__weekdayOf(civil__floorMod(int64(d_inls0.day)+int64(4), int64(7)))
-		}
-		/*line std/cron/wall.ergo:145:13*/ i_1_inls0 := 0
-		/*line std/cron/wall.ergo:145:13*/ i_1_inls0 = i_1_inls0*7 + int(a_1_inls0.tag)
-		/*line std/cron/wall.ergo:145:13*/ var v_1_inls0 int
-		/*line std/cron/wall.ergo:145:13*/ if (&ergo__time__tabWeekdayNumberK[i_1_inls0]).Ready() {
-			/*line std/cron/wall.ergo:145:13*/ v_1_inls0 = ergo__time__tabWeekdayNumberV[i_1_inls0]
-		} else {
-			/*line std/cron/wall.ergo:145:13*/ v_1_inls0 = ergo__time__tabWeekdayNumberFill(i_1_inls0, a_1_inls0)
-		}
-		/*line std/cron/wall.ergo:145:13*/ c = cron__cal{day: p0_inls0, year: arg_inls0, month: v_inls0, dom: arg_1_inls0, dow: v_1_inls0}
-	}
-	/*line std/cron/wall.ergo:146:1*/ for {
-		/*line std/cron/wall.ergo:147:2*/ day := cron__dayOf(at)
-		/*line std/cron/wall.ergo:148:2*/ {
-			/*line std/cron/wall.ergo:148:13*/ p0_inls6 := c
-			/*line std/cron/wall.ergo:148:6*/ if day == p0_inls6.day {
-				/*line std/cron/wall.ergo:148:6*/ c = p0_inls6
-				/*line std/cron/wall.ergo:148:6*/ goto inls6
-			} else {
-				/*line std/cron/wall.ergo:148:6*/ if day == p0_inls6.day+int64(1) {
-					/*line std/cron/wall.ergo:148:6*/ {
-						/*line std/cron/wall.ergo:148:6*/ p0_inls7 := p0_inls6
-						/*line std/cron/wall.ergo:148:6*/ if p0_inls7.dom < cron__monthDays(p0_inls7.year, p0_inls7.month) {
-							/*line std/cron/wall.ergo:148:6*/ c = cron__cal{day: p0_inls7.day + int64(1), year: p0_inls7.year, month: p0_inls7.month, dom: p0_inls7.dom + 1, dow: (p0_inls7.dow + 1) % 7}
-							/*line std/cron/wall.ergo:148:6*/ goto inls6
-						}
-						/*line std/cron/wall.ergo:148:6*/ {
-							/*line std/cron/wall.ergo:148:6*/ ahead_inls8 := cron__monthDays(p0_inls7.year, p0_inls7.month) - p0_inls7.dom + 1
-							/*line std/cron/wall.ergo:148:6*/ var y_inls8 int
-							/*line std/cron/wall.ergo:148:6*/ if p0_inls7.month == 12 {
-								/*line std/cron/wall.ergo:148:6*/ y_inls8 = p0_inls7.year + 1
-							} else {
-								/*line std/cron/wall.ergo:148:6*/ y_inls8 = p0_inls7.year
-							}
-							/*line std/cron/wall.ergo:148:6*/ var m_inls8 int
-							/*line std/cron/wall.ergo:148:6*/ if p0_inls7.month == 12 {
-								/*line std/cron/wall.ergo:148:6*/ m_inls8 = 1
-							} else {
-								/*line std/cron/wall.ergo:148:6*/ m_inls8 = p0_inls7.month + 1
-							}
-							/*line std/cron/wall.ergo:148:6*/ c = cron__cal{day: p0_inls7.day + int64(ahead_inls8), year: y_inls8, month: m_inls8, dom: 1, dow: (p0_inls7.dow + ahead_inls8) % 7}
-							/*line std/cron/wall.ergo:148:6*/ goto inls6
-						}
-					}
-				} else {
-					/*line std/cron/wall.ergo:148:6*/ if day == p0_inls6.day-int64(1) {
-						/*line std/cron/wall.ergo:148:6*/ {
-							/*line std/cron/wall.ergo:148:6*/ p0_inls9 := p0_inls6
-							/*line std/cron/wall.ergo:148:6*/ if p0_inls9.dom > 1 {
-								/*line std/cron/wall.ergo:148:6*/ c = cron__cal{day: p0_inls9.day - int64(1), year: p0_inls9.year, month: p0_inls9.month, dom: p0_inls9.dom - 1, dow: (p0_inls9.dow + 6) % 7}
-								/*line std/cron/wall.ergo:148:6*/ goto inls6
-							}
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ var y_inls10 int
-								/*line std/cron/wall.ergo:148:6*/ if p0_inls9.month == 1 {
-									/*line std/cron/wall.ergo:148:6*/ y_inls10 = p0_inls9.year - 1
-								} else {
-									/*line std/cron/wall.ergo:148:6*/ y_inls10 = p0_inls9.year
-								}
-								/*line std/cron/wall.ergo:148:6*/ var m_inls10 int
-								/*line std/cron/wall.ergo:148:6*/ if p0_inls9.month == 1 {
-									/*line std/cron/wall.ergo:148:6*/ m_inls10 = 12
-								} else {
-									/*line std/cron/wall.ergo:148:6*/ m_inls10 = p0_inls9.month - 1
-								}
-								/*line std/cron/wall.ergo:148:6*/ c = cron__cal{day: p0_inls9.day - int64(p0_inls9.dom), year: y_inls10, month: m_inls10, dom: cron__monthDays(y_inls10, m_inls10), dow: (p0_inls9.dow + 7 - p0_inls9.dom%7) % 7}
-								/*line std/cron/wall.ergo:148:6*/ goto inls6
-							}
-						}
-					} else {
-						/*line std/cron/wall.ergo:148:6*/ {
-							/*line std/cron/wall.ergo:148:6*/ var d_inls11 civil__Date
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ if day < int64(-719162) {
-									/*line std/cron/wall.ergo:148:6*/ d_inls11 = civil__Date{day: int32(-719162)}
-									/*line std/cron/wall.ergo:148:6*/ goto inls12
-								} else {
-									/*line std/cron/wall.ergo:148:6*/ if day > int64(2932896) {
-										/*line std/cron/wall.ergo:148:6*/ d_inls11 = civil__Date{day: int32(2932896)}
-										/*line std/cron/wall.ergo:148:6*/ goto inls12
-									} else {
-										/*line std/cron/wall.ergo:148:6*/ d_inls11 = civil__Date{day: int32(day)}
-										/*line std/cron/wall.ergo:148:6*/ goto inls12
-									}
-								}
-							}
-							/*line std/cron/wall.ergo:148:6*/ inls12:
-							/*line std/cron/wall.ergo:148:6*/ {
-							}
-							/*line std/cron/wall.ergo:148:6*/ var arg_inls11 int
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ arg_inls11 = int(civil__civilFromDays(int64(d_inls11.day)).year)
-							}
-							/*line std/cron/wall.ergo:148:6*/ var a_inls11 time__Month
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ a_inls11 = civil__monthOf(civil__civilFromDays(int64(d_inls11.day)).month)
-							}
-							/*line std/cron/wall.ergo:148:6*/ i_inls11 := 0
-							/*line std/cron/wall.ergo:148:6*/ i_inls11 = i_inls11*12 + int(a_inls11.tag)
-							/*line std/cron/wall.ergo:148:6*/ var v_inls11 int
-							/*line std/cron/wall.ergo:148:6*/ if (&ergo__time__tabMonthNumberK[i_inls11]).Ready() {
-								/*line std/cron/wall.ergo:148:6*/ v_inls11 = ergo__time__tabMonthNumberV[i_inls11]
-							} else {
-								/*line std/cron/wall.ergo:148:6*/ v_inls11 = ergo__time__tabMonthNumberFill(i_inls11, a_inls11)
-							}
-							/*line std/cron/wall.ergo:148:6*/ var arg_1_inls11 int
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ arg_1_inls11 = int(civil__civilFromDays(int64(d_inls11.day)).day)
-							}
-							/*line std/cron/wall.ergo:148:6*/ var a_1_inls11 time__Weekday
-							/*line std/cron/wall.ergo:148:6*/ {
-								/*line std/cron/wall.ergo:148:6*/ a_1_inls11 = civil__weekdayOf(civil__floorMod(int64(d_inls11.day)+int64(4), int64(7)))
-							}
-							/*line std/cron/wall.ergo:148:6*/ i_1_inls11 := 0
-							/*line std/cron/wall.ergo:148:6*/ i_1_inls11 = i_1_inls11*7 + int(a_1_inls11.tag)
-							/*line std/cron/wall.ergo:148:6*/ var v_1_inls11 int
-							/*line std/cron/wall.ergo:148:6*/ if (&ergo__time__tabWeekdayNumberK[i_1_inls11]).Ready() {
-								/*line std/cron/wall.ergo:148:6*/ v_1_inls11 = ergo__time__tabWeekdayNumberV[i_1_inls11]
-							} else {
-								/*line std/cron/wall.ergo:148:6*/ v_1_inls11 = ergo__time__tabWeekdayNumberFill(i_1_inls11, a_1_inls11)
-							}
-							/*line std/cron/wall.ergo:148:6*/ c = cron__cal{day: day, year: arg_inls11, month: v_inls11, dom: arg_1_inls11, dow: v_1_inls11}
-							/*line std/cron/wall.ergo:148:6*/ goto inls6
-						}
-					}
-				}
-			}
-		}
-		/*line std/cron/wall.ergo:148:6*/ inls6:
-		/*line std/cron/wall.ergo:148:6*/ {
-		}
-		/*line std/cron/wall.ergo:149:2*/ m := at - day*int64(1440)
-		/*line std/cron/wall.ergo:150:2*/ if c.year > limit {
-			/*line std/cron/wall.ergo:151:3*/ return option__Option[int64]{}.of1(option__None{})
-		}
-		/*line std/cron/wall.ergo:153:2*/ if !e.Month.Has(c.month) {
-			/*line std/cron/wall.ergo:154:3*/ {
-				/*line std/cron/wall.ergo:154:7*/ ahead_inls17 := cron__monthDays(c.year, c.month) - c.dom + 1
-				/*line std/cron/wall.ergo:154:7*/ var y_inls17 int
-				/*line std/cron/wall.ergo:154:7*/ if c.month == 12 {
-					/*line std/cron/wall.ergo:154:7*/ y_inls17 = c.year + 1
-				} else {
-					/*line std/cron/wall.ergo:154:7*/ y_inls17 = c.year
-				}
-				/*line std/cron/wall.ergo:154:7*/ var m_inls17 int
-				/*line std/cron/wall.ergo:154:7*/ if c.month == 12 {
-					/*line std/cron/wall.ergo:154:7*/ m_inls17 = 1
-				} else {
-					/*line std/cron/wall.ergo:154:7*/ m_inls17 = c.month + 1
-				}
-				/*line std/cron/wall.ergo:154:7*/ c = cron__cal{day: c.day + int64(ahead_inls17), year: y_inls17, month: m_inls17, dom: 1, dow: (c.dow + ahead_inls17) % 7}
-			}
-			/*line std/cron/wall.ergo:155:3*/ at = c.day * int64(1440)
-		} else {
-			/*line std/cron/wall.ergo:156:9*/ if !e.dayMatches(c) {
-				/*line std/cron/wall.ergo:157:3*/ at = (day + int64(1)) * int64(1440)
-			} else {
-				/*line std/cron/wall.ergo:158:9*/ if !e.Hour.Has(int(m / int64(60))) {
-					/*line std/cron/wall.ergo:159:3*/ at = day*int64(1440) + (m/int64(60)+int64(1))*int64(60)
-				} else {
-					/*line std/cron/wall.ergo:160:9*/ if !e.Minute.Has(int(m % int64(60))) {
-						/*line std/cron/wall.ergo:161:3*/ at = at + int64(1)
-					} else {
-						/*line std/cron/wall.ergo:163:3*/ return option__Option[int64]{}.of0(option__Some[int64]{Value: at})
-					}
-				}
-			}
-		}
-	}
-}
-
-//line obs.go:8451
-
-func (z tz__Zone) CompatibleShift(dt civil__DateTime) struct {
-	F0 time__Time
-	F1 time.Duration
-} {
-	/*line std/tz/resolve.ergo:52:1*/ var p struct {
-		F0 int64
-		F1 int64
-	}
-	/*line std/tz/resolve.ergo:52:1*/ {
-		/*line std/tz/resolve.ergo:52:27*/ p0_inls0 := dt
-		/*line std/tz/resolve.ergo:52:15*/ inDay_inls0 := int64(p0_inls0.Time.SinceMidnight())
-		/*line std/tz/resolve.ergo:52:15*/ p = struct {
-			F0 int64
-			F1 int64
-		}{F0: p0_inls0.Date.UnixDays()*int64(86400) + inDay_inls0/int64(1000000000), F1: inDay_inls0 % int64(1000000000)}
-	}
-	/*line std/tz/resolve.ergo:52:1*/ u := p.F0
-	/*line std/tz/resolve.ergo:52:1*/ ns := p.F1
-	/*line std/tz/resolve.ergo:53:1*/ p_1 := z.showings(u)
-	/*line std/tz/resolve.ergo:53:1*/ found := p_1.F0
-	/*line std/tz/resolve.ergo:53:1*/ first := p_1.F1
-	/*line std/tz/resolve.ergo:54:1*/ if found > 0 {
-		/*line std/tz/resolve.ergo:55:2*/ return struct {
-			F0 time__Time
-			F1 time.Duration
-		}{F0: time__Unix(first, ns), F1: time.Duration(0)}
-	}
-	/*line std/tz/resolve.ergo:57:1*/ p_2 := z.gapOf(u)
-	/*line std/tz/resolve.ergo:57:1*/ before := p_2.F0
-	/*line std/tz/resolve.ergo:57:1*/ after := p_2.F1
-	/*line std/tz/resolve.ergo:58:1*/ return struct {
-		F0 time__Time
-		F1 time.Duration
-	}{F0: time__Unix(u-before, ns), F1: time.Duration((after - before) * int64(1000000000))}
-}
-
-//line obs.go:8456
-
-func cron__wallOf(w int64) civil__DateTime {
-	/*line std/cron/wall.ergo:56:38*/ {
-		/*line std/cron/wall.ergo:56:55*/ p0_inls0 := time__Unix(w*int64(60), int64(0))
-		/*line std/cron/wall.ergo:56:38*/ days_inls0 := civil__floorDiv(p0_inls0.UnixSeconds(), int64(86400))
-		/*line std/cron/wall.ergo:56:38*/ if days_inls0 < int64(-719162) {
-			/*line std/cron/wall.ergo:56:38*/ return civil__DateTime{Date: civil__Date{day: int32(-719162)}, Time: civil__TimeOfDay{ns: int64(0)}}
-		}
-		/*line std/cron/wall.ergo:56:38*/ if days_inls0 > int64(2932896) {
-			/*line std/cron/wall.ergo:56:38*/ return civil__DateTime{Date: civil__Date{day: int32(2932896)}, Time: civil__TimeOfDay{ns: int64(86399999999999)}}
-		}
-		/*line std/cron/wall.ergo:56:38*/ return civil__DateTime{Date: civil__Date{day: int32(days_inls0)}, Time: civil__TimeOfDay{ns: (p0_inls0.UnixSeconds()-days_inls0*int64(86400))*int64(1000000000) + p0_inls0.Nanosecond()}}
-	}
-}
-
-//line obs.go:8458
-
-func (t time__Time) After(u time__Time) bool {
-	/*line std/time/time.ergo:227:34*/ return u.Before(t)
-}
-
-//line obs.go:8460
-
-func (e cron__Expr) earliestWithin(z tz__Zone, t time__Time, w int64, s time__Time, gap time.Duration, limit int) time__Time {
-	/*line std/cron/next.ergo:54:1*/ end := w + int64(gap)/int64(60000000000)
-	/*line std/cron/next.ergo:55:1*/ best := s
-	/*line std/cron/next.ergo:56:1*/ at := w
-	/*line std/cron/next.ergo:57:1*/ for at < end {
-		/*line std/cron/next.ergo:58:2*/ s10 := e.nextAt(at, limit)
-		/*line std/cron/next.ergo:58:2*/ switch s10.tag {
-		case uint8(0):
-			/*line std/cron/next.ergo:59:2*/ n := s10.as0()
-			/*line std/cron/next.ergo:60:3*/ at = n.Value
-			/*line std/cron/next.ergo:61:3*/ if at < end {
-				/*line std/cron/next.ergo:62:4*/ var x time__Time
-				/*line std/cron/next.ergo:62:4*/ {
-					/*line std/cron/next.ergo:62:22*/ p0_inls0 := z
-					/*line std/cron/next.ergo:62:12*/ var p_inls0 struct {
-						F0 time__Time
-						F1 time.Duration
-					}
-					/*line std/cron/next.ergo:62:12*/ {
-						/*line std/cron/next.ergo:62:12*/ p0_inls1 := p0_inls0
-						/*line std/cron/next.ergo:62:12*/ p1_inls1 := cron__wallOf(at)
-						/*line std/cron/next.ergo:62:12*/ var p_inls1 struct {
-							F0 int64
-							F1 int64
-						}
-						/*line std/cron/next.ergo:62:12*/ {
-							/*line std/cron/next.ergo:62:12*/ p0_inls2 := p1_inls1
-							/*line std/cron/next.ergo:62:12*/ inDay_inls2 := int64(p0_inls2.Time.SinceMidnight())
-							/*line std/cron/next.ergo:62:12*/ p_inls1 = struct {
-								F0 int64
-								F1 int64
-							}{F0: p0_inls2.Date.UnixDays()*int64(86400) + inDay_inls2/int64(1000000000), F1: inDay_inls2 % int64(1000000000)}
-						}
-						/*line std/cron/next.ergo:62:12*/ u_inls1 := p_inls1.F0
-						/*line std/cron/next.ergo:62:12*/ ns_inls1 := p_inls1.F1
-						/*line std/cron/next.ergo:62:12*/ p_1_inls1 := p0_inls1.showings(u_inls1)
-						/*line std/cron/next.ergo:62:12*/ found_inls1 := p_1_inls1.F0
-						/*line std/cron/next.ergo:62:12*/ first_inls1 := p_1_inls1.F1
-						/*line std/cron/next.ergo:62:12*/ if found_inls1 > 0 {
-							/*line std/cron/next.ergo:62:12*/ p_inls0 = struct {
-								F0 time__Time
-								F1 time.Duration
-							}{F0: time__Unix(first_inls1, ns_inls1), F1: time.Duration(0)}
-							/*line std/cron/next.ergo:62:12*/ goto inls1
-						}
-						/*line std/cron/next.ergo:62:12*/ p_2_inls1 := p0_inls1.gapOf(u_inls1)
-						/*line std/cron/next.ergo:62:12*/ before_inls1 := p_2_inls1.F0
-						/*line std/cron/next.ergo:62:12*/ after_inls1 := p_2_inls1.F1
-						/*line std/cron/next.ergo:62:12*/ p_inls0 = struct {
-							F0 time__Time
-							F1 time.Duration
-						}{F0: time__Unix(u_inls1-before_inls1, ns_inls1), F1: time.Duration((after_inls1 - before_inls1) * int64(1000000000))}
-					}
-					/*line std/cron/next.ergo:62:12*/ inls1:
-					/*line std/cron/next.ergo:62:12*/ {
-					}
-					/*line std/cron/next.ergo:62:12*/ x = p_inls0.F0
-				}
-				/*line std/cron/next.ergo:63:4*/ if x.After(t) && x.Before(best) {
-					/*line std/cron/next.ergo:64:5*/ best = x
-				}
-			}
-		case uint8(1):
-			/*line std/cron/next.ergo:68:3*/ at = end
-		}
-	}
-	/*line std/cron/next.ergo:71:1*/ return best
-}
-
-//line obs.go:8462
+//line obs.go:8214
 
 // ergo__compiler_seval__tabbase64AlphabetV are base64Alphabet's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_seval__tabbase64AlphabetK [2]ergo.MemoFlag
@@ -30898,7 +29568,7 @@ func filepath__Split(path string) filepath__Parts {
 	/*line std/filepath/filepath.ergo:48:1*/ return filepath__Parts{Dir: dir, File: file}
 }
 
-//line obs.go:8478
+//line obs.go:8230
 
 type filepath__Parts struct {
 	Dir  string
@@ -30909,19 +29579,19 @@ func slices__WithCapacityMono_i3825601816(n int) [][]string {
 	/*line std/slices/slices.ergo:31:38*/ return make([][]string, 0, n)
 }
 
-//line obs.go:8485
+//line obs.go:8237
 
 func math__IsNaN(f float64) bool {
 	/*line std/math/math.ergo:151:29*/ return go__math.IsNaN(f)
 }
 
-//line obs.go:8487
+//line obs.go:8239
 
 func math__NaN() float64 {
 	/*line std/math/math.ergo:148:21*/ return go__math.NaN()
 }
 
-//line obs.go:8489
+//line obs.go:8241
 
 func strings__SplitN(s string, sep string, n int) []string {
 	/*line std/strings/strings.ergo:106:1*/ if n == 0 {
@@ -30931,31 +29601,31 @@ func strings__SplitN(s string, sep string, n int) []string {
 	/*line std/strings/strings.ergo:109:1*/ return r
 }
 
-//line obs.go:8491
+//line obs.go:8243
 
 func strings__LastIndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:81:48*/ return go__strings.LastIndexAny(s, chars)
 }
 
-//line obs.go:8493
+//line obs.go:8245
 
 func strings__Count(s string, sub string) int {
 	/*line std/strings/strings.ergo:100:39*/ return go__strings.Count(s, sub)
 }
 
-//line obs.go:8495
+//line obs.go:8247
 
 func strings__EqualFold(s string, t string) bool {
 	/*line std/strings/strings.ergo:114:42*/ return go__strings.EqualFold(s, t)
 }
 
-//line obs.go:8497
+//line obs.go:8249
 
 func strings__ToValidUTF8(s string, replacement string) string {
 	/*line std/strings/strings.ergo:122:56*/ return go__strings.ToValidUTF8(s, replacement)
 }
 
-//line obs.go:8499
+//line obs.go:8251
 
 func strings__Cut(s string, sep string) option__Option[strings__Halves] {
 	/*line std/strings/strings.ergo:138:1*/ i := strings__Index(s, sep)
@@ -30966,25 +29636,25 @@ func strings__Cut(s string, sep string) option__Option[strings__Halves] {
 	}
 }
 
-//line obs.go:8501
+//line obs.go:8253
 
 func utf8__ValidRune(r int32) bool {
 	/*line std/utf8/utf8.ergo:41:30*/ return go__unicode_sutf8.ValidRune(r)
 }
 
-//line obs.go:8503
+//line obs.go:8255
 
 func utf8__RuneLen(r int32) int {
 	/*line std/utf8/utf8.ergo:45:27*/ return go__unicode_sutf8.RuneLen(r)
 }
 
-//line obs.go:8505
+//line obs.go:8257
 
 func utf8__IsSpace(r int32) bool {
 	/*line std/utf8/utf8.ergo:60:28*/ return go__unicode.IsSpace(r)
 }
 
-//line obs.go:8507
+//line obs.go:8259
 
 func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey], b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -30998,19 +29668,19 @@ func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey]
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:8509
+//line obs.go:8261
 
 func dense__NoIDMono_i3113427931() dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: uint32(0)}
 }
 
-//line obs.go:8511
+//line obs.go:8263
 
 func dense__ColPushMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8513
+//line obs.go:8265
 
 func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -31031,7 +29701,7 @@ func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[T]{n: uint32(n)}
 }
 
-//line obs.go:8515
+//line obs.go:8267
 
 func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Decl], v compiler_scheck_sstore__Decl) dense__ID[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -31052,25 +29722,25 @@ func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Dec
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Decl]{n: uint32(n)}
 }
 
-//line obs.go:8517
+//line obs.go:8269
 
 func dense__ColPushMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints], v compiler_scheck_sstore__Prints) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8519
+//line obs.go:8271
 
 func dense__IDOptOfMono_i3113427931(id dense__ID[compiler_scheck_sstore__Decl]) dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: id.n + uint32(1)}
 }
 
-//line obs.go:8521
+//line obs.go:8273
 
 func dense__ColSetOfMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], id dense__ID[dense__Str], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:8523
+//line obs.go:8275
 
 func option__GetOr[T any](o option__Option[T], fallback T) T {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -31085,7 +29755,7 @@ func option__GetOr[T any](o option__Option[T], fallback T) T {
 	}
 }
 
-//line obs.go:8525
+//line obs.go:8277
 
 func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -31100,810 +29770,76 @@ func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	}
 }
 
-//line obs.go:8527
+//line obs.go:8279
 
 func dense__NewSideMono_i211582394(zero uint32) dense__Side[compiler_scheck_sstore__PNode, uint32] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint32]{xs: []uint32{}, zero: zero}
 }
 
-//line obs.go:8529
+//line obs.go:8281
 
 func dense__NewSideMono_i1585289469(zero uint8) dense__Side[compiler_scheck_sstore__PNode, uint8] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint8]{xs: []uint8{}, zero: zero}
 }
 
-//line obs.go:8531
+//line obs.go:8283
 
 func dense__NoIDMono_i290092329() dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[dense__Str]{n: uint32(0)}
 }
 
-//line obs.go:8533
+//line obs.go:8285
 
 func dense__NewSideMono_i4261840121(zero dense__Opt[dense__Str]) dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]]{xs: []dense__Opt[dense__Str]{}, zero: zero}
 }
 
-//line obs.go:8535
+//line obs.go:8287
 
 func dense__NewSideMono_i2689670784(zero compiler_scheck_sstore__XRef) dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef]{xs: []compiler_scheck_sstore__XRef{}, zero: zero}
 }
 
-//line obs.go:8537
-
-type tz__julian struct {
-	Day int
-}
-
-type tz__ordinal struct {
-	Day int
-}
-
-type tz__weekday struct {
-	Month   int
-	Week    int
-	Weekday int
-}
-
-type tz__day struct {
-	tag uint8
-	p0  int
-	p1  int
-	p2  int
-}
-
-func (tz__day) of0(v tz__julian) tz__day  { return tz__day{tag: 0, p0: v.Day} }
-func (u tz__day) as0() tz__julian         { return tz__julian{Day: u.p0} }
-func (tz__day) of1(v tz__ordinal) tz__day { return tz__day{tag: 1, p0: v.Day} }
-func (u tz__day) as1() tz__ordinal        { return tz__ordinal{Day: u.p0} }
-func (tz__day) of2(v tz__weekday) tz__day {
-	return tz__day{tag: 2, p0: v.Month, p1: v.Week, p2: v.Weekday}
-}
-func (u tz__day) as2() tz__weekday { return tz__weekday{Month: u.p0, Week: u.p1, Weekday: u.p2} }
-
-func (x tz__day) ErgoVariant() string { return [...]string{"julian", "ordinal", "weekday"}[x.tag] }
-
-func (z tz__Zone) lookup(sec int64) tz__Offset {
-	/*line std/tz/zone.ergo:93:1*/ n := len(z.at)
-	/*line std/tz/zone.ergo:94:1*/ if n == 0 {
-		/*line std/tz/zone.ergo:95:9*/ var m3 tz__Offset
-		/*line std/tz/zone.ergo:95:9*/ r_1 := z.rule
-		/*line std/tz/zone.ergo:95:9*/ {
-			/*line std/tz/zone.ergo:95:9*/ var o_1 option__Some[tz__Offset]
-			/*line std/tz/zone.ergo:95:9*/ {
-				/*line std/tz/zone.ergo:95:9*/ s6_1 := r_1
-				/*line std/tz/zone.ergo:95:9*/ switch s6_1.(type) {
-				case tz__noRule:
-					/*line std/tz/zone.ergo:95:9*/ _ = option__None{}
-					/*line std/tz/zone.ergo:95:9*/ goto fuse2
-				case tz__always:
-					/*line std/tz/zone.ergo:95:9*/ a := s6_1.(tz__always)
-					/*line std/tz/zone.ergo:95:9*/ o_1 = option__Some[tz__Offset]{Value: a.Offset}
-					/*line std/tz/zone.ergo:95:9*/ goto fuse1
-				case tz__seasonal:
-					/*line std/tz/zone.ergo:95:9*/ s := s6_1.(tz__seasonal)
-					/*line std/tz/zone.ergo:95:9*/ p_1 := tz__yearAndDay(tz__floorDiv(sec, int64(86400)))
-					/*line std/tz/zone.ergo:95:9*/ y := p_1.F0
-					/*line std/tz/zone.ergo:95:9*/ yday := p_1.F1
-					/*line std/tz/zone.ergo:95:9*/ ysec := yday*int64(86400) + (sec - tz__floorDiv(sec, int64(86400))*int64(86400))
-					/*line std/tz/zone.ergo:95:9*/ start := tz__ruleTime(y, s.Start, s.Std.Seconds)
-					/*line std/tz/zone.ergo:95:9*/ end := tz__ruleTime(y, s.End, s.Dst.Seconds)
-					/*line std/tz/zone.ergo:95:9*/ if end < start {
-						/*line std/tz/zone.ergo:95:9*/ var if15_1 tz__Offset
-						/*line std/tz/zone.ergo:95:9*/ if ysec < end || ysec >= start {
-							/*line std/tz/zone.ergo:95:9*/ if15_1 = s.Dst
-						} else {
-							/*line std/tz/zone.ergo:95:9*/ if15_1 = s.Std
-						}
-						/*line std/tz/zone.ergo:95:9*/ o_1 = option__Some[tz__Offset]{Value: if15_1}
-						/*line std/tz/zone.ergo:95:9*/ goto fuse1
-					} else {
-						/*line std/tz/zone.ergo:95:9*/ var if16_1 tz__Offset
-						/*line std/tz/zone.ergo:95:9*/ if ysec < start || ysec >= end {
-							/*line std/tz/zone.ergo:95:9*/ if16_1 = s.Std
-						} else {
-							/*line std/tz/zone.ergo:95:9*/ if16_1 = s.Dst
-						}
-						/*line std/tz/zone.ergo:95:9*/ o_1 = option__Some[tz__Offset]{Value: if16_1}
-						/*line std/tz/zone.ergo:95:9*/ goto fuse1
-					}
-				default:
-					/*line std/tz/zone.ergo:95:9*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-				}
-			}
-			/*line std/tz/zone.ergo:96:2*/ fuse1:
-			/*line std/tz/zone.ergo:96:2*/ {
-				/*line std/tz/zone.ergo:97:3*/ m3 = o_1.Value
-				/*line std/tz/zone.ergo:97:10*/ goto fuse3
-			}
-			/*line std/tz/zone.ergo:98:2*/ fuse2:
-			/*line std/tz/zone.ergo:98:2*/ {
-				/*line std/tz/zone.ergo:99:3*/ m3 = z.kinds[0]
-			}
-			/*line std/tz/zone.ergo:100:2*/ fuse3:
-			/*line std/tz/zone.ergo:100:2*/ {
-			}
-		}
-		/*line std/tz/zone.ergo:95:2*/ return m3
-	}
-	/*line std/tz/zone.ergo:102:1*/ if sec < z.at[0] {
-		/*line std/tz/zone.ergo:103:2*/ return z.kinds[z.first]
-	}
-	/*line std/tz/zone.ergo:105:1*/ i := tz__lastAtOrBefore(z.at, sec)
-	/*line std/tz/zone.ergo:106:1*/ if i == n-1 {
-		/*line std/tz/zone.ergo:107:2*/ r_2_1 := z.rule
-		/*line std/tz/zone.ergo:107:2*/ {
-			/*line std/tz/zone.ergo:107:2*/ var o_2 option__Some[tz__Offset]
-			/*line std/tz/zone.ergo:107:2*/ {
-				/*line std/tz/zone.ergo:107:2*/ s20_1 := r_2_1
-				/*line std/tz/zone.ergo:107:2*/ switch s20_1.(type) {
-				case tz__noRule:
-					/*line std/tz/zone.ergo:107:2*/ _ = option__None{}
-					/*line std/tz/zone.ergo:107:2*/ goto fuse5
-				case tz__always:
-					/*line std/tz/zone.ergo:107:2*/ a_1_1 := s20_1.(tz__always)
-					/*line std/tz/zone.ergo:107:2*/ o_2 = option__Some[tz__Offset]{Value: a_1_1.Offset}
-					/*line std/tz/zone.ergo:107:2*/ goto fuse4
-				case tz__seasonal:
-					/*line std/tz/zone.ergo:107:2*/ s_1_1 := s20_1.(tz__seasonal)
-					/*line std/tz/zone.ergo:107:2*/ p_2_1 := tz__yearAndDay(tz__floorDiv(sec, int64(86400)))
-					/*line std/tz/zone.ergo:107:2*/ y_1_1 := p_2_1.F0
-					/*line std/tz/zone.ergo:107:2*/ yday_1_1 := p_2_1.F1
-					/*line std/tz/zone.ergo:107:2*/ ysec_1_1 := yday_1_1*int64(86400) + (sec - tz__floorDiv(sec, int64(86400))*int64(86400))
-					/*line std/tz/zone.ergo:107:2*/ start_1_1 := tz__ruleTime(y_1_1, s_1_1.Start, s_1_1.Std.Seconds)
-					/*line std/tz/zone.ergo:107:2*/ end_1_1 := tz__ruleTime(y_1_1, s_1_1.End, s_1_1.Dst.Seconds)
-					/*line std/tz/zone.ergo:107:2*/ if end_1_1 < start_1_1 {
-						/*line std/tz/zone.ergo:107:2*/ var if29_1 tz__Offset
-						/*line std/tz/zone.ergo:107:2*/ if ysec_1_1 < end_1_1 || ysec_1_1 >= start_1_1 {
-							/*line std/tz/zone.ergo:107:2*/ if29_1 = s_1_1.Dst
-						} else {
-							/*line std/tz/zone.ergo:107:2*/ if29_1 = s_1_1.Std
-						}
-						/*line std/tz/zone.ergo:107:2*/ o_2 = option__Some[tz__Offset]{Value: if29_1}
-						/*line std/tz/zone.ergo:107:2*/ goto fuse4
-					} else {
-						/*line std/tz/zone.ergo:107:2*/ var if30_1 tz__Offset
-						/*line std/tz/zone.ergo:107:2*/ if ysec_1_1 < start_1_1 || ysec_1_1 >= end_1_1 {
-							/*line std/tz/zone.ergo:107:2*/ if30_1 = s_1_1.Std
-						} else {
-							/*line std/tz/zone.ergo:107:2*/ if30_1 = s_1_1.Dst
-						}
-						/*line std/tz/zone.ergo:107:2*/ o_2 = option__Some[tz__Offset]{Value: if30_1}
-						/*line std/tz/zone.ergo:107:2*/ goto fuse4
-					}
-				default:
-					/*line std/tz/zone.ergo:107:2*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-				}
-			}
-			/*line std/tz/zone.ergo:108:2*/ fuse4:
-			/*line std/tz/zone.ergo:108:2*/ {
-				/*line std/tz/zone.ergo:109:3*/ return o_2.Value
-			}
-			/*line std/tz/zone.ergo:110:2*/ fuse5:
-			/*line std/tz/zone.ergo:110:2*/ {
-			}
-		}
-	}
-	/*line std/tz/zone.ergo:113:1*/ return z.kinds[z.kind[i]]
-}
-
-//line obs.go:8571
-
-func (t time__Time) UnixSeconds() int64 {
-	/*line std/time/time.ergo:111:33*/ return t.sec
-}
-
-//line obs.go:8573
-
-func civil__DateTimeOf(t time__Time) civil__DateTime {
-	/*line std/civil/clock.ergo:61:1*/ days := civil__floorDiv(t.UnixSeconds(), int64(86400))
-	/*line std/civil/clock.ergo:62:1*/ if days < int64(-719162) {
-		/*line std/civil/clock.ergo:63:2*/ return civil__DateTime{Date: civil__Date{day: int32(-719162)}, Time: civil__TimeOfDay{ns: int64(0)}}
-	}
-	/*line std/civil/clock.ergo:65:1*/ if days > int64(2932896) {
-		/*line std/civil/clock.ergo:66:2*/ return civil__DateTime{Date: civil__Date{day: int32(2932896)}, Time: civil__TimeOfDay{ns: int64(86399999999999)}}
-	}
-	/*line std/civil/clock.ergo:68:1*/ return civil__DateTime{Date: civil__Date{day: int32(days)}, Time: civil__TimeOfDay{ns: (t.UnixSeconds()-days*int64(86400))*int64(1000000000) + t.Nanosecond()}}
-}
-
-//line obs.go:8575
-
-func time__Unix(sec int64, nsec int64) time__Time {
-	/*line std/time/time.ergo:73:1*/ s := sec
-	/*line std/time/time.ergo:74:1*/ n := nsec
-	/*line std/time/time.ergo:75:1*/ if n < int64(0) || n >= int64(1000000000) {
-		/*line std/time/time.ergo:76:2*/ carry := n / int64(1000000000)
-		/*line std/time/time.ergo:77:2*/ s = s + carry
-		/*line std/time/time.ergo:78:2*/ n = n - carry*int64(1000000000)
-		/*line std/time/time.ergo:79:2*/ if n < int64(0) {
-			/*line std/time/time.ergo:80:3*/ n = n + int64(1000000000)
-			/*line std/time/time.ergo:81:3*/ s = s - int64(1)
-		}
-	}
-	/*line std/time/time.ergo:84:1*/ return time__Time{sec: s, nsec: n, mono: int64(0), hasMono: false}
-}
-
-//line obs.go:8577
-
-func (t time__Time) Nanosecond() int64 {
-	/*line std/time/time.ergo:114:32*/ return t.nsec
-}
-
-//line obs.go:8579
-
-type civil__TimeOfDay struct {
-	ns int64
-}
-
-type civil__Date struct {
-	day int32
-}
-
-type civil__ymd struct {
-	year  int64
-	month int64
-	day   int64
-}
-
-func civil__civilFromDays(days int64) civil__ymd {
-	/*line std/civil/date.ergo:187:1*/ z := days + int64(719468)
-	/*line std/civil/date.ergo:188:1*/ era := civil__floorDiv(z, int64(146097))
-	/*line std/civil/date.ergo:189:1*/ doe := z - era*int64(146097)
-	/*line std/civil/date.ergo:190:1*/ yoe := (doe - doe/int64(1460) + doe/int64(36524) - doe/int64(146096)) / int64(365)
-	/*line std/civil/date.ergo:191:1*/ doy := doe - (int64(365)*yoe + yoe/int64(4) - yoe/int64(100))
-	/*line std/civil/date.ergo:192:1*/ mp := (int64(5)*doy + int64(2)) / int64(153)
-	/*line std/civil/date.ergo:193:1*/ d := doy - (int64(153)*mp+int64(2))/int64(5) + int64(1)
-	/*line std/civil/date.ergo:194:9*/ var if8 int64
-	/*line std/civil/date.ergo:194:9*/ if mp < int64(10) {
-		/*line std/civil/date.ergo:194:22*/ if8 = mp + int64(3)
-	} else {
-		/*line std/civil/date.ergo:194:38*/ if8 = mp - int64(9)
-	}
-	/*line std/civil/date.ergo:194:1*/ m := if8
-	/*line std/civil/date.ergo:195:1*/ y := yoe + era*int64(400)
-	/*line std/civil/date.ergo:196:11*/ var if11 int64
-	/*line std/civil/date.ergo:196:11*/ if m <= int64(2) {
-		/*line std/civil/date.ergo:196:23*/ if11 = y + int64(1)
-	} else {
-		/*line std/civil/date.ergo:196:38*/ if11 = y
-	}
-	/*line std/civil/date.ergo:196:1*/ return civil__ymd{year: if11, month: m, day: d}
-}
-
-//line obs.go:8595
-
-func (d civil__Date) UnixDays() int64 {
-	/*line std/civil/date.ergo:63:30*/ return int64(d.day)
-}
-
-//line obs.go:8597
-
-func (t civil__TimeOfDay) Hour() int {
-	/*line std/civil/clock.ergo:46:29*/ return int(t.ns / int64(3600000000000))
-}
-
-//line obs.go:8599
-
-func (t civil__TimeOfDay) Minute() int {
-	/*line std/civil/clock.ergo:48:31*/ return int(t.ns / int64(60000000000) % int64(60))
-}
-
-//line obs.go:8601
-
-func (z tz__Zone) Transitions(from time__Time, to time__Time) collections__Seq[tz__Transition] {
-	/*line std/tz/resolve.ergo:318:1*/ return collections__Seq[tz__Transition](func(env *ergo__Env, yield func(*ergo__Env, tz__Transition) (bool, error)) (struct{}, error) {
-		/*line std/tz/resolve.ergo:318:1*/ env.task.Check()
-		/*line std/tz/resolve.ergo:319:2*/ lo := from.UnixSeconds()
-		/*line std/tz/resolve.ergo:320:2*/ hi := to.UnixSeconds()
-		/*line std/tz/resolve.ergo:321:2*/ if lo > hi {
-			/*line std/tz/resolve.ergo:322:3*/ return struct{}{}, nil
-		}
-		/*line std/tz/resolve.ergo:324:2*/ n := len(z.at)
-		/*line std/tz/resolve.ergo:326:16*/ var if8 int64
-		/*line std/tz/resolve.ergo:326:16*/ if n == 0 {
-			/*line std/tz/resolve.ergo:326:28*/ if8 = lo
-		} else {
-			/*line std/tz/resolve.ergo:326:38*/ if z.at[n-1]+int64(31622400) < hi {
-				/*line std/tz/resolve.ergo:326:68*/ if8 = z.at[n-1] + int64(31622400)
-			} else {
-				/*line std/tz/resolve.ergo:326:99*/ if8 = hi
-			}
-		}
-		/*line std/tz/resolve.ergo:326:2*/ tableTo := if8
-		/*line std/tz/resolve.ergo:327:14*/ var if10 int64
-		/*line std/tz/resolve.ergo:327:14*/ if lo == int64(-9223372036854775808) {
-			/*line std/tz/resolve.ergo:327:46*/ if10 = lo
-		} else {
-			/*line std/tz/resolve.ergo:327:58*/ if10 = lo - int64(1)
-		}
-		/*line std/tz/resolve.ergo:327:2*/ a := if10
-		/*line std/tz/resolve.ergo:328:2*/ if tableTo > a {
-			/*line std/tz/resolve.ergo:329:3*/ for _, b := range z.changes(a, tableTo, false) {
-				/*line std/tz/resolve.ergo:330:8*/ v, err := yield(env, tz__Transition{At: time__Unix(b, int64(0)), Before: z.lookup(b - int64(1)), After: z.lookup(b)})
-				/*line std/tz/resolve.ergo:330:8*/ _ = err
-				/*line std/tz/resolve.ergo:330:4*/ if !v {
-					/*line std/tz/resolve.ergo:331:5*/ return struct{}{}, nil
-				}
-				/*line std/tz/resolve.ergo:329:3*/ env.task.Check()
-			}
-			/*line std/tz/resolve.ergo:334:3*/ a = tableTo
-		}
-		/*line std/tz/resolve.ergo:336:2*/ s15 := z.rule
-		/*line std/tz/resolve.ergo:336:2*/ switch s15.(type) {
-		case tz__noRule, tz__always:
-		case tz__seasonal:
-			/*line std/tz/resolve.ergo:339:3*/ for a < hi {
-				/*line std/tz/resolve.ergo:340:12*/ var if16 int64
-				/*line std/tz/resolve.ergo:340:12*/ if hi-a > int64(31622400) {
-					/*line std/tz/resolve.ergo:340:34*/ if16 = a + int64(31622400)
-				} else {
-					/*line std/tz/resolve.ergo:340:57*/ if16 = hi
-				}
-				/*line std/tz/resolve.ergo:340:4*/ b_1 := if16
-				/*line std/tz/resolve.ergo:341:4*/ for _, c := range z.changes(a, b_1, false) {
-					/*line std/tz/resolve.ergo:342:9*/ v_1, err_1 := yield(env, tz__Transition{At: time__Unix(c, int64(0)), Before: z.lookup(c - int64(1)), After: z.lookup(c)})
-					/*line std/tz/resolve.ergo:342:9*/ _ = err_1
-					/*line std/tz/resolve.ergo:342:5*/ if !v_1 {
-						/*line std/tz/resolve.ergo:343:6*/ return struct{}{}, nil
-					}
-					/*line std/tz/resolve.ergo:341:4*/ env.task.Check()
-				}
-				/*line std/tz/resolve.ergo:346:4*/ a = b_1
-				/*line std/tz/resolve.ergo:339:3*/ env.task.Check()
-			}
-		default:
-		}
-		/*line std/tz/resolve.ergo:349:1*/ return struct{}{}, nil
-	})
-}
-
-//line obs.go:8603
-
-type tz__Transition struct {
-	Before tz__Offset
-	After  tz__Offset
-	At     time__Time
-}
-
-type collections__Seq[T any] func(*ergo__Env, func(*ergo__Env, T) (bool, error)) (struct{}, error)
-
-// ergo__time__tabMonthNumberV are MonthNumber's results by the index of its arguments, each filled at its first call (tabulate.go).
-var ergo__time__tabMonthNumberK [12]ergo.MemoFlag
-
-var ergo__time__tabMonthNumberV [12]int
-
-func ergo__time__tabMonthNumberFill(i int, a0 time__Month) int {
-	v := time__MonthNumber(a0)
-	if ergo__time__tabMonthNumberK[i].Claim() {
-		ergo__time__tabMonthNumberV[i] = v
-		ergo__time__tabMonthNumberK[i].Done()
-	}
-	return v
-}
-
-// ergo__time__tabWeekdayNumberV are WeekdayNumber's results by the index of its arguments, each filled at its first call (tabulate.go).
-var ergo__time__tabWeekdayNumberK [7]ergo.MemoFlag
-
-var ergo__time__tabWeekdayNumberV [7]int
-
-func ergo__time__tabWeekdayNumberFill(i int, a0 time__Weekday) int {
-	v := time__WeekdayNumber(a0)
-	if ergo__time__tabWeekdayNumberK[i].Claim() {
-		ergo__time__tabWeekdayNumberV[i] = v
-		ergo__time__tabWeekdayNumberK[i].Done()
-	}
-	return v
-}
-
-func cron__calOf(day int64) cron__cal {
-	/*line std/cron/wall.ergo:66:1*/ var d civil__Date
-	/*line std/cron/wall.ergo:66:1*/ {
-		/*line std/cron/wall.ergo:66:9*/ if day < int64(-719162) {
-			/*line std/cron/wall.ergo:66:9*/ d = civil__Date{day: int32(-719162)}
-			/*line std/cron/wall.ergo:66:9*/ goto inls0
-		} else {
-			/*line std/cron/wall.ergo:66:9*/ if day > int64(2932896) {
-				/*line std/cron/wall.ergo:66:9*/ d = civil__Date{day: int32(2932896)}
-				/*line std/cron/wall.ergo:66:9*/ goto inls0
-			} else {
-				/*line std/cron/wall.ergo:66:9*/ d = civil__Date{day: int32(day)}
-				/*line std/cron/wall.ergo:66:9*/ goto inls0
-			}
-		}
-	}
-	/*line std/cron/wall.ergo:66:9*/ inls0:
-	/*line std/cron/wall.ergo:66:9*/ {
-	}
-	/*line std/cron/wall.ergo:67:21*/ var arg int
-	/*line std/cron/wall.ergo:67:21*/ {
-		/*line std/cron/wall.ergo:67:21*/ arg = int(civil__civilFromDays(int64(d.day)).year)
-	}
-	/*line std/cron/wall.ergo:67:43*/ var a time__Month
-	/*line std/cron/wall.ergo:67:43*/ {
-		/*line std/cron/wall.ergo:67:60*/ a = civil__monthOf(civil__civilFromDays(int64(d.day)).month)
-	}
-	/*line std/cron/wall.ergo:67:43*/ i := 0
-	/*line std/cron/wall.ergo:67:43*/ i = i*12 + int(a.tag)
-	/*line std/cron/wall.ergo:67:43*/ var v int
-	/*line std/cron/wall.ergo:67:43*/ if (&ergo__time__tabMonthNumberK[i]).Ready() {
-		/*line std/cron/wall.ergo:67:43*/ v = ergo__time__tabMonthNumberV[i]
-	} else {
-		/*line std/cron/wall.ergo:67:43*/ v = ergo__time__tabMonthNumberFill(i, a)
-	}
-	/*line std/cron/wall.ergo:67:82*/ var arg_1 int
-	/*line std/cron/wall.ergo:67:82*/ {
-		/*line std/cron/wall.ergo:67:82*/ arg_1 = int(civil__civilFromDays(int64(d.day)).day)
-	}
-	/*line std/cron/wall.ergo:67:101*/ var a_1 time__Weekday
-	/*line std/cron/wall.ergo:67:101*/ {
-		/*line std/cron/wall.ergo:67:120*/ a_1 = civil__weekdayOf(civil__floorMod(int64(d.day)+int64(4), int64(7)))
-	}
-	/*line std/cron/wall.ergo:67:101*/ i_1 := 0
-	/*line std/cron/wall.ergo:67:101*/ i_1 = i_1*7 + int(a_1.tag)
-	/*line std/cron/wall.ergo:67:101*/ var v_1 int
-	/*line std/cron/wall.ergo:67:101*/ if (&ergo__time__tabWeekdayNumberK[i_1]).Ready() {
-		/*line std/cron/wall.ergo:67:101*/ v_1 = ergo__time__tabWeekdayNumberV[i_1]
-	} else {
-		/*line std/cron/wall.ergo:67:101*/ v_1 = ergo__time__tabWeekdayNumberFill(i_1, a_1)
-	}
-	/*line std/cron/wall.ergo:67:1*/ return cron__cal{day: day, year: arg, month: v, dom: arg_1, dow: v_1}
-}
-
-//line obs.go:8641
-
-func cron__dayOf(w int64) int64 {
-	/*line std/cron/wall.ergo:53:28*/ if w >= int64(0) {
-		/*line std/cron/wall.ergo:53:40*/ return w / int64(1440)
-	} else {
-		/*line std/cron/wall.ergo:53:58*/ return (w - int64(1439)) / int64(1440)
-	}
-}
-
-//line obs.go:8643
-
-type cron__cal struct {
-	day   int64
-	year  int
-	month int
-	dom   int
-	dow   int
-}
-
-func (c cron__cal) toward(day int64) cron__cal {
-	/*line std/cron/wall.ergo:112:1*/ if day == c.day {
-		/*line std/cron/wall.ergo:113:2*/ return c
-	} else {
-		/*line std/cron/wall.ergo:114:8*/ if day == c.day+int64(1) {
-			/*line std/cron/wall.ergo:115:2*/ {
-				/*line std/cron/wall.ergo:115:10*/ p0_inls0 := c
-				/*line std/cron/wall.ergo:115:2*/ if p0_inls0.dom < cron__monthDays(p0_inls0.year, p0_inls0.month) {
-					/*line std/cron/wall.ergo:115:2*/ return cron__cal{day: p0_inls0.day + int64(1), year: p0_inls0.year, month: p0_inls0.month, dom: p0_inls0.dom + 1, dow: (p0_inls0.dow + 1) % 7}
-				}
-				/*line std/cron/wall.ergo:115:2*/ {
-					/*line std/cron/wall.ergo:115:2*/ ahead_inls1 := cron__monthDays(p0_inls0.year, p0_inls0.month) - p0_inls0.dom + 1
-					/*line std/cron/wall.ergo:115:2*/ var y_inls1 int
-					/*line std/cron/wall.ergo:115:2*/ if p0_inls0.month == 12 {
-						/*line std/cron/wall.ergo:115:2*/ y_inls1 = p0_inls0.year + 1
-					} else {
-						/*line std/cron/wall.ergo:115:2*/ y_inls1 = p0_inls0.year
-					}
-					/*line std/cron/wall.ergo:115:2*/ var m_inls1 int
-					/*line std/cron/wall.ergo:115:2*/ if p0_inls0.month == 12 {
-						/*line std/cron/wall.ergo:115:2*/ m_inls1 = 1
-					} else {
-						/*line std/cron/wall.ergo:115:2*/ m_inls1 = p0_inls0.month + 1
-					}
-					/*line std/cron/wall.ergo:115:2*/ return cron__cal{day: p0_inls0.day + int64(ahead_inls1), year: y_inls1, month: m_inls1, dom: 1, dow: (p0_inls0.dow + ahead_inls1) % 7}
-				}
-			}
-		} else {
-			/*line std/cron/wall.ergo:116:8*/ if day == c.day-int64(1) {
-				/*line std/cron/wall.ergo:117:2*/ {
-					/*line std/cron/wall.ergo:117:14*/ p0_inls2 := c
-					/*line std/cron/wall.ergo:117:2*/ if p0_inls2.dom > 1 {
-						/*line std/cron/wall.ergo:117:2*/ return cron__cal{day: p0_inls2.day - int64(1), year: p0_inls2.year, month: p0_inls2.month, dom: p0_inls2.dom - 1, dow: (p0_inls2.dow + 6) % 7}
-					}
-					/*line std/cron/wall.ergo:117:2*/ {
-						/*line std/cron/wall.ergo:117:2*/ var y_inls3 int
-						/*line std/cron/wall.ergo:117:2*/ if p0_inls2.month == 1 {
-							/*line std/cron/wall.ergo:117:2*/ y_inls3 = p0_inls2.year - 1
-						} else {
-							/*line std/cron/wall.ergo:117:2*/ y_inls3 = p0_inls2.year
-						}
-						/*line std/cron/wall.ergo:117:2*/ var m_inls3 int
-						/*line std/cron/wall.ergo:117:2*/ if p0_inls2.month == 1 {
-							/*line std/cron/wall.ergo:117:2*/ m_inls3 = 12
-						} else {
-							/*line std/cron/wall.ergo:117:2*/ m_inls3 = p0_inls2.month - 1
-						}
-						/*line std/cron/wall.ergo:117:2*/ return cron__cal{day: p0_inls2.day - int64(p0_inls2.dom), year: y_inls3, month: m_inls3, dom: cron__monthDays(y_inls3, m_inls3), dow: (p0_inls2.dow + 7 - p0_inls2.dom%7) % 7}
-					}
-				}
-			} else {
-				/*line std/cron/wall.ergo:119:2*/ {
-					/*line std/cron/wall.ergo:119:2*/ var d_inls4 civil__Date
-					/*line std/cron/wall.ergo:119:2*/ {
-						/*line std/cron/wall.ergo:119:2*/ if day < int64(-719162) {
-							/*line std/cron/wall.ergo:119:2*/ d_inls4 = civil__Date{day: int32(-719162)}
-							/*line std/cron/wall.ergo:119:2*/ goto inls5
-						} else {
-							/*line std/cron/wall.ergo:119:2*/ if day > int64(2932896) {
-								/*line std/cron/wall.ergo:119:2*/ d_inls4 = civil__Date{day: int32(2932896)}
-								/*line std/cron/wall.ergo:119:2*/ goto inls5
-							} else {
-								/*line std/cron/wall.ergo:119:2*/ d_inls4 = civil__Date{day: int32(day)}
-								/*line std/cron/wall.ergo:119:2*/ goto inls5
-							}
-						}
-					}
-					/*line std/cron/wall.ergo:119:2*/ inls5:
-					/*line std/cron/wall.ergo:119:2*/ {
-					}
-					/*line std/cron/wall.ergo:119:2*/ var arg_inls4 int
-					/*line std/cron/wall.ergo:119:2*/ {
-						/*line std/cron/wall.ergo:119:2*/ arg_inls4 = int(civil__civilFromDays(int64(d_inls4.day)).year)
-					}
-					/*line std/cron/wall.ergo:119:2*/ var a_inls4 time__Month
-					/*line std/cron/wall.ergo:119:2*/ {
-						/*line std/cron/wall.ergo:119:2*/ a_inls4 = civil__monthOf(civil__civilFromDays(int64(d_inls4.day)).month)
-					}
-					/*line std/cron/wall.ergo:119:2*/ i_inls4 := 0
-					/*line std/cron/wall.ergo:119:2*/ i_inls4 = i_inls4*12 + int(a_inls4.tag)
-					/*line std/cron/wall.ergo:119:2*/ var v_inls4 int
-					/*line std/cron/wall.ergo:119:2*/ if (&ergo__time__tabMonthNumberK[i_inls4]).Ready() {
-						/*line std/cron/wall.ergo:119:2*/ v_inls4 = ergo__time__tabMonthNumberV[i_inls4]
-					} else {
-						/*line std/cron/wall.ergo:119:2*/ v_inls4 = ergo__time__tabMonthNumberFill(i_inls4, a_inls4)
-					}
-					/*line std/cron/wall.ergo:119:2*/ var arg_1_inls4 int
-					/*line std/cron/wall.ergo:119:2*/ {
-						/*line std/cron/wall.ergo:119:2*/ arg_1_inls4 = int(civil__civilFromDays(int64(d_inls4.day)).day)
-					}
-					/*line std/cron/wall.ergo:119:2*/ var a_1_inls4 time__Weekday
-					/*line std/cron/wall.ergo:119:2*/ {
-						/*line std/cron/wall.ergo:119:2*/ a_1_inls4 = civil__weekdayOf(civil__floorMod(int64(d_inls4.day)+int64(4), int64(7)))
-					}
-					/*line std/cron/wall.ergo:119:2*/ i_1_inls4 := 0
-					/*line std/cron/wall.ergo:119:2*/ i_1_inls4 = i_1_inls4*7 + int(a_1_inls4.tag)
-					/*line std/cron/wall.ergo:119:2*/ var v_1_inls4 int
-					/*line std/cron/wall.ergo:119:2*/ if (&ergo__time__tabWeekdayNumberK[i_1_inls4]).Ready() {
-						/*line std/cron/wall.ergo:119:2*/ v_1_inls4 = ergo__time__tabWeekdayNumberV[i_1_inls4]
-					} else {
-						/*line std/cron/wall.ergo:119:2*/ v_1_inls4 = ergo__time__tabWeekdayNumberFill(i_1_inls4, a_1_inls4)
-					}
-					/*line std/cron/wall.ergo:119:2*/ return cron__cal{day: day, year: arg_inls4, month: v_inls4, dom: arg_1_inls4, dow: v_1_inls4}
-				}
-			}
-		}
-	}
-}
-
-//line obs.go:8653
-
-func (f cron__Field) Has(v int) bool {
-	/*line std/cron/expr.ergo:161:32*/ return v >= 0 && v < 64 && f.bits&cron__bit(v) != uint64(0)
-}
-
-//line obs.go:8655
-
-func (c cron__cal) firstOfNext() cron__cal {
-	/*line std/cron/wall.ergo:88:1*/ ahead := cron__monthDays(c.year, c.month) - c.dom + 1
-	/*line std/cron/wall.ergo:89:9*/ var if2 int
-	/*line std/cron/wall.ergo:89:9*/ if c.month == 12 {
-		/*line std/cron/wall.ergo:89:28*/ if2 = c.year + 1
-	} else {
-		/*line std/cron/wall.ergo:89:48*/ if2 = c.year
-	}
-	/*line std/cron/wall.ergo:89:1*/ y := if2
-	/*line std/cron/wall.ergo:90:9*/ var if4 int
-	/*line std/cron/wall.ergo:90:9*/ if c.month == 12 {
-		/*line std/cron/wall.ergo:90:28*/ if4 = 1
-	} else {
-		/*line std/cron/wall.ergo:90:39*/ if4 = c.month + 1
-	}
-	/*line std/cron/wall.ergo:90:1*/ m := if4
-	/*line std/cron/wall.ergo:91:1*/ return cron__cal{day: c.day + int64(ahead), year: y, month: m, dom: 1, dow: (c.dow + ahead) % 7}
-}
-
-//line obs.go:8657
-
-func (e cron__Expr) dayMatches(c cron__cal) bool {
-	/*line std/cron/wall.ergo:126:1*/ if e.Dom.star || e.Dow.star {
-		/*line std/cron/wall.ergo:127:2*/ return e.Dom.Has(c.dom) && e.Dow.Has(c.dow)
-	}
-	/*line std/cron/wall.ergo:129:1*/ return e.Dom.Has(c.dom) || e.Dow.Has(c.dow)
-}
-
-//line obs.go:8659
-
-func tz__wallSeconds(dt civil__DateTime) struct {
-	F0 int64
-	F1 int64
-} {
-	/*line std/tz/resolve.ergo:64:1*/ inDay := int64(dt.Time.SinceMidnight())
-	/*line std/tz/resolve.ergo:65:1*/ return struct {
-		F0 int64
-		F1 int64
-	}{F0: dt.Date.UnixDays()*int64(86400) + inDay/int64(1000000000), F1: inDay % int64(1000000000)}
-}
-
-//line obs.go:8664
-
-func (z tz__Zone) showings(u int64) struct {
-	F0 int
-	F1 int64
-	F2 int64
-} {
-	/*line std/tz/resolve.ergo:71:1*/ lo := u - z.most - int64(1)
-	/*line std/tz/resolve.ergo:72:1*/ hi := u - z.least + int64(1)
-	/*line std/tz/resolve.ergo:73:1*/ found := 0
-	/*line std/tz/resolve.ergo:74:1*/ first := int64(0)
-	/*line std/tz/resolve.ergo:75:1*/ last := int64(0)
-	/*line std/tz/resolve.ergo:76:1*/ from := lo
-	/*line std/tz/resolve.ergo:77:1*/ more := true
-	/*line std/tz/resolve.ergo:78:1*/ for more {
-		/*line std/tz/resolve.ergo:79:2*/ b := z.changeAfter(from, hi, true)
-		/*line std/tz/resolve.ergo:80:2*/ more = b > from
-		/*line std/tz/resolve.ergo:81:11*/ var if10 int64
-		/*line std/tz/resolve.ergo:81:11*/ if more {
-			/*line std/tz/resolve.ergo:81:21*/ if10 = b
-		} else {
-			/*line std/tz/resolve.ergo:81:32*/ if10 = hi + int64(1)
-		}
-		/*line std/tz/resolve.ergo:81:2*/ to := if10
-		/*line std/tz/resolve.ergo:82:2*/ t := u - int64(z.lookup(from).Seconds)
-		/*line std/tz/resolve.ergo:83:2*/ if t >= from && t < to {
-			/*line std/tz/resolve.ergo:84:3*/ if found == 0 {
-				/*line std/tz/resolve.ergo:85:4*/ first = t
-			}
-			/*line std/tz/resolve.ergo:87:3*/ last = t
-			/*line std/tz/resolve.ergo:88:3*/ found += 1
-		}
-		/*line std/tz/resolve.ergo:90:2*/ from = b
-	}
-	/*line std/tz/resolve.ergo:92:1*/ return struct {
-		F0 int
-		F1 int64
-		F2 int64
-	}{F0: found, F1: first, F2: last}
-}
-
-//line obs.go:8670
-
-func (z tz__Zone) gapOf(u int64) struct {
-	F0 int64
-	F1 int64
-	F2 int64
-} {
-	/*line std/tz/resolve.ergo:98:1*/ lo := u - z.most - int64(1)
-	/*line std/tz/resolve.ergo:99:1*/ hi := u - z.least + int64(1)
-	/*line std/tz/resolve.ergo:100:1*/ b := z.changeAfter(lo, hi, true)
-	/*line std/tz/resolve.ergo:101:1*/ for b > lo {
-		/*line std/tz/resolve.ergo:102:2*/ before := int64(z.lookup(b - int64(1)).Seconds)
-		/*line std/tz/resolve.ergo:103:2*/ after := int64(z.lookup(b).Seconds)
-		/*line std/tz/resolve.ergo:104:2*/ if after > before && u >= b+before && u < b+after {
-			/*line std/tz/resolve.ergo:105:3*/ return struct {
-				F0 int64
-				F1 int64
-				F2 int64
-			}{F0: before, F1: after, F2: b}
-		}
-		/*line std/tz/resolve.ergo:107:2*/ next := z.changeAfter(b, hi, true)
-		/*line std/tz/resolve.ergo:108:6*/ var if8 int64
-		/*line std/tz/resolve.ergo:108:6*/ if next > b {
-			/*line std/tz/resolve.ergo:108:20*/ if8 = next
-		} else {
-			/*line std/tz/resolve.ergo:108:34*/ if8 = lo
-		}
-		/*line std/tz/resolve.ergo:108:2*/ b = if8
-	}
-	/*line std/tz/resolve.ergo:110:1*/ return struct {
-		F0 int64
-		F1 int64
-		F2 int64
-	}{F0: int64(z.lookup(lo).Seconds), F1: int64(z.lookup(hi).Seconds), F2: lo}
-}
-
-//line obs.go:8676
-
-func (t time__Time) Before(u time__Time) bool {
-	/*line std/time/time.ergo:219:1*/ if t.hasMono && u.hasMono {
-		/*line std/time/time.ergo:220:2*/ return t.mono < u.mono
-	} else {
-		/*line std/time/time.ergo:222:2*/ return t.sec < u.sec || t.sec == u.sec && t.nsec < u.nsec
-	}
-}
-
-//line obs.go:8678
-
-func cron__instantOf(z tz__Zone, w int64) time__Time {
-	/*line std/cron/next.ergo:47:1*/ var p struct {
-		F0 time__Time
-		F1 time.Duration
-	}
-	/*line std/cron/next.ergo:47:1*/ {
-		/*line std/cron/next.ergo:47:33*/ p0_inls0 := z
-		/*line std/cron/next.ergo:47:36*/ p1_inls0 := cron__wallOf(w)
-		/*line std/cron/next.ergo:47:14*/ var p_inls0 struct {
-			F0 int64
-			F1 int64
-		}
-		/*line std/cron/next.ergo:47:14*/ {
-			/*line std/cron/next.ergo:47:14*/ p0_inls1 := p1_inls0
-			/*line std/cron/next.ergo:47:14*/ inDay_inls1 := int64(p0_inls1.Time.SinceMidnight())
-			/*line std/cron/next.ergo:47:14*/ p_inls0 = struct {
-				F0 int64
-				F1 int64
-			}{F0: p0_inls1.Date.UnixDays()*int64(86400) + inDay_inls1/int64(1000000000), F1: inDay_inls1 % int64(1000000000)}
-		}
-		/*line std/cron/next.ergo:47:14*/ u_inls0 := p_inls0.F0
-		/*line std/cron/next.ergo:47:14*/ ns_inls0 := p_inls0.F1
-		/*line std/cron/next.ergo:47:14*/ p_1_inls0 := p0_inls0.showings(u_inls0)
-		/*line std/cron/next.ergo:47:14*/ found_inls0 := p_1_inls0.F0
-		/*line std/cron/next.ergo:47:14*/ first_inls0 := p_1_inls0.F1
-		/*line std/cron/next.ergo:47:14*/ if found_inls0 > 0 {
-			/*line std/cron/next.ergo:47:14*/ p = struct {
-				F0 time__Time
-				F1 time.Duration
-			}{F0: time__Unix(first_inls0, ns_inls0), F1: time.Duration(0)}
-			/*line std/cron/next.ergo:47:14*/ goto inls0
-		}
-		/*line std/cron/next.ergo:47:14*/ p_2_inls0 := p0_inls0.gapOf(u_inls0)
-		/*line std/cron/next.ergo:47:14*/ before_inls0 := p_2_inls0.F0
-		/*line std/cron/next.ergo:47:14*/ after_inls0 := p_2_inls0.F1
-		/*line std/cron/next.ergo:47:14*/ p = struct {
-			F0 time__Time
-			F1 time.Duration
-		}{F0: time__Unix(u_inls0-before_inls0, ns_inls0), F1: time.Duration((after_inls0 - before_inls0) * int64(1000000000))}
-	}
-	/*line std/cron/next.ergo:47:14*/ inls0:
-	/*line std/cron/next.ergo:47:14*/ {
-	}
-	/*line std/cron/next.ergo:47:1*/ s := p.F0
-	/*line std/cron/next.ergo:48:1*/ return s
-}
-
-//line obs.go:8680
+//line obs.go:8289
 
 // pad copies its owned arguments into ergo__compiler_scheck_sdiag__padOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (s compiler_scheck_sdiag__state) pad(n int) compiler_scheck_sdiag__state {
 	/*line check/diag/flow.ergo:546:5*/ return ergo__Clonestate(s).ergo__compiler_scheck_sdiag__padOwned(n)
 }
 
-//line obs.go:8683
+//line obs.go:8292
 
 // liveLoans copies its owned arguments into ergo__compiler_scheck_sdiag__liveLoansOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w *compiler_scheck_sdiag__walker) liveLoans(ws compiler_scheck_sstore__Store, wk compiler_scheck_sexpr__Pkg, wt compiler_scheck_sexpr__Typer, xs []compiler_scheck_sdiag__loan, ys []compiler_scheck_sdiag__loan) []compiler_scheck_sdiag__loan {
 	/*line check/diag/flow.ergo:528:5*/ return w.ergo__compiler_scheck_sdiag__liveLoansOwned(ws, wk, wt, slices.Clone[[]compiler_scheck_sdiag__loan, compiler_scheck_sdiag__loan](xs), ys)
 }
 
-//line obs.go:8686
+//line obs.go:8295
 
 // ownNames copies its owned arguments into ergo__compiler_scheck_sdiag__ownNamesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w *compiler_scheck_sdiag__walker) ownNames(ws compiler_scheck_sstore__Store, wk compiler_scheck_sexpr__Pkg, t dense__ID[compiler_scheck_sstore__TKey], names0 []string) []string {
 	/*line check/diag/flow.ergo:423:5*/ return w.ergo__compiler_scheck_sdiag__ownNamesOwned(ws, wk, t, slices.Clone[[]string, string](names0))
 }
 
-//line obs.go:8689
+//line obs.go:8298
 
 func bits__RotateLeft32(x uint32, k int) uint32 {
 	/*line std/bits/bits.ergo:36:44*/ return go__math_sbits.RotateLeft32(x, k)
 }
 
-//line obs.go:8691
+//line obs.go:8300
 
 func math__Inf(sign int) float64 {
 	/*line std/math/math.ergo:145:29*/ return go__math.Inf(sign)
 }
 
-//line obs.go:8693
+//line obs.go:8302
 
 func math__IsInf(f float64, sign int) bool {
 	/*line std/math/math.ergo:155:39*/ return go__math.IsInf(f, sign)
 }
 
-//line obs.go:8695
+//line obs.go:8304
 
 func math__ToInt(f float64) (int, error) {
 	/*line std/math/math.ergo:251:1*/ var res ergoFlat[int, ergo.MathOutOfRange]
@@ -31913,175 +29849,181 @@ func math__ToInt(f float64) (int, error) {
 	/*line std/math/math.ergo:256:1*/ return res.Val, nil
 }
 
-//line obs.go:8697
+//line obs.go:8306
 
 func math__Abs(f float64) float64 {
 	/*line std/math/math.ergo:17:30*/ return go__math.Abs(f)
 }
 
-//line obs.go:8699
+//line obs.go:8308
 
 func math__Ceil(f float64) float64 {
 	/*line std/math/math.ergo:20:31*/ return go__math.Ceil(f)
 }
 
-//line obs.go:8701
+//line obs.go:8310
 
 func math__Floor(f float64) float64 {
 	/*line std/math/math.ergo:23:32*/ return go__math.Floor(f)
 }
 
-//line obs.go:8703
+//line obs.go:8312
 
 func math__Trunc(f float64) float64 {
 	/*line std/math/math.ergo:26:32*/ return go__math.Trunc(f)
 }
 
-//line obs.go:8705
+//line obs.go:8314
 
 func math__Round(f float64) float64 {
 	/*line std/math/math.ergo:29:32*/ return go__math.Round(f)
 }
 
-//line obs.go:8707
+//line obs.go:8316
 
 func math__Sqrt(f float64) float64 {
 	/*line std/math/math.ergo:32:31*/ return go__math.Sqrt(f)
 }
 
-//line obs.go:8709
+//line obs.go:8318
+
+func math__Pow(x float64, y float64) float64 {
+	/*line std/math/math.ergo:35:41*/ return go__math.Pow(x, y)
+}
+
+//line obs.go:8320
 
 func math__FMA(x float64, y float64, z float64) float64 {
 	/*line std/math/math.ergo:42:52*/ return go__math.FMA(x, y, z)
 }
 
-//line obs.go:8711
+//line obs.go:8322
 
 func math__Mod(x float64, y float64) float64 {
 	/*line std/math/math.ergo:45:41*/ return go__math.Mod(x, y)
 }
 
-//line obs.go:8713
+//line obs.go:8324
 
 func math__Log(f float64) float64 {
 	/*line std/math/math.ergo:49:30*/ return go__math.Log(f)
 }
 
-//line obs.go:8715
+//line obs.go:8326
 
 func math__Exp(f float64) float64 {
 	/*line std/math/math.ergo:53:30*/ return go__math.Exp(f)
 }
 
-//line obs.go:8717
+//line obs.go:8328
 
 func math__Sin(x float64) float64 {
 	/*line std/math/math.ergo:57:30*/ return go__math.Sin(x)
 }
 
-//line obs.go:8719
+//line obs.go:8330
 
 func math__Cos(x float64) float64 {
 	/*line std/math/math.ergo:64:30*/ return go__math.Cos(x)
 }
 
-//line obs.go:8721
+//line obs.go:8332
 
 func math__Tan(x float64) float64 {
 	/*line std/math/math.ergo:71:30*/ return go__math.Tan(x)
 }
 
-//line obs.go:8723
+//line obs.go:8334
 
 func math__Asin(x float64) float64 {
 	/*line std/math/math.ergo:78:31*/ return go__math.Asin(x)
 }
 
-//line obs.go:8725
+//line obs.go:8336
 
 func math__Acos(x float64) float64 {
 	/*line std/math/math.ergo:85:31*/ return go__math.Acos(x)
 }
 
-//line obs.go:8727
+//line obs.go:8338
 
 func math__Atan(x float64) float64 {
 	/*line std/math/math.ergo:92:31*/ return go__math.Atan(x)
 }
 
-//line obs.go:8729
+//line obs.go:8340
 
 func math__Atan2(y float64, x float64) float64 {
 	/*line std/math/math.ergo:102:43*/ return go__math.Atan2(y, x)
 }
 
-//line obs.go:8731
+//line obs.go:8342
 
 func math__Hypot(p float64, q float64) float64 {
 	/*line std/math/math.ergo:110:43*/ return go__math.Hypot(p, q)
 }
 
-//line obs.go:8733
+//line obs.go:8344
 
 func math__Cbrt(x float64) float64 {
 	/*line std/math/math.ergo:117:31*/ return go__math.Cbrt(x)
 }
 
-//line obs.go:8735
+//line obs.go:8346
 
 func math__Log2(x float64) float64 {
 	/*line std/math/math.ergo:129:31*/ return go__math.Log2(x)
 }
 
-//line obs.go:8737
+//line obs.go:8348
 
 func math__Log10(x float64) float64 {
 	/*line std/math/math.ergo:139:32*/ return go__math.Log10(x)
 }
 
-//line obs.go:8739
+//line obs.go:8350
 
 func bits__OnesCount(x uint) int {
 	/*line std/bits/bits.ergo:10:29*/ return go__math_sbits.OnesCount(x)
 }
 
-//line obs.go:8741
+//line obs.go:8352
 
 func bits__LeadingZeros(x uint) int {
 	/*line std/bits/bits.ergo:17:32*/ return go__math_sbits.LeadingZeros(x)
 }
 
-//line obs.go:8743
+//line obs.go:8354
 
 func bits__LeadingZeros64(x uint64) int {
 	/*line std/bits/bits.ergo:20:36*/ return go__math_sbits.LeadingZeros64(x)
 }
 
-//line obs.go:8745
+//line obs.go:8356
 
 func bits__TrailingZeros(x uint) int {
 	/*line std/bits/bits.ergo:24:33*/ return go__math_sbits.TrailingZeros(x)
 }
 
-//line obs.go:8747
+//line obs.go:8358
 
 func bits__TrailingZeros64(x uint64) int {
 	/*line std/bits/bits.ergo:27:37*/ return go__math_sbits.TrailingZeros64(x)
 }
 
-//line obs.go:8749
+//line obs.go:8360
 
 func bits__Len_1(x uint) int {
 	/*line std/bits/bits.ergo:30:23*/ return go__math_sbits.Len(x)
 }
 
-//line obs.go:8751
+//line obs.go:8362
 
 func slices__CloneMono_1_i3954013656(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
 }
 
-//line obs.go:8753
+//line obs.go:8364
 
 func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Func], v compiler_scheck_sstore__Func) dense__ID[compiler_scheck_sstore__Func] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32102,13 +30044,13 @@ func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Fun
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Func]{n: uint32(n)}
 }
 
-//line obs.go:8755
+//line obs.go:8366
 
 func dense__IDIndexMono_i3315485141(id dense__ID[compiler_scheck_sstore__Func]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8757
+//line obs.go:8368
 
 func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var], v compiler_scheck_sstore__Var) dense__ID[compiler_scheck_sstore__Var] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32129,13 +30071,13 @@ func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Var]{n: uint32(n)}
 }
 
-//line obs.go:8759
+//line obs.go:8370
 
 func dense__IDIndexMono_i2231727100(id dense__ID[compiler_scheck_sstore__Var]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8761
+//line obs.go:8372
 
 func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__TypeName], v compiler_scheck_sstore__TypeName) dense__ID[compiler_scheck_sstore__TypeName] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32156,13 +30098,13 @@ func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__Typ
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__TypeName]{n: uint32(n)}
 }
 
-//line obs.go:8763
+//line obs.go:8374
 
 func dense__IDIndexMono_i3042907964(id dense__ID[compiler_scheck_sstore__TypeName]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8765
+//line obs.go:8376
 
 func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Const], v compiler_scheck_sstore__Const) dense__ID[compiler_scheck_sstore__Const] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32183,13 +30125,13 @@ func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Cons
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Const]{n: uint32(n)}
 }
 
-//line obs.go:8767
+//line obs.go:8378
 
 func dense__IDIndexMono_i207165618(id dense__ID[compiler_scheck_sstore__Const]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8769
+//line obs.go:8380
 
 func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Context_1], v compiler_scheck_sstore__Context_1) dense__ID[compiler_scheck_sstore__Context_1] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32210,13 +30152,13 @@ func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Con
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Context_1]{n: uint32(n)}
 }
 
-//line obs.go:8771
+//line obs.go:8382
 
 func dense__IDIndexMono_i1771791542(id dense__ID[compiler_scheck_sstore__Context_1]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8773
+//line obs.go:8384
 
 func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law], v compiler_scheck_sstore__Law) dense__ID[compiler_scheck_sstore__Law] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32237,13 +30179,13 @@ func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Law]{n: uint32(n)}
 }
 
-//line obs.go:8775
+//line obs.go:8386
 
 func dense__IDIndexMono_i4103937029(id dense__ID[compiler_scheck_sstore__Law]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8777
+//line obs.go:8388
 
 func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Test], v compiler_scheck_sstore__Test) dense__ID[compiler_scheck_sstore__Test] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32264,13 +30206,13 @@ func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Tes
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Test]{n: uint32(n)}
 }
 
-//line obs.go:8779
+//line obs.go:8390
 
 func dense__IDIndexMono_i3498542131(id dense__ID[compiler_scheck_sstore__Test]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8781
+//line obs.go:8392
 
 func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__PkgName], v compiler_scheck_sstore__PkgName) dense__ID[compiler_scheck_sstore__PkgName] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -32291,43 +30233,43 @@ func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__Pkg
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__PkgName]{n: uint32(n)}
 }
 
-//line obs.go:8783
+//line obs.go:8394
 
 func dense__IDIndexMono_i3202745252(id dense__ID[compiler_scheck_sstore__PkgName]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8785
+//line obs.go:8396
 
 func slices__WithCapacityMono_i3113427931(n int) []compiler_scheck_sstore__Decl {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Decl, 0, n)
 }
 
-//line obs.go:8787
+//line obs.go:8398
 
 func (s dense__Stack[T]) Mark() int {
 	/*line std/dense/dense.ergo:577:31*/ return s.top
 }
 
-//line obs.go:8789
+//line obs.go:8400
 
 func dense__StackMarkMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:577:31*/ return s.top
 }
 
-//line obs.go:8791
+//line obs.go:8402
 
 func (s dense__Stack[T]) Depth() int {
 	/*line std/dense/dense.ergo:573:32*/ return s.top
 }
 
-//line obs.go:8793
+//line obs.go:8404
 
 func dense__StackDepthMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:573:32*/ return s.top
 }
 
-//line obs.go:8795
+//line obs.go:8406
 
 func (s dense__Stack[T]) Since(m int) []T {
 	/*line std/dense/dense.ergo:582:1*/ if m < 0 || m > s.top {
@@ -32336,7 +30278,7 @@ func (s dense__Stack[T]) Since(m int) []T {
 	/*line std/dense/dense.ergo:585:1*/ return s.items[m:s.top]
 }
 
-//line obs.go:8797
+//line obs.go:8408
 
 func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
 	/*line std/dense/dense.ergo:582:1*/ if m < 0 || m > s.top {
@@ -32345,7 +30287,7 @@ func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__loc
 	/*line std/dense/dense.ergo:585:1*/ return s.items[m:s.top]
 }
 
-//line obs.go:8799
+//line obs.go:8410
 
 func (s *dense__Stack[T]) Cut(m int) {
 	/*line std/dense/dense.ergo:592:1*/ if m < 0 || m > s.top {
@@ -32354,7 +30296,7 @@ func (s *dense__Stack[T]) Cut(m int) {
 	/*line std/dense/dense.ergo:595:1*/ s.top = m
 }
 
-//line obs.go:8801
+//line obs.go:8412
 
 func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], m int) {
 	/*line std/dense/dense.ergo:592:1*/ if m < 0 || m > s.top {
@@ -32363,7 +30305,7 @@ func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__loca
 	/*line std/dense/dense.ergo:595:1*/ s.top = m
 }
 
-//line obs.go:8803
+//line obs.go:8414
 
 func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:564:1*/ if s.top < len(s.items) {
@@ -32374,7 +30316,7 @@ func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:569:1*/ s.top = s.top + 1
 }
 
-//line obs.go:8805
+//line obs.go:8416
 
 func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], v compiler_scheck_sbind__local) {
 	/*line std/dense/dense.ergo:564:1*/ if s.top < len(s.items) {
@@ -32385,978 +30327,79 @@ func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind
 	/*line std/dense/dense.ergo:569:1*/ s.top = s.top + 1
 }
 
-//line obs.go:8807
+//line obs.go:8418
 
 func dense__ColInMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:8809
+//line obs.go:8420
 
 func dense__ColPushMono_i4273438022(c *dense__Col[dense__Str, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8811
-
-func tz__yearAndDay(n int64) struct {
-	F0 int64
-	F1 int64
-} {
-	/*line std/tz/rule.ergo:328:1*/ z := n + int64(719468)
-	/*line std/tz/rule.ergo:329:1*/ era := tz__floorDiv(z, int64(146097))
-	/*line std/tz/rule.ergo:330:1*/ doe := z - era*int64(146097)
-	/*line std/tz/rule.ergo:331:1*/ yoe := (doe - doe/int64(1460) + doe/int64(36524) - doe/int64(146096)) / int64(365)
-	/*line std/tz/rule.ergo:332:1*/ doy := doe - (int64(365)*yoe + yoe/int64(4) - yoe/int64(100))
-	/*line std/tz/rule.ergo:333:1*/ mp := (int64(5)*doy + int64(2)) / int64(153)
-	/*line std/tz/rule.ergo:334:9*/ var if7 int64
-	/*line std/tz/rule.ergo:334:9*/ if mp < int64(10) {
-		/*line std/tz/rule.ergo:334:22*/ if7 = mp + int64(3)
-	} else {
-		/*line std/tz/rule.ergo:334:38*/ if7 = mp - int64(9)
-	}
-	/*line std/tz/rule.ergo:334:1*/ m := if7
-	/*line std/tz/rule.ergo:335:13*/ arg := yoe + era*int64(400)
-	/*line std/tz/rule.ergo:335:26*/ var if9 int64
-	/*line std/tz/rule.ergo:335:26*/ if m <= int64(2) {
-		/*line std/tz/rule.ergo:335:38*/ if9 = int64(1)
-	} else {
-		/*line std/tz/rule.ergo:335:56*/ if9 = int64(0)
-	}
-	/*line std/tz/rule.ergo:335:1*/ y := arg + if9
-	/*line std/tz/rule.ergo:336:1*/ return struct {
-		F0 int64
-		F1 int64
-	}{F0: y, F1: n - tz__daysFromCivil(y, int64(1), int64(1))}
-}
-
-//line obs.go:8816
-
-func tz__floorDiv(a int64, b int64) int64 {
-	/*line std/tz/zone.ergo:162:1*/ q := a / b
-	/*line std/tz/zone.ergo:163:1*/ if a%b < int64(0) {
-		/*line std/tz/zone.ergo:163:14*/ return q - int64(1)
-	} else {
-		/*line std/tz/zone.ergo:163:29*/ return q
-	}
-}
-
-//line obs.go:8818
-
-func tz__ruleTime(y int64, w tz__when, off int) int64 {
-	/*line std/tz/rule.ergo:274:9*/ var d int64
-	/*line std/tz/rule.ergo:274:9*/ s4 := w.On
-	/*line std/tz/rule.ergo:274:9*/ switch s4.tag {
-	case uint8(0):
-		/*line std/tz/rule.ergo:275:1*/ j := s4.as0()
-		/*line std/tz/rule.ergo:276:2*/ arg := int64(j.Day - 1)
-		/*line std/tz/rule.ergo:276:20*/ var if6 int64
-		/*line std/tz/rule.ergo:276:20*/ if tz__isLeap(y) && j.Day >= 60 {
-			/*line std/tz/rule.ergo:276:50*/ if6 = int64(1)
-		} else {
-			/*line std/tz/rule.ergo:276:68*/ if6 = int64(0)
-		}
-		/*line std/tz/rule.ergo:276:2*/ d = arg + if6
-	case uint8(1):
-		/*line std/tz/rule.ergo:277:1*/ o := s4.as1()
-		/*line std/tz/rule.ergo:278:2*/ d = int64(o.Day)
-	case uint8(2):
-		/*line std/tz/rule.ergo:279:1*/ k := s4.as2()
-		/*line std/tz/rule.ergo:282:2*/ var first int64
-		/*line std/tz/rule.ergo:282:2*/ {
-			/*line std/tz/rule.ergo:282:58*/ p0_inls0 := tz__daysFromCivil(y, int64(k.Month), int64(1)) + int64(4)
-			/*line std/tz/rule.ergo:282:62*/ p1_inls0 := int64(7)
-			/*line std/tz/rule.ergo:282:14*/ first = p0_inls0 - tz__floorDiv(p0_inls0, p1_inls0)*p1_inls0
-		}
-		/*line std/tz/rule.ergo:283:2*/ dd := int64(k.Weekday) - first
-		/*line std/tz/rule.ergo:284:2*/ if dd < int64(0) {
-			/*line std/tz/rule.ergo:285:3*/ dd += int64(7)
-		}
-		/*line std/tz/rule.ergo:287:2*/ var n int64
-		/*line std/tz/rule.ergo:287:2*/ {
-			/*line std/tz/rule.ergo:287:23*/ p1_inls1 := int64(k.Month)
-			/*line std/tz/rule.ergo:287:10*/ if p1_inls1 == int64(2) {
-				/*line std/tz/rule.ergo:287:10*/ n = 0
-				/*line std/tz/rule.ergo:287:10*/ if tz__isLeap(y) {
-					/*line std/tz/rule.ergo:287:10*/ n = int64(29)
-				} else {
-					/*line std/tz/rule.ergo:287:10*/ n = int64(28)
-				}
-				/*line std/tz/rule.ergo:287:10*/ goto inls1
-			}
-			/*line std/tz/rule.ergo:287:10*/ if p1_inls1 == int64(4) || p1_inls1 == int64(6) || p1_inls1 == int64(9) || p1_inls1 == int64(11) {
-				/*line std/tz/rule.ergo:287:10*/ n = int64(30)
-				/*line std/tz/rule.ergo:287:10*/ goto inls1
-			} else {
-				/*line std/tz/rule.ergo:287:10*/ n = int64(31)
-				/*line std/tz/rule.ergo:287:10*/ goto inls1
-			}
-		}
-		/*line std/tz/rule.ergo:287:10*/ inls1:
-		/*line std/tz/rule.ergo:287:10*/ {
-		}
-		/*line std/tz/rule.ergo:288:2*/ i := 1
-		/*line std/tz/rule.ergo:289:2*/ for i < k.Week && dd+int64(7) < n {
-			/*line std/tz/rule.ergo:290:3*/ dd += int64(7)
-			/*line std/tz/rule.ergo:291:3*/ i += 1
-		}
-		/*line std/tz/rule.ergo:293:2*/ d = dd + tz__daysFromCivil(y, int64(k.Month), int64(1)) - tz__daysFromCivil(y, int64(1), int64(1))
-	default:
-		/*line std/tz/rule.ergo:294:1*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:274:10 matched")
-	}
-	/*line std/tz/rule.ergo:295:1*/ return d*int64(86400) + int64(w.Time) - int64(off)
-}
-
-//line obs.go:8820
-
-func tz__lastAtOrBefore(xs []int64, v int64) int {
-	/*line std/tz/zone.ergo:119:1*/ lo := 0
-	/*line std/tz/zone.ergo:120:1*/ hi := len(xs)
-	/*line std/tz/zone.ergo:121:1*/ for hi-lo > 1 {
-		/*line std/tz/zone.ergo:122:2*/ m := lo + (hi-lo)/2
-		/*line std/tz/zone.ergo:123:2*/ if xs[m] <= v {
-			/*line std/tz/zone.ergo:124:3*/ lo = m
-		} else {
-			/*line std/tz/zone.ergo:126:3*/ hi = m
-		}
-	}
-	/*line std/tz/zone.ergo:129:1*/ return lo
-}
-
-//line obs.go:8822
-
-func civil__floorDiv(a int64, b int64) int64 {
-	/*line std/civil/date.ergo:163:1*/ q := a / b
-	/*line std/civil/date.ergo:164:1*/ if a%b < int64(0) {
-		/*line std/civil/date.ergo:164:14*/ return q - int64(1)
-	} else {
-		/*line std/civil/date.ergo:164:29*/ return q
-	}
-}
-
-//line obs.go:8824
-
-func (z tz__Zone) changes(lo int64, hi int64, secondsOnly bool) []int64 {
-	/*line std/tz/resolve.ergo:356:1*/ out := []int64{}
-	/*line std/tz/resolve.ergo:357:1*/ b := z.changeAfter(lo, hi, secondsOnly)
-	/*line std/tz/resolve.ergo:358:1*/ from := lo
-	/*line std/tz/resolve.ergo:359:1*/ for b > from {
-		/*line std/tz/resolve.ergo:360:2*/ out = append(out, b)
-		/*line std/tz/resolve.ergo:361:2*/ from = b
-		/*line std/tz/resolve.ergo:362:2*/ b = z.changeAfter(b, hi, secondsOnly)
-	}
-	/*line std/tz/resolve.ergo:364:1*/ return out
-}
-
-//line obs.go:8826
-
-func civil__FromUnixDays(n int64) civil__Date {
-	/*line std/civil/date.ergo:53:1*/ if n < int64(-719162) {
-		/*line std/civil/date.ergo:54:2*/ return civil__Date{day: int32(-719162)}
-	} else {
-		/*line std/civil/date.ergo:55:8*/ if n > int64(2932896) {
-			/*line std/civil/date.ergo:56:2*/ return civil__Date{day: int32(2932896)}
-		} else {
-			/*line std/civil/date.ergo:58:2*/ return civil__Date{day: int32(n)}
-		}
-	}
-}
-
-//line obs.go:8828
-
-func time__MonthNumber(m time__Month) int {
-	/*line std/time/civil.ergo:22:1*/ s1 := m
-	/*line std/time/civil.ergo:22:1*/ switch s1.tag {
-	case uint8(0):
-		/*line std/time/civil.ergo:24:2*/ return 1
-	case uint8(1):
-		/*line std/time/civil.ergo:26:2*/ return 2
-	case uint8(2):
-		/*line std/time/civil.ergo:28:2*/ return 3
-	case uint8(3):
-		/*line std/time/civil.ergo:30:2*/ return 4
-	case uint8(4):
-		/*line std/time/civil.ergo:32:2*/ return 5
-	case uint8(5):
-		/*line std/time/civil.ergo:34:2*/ return 6
-	case uint8(6):
-		/*line std/time/civil.ergo:36:2*/ return 7
-	case uint8(7):
-		/*line std/time/civil.ergo:38:2*/ return 8
-	case uint8(8):
-		/*line std/time/civil.ergo:40:2*/ return 9
-	case uint8(9):
-		/*line std/time/civil.ergo:42:2*/ return 10
-	case uint8(10):
-		/*line std/time/civil.ergo:44:2*/ return 11
-	case uint8(11):
-		/*line std/time/civil.ergo:46:2*/ return 12
-	default:
-		/*line std/time/civil.ergo:47:1*/ panic("ergo: defect: no case of the match at std/time/civil.ergo:22:2 matched")
-	}
-}
-
-//line obs.go:8830
-
-func (d civil__Date) Month() time__Month {
-	/*line std/civil/date.ergo:81:32*/ return civil__monthOf(civil__civilFromDays(int64(d.day)).month)
-}
-
-//line obs.go:8832
-
-type time__January struct {
-}
-
-type time__February struct {
-}
-
-type time__March struct {
-}
-
-type time__April struct {
-}
-
-type time__May struct {
-}
-
-type time__June struct {
-}
-
-type time__July struct {
-}
-
-type time__August struct {
-}
-
-type time__September struct {
-}
-
-type time__October struct {
-}
-
-type time__November struct {
-}
-
-type time__December struct {
-}
-
-type time__Month struct {
-	tag uint8
-}
-
-func (time__Month) of0(_ time__January) time__Month   { return time__Month{tag: 0} }
-func (time__Month) of1(_ time__February) time__Month  { return time__Month{tag: 1} }
-func (time__Month) of2(_ time__March) time__Month     { return time__Month{tag: 2} }
-func (time__Month) of3(_ time__April) time__Month     { return time__Month{tag: 3} }
-func (time__Month) of4(_ time__May) time__Month       { return time__Month{tag: 4} }
-func (time__Month) of5(_ time__June) time__Month      { return time__Month{tag: 5} }
-func (time__Month) of6(_ time__July) time__Month      { return time__Month{tag: 6} }
-func (time__Month) of7(_ time__August) time__Month    { return time__Month{tag: 7} }
-func (time__Month) of8(_ time__September) time__Month { return time__Month{tag: 8} }
-func (time__Month) of9(_ time__October) time__Month   { return time__Month{tag: 9} }
-func (time__Month) of10(_ time__November) time__Month { return time__Month{tag: 10} }
-func (time__Month) of11(_ time__December) time__Month { return time__Month{tag: 11} }
-
-func (x time__Month) ErgoVariant() string {
-	return [...]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}[x.tag]
-}
-
-func (d civil__Date) Day() int {
-	/*line std/civil/date.ergo:84:23*/ return int(civil__civilFromDays(int64(d.day)).day)
-}
-
-//line obs.go:8891
-
-func time__WeekdayNumber(w time__Weekday) int {
-	/*line std/time/civil.ergo:61:1*/ s1 := w
-	/*line std/time/civil.ergo:61:1*/ switch s1.tag {
-	case uint8(0):
-		/*line std/time/civil.ergo:63:2*/ return 0
-	case uint8(1):
-		/*line std/time/civil.ergo:65:2*/ return 1
-	case uint8(2):
-		/*line std/time/civil.ergo:67:2*/ return 2
-	case uint8(3):
-		/*line std/time/civil.ergo:69:2*/ return 3
-	case uint8(4):
-		/*line std/time/civil.ergo:71:2*/ return 4
-	case uint8(5):
-		/*line std/time/civil.ergo:73:2*/ return 5
-	case uint8(6):
-		/*line std/time/civil.ergo:75:2*/ return 6
-	default:
-		/*line std/time/civil.ergo:76:1*/ panic("ergo: defect: no case of the match at std/time/civil.ergo:61:2 matched")
-	}
-}
-
-//line obs.go:8893
-
-func (d civil__Date) Weekday() time__Weekday {
-	/*line std/civil/date.ergo:87:36*/ return civil__weekdayOf(civil__floorMod(int64(d.day)+int64(4), int64(7)))
-}
-
-//line obs.go:8895
-
-type time__Sunday struct {
-}
-
-type time__Monday struct {
-}
-
-type time__Tuesday struct {
-}
-
-type time__Wednesday struct {
-}
-
-type time__Thursday struct {
-}
-
-type time__Friday struct {
-}
-
-type time__Saturday struct {
-}
-
-type time__Weekday struct {
-	tag uint8
-}
-
-func (time__Weekday) of0(_ time__Sunday) time__Weekday    { return time__Weekday{tag: 0} }
-func (time__Weekday) of1(_ time__Monday) time__Weekday    { return time__Weekday{tag: 1} }
-func (time__Weekday) of2(_ time__Tuesday) time__Weekday   { return time__Weekday{tag: 2} }
-func (time__Weekday) of3(_ time__Wednesday) time__Weekday { return time__Weekday{tag: 3} }
-func (time__Weekday) of4(_ time__Thursday) time__Weekday  { return time__Weekday{tag: 4} }
-func (time__Weekday) of5(_ time__Friday) time__Weekday    { return time__Weekday{tag: 5} }
-func (time__Weekday) of6(_ time__Saturday) time__Weekday  { return time__Weekday{tag: 6} }
-
-func (x time__Weekday) ErgoVariant() string {
-	return [...]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}[x.tag]
-}
-
-func (c cron__cal) nextDay() cron__cal {
-	/*line std/cron/wall.ergo:80:1*/ if c.dom < cron__monthDays(c.year, c.month) {
-		/*line std/cron/wall.ergo:81:2*/ return cron__cal{day: c.day + int64(1), year: c.year, month: c.month, dom: c.dom + 1, dow: (c.dow + 1) % 7}
-	}
-	/*line std/cron/wall.ergo:83:1*/ {
-		/*line std/cron/wall.ergo:83:1*/ ahead_inls0 := cron__monthDays(c.year, c.month) - c.dom + 1
-		/*line std/cron/wall.ergo:83:1*/ var y_inls0 int
-		/*line std/cron/wall.ergo:83:1*/ if c.month == 12 {
-			/*line std/cron/wall.ergo:83:1*/ y_inls0 = c.year + 1
-		} else {
-			/*line std/cron/wall.ergo:83:1*/ y_inls0 = c.year
-		}
-		/*line std/cron/wall.ergo:83:1*/ var m_inls0 int
-		/*line std/cron/wall.ergo:83:1*/ if c.month == 12 {
-			/*line std/cron/wall.ergo:83:1*/ m_inls0 = 1
-		} else {
-			/*line std/cron/wall.ergo:83:1*/ m_inls0 = c.month + 1
-		}
-		/*line std/cron/wall.ergo:83:1*/ return cron__cal{day: c.day + int64(ahead_inls0), year: y_inls0, month: m_inls0, dom: 1, dow: (c.dow + ahead_inls0) % 7}
-	}
-}
-
-//line obs.go:8934
-
-func (c cron__cal) previousDay() cron__cal {
-	/*line std/cron/wall.ergo:96:1*/ if c.dom > 1 {
-		/*line std/cron/wall.ergo:97:2*/ return cron__cal{day: c.day - int64(1), year: c.year, month: c.month, dom: c.dom - 1, dow: (c.dow + 6) % 7}
-	}
-	/*line std/cron/wall.ergo:99:1*/ {
-		/*line std/cron/wall.ergo:99:1*/ var y_inls0 int
-		/*line std/cron/wall.ergo:99:1*/ if c.month == 1 {
-			/*line std/cron/wall.ergo:99:1*/ y_inls0 = c.year - 1
-		} else {
-			/*line std/cron/wall.ergo:99:1*/ y_inls0 = c.year
-		}
-		/*line std/cron/wall.ergo:99:1*/ var m_inls0 int
-		/*line std/cron/wall.ergo:99:1*/ if c.month == 1 {
-			/*line std/cron/wall.ergo:99:1*/ m_inls0 = 12
-		} else {
-			/*line std/cron/wall.ergo:99:1*/ m_inls0 = c.month - 1
-		}
-		/*line std/cron/wall.ergo:99:1*/ return cron__cal{day: c.day - int64(c.dom), year: y_inls0, month: m_inls0, dom: cron__monthDays(y_inls0, m_inls0), dow: (c.dow + 7 - c.dom%7) % 7}
-	}
-}
-
-//line obs.go:8936
-
-func cron__bit(v int) uint64 {
-	/*line std/cron/expr.ergo:158:25*/ return uint64(1) << uint64(v)
-}
-
-//line obs.go:8938
-
-func cron__monthDays(y int, m int) int {
-	/*line std/cron/wall.ergo:72:1*/ if m == 2 {
-		/*line std/cron/wall.ergo:73:9*/ var if2 int
-		/*line std/cron/wall.ergo:73:9*/ if civil__IsLeap(y) {
-			/*line std/cron/wall.ergo:73:30*/ if2 = 29
-		} else {
-			/*line std/cron/wall.ergo:73:42*/ if2 = 28
-		}
-		/*line std/cron/wall.ergo:73:2*/ return if2
-	}
-	/*line std/cron/wall.ergo:75:1*/ if m == 4 || m == 6 || m == 9 || m == 11 {
-		/*line std/cron/wall.ergo:75:44*/ return 30
-	} else {
-		/*line std/cron/wall.ergo:75:56*/ return 31
-	}
-}
-
-//line obs.go:8940
-
-func (t civil__TimeOfDay) SinceMidnight() time.Duration {
-	/*line std/civil/clock.ergo:55:43*/ return time.Duration(t.ns)
-}
-
-//line obs.go:8942
-
-func (z tz__Zone) changeAfter(x int64, hi int64, secondsOnly bool) int64 {
-	/*line std/tz/resolve.ergo:372:1*/ c := z.candidateAfter(x, hi)
-	/*line std/tz/resolve.ergo:373:1*/ from := x
-	/*line std/tz/resolve.ergo:374:1*/ for c > from {
-		/*line std/tz/resolve.ergo:375:2*/ var a tz__Offset
-		/*line std/tz/resolve.ergo:375:2*/ {
-			/*line std/tz/resolve.ergo:375:21*/ p1_inls0 := c - int64(1)
-			/*line std/tz/resolve.ergo:375:10*/ n_inls0 := len(z.at)
-			/*line std/tz/resolve.ergo:375:10*/ if n_inls0 == 0 {
-				/*line std/tz/resolve.ergo:375:10*/ a = tz__Offset{}
-				/*line std/tz/resolve.ergo:375:10*/ r_1_inls0 := z.rule
-				/*line std/tz/resolve.ergo:375:10*/ {
-					/*line std/tz/resolve.ergo:375:10*/ var o_1_inls0 option__Some[tz__Offset]
-					/*line std/tz/resolve.ergo:375:10*/ {
-						/*line std/tz/resolve.ergo:375:10*/ s6_1_inls0 := r_1_inls0
-						/*line std/tz/resolve.ergo:375:10*/ switch s6_1_inls0.(type) {
-						case tz__noRule:
-							/*line std/tz/resolve.ergo:375:10*/ _ = option__None{}
-							/*line std/tz/resolve.ergo:375:10*/ goto fuse2_inls0
-						case tz__always:
-							/*line std/tz/resolve.ergo:375:10*/ a_inls0 := s6_1_inls0.(tz__always)
-							/*line std/tz/resolve.ergo:375:10*/ o_1_inls0 = option__Some[tz__Offset]{Value: a_inls0.Offset}
-							/*line std/tz/resolve.ergo:375:10*/ goto fuse1_inls0
-						case tz__seasonal:
-							/*line std/tz/resolve.ergo:375:10*/ s_inls0 := s6_1_inls0.(tz__seasonal)
-							/*line std/tz/resolve.ergo:375:10*/ p_1_inls0 := tz__yearAndDay(tz__floorDiv(p1_inls0, int64(86400)))
-							/*line std/tz/resolve.ergo:375:10*/ y_inls0 := p_1_inls0.F0
-							/*line std/tz/resolve.ergo:375:10*/ yday_inls0 := p_1_inls0.F1
-							/*line std/tz/resolve.ergo:375:10*/ ysec_inls0 := yday_inls0*int64(86400) + (p1_inls0 - tz__floorDiv(p1_inls0, int64(86400))*int64(86400))
-							/*line std/tz/resolve.ergo:375:10*/ start_inls0 := tz__ruleTime(y_inls0, s_inls0.Start, s_inls0.Std.Seconds)
-							/*line std/tz/resolve.ergo:375:10*/ end_inls0 := tz__ruleTime(y_inls0, s_inls0.End, s_inls0.Dst.Seconds)
-							/*line std/tz/resolve.ergo:375:10*/ if end_inls0 < start_inls0 {
-								/*line std/tz/resolve.ergo:375:10*/ var if15_1_inls0 tz__Offset
-								/*line std/tz/resolve.ergo:375:10*/ if ysec_inls0 < end_inls0 || ysec_inls0 >= start_inls0 {
-									/*line std/tz/resolve.ergo:375:10*/ if15_1_inls0 = s_inls0.Dst
-								} else {
-									/*line std/tz/resolve.ergo:375:10*/ if15_1_inls0 = s_inls0.Std
-								}
-								/*line std/tz/resolve.ergo:375:10*/ o_1_inls0 = option__Some[tz__Offset]{Value: if15_1_inls0}
-								/*line std/tz/resolve.ergo:375:10*/ goto fuse1_inls0
-							} else {
-								/*line std/tz/resolve.ergo:375:10*/ var if16_1_inls0 tz__Offset
-								/*line std/tz/resolve.ergo:375:10*/ if ysec_inls0 < start_inls0 || ysec_inls0 >= end_inls0 {
-									/*line std/tz/resolve.ergo:375:10*/ if16_1_inls0 = s_inls0.Std
-								} else {
-									/*line std/tz/resolve.ergo:375:10*/ if16_1_inls0 = s_inls0.Dst
-								}
-								/*line std/tz/resolve.ergo:375:10*/ o_1_inls0 = option__Some[tz__Offset]{Value: if16_1_inls0}
-								/*line std/tz/resolve.ergo:375:10*/ goto fuse1_inls0
-							}
-						default:
-							/*line std/tz/resolve.ergo:375:10*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/tz/resolve.ergo:375:10*/ fuse1_inls0:
-					/*line std/tz/resolve.ergo:375:10*/ {
-						/*line std/tz/resolve.ergo:375:10*/ a = o_1_inls0.Value
-						/*line std/tz/resolve.ergo:375:10*/ goto fuse3_inls0
-					}
-					/*line std/tz/resolve.ergo:375:10*/ fuse2_inls0:
-					/*line std/tz/resolve.ergo:375:10*/ {
-						/*line std/tz/resolve.ergo:375:10*/ a = z.kinds[0]
-					}
-					/*line std/tz/resolve.ergo:375:10*/ fuse3_inls0:
-					/*line std/tz/resolve.ergo:375:10*/ {
-					}
-				}
-				/*line std/tz/resolve.ergo:375:10*/ goto inls0
-			}
-			/*line std/tz/resolve.ergo:375:10*/ if p1_inls0 < z.at[0] {
-				/*line std/tz/resolve.ergo:375:10*/ a = z.kinds[z.first]
-				/*line std/tz/resolve.ergo:375:10*/ goto inls0
-			}
-			/*line std/tz/resolve.ergo:375:10*/ i_inls0 := tz__lastAtOrBefore(z.at, p1_inls0)
-			/*line std/tz/resolve.ergo:375:10*/ if i_inls0 == n_inls0-1 {
-				/*line std/tz/resolve.ergo:375:10*/ r_2_1_inls0 := z.rule
-				/*line std/tz/resolve.ergo:375:10*/ {
-					/*line std/tz/resolve.ergo:375:10*/ var o_2_inls0 option__Some[tz__Offset]
-					/*line std/tz/resolve.ergo:375:10*/ {
-						/*line std/tz/resolve.ergo:375:10*/ s20_1_inls0 := r_2_1_inls0
-						/*line std/tz/resolve.ergo:375:10*/ switch s20_1_inls0.(type) {
-						case tz__noRule:
-							/*line std/tz/resolve.ergo:375:10*/ _ = option__None{}
-							/*line std/tz/resolve.ergo:375:10*/ goto fuse5_inls0
-						case tz__always:
-							/*line std/tz/resolve.ergo:375:10*/ a_1_1_inls0 := s20_1_inls0.(tz__always)
-							/*line std/tz/resolve.ergo:375:10*/ o_2_inls0 = option__Some[tz__Offset]{Value: a_1_1_inls0.Offset}
-							/*line std/tz/resolve.ergo:375:10*/ goto fuse4_inls0
-						case tz__seasonal:
-							/*line std/tz/resolve.ergo:375:10*/ s_1_1_inls0 := s20_1_inls0.(tz__seasonal)
-							/*line std/tz/resolve.ergo:375:10*/ p_2_1_inls0 := tz__yearAndDay(tz__floorDiv(p1_inls0, int64(86400)))
-							/*line std/tz/resolve.ergo:375:10*/ y_1_1_inls0 := p_2_1_inls0.F0
-							/*line std/tz/resolve.ergo:375:10*/ yday_1_1_inls0 := p_2_1_inls0.F1
-							/*line std/tz/resolve.ergo:375:10*/ ysec_1_1_inls0 := yday_1_1_inls0*int64(86400) + (p1_inls0 - tz__floorDiv(p1_inls0, int64(86400))*int64(86400))
-							/*line std/tz/resolve.ergo:375:10*/ start_1_1_inls0 := tz__ruleTime(y_1_1_inls0, s_1_1_inls0.Start, s_1_1_inls0.Std.Seconds)
-							/*line std/tz/resolve.ergo:375:10*/ end_1_1_inls0 := tz__ruleTime(y_1_1_inls0, s_1_1_inls0.End, s_1_1_inls0.Dst.Seconds)
-							/*line std/tz/resolve.ergo:375:10*/ if end_1_1_inls0 < start_1_1_inls0 {
-								/*line std/tz/resolve.ergo:375:10*/ var if29_1_inls0 tz__Offset
-								/*line std/tz/resolve.ergo:375:10*/ if ysec_1_1_inls0 < end_1_1_inls0 || ysec_1_1_inls0 >= start_1_1_inls0 {
-									/*line std/tz/resolve.ergo:375:10*/ if29_1_inls0 = s_1_1_inls0.Dst
-								} else {
-									/*line std/tz/resolve.ergo:375:10*/ if29_1_inls0 = s_1_1_inls0.Std
-								}
-								/*line std/tz/resolve.ergo:375:10*/ o_2_inls0 = option__Some[tz__Offset]{Value: if29_1_inls0}
-								/*line std/tz/resolve.ergo:375:10*/ goto fuse4_inls0
-							} else {
-								/*line std/tz/resolve.ergo:375:10*/ var if30_1_inls0 tz__Offset
-								/*line std/tz/resolve.ergo:375:10*/ if ysec_1_1_inls0 < start_1_1_inls0 || ysec_1_1_inls0 >= end_1_1_inls0 {
-									/*line std/tz/resolve.ergo:375:10*/ if30_1_inls0 = s_1_1_inls0.Std
-								} else {
-									/*line std/tz/resolve.ergo:375:10*/ if30_1_inls0 = s_1_1_inls0.Dst
-								}
-								/*line std/tz/resolve.ergo:375:10*/ o_2_inls0 = option__Some[tz__Offset]{Value: if30_1_inls0}
-								/*line std/tz/resolve.ergo:375:10*/ goto fuse4_inls0
-							}
-						default:
-							/*line std/tz/resolve.ergo:375:10*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/tz/resolve.ergo:375:10*/ fuse4_inls0:
-					/*line std/tz/resolve.ergo:375:10*/ {
-						/*line std/tz/resolve.ergo:375:10*/ a = o_2_inls0.Value
-						/*line std/tz/resolve.ergo:375:10*/ goto inls0
-					}
-					/*line std/tz/resolve.ergo:375:10*/ fuse5_inls0:
-					/*line std/tz/resolve.ergo:375:10*/ {
-					}
-				}
-			}
-			/*line std/tz/resolve.ergo:375:10*/ a = z.kinds[z.kind[i_inls0]]
-		}
-		/*line std/tz/resolve.ergo:375:10*/ inls0:
-		/*line std/tz/resolve.ergo:375:10*/ {
-		}
-		/*line std/tz/resolve.ergo:376:2*/ var d tz__Offset
-		/*line std/tz/resolve.ergo:376:2*/ {
-			/*line std/tz/resolve.ergo:376:10*/ n_inls1 := len(z.at)
-			/*line std/tz/resolve.ergo:376:10*/ if n_inls1 == 0 {
-				/*line std/tz/resolve.ergo:376:10*/ d = tz__Offset{}
-				/*line std/tz/resolve.ergo:376:10*/ r_1_inls1 := z.rule
-				/*line std/tz/resolve.ergo:376:10*/ {
-					/*line std/tz/resolve.ergo:376:10*/ var o_1_inls1 option__Some[tz__Offset]
-					/*line std/tz/resolve.ergo:376:10*/ {
-						/*line std/tz/resolve.ergo:376:10*/ s6_1_inls1 := r_1_inls1
-						/*line std/tz/resolve.ergo:376:10*/ switch s6_1_inls1.(type) {
-						case tz__noRule:
-							/*line std/tz/resolve.ergo:376:10*/ _ = option__None{}
-							/*line std/tz/resolve.ergo:376:10*/ goto fuse2_inls1
-						case tz__always:
-							/*line std/tz/resolve.ergo:376:10*/ a_inls1 := s6_1_inls1.(tz__always)
-							/*line std/tz/resolve.ergo:376:10*/ o_1_inls1 = option__Some[tz__Offset]{Value: a_inls1.Offset}
-							/*line std/tz/resolve.ergo:376:10*/ goto fuse1_inls1
-						case tz__seasonal:
-							/*line std/tz/resolve.ergo:376:10*/ s_inls1 := s6_1_inls1.(tz__seasonal)
-							/*line std/tz/resolve.ergo:376:10*/ p_1_inls1 := tz__yearAndDay(tz__floorDiv(c, int64(86400)))
-							/*line std/tz/resolve.ergo:376:10*/ y_inls1 := p_1_inls1.F0
-							/*line std/tz/resolve.ergo:376:10*/ yday_inls1 := p_1_inls1.F1
-							/*line std/tz/resolve.ergo:376:10*/ ysec_inls1 := yday_inls1*int64(86400) + (c - tz__floorDiv(c, int64(86400))*int64(86400))
-							/*line std/tz/resolve.ergo:376:10*/ start_inls1 := tz__ruleTime(y_inls1, s_inls1.Start, s_inls1.Std.Seconds)
-							/*line std/tz/resolve.ergo:376:10*/ end_inls1 := tz__ruleTime(y_inls1, s_inls1.End, s_inls1.Dst.Seconds)
-							/*line std/tz/resolve.ergo:376:10*/ if end_inls1 < start_inls1 {
-								/*line std/tz/resolve.ergo:376:10*/ var if15_1_inls1 tz__Offset
-								/*line std/tz/resolve.ergo:376:10*/ if ysec_inls1 < end_inls1 || ysec_inls1 >= start_inls1 {
-									/*line std/tz/resolve.ergo:376:10*/ if15_1_inls1 = s_inls1.Dst
-								} else {
-									/*line std/tz/resolve.ergo:376:10*/ if15_1_inls1 = s_inls1.Std
-								}
-								/*line std/tz/resolve.ergo:376:10*/ o_1_inls1 = option__Some[tz__Offset]{Value: if15_1_inls1}
-								/*line std/tz/resolve.ergo:376:10*/ goto fuse1_inls1
-							} else {
-								/*line std/tz/resolve.ergo:376:10*/ var if16_1_inls1 tz__Offset
-								/*line std/tz/resolve.ergo:376:10*/ if ysec_inls1 < start_inls1 || ysec_inls1 >= end_inls1 {
-									/*line std/tz/resolve.ergo:376:10*/ if16_1_inls1 = s_inls1.Std
-								} else {
-									/*line std/tz/resolve.ergo:376:10*/ if16_1_inls1 = s_inls1.Dst
-								}
-								/*line std/tz/resolve.ergo:376:10*/ o_1_inls1 = option__Some[tz__Offset]{Value: if16_1_inls1}
-								/*line std/tz/resolve.ergo:376:10*/ goto fuse1_inls1
-							}
-						default:
-							/*line std/tz/resolve.ergo:376:10*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/tz/resolve.ergo:376:10*/ fuse1_inls1:
-					/*line std/tz/resolve.ergo:376:10*/ {
-						/*line std/tz/resolve.ergo:376:10*/ d = o_1_inls1.Value
-						/*line std/tz/resolve.ergo:376:10*/ goto fuse3_inls1
-					}
-					/*line std/tz/resolve.ergo:376:10*/ fuse2_inls1:
-					/*line std/tz/resolve.ergo:376:10*/ {
-						/*line std/tz/resolve.ergo:376:10*/ d = z.kinds[0]
-					}
-					/*line std/tz/resolve.ergo:376:10*/ fuse3_inls1:
-					/*line std/tz/resolve.ergo:376:10*/ {
-					}
-				}
-				/*line std/tz/resolve.ergo:376:10*/ goto inls1
-			}
-			/*line std/tz/resolve.ergo:376:10*/ if c < z.at[0] {
-				/*line std/tz/resolve.ergo:376:10*/ d = z.kinds[z.first]
-				/*line std/tz/resolve.ergo:376:10*/ goto inls1
-			}
-			/*line std/tz/resolve.ergo:376:10*/ i_inls1 := tz__lastAtOrBefore(z.at, c)
-			/*line std/tz/resolve.ergo:376:10*/ if i_inls1 == n_inls1-1 {
-				/*line std/tz/resolve.ergo:376:10*/ r_2_1_inls1 := z.rule
-				/*line std/tz/resolve.ergo:376:10*/ {
-					/*line std/tz/resolve.ergo:376:10*/ var o_2_inls1 option__Some[tz__Offset]
-					/*line std/tz/resolve.ergo:376:10*/ {
-						/*line std/tz/resolve.ergo:376:10*/ s20_1_inls1 := r_2_1_inls1
-						/*line std/tz/resolve.ergo:376:10*/ switch s20_1_inls1.(type) {
-						case tz__noRule:
-							/*line std/tz/resolve.ergo:376:10*/ _ = option__None{}
-							/*line std/tz/resolve.ergo:376:10*/ goto fuse5_inls1
-						case tz__always:
-							/*line std/tz/resolve.ergo:376:10*/ a_1_1_inls1 := s20_1_inls1.(tz__always)
-							/*line std/tz/resolve.ergo:376:10*/ o_2_inls1 = option__Some[tz__Offset]{Value: a_1_1_inls1.Offset}
-							/*line std/tz/resolve.ergo:376:10*/ goto fuse4_inls1
-						case tz__seasonal:
-							/*line std/tz/resolve.ergo:376:10*/ s_1_1_inls1 := s20_1_inls1.(tz__seasonal)
-							/*line std/tz/resolve.ergo:376:10*/ p_2_1_inls1 := tz__yearAndDay(tz__floorDiv(c, int64(86400)))
-							/*line std/tz/resolve.ergo:376:10*/ y_1_1_inls1 := p_2_1_inls1.F0
-							/*line std/tz/resolve.ergo:376:10*/ yday_1_1_inls1 := p_2_1_inls1.F1
-							/*line std/tz/resolve.ergo:376:10*/ ysec_1_1_inls1 := yday_1_1_inls1*int64(86400) + (c - tz__floorDiv(c, int64(86400))*int64(86400))
-							/*line std/tz/resolve.ergo:376:10*/ start_1_1_inls1 := tz__ruleTime(y_1_1_inls1, s_1_1_inls1.Start, s_1_1_inls1.Std.Seconds)
-							/*line std/tz/resolve.ergo:376:10*/ end_1_1_inls1 := tz__ruleTime(y_1_1_inls1, s_1_1_inls1.End, s_1_1_inls1.Dst.Seconds)
-							/*line std/tz/resolve.ergo:376:10*/ if end_1_1_inls1 < start_1_1_inls1 {
-								/*line std/tz/resolve.ergo:376:10*/ var if29_1_inls1 tz__Offset
-								/*line std/tz/resolve.ergo:376:10*/ if ysec_1_1_inls1 < end_1_1_inls1 || ysec_1_1_inls1 >= start_1_1_inls1 {
-									/*line std/tz/resolve.ergo:376:10*/ if29_1_inls1 = s_1_1_inls1.Dst
-								} else {
-									/*line std/tz/resolve.ergo:376:10*/ if29_1_inls1 = s_1_1_inls1.Std
-								}
-								/*line std/tz/resolve.ergo:376:10*/ o_2_inls1 = option__Some[tz__Offset]{Value: if29_1_inls1}
-								/*line std/tz/resolve.ergo:376:10*/ goto fuse4_inls1
-							} else {
-								/*line std/tz/resolve.ergo:376:10*/ var if30_1_inls1 tz__Offset
-								/*line std/tz/resolve.ergo:376:10*/ if ysec_1_1_inls1 < start_1_1_inls1 || ysec_1_1_inls1 >= end_1_1_inls1 {
-									/*line std/tz/resolve.ergo:376:10*/ if30_1_inls1 = s_1_1_inls1.Std
-								} else {
-									/*line std/tz/resolve.ergo:376:10*/ if30_1_inls1 = s_1_1_inls1.Dst
-								}
-								/*line std/tz/resolve.ergo:376:10*/ o_2_inls1 = option__Some[tz__Offset]{Value: if30_1_inls1}
-								/*line std/tz/resolve.ergo:376:10*/ goto fuse4_inls1
-							}
-						default:
-							/*line std/tz/resolve.ergo:376:10*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:225:2 matched")
-						}
-					}
-					/*line std/tz/resolve.ergo:376:10*/ fuse4_inls1:
-					/*line std/tz/resolve.ergo:376:10*/ {
-						/*line std/tz/resolve.ergo:376:10*/ d = o_2_inls1.Value
-						/*line std/tz/resolve.ergo:376:10*/ goto inls1
-					}
-					/*line std/tz/resolve.ergo:376:10*/ fuse5_inls1:
-					/*line std/tz/resolve.ergo:376:10*/ {
-					}
-				}
-			}
-			/*line std/tz/resolve.ergo:376:10*/ d = z.kinds[z.kind[i_inls1]]
-		}
-		/*line std/tz/resolve.ergo:376:10*/ inls1:
-		/*line std/tz/resolve.ergo:376:10*/ {
-		}
-		/*line std/tz/resolve.ergo:377:2*/ if a.Seconds != d.Seconds || !secondsOnly && a != d {
-			/*line std/tz/resolve.ergo:378:3*/ return c
-		}
-		/*line std/tz/resolve.ergo:380:2*/ from = c
-		/*line std/tz/resolve.ergo:381:2*/ c = z.candidateAfter(c, hi)
-	}
-	/*line std/tz/resolve.ergo:383:1*/ return x
-}
-
-//line obs.go:8944
+//line obs.go:8422
 
 func slices__WithCapacityMono_i3315485141(n int) []compiler_scheck_sstore__Func {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Func, 0, n)
 }
 
-//line obs.go:8946
+//line obs.go:8424
 
 func slices__WithCapacityMono_i2231727100(n int) []compiler_scheck_sstore__Var {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Var, 0, n)
 }
 
-//line obs.go:8948
+//line obs.go:8426
 
 func slices__WithCapacityMono_i3042907964(n int) []compiler_scheck_sstore__TypeName {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__TypeName, 0, n)
 }
 
-//line obs.go:8950
+//line obs.go:8428
 
 func slices__WithCapacityMono_i207165618(n int) []compiler_scheck_sstore__Const {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Const, 0, n)
 }
 
-//line obs.go:8952
+//line obs.go:8430
 
 func slices__WithCapacityMono_i1771791542(n int) []compiler_scheck_sstore__Context_1 {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Context_1, 0, n)
 }
 
-//line obs.go:8954
+//line obs.go:8432
 
 func slices__WithCapacityMono_i4103937029(n int) []compiler_scheck_sstore__Law {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Law, 0, n)
 }
 
-//line obs.go:8956
+//line obs.go:8434
 
 func slices__WithCapacityMono_i3498542131(n int) []compiler_scheck_sstore__Test {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Test, 0, n)
 }
 
-//line obs.go:8958
+//line obs.go:8436
 
 func slices__WithCapacityMono_i3202745252(n int) []compiler_scheck_sstore__PkgName {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__PkgName, 0, n)
 }
 
-//line obs.go:8960
+//line obs.go:8438
 
 func dense__ColSetOfMono_i4273438022(c *dense__Col[dense__Str, uint32], id dense__ID[dense__Str], v uint32) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:8962
+//line obs.go:8440
 
 func dense__ColOfMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) uint32 {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8964
-
-func tz__daysFromCivil(y int64, m int64, d int64) int64 {
-	/*line std/tz/rule.ergo:316:10*/ var if3 int64
-	/*line std/tz/rule.ergo:316:10*/ if m <= int64(2) {
-		/*line std/tz/rule.ergo:316:22*/ if3 = y - int64(1)
-	} else {
-		/*line std/tz/rule.ergo:316:37*/ if3 = y
-	}
-	/*line std/tz/rule.ergo:316:1*/ yy := if3
-	/*line std/tz/rule.ergo:317:1*/ era := tz__floorDiv(yy, int64(400))
-	/*line std/tz/rule.ergo:318:1*/ yoe := yy - era*int64(400)
-	/*line std/tz/rule.ergo:319:10*/ var if7 int64
-	/*line std/tz/rule.ergo:319:10*/ if m > int64(2) {
-		/*line std/tz/rule.ergo:319:21*/ if7 = m - int64(3)
-	} else {
-		/*line std/tz/rule.ergo:319:36*/ if7 = m + int64(9)
-	}
-	/*line std/tz/rule.ergo:319:1*/ mp := if7
-	/*line std/tz/rule.ergo:320:1*/ doy := (int64(153)*mp+int64(2))/int64(5) + d - int64(1)
-	/*line std/tz/rule.ergo:321:1*/ doe := yoe*int64(365) + yoe/int64(4) - yoe/int64(100) + doy
-	/*line std/tz/rule.ergo:322:1*/ return era*int64(146097) + doe - int64(719468)
-}
-
-//line obs.go:8966
-
-func tz__isLeap(y int64) bool {
-	/*line std/tz/rule.ergo:300:28*/ return y%int64(4) == int64(0) && (y%int64(100) != int64(0) || y%int64(400) == int64(0))
-}
-
-//line obs.go:8968
-
-func tz__floorMod(a int64, b int64) int64 {
-	/*line std/tz/rule.ergo:311:40*/ return a - tz__floorDiv(a, b)*b
-}
-
-//line obs.go:8970
-
-func tz__monthDays(y int64, m int64) int64 {
-	/*line std/tz/rule.ergo:304:1*/ if m == int64(2) {
-		/*line std/tz/rule.ergo:305:9*/ var if2 int64
-		/*line std/tz/rule.ergo:305:9*/ if tz__isLeap(y) {
-			/*line std/tz/rule.ergo:305:24*/ if2 = int64(29)
-		} else {
-			/*line std/tz/rule.ergo:305:36*/ if2 = int64(28)
-		}
-		/*line std/tz/rule.ergo:305:2*/ return if2
-	}
-	/*line std/tz/rule.ergo:307:1*/ if m == int64(4) || m == int64(6) || m == int64(9) || m == int64(11) {
-		/*line std/tz/rule.ergo:307:44*/ return int64(30)
-	} else {
-		/*line std/tz/rule.ergo:307:56*/ return int64(31)
-	}
-}
-
-//line obs.go:8972
-
-func civil__monthOf(n int64) time__Month {
-	/*line std/civil/date.ergo:153:1*/ return []time__Month{time__Month{}.of0(time__January{}), time__Month{}.of1(time__February{}), time__Month{}.of2(time__March{}), time__Month{}.of3(time__April{}), time__Month{}.of4(time__May{}), time__Month{}.of5(time__June{}), time__Month{}.of6(time__July{}), time__Month{}.of7(time__August{}), time__Month{}.of8(time__September{}), time__Month{}.of9(time__October{}), time__Month{}.of10(time__November{}), time__Month{}.of11(time__December{})}[int(n)-1]
-}
-
-//line obs.go:8974
-
-func civil__weekdayOf(n int64) time__Weekday {
-	/*line std/civil/date.ergo:157:1*/ return []time__Weekday{time__Weekday{}.of0(time__Sunday{}), time__Weekday{}.of1(time__Monday{}), time__Weekday{}.of2(time__Tuesday{}), time__Weekday{}.of3(time__Wednesday{}), time__Weekday{}.of4(time__Thursday{}), time__Weekday{}.of5(time__Friday{}), time__Weekday{}.of6(time__Saturday{})}[int(n)]
-}
-
-//line obs.go:8976
-
-func civil__floorMod(a int64, b int64) int64 {
-	/*line std/civil/date.ergo:167:40*/ return a - civil__floorDiv(a, b)*b
-}
-
-//line obs.go:8978
-
-func (c cron__cal) lastOfPrevious() cron__cal {
-	/*line std/cron/wall.ergo:104:9*/ var if1 int
-	/*line std/cron/wall.ergo:104:9*/ if c.month == 1 {
-		/*line std/cron/wall.ergo:104:27*/ if1 = c.year - 1
-	} else {
-		/*line std/cron/wall.ergo:104:47*/ if1 = c.year
-	}
-	/*line std/cron/wall.ergo:104:1*/ y := if1
-	/*line std/cron/wall.ergo:105:9*/ var if3 int
-	/*line std/cron/wall.ergo:105:9*/ if c.month == 1 {
-		/*line std/cron/wall.ergo:105:27*/ if3 = 12
-	} else {
-		/*line std/cron/wall.ergo:105:39*/ if3 = c.month - 1
-	}
-	/*line std/cron/wall.ergo:105:1*/ m := if3
-	/*line std/cron/wall.ergo:106:1*/ return cron__cal{day: c.day - int64(c.dom), year: y, month: m, dom: cron__monthDays(y, m), dow: (c.dow + 7 - c.dom%7) % 7}
-}
-
-//line obs.go:8980
-
-func civil__IsLeap(year int) bool {
-	/*line std/civil/date.ergo:109:29*/ return year%4 == 0 && (year%100 != 0 || year%400 == 0)
-}
-
-//line obs.go:8982
-
-func (z tz__Zone) candidateAfter(x int64, hi int64) int64 {
-	/*line std/tz/resolve.ergo:390:1*/ n := len(z.at)
-	/*line std/tz/resolve.ergo:391:1*/ best := x
-	/*line std/tz/resolve.ergo:392:1*/ if n > 0 {
-		/*line std/tz/resolve.ergo:393:10*/ var i int
-		/*line std/tz/resolve.ergo:393:10*/ if x < z.at[0] {
-			/*line std/tz/resolve.ergo:393:27*/ i = 0
-		} else {
-			/*line std/tz/resolve.ergo:393:38*/ i = tz__lastAtOrBefore(z.at, x) + 1
-		}
-		/*line std/tz/resolve.ergo:394:2*/ if i < n && z.at[i] <= hi {
-			/*line std/tz/resolve.ergo:395:3*/ best = z.at[i]
-		}
-	}
-	/*line std/tz/resolve.ergo:398:11*/ var low int64
-	/*line std/tz/resolve.ergo:398:11*/ if n > 0 && z.at[n-1] > x {
-		/*line std/tz/resolve.ergo:398:39*/ low = z.at[n-1]
-	} else {
-		/*line std/tz/resolve.ergo:398:58*/ low = x
-	}
-	/*line std/tz/resolve.ergo:399:1*/ if hi > low {
-		/*line std/tz/resolve.ergo:400:2*/ s9 := z.rule
-		/*line std/tz/resolve.ergo:400:2*/ switch s9.(type) {
-		case tz__noRule:
-		case tz__always, tz__seasonal:
-			/*line std/tz/resolve.ergo:403:3*/ p := tz__yearAndDay(tz__floorDiv(low, int64(86400)))
-			/*line std/tz/resolve.ergo:403:3*/ y0 := p.F0
-			/*line std/tz/resolve.ergo:404:3*/ p_1 := tz__yearAndDay(tz__floorDiv(hi, int64(86400)))
-			/*line std/tz/resolve.ergo:404:3*/ y1 := p_1.F0
-			/*line std/tz/resolve.ergo:405:3*/ r := ergo__Range[int64]{Start: y0, End: y1 + int64(1)}
-			/*line std/tz/resolve.ergo:405:3*/ for y := r.Start; y < r.End; y++ {
-				/*line std/tz/resolve.ergo:406:4*/ r_1 := ergo__Range[int]{Start: 0, End: tz__ruleBoundCount(z.rule)}
-				/*line std/tz/resolve.ergo:406:4*/ for k := r_1.Start; k < r_1.End; k++ {
-					/*line std/tz/resolve.ergo:407:5*/ var b int64
-					/*line std/tz/resolve.ergo:407:5*/ {
-						/*line std/tz/resolve.ergo:407:25*/ s4_inls0 := z.rule
-						/*line std/tz/resolve.ergo:407:13*/ ystart_inls0 := tz__daysFromCivil(y, int64(1), int64(1)) * int64(86400)
-						/*line std/tz/resolve.ergo:407:13*/ switch s4_inls0.(type) {
-						case tz__seasonal:
-							/*line std/tz/resolve.ergo:407:13*/ s_inls0 := s4_inls0.(tz__seasonal)
-							/*line std/tz/resolve.ergo:407:13*/ if k == 1 {
-								/*line std/tz/resolve.ergo:407:13*/ b = ystart_inls0 + tz__ruleTime(y, s_inls0.Start, s_inls0.Std.Seconds)
-								/*line std/tz/resolve.ergo:407:13*/ goto inls0
-							} else {
-								/*line std/tz/resolve.ergo:407:13*/ if k == 2 {
-									/*line std/tz/resolve.ergo:407:13*/ b = ystart_inls0 + tz__ruleTime(y, s_inls0.End, s_inls0.Dst.Seconds)
-									/*line std/tz/resolve.ergo:407:13*/ goto inls0
-								} else {
-									/*line std/tz/resolve.ergo:407:13*/ b = ystart_inls0
-									/*line std/tz/resolve.ergo:407:13*/ goto inls0
-								}
-							}
-						case tz__noRule, tz__always:
-							/*line std/tz/resolve.ergo:407:13*/ b = ystart_inls0
-							/*line std/tz/resolve.ergo:407:13*/ goto inls0
-						default:
-							/*line std/tz/resolve.ergo:407:13*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:249:2 matched")
-						}
-					}
-					/*line std/tz/resolve.ergo:407:13*/ inls0:
-					/*line std/tz/resolve.ergo:407:13*/ {
-					}
-					/*line std/tz/resolve.ergo:408:5*/ if b > low && b <= hi && (best == x || b < best) {
-						/*line std/tz/resolve.ergo:409:6*/ best = b
-					}
-				}
-			}
-		default:
-		}
-	}
-	/*line std/tz/resolve.ergo:415:1*/ return best
-}
-
-//line obs.go:8984
-
-func tz__ruleBoundCount(r tz__rule) int {
-	/*line std/tz/rule.ergo:264:1*/ s1 := r
-	/*line std/tz/rule.ergo:264:1*/ switch s1.(type) {
-	case tz__seasonal:
-		/*line std/tz/rule.ergo:266:2*/ return 3
-	case tz__noRule, tz__always:
-		/*line std/tz/rule.ergo:268:2*/ return 1
-	default:
-		/*line std/tz/rule.ergo:269:1*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:264:2 matched")
-	}
-}
-
-//line obs.go:8986
-
-func tz__ruleBound(r tz__rule, y int64, k int) int64 {
-	/*line std/tz/rule.ergo:248:1*/ ystart := tz__daysFromCivil(y, int64(1), int64(1)) * int64(86400)
-	/*line std/tz/rule.ergo:249:1*/ s4 := r
-	/*line std/tz/rule.ergo:249:1*/ switch s4.(type) {
-	case tz__seasonal:
-		/*line std/tz/rule.ergo:250:1*/ s := s4.(tz__seasonal)
-		/*line std/tz/rule.ergo:251:2*/ if k == 1 {
-			/*line std/tz/rule.ergo:252:3*/ return ystart + tz__ruleTime(y, s.Start, s.Std.Seconds)
-		} else {
-			/*line std/tz/rule.ergo:253:9*/ if k == 2 {
-				/*line std/tz/rule.ergo:254:3*/ return ystart + tz__ruleTime(y, s.End, s.Dst.Seconds)
-			} else {
-				/*line std/tz/rule.ergo:256:3*/ return ystart
-			}
-		}
-	case tz__noRule, tz__always:
-		/*line std/tz/rule.ergo:259:2*/ return ystart
-	default:
-		/*line std/tz/rule.ergo:260:1*/ panic("ergo: defect: no case of the match at std/tz/rule.ergo:249:2 matched")
-	}
-}
-
-//line obs.go:8988
+//line obs.go:8442
 
 type ergo__Ambient interface {
 	ambient(*rt.Task)
@@ -33422,7 +30465,7 @@ func flag__readFlat(f flag__Flag, name string, given string, out *ergoFlat[flag_
 	}
 }
 
-//line obs.go:8994
+//line obs.go:8448
 
 func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, ergo.Denied]) bool {
 	/*line std/fs/confined.ergo:31:1*/ if !ok {
@@ -33433,7 +30476,7 @@ func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, er
 	/*line std/fs/confined.ergo:34:1*/ return false
 }
 
-//line obs.go:8996
+//line obs.go:8450
 
 func fstest__raiseFailedFlat(o fstest__outcome, out *ergoFlat[struct{}, ergo.Failed]) bool {
 	/*line std/fstest/memory.ergo:862:1*/ s1 := o
@@ -33451,7 +30494,7 @@ func fstest__raiseFailedFlat(o fstest__outcome, out *ergoFlat[struct{}, ergo.Fai
 	/*line std/fstest/memory.ergo:869:1*/ return false
 }
 
-//line obs.go:8998
+//line obs.go:8452
 
 func math__ToIntFlat(f float64, out *ergoFlat[int, ergo.MathOutOfRange]) bool {
 	/*line std/math/math.ergo:252:1*/ if f < 9.223372036854776e+18 && f >= (-9.223372036854776e+18) {
@@ -33462,7 +30505,7 @@ func math__ToIntFlat(f float64, out *ergoFlat[int, ergo.MathOutOfRange]) bool {
 	/*line std/math/math.ergo:255:1*/ return true
 }
 
-//line obs.go:9000
+//line obs.go:8454
 
 func strconv__ParseBoolFlat(s string, out *ergoFlat[bool, ergo.Malformed]) bool {
 	/*line std/strconv/strconv.ergo:78:1*/ switch s {
@@ -33478,7 +30521,7 @@ func strconv__ParseBoolFlat(s string, out *ergoFlat[bool, ergo.Malformed]) bool 
 	}
 }
 
-//line obs.go:9002
+//line obs.go:8456
 
 // ergoFlat is a flat function's value or failure, written by its worker (IR-FORMS IRF-2).
 type ergoFlat[V, E any] struct {
@@ -33492,7 +30535,7 @@ func rpc__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9010
+//line obs.go:8464
 
 func rpc__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Usage) json__text, v compiler_sobs__Usage) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -33500,7 +30543,7 @@ func rpc__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9012
+//line obs.go:8466
 
 func rpc__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Refused) json__text, v compiler_sobs__Refused) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -33508,7 +30551,7 @@ func rpc__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9014
+//line obs.go:8468
 
 func rpc__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text, v compiler_sobs__ProgramFailed) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -33516,7 +30559,7 @@ func rpc__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9016
+//line obs.go:8470
 
 func rpc__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Hung) json__text, v compiler_sobs__Hung) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -33524,7 +30567,7 @@ func rpc__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9018
+//line obs.go:8472
 
 func rpc__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text, v compiler_sobs__Stopped) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -33532,7 +30575,7 @@ func rpc__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:9020
+//line obs.go:8474
 
 func json__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Answer) json__text, c json__Codec[compiler_sobs__Answer], v compiler_sobs__Answer) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33547,7 +30590,7 @@ func json__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9022
+//line obs.go:8476
 
 func json__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Usage) json__text, c json__Codec[compiler_sobs__Usage], v compiler_sobs__Usage) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33562,7 +30605,7 @@ func json__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9024
+//line obs.go:8478
 
 func json__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Refused) json__text, c json__Codec[compiler_sobs__Refused], v compiler_sobs__Refused) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33577,7 +30620,7 @@ func json__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9026
+//line obs.go:8480
 
 func json__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text, c json__Codec[compiler_sobs__ProgramFailed], v compiler_sobs__ProgramFailed) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33592,7 +30635,7 @@ func json__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9028
+//line obs.go:8482
 
 func json__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Hung) json__text, c json__Codec[compiler_sobs__Hung], v compiler_sobs__Hung) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33607,7 +30650,7 @@ func json__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9030
+//line obs.go:8484
 
 func json__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text, c json__Codec[compiler_sobs__Stopped], v compiler_sobs__Stopped) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -33622,7 +30665,7 @@ func json__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9032
+//line obs.go:8486
 
 // ergoDecl is one source declaration and its lines (#230).
 type ergoDecl = struct {
@@ -264702,7 +261745,7 @@ func (c compiler_scheck_sdiag__overlapCtx) ergo__compiler_scheck_sdiag__reachedO
 	}
 	/*line check/diag/context_cycles.ergo:118:1*/ sn := slices.Clone[[]dense__ID[compiler_scheck_sstore__PNode], dense__ID[compiler_scheck_sstore__PNode]](seen)
 	/*line check/diag/context_cycles.ergo:119:1*/ for _, ch := range c.p.Tree.ergo__compiler_ssyntax__ChildrenOwned(x, ([]uint32{})) {
-		/*line check/diag/context_cycles.ergo:120:2*/ p_4 := ergo__CloneTuple_48(c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, c.p.Tree.NodeAt(int(ch)), sn, slices.Clone[[]int, int](out)))
+		/*line check/diag/context_cycles.ergo:120:2*/ p_4 := ergo__CloneTuple_47(c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, c.p.Tree.NodeAt(int(ch)), sn, slices.Clone[[]int, int](out)))
 		/*line check/diag/context_cycles.ergo:120:2*/ out = p_4.F0
 		/*line check/diag/context_cycles.ergo:120:2*/ sn = p_4.F1
 	}
@@ -311802,7 +308845,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 				/*line check/expr/call.ergo:363:4*/ {
 				}
 				/*line check/expr/call.ergo:364:4*/ if (*s).KindOfType(f) == 13 {
-					/*line check/expr/call.ergo:365:5*/ p_2 := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f, n))
+					/*line check/expr/call.ergo:365:5*/ p_2 := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f, n))
 					/*line check/expr/call.ergo:365:5*/ params_1 := p_2.F0
 					/*line check/expr/call.ergo:365:5*/ r_2 := p_2.F1
 					/*line check/expr/call.ergo:366:5*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: f})
@@ -311878,7 +308921,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 				}
 			}
 		}
-		/*line check/expr/call.ergo:397:2*/ p_3 := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f_1.Sig, n))
+		/*line check/expr/call.ergo:397:2*/ p_3 := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f_1.Sig, n))
 		/*line check/expr/call.ergo:397:2*/ params_2 := p_3.F0
 		/*line check/expr/call.ergo:397:2*/ r_3 := p_3.F1
 		/*line check/expr/call.ergo:398:2*/ {
@@ -316203,7 +313246,7 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/values.ergo:381:1*/ env.task.Check()
 	/*line check/expr/values.ergo:381:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:382:1*/ p := ergo__CloneTuple_179(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:382:1*/ p := ergo__CloneTuple_175(compiler_scheck_sexpr__importedRec(*s, k, cur))
 	/*line check/expr/values.ergo:382:1*/ path := p.F0
 	/*line check/expr/values.ergo:382:1*/ rec := p.F1
 	/*line check/expr/values.ergo:383:10*/ var di int
@@ -317783,7 +314826,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:869:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:871:1*/ p_1 := ergo__CloneTuple_179(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:871:1*/ p_1 := ergo__CloneTuple_175(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:871:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:871:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:871:1*/ iargs := p_1.F2
@@ -340926,7 +337969,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 	/*line check/expr/call.ergo:820:1*/ if len(m.Own) == 0 {
 		/*line check/expr/call.ergo:821:2*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: sig})
 	}
-	/*line check/expr/call.ergo:823:1*/ p := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, sig, n))
+	/*line check/expr/call.ergo:823:1*/ p := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, sig, n))
 	/*line check/expr/call.ergo:823:1*/ params_1 := p.F0
 	/*line check/expr/call.ergo:823:1*/ result_1 := p.F1
 	/*line check/expr/call.ergo:824:1*/ {
@@ -341658,7 +338701,7 @@ func compiler_scheck_sexpr__valueCall(env *ergo__Env, s *compiler_scheck_sstore_
 		}
 		/*line check/expr/call.ergo:654:2*/ if (*s).KindOfType(f) == 13 {
 			/*line check/expr/call.ergo:655:3*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: f})
-			/*line check/expr/call.ergo:656:3*/ p := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f, n))
+			/*line check/expr/call.ergo:656:3*/ p := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f, n))
 			/*line check/expr/call.ergo:656:3*/ params_1 := p.F0
 			/*line check/expr/call.ergo:656:3*/ r := p.F1
 			/*line check/expr/call.ergo:657:3*/ {
@@ -342373,7 +339416,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 			F1 option__Option[dense__ID[compiler_scheck_sstore__TKey]]
 		}{F0: false, F1: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})}
 	}
-	/*line check/expr/call.ergo:431:1*/ p_1 := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
+	/*line check/expr/call.ergo:431:1*/ p_1 := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
 	/*line check/expr/call.ergo:431:1*/ params_1 := p_1.F0
 	/*line check/expr/call.ergo:431:1*/ r := p_1.F1
 	/*line check/expr/call.ergo:432:1*/ if len(params_1) != n+1 || (*s).KindOfType(compiler_scheck_sinfer__Unmarked(*s, params_1[n])) != 13 {
@@ -342575,7 +339618,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 	} else {
 		/*line check/expr/call.ergo:885:38*/ m = 0
 	}
-	/*line check/expr/call.ergo:886:1*/ p_1 := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+m))
+	/*line check/expr/call.ergo:886:1*/ p_1 := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+m))
 	/*line check/expr/call.ergo:886:1*/ params_1 := p_1.F0
 	/*line check/expr/call.ergo:886:1*/ r := p_1.F1
 	/*line check/expr/call.ergo:887:1*/ {
@@ -349332,7 +346375,7 @@ func compiler_scheck_stypes__Elided(env *ergo__Env, s *compiler_scheck_sstore__S
 //line check/expr/deps.ergo:223:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:223:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_179(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_175(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:224:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:224:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:224:1*/ targs := p_1.F2
@@ -370233,7 +367276,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 			}
 		}
 	}
-	/*line check/expr/call.ergo:711:1*/ p := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
+	/*line check/expr/call.ergo:711:1*/ p := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
 	/*line check/expr/call.ergo:711:1*/ params_1 := p.F0
 	/*line check/expr/call.ergo:711:1*/ r := p.F1
 	/*line check/expr/call.ergo:712:1*/ {
@@ -371707,7 +368750,7 @@ func compiler_scheck_sexpr__checkInferFailure(s *compiler_scheck_sstore__Store, 
 	/*line check/expr/assign.ergo:3076:1*/ tr := k.tree(t.file)
 	/*line check/expr/assign.ergo:3077:1*/ n := c.Args.Len()
 	/*line check/expr/assign.ergo:3078:1*/ paramArgsOk := true
-	/*line check/expr/assign.ergo:3079:1*/ p_1 := ergo__CloneTuple_42(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n))
+	/*line check/expr/assign.ergo:3079:1*/ p_1 := ergo__CloneTuple_41(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n))
 	/*line check/expr/assign.ergo:3079:1*/ params_1 := p_1.F0
 	/*line check/expr/assign.ergo:3080:1*/ for _, p0 := range params_1 {
 		/*line check/expr/assign.ergo:3081:2*/ if compiler_scheck_sexpr__hasInvalidT(*s, p0, 0) || compiler_scheck_sexpr__anyGoForeign(*s, k, p0, 0) || compiler_scheck_sexpr__anyRoleInType(*s, k, p0, 0) {
@@ -401372,11 +398415,7 @@ func ergoInit(env *ergo__Env) {
 	/*line obs/native/native.ergo:35:5*/
 }
 
-var _ *ergo.IntMap[int, []time.Duration] // an import an IR body names
-
 var _ *ergo.Mapped // an import an IR body names
-
-var _ *ergo.Ref[*ergo.IntMap[int, []time.Duration]] // an import an IR body names
 
 var _ *ergo.Set // an import an IR body names
 
@@ -401777,8 +398816,6 @@ var _ = slices.Clip[[]struct {
 	F1 int
 }] // an import an IR body names
 
-var _ = slices.Clip[[]time.Duration] // an import an IR body names
-
 var _ = slices.Clip[[]uint32] // an import an IR body names
 
 var _ = slices.Clip[[]uint64] // an import an IR body names
@@ -401838,8 +398875,6 @@ var _ = strconv.Itoa // an import an IR body names
 var _ = strconv.Quote // an import an IR body names
 
 var _ = strconv.QuoteRune // an import an IR body names
-
-var _ []time.Duration // an import an IR body names
 
 var _ ergo.Closed // an import an IR body names
 
@@ -401902,7 +398937,5 @@ var _ ergoprofile.ProfileOff // an import an IR body names
 var _ ergoprofile.ProfileReading // an import an IR body names
 
 var _ ergoprofile.ProfileRun // an import an IR body names
-
-var _ option__Some[[]time.Duration] // an import an IR body names
 
 var _ time.Duration // an import an IR body names

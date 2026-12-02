@@ -441,8 +441,8 @@
       "origin": "BOARD-6",
       "file": "modules/board/serve/server.ergo",
       "decl": "SupervisionPolicy",
-      "from": "\t\tStrategy:  tasks.RestForOne,\n",
-      "to": "\t\tStrategy:  tasks.OneForOne,\n",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.OneForOne,\n",
       "rule": "SupervisionPolicy uses RestForOne so a writer crash restarts the wait hub and HTTP workers after it.",
       "anchor": {
         "tests": [
