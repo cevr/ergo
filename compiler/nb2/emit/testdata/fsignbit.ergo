@@ -1,0 +1,15 @@
+// fsignbit: -z with z a zero from argc (no folder sees a constant) has its
+// sign bit set, as in Go; the positive row beside oracle-wrong.txt's floats.
+// The sign is read through Atan2(x, -1), which is pi for +0.0 and -pi for
+// -0.0 (Go's math.Atan2; Ergo's std has no Signbit).
+import math
+
+func Main(argc int) int {
+	let z = float64(argc - argc)
+	let z32 = float32(argc - argc)
+	let mut acc = 0
+	for x in []float64{z, -z, -(-z), float64(-z32), z * -1.0} {
+		acc = acc * 2 + (if math.Atan2(x, -1.0) < 0.0 { 1 } else { 0 })
+	}
+	acc
+}

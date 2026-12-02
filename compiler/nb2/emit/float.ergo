@@ -1,0 +1,190 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// The bits of the binary64 constants the conversions compare against.
+let f64TwoTo63 uint64 = 0x43E0000000000000
+let f64TwoTo64 uint64 = 0x43F0000000000000
+let f64MinusOne uint64 = 0xBFF0000000000000
+
+// floatBin emits a float operator: each operand's bits into float
+// registers 0 and 1, one IEEE operation, the bits back; a comparison as
+// IEEE's (with a NaN only != holds).
+func floatBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	let d = at.Size == 8
+	let x = c.regs.rets[0]
+	let y = scratch(*c, 0)
+	let op = ins.C
+	loadTo(*c, e, x, ins.A, 0, at.Size, false)
+	loadTo(*c, e, y, ins.B, 0, at.Size, false)
+	e.FloatFromBits(uint8(0), x, d)
+	e.FloatFromBits(uint8(1), y, d)
+	if op >= mir.BEq {
+		let done = e.Label()
+		e.MoveImm(x, uint64(1))
+		e.FloatJumpIf(condOf(op, true), uint8(0), uint8(1), d, done)
+		e.MoveImm(x, uint64(0))
+		e.Place(done)
+		storeFrom(*c, e, ins.D, 0, x, 1)
+		return
+	}
+	if op != mir.BAdd && op != mir.BSub && op != mir.BMul && op != mir.BDiv {
+		return refuse(*c, "bin", "float operator \(op)")
+	}
+	e.FloatArith(if op == mir.BDiv { objfmt.FloatDiv } else { arithOf(op) }, uint8(0), uint8(1), d)
+	e.FloatToBits(x, uint8(0), d)
+	storeFrom(*c, e, ins.D, 0, x, at.Size)
+}
+
+// floatConv converts between the floats, and between a float and an
+// integer: an integer to a float rounded to nearest as Go does on amd64
+// (an unsigned one of 64 bits at or above 2^63 halved with its low bit
+// kept, converted, and doubled: one rounding); a float to an integer as
+// Ergo does (runtime/v1 FloatToInt64 and the rest): toward zero,
+// saturated at the integer's bounds, NaN 0.
+func floatConv[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let ft = typeOf(*c, ins.A)
+	let tt = typeOf(*c, ins.D)
+	let x = c.regs.rets[0]
+	let t = scratch(*c, 0)
+	let fd = ft.Size == 8
+	let td = tt.Size == 8
+	if ft.Kind != mir.KFloat && ft.Kind != mir.KInt && ft.Kind != mir.KUint || tt.Kind != mir.KFloat && tt.Kind != mir.KInt && tt.Kind != mir.KUint {
+		return refuse(*c, "conv", "\(ft.Name) to \(tt.Name)")
+	}
+	loadTo(*c, e, x, ins.A, 0, ft.Size, ft.Kind == mir.KInt)
+	if ft.Kind == mir.KFloat && tt.Kind == mir.KFloat {
+		e.FloatFromBits(uint8(0), x, fd)
+		e.FloatResize(uint8(0), uint8(0), td)
+		e.FloatToBits(x, uint8(0), td)
+	} else if tt.Kind == mir.KFloat {
+		if ft.Kind == mir.KUint && ft.Size == 8 {
+			let big = e.Label()
+			let done = e.Label()
+			e.CompareImm(x, 0)
+			e.JumpIf(objfmt.CondLt, big)
+			e.IntToFloat(uint8(0), x, td)
+			e.Jump(done)
+			e.Place(big)
+			let u = scratch(*c, 1)
+			e.Move(t, x)
+			e.ShiftImm(objfmt.ShiftRight, t, 1)
+			e.MoveImm(u, uint64(1))
+			e.Arith(objfmt.ArithAnd, x, u)
+			e.Arith(objfmt.ArithOr, t, x)
+			e.IntToFloat(uint8(0), t, td)
+			e.FloatArith(objfmt.ArithAdd, uint8(0), uint8(0), td)
+			e.Place(done)
+		} else {
+			e.IntToFloat(uint8(0), x, td)
+		}
+		e.FloatToBits(x, uint8(0), td)
+	} else {
+		e.FloatFromBits(uint8(0), x, fd)
+		if !fd {
+			e.FloatResize(uint8(0), uint8(0), true)
+		}
+		if tt.Kind == mir.KUint && tt.Size == 8 {
+			toUint64(*c, e)
+		} else {
+			toInt64(*c, e)
+			clampTo(*c, e, tt.Size, tt.Kind == mir.KInt)
+		}
+	}
+	storeFrom(*c, e, ins.D, 0, x, tt.Size)
+}
+
+// above0 puts in result register 0, for the double in float register 0
+// outside the integer's range, hi when it is above zero, else 0 (a NaN
+// too).
+func above0[E objfmt.Emitter](c Ctx, e mut E, hi uint64, done uint32) {
+	let x = c.regs.rets[0]
+	let t = scratch(c, 0)
+	let pos = e.Label()
+	e.MoveImm(t, uint64(0))
+	e.FloatFromBits(uint8(1), t, true)
+	e.FloatJumpIf(objfmt.CondGt, uint8(0), uint8(1), true, pos)
+	e.MoveImm(x, uint64(0))
+	e.Jump(done)
+	e.Place(pos)
+	e.MoveImm(x, hi)
+	e.Jump(done)
+}
+
+// toInt64 is Ergo's int64(f) of the double in float register 0, in
+// result register 0: toward zero, saturated, NaN 0. The truncating
+// conversion gives the least integer below -2^63 already.
+func toInt64[E objfmt.Emitter](c Ctx, e mut E) {
+	let t = scratch(c, 0)
+	let inRange = e.Label()
+	let done = e.Label()
+	e.MoveImm(t, f64TwoTo63)
+	e.FloatFromBits(uint8(1), t, true)
+	e.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, inRange)
+	above0(c, e, uint64(0x7FFFFFFFFFFFFFFF), done)
+	e.Place(inRange)
+	e.FloatToInt(c.regs.rets[0], uint8(0), true)
+	e.Place(done)
+}
+
+// toUint64 is Ergo's uint64(f): in (-1, 2^64) Go's conversion (at or
+// above 2^63, less 2^63 and its top bit set after), else saturated, NaN 0.
+func toUint64[E objfmt.Emitter](c Ctx, e mut E) {
+	let x = c.regs.rets[0]
+	let t = scratch(c, 0)
+	let above = e.Label()
+	let inRange = e.Label()
+	let outside = e.Label()
+	let small = e.Label()
+	let done = e.Label()
+	e.MoveImm(t, f64MinusOne)
+	e.FloatFromBits(uint8(1), t, true)
+	e.FloatJumpIf(objfmt.CondGt, uint8(0), uint8(1), true, above)
+	e.Jump(outside)
+	e.Place(above)
+	e.MoveImm(t, f64TwoTo64)
+	e.FloatFromBits(uint8(1), t, true)
+	e.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, inRange)
+	e.Place(outside)
+	let all uint64 = 0xFFFFFFFFFFFFFFFF
+	above0(c, e, all, done)
+	e.Place(inRange)
+	e.MoveImm(t, f64TwoTo63)
+	e.FloatFromBits(uint8(1), t, true)
+	e.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, small)
+	e.FloatArith(objfmt.ArithSub, uint8(0), uint8(1), true)
+	e.FloatToInt(x, uint8(0), true)
+	let top uint64 = 0x8000000000000000
+	e.MoveImm(t, top)
+	e.Arith(objfmt.ArithXor, x, t)
+	e.Jump(done)
+	e.Place(small)
+	e.FloatToInt(x, uint8(0), true)
+	e.Place(done)
+}
+
+// clampTo saturates the int64 in result register 0 to the range of an
+// integer of width bytes (an unsigned one from 0), as runtime/v1's
+// min(max(...)) does.
+func clampTo[E objfmt.Emitter](c Ctx, e mut E, width int, signed bool) {
+	if width == 8 {
+		return
+	}
+	let x = c.regs.rets[0]
+	let t = scratch(c, 0)
+	let b = uint64(8 * width)
+	let hi = if signed { (uint64(1) << (b - uint64(1))) - uint64(1) } else { (uint64(1) << b) - uint64(1) }
+	let lo = if signed { uint64(0) - (uint64(1) << (b - uint64(1))) } else { uint64(0) }
+	let okHi = e.Label()
+	let okLo = e.Label()
+	e.MoveImm(t, hi)
+	e.Compare(x, t)
+	e.JumpIf(objfmt.CondLe, okHi)
+	e.Move(x, t)
+	e.Place(okHi)
+	e.MoveImm(t, lo)
+	e.Compare(x, t)
+	e.JumpIf(objfmt.CondGe, okLo)
+	e.Move(x, t)
+	e.Place(okLo)
+}
