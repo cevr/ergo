@@ -38,7 +38,12 @@ func formatRCFinding(label string, seed int, size int, why string, p mir.Program
 
 func rcPreErr(p mir.Program) string {
 	let (want, wantOut) = runPlainInterp(p)
-	interp.CheckRC(rc.Insert(p), entryArgs(p), want, wantOut)
+	let rcPre = rc.Insert(p)
+	let preV = Verify(rcPre)
+	if preV.Len() > 0 {
+		return "pre-SSA verify: \(preV[0])"
+	}
+	interp.CheckRC(rcPre, entryArgs(p), want, wantOut)
 }
 
 func rcSSAErr(p mir.Program) (bool, string) {
@@ -186,8 +191,8 @@ law RCBalancesAndPreservesAdmittedLaws() {
 }
 
 // CheckRCOnGlobals validates compiler/nb2/rc.Insert (both pre-SSA and
-// post-ToSSA) against compiler/nb2/interp.CheckRC across GenGlobals seeds
-// 0..count (Program.Globals, ordered Program.Inits, OGlobal, OSetGlobal).
+// post-ToSSA) across GenGlobals(seed, 4) for seed in 0..count against
+// Verify / mir.Verify and interp.CheckRC.
 func CheckRCOnGlobals(count int) RCSummary {
 	let mut preOk = 0
 	let mut ssaOk = 0
@@ -238,8 +243,9 @@ func CheckRCOnGlobals(count int) RCSummary {
 }
 
 // RCBalancesAndPreservesGlobals: across 200 GenGlobals seeds, compiler/nb2/rc.Insert
-// (pre-SSA and post-ToSSA) preserves mir.Verify and interp.Run outcomes on
-// Program.Globals/Inits/OGlobal/OSetGlobal with 0 live heap cells and 0 RC errors.
+// (both pre-SSA and post-ToSSA) passes Verify / mir.Verify, preserves interp
+// outcomes on Program.Globals/Inits/OGlobal/OSetGlobal, and finishes with
+// 0 live heap cells and 0 RC errors.
 law RCBalancesAndPreservesGlobals() {
 	let sum = CheckRCOnGlobals(200)
 	if sum.Findings.Len() > 0 {

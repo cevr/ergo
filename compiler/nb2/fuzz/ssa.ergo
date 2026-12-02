@@ -42,11 +42,18 @@ func CheckToSSA(count int) PassSummary {
 		let preErrs = Verify(p)
 		if preErrs.Len() > 0 {
 			verifyFailed = verifyFailed + 1
-			let f = formatSSAFinding("PreSSA.Verify", seed, size, preErrs[0], p, func(cand mir.Program) bool {
+			let f = formatSSAFinding("ToSSA.PreVerify", seed, size, preErrs[0], p, func(cand mir.Program) bool {
 				Verify(cand).Len() > 0
 			})
 			findings = findings.Append(f)
 			continue
+		}
+		for fi in 0..p.Funcs.Len() {
+			if mir.Verify(p, fi).Len() == 0 {
+				verifyFailed = verifyFailed + 1
+				findings = findings.Append("ToSSA.PreSSAMirVerify seed=\(seed) size=\(size) why=mir.Verify accepted non-SSA func \(p.Funcs[fi].Name) owner=MIR")
+				continue
+			}
 		}
 		let ssa = mir.ProgramToSSA(p)
 		let vErrs = VerifySSA(ssa)

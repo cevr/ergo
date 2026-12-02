@@ -435,7 +435,7 @@ func GenMutCall(seed int, size int) mir.Program {
 	emitIns(&cg, insOf(mir.OSetField, cBox, newS, 0, -1))
 	markUse(&cg, newN)
 	emitIns(&cg, insOf(mir.OSetField, cBox, newN, 1, -1))
-	let wantFail = emitConst(&cg, mir.TBool, ((seed%2)+2)%2)
+	let wantFail = emitConst(&cg, mir.TBool, (((seed+seed/32)%2)+2)%2)
 	let lFail = newLbl(&cg)
 	let lOk = newLbl(&cg)
 	emitBranch(&cg, wantFail, lFail, lOk)
@@ -509,9 +509,10 @@ func GenMutCall(seed int, size int) mir.Program {
 	emitMoveTo(&fg, out, flSum1)
 	emitLabel(&fg, lJoin)
 
-	let finalOut = emitBin(&fg, mir.BAdd, out, kStep)
-	markUse(&fg, finalOut)
-	emitIns(&fg, insOf(mir.ORet, -1, finalOut, -1, -1))
+	let out1 = emitBin(&fg, mir.BAdd, out, kStep)
+	let out2 = emitBin(&fg, mir.BAdd, out1, argc)
+	markUse(&fg, out2)
+	emitIns(&fg, insOf(mir.ORet, -1, out2, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
 	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
@@ -567,6 +568,9 @@ law MutCallPreSSARCBalances() {
 		if Verify(p).Len() != 0 {
 			return false
 		}
+		if mir.Verify(p, 0).Len() == 0 || mir.Verify(p, 1).Len() == 0 {
+			return false
+		}
 		let live = LivenessStats(p)
 		if live.DeadLocals != 0 || live.LiveAcrossCalls < 2 {
 			return false
@@ -579,7 +583,11 @@ law MutCallPreSSARCBalances() {
 		if !SameOutcome(plainO, RunInterp(ssa)) {
 			return false
 		}
-		let (o, st) = rcCheckedOutcome(rc.Insert(p))
+		let rcPre = rc.Insert(p)
+		if Verify(rcPre).Len() != 0 {
+			return false
+		}
+		let (o, st) = rcCheckedOutcome(rcPre)
 		if o.Kind != interp.RValue || st.LiveCells != 0 || st.Errors.Len() != 0 || !SameOutcome(o, plainO) {
 			return false
 		}

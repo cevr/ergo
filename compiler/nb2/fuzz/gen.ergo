@@ -1819,10 +1819,6 @@ func Gen(seed int, size int) mir.Program {
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 	}
 	if tier == 6 {
-		let sub6 = (((seed / 8) % 4) + 4) % 4
-		if sub6 == 3 {
-			return GenMutCall(seed/32, sz)
-		}
 		return buildCallsClosuresProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
 	let sub7 = (((seed / 8) % 4) + 4) % 4
@@ -1831,6 +1827,9 @@ func Gen(seed int, size int) mir.Program {
 	}
 	if sub7 == 2 {
 		return buildIfaceProgram(&tab, ts, strs, &r, sz, allowDefect)
+	}
+	if sub7 == 3 {
+		return GenMutCall(seed, sz)
 	}
 	let (f0, leafP1Ty) = buildLeafFunc(tab, ts, &r, sz)
 	let f1 = buildMidFunc(tab, ts, &r, sz, leafP1Ty)
