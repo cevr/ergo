@@ -469,6 +469,25 @@ func replaceAll(s string, old string, repl string) string {
 	b.AppendString(s.Slice(start, s.Len())).Text()
 }
 
+// join is Go's Join: the elements of xs with sep between each pair.
+func join(xs []string, sep string) string {
+	if xs.Len() == 0 {
+		return ""
+	}
+	let mut n = sep.Len() * (xs.Len() - 1)
+	for x in xs {
+		n = n + x.Len()
+	}
+	let mut b = MakeSlice[byte](n)
+	for i, x in xs {
+		if i > 0 {
+			b = b.AppendString(sep)
+		}
+		b = b.AppendString(x)
+	}
+	b.Text()
+}
+
 // repeat is n copies of s; a negative n is a defect, as in Go.
 func repeat(s string, n int) string {
 	if n < 0 {
@@ -580,9 +599,10 @@ law SearchAgreesWithGo(s string, ks []int, j int, k int) {
 }
 
 // SplitAgreesWithGo: split, splitN and fields cut where Go's strings
-// cuts, empty and invalid separators included.
+// cuts, empty and invalid separators included, and join puts the parts
+// back together as Go's Join does.
 law SplitAgreesWithGo(s string, ks []int, j int, n int) {
-	assert parts(split(mix(s, ks), pick(j)))+parts(splitN(mix(s, ks), pick(j), n%6))+parts(fields(mix(s, ks))) == parts(strings.Split(mix(s, ks), pick(j)))+parts(SplitN(mix(s, ks), pick(j), n%6))+parts(strings.Fields(mix(s, ks)))
+	assert parts(split(mix(s, ks), pick(j)))+parts(splitN(mix(s, ks), pick(j), n%6))+parts(fields(mix(s, ks)))+q(join(split(mix(s, ks), pick(n)), pick(j))) == parts(strings.Split(mix(s, ks), pick(j)))+parts(SplitN(mix(s, ks), pick(j), n%6))+parts(strings.Fields(mix(s, ks)))+q(Join(strings.Split(mix(s, ks), pick(n)), pick(j)))
 	true
 }
 

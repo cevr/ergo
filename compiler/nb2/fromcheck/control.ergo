@@ -9,6 +9,8 @@ import strings
 // lowerBody lowers a function's body: its statements, and its tail as the
 // result unless the result is unit.
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	// touched for POLY: the capture guard (closures.ergo).
+	try captureGuard(fb, body)
 	if fb.result == mir.TUnit {
 		try stmt(pb, fb, body)
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))

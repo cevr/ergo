@@ -1,0 +1,14 @@
+{
+  "about": "FAIL-EXPLICIT: the rewrite tool spells fail exactly at the exits the checker classifies as failures (q106).",
+  "mutants": [
+    {
+      "name": "failexplicit-success-sites",
+      "origin": "wf10 FAIL-EXPLICIT",
+      "file": "scripts/failexplicit/main.go",
+      "from": "if !decided || value {",
+      "to": "if !decided {",
+      "rule": "A returned or yielded error value the checker classifies as the success value stays a return.",
+      "killers": ["scripts/failexplicit:TestSitesAreTheCheckersFailures"]
+    }
+  ]
+}

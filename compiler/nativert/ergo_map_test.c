@@ -439,6 +439,61 @@ static void law_desc_redacted_format(void) {
     LAW("RedactedDescNeverRenders (plain string)", 0, n_str == 5 && __builtin_memcmp(buf, "alice", 5u) == 0);
 }
 
+static void law_desc_nested_closure(void) {
+    static const ErgoTypeRef clo_cap_refs[1] = {{0u, ERGO_REF_CLOSURE, NULL}};
+    static const ErgoTypeDesc clo_cap_desc = {
+        93u, 8u, 8u, 1u, 0u, clo_cap_refs, NULL, NULL, NULL
+    };
+
+    /* 1. Nested closures (and coerceClosure's 1-capture cell): outer -> inner -> ErgoStr.
+       Dup outer's capture, share outer (propagates SHARED to inner and string),
+       drop outer, verify inner still alive, drop inner -> 0 live blocks. */
+    for (int k = 0; k < 8; k++) {
+        uint8_t *inner = (uint8_t *)ergo_rc_alloc(24u + sizeof(ErgoStr), 0u, 0u);
+        __builtin_memset(inner, 0, 24u);
+        ((const ErgoTypeDesc **)inner)[2] = &ergo_desc_string;
+        ErgoStr s = str_of((uint64_t)(k + 1), 'c');
+        __builtin_memcpy(inner + 24u, &s, sizeof(ErgoStr));
+
+        uint8_t *outer = (uint8_t *)ergo_rc_alloc(24u + sizeof(void *), 0u, 0u);
+        __builtin_memset(outer, 0, 24u);
+        ((const ErgoTypeDesc **)outer)[2] = &clo_cap_desc;
+        __builtin_memcpy(outer + 24u, &inner, sizeof(void *));
+
+        /* Hold a second reference to inner via descriptor dup. */
+        void *alias = inner;
+        ergo_desc_dup(&clo_cap_desc, &alias);
+        LAW("NestedClosureSharePropagates", k, ergo_closure_share(outer) == 1u);
+        LAW("NestedClosureShareInner", k, (ergo_rc_flags(inner) & ERGO_RC_FLAG_SHARED) != 0u);
+        LAW("NestedClosureShareString", k, (ergo_rc_flags(s.ptr) & ERGO_RC_FLAG_SHARED) != 0u);
+        LAW("NestedClosureShareIdempotent", k, ergo_closure_share(outer) == 0u);
+
+        ergo_closure_drop(outer);
+        LAW("NestedClosureAliasAlive", k, ergo_rc_count(alias) == 1u);
+        ergo_closure_drop(alias);
+    }
+
+    /* 2. Slice of closures capturing counted strings, plus a closure with NULL desc
+       and a NULL closure pointer. */
+    ErgoSlice sl = {NULL, 0, 0};
+    for (int k = 0; k < 4; k++) {
+        uint8_t *c = (uint8_t *)ergo_rc_alloc(24u + sizeof(ErgoStr), 0u, 0u);
+        __builtin_memset(c, 0, 24u);
+        ((const ErgoTypeDesc **)c)[2] = &ergo_desc_string;
+        ErgoStr s = str_of((uint64_t)(100 + k), 's');
+        __builtin_memcpy(c + 24u, &s, sizeof(ErgoStr));
+        sl = ergo_slice_append(sl, &clo_cap_desc, &c, 1);
+    }
+    uint8_t *plain = (uint8_t *)ergo_rc_alloc(24u, 0u, 0u);
+    __builtin_memset(plain, 0, 24u);
+    sl = ergo_slice_append(sl, &clo_cap_desc, &plain, 1);
+    void *nil_clo = NULL;
+    sl = ergo_slice_append(sl, &clo_cap_desc, &nil_clo, 1);
+    ergo_rc_drop_elems(sl.ptr, &clo_cap_desc);
+    ergo_closure_drop(NULL);
+    LAW("NestedClosureShareNull", 0, ergo_closure_share(NULL) == 0u);
+}
+
 int main(void) {
     law_map_bounds();
     law_slice_append_shared_keeps_cap();
@@ -448,6 +503,7 @@ int main(void) {
     law_desc_drop();
     law_desc_union();
     law_desc_redacted_format();
+    law_desc_nested_closure();
     ErgoAllocStats st = ergo_alloc_stats();
     if (st.live_blocks != 0u) {
         OUT_LIT("FAIL ergo_map_test: blocks left live: ");
