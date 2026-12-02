@@ -107,6 +107,19 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 				j = k
 			}
 		}
+		if j < 0 && fb.isLaw && fb.result == mir.TBool {
+			// A failure that escapes a law refutes it: the law is false.
+			let iv = constInt(fb, mir.TInt, i)
+			let c = newLocal(fb, mir.TBool)
+			emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+			let hit = newLabel(fb)
+			let miss = newLabel(fb)
+			emit(fb, ins(mir.OBranch, -1, c, hit, miss))
+			label(fb, hit)
+			emit(fb, ins(mir.ORet, -1, constInt(fb, mir.TBool, 0), -1, -1))
+			label(fb, miss)
+			continue
+		}
 		if j < 0 {
 			return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
 		}

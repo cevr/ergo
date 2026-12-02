@@ -109,7 +109,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
-		let key = pb.paths[at] + "." + name + argKey(pb, subst)
+		// A non-generic type is one type whatever function it is read in:
+		// the enclosing instance's arguments are no part of its key.
+		let key = pb.paths[at] + "." + name + (if slices.Contains(d.K.Kinds.Names, name) { argKey(pb, subst) } else { "" })
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}
@@ -235,7 +237,7 @@ func sliceOfArray(pb mut Pb, t int) int {
 // isHandleType is whether the extern go type q (path.Name) lowers as a
 // mir handle: the runtime types of NB2-EXTERN whose operations nb2 maps
 // to runtime symbols (handles.ergo).
-func isHandleType(q string) bool { q == "sync.Ref" }
+func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" }
 
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when
