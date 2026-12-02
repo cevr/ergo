@@ -909,6 +909,7 @@ func (e *encoder) encPtrRangeStmt(v *RangeStmt) {
 func (e *encoder) encFieldsReturnStmt(v *ReturnStmt) {
 	e.encPos(v.Return)
 	e.encT2(v.Results)
+	e.encT4(v.Fail)
 }
 
 func (e *encoder) encReturnStmt(v ReturnStmt) { e.encFieldsReturnStmt(&v) }
@@ -2908,6 +2909,7 @@ func (d *decoder) decPtrRangeStmt() *RangeStmt {
 func (d *decoder) decFieldsReturnStmt(v *ReturnStmt) {
 	v.Return = d.decPos()
 	v.Results = d.decT2()
+	v.Fail = d.decT4()
 }
 
 func (d *decoder) decReturnStmt() (v ReturnStmt) {

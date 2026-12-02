@@ -1,6 +1,7 @@
 {
   "about": "compiler/syntax: the scanner (S2a, SL5) and the tree and parser (S2b, SL6). TestScanAgreesWithGo and TestParseAgreesWithGo (internal/stage0/syntax, in process through internal/linked/syntax) kill a row that names them; a gap names the law that kills the rest. Paths are from the repository root.",
   "mutants": [
+    {"name":"parse-fail-is-return","origin":"wf10 FAIL-EXPLICIT","file":"compiler/syntax/parse_expr.ergo","decl":"parseFail","from":"\trow(&p.t, KReturnStmt, uint32(f), some(x), uint32(1))\n","to":"\trow(&p.t, KReturnStmt, uint32(f), some(x), uint32(0))\n","rule":"fail e parses as a return row marked fail (b = 1), so the checkers fail with e: nb2agree's failstmt (build(200) fails) kills it.","killers":[],"gap":"not-run-crunch"},
     {
       "name": "scan-semi-after-rparen",
       "origin": "wf10 S2a (SL5)",

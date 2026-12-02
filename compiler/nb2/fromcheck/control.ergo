@@ -34,6 +34,18 @@ func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
 	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
 }
 
+// failLocal fails the function with l, a failure of its fails row.
+func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let have = fb.locals[l]
+	for i, f in fb.failset {
+		if have == f {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			return
+		}
+	}
+	refuse("fail: \(pb.tab.Types[have].Name) is not in the fails row")
+}
+
 // valueOf is the value of the statement or expression n, as want (-1:
 // its own type): a block's tail, an if's or a match's arm.
 func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
@@ -167,6 +179,13 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case syntax.ReturnStmt as r:
 		match dense.Unpack(r.Result) {
 		case option.Some as x:
+			if r.Fail {
+				// fail e (q106; touched for FAIL-EXPLICIT, a seam for CORE):
+				// the function fails with e whatever its result type is.
+				let v = try lowerExpr(pb, fb, x.Value, -1)
+				try failLocal(pb, fb, v)
+				return
+			}
 			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
 			let v = try lowerExpr(pb, fb, x.Value, want)
 			try retValue(pb, fb, v)
