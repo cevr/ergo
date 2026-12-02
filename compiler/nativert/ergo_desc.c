@@ -214,6 +214,54 @@ static int slice_itoa(int64_t v, char *out) {
     return k;
 }
 
+static int64_t desc_fmt_bytes(const uint8_t *src, int64_t n, uint8_t *buf, int64_t cap) {
+    if (buf != NULL && cap > 0) {
+        int64_t take = n < cap ? n : cap;
+        if (take > 0) {
+            __builtin_memcpy(buf, src, (size_t)take);
+        }
+    }
+    return n;
+}
+
+int64_t ergo_desc_format(const ErgoTypeDesc *d, const void *v, uint8_t *buf, int64_t cap) {
+    if (d == NULL) {
+        return desc_fmt_bytes((const uint8_t *)"<nil>", 5, buf, cap);
+    }
+    if ((d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {
+        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);
+    }
+    if (v == NULL) {
+        return desc_fmt_bytes((const uint8_t *)"<nil>", 5, buf, cap);
+    }
+    if (d->id == 1u) {
+        char tmp[24];
+        int64_t n = (int64_t)slice_itoa(*(const int64_t *)v, tmp);
+        return desc_fmt_bytes((const uint8_t *)tmp, n, buf, cap);
+    }
+    if (d->id == 2u) {
+        char tmp[24];
+        int64_t n = (int64_t)slice_itoa((int64_t)(*(const uint8_t *)v), tmp);
+        return desc_fmt_bytes((const uint8_t *)tmp, n, buf, cap);
+    }
+    if (d->id == 3u) {
+        if (*(const uint8_t *)v != 0u) {
+            return desc_fmt_bytes((const uint8_t *)"true", 4, buf, cap);
+        }
+        return desc_fmt_bytes((const uint8_t *)"false", 5, buf, cap);
+    }
+    if (d->id == 5u) {
+        const ErgoStr *s = (const ErgoStr *)v;
+        return desc_fmt_bytes(s->ptr, s->len, buf, cap);
+    }
+    if (d->nrefs == 1u && (d->refs[0].kind & 0xffu) == ERGO_REF_IFACE && d->refs[0].offset == 0u) {
+        const ErgoTypeDesc *inner = *(const ErgoTypeDesc *const *)v;
+        const void *box = *(const void *const *)((const uint8_t *)v + 8u);
+        return ergo_desc_format(inner, box, buf, cap);
+    }
+    return desc_fmt_bytes((const uint8_t *)"{...}", 5, buf, cap);
+}
+
 /* Go's message: "slice bounds out of range [:j] with capacity c" when j
    passes the capacity, else "[i:j]". */
 static __attribute__((noreturn, cold)) void slice_bounds(int64_t i, int64_t j, int64_t cap) {

@@ -415,6 +415,30 @@ static void law_slice_append_shared_keeps_cap(void) {
     ergo_rc_drop_elems(sub2.ptr, &ergo_desc_string);
 }
 
+static void law_desc_redacted_format(void) {
+    static const ErgoTypeRef r_refs[1] = {{0u, ERGO_REF_CELL, NULL}};
+    static const ErgoTypeDesc redacted_desc = {
+        91u, 8u, 8u, 1u, ERGO_DESC_FLAG_REDACTED, r_refs, NULL, NULL, NULL
+    };
+    static const ErgoTypeRef iface_refs[1] = {{0u, ERGO_REF_IFACE, NULL}};
+    static const ErgoTypeDesc iface_desc = {
+        92u, 16u, 8u, 1u, 0u, iface_refs, NULL, NULL, NULL
+    };
+    const char *secret = "TOP-SECRET-999";
+    uint8_t buf[32];
+    int64_t n = ergo_desc_format(&redacted_desc, &secret, buf, 32);
+    LAW("RedactedDescNeverRenders (direct len)", 0, n == 10);
+    LAW("RedactedDescNeverRenders (direct text)", 0, __builtin_memcmp(buf, "<redacted>", 10u) == 0);
+    int64_t n_null = ergo_desc_format(&redacted_desc, NULL, buf, 32);
+    LAW("RedactedDescNeverRenders (null payload)", 0, n_null == 10 && __builtin_memcmp(buf, "<redacted>", 10u) == 0);
+    const void *iface_val[2] = {&redacted_desc, &secret};
+    int64_t n_iface = ergo_desc_format(&iface_desc, iface_val, buf, 32);
+    LAW("RedactedDescNeverRenders (iface)", 0, n_iface == 10 && __builtin_memcmp(buf, "<redacted>", 10u) == 0);
+    ErgoStr plain = {(const uint8_t *)"alice", 5};
+    int64_t n_str = ergo_desc_format(&ergo_desc_string, &plain, buf, 32);
+    LAW("RedactedDescNeverRenders (plain string)", 0, n_str == 5 && __builtin_memcmp(buf, "alice", 5u) == 0);
+}
+
 int main(void) {
     law_map_bounds();
     law_slice_append_shared_keeps_cap();
@@ -423,6 +447,7 @@ int main(void) {
     law_slices();
     law_desc_drop();
     law_desc_union();
+    law_desc_redacted_format();
     ErgoAllocStats st = ergo_alloc_stats();
     if (st.live_blocks != 0u) {
         OUT_LIT("FAIL ergo_map_test: blocks left live: ");
