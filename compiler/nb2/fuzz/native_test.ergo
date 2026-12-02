@@ -38,7 +38,7 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
 		assert report == ""
 	}
-	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed >= 940 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Refused == 0
+	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
 }
 
 // AdmittedLawProgramsAgreeWhenEmitted: runs all 5 admitted std/slices and
