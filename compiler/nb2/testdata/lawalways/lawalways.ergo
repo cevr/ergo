@@ -1,0 +1,12 @@
+// Package lawalways is the oracle of always in a law body (wf10
+// NB2-FRONT-CORE r4): nb2 lowers always e as the Go route's harness
+// checks it, so a law whose always holds on every case holds, and one
+// whose always fails on a case is refuted ("always failed at …").
+
+func double(n int) int { n + n }
+
+// DoubleIsEven: always holds on every case.
+law DoubleIsEven(n int) {
+	always double(n) % 2 == 0
+	double(n) - n == n
+}

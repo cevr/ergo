@@ -24,6 +24,7 @@
 typedef struct ErgoSet {
     ErgoDropFn drop;
     const ErgoTypeDesc *fail;
+    int64_t poff;
     uint32_t closed;
     uint32_t failed;
 } ErgoSet;
@@ -46,8 +47,34 @@ _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
 
 #define TASK_DEFECT(lit) task_defect((const uint8_t *)(lit), (int64_t)(sizeof(lit) - 1u))
 
-/* A buffer a closure's value or failure of up to n bytes is written in. */
-static uint8_t *task_buf(uint64_t n) { return (uint8_t *)ergo_alloc((size_t)((n + 15u) & ~(uint64_t)15u) + 16u); }
+/* A zeroed buffer a closure's value or failure of up to n bytes is
+   written in. */
+static uint8_t *task_buf(uint64_t n) {
+    size_t sz = (size_t)((n + 15u) & ~(uint64_t)15u) + 16u;
+    uint8_t *b = (uint8_t *)ergo_alloc(sz);
+    for (size_t i = 0; i < sz; i++) {
+        b[i] = 0;
+    }
+    return b;
+}
+
+/* The failure E (size bytes) at dst of the closure failure raw that a
+   boxed entry wrote with tag (failure tag - 1 of the closure's own set):
+   when E is a union (poff >= 0) its tag byte is byte tag - 1 of tags (the
+   index of that failure's type among E's variants, compiler/nb2/emit's
+   taskTags) and the failure is its payload at poff; else E is that one
+   failure, as it is. */
+static void task_fail_as(uint8_t *dst, const uint8_t *raw, int64_t tag, uint64_t tags, int64_t poff, uint64_t size) {
+    if (poff < 0) {
+        task_copy(dst, raw, size);
+        return;
+    }
+    for (uint64_t i = 0; i < size; i++) {
+        dst[i] = 0;
+    }
+    dst[0] = (uint8_t)(tags >> (8u * (uint64_t)(tag - 1)));
+    task_copy(dst + poff, raw, size - (uint64_t)poff);
+}
 
 void ergo_set_drop_payload(void *h) {
     ErgoSet *s = (ErgoSet *)h;
@@ -56,19 +83,20 @@ void ergo_set_drop_payload(void *h) {
     }
 }
 
-void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind) {
+void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind, int64_t poff) {
     if (kind != 0) {
         TASK_DEFECT("fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)\n");
     }
     ErgoSet *s = (ErgoSet *)ergo_rc_alloc((uint64_t)SET_FAIL + fail->size, 0u, ERGO_RC_FLAG_SHARED);
     s->drop = ergo_set_drop_payload;
     s->fail = fail;
+    s->poff = poff;
     s->closed = 0u;
     s->failed = 0u;
     return s;
 }
 
-int64_t ergo_set_go(void *h, void *body) {
+int64_t ergo_set_go(void *h, void *body, uint64_t tags) {
     ErgoSet *s = (ErgoSet *)h;
     if (s->closed != 0u) {
         return 1;
@@ -78,11 +106,14 @@ int64_t ergo_set_go(void *h, void *body) {
     if (tag != 0) {
         s->closed = 1u;
         if (s->failed == 0u) {
-            task_copy(set_fail(s), buf, s->fail->size);
+            task_fail_as(set_fail(s), buf, tag, tags, s->poff, s->fail->size);
             (void)ergo_desc_share(s->fail, set_fail(s));
             s->failed = 1u;
         } else {
-            ergo_desc_drop(s->fail, buf);
+            uint8_t *e = task_buf(s->fail->size);
+            task_fail_as(e, buf, tag, tags, s->poff, s->fail->size);
+            ergo_desc_drop(s->fail, e);
+            ergo_free(e);
         }
     }
     ergo_free(buf);
@@ -135,14 +166,21 @@ void ergo_task_drop_payload(void *h) {
     }
 }
 
-void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
+void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
     uint64_t n = t->size > e->size ? t->size : e->size;
     ErgoTask *k = (ErgoTask *)ergo_rc_alloc((uint64_t)TASK_BUF + n + 16u, 0u, ERGO_RC_FLAG_SHARED);
     k->drop = ergo_task_drop_payload;
     k->t = t;
     k->e = e;
     k->taken = 0u;
-    k->tag = ergo_call_closure(body, NULL, task_held(k));
+    uint8_t *buf = task_buf(n);
+    k->tag = ergo_call_closure(body, NULL, buf);
+    if (k->tag == 0) {
+        task_copy(task_held(k), buf, t->size);
+    } else {
+        task_fail_as(task_held(k), buf, k->tag, tags, poff, e->size);
+    }
+    ergo_free(buf);
     return k;
 }
 
@@ -172,7 +210,7 @@ void ergo_task_value(void *out, void *h) {
    failure tag), the slice at s_off, the first failure (fail_size bytes) at
    e_off, after which no call starts and the values made so far are
    dropped. An element is f's to take over, so it is dup'd from xs. */
-void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size) {
+void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff) {
     if (limit < 1) {
         uint8_t msg[96];
         int64_t n = 0;
@@ -216,7 +254,7 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
             if (acc.ptr != NULL) {
                 ergo_rc_drop_elems(acc.ptr, b);
             }
-            task_copy((uint8_t *)out + e_off, buf, fail_size);
+            task_fail_as((uint8_t *)out + e_off, buf, tag, tags, poff, fail_size);
             *(int64_t *)out = tag;
             ergo_free(arg);
             ergo_free(buf);

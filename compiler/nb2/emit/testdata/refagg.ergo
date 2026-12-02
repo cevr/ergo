@@ -1,0 +1,56 @@
+// refagg: sync.Ref handles shared and aliased through aggregates and
+// generics: a Ref in a record copied twice, in a slice, in a Map, in a
+// union payload, and a generic function updating every Ref of a slice;
+// every copy is the same cell. refowed adds a Ref of a Ref and a method
+// call on a value a Ref gives.
+import sync
+
+type Box { r sync.Ref[int], tag string }
+
+type Holder = Empty | Full
+
+type Empty {}
+
+type Full { b Box }
+
+func bumpAll[T](rs []sync.Ref[T], f func(T) T) {
+	for r in rs {
+		r.Update(f)
+	}
+}
+
+func total(rs []sync.Ref[int]) int {
+	let mut t = 0
+	for r in rs {
+		t = t * 10 + r.Get()
+	}
+	t
+}
+
+func through(h Holder) int {
+	match h {
+	case Empty:
+		-1
+	case Full as f:
+		f.b.r.Update(func(v int) int { v + 100 })
+		f.b.r.Get()
+	}
+}
+
+func Main(argc int) string {
+	let a = sync.NewRef(argc)
+	let b = Box{r: a, tag: "b"}
+	let c = b
+	c.r.Set(7)
+	let rs = []sync.Ref[int]{a, sync.NewRef(2), b.r}
+	bumpAll(rs, func(v int) int { v * 3 })
+	let m = Map[string, sync.Ref[int]]{}.Put("x", a)
+	let viaMap = match m.Get("x") {
+	case Some as s:
+		s.Value.Get()
+	case None:
+		-1
+	}
+	let h = through(Full{b: c})
+	"\(a.Get()) \(b.r.Get()) \(total(rs)) \(viaMap) \(h)\n"
+}

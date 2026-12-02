@@ -15,8 +15,20 @@ func Executable(p mir.Program) []byte fails NotEmitted { try Linked(p, [][]byte{
 // ergo_rt_init before main, and main flushes held standard output before
 // it returns. An empty rt links p alone, with objfmt's start.
 func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try linkedWith(p, rt, false, false)
+}
+
+// LinkedRC is Linked for a program whose RC operations were inserted by
+// rc.Insert (rcMode = true). When checkLeak is true, a non-defect exit
+// drops Main's result and counted globals and asserts
+// ergo_alloc_stats().live_blocks == 0 (touched for NB2-RC-NATIVE).
+func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	try linkedWith(p, rt, true, checkLeak)
+}
+
+func linkedWith(p mir.Program, rt [][]byte, rcMode bool, checkLeak bool) []byte fails NotEmitted {
 	let withRt = rt.Len() > 0
-	let prog = try Object(p, withRt)
+	let prog = try objectWith(p, withRt, rcMode, checkLeak)
 	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
 	case objfmt.ObjError as o:
 		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
@@ -34,7 +46,12 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 // flushes first). Scoring how much of a program emits reads this, so a
 // runtime call is no link failure there.
 func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
+	try objectWith(p, withRt, false, false)
+}
+
+func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
 	let mut c = newCtx(p)
+	c.rcMode = rcMode
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	if withRt {
@@ -77,7 +94,7 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	}
 	c.fn = p.Entry
 	let mut a = objfmt.NewAmd64Asm()
-	try entryMain(&c, &a, withRt)
+	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	try place(&c, &a, mainAt)
 	objfmt.WriteELF64(c.Obj) catch {
@@ -196,6 +213,10 @@ let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x
 // argc as it arrived, flushes the runtime's held standard output when
 // the runtime is linked, and writes an int or string result.
 func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
+	try entryMainWith(c, e, flush, false)
+}
+
+func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak bool) fails NotEmitted {
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
 	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
@@ -212,7 +233,8 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 		return refuse(*c, "entry", "a Main(argc) that fails")
 	}
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
-	e.Enter(uint32(48))
+	let frame = if checkLeak { uint32(96) } else { uint32(48) }
+	e.Enter(frame)
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
@@ -229,16 +251,18 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 		}
 	}
 	e.Call(c.fnSyms[c.P.Entry])
-	if flush {
+	if flush || (isStr && c.rcMode) {
 		e.Store(c.regs.rets[0], c.regs.frame, -40, 8)
 		e.Store(c.regs.rets[1], c.regs.frame, -48, 8)
+	}
+	if flush {
 		e.Call(rtSym(c, "ergo_stdout_flush"))
 		e.Load(c.regs.rets[0], c.regs.frame, -40, 8, false)
 		e.Load(c.regs.rets[1], c.regs.frame, -48, 8, false)
 	}
 	let write = c.Obj.EnsureUndefSym("write")
 	if f.Fails.Len() > 0 {
-		try failReport(c, e, f, s, write)
+		try failReport(c, e, f, s, write, frame)
 	}
 	if isStr {
 		e.Move(c.regs.args[2], c.regs.rets[1])
@@ -255,8 +279,32 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	} else if isInt {
 		writeInt(e, c.regs, write, 1, true, true)
 	}
+	if c.rcMode {
+		// touched for NB2-RC-NATIVE: drop Main's result and counted globals, then check live_blocks == 0.
+		if isStr {
+			e.Load(c.regs.args[0], c.regs.frame, -40, 8, false)
+			e.MoveImm(c.regs.args[1], uint64(0))
+			e.Call(rtSym(c, "ergo_rc_drop"))
+		}
+		for gi, gTy in c.P.Globals {
+			if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
+				try rcEmitDropAtSym(c, e, c.GlobalSyms[gi], gTy, 0)
+			}
+		}
+		if checkLeak {
+			e.AddrOf(c.regs.args[0], c.regs.frame, -96)
+			e.Call(rtSym(c, "ergo_alloc_stats"))
+			let t = scratch(*c, 0)
+			e.Load(t, c.regs.frame, -96, 8, false)
+			let ok = e.Label()
+			e.CompareImm(t, 0)
+			e.JumpIf(objfmt.CondEq, ok)
+			defect(c, e, "fatal error: rc: live blocks at exit")
+			e.Place(ok)
+		}
+	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
-	e.Leave(uint32(48))
+	e.Leave(frame)
 }
 
 // authorities is whether every parameter of f is an authority: the
@@ -349,7 +397,7 @@ func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32, fd int, newline b
 // other failure "error: Name{Label:value ...}" on standard error and
 // status 1. It falls through when the tag in RetReg(0) is 0. The payload
 // is in RetReg(1) or, for a buffer shape, at the stack register.
-func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32) fails NotEmitted {
+func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32) fails NotEmitted {
 	let r = c.regs
 	let ok = e.Label()
 	e.CompareImm(r.rets[0], 0)
@@ -384,11 +432,20 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 			writeText(c, e, 2, "}\n", write)
 			e.MoveImm(r.rets[0], uint64(1))
 		}
-		e.Leave(uint32(48))
+		e.Leave(frame)
 		e.Place(next)
 	}
 	e.Trap()
 	e.Place(ok)
+}
+
+// handleShown is how runtime/v1's report shows a field holding a runtime
+// handle or a secret (sync.Ref, queue.Queue, config.Redacted): its type's
+// name without package or type arguments, never what it holds.
+func handleShown(name string) string {
+	let br = strings.Index(name, "[")
+	let base = if br < 0 { name } else { name[0:br] }
+	base[strings.LastIndex(base, ".")+1:base.Len()]
 }
 
 // exitReport writes os.Exit's Message and a newline when it is not empty
@@ -471,21 +528,7 @@ func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int
 		writeText(c, e, 2, "false", write)
 		e.Place(done)
 	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
-		let dSym = try TypeDescSym(c, ty)
-		e.AddrSym(r.args[0], dSym, uint64(0))
-		e.AddrOf(r.args[1], base, at)
-		e.AddrOf(r.args[2], r.frame, -32)
-		e.MoveImm(r.args[3], uint64(32))
-		e.Call(rtSym(c, "ergo_desc_format"))
-		let okLen = e.Label()
-		e.CompareImm(r.rets[0], 32)
-		e.JumpIf(objfmt.CondLe, okLen)
-		e.MoveImm(r.rets[0], uint64(32))
-		e.Place(okLen)
-		e.Move(r.args[2], r.rets[0])
-		e.AddrOf(r.args[1], r.frame, -32)
-		e.MoveImm(r.args[0], uint64(2))
-		e.Call(write)
+		writeText(c, e, 2, "<" + handleShown(lt.Name) + ">", write)
 	} else {
 		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
 	}

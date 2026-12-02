@@ -63,6 +63,12 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		return mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KParam, Name: "P\(i)", Key: "param\(i)"})
 	}
+	if kind == store.KSelf {
+		if pb.self < 0 {
+			return refuse("type: Self with no provider bound (the law runner binds it: self-laws-contract.md)")
+		}
+		return pb.self
+	}
 	if kind == store.KTuple {
 		let mut ts = []int{}
 		for o in store.OperandsOf(s, t) {

@@ -46,7 +46,7 @@ func main() needs Console {
 			Console.Println("nb2stage: refused: " + r.Why)
 			return
 		}
-		backend.Direct.Build(p, "hello/hello") catch {
+		backend.Direct.Build(p, "hello/hello", "") catch {
 		case backend.Refused as r:
 			Console.Println("nb2stage: refused: " + r.Why)
 			return

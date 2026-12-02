@@ -1130,7 +1130,8 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		let (st, out, err) = try runNativeRt("td_redacted_report", prog, rt)
 		assert st == 1
 		assert out == ""
-		assert err == "error: AuthErr{User:alice Secret:<redacted> Token:<redacted>}\n"
+		// touched for E1: runtime/v1's report names the secret's type, as the Go route prints it.
+		assert err == "error: AuthErr{User:alice Secret:<Redacted> Token:<Redacted>}\n"
 		assert !strings.Contains(err, "SUPER-SECRET-TOKEN")
 	}
 }
