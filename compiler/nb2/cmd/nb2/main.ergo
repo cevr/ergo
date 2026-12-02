@@ -634,6 +634,9 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		if path == "prelude" {
 			continue
 		}
+		if verbose {
+			io.Stdout.Println("lowering package \(path)")
+		}
 		let c = fromcheck.Package(&pb, at) catch {
 		case fromcheck.Refused as rf:
 			io.Stdout.Println("package \(path): \(rf.Why)")
