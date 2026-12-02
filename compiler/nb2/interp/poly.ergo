@@ -100,8 +100,15 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		// The interpreter's standard output is a buffer, never a terminal.
 		IntV(0)
 	case "ergo_fs_read_file":
-		let (t, e) = try hostFile(m.Files, args[0].S)
-		V{..unit(), Xs: []V{V{..unit(), S: t}, IntV(e)}}
+		let a = try hostFile(m.Files, name, args[0].S)
+		V{..unit(), Xs: []V{V{..unit(), S: a.Text}, IntV(a.Errno)}}
+	case "ergo_fs_read_dir":
+		let a = try hostFile(m.Files, name, args[0].S)
+		let mut ns = []V{}
+		for s in a.Names {
+			ns = ns.Append(V{..unit(), S: s})
+		}
+		V{..unit(), Xs: []V{V{..unit(), Xs: ns}, IntV(a.Errno)}}
 	case "ergo_std_find_substring":
 		IntV(strings.Index(args[0].S, args[1].S))
 	case "ergo_std_count_substring":

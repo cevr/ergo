@@ -12,21 +12,22 @@ import strings
 // its host answers, so the rerun observes what one run with the host
 // would.
 
-// HostFile is a host file a host entry read: its path, its text and the
-// errno of the read (0 on success).
-type HostFile { Path string, Text string, Errno int }
+// HostFile is a host answer a host entry read: the runtime symbol (Op)
+// and path it answers, its text (a read file) or names (a read
+// directory), and the errno of the call (0 on success).
+type HostFile { Op string, Path string, Text string, Names []string, Errno int }
 
 let hostAsk = "nb2 interp: a host read of "
 
-// hostFile is the read of path among files, or the refusal that asks a
-// host entry for it.
-func hostFile(files []HostFile, path string) (string, int) fails Defect {
+// hostFile is the answer of runtime symbol op on path among files, or the
+// refusal that asks a host entry for it.
+func hostFile(files []HostFile, op string, path string) HostFile fails Defect {
 	for f in files {
-		if f.Path == path {
-			return (f.Text, f.Errno)
+		if f.Op == op && f.Path == path {
+			return f
 		}
 	}
-	Defect{Msg: hostAsk + path}
+	Defect{Msg: hostAsk + op + " " + path}
 }
 
 // RunHost is Run of p on args with the host's files: the machine (its Out
@@ -41,8 +42,11 @@ func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.File
 		if r.Kind != RDefect || !strings.HasPrefix(r.Msg, hostAsk) {
 			return (m, r)
 		}
-		let path = r.Msg[hostAsk.Len():r.Msg.Len()]
-		files = files.Append(readHost(path))
+		let ask = r.Msg[hostAsk.Len():r.Msg.Len()]
+		let sp = strings.Index(ask, " ")
+		let op = ask[0:sp]
+		let path = ask[sp+1 : ask.Len()]
+		files = files.Append(if op == "ergo_fs_read_dir" { readDirHost(path) } else { readHost(path) })
 	}
 	(New(p, steps), defect("unreachable"))
 }
@@ -51,15 +55,31 @@ func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.File
 // gives: std fs's errnoFails inverted (NotFound ENOENT, Denied EACCES,
 // Failed the errno whose text its reason is).
 func readHost(path string) HostFile needs fs.Files {
+	let none = HostFile{Op: "ergo_fs_read_file", Path: path, Text: "", Names: []string{}, Errno: 0}
 	let t = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return HostFile{Path: path, Text: "", Errno: 2}
+		return HostFile{..none, Errno: 2}
 	case fs.Denied:
-		return HostFile{Path: path, Text: "", Errno: 13}
+		return HostFile{..none, Errno: 13}
 	case fs.Failed as f:
-		return HostFile{Path: path, Text: "", Errno: errnoOf(f.Reason)}
+		return HostFile{..none, Errno: errnoOf(f.Reason)}
 	}
-	HostFile{Path: path, Text: t, Errno: 0}
+	HostFile{..none, Text: t}
+}
+
+// readDirHost is the host's read of directory path: its names in order,
+// as Go's os.ReadDir, and the errno.
+func readDirHost(path string) HostFile needs fs.Files {
+	let none = HostFile{Op: "ergo_fs_read_dir", Path: path, Text: "", Names: []string{}, Errno: 0}
+	let names = fs.Files.ReadDir(path) catch {
+	case fs.NotFound:
+		return HostFile{..none, Errno: 2}
+	case fs.Denied:
+		return HostFile{..none, Errno: 13}
+	case fs.Failed as f:
+		return HostFile{..none, Errno: errnoOf(f.Reason)}
+	}
+	HostFile{..none, Names: names}
 }
 
 // errnoOf is the errno whose text (std os's ErrnoText) reason is, 5 (EIO)

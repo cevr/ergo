@@ -1084,9 +1084,16 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if name == "ergo_std_rune_text" {
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
 	}
-	if name == "ergo_fs_read_file" {
-		let (t, e) = try hostFile(h.files, strOfRC(h, args[0], "ext:read_file"))
-		return rv{..rvZero(), xs: []rv{allocStr(h, t), rvInt(e)}}
+	if name == "ergo_fs_read_file" || name == "ergo_fs_read_dir" {
+		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:" + name))
+		if name == "ergo_fs_read_dir" {
+			let mut ns = []rv{}
+			for s in a.Names {
+				ns = ns.Append(allocStr(h, s))
+			}
+			return rv{..rvZero(), xs: []rv{allocSlice(h, mir.TString, ns, false), rvInt(a.Errno)}}
+		}
+		return rv{..rvZero(), xs: []rv{allocStr(h, a.Text), rvInt(a.Errno)}}
 	}
 	let (modelled, pure) = try rcPure(name, args)
 	if modelled {
