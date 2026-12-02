@@ -17,6 +17,16 @@ func Run(m mut Machine, args []V) Result {
 	Call(m, m.P.Entry, args)
 }
 
+// narrow is v as a value of the type ty: a float32 holds its float rounded
+// to single precision, as every float32 result is.
+func narrow(t mir.Table, ty int, v V) V {
+	let tt = t.Types[ty]
+	if tt.Kind == mir.KFloat && tt.Size == 4 {
+		return V{..v, F: float64(float32(v.F))}
+	}
+	v
+}
+
 func isCoreOp(op uint8) bool { op == mir.OGlobal || op == mir.OSetGlobal }
 
 // stepCore runs a CORE op on the locals ls.

@@ -97,7 +97,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 		}
 		if op == mir.OConst {
 			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { V{..unit(), F: ins.F} } else { IntV(ins.K) }
+			ls[ins.D] = if k == mir.KFloat { narrow(tab, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
 		} else if op == mir.OStr {
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
@@ -107,7 +107,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			case Defect as d:
 				return defect(d.Msg)
 			}
-			ls[ins.D] = if r.S == "" && r.Xs.Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { r }
+			ls[ins.D] = if r.S == "" && r.Xs.Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { narrow(tab, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
 			let x = ls[ins.A]
 			let ty = f.Locals[ins.D]
@@ -391,12 +391,12 @@ func convert(t mir.Table, from int, to int, v V) V {
 	let tk = t.Types[to].Kind
 	if tk == mir.KFloat {
 		if fk == mir.KFloat {
-			return v
+			return narrow(t, to, v)
 		}
 		if isUnsigned64(t, from) {
-			return V{..unit(), F: float64(uint64(v.N))}
+			return narrow(t, to, V{..unit(), F: float64(uint64(v.N))})
 		}
-		return V{..unit(), F: float64(v.N)}
+		return narrow(t, to, V{..unit(), F: float64(v.N)})
 	}
 	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
 		return IntV(wrap(t, to, int(v.F)))
