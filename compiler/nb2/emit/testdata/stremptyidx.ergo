@@ -1,0 +1,6 @@
+// Adversarial oracle: empty string index at 0 (len == 0).
+func main() {
+	let s = ""
+	let i = s.Len()
+	let _ = s[i]
+}

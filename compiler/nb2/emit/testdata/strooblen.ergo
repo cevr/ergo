@@ -1,0 +1,6 @@
+// Adversarial oracle: string index at exact len.
+func main() {
+	let s = "ab"
+	let i = s.Len()
+	let _ = s[i]
+}

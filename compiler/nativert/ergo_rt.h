@@ -331,6 +331,8 @@ ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDe
 ErgoMap *ergo_map_delete(ErgoMap *m, const void *key);
 /* Iteration: the first live entry at or after i, or -1; its key and
    value, borrowed. */
+/* ergo_map_key_at and ergo_map_val_at return NULL when m is NULL or i is
+   out of range or refers to a deleted slot. */
 int64_t ergo_map_next(const ErgoMap *m, int64_t i);
 void *ergo_map_key_at(const ErgoMap *m, int64_t i);
 void *ergo_map_val_at(const ErgoMap *m, int64_t i);

@@ -1028,6 +1028,15 @@ func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string)
 	}
 	let dt = typeOf(*c, ins.D)
 	try callC(c, e, rtSym(c, symbol), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.B, Off: 0, Width: 8, Signed: true}}, NoResult)
+	let ok = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondNe, ok)
+	try callC(c, e, rtSym(c, "ergo_map_len"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.Move(c.regs.args[1], c.regs.rets[0])
+	loadTo(*c, e, c.regs.args[0], ins.B, 0, 8, true)
+	let oobSym = try ensureIndexOobSym(c)
+	e.Call(oobSym)
+	e.Place(ok)
 	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
 }
 

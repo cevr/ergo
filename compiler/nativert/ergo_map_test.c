@@ -345,7 +345,42 @@ static void law_desc_union(void) {
     }
 }
 
+static void law_map_bounds(void) {
+    uint64_t k = 7u;
+    uint64_t v = 99u;
+    LAW("MapBoundsEmptyNull", 0, ergo_map_len(NULL) == 0);
+    LAW("MapBoundsEmptyNull", 1, ergo_map_find(NULL, &k) == NULL);
+    LAW("MapBoundsEmptyNull", 2, ergo_map_delete(NULL, &k) == NULL);
+    LAW("MapBoundsEmptyNull", 3, ergo_map_next(NULL, 0) == -1);
+    LAW("MapBoundsEmptyNull", 4, ergo_map_key_at(NULL, 0) == NULL);
+    LAW("MapBoundsEmptyNull", 5, ergo_map_val_at(NULL, 0) == NULL);
+    LAW("MapBoundsEmptyNull", 6, ergo_map_key_at(NULL, -1) == NULL);
+    LAW("MapBoundsEmptyNull", 7, ergo_map_val_at(NULL, -1) == NULL);
+
+    ErgoMap *empty = ergo_map_make(&ergo_desc_int64, &ergo_desc_int64, 0);
+    LAW("MapBoundsEmptyAlloc", 0, ergo_map_key_at(empty, 0) == NULL);
+    LAW("MapBoundsEmptyAlloc", 1, ergo_map_val_at(empty, 0) == NULL);
+    LAW("MapBoundsEmptyAlloc", 2, ergo_map_find(empty, &k) == NULL);
+    empty = ergo_map_delete(empty, &k);
+    LAW("MapBoundsEmptyAlloc", 3, ergo_map_len(empty) == 0);
+    ergo_map_drop(empty);
+
+    ErgoMap *m = ergo_map_put(NULL, &ergo_desc_int64, &ergo_desc_int64, &k, &v);
+    LAW("MapBoundsLive", 0, ergo_map_key_at(m, -1) == NULL);
+    LAW("MapBoundsLive", 1, ergo_map_val_at(m, -1) == NULL);
+    LAW("MapBoundsLive", 2, ergo_map_key_at(m, 1) == NULL);
+    LAW("MapBoundsLive", 3, ergo_map_val_at(m, 1) == NULL);
+    LAW("MapBoundsLive", 4, *(uint64_t *)ergo_map_key_at(m, 0) == 7u);
+    LAW("MapBoundsLive", 5, *(uint64_t *)ergo_map_val_at(m, 0) == 99u);
+    m = ergo_map_delete(m, &k);
+    LAW("MapBoundsTombstone", 0, ergo_map_len(m) == 0);
+    LAW("MapBoundsTombstone", 1, ergo_map_key_at(m, 0) == NULL);
+    LAW("MapBoundsTombstone", 2, ergo_map_val_at(m, 0) == NULL);
+    ergo_map_drop(m);
+}
+
 int main(void) {
+    law_map_bounds();
     law_map_model();
     law_map_numbers();
     law_slices();

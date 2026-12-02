@@ -584,8 +584,8 @@
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "FuncKey",
-      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))",
-      "to": "\t\th = keyInt(keyInt(h, ins.C), int(math.Float64bits(ins.F)))",
+      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))",
+      "to": "\t\th = keyInt(keyInt(h, ins.C), int(floatBits(ins.F, 11, 52)))",
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
@@ -771,6 +771,18 @@
       "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
       "killers": [
         "compiler/nb2/emit:OpNamesFollowMir"
+      ]
+    },
+    {
+      "name": "emit-seq-mapat-null-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (fuzz seeds 78/462/542)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapAt",
+      "from": "\te.CompareImm(c.regs.rets[0], 0)\n\te.JumpIf(objfmt.CondNe, ok)\n",
+      "to": "\te.CompareImm(c.regs.rets[0], 0)\n\te.Jump(ok)\n",
+      "rule": "OMapKeyAt and OMapValAt must check the runtime pointer for NULL and raise Go's index-out-of-range defect rather than dereferencing NULL.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqMapAtBoundsDefectsAgreeWithInterp"
       ]
     }
   ]
