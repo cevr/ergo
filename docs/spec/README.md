@@ -117,66 +117,70 @@ The size of the language, counted from the parser and this specification by `scr
 | --- | --- | --- |
 | Keywords | 26 | `break`, `case`, `continue`, `else`, `for`, `func`, `if`, `import`, `return`, `type`, `try`, `catch`, `needs`, `context`, `machine`, `let`, `mut`, `in`, `match`, `fails`, `test`, `law`, `assert`, `extern`, `with`, `as` |
 | Reserved Go keywords | 15 | `chan`, `const`, `default`, `defer`, `fallthrough`, `go`, `goto`, `interface`, `map`, `package`, `range`, `select`, `struct`, `switch`, `var` |
-| Contextual words (the parser reads them by spelling) | 23 | `after`, `always`, `derive`, `die`, `entry`, `escaping`, `exit`, `implements`, `initial`, `never`, `own`, `path`, `provides`, `pure`, `reaches`, `replace`, `skip`, `sometimes`, `step`, `takes`, `when`, `where`, `work` |
+| Contextual words (the parser reads them by spelling) | 27 | `after`, `always`, `derive`, `die`, `entry`, `escaping`, `exit`, `fair`, `implements`, `initial`, `leadsto`, `never`, `own`, `path`, `provides`, `pure`, `reaches`, `replace`, `skip`, `sometimes`, `step`, `strong`, `takes`, `weak`, `when`, `where`, `work` |
 | Planned words (specified, not built) | 3 | `given`, `gives`, `keeps` |
 | Productions (grammar.md) | 89 |  |
 | Signature clause kinds | 4 | `fact`, `fails`, `given`, `needs` |
 | Diagnostic rule bullets (diagnostics.md) | 79 |  |
-| Spec words (docs/spec) | 349503 |  |
+| Spec words (docs/spec) | 355044 |  |
 
-Uses count tokens, so neither a comment nor a string, in the 2075 `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
+Uses count tokens, so neither a comment nor a string, in the 2373 `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
 
 | Form | Kind | Uses | Names | Previous | Note |
 | --- | --- | --- | --- | --- | --- |
-| `break` | keyword | 313 |  | 313 |  |
-| `case` | keyword | 47647 |  | 47647 |  |
-| `continue` | keyword | 979 |  | 979 |  |
-| `else` | keyword | 5845 |  | 5845 |  |
-| `for` | keyword | 9358 |  | 9358 |  |
-| `func` | keyword | 29456 |  | 29456 |  |
-| `if` | keyword | 21374 |  | 21374 |  |
-| `import` | keyword | 8377 |  | 8377 |  |
-| `return` | keyword | 26432 |  | 26432 |  |
-| `type` | keyword | 8485 |  | 8485 |  |
-| `try` | keyword | 14224 |  | 14224 |  |
-| `catch` | keyword | 7757 |  | 7757 |  |
-| `needs` | keyword | 7888 |  | 7888 |  |
-| `context` | keyword | 1294 |  | 1294 |  |
-| `machine` | keyword | 178 |  | 178 |  |
-| `let` | keyword | 54730 |  | 54730 |  |
-| `mut` | keyword | 12888 |  | 12888 |  |
-| `in` | keyword | 8087 |  | 8087 |  |
-| `match` | keyword | 9686 |  | 9686 |  |
-| `fails` | keyword | 9182 |  | 9182 |  |
-| `test` | keyword | 759 |  | 759 |  |
-| `law` | keyword | 3255 |  | 3255 |  |
-| `assert` | keyword | 2869 |  | 2869 |  |
-| `extern` | keyword | 10006 |  | 10006 |  |
-| `with` | keyword | 1324 |  | 1324 |  |
-| `as` | keyword | 20102 |  | 20102 |  |
-| `after` | word | 21 | 580 | 21 |  |
-| `always` | word | 381 | 9 | 381 |  |
-| `derive` | word | 4 | 0 | 4 | for the owner: delete or teach |
-| `die` | word | 20 | 0 | 20 |  |
-| `entry` | word | 44 | 553 | 44 |  |
+| `break` | keyword | 385 |  | 313 |  |
+| `case` | keyword | 56934 |  | 47647 |  |
+| `continue` | keyword | 1114 |  | 979 |  |
+| `else` | keyword | 7199 |  | 5845 |  |
+| `for` | keyword | 10995 |  | 9358 |  |
+| `func` | keyword | 34489 |  | 29456 |  |
+| `if` | keyword | 25965 |  | 21374 |  |
+| `import` | keyword | 10151 |  | 8377 |  |
+| `return` | keyword | 32349 |  | 26432 |  |
+| `type` | keyword | 9633 |  | 8485 |  |
+| `try` | keyword | 17416 |  | 14224 |  |
+| `catch` | keyword | 9688 |  | 7757 |  |
+| `needs` | keyword | 8651 |  | 7888 |  |
+| `context` | keyword | 1518 |  | 1294 |  |
+| `machine` | keyword | 231 |  | 178 |  |
+| `let` | keyword | 66192 |  | 54730 |  |
+| `mut` | keyword | 15070 |  | 12888 |  |
+| `in` | keyword | 9377 |  | 8087 |  |
+| `match` | keyword | 11454 |  | 9686 |  |
+| `fails` | keyword | 10993 |  | 9182 |  |
+| `test` | keyword | 783 |  | 759 |  |
+| `law` | keyword | 3893 |  | 3255 |  |
+| `assert` | keyword | 3046 |  | 2869 |  |
+| `extern` | keyword | 10072 |  | 10006 |  |
+| `with` | keyword | 1532 |  | 1324 |  |
+| `as` | keyword | 23954 |  | 20102 |  |
+| `after` | word | 21 | 676 | 21 |  |
+| `always` | word | 432 | 9 | 381 |  |
+| `derive` | word | 12 | 0 | 4 |  |
+| `die` | word | 23 | 0 | 20 |  |
+| `entry` | word | 45 | 608 | 44 |  |
 | `escaping` | word | 0 | 0 | 0 | for the owner: delete or teach |
-| `exit` | word | 2 | 63 | 2 | for the owner: delete or teach |
-| `implements` | word | 657 | 0 | 657 |  |
-| `initial` | word | 178 | 95 | 178 |  |
-| `never` | word | 1 | 6 | 1 | for the owner: delete or teach |
-| `own` | word | 1679 | 67 | 1679 |  |
-| `path` | word | 14 | 2741 | 14 |  |
-| `provides` | word | 0 | 0 |  |  |
+| `exit` | word | 2 | 77 | 2 | for the owner: delete or teach |
+| `fair` | word | 9 | 2 |  |  |
+| `implements` | word | 729 | 0 | 657 |  |
+| `initial` | word | 231 | 100 | 178 |  |
+| `leadsto` | word | 8 | 0 |  |  |
+| `never` | word | 3 | 8 | 1 | for the owner: delete or teach |
+| `own` | word | 1751 | 89 | 1679 |  |
+| `path` | word | 14 | 3282 | 14 |  |
+| `provides` | word | 0 | 0 | 0 | for the owner: delete or teach |
 | `pure` | word | 8 | 6 | 8 | for the owner: delete or teach |
 | `reaches` | word | 7 | 25 | 7 | for the owner: delete or teach |
-| `replace` | word | 4 | 7 | 4 | for the owner: delete or teach |
-| `skip` | word | 0 | 72 | 0 | for the owner: delete or teach |
-| `sometimes` | word | 338 | 0 | 338 |  |
-| `step` | word | 178 | 581 | 178 |  |
-| `takes` | word | 0 | 0 | 0 | for the owner: delete or teach |
-| `when` | word | 0 | 19 | 0 | for the owner: delete or teach |
-| `where` | word | 133 | 63 | 133 |  |
-| `work` | word | 20 | 3738 | 20 |  |
+| `replace` | word | 4 | 9 | 4 | for the owner: delete or teach |
+| `skip` | word | 0 | 74 | 0 | for the owner: delete or teach |
+| `sometimes` | word | 410 | 0 | 338 |  |
+| `step` | word | 231 | 656 | 178 |  |
+| `strong` | word | 0 | 0 |  |  |
+| `takes` | word | 0 | 13 | 0 | for the owner: delete or teach |
+| `weak` | word | 9 | 0 |  |  |
+| `when` | word | 0 | 23 | 0 | for the owner: delete or teach |
+| `where` | word | 139 | 93 | 133 |  |
+| `work` | word | 20 | 3768 | 20 |  |
 | `given` | planned | 0 |  | 0 | specified, not built |
 | `gives` | planned | 0 |  | 0 | specified, not built |
 | `keeps` | planned | 0 |  | 0 | specified, not built |
