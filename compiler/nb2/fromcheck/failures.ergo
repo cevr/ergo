@@ -15,13 +15,7 @@ func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fai
 	}
 	let mut out = []int{}
 	for t in store.OperandsOf(d.S, row) {
-		let m = try typeIn(pb, at, t, subst)
-		let k = pb.tab.Types[m].Key
-		if k == "row?" {
-			return refuse("fails: a row argument whose members are no value types")
-		}
-		let ms = if k.Len() > 4 && k[0:4] == "row{" { pb.tab.Types[m].Params } else { []int{m} }
-		for x in ms {
+		for x in rowElems(pb, try typeIn(pb, at, t, subst)) {
 			if !slices.Contains(out, x) {
 				out = out.Append(x)
 			}

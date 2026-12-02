@@ -63,20 +63,6 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		return mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KParam, Name: "P\(i)", Key: "param\(i)"})
 	}
-	// A row as a type argument (fails E, needs R bound at an instance):
-	// a failure row's members, which failsOf spreads in place of E; a row
-	// whose members are no value types (capabilities) is only a marker.
-	if kind == store.KRow {
-		let mut ms = []int{}
-		for o in store.OperandsOf(s, t) {
-			let m = typeIn(pb, at, o, subst) catch {
-			case Refused:
-				return mir.Intern(&pb.tab, mir.Type{..unitType(), Name: "row?", Key: "row?"})
-			}
-			ms = ms.Concat(rowMembers(pb, m))
-		}
-		return rowType(pb, ms)
-	}
 	if kind == store.KTuple {
 		let mut ts = []int{}
 		for o in store.OperandsOf(s, t) {
@@ -101,7 +87,20 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
 		}
-		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), !emptyRow(s, ops[n+1]))
+		let fallible = !emptyRow(s, ops[n+1]) && (try failsOf(pb, at, ops[n+1], subst)).Len() > 0
+		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
+	}
+	if kind == store.KRow {
+		// A row as a type argument (of a row variable): rowArg of its members.
+		let mut ts = []int{}
+		for o in capMembers(s, t) {
+			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
+				if !slices.Contains(ts, x) {
+					ts = ts.Append(x)
+				}
+			}
+		}
+		return rowArg(pb, ts)
 	}
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
@@ -114,7 +113,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, at, key, name, r.Fields, subst)
 			}
-			if r.Name == name {
+			if r.Name == name && r.Op {
 				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
 			}
 		}
@@ -140,7 +139,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
-			if r.Name == name {
+			if r.Name == name && r.Op {
 				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
 			}
 		}
@@ -219,38 +218,6 @@ func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey
 		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
 	}
 	vs
-}
-
-// rowMembers is m's failure types: a row's members, else m itself.
-func rowMembers(pb mut Pb, m int) []int {
-	let k = pb.tab.Types[m].Key
-	if k.Len() > 4 && k[0:4] == "row{" { pb.tab.Types[m].Params } else { []int{m} }
-}
-
-// rowType is the row of the types ms as a set: flat, without duplicates,
-// ordered by key, so a row that names a row it already holds (E | X bound
-// again to E) is the same type and generic recursion over rows ends.
-func rowType(pb mut Pb, ms []int) int {
-	let mut ks = []string{}
-	let mut byKey = Map[string, int]{}
-	for m in ms {
-		let k = pb.tab.Types[m].Key
-		if !slices.Contains(ks, k) {
-			ks = ks.Append(k)
-			byKey = byKey.Put(k, m)
-		}
-	}
-	let sorted = slices.Sort(ks)
-	let mut out = []int{}
-	for k in sorted {
-		match byKey.Get(k) {
-		case option.Some as v:
-			out = out.Append(v.Value)
-		case option.None:
-		}
-	}
-	let key = "row{" + strings.Join(sorted, "|") + "}"
-	mir.Intern(&pb.tab, mir.Type{..unitType(), Name: key, Params: out, Key: key})
 }
 
 func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
@@ -348,6 +315,33 @@ func spoil(pb mut Pb, i int, r Refused) Refused {
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
+}
+
+// rowArg is the type standing for a row type argument whose members are
+// ts: never a value's type, only a type parameter's argument that rowElems
+// expands where a fails or needs row names the parameter.
+func rowArg(pb mut Pb, ts []int) int {
+	let mut fs = []mir.Field{}
+	let mut keys = []string{}
+	for i, e in ts {
+		fs = fs.Append(mir.Field{Name: "\(i)", T: e, Off: 0})
+		keys = keys.Append(pb.tab.Types[e].Key)
+	}
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KTuple, Name: "row", Fields: fs, Key: "row{" + strings.Join(keys, "|") + "}"})
+}
+
+// rowElems is the members t stands for in a row: a row argument's
+// (rowArg), else t itself.
+func rowElems(pb mut Pb, t int) []int {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {
+		return []int{t}
+	}
+	let mut out = []int{}
+	for f in tt.Fields {
+		out = out.Append(f.T)
+	}
+	out
 }
 
 // typedAt is the checker's typing of the loaded package at, typed once.
