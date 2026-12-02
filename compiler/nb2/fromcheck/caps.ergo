@@ -121,9 +121,101 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	}
 	for t in store.OperandsOf(s, row) {
 		let c = try capOf(pb, fb.pkg, t)
-		let l = newLocal(fb, try capType(pb, c))
+		let b = bundleType(pb, s, t, fb.subst)
+		let l = newLocal(fb, if b >= 0 { b } else { try capType(pb, c) })
 		fb.caps = fb.caps.Put(c.key, l)
 		fb.params = fb.params + 1
+	}
+}
+
+// bundleType is, for a row variable t (needs R) whose argument in subst
+// is a row of concrete capabilities (rowArg), the type of the bundle an
+// instance takes for it: a tuple of those capabilities, in rowArg's
+// order. -1 for any other member, and for a row variable of no argument
+// (an uninstantiated body takes an opaque bundle).
+func bundleType(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) int {
+	if store.KindOfType(s, t) != store.KParam {
+		return -1
+	}
+	let i = store.ArgOf(s, t)
+	if i >= subst.Len() || !strings.HasPrefix(pb.tab.Types[subst[i]].Key, "row{") {
+		return -1
+	}
+	subst[i]
+}
+
+// packRow is, for a member t of a generic callee's needs row that is a row
+// variable bound by inst to concrete capabilities, the bundle the call
+// passes: a tuple (ORec) of the caller's capabilities, in the order of
+// the instance's bundleType. -1 for any other member.
+func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store.TKey]) int fails Refused {
+	let s = fb.d.S
+	if inst.Len() == 0 || store.KindOfType(s, t) != store.KParam {
+		return -1
+	}
+	let i = store.ArgOf(s, t)
+	if i >= inst.Len() || store.KindOfType(s, inst[i]) != store.KRow {
+		return -1
+	}
+	let ms = capMembers(s, inst[i])
+	let mut xs = []int{}
+	let mut ts = []int{}
+	for m in ms {
+		if store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds {
+			if ms.Len() == 1 {
+				// The caller's own row variable: its bundle passes as is.
+				return -1
+			}
+			return refuse("capability: a row argument mixing a row variable and concrete capabilities")
+		}
+		let c = try capOf(pb, fb.pkg, m)
+		let ct = try capType(pb, c)
+		if slices.Contains(ts, ct) {
+			continue
+		}
+		match fb.caps.Get(c.key) {
+		case option.Some as l:
+			xs = xs.Append(l.Value)
+			ts = ts.Append(ct)
+		case option.None:
+			return refuse("capability: \(c.key) is not in scope")
+		}
+	}
+	let d = newLocal(fb, rowArg(pb, ts))
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// closureCaps is capParams for a closure literal typed by a signature whose
+// type parameters stand for sub: a row variable bound to concrete
+// capabilities takes their bundle, and the literal's body reads each
+// capability from it (OField) under its own key.
+func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fails Refused {
+	let s = fb.d.S
+	if store.KindOfType(s, row) != store.KRow {
+		return
+	}
+	for t in store.OperandsOf(s, row) {
+		let c = try capOf(pb, fb.pkg, t)
+		let b = bundleType(pb, s, t, sub)
+		if b < 0 {
+			let l = newLocal(fb, try capType(pb, c))
+			fb.caps = fb.caps.Put(c.key, l)
+			fb.params = fb.params + 1
+			continue
+		}
+		let l = newLocal(fb, b)
+		fb.params = fb.params + 1
+		fb.caps = fb.caps.Put(c.key, l)
+		for k, f in pb.tab.Types[b].Fields {
+			let key = pb.tab.Types[f.T].Key
+			if !strings.HasPrefix(key, "cap:") {
+				return refuse("capability: a bundle field of type \(pb.tab.Types[f.T].Name)")
+			}
+			let part = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, part, l, k, -1))
+			fb.caps = fb.caps.Put(key[4:key.Len()], part)
+		}
 	}
 }
 
@@ -154,6 +246,11 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[sto
 		return out
 	}
 	for t0 in store.OperandsOf(s, row) {
+		let packed = try packRow(pb, fb, t0, inst)
+		if packed >= 0 {
+			out = out.Append(packed)
+			continue
+		}
 		let c = try instMember(pb, fb, t0, inst)
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
