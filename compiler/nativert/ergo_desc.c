@@ -36,8 +36,17 @@ void ergo_rc_drop_elems(void *p, const ErgoTypeDesc *elem) {
 void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                ergo_desc_drop(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
         void *w = desc_word(v, ref->offset);
-        switch (ref->kind) {
+        switch (k) {
         case ERGO_REF_CELL:
             ergo_rc_drop(w, NULL);
             break;
@@ -62,7 +71,16 @@ void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
 void ergo_desc_dup(const ErgoTypeDesc *d, void *v) {
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
-        uint32_t off = ref->kind == ERGO_REF_IFACE ? ref->offset + 8u : ref->offset;
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                ergo_desc_dup(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
+        uint32_t off = k == ERGO_REF_IFACE ? ref->offset + 8u : ref->offset;
         (void)ergo_rc_dup(desc_word(v, off));
     }
 }
@@ -86,8 +104,17 @@ uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v) {
     uint32_t any = 0u;
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
+        uint32_t k = ref->kind & 0xffu;
+        if (k == ERGO_REF_UNION) {
+            uint8_t tag = *((const uint8_t *)v + ref->offset);
+            if (tag == ((ref->kind >> 8) & 0xffu) && ref->elem != NULL) {
+                uint32_t pay = (ref->kind >> 16) & 0xffu;
+                any |= ergo_desc_share(ref->elem, (uint8_t *)v + ref->offset + pay);
+            }
+            continue;
+        }
         void *w = desc_word(v, ref->offset);
-        switch (ref->kind) {
+        switch (k) {
         case ERGO_REF_CELL:
             any |= desc_share_cell(w, NULL);
             break;
