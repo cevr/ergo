@@ -948,6 +948,54 @@
       "killers": [
         "compiler/nb2/emit:FallibleInterfaceCallsRunNatively"
       ]
+    },
+    {
+      "name": "emit-entry-ambient-refused",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "authorities",
+      "from": "(pt.Fields.Len() > 0 && pt.Key != \"cap:prelude.Ambient\")",
+      "to": "pt.Fields.Len() > 0",
+      "rule": "The entry runs a main whose one parameter is the prelude's Ambient (an authority with an unexported operation).",
+      "killers": [
+        "compiler/nb2/emit:MainNeedingAmbientRunsNatively"
+      ]
+    },
+    {
+      "name": "emit-entry-report-unqualified",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "failReport",
+      "from": "\"error: \"+reportName(f.Name, ty)+\"{\"",
+      "to": "\"error: \"+ty.Name+\"{\"",
+      "rule": "An unhandled failure's report names the type as Go's %T: another package's type qualified.",
+      "killers": [
+        "compiler/nb2/emit:MainNeedingAmbientRunsNatively"
+      ]
+    },
+    {
+      "name": "emit-entry-report-always-qualified",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "reportName",
+      "from": "ty.Key[0:dot] == mainName[0:own]",
+      "to": "false",
+      "rule": "A failure type declared in main's own package is reported by its bare name.",
+      "killers": [
+        "compiler/nb2/emit:MainNeedingAmbientRunsNatively"
+      ]
+    },
+    {
+      "name": "emit-entry-report-full-path",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "reportName",
+      "from": "let slash = strings.LastIndex(pkg, \"/\")",
+      "to": "let slash = -1",
+      "rule": "A qualified failure type is named by the last element of its package path only.",
+      "killers": [
+        "compiler/nb2/emit:MainNeedingAmbientRunsNatively"
+      ]
     }
   ]
 }
