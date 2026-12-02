@@ -10,7 +10,7 @@ func mkIfaceType(t mut mir.Table, name string) int {
 }
 
 func mkTestEmptyFunc(name string, locals []int) mir.Func {
-	mir.Func{Name: name, Params: 0, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Func{Name: name, Params: 0, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }
 
 // EmitIfaceCrossPackageIfacePkgLeakZero mirrors agree's ifacepkg:

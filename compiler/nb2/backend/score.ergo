@@ -169,20 +169,7 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 }
 
 func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
-	let dummy = mir.Func{
-		Name:        "nb2.probe.main",
-		Params:      0,
-		Locals:      []int{},
-		Result:      mir.TUnit,
-		Fails:       []int{},
-		Code:        []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-	}
+	let dummy = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
 	let mut fs = []mir.Func{f}
 	let mut strs = []string{}
 	let mut globals = []int{}
@@ -258,18 +245,8 @@ func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
 		locals = locals.Append(res)
 	}
 	mir.Func{
-		Name:        name,
-		Params:      params,
-		Locals:      locals,
-		Result:      res,
-		Fails:       failset,
-		Code:        []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: retArg, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
-		Labels:      0,
-		MutArgs:     muts,
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		..mir.NewFunc(name, params, locals, res, failset, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: retArg, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0),
+		MutArgs: muts,
 	}
 }
 
