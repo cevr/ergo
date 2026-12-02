@@ -1,6 +1,6 @@
 // Adversarial oracle: empty string index at 0 (len == 0).
-func main() {
+func Main(argc int) int {
 	let s = ""
-	let i = s.Len()
-	let _ = s[i]
+	let i = s.Len() + argc - 1
+	int(s[i])
 }
