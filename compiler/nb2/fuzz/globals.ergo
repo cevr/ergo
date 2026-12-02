@@ -308,6 +308,9 @@ func CompareNativeLinkedGlobals(count int, rt [][]byte) NativeSummary needs fs.W
 			if findings.Len() == 0 {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					let ca = RunInterp(cand)
+					if ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg) {
+						return false
+					}
 					let cb = RunNativeLinked(cand, rt)
 					cb.Kind != RRefused && !SameOutcome(ca, cb)
 				})
@@ -318,7 +321,7 @@ func CompareNativeLinkedGlobals(count int, rt [][]byte) NativeSummary needs fs.W
 			}
 		}
 	}
-	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings, UnexpectedFindings: findings}
 }
 
 // GlobalsVerifyAndPreserveToSSA: across 200 seeds, GenGlobals passes Verify,

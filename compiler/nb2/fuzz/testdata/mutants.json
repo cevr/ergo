@@ -9,7 +9,7 @@
       "from": "\tlet mask = (1 << bitsN) - 1\n",
       "to": "\tlet mask = (1 << (bitsN - 1)) - 1\n",
       "rule": "Narrow integer arithmetic wraps to the exact width of the destination type (8, 16, or 32 bits), not width-1 bits.",
-      "killers": []
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
     },
     {
       "name": "nb2-fuzz-interp-swapped-sub-operands",
@@ -19,7 +19,7 @@
       "from": "\t} else if op == mir.BSub {\n\t\tIntV(x - y)\n",
       "to": "\t} else if op == mir.BSub {\n\t\tIntV(y - x)\n",
       "rule": "Non-commutative integer subtraction computes x - y, not y - x.",
-      "killers": []
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
     },
     {
       "name": "nb2-fuzz-interp-branch-polarity",

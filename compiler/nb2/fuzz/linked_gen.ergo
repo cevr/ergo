@@ -440,11 +440,11 @@ func buildEmitLinkedSeqMapsProgram(tab mut mir.Table, ts typeset, strs []string,
 	emitIns(&fg, insOf(mir.OMapValAt, m2Val, m2, m2Next, -1))
 
 	let ms0 = addLocal(&fg, ts.mapSI)
-	markUse(&fg, sCat)
+	markUse(&fg, sA)
 	markUse(&fg, restLen)
-	markUse(&fg, sSub)
+	markUse(&fg, sB)
 	markUse(&fg, mkLen)
-	emitIns(&fg, mir.Ins{..insOf(mir.OMapLit, ms0, -1, -1, -1), Xs: []int{sCat, restLen, sSub, mkLen}})
+	emitIns(&fg, mir.Ins{..insOf(mir.OMapLit, ms0, -1, -1, -1), Xs: []int{sA, restLen, sB, mkLen}})
 	let ms1 = addLocal(&fg, ts.mapSI)
 	markUse(&fg, ms0)
 	markUse(&fg, sBuilt)
@@ -455,8 +455,8 @@ func buildEmitLinkedSeqMapsProgram(tab mut mir.Table, ts typeset, strs []string,
 	emitIns(&fg, insOf(mir.OLen, msLen, ms1, -1, -1))
 	let msGet = addLocal(&fg, mir.TInt)
 	markUse(&fg, ms1)
-	markUse(&fg, sCat)
-	emitIns(&fg, insOf(mir.OMapGet, msGet, ms1, sCat, -1))
+	markUse(&fg, sA)
+	emitIns(&fg, insOf(mir.OMapGet, msGet, ms1, sA, -1))
 
 	// Pack all computed values into StridePack records and compare with agg.ergo BEq/BNe.
 	let pk0 = addLocal(&fg, spRec)

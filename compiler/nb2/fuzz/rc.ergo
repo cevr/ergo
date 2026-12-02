@@ -184,3 +184,66 @@ law RCBalancesAndPreservesAdmittedLaws() {
 	}
 	sum.Total == 200 && sum.PreSSAOk == 200 && sum.SSAOk == 200 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
 }
+
+// CheckRCOnGlobals validates compiler/nb2/rc.Insert (both pre-SSA and
+// post-ToSSA) against compiler/nb2/interp.CheckRC across GenGlobals seeds
+// 0..count (Program.Globals, ordered Program.Inits, OGlobal, OSetGlobal).
+func CheckRCOnGlobals(count int) RCSummary {
+	let mut preOk = 0
+	let mut ssaOk = 0
+	let mut verifyFailed = 0
+	let mut preFailed = 0
+	let mut ssaFailed = 0
+	let mut findings = []string{}
+	for seed in 0..count {
+		let p = GenGlobals(seed, 4)
+		let pe = rcPreErr(p)
+		if pe == "" {
+			preOk = preOk + 1
+		} else {
+			preFailed = preFailed + 1
+			let f = formatRCFinding("RC.GlobalsPreSSA", seed, 4, pe, p, false, func(cand mir.Program) bool {
+				rcPreErr(cand) != ""
+			})
+			findings = findings.Append(f)
+		}
+		let (vFail, se) = rcSSAErr(p)
+		if se == "" {
+			ssaOk = ssaOk + 1
+		} else if vFail {
+			verifyFailed = verifyFailed + 1
+			let f = formatRCFinding("RC.GlobalsSSAVerify", seed, 4, se, p, true, func(cand mir.Program) bool {
+				let (vf, _) = rcSSAErr(cand)
+				vf
+			})
+			findings = findings.Append(f)
+		} else {
+			ssaFailed = ssaFailed + 1
+			let f = formatRCFinding("RC.GlobalsSSA", seed, 4, se, p, true, func(cand mir.Program) bool {
+				let (_, err) = rcSSAErr(cand)
+				err != ""
+			})
+			findings = findings.Append(f)
+		}
+	}
+	RCSummary{
+		Total:        count,
+		PreSSAOk:     preOk,
+		SSAOk:        ssaOk,
+		VerifyFailed: verifyFailed,
+		PreSSAFailed: preFailed,
+		SSAFailed:    ssaFailed,
+		Findings:     findings,
+	}
+}
+
+// RCBalancesAndPreservesGlobals: across 200 GenGlobals seeds, compiler/nb2/rc.Insert
+// (pre-SSA and post-ToSSA) preserves mir.Verify and interp.Run outcomes on
+// Program.Globals/Inits/OGlobal/OSetGlobal with 0 live heap cells and 0 RC errors.
+law RCBalancesAndPreservesGlobals() {
+	let sum = CheckRCOnGlobals(200)
+	if sum.Findings.Len() > 0 {
+		Unreachable("RC globals disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+	}
+	sum.Total == 200 && sum.PreSSAOk == 200 && sum.SSAOk == 200 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
+}

@@ -39,6 +39,15 @@ func CheckToSSA(count int) PassSummary {
 	for seed in 0..count {
 		let size = 4 + (seed % 7)
 		let p = Gen(seed, size)
+		let preErrs = Verify(p)
+		if preErrs.Len() > 0 {
+			verifyFailed = verifyFailed + 1
+			let f = formatSSAFinding("PreSSA.Verify", seed, size, preErrs[0], p, func(cand mir.Program) bool {
+				Verify(cand).Len() > 0
+			})
+			findings = findings.Append(f)
+			continue
+		}
 		let ssa = mir.ProgramToSSA(p)
 		let vErrs = VerifySSA(ssa)
 		if vErrs.Len() > 0 {

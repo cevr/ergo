@@ -956,7 +956,7 @@ func buildLeafFunc(tab mir.Table, ts typeset, r mut rng, size int) (mir.Func, in
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		},
 		p1Ty,
 	)
@@ -1011,7 +1011,7 @@ func buildMidFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int) 
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1079,7 +1079,7 @@ func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		}
 	}
 
@@ -1151,7 +1151,7 @@ func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1364,7 +1364,7 @@ func buildEmitAggMainFunc(tab mir.Table, ts typeset, r mut rng, allowDefect bool
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1530,7 +1530,7 @@ func buildEmitSeqMainFunc(tab mir.Table, ts typeset, strs []string, r mut rng, a
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		}
 	}
 
@@ -1560,7 +1560,7 @@ func buildEmitSeqMainFunc(tab mir.Table, ts typeset, strs []string, r mut rng, a
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1609,7 +1609,7 @@ func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1653,7 +1653,7 @@ func buildCoreCallsMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leaf
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1740,7 +1740,7 @@ func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int,
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -1771,7 +1771,7 @@ func buildScalarLeafFunc(tab mir.Table, ts typeset, r mut rng, size int) (mir.Fu
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		},
 		p1Ty,
 	)
@@ -1819,6 +1819,10 @@ func Gen(seed int, size int) mir.Program {
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 	}
 	if tier == 6 {
+		let sub6 = (((seed / 8) % 4) + 4) % 4
+		if sub6 == 3 {
+			return GenMutCall(seed/32, sz)
+		}
 		return buildCallsClosuresProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
 	let sub7 = (((seed / 8) % 4) + 4) % 4
