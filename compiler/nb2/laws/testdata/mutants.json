@@ -90,6 +90,36 @@
       "to": "\t\tlet mut su = d.S\n\t\tlet sub = match expr.Underlying(&su, d.K, t) {\n\t\tcase option.Some as u:\n\t\t\tbuildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)\n\t\tcase option.None:\n\t\t\temptyParamRef()\n\t\t}\n\t\tif false && refs.Get(key) != option.None {\n\t\t\treturn ParamRef{Key: key, Children: sub.Children}\n\t\t}\n",
       "rule": "buildParamRef must attach the refined type's key from the checked type tree when MIR lowers it to its underlying base type.",
       "killers": ["compiler/nb2/laws:law:RefinedParamExtractedFromCheckedType"]
+    },
+    {
+      "name": "nb2-laws-by-cause-runner-lane-not-laws",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "LaneOfCause",
+      "from": "\tif strings.HasPrefix(why, \"input: \") || strings.HasPrefix(why, \"law: \") || strings.HasPrefix(why, \"native wrap: \") || strings.HasPrefix(why, \"native: \") || why == \"interp disagreed\" {\n\t\treturn \"LAWS\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"input: \") || strings.HasPrefix(why, \"law: \") || strings.HasPrefix(why, \"native wrap: \") || strings.HasPrefix(why, \"native: \") || why == \"interp disagreed\" {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "LaneOfCause must attribute runner-owned input/law/wrap refusals to lane LAWS, never CORE.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-native-only-includes-interp-refused",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "summarize",
+      "from": "\t\t\tif r.InterpStatus == VHolds && r.NativeStatus == VRefused {\n\t\t\t\tnOnlyRefused = nOnlyRefused + 1\n\t\t\t\tbumpTally(&nOnlyCauses, r.NativeWhy, r.NativeLane)\n\t\t\t}\n",
+      "to": "\t\t\tif r.NativeStatus == VRefused {\n\t\t\t\tnOnlyRefused = nOnlyRefused + 1\n\t\t\t\tbumpTally(&nOnlyCauses, r.NativeWhy, r.NativeLane)\n\t\t\t}\n",
+      "rule": "NativeOnlyCauses must count only laws that held on interp and were refused on native, excluding inherited interp refusals.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-array-len-dropped",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "arrayLenOf",
+      "from": "\tif t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {\n\t\treturn -1\n\t}\n",
+      "to": "\tif true || t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {\n\t\treturn -1\n\t}\n",
+      "rule": "arrayLenOf must parse N for fixed-length arrays [N]T so PlanInputs and ShrinkInput preserve exact length N.",
+      "killers": ["compiler/nb2/laws:law:FixedArrayDomainKeepsExactLength"]
     }
   ]
 }
