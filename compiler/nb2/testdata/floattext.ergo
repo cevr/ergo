@@ -15,5 +15,7 @@ func Main(argc int) string {
 	let f = float32(argc) / float32(3)
 	let g = 123456789.0 * float64(argc)
 	let h = 0.000012 / float64(argc)
-	"\(a) \(b) \(c) \(d) \(e) \(-e) \(math.NaN()) \(f) \(g) \(h) \(strconv.Itoa(argc))\n"
+	// -0.0 is a constant (zero); negating a zero at run time is -0.
+	let z = 0.0 * float64(argc)
+	"\(a) \(b) \(c) \(d) \(e) \(-e) \(math.NaN()) \(f) \(g) \(h) \(-z) \(strconv.Itoa(argc))\n"
 }
