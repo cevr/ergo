@@ -278,38 +278,26 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 	} else {
 		""
 	}
-	let closurePath = if closureFlag != "" {
-		closureFlag
-	} else if targets.Len() == 0 || c.Root == "compiler/cmd/ergo-nb2" {
-		defaultClosureOf(workDir)
-	} else {
-		""
-	}
-	let closureText = if closurePath != "" {
-		fs.Files.ReadFile(closurePath) catch {
+	let cl = if closureFlag != "" {
+		let closureText = fs.Files.ReadFile(closureFlag) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			if closureFlag != "" {
-				io.Stderr.Eprintln("ergo-nb2 self: cannot read " + closurePath)
-				return 2
-			}
-			""
+			io.Stderr.Eprintln("ergo-nb2 self: cannot read " + closureFlag)
+			return 2
 		}
+		backend.ParseClosure(closureText)
 	} else {
-		""
+		backend.BuildClosureOf(c.Program, c.Root)
 	}
-	if closureText != "" {
-		let cl = backend.ParseClosure(closureText)
-		if backend.HasClosure(cl) {
-			let (build, wide) = backend.SelfScorePair(c.Program, externsText, cl)
-			if byCause {
-				io.Stdout.Print(backend.FormatByCausePair(build, wide))
-				return 0
-			}
-			io.Stdout.Println(backend.BuildSummaryLine(build))
-			io.Stdout.Println(backend.SummaryLine(wide))
-			io.Stdout.Print(backend.FormatTable(build))
+	if backend.HasClosure(cl) {
+		let (build, wide) = backend.SelfScorePair(c.Program, externsText, cl)
+		if byCause {
+			io.Stdout.Print(backend.FormatByCausePair(build, wide))
 			return 0
 		}
+		io.Stdout.Println(backend.BuildSummaryLine(build))
+		io.Stdout.Println(backend.SummaryLine(wide))
+		io.Stdout.Print(backend.FormatTable(build))
+		return 0
 	}
 	let s = backend.SelfScore(c.Program, externsText)
 	if byCause {
@@ -319,26 +307,6 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 	io.Stdout.Println(backend.SummaryLine(s))
 	io.Stdout.Print(backend.FormatTable(s))
 	0
-}
-
-func defaultClosureOf(workDir string) string needs fs.Files {
-	let mut cur = filepath.Clean(workDir)
-	for true {
-		let p = filepath.Join([]string{cur, "scripts", "nb2closure", "lean.funcs"})
-		let st = fs.Files.Stat(p) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
-		}
-		if st.Name != "" && !st.Dir {
-			return p
-		}
-		let parent = filepath.Dir(cur)
-		if parent == cur {
-			break
-		}
-		cur = parent
-	}
-	""
 }
 
 func selfTargetOf(workDir string) string needs fs.Files {

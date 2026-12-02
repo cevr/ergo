@@ -130,6 +130,16 @@
       "to": "\tif false && opAt >= 0 {\n",
       "rule": "Emit op refusals preserve each MIR op's name so each unemitted op gets its own row.",
       "killers": ["compiler/nb2/backend:EmitOpRefusalNamesEachOp"]
+    },
+    {
+      "name": "nb2-backend-closure-walks-tests",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/closure.ergo",
+      "decl": "closureReachPkg",
+      "from": "\t\t\tif k == syntax.KLawDecl || k == syntax.KTestDecl {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && (k == syntax.KLawDecl || k == syntax.KTestDecl) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "BuildClosureOf excludes top-level law and test declarations and test-only imports.",
+      "killers": ["compiler/nb2/backend:BuildClosureMatchesReachRule"]
     }
   ]
 }
