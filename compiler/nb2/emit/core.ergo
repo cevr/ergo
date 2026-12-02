@@ -262,9 +262,8 @@ func shift[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, left bool, signed 
 	e.Place(done)
 }
 
-// emitUn emits !b, -x and ^x at the value's width. A float's -x is
-// 0 - x, as the Go route computes it: the negation of +0.0 is +0.0, not
-// IEEE's -0.0.
+// emitUn emits !b, -x and ^x at the value's width; a float's negation
+// flips its sign bit, as Go's -x does (the negation of +0.0 is -0.0).
 func emitUn[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let dt = typeOf(*c, ins.D)
 	let k = dt.Kind
@@ -278,12 +277,8 @@ func emitUn[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted 
 		e.MoveImm(y, uint64(1))
 		e.Arith(objfmt.ArithXor, x, y)
 	} else if k == mir.KFloat {
-		let d = dt.Size == 8
-		e.FloatFromBits(uint8(1), x, d)
-		e.MoveImm(y, uint64(0))
-		e.FloatFromBits(uint8(0), y, d)
-		e.FloatArith(objfmt.ArithSub, uint8(0), uint8(1), d)
-		e.FloatToBits(x, uint8(0), d)
+		e.MoveImm(y, uint64(1)<<uint64(8*dt.Size-1))
+		e.Arith(objfmt.ArithXor, x, y)
 	} else if ins.C == mir.UNeg {
 		e.Unary(objfmt.UnaryNeg, x)
 	} else {
