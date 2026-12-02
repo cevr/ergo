@@ -1,6 +1,7 @@
 import compiler/check/expr
 import compiler/check/facts
 import compiler/check/footprint
+import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
@@ -86,6 +87,7 @@ type candidate {
 	fnIdx         int,
 	name          string,
 	pnames        []string,
+	paramRefs     []ParamRef,
 	hasParamWhere bool,
 }
 
@@ -176,7 +178,197 @@ func inspectLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) ([]string,
 	(names, hasWhere)
 }
 
-func selectLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
+func hasMatchesInWhere(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
+	let tr = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, x)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && nameText(p, ce.Fun) == "matches" {
+				return true
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+func typeWhereHasPattern(p syntax.Parsed, name string) bool {
+	if p.Failed {
+		return false
+	}
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		if nameText(p, td.Name) != name {
+			continue
+		}
+		match dense.Unpack(td.Where) {
+		case option.Some as wh:
+			return hasMatchesInWhere(p, wh.Value)
+		case option.None:
+			return false
+		}
+	}
+	false
+}
+
+func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], pkgPath string, d load.Typed, t dense.ID[store.TKey], subst []ParamRef, depth int) ParamRef {
+	if depth <= 0 {
+		return emptyParamRef()
+	}
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return buildParamRef(loaded, byPath, refs, pkgPath, d, ops[0], subst, depth)
+		}
+		return emptyParamRef()
+	}
+	if k == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i >= 0 && i < subst.Len() {
+			return subst[i]
+		}
+		return emptyParamRef()
+	}
+	if k == store.KTuple {
+		let mut ch = []ParamRef{}
+		for o in store.OperandsOf(s, t) {
+			ch = ch.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, o, subst, depth-1))
+		}
+		return ParamRef{Key: "", Children: ch}
+	}
+	if k == store.KSlice {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return ParamRef{Key: "", Children: []ParamRef{buildParamRef(loaded, byPath, refs, pkgPath, d, ops[0], subst, depth-1)}}
+		}
+		return emptyParamRef()
+	}
+	if k == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return ParamRef{Key: "", Children: []ParamRef{buildParamRef(loaded, byPath, refs, pkgPath, d, ops[ops.Len()-1], subst, depth-1)}}
+		}
+		return emptyParamRef()
+	}
+	if k == store.KMap {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() >= 2 {
+			let kr = buildParamRef(loaded, byPath, refs, pkgPath, d, ops[0], subst, depth-1)
+			let vr = buildParamRef(loaded, byPath, refs, pkgPath, d, ops[1], subst, depth-1)
+			return ParamRef{Key: "", Children: []ParamRef{kr, vr}}
+		}
+		return emptyParamRef()
+	}
+	if k == store.KNamed {
+		let nm = store.TypeNameText(s, store.ArgOf(s, t))
+		let key = pkgPath + "." + nm
+		let mut sm = d.S
+		let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+		if vs.Len() > 0 {
+			let d2 = load.Typed{..d, S: sm}
+			let mut ch = []ParamRef{}
+			for v in vs {
+				ch = ch.Append(buildParamRef(loaded, byPath, refs, pkgPath, d2, v, subst, depth-1))
+			}
+			return ParamRef{Key: "", Children: ch}
+		}
+		for r in d.K.Recs {
+			if r.Name == nm && !r.Op {
+				let mut ch = []ParamRef{}
+				for f in r.Fields {
+					ch = ch.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, f.T, subst, depth-1))
+				}
+				return ParamRef{Key: "", Children: ch}
+			}
+		}
+		let mut su = d.S
+		let sub = match expr.Underlying(&su, d.K, t) {
+		case option.Some as u:
+			buildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)
+		case option.None:
+			emptyParamRef()
+		}
+		if refs.Get(key) != option.None {
+			return ParamRef{Key: key, Children: sub.Children}
+		}
+		return sub
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		let (depPath, nm, targs) = if k == store.KInstance && o.Import == uint32(0) {
+			(pkgPath, store.DeclText(s, int(o.Decl)), store.OperandsOf(s, t))
+		} else {
+			expr.ImportedRec(s, d.K, t)
+		}
+		if nm == "" {
+			return emptyParamRef()
+		}
+		let mut sm = d.S
+		let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+		if vs.Len() > 0 {
+			let d2 = load.Typed{..d, S: sm}
+			let mut ch = []ParamRef{}
+			for v in vs {
+				ch = ch.Append(buildParamRef(loaded, byPath, refs, pkgPath, d2, v, subst, depth-1))
+			}
+			return ParamRef{Key: "", Children: ch}
+		}
+		let mut argRefs = []ParamRef{}
+		for a in targs {
+			argRefs = argRefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, a, subst, depth-1))
+		}
+		let key = depPath + "." + nm
+		let depIdx = match byPath.Get(depPath) {
+		case option.Some as idx:
+			idx.Value
+		case option.None:
+			if refs.Get(key) != option.None {
+				return ParamRef{Key: key, Children: []ParamRef{}}
+			}
+			return emptyParamRef()
+		}
+		let dd = load.TypeAt(loaded.Program, depIdx)
+		for r in dd.K.Recs {
+			if r.Name == nm && !r.Op {
+				let mut ch = []ParamRef{}
+				for f in r.Fields {
+					ch = ch.Append(buildParamRef(loaded, byPath, refs, depPath, dd, f.T, argRefs, depth-1))
+				}
+				return ParamRef{Key: "", Children: ch}
+			}
+		}
+		let sub = match store.Lookup(dd.S, nm) {
+		case option.Some as decl:
+			let mut su = dd.S
+			let nt = store.TNamed(&su, decl.Value)
+			match expr.Underlying(&su, dd.K, nt) {
+			case option.Some as u:
+				buildParamRef(loaded, byPath, refs, depPath, load.Typed{..dd, S: su}, u.Value, argRefs, depth-1)
+			case option.None:
+				emptyParamRef()
+			}
+		case option.None:
+			emptyParamRef()
+		}
+		if refs.Get(key) != option.None {
+			return ParamRef{Key: key, Children: sub.Children}
+		}
+		return sub
+	}
+	emptyParamRef()
+}
+
+func selectLaws(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
 	for i, f in d.K.Fns {
@@ -215,49 +407,59 @@ func selectLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
 			continue
 		}
 		let mut capParam = false
+		let mut paramRefs = []ParamRef{}
 		for pi in 0..n {
 			if isOpParam(d, ops[pi]) {
 				capParam = true
 				break
 			}
+			paramRefs = paramRefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
 		}
 		if capParam {
 			continue
 		}
 		let (pnames, hasWhere) = inspectLawParams(p, ld.Params)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nameText(p, f.Name), pnames: pnames, hasParamWhere: hasWhere})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nameText(p, f.Name), pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere})
 	}
 	out
 }
 
-func collectPkgRefinements(refs mut Map[string, facts.Refinement], pkgPath string, d load.Typed) {
+func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d load.Typed) {
 	let mut s = d.S
 	for r in facts.Refinements(&s, d.K) {
 		match r.R {
 		case option.Some as rf:
 			let nm = nameText(d.K.Parsed[r.File], r.Name)
 			if nm != "" {
-				*refs = (*refs).Put(pkgPath+"."+nm, rf.Value)
+				let hasPat = typeWhereHasPattern(d.K.Parsed[r.File], nm)
+				*refs = (*refs).Put(pkgPath+"."+nm, RefinedType{Ref: rf.Value, HasPattern: hasPat})
 			}
 		case option.None:
 		}
 	}
 }
 
-func collectCandidates(loaded Loaded) ([]candidate, Map[string, facts.Refinement]) {
+func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 	let mut targetSet = Map[string, bool]{}
 	for t in loaded.Targets {
 		targetSet = targetSet.Put(t, true)
 	}
-	let mut refs = Map[string, facts.Refinement]{}
+	let mut byPath = Map[string, int]{}
+	let mut refs = Map[string, RefinedType]{}
+	for i, dep in loaded.Program.Loaded {
+		if byPath.Get(dep.Path) == option.None {
+			byPath = byPath.Put(dep.Path, i)
+		}
+		let typed = load.TypeAt(loaded.Program, i)
+		collectPkgRefinements(&refs, dep.Path, typed)
+	}
 	let mut cands = []candidate{}
 	for i, dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
 		}
 		let typed = load.TypeAt(loaded.Program, i)
-		collectPkgRefinements(&refs, dep.Path, typed)
-		for c in selectLaws(typed, dep.Path, i) {
+		for c in selectLaws(loaded, byPath, refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
 	}
@@ -372,7 +574,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 	load.Program{Loaded: deps, Units: units}
 }
 
-func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, refs Map[string, facts.Refinement], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
 	let base = LawResult{
 		Pkg:          cand.pkg,
 		Name:         cand.name,
@@ -412,7 +614,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	for pi in 0..entry.Params {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	let (plan, planErr) = PlanInputs(prog.Types, refs, cand.pkg+"."+cand.name, paramTypes, opts.Seed, opts.SeededCases)
+	let (plan, planErr) = PlanInputs(prog.Types, refs, cand.pkg+"."+cand.name, paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
 	if planErr != "" {
 		return (LawResult{..base, InterpWhy: planErr, NativeWhy: planErr}, option.None)
 	}
@@ -426,7 +628,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, NativeWhy: k}, option.None)
 		}
 		if isInterpDisagree(r) {
-			let small = ShrinkInput(prog.Types, refs, paramTypes, args, func(trial []interp.V) bool {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				isInterpDisagree(callInterp(prog, trial, steps))
 			})
 			let smallR = callInterp(prog, small, steps)
@@ -445,7 +647,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		}
 		let rs = callInterp(ssa, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
-			let small = ShrinkInput(prog.Types, refs, paramTypes, args, func(trial []interp.V) bool {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				let tr = callInterp(ssa, trial, steps)
 				isInterpDisagree(tr) || isInterpRefusal(tr)
 			})
@@ -682,4 +884,56 @@ law FalseLawReportsDisagreeWithInput() {
 		}
 	}
 	foundTrue && foundFalse && strings.Contains(rep, "FOUND demo/demo.DeliberatelyFalse interp: interp returned false input=(n=5)") && strings.Contains(rep, "laws holds 1 refused 0 disagree 1 of 2")
+}
+
+// RefinedParamExtractedFromCheckedType: collectCandidates extracts refined
+// type bounds and ParamRef trees from checked parameter types (both direct
+// refined parameters and refined fields inside records), so PlanInputs draws
+// only values inside the refined type's where even after MIR erases the type.
+law RefinedParamExtractedFromCheckedType() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type byteVal int where it >= 0 && it <= 15\n\ntype Box { V byteVal }\n\nlaw Direct(n byteVal) { int(n) >= 0 }\n\nlaw Wrapped(b Box) { int(b.V) >= 0 }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let (cands, refs) = collectCandidates(loaded)
+	if cands.Len() != 2 || refs.Get("demo/demo.byteVal") == option.None {
+		return false
+	}
+	let tab = mir.NewTable()
+	let mut okDirect = false
+	let mut okWrapped = false
+	for c in cands {
+		if c.name == "Direct" && c.paramRefs.Len() == 1 && c.paramRefs[0].Key == "demo/demo.byteVal" {
+			let (plan, err) = PlanInputs(tab, refs, c.pkg+"."+c.name, []int{mir.TInt}, c.paramRefs, uint64(1), 32)
+			if err == "" && plan.Exhaustive && plan.Cases.Len() == 16 {
+				let mut inBounds = true
+				for cs in plan.Cases {
+					if cs[0].N < 0 || cs[0].N > 15 {
+						inBounds = false
+					}
+				}
+				okDirect = inBounds
+			}
+		}
+		if c.name == "Wrapped" && c.paramRefs.Len() == 1 && c.paramRefs[0].Children.Len() == 1 && c.paramRefs[0].Children[0].Key == "demo/demo.byteVal" {
+			okWrapped = true
+		}
+	}
+	okDirect && okWrapped
 }
