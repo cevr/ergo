@@ -11,8 +11,10 @@ type BadId { Text string }
 
 type WrongMethod { Allow string }
 
-func Handle(r http.Request) http.Response needs Jobs | http.Streaming {
+func Handle(r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
 	answer(r) catch {
+	case http.Started as s:
+		return s
 	case http.NotFound:
 		Refuse(404, "no route "+r.Method+" "+r.Path)
 	case WrongMethod as w:
@@ -42,7 +44,7 @@ func Failure(f contractFailure) http.Response {
 	}
 }
 
-func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | http.BodyTooLarge | http.BodyReadFailed | json.Malformed | BadBody | BadId | jobs.NotFound | jobs.Conflict needs Jobs | http.Streaming {
+func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | http.BodyTooLarge | http.BodyReadFailed | json.Malformed | BadBody | BadId | jobs.NotFound | jobs.Conflict | http.Started needs Jobs | http.Streaming {
 	match http.Match(Routes, r.Method, r.Path) {
 	case http.NotFound as n:
 		return n
@@ -51,16 +53,16 @@ func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | ht
 	case http.Found as f:
 		match f.Route.Value {
 		case endpoint.ListJobs:
-			http.SuccessJSON(f.Route, json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}, Jobs.ListJobs())
+			try http.SuccessJSON(f.Route, json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}, Jobs.ListJobs())
 		case endpoint.SubmitJob:
 			let d = try DraftOf(try textOf(r.Body))
 			let j = try Jobs.SubmitJob(d)
 			let created = http.Success(f.Route, ViewText(j))
 			http.Response{..created, Header: created.Header.Append(http.Field{Name: "Location", Value: "/jobs/\(j.Id)"})}
 		case endpoint.ShowJob:
-			http.SuccessJSON(f.Route, viewCodec, try Jobs.ShowJob(try idOf(f)))
+			try http.SuccessJSON(f.Route, viewCodec, try Jobs.ShowJob(try idOf(f)))
 		case endpoint.CancelJob:
-			http.SuccessJSON(f.Route, viewCodec, try Jobs.CancelJob(try idOf(f)))
+			try http.SuccessJSON(f.Route, viewCodec, try Jobs.CancelJob(try idOf(f)))
 		case endpoint.DeleteJob:
 			try Jobs.DeleteJob(try idOf(f))
 			http.Success(f.Route, "")
@@ -102,7 +104,7 @@ func Respond(status int, text string) http.Response {
 
 func Refuse(status int, message string) http.Response { Respond(status, ProblemText(Problem{Error: message})) }
 
-func WithSite(site fs.Root, r http.Request) http.Response needs Jobs | http.Streaming {
+func WithSite(site fs.Root, r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
 	if r.Path == "/jobs" || strings.HasPrefix(r.Path, "/jobs/") {
 		return Handle(r)
 	}

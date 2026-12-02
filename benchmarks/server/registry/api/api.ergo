@@ -61,7 +61,7 @@ let listingCodec = json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}
 let askCodec = json.Codec[Ask]{MaxBytes: MaxBody, MaxDepth: 2}
 
 // Handle answers r from the Pins in the context.
-func Handle(r http.Request) http.Response needs catalog.Pins | http.Streaming {
+func Handle(r http.Request) http.Response fails http.Started needs catalog.Pins | http.Streaming {
 	match http.Match(Routes, r.Method, r.Path) {
 	case http.NotFound, http.MethodNotAllowed:
 		Refuse(404, "no route")
@@ -146,11 +146,11 @@ func Refuse(status int, message string) http.Response {
 // AgreesWithModel: a generated run of requests gets from Handle, at each
 // step, the status and body a model gives (the model keeps each client's
 // pins in a Map and writes the expected bodies itself).
-law AgreesWithModel(pins catalog.Pins, ops []int) { Disagreement(pins, ops) == "" }
+law AgreesWithModel(pins catalog.Pins, ops []int) { try Disagreement(pins, ops) == "" }
 
 // Disagreement is the first step of ops where Handle and the model differ,
 // or "".
-func Disagreement(pins catalog.Pins, ops []int) string {
+func Disagreement(pins catalog.Pins, ops []int) string fails http.Started {
 	let mut model = Map[string, []string]{}
 	let mut total = 0
 	let mut log = ""
@@ -158,7 +158,7 @@ func Disagreement(pins catalog.Pins, ops []int) string {
 		for op in ops {
 			let r = RequestOf(op)
 			log = log + r.Method + " " + r.Path + "\n"
-			let got = with context { http.Streaming: http.NewRecorder() } { Handle(r) }
+			let got = try with context { http.Streaming: http.NewRecorder() } { Handle(r) }
 			let (status, body, client, pin) = expect(model, total, r, op)
 			if got.Status != status || got.Body != body {
 				return log + "handle: \(got.Status) " + got.Body + "\nmodel:  \(status) " + body

@@ -94,13 +94,14 @@ extern go github.com/cevr/ergo/runtime/v1/http.HTTPBadEscape type BadEscape { Ra
 // Body refusals reach handle as values; the program chooses their status.
 // Each invocation runs with its request's Streaming provider bound, so a
 // handler may answer with Stream; a handler that does not stays a
-// function of a narrower row.
+// function of a narrower row. A handler that answers twice fails Started:
+// its first answer stands, and Serve writes nothing more.
 // The limits' timeouts are measured on the Scheduler, as timeout.After's
 // deadline is, so a test Scheduler decides when a phase expires. An idle
 // or header phase that expires closes the connection; a body phase that
 // expires reaches handle as BodyReadFailed, and its answer is the
 // connection's last.
-func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response needs R | Streaming) fails InvalidLimits needs R | time.Scheduler {
+func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs R | time.Scheduler {
 	return serve(l, limits, func(x Exchange, method string, path string, rawPath string, query []Field, header []Field, text string, tooLarge bool, readError string) Response needs R {
 		let body Body = if tooLarge {
 			BodyTooLarge{Limit: limits.MaxBodyBytes}
@@ -110,13 +111,23 @@ func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response n
 			Buffered{Text: text}
 		}
 		with context { Streaming: live{x: x} } {
-			handle(Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: body})
+			handle(Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: body}) catch {
+			case Started:
+				// The response the handler started stands; Serve sends
+				// nothing more, so this answer is not written.
+				Response{Status: 500, Header: []Field{}, Body: ""}
+			}
 		}
 	})
 }
 
 // The transport's scalar arguments become a closed body value above.
 extern go github.com/cevr/ergo/runtime/v1/http.HTTPServe func serve[R](l net.Listener, limits Limits, handle own func(Exchange, string, string, string, []Field, []Field, string, bool, string) Response needs R) fails InvalidLimits needs R | time.Scheduler
+
+// Started is a second answer to one request: a Stream or a SendBytes
+// after its response has started. The answer sent first stands, and the
+// second writes nothing.
+extern go github.com/cevr/ergo/runtime/v1/http.HTTPStarted type Started {}
 
 // WriteFailed is a streamed write that did not reach the client: the
 // connection refused it (the client went away), or its stream had ended.
@@ -135,7 +146,7 @@ func Write(w BodyWriter, text string) fails WriteFailed { try w.put(text) }
 law WriteAfterStreamFails(text string) {
 	let kept = sync.NewRef[[]BodyWriter]([]BodyWriter{})
 	let response = with context { Streaming: NewRecorder() } {
-		Stream(200, []Field{}, func(w BodyWriter) fails WriteFailed {
+		try Stream(200, []Field{}, func(w BodyWriter) fails WriteFailed {
 			kept.Set([]BodyWriter{w})
 		})
 	}
@@ -153,19 +164,19 @@ law WriteAfterStreamFails(text string) {
 // operations are this package's; a program streams through Stream.
 // law-exempt: its rules are Stream's, held by StreamIsItsWrites and WriteAfterStreamFails over a Recorder and by the runtime/v1 stream tests over Serve's provider.
 type Streaming {
-	open(status int, header []Field) BodyWriter,
+	open(status int, header []Field) BodyWriter fails Started,
 	close() string,
-	reply(status int, header []Field, body []byte) string,
+	reply(status int, header []Field, body []byte) string fails Started,
 }
 
 // SendBytes answers the request with status, header and body, of body's
 // length. Under Serve it writes body to the connection where it is, with
 // no string of it, and the result's Body is empty; under a Recorder the
 // Body is body's text. A response that has started (a Stream or a
-// SendBytes before) is a defect. json.EncodeWith lends a value's text as
+// SendBytes before) fails Started. json.EncodeWith lends a value's text as
 // bytes, so a JSON body is written once, into a pooled buffer (GX9).
-func SendBytes(status int, header []Field, body []byte) Response needs Streaming {
-	Response{Status: status, Header: header, Body: Streaming.reply(status, header, body)}
+func SendBytes(status int, header []Field, body []byte) Response fails Started needs Streaming {
+	Response{Status: status, Header: header, Body: try Streaming.reply(status, header, body)}
 }
 
 // Stream answers the request with status and header, then a body that
@@ -174,11 +185,11 @@ func SendBytes(status int, header []Field, body []byte) Response needs Streaming
 // on what it writes. Each Write is flushed. The BodyWriter closes when
 // write returns: a later Write fails WriteFailed. A WriteFailed of write
 // ends the stream; a client that goes away also stops the request task,
-// so write ends at its next Write. A second Stream in one request is a
-// defect. Under Serve the result's Body is empty, and Serve sends nothing
+// so write ends at its next Write. A Stream after the request's response
+// started fails Started. Under Serve the result's Body is empty, and Serve sends nothing
 // more; under a Recorder it is every part written, in order.
-func Stream[R](status int, header []Field, write func(w BodyWriter) fails WriteFailed needs R) Response needs R | Streaming {
-	let w = Streaming.open(status, header)
+func Stream[R](status int, header []Field, write func(w BodyWriter) fails WriteFailed needs R) Response fails Started needs R | Streaming {
+	let w = try Streaming.open(status, header)
 	write(w) catch {
 	case WriteFailed:
 	}
@@ -191,7 +202,7 @@ func Stream[R](status int, header []Field, write func(w BodyWriter) fails WriteF
 law StreamIsItsWrites(status int, parts []string) {
 	let header = []Field{Field{Name: "Content-Type", Value: "text/plain"}}
 	let response = with context { Streaming: NewRecorder() } {
-		Stream(status, header, func(w BodyWriter) fails WriteFailed {
+		try Stream(status, header, func(w BodyWriter) fails WriteFailed {
 			for p in parts {
 				try w.Write(p)
 			}
@@ -204,24 +215,50 @@ law StreamIsItsWrites(status int, parts []string) {
 	response == Response{Status: status, Header: header, Body: want}
 }
 
+// SecondAnswerFailsStarted: under a Recorder, a Stream or a SendBytes
+// after the response started fails Started, and the first answer stands.
+law SecondAnswerFailsStarted(first string, second string, streamed bool) {
+	let rec = NewRecorder()
+	let sent = with context { Streaming: rec } {
+		if streamed {
+			try Stream(200, []Field{}, func(w BodyWriter) fails WriteFailed { try w.Write(first) })
+		} else {
+			try SendBytes(200, []Field{}, first.Bytes())
+		}
+	}
+	let again = with context { Streaming: rec } {
+		SendBytes(201, []Field{}, second.Bytes()) catch {
+		case Started:
+			Response{Status: 0, Header: []Field{}, Body: "started"}
+		}
+	}
+	let restream = with context { Streaming: rec } {
+		Stream(202, []Field{}, func(w BodyWriter) fails WriteFailed { try w.Write(second) }) catch {
+		case Started:
+			Response{Status: 0, Header: []Field{}, Body: "started"}
+		}
+	}
+	sent.Body == first && again.Body == "started" && restream.Body == "started"
+}
+
 // Exchange is the response side of one served request on the host. Only
 // Serve has one.
 // law-exempt: only the transport makes one; the runtime/v1 stream tests hold its writes, its end and its hang-up.
 extern go github.com/cevr/ergo/runtime/v1/http.Exchange type Exchange {
 	runtimeOnly(),
-	Begin(status int, header []Field),
+	Begin(status int, header []Field) fails Started,
 	Write(text string) fails WriteFailed,
 	End(),
 	// Send writes status, header and body as the whole response, with its
 	// length.
-	Send(status int, header []Field, body []byte),
+	Send(status int, header []Field, body []byte) fails Started,
 }
 
 // live is Serve's Streaming provider for one request.
 type live { x Exchange } implements Streaming
 
-func open(l live, status int, header []Field) BodyWriter {
-	l.x.Begin(status, header)
+func open(l live, status int, header []Field) BodyWriter fails Started {
+	try l.x.Begin(status, header)
 	BodyWriter{put: func(text string) fails WriteFailed { try l.x.Write(text) }}
 }
 
@@ -230,8 +267,8 @@ func close(l live) string {
 	""
 }
 
-func reply(l live, status int, header []Field, body []byte) string {
-	l.x.Send(status, header, body)
+func reply(l live, status int, header []Field, body []byte) string fails Started {
+	try l.x.Send(status, header, body)
 	""
 }
 
@@ -244,9 +281,9 @@ type Recorder { text sync.Ref[string], state sync.Ref[int] } implements Streamin
 func NewRecorder() Recorder { Recorder{text: sync.NewRef[string](""), state: sync.NewRef[int](0)} }
 
 // The Recorder's states: 0 not started, 1 streaming, 2 ended.
-func open(r Recorder, status int, header []Field) BodyWriter {
+func open(r Recorder, status int, header []Field) BodyWriter fails Started {
 	if r.state.Get() != 0 {
-		Unreachable("http.Stream: the response has already started")
+		return Started
 	}
 	r.state.Set(1)
 	BodyWriter{put: func(text string) fails WriteFailed {
@@ -262,9 +299,9 @@ func close(r Recorder) string {
 	r.text.Get()
 }
 
-func reply(r Recorder, status int, header []Field, body []byte) string {
+func reply(r Recorder, status int, header []Field, body []byte) string fails Started {
 	if r.state.Get() != 0 {
-		Unreachable("http.SendBytes: the response has already started")
+		return Started
 	}
 	r.state.Set(2)
 	utf8.String(body)

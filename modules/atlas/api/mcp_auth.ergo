@@ -794,12 +794,12 @@ law McpHttpEndpointEnforcesBearerAndAudiences() {
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "application/json"},
 		}
-		let r1 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs, Body: http.Buffered{Text: postCall}})
-		let r2 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-other/mcp", RawPath: "/threads/th-other/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r3 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r4 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postOther}})
-		let r5 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postCall}})
-		let r6 = httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postRead}})
+		let r1 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs, Body: http.Buffered{Text: postCall}})
+		let r2 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-other/mcp", RawPath: "/threads/th-other/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
+		let r3 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postCall}})
+		let r4 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken}), Body: http.Buffered{Text: postOther}})
+		let r5 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postCall}})
+		let r6 = try httpmcp.Handle(ep, http.Request{Method: "POST", Path: "/threads/th-1/mcp", RawPath: "/threads/th-1/mcp", Query: []http.Field{}, Header: baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken}), Body: http.Buffered{Text: postRead}})
 		(r1, r2, r3, r4, r5, r6)
 	}
 		rUnauth.Status == 401 &&

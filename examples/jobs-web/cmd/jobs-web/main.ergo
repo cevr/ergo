@@ -22,7 +22,7 @@ type Usage { Text string }
 
 // site answers one request: RPC at /rpc, the page's files elsewhere, and
 // the page itself (index.html) at /.
-func site(root fs.Root, r http.Request) http.Response needs jobs.Jobs | http.Streaming {
+func site(root fs.Root, r http.Request) http.Response fails http.Started needs jobs.Jobs | http.Streaming {
 	if r.Path == "/rpc" || strings.HasPrefix(r.Path, "/rpc/") {
 		return rpc.Answer(r, "/rpc", jobsrpc.Handle)
 	}

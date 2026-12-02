@@ -717,13 +717,18 @@ law StreamFindsTagAnywhere(v up, cuts []int) { tagAnywhere(v, cuts) }
 // EncodeWith lends use v's JSON text as bytes, where Encode wrote them,
 // and returns what use returns: no string of the text is made (GX9;
 // http.SuccessJSON writes the bytes to the connection). The buffer goes
-// back to Encode's pool when use returns, so use keeps no part of it.
-// (It borrows with T's hint, as Encode does.)
-func EncodeWith[T wire, U, R](c Codec[T], v T, use func(text []byte) U needs R) U needs R | wired[T] {
+// back to Encode's pool when use returns or fails, so use keeps no part
+// of it; a failure of use is EncodeWith's. (It borrows with T's hint, as
+// Encode does.)
+func EncodeWith[T wire, U, E, R](c Codec[T], v T, use func(text []byte) U fails E needs R) U fails E needs R | wired[T] {
 	let hint = strings.Hint[text, T]()
 	let t Text = text{comma: false, html: false, out: strings.Borrow(hint)}
 	stdcodec.Encode(v, t)
-	let u = use(t.bytes())
+	let u = use(t.bytes()) catch {
+	case err:
+		t.drop(hint)
+		return err
+	}
 	t.drop(hint)
 	u
 }
