@@ -97,11 +97,119 @@
       "origin": "wf10 NB2-EXTERN r1",
       "file": "compiler/nb2/interp/seq.ergo",
       "decl": "dropCell",
-      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned {",
-      "to": "if c.kind == rcKindSlice {",
+      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {",
+      "to": "if c.kind == rcKindSlice || c.kind == rcKindQueue {",
       "rule": "Freeing a Ref's cell drops the value it holds.",
       "killers": [
         "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-queue-pop-takes-newest",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\t\treturn pair(0, q.Xs[0])\n",
+      "to": "\t\t\treturn pair(0, q.Xs[n-1])\n",
+      "rule": "A queue gives its values first in, first out.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-queue-offer-ignores-capacity",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\tif full && name == \"ergo_queue_offer\" {\n\t\t\treturn IntV(2)\n\t\t}\n",
+      "to": "",
+      "rule": "Offer fails Full when the queue holds its capacity.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-queue-end-keeps-admitting",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExtern",
+      "from": "\t\tm.cells[c] = V{..q, F: 1.0}\n",
+      "to": "",
+      "rule": "End ends admission: a later Push fails Closed, and Pop on the empty ended queue reports Closed.",
+      "killers": [
+        "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-push-without-dup",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExternRC",
+      "from": "\t\tlet v = dupVal(h, q.elemTy, args[1], name)\n\t\th.cells[id] = rcCell{..q, elems: q.elems.Append(v)}\n\t\treturn rvInt(0)\n",
+      "to": "\t\tlet v = args[1]\n\t\th.cells[id] = rcCell{..q, elems: q.elems.Append(v)}\n\t\treturn rvInt(0)\n",
+      "rule": "Push borrows its argument: the queue takes its own count of the value.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-slide-dups-evicted",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "queueExternRC",
+      "from": "\t\t\treturn pair(1, q.elems[0])\n",
+      "to": "\t\t\treturn pair(1, dupVal(h, q.elemTy, q.elems[0], name))\n",
+      "rule": "Slide moves the evicted value out of the cell to its caller.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-rc-queue-cell-keeps-values",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "dropCell",
+      "from": " || c.kind == rcKindQueue {",
+      "to": " {",
+      "rule": "Freeing a queue's cell drops the values left in it.",
+      "killers": [
+        "compiler/nb2/rc:law:QueueCellsBalance"
+      ]
+    },
+    {
+      "name": "interp-redacted-reveals-zero",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/interp/handle.ergo",
+      "decl": "redactedAsRef",
+      "from": "\t\treturn \"ergo_ref_get\"\n",
+      "to": "\t\treturn \"ergo_ref_none\"\n",
+      "rule": "Reveal gives the value NewRedacted was given (std/config RevealIsTheValue).",
+      "killers": [
+        "compiler/nb2/interp:law:RedactedRevealsTheValue"
+      ]
+    },
+    {
+      "name": "interp-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/poly.ergo",
+      "decl": "callInto",
+      "from": "\t\t(*ls)[ins.C] = V{..unit(), N: tag, Xs: []V{r.V}}\n",
+      "to": "\t\t(*ls)[ins.C] = V{..unit(), N: tag - tag + r.Fail, Xs: []V{r.V}}\n",
+      "rule": "A method's failure reaches the operation's handler as the operation's variant of its type, not by its index in the method's own failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-rc-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "\t\t\t\tlet tag = failTag(h.p, f, ins, fnIdx, r.fail) catch {\n",
+      "to": "\t\t\t\tlet tag = r.fail\n\t\t\t\tlet _ = failTag(h.p, f, ins, fnIdx, r.fail) catch {\n",
+      "rule": "Under reference counting too, a method's failure maps into the operation's union by type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
     }
   ]

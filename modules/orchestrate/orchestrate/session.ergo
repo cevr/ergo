@@ -24,7 +24,7 @@ type Session {
 	File    option.Option[string],
 	Head    option.Option[string],
 	Revs    SessionRevs,
-	// Harness is what runs the session: opencode-subagent, agy-pane, agy-subagent or acp.
+	// Harness is what runs the session: opencode-subagent, agy-pane, agy-subagent, acp, or shell for a background shell.
 	Harness option.Option[string],
 	// FirstStart is the earliest start any report carried; a later report never moves it, so a list ordered by it stays put.
 	FirstStart option.Option[string],
@@ -322,7 +322,7 @@ func newestText(reports []ReportSession, field func(r ReportSession) option.Opti
 }
 
 // Harnesses are the harnesses a session report may name.
-let Harnesses = []string{"opencode-subagent", "agy-pane", "agy-subagent", "acp"}
+let Harnesses = []string{"opencode-subagent", "agy-pane", "agy-subagent", "acp", "shell"}
 
 // earliest is the earlier of have and got: a start that is not earlier than the one kept never moves it.
 func earliest(have option.Option[string], got option.Option[string]) option.Option[string] {

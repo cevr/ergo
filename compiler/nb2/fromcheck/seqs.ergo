@@ -311,7 +311,7 @@ func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExp
 	case option.None:
 		-1
 	}
-	let d = newLocal(fb, fb.locals[x])
+	let d = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
 	emit(fb, ins(mir.OSub, d, x, lo, hi))
 	d
 }
