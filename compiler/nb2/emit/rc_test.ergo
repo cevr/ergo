@@ -717,3 +717,240 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 		assert nativeObs(st, out, err, false) == "int:42"
 	}
 }
+
+// EmitRcClosureCapturedStringFreedOnceLiveZero proves a closure capturing a
+// heap-allocated string uses the closure cell's word-1 descriptor on OShare
+// (marking both cell and captured string shared) and on final ODrop (freeing
+// the captured string exactly once, with 0 live blocks and allocs == frees),
+// both directly and when wrapped inside a record field.
+test EmitRcClosureCapturedStringFreedOnceLiveZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let boxTy = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "CloBox",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "F", T: fnTy, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "t.CloBox",
+	})
+	let statsT = mkRecType(&t, "StatsBufCloStr", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// f0(cap s: string, x: int) -> int: drops its dup'd s and returns s.len + x.
+	let f0 = mir.Func{
+		Name:   "lamStr",
+		Params: 2,
+		Locals: []int{mir.TString, mir.TInt, mir.TInt, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code: []mir.Ins{
+			mkIns(mir.OLen, 2, 0, -1, -1),
+			mkIns(mir.OBin, 3, 2, 1, mir.BAdd),
+			mkIns(mir.ODrop, -1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false, false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	// fMain locals: 0: s1 (string), 1: clo1 (fnTy), 2: arg (int), 3: res (int),
+	// 4: s2 (string), 5: clo2 (fnTy), 6: box (CloBox), 7: stats
+	let fMain = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{mir.TString, fnTy, mir.TInt, mir.TInt, mir.TString, fnTy, boxTy, statsT},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f0, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	let s0 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.lamStr", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let t0 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.thunk.0", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let t1 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.thunk.1", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{s0, sMain, t0, t1}
+
+	// Emit f0 and its 1-capture thunk.
+	let mut a0 = objfmt.NewAmd64Asm()
+	emitFunc(&c, &a0, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &a0, s0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let mut at0 = objfmt.NewAmd64Asm()
+	c.fn = 0
+	thunkOf(&c, &at0, 0, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &at0, t0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// Emit main.
+	c.fn = 1
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let statsOff = rcLocalOff(c, 7)
+	let statsSym = c.Obj.EnsureUndefSym("ergo_alloc_stats")
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+
+	// 1. Allocate heap string s1 ("captured-str", len 12), capture it into clo1.
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 0), "captured-str")
+	makeClosure(&c, &a, mir.Ins{..mkIns(mir.OClosure, 1, 0, -1, -1), Xs: []int{0}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// Dup clo1 (rc == 2), call clo1(30) == 42 (thunk dups s1, lamStr drops its copy).
+	EmitDup(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.MoveImm(r.tmps[0], uint64(30))
+	storeFrom(c, &a, 2, 0, r.tmps[0], 8)
+	callClosure(&c, &a, mir.Ins{..mkIns(mir.OCallClo, 3, 1, -1, -1), Xs: []int{2}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 3, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 42, frame, uint64(10))
+
+	// Share clo1 -> BOTH clo1 and captured s1 must have ERGO_RC_FLAG_SHARED (bit 0) set.
+	EmitShare(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 0, Off: 0, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(11))
+
+	// First drop of clo1 (rc 2 -> 1): live_blocks must still be 2, frees == 0.
+	EmitDrop(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(statsSym)
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 2, frame, uint64(12))
+	a.Load(r.tmps[0], r.frame, statsOff+24, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 0, frame, uint64(13))
+
+	// Final drop of clo1 (rc 1 -> 0): drops s1 via word-1 descriptor -> live_blocks == 0, allocs == 2, frees == 2.
+	EmitDrop(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(statsSym)
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 0, frame, uint64(14))
+	a.Load(r.tmps[0], r.frame, statsOff+16, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 2, frame, uint64(15))
+	a.Load(r.tmps[0], r.frame, statsOff+24, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 2, frame, uint64(16))
+
+	// 2. Wrap a closure capturing a second heap string inside record CloBox and drop CloBox -> 0 live blocks, allocs == 4, frees == 4.
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 4), "boxed-cap")
+	makeClosure(&c, &a, mir.Ins{..mkIns(mir.OClosure, 5, 0, -1, -1), Xs: []int{4}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 5, 0, 8, false)
+	storeFrom(c, &a, 6, 0, r.tmps[0], 8)
+	EmitDrop(&c, &a, 6) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(statsSym)
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 0, frame, uint64(17))
+	a.Load(r.tmps[0], r.frame, statsOff+16, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 4, frame, uint64(18))
+	a.Load(r.tmps[0], r.frame, statsOff+24, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 4, frame, uint64(19))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	place(&c, &a, sMain) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("rc_closure_captured_str", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/rc_closure_captured_str", []string{}))
+		assert res.Status == 0
+	}
+}

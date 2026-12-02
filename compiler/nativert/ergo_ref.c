@@ -121,8 +121,9 @@ void ergo_ref_drop_payload(void *ref) {
     ergo_lock_destroy(&r->lock);
 }
 
-/* A closure is a cell (compiler/nb2/emit/call.ergo): word 0 its thunk,
-   word 1 its boxed entry, which takes the closure, the address of its one
+/* A closure is a cell (compiler/nb2/emit/call.ergo, its layout constants
+   cloThunk, cloBoxed, cloDesc, cloCaps): word 0 its thunk, word 1
+   (cloBoxed) its boxed entry, which takes the closure, the address of its one
    argument and the address its result is written at. */
 typedef void (*ErgoBoxedFn)(void *clo, const void *arg, void *out);
 

@@ -305,3 +305,46 @@ test RefOpsRunNatively {
 		assert nativeObs(st, out, err, false) == "int:219"
 	}
 }
+// queueOps: a std/queue Queue[int] of capacity 2. Push 1 and Offer 2 go
+// in; Offer 3 is Full (2); Slide 4 evicts 1 (status 1, value 1); Poll
+// gives 2; Len is 1; after End, Pop gives 4, then Closed (1); Drain gives
+// what is left (nothing). Main gives 2 + 1 + 1 + 2 + 1 + 4 + 1 = 12.
+func queueOps() mir.Program {
+	let mut t = mir.NewTable()
+	let q = mir.Handle(&t, "queue.Queue", mir.TInt)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	let fld = func(d int, a int, i int) mir.Ins { mkIns(mir.OField, d, a, i, -1) }
+	let add = func(d int, a int, b int) mir.Ins { mkIns(mir.OBin, d, a, b, mir.BAdd) }
+	let code = []mir.Ins{ext(1, []int{}, "ergo_test_desc_int"), kIns(2, 2), ext(3, []int{1, 2}, "ergo_queue_new"), kIns(4, 1), ext(5, []int{3, 4}, "ergo_queue_push"), kIns(6, 2), ext(7, []int{3, 6}, "ergo_queue_offer"), kIns(8, 3), ext(9, []int{3, 8}, "ergo_queue_offer"), kIns(10, 4), ext(11, []int{3, 10}, "ergo_queue_slide"), fld(12, 11, 0), fld(13, 11, 1), ext(14, []int{3}, "ergo_queue_poll"), fld(15, 14, 1), ext(16, []int{3}, "ergo_queue_len"), ext(-1, []int{3}, "ergo_queue_end"), ext(17, []int{3}, "ergo_queue_pop"), fld(18, 17, 1), ext(19, []int{3}, "ergo_queue_pop"), fld(20, 19, 0), ext(21, []int{3}, "ergo_queue_drain"), add(22, 9, 12), add(23, 22, 13), add(24, 23, 15), add(25, 24, 16), add(26, 25, 18), add(27, 26, 20), mkIns(mir.ORet, -1, 27, -1, -1)}
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, q}
+	for _ in 4..11 {
+		locals = locals.Append(mir.TInt)
+	}
+	locals = locals.Concat([]int{pair, mir.TInt, mir.TInt, pair, mir.TInt, mir.TInt, pair, mir.TInt, pair, mir.TInt, sl})
+	for _ in 22..28 {
+		locals = locals.Append(mir.TInt)
+	}
+	let main = fn("Main", 1, locals, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// QueueOpsRunNatively runs std/queue's rows natively, statuses and the
+// (int, T) pairs through the cell (ergo_queue.c). Its descriptor comes
+// from C (no OTypeDesc yet), so it runs natively only.
+test QueueOpsRunNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		try fs.Writes.WriteFile("refdesc.c", refC)
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "refdesc.o", "refdesc.c"})).WithEnv("PATH", "/usr/bin:/bin"))
+		assert r.Status == 0
+		let obj = try fs.Files.ReadFile("refdesc.o")
+		let (st, out, err) = try runNativeRt("queueops", queueOps(), rt.Append(obj.Bytes()))
+		assert nativeObs(st, out, err, false) == "int:12"
+	}
+}

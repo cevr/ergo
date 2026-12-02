@@ -1,6 +1,5 @@
 import compiler/nb2/mir
 import compiler/objfmt
-import strings
 
 // The internal call convention, memory-only and apart from extern.ergo's
 // C ABI so a register convention can replace it: each parameter of at
@@ -289,8 +288,8 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
 	let mut out = homes
 	for ins in f.Code {
-		if ins.Op == mir.OExt && strings.HasPrefix(ins.S, "ergo_ref_") {
-			// refCall passes these by address.
+		if ins.Op == mir.OExt && byAddress(ins.S) {
+			// handleCall passes these by address.
 			for x in ins.Xs.Append(ins.D) {
 				if x >= 0 {
 					match out[x] {
@@ -376,14 +375,21 @@ func takeResult[E objfmt.Emitter](c mut Ctx, e mut E, d int, off int, size int, 
 // (boxedOf; 0 unless the closure takes one argument and cannot fail),
 // word 2 the descriptor of its captures (capDesc; 0 when none is
 // counted), then from byte 24 its captures laid out as their tuple. A
-// function value (OFuncRef) is a closure of none.
+// function value (OFuncRef) is a closure of none. These constants are
+// the layout's one statement; every reader (thunkOf, boxedOf, makeClosure,
+// closureDropSym, rc.ergo's closureShareSym, ergo_call_closure1 in
+// compiler/nativert/ergo_ref.c) uses them.
+let cloThunk = 0
+let cloBoxed = 8
+let cloDesc = 16
+let cloCaps = 24
 
 // capLayout is the byte offset of each capture of types cs in a closure
 // cell, after the code, boxed and descriptor words, and the cell's
 // payload bytes.
 func capLayout(t mir.Table, cs []int) ([]int, int) {
 	let mut offs = []int{}
-	let mut off = 24
+	let mut off = cloCaps
 	for x in cs {
 		let ct = t.Types[x]
 		off = roundTo(off, ct.Align)
@@ -433,13 +439,13 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	let r = c.regs
 	objfmt.Open(&a, shape)
 	let done = a.Label()
-	a.Load(r.args[1], r.args[0], 16, 8, false)
+	a.Load(r.args[1], r.args[0], cloDesc, 8, false)
 	a.CompareImm(r.args[1], 0)
 	a.JumpIf(objfmt.CondEq, done)
 	a.Move(scratch(*c, 0), r.args[0])
 	a.Move(r.args[0], r.args[1])
 	a.Move(r.args[1], scratch(*c, 0))
-	a.ArithImm(objfmt.ArithAdd, r.args[1], 24)
+	a.ArithImm(objfmt.ArithAdd, r.args[1], cloCaps)
 	a.Call(rtSym(c, "ergo_desc_drop"))
 	a.Place(done)
 	objfmt.Close(&a, shape)
@@ -470,13 +476,13 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	} else {
 		e.AddrSym(t, boxed, uint64(0))
 	}
-	e.Store(t, p, 8, 8)
+	e.Store(t, p, cloBoxed, 8)
 	if desc == uint32(0) {
 		e.MoveImm(t, uint64(0))
 	} else {
 		e.AddrSym(t, desc, uint64(0))
 	}
-	e.Store(t, p, 16, 8)
+	e.Store(t, p, cloDesc, 8)
 	for i, x in caps {
 		let size = typeOf(*c, x).Size
 		let mut off = 0
@@ -552,7 +558,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	if desc != uint32(0) {
 		e.AddrSym(c.regs.args[0], desc, uint64(0))
 		e.Load(c.regs.args[1], fr, -8, 8, false)
-		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], 24)
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], cloCaps)
 		e.Call(rtSym(c, "ergo_desc_dup"))
 	}
 	let total = outArea + bufBytes(s)

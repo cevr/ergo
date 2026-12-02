@@ -303,6 +303,31 @@ void ergo_ref_update(void *ref, void *clo);
 void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size);
 void ergo_ref_drop_payload(void *ref);
 
+/* std/queue's Queue[T] (ergo_queue.c): a shared cell of up to cap values
+   of T. A value going in is borrowed (the cell dups it); one coming out
+   moves to the caller. Failures are status words: push 0 in / 1 Closed;
+   offer 0 / 1 Closed / 2 Full; pop and poll write the pair (int, T) at
+   out, the status at byte 0 (pop 0 a value / 1 Closed; poll 0 / 1 none)
+   and T at t_off (zero when none); slide likewise with 0 none evicted /
+   1 the evicted T / 2 Closed. drain ends the queue and gives its values.
+   Push on a full queue and Pop on an open, empty one are defects while
+   one task runs (an interim limit). */
+void *ergo_queue_new(const ErgoTypeDesc *desc, int64_t cap);
+int64_t ergo_queue_push(void *h, const void *v);
+int64_t ergo_queue_offer(void *h, const void *v);
+void ergo_queue_pop(void *out, void *h, uint64_t t_off);
+void ergo_queue_poll(void *out, void *h, uint64_t t_off);
+void ergo_queue_slide(void *out, void *h, const void *v, uint64_t t_off);
+void ergo_queue_end(void *h);
+int64_t ergo_queue_cap(void *h);
+int64_t ergo_queue_len(void *h);
+void ergo_queue_drain(ErgoSlice *out, void *h);
+void ergo_queue_drop_payload(void *h);
+
+/* std/config's Redacted[T]: a sync.Ref cell nothing writes after new. */
+void *ergo_redacted_new(const ErgoTypeDesc *desc, const void *v);
+void ergo_redacted_reveal(void *out, void *h);
+
 /* Drops one reference to the handle cell h (a sync.Ref, a queue): every
    handle's payload starts with the ErgoDropFn of what it holds. */
 void ergo_handle_drop(void *h);

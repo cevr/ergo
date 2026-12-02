@@ -17,9 +17,9 @@ STD_SRCS = ergo_std.c
 # Type descriptors, maps and slices of any element type (NB2-RT), over std's
 # growth rule; their laws are ergo_map_test.c (make test-map).
 MAP_SRCS = ergo_desc.c ergo_map.c
-# sync.Ref's cell and the closure call it needs (NB2-EXTERN), over the
+# sync.Ref's and std/queue's cells and the closure call they need (NB2-EXTERN), over the
 # descriptors; its laws are ergo_ref_test.c (make test-ref).
-REF_SRCS = ergo_ref.c
+REF_SRCS = ergo_ref.c ergo_queue.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a

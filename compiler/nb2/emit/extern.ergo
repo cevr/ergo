@@ -446,8 +446,8 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
 	}
-	if strings.HasPrefix(ins.S, "ergo_ref_") {
-		try refCall(c, e, ins)
+	if byAddress(ins.S) {
+		try handleCall(c, e, ins)
 		return
 	}
 	let res = try resOf(*c, ins.D)
@@ -489,9 +489,8 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 // by its descriptor, goes by the address of its local, borrowed, and a T
 // or R coming back is written at its local's address (ergo_ref.c). Modify's
 // closure gives the pair (R, T): its sizes and T's offset go along.
-func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails NotEmitted {
 	let x = ins.Xs
-	let s = ins.S
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
 	let need = if s == "ergo_ref_get" { 1 } else if s == "ergo_ref_new" || s == "ergo_ref_set" || s == "ergo_ref_update" || s == "ergo_ref_modify" { 2 } else { -1 }
 	if need < 0 || x.Len() != need {
@@ -516,5 +515,70 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		let rt = c.P.Funcs[c.fn].Locals[ins.D]
 		let pair = c.P.Types.Types[mir.TupleOf(&c.P.Types, []int{rt, tt})]
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
+	}
+}
+// byAddress is whether extern row s is a handle's (sync.Ref, std/queue,
+// config.Redacted), whose T values cross by address (handleCall).
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") }
+
+// handleCall calls a handle's row. Redacted is a Ref nothing writes: new
+// and reveal are the Ref's new and get.
+func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let s = ins.S
+	if s == "ergo_redacted_new" {
+		try refCall(c, e, ins, "ergo_ref_new")
+	} else if s == "ergo_redacted_reveal" {
+		try refCall(c, e, ins, "ergo_ref_get")
+	} else if strings.HasPrefix(s, "ergo_ref_") {
+		try refCall(c, e, ins, s)
+	} else {
+		try queueCall(c, e, ins)
+	}
+}
+
+// queueCall calls a std/queue row (mir announce, NB2-EXTERN; ergo_queue.c):
+// the handle and the descriptor as words, the capacity a signed word, a T
+// going in by its local's address; a status comes back in a register, and
+// a pair (int, T) or Drain's slice is written at its local's address, T at
+// its offset in the pair.
+func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let one = s == "ergo_queue_pop" || s == "ergo_queue_poll" || s == "ergo_queue_end" || s == "ergo_queue_cap" || s == "ergo_queue_len" || s == "ergo_queue_drain"
+	let two = s == "ergo_queue_new" || s == "ergo_queue_push" || s == "ergo_queue_offer" || s == "ergo_queue_slide"
+	if !(one && x.Len() == 1 || two && x.Len() == 2) {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_queue_end" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let tOff = func() int {
+		let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+		if dt.Fields.Len() == 2 { dt.Fields[1].Off } else { -1 }
+	}
+	if s == "ergo_queue_new" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_push" || s == "ergo_queue_offer" {
+		try callC(c, e, sym, []CArg{w(x[0]), ArgAddr{V: x[1]}}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_cap" || s == "ergo_queue_len" {
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+	} else if s == "ergo_queue_drain" {
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+	} else {
+		let off = tOff()
+		if off < 0 {
+			return refuse(*c, "ext", "\(s) gives no (int, T) pair")
+		}
+		if s == "ergo_queue_slide" {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgAddr{V: x[1]}, ArgK{K: off}}, NoResult)
+		} else {
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: off}}, NoResult)
+		}
 	}
 }

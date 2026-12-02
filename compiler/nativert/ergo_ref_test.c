@@ -1,4 +1,5 @@
-/* ergo_ref_test.c: the laws of sync.Ref's cell (ergo_ref.c). Seeded
+/* ergo_ref_test.c: the laws of the handle cells, sync.Ref's (ergo_ref.c)
+   and std/queue's (ergo_queue.c). Seeded
    operations (Get, Set, Update, Modify) on a Ref of a counted string run
    against a reference held as a number; Update's and Modify's functions
    are closures called the way compiled code's are (ergo_call_closure1
@@ -177,8 +178,107 @@ static void law_ref_int(void) {
     ergo_handle_drop(ref);
 }
 
+/* Queue operations on strings agree with a ring of numbers held aside:
+   Push and Offer below capacity, Offer on a full queue (Full), Poll,
+   Pop of a non-empty queue, Slide (evicting the oldest when full), Len,
+   End (then Closed), and Drain giving what is left in order. The
+   operations that would park are never issued (one task). */
+typedef struct QPair {
+    int64_t st;
+    ErgoStr v;
+} QPair;
+
+static void law_queue_model(void) {
+    for (int k = 0; k < 64; k++) {
+        int64_t cap = (int64_t)(next_rand() % 6u);
+        void *q = ergo_queue_new(&ergo_desc_string, cap);
+        LAW("QueueIsShared", k, (ergo_rc_flags(q) & ERGO_RC_FLAG_SHARED) != 0u);
+        LAW("CapIsGiven", k, ergo_queue_cap(q) == cap);
+        uint64_t model[8];
+        int64_t n = 0;
+        int ended = 0;
+        for (int i = 0; i < 40; i++) {
+            uint64_t op = next_rand() % 7u;
+            uint64_t x = next_rand() % 1000u;
+            QPair p;
+            if (op == 0u && !ended && n < cap) {
+                ErgoStr v = str_of(x);
+                LAW("PushIn", k, ergo_queue_push(q, &v) == 0);
+                str_drop(v);
+                model[n++] = x;
+            } else if (op == 1u) {
+                ErgoStr v = str_of(x);
+                int64_t st = ergo_queue_offer(q, &v);
+                str_drop(v);
+                LAW("OfferStatus", k, st == (ended ? 1 : (n >= cap ? 2 : 0)));
+                if (st == 0) {
+                    model[n++] = x;
+                }
+            } else if (op == 2u) {
+                ergo_queue_poll(&p, q, (uint64_t)__builtin_offsetof(QPair, v));
+                LAW("PollStatus", k, p.st == (n > 0 ? 0 : 1));
+                if (n > 0) {
+                    LAW("PollIsFirst", k, num_of(p.v) == model[0]);
+                    str_drop(p.v);
+                    for (int64_t j = 1; j < n; j++) {
+                        model[j - 1] = model[j];
+                    }
+                    n--;
+                } else {
+                    LAW("NoneIsZero", k, p.v.ptr == NULL && p.v.len == 0);
+                }
+            } else if (op == 3u && (n > 0 || ended)) {
+                ergo_queue_pop(&p, q, (uint64_t)__builtin_offsetof(QPair, v));
+                LAW("PopStatus", k, p.st == (n > 0 ? 0 : 1));
+                if (n > 0) {
+                    LAW("PopIsFirst", k, num_of(p.v) == model[0]);
+                    str_drop(p.v);
+                    for (int64_t j = 1; j < n; j++) {
+                        model[j - 1] = model[j];
+                    }
+                    n--;
+                }
+            } else if (op == 4u && (cap > 0 || ended)) {
+                ErgoStr v = str_of(x);
+                ergo_queue_slide(&p, q, &v, (uint64_t)__builtin_offsetof(QPair, v));
+                str_drop(v);
+                if (ended) {
+                    LAW("SlideClosed", k, p.st == 2);
+                } else if (n >= cap) {
+                    LAW("SlideEvicts", k, p.st == 1 && num_of(p.v) == model[0]);
+                    str_drop(p.v);
+                    for (int64_t j = 1; j < n; j++) {
+                        model[j - 1] = model[j];
+                    }
+                    model[n - 1] = x;
+                } else {
+                    LAW("SlideIn", k, p.st == 0);
+                    model[n++] = x;
+                }
+            } else if (op == 5u) {
+                LAW("LenIsHeld", k, ergo_queue_len(q) == n);
+            } else if (op == 6u && next_rand() % 4u == 0u) {
+                ergo_queue_end(q);
+                ended = 1;
+            }
+        }
+        ErgoSlice s;
+        ergo_queue_drain(&s, q);
+        LAW("DrainGivesTheRest", k, s.len == n);
+        for (int64_t j = 0; j < s.len; j++) {
+            LAW("DrainInOrder", k, num_of(((ErgoStr *)s.ptr)[j]) == model[j]);
+        }
+        ergo_rc_drop_elems(s.ptr, &ergo_desc_string);
+        ErgoStr late = str_of(1u);
+        LAW("DrainEnds", k, ergo_queue_offer(q, &late) == 1);
+        str_drop(late);
+        ergo_handle_drop(q);
+    }
+}
+
 int main(void) {
     law_ref_model();
+    law_queue_model();
     law_ref_int();
     ErgoAllocStats st = ergo_alloc_stats();
     if (st.live_blocks != 0u) {
