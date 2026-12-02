@@ -51,7 +51,6 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 // composite is a literal: a record's (keyed, positional or an update
 // T{..base, F: v}) or a slice's.
 func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.CompositeLit, want int) int fails Refused {
-	let tr = fb.p.Tree
 	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
 		if want < 0 {
@@ -60,13 +59,43 @@ func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.Composit
 		want
 	}
 	let tt = pb.tab.Types[t]
-	let k = syntax.Len(cl.Elts)
 	if tt.Kind == mir.KSlice {
 		return try sliceLit(pb, fb, t, cl)
 	}
 	if tt.Kind == mir.KMap {
 		return try mapLit(pb, fb, t, cl)
 	}
+	if tt.Kind == mir.KUnion {
+		return try variantLit(pb, fb, t, cl)
+	}
+	return try recordLit(pb, fb, t, cl)
+}
+
+// variantLit is a literal of a union's variant (option.Some{Value: v})
+// the checker typed as the union: the variant's record, wrapped.
+func variantLit(pb mut Pb, fb mut Fb, u int, cl syntax.CompositeLit) int fails Refused {
+	let tt = pb.tab.Types[u]
+	let name = match dense.Unpack(cl.Type) {
+	case option.Some as ty:
+		patName(fb, ty.Value)
+	case option.None:
+		""
+	}
+	let vi = variantIndex(pb, u, name)
+	if vi < 0 {
+		return refuse("literal: \(name) is no variant of \(tt.Name)")
+	}
+	let r = try recordLit(pb, fb, tt.Variants[vi], cl)
+	let d = newLocal(fb, u)
+	emit(fb, ins(mir.OVariant, d, r, vi, -1))
+	d
+}
+
+// recordLit is a literal of the record type t.
+func recordLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
+	let tr = fb.p.Tree
+	let tt = pb.tab.Types[t]
+	let k = syntax.Len(cl.Elts)
 	if tt.Kind != mir.KRecord {
 		return refuse("literal: of a \(tt.Name) (kind \(tt.Kind))")
 	}

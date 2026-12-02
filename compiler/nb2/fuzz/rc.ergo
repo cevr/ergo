@@ -21,7 +21,7 @@ func runPlainInterp(p mir.Program) (interp.Result, string) {
 	let mut m = interp.New(p, 50000)
 	let f = p.Funcs[p.Entry]
 	let args = if f.Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
-	let r = interp.Call(&m, p.Entry, args)
+	let r = interp.Run(&m, args)
 	(r, m.Out.String())
 }
 
