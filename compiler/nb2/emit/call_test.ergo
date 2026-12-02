@@ -74,6 +74,24 @@ func closures(last bool) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{lam, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
+// mutArgs: f takes an int and a 24-byte record, both mut, sets them to 5
+// and {9, 9, 9}, and with failing then fails; Main passes 1 and {1, 2,
+// 3} and gives a + r.B (14) either way: the write-back happens at the
+// return and at the failure (24 bytes: the area lies above the buffer)
+// alike.
+func mutArgs(failing bool) mir.Program {
+	let mut t = mir.NewTable()
+	let rec3 = mkRecType(&t, "Rec3", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}, mir.Field{Name: "C", T: mir.TInt, Off: 0}})
+	let bad = mkRecType(&t, "Bad3", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}, mir.Field{Name: "M", T: mir.TInt, Off: 0}, mir.Field{Name: "O", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "fails", []int{bad})
+	let mut fcode = []mir.Ins{kIns(0, 5), kIns(2, 9), xsIns(mir.ORec, 1, -1, []int{2, 2, 2})}
+	fcode = fcode.Concat(if failing { []mir.Ins{xsIns(mir.ORec, 3, -1, []int{2, 2, 2}), mkIns(mir.OFail, -1, 3, 0, -1)} } else { []mir.Ins{mkIns(mir.ORet, -1, -1, -1, -1)} })
+	let f = mir.Func{..fn("f", 2, []int{mir.TInt, rec3, mir.TInt, bad}, mir.TUnit, if failing { []int{bad} } else { []int{} }, 0, fcode), MutArgs: []bool{true, true}}
+	let code = []mir.Ins{kIns(1, 1), kIns(3, 1), kIns(4, 2), kIns(5, 3), xsIns(mir.ORec, 2, -1, []int{3, 4, 5}), mir.Ins{..xsIns(mir.OCall, -1, 0, []int{1, 2}), B: if failing { 0 } else { -1 }, C: if failing { 6 } else { -1 }}, mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OField, 7, 2, 1, -1), mkIns(mir.OBin, 8, 1, 7, mir.BAdd), mkIns(mir.ORet, -1, 8, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, rec3, mir.TInt, mir.TInt, mir.TInt, u, mir.TInt, mir.TInt}, mir.TInt, []int{}, 1, code)
+	mir.Program{Types: t, Funcs: []mir.Func{f, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
 // InternalCallsAgreeWithInterp runs programs of internal calls (stack
 // parameters, a result through the caller's buffer, failures in a
 // register and in the buffer, closures through thunks) natively and by
@@ -84,8 +102,8 @@ test InternalCallsAgreeWithInterp {
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let progs = []mir.Program{stackAndBuffer(), failing(false), failing(true), closures(false), closures(true)}
-	let wants = []string{"int:16", "int:99", "int:55", "int:41", "int:27"}
+	let progs = []mir.Program{stackAndBuffer(), failing(false), failing(true), closures(false), closures(true), mutArgs(false), mutArgs(true)}
+	let wants = []string{"int:16", "int:99", "int:55", "int:41", "int:27", "int:14", "int:14"}
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		for i, p in progs {

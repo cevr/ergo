@@ -668,6 +668,36 @@
       "to": "e.FloatToBits(t, uint8(0), w == 8)",
       "rule": "A result's SSE eightbytes come from xmm0, xmm1 in order.",
       "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-call-mut-writeback-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "writeBack",
+      "from": "\t\t\t\tstoreFrom(c, e, x, off, t, w)\n",
+      "to": "",
+      "rule": "A call copies each mut parameter's final value back into the argument it passed.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-imm-home-kept",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "mutHomes",
+      "from": "out[x] = Stack{Off: k.Off}",
+      "to": "out[x] = Imm{K: k.K, Off: k.Off}",
+      "rule": "A constant passed to a mut parameter lives on the stack: the write-back stores it.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-area-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "retWith",
+      "from": "16+area+bufBytes(s)+o+off",
+      "to": "16+area+o+off",
+      "rule": "The write-back area lies above the result buffer.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
     }
   ]
 }
