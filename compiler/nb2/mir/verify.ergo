@@ -1,0 +1,206 @@
+// Verify checks a function in SSA form and gives what is wrong (empty:
+// valid): every block ends in its one terminator and its labels exist;
+// every local is defined once; every use is dominated by its definition
+// (a fallible call's D on its success edge, its C on its failure edge);
+// edges carry one argument per parameter of the type of the parameter;
+// and operands have the types their op needs.
+func Verify(p Program, fi int) []string {
+	let f = p.Funcs[fi]
+	let mut errs = []string{}
+	if !f.SSA {
+		return []string{"\(f.Name): not in SSA form"}
+	}
+	let (bs, at) = Blocks(f)
+	let n = f.Locals.Len()
+	let nb = bs.Len()
+	// Structure.
+	for b, blk in bs {
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			if x.Op == OLabel && i != blk.Start {
+				errs = errs.Append("\(f.Name): label \(x.A) inside a block")
+			}
+			if IsTerm(x) != (i == blk.End - 1) {
+				errs = errs.Append("\(f.Name): block \(b): op \(x.Op) at \(i) is \(if IsTerm(x) { "a terminator before the end" } else { "no terminator at the end" })")
+			}
+			for l in Succs(x) {
+				if l < 0 || l >= at.Len() || at[l] < 0 {
+					errs = errs.Append("\(f.Name): jump to missing label \(l)")
+				}
+			}
+		}
+	}
+	if errs.Len() > 0 {
+		return errs
+	}
+	// One definition per local: where (block, index; -1 a parameter).
+	let mut defB = []int{}
+	let mut defI = []int{}
+	for x in 0..n {
+		defB = defB.Append(if x < f.Params { 0 } else { -1 })
+		defI = defI.Append(-1)
+	}
+	for b, blk in bs {
+		if blk.Label >= 0 {
+			for q in f.LabelParams[blk.Label] {
+				if q < 0 || q >= n || defB[q] >= 0 {
+					errs = errs.Append("\(f.Name): block parameter \(q) defined twice")
+				} else {
+					defB[q] = b
+				}
+			}
+		}
+		for i in blk.Start..blk.End {
+			for d in Defs(f.Code[i]) {
+				if d < 0 || d >= n || defB[d] >= 0 {
+					errs = errs.Append("\(f.Name): local \(d) defined twice (at \(i))")
+				} else {
+					defB[d] = b
+					defI[d] = i
+				}
+			}
+		}
+	}
+	// Dominators over the blocks reachable from the entry.
+	let mut preds = [][]int{}
+	for _ in bs {
+		preds = preds.Append([]int{})
+	}
+	for b, blk in bs {
+		for l in Succs(f.Code[blk.End-1]) {
+			preds[at[l]] = preds[at[l]].Append(b)
+		}
+	}
+	let mut reach = boolsOf(nb)
+	reach[0] = true
+	let mut grew = true
+	for grew {
+		grew = false
+		for b, blk in bs {
+			if reach[b] {
+				for l in Succs(f.Code[blk.End-1]) {
+					if !reach[at[l]] {
+						reach[at[l]] = true
+						grew = true
+					}
+				}
+			}
+		}
+	}
+	let mut dom = []bool{}
+	for b in 0..nb {
+		for c in 0..nb {
+			dom = dom.Append(b != 0 || c == 0)
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for b in 1..nb {
+			if !reach[b] {
+				continue
+			}
+			for c in 0..nb {
+				let mut all = true
+				for q in preds[b] {
+					if reach[q] && !dom[q*nb+c] {
+						all = false
+					}
+				}
+				let v = c == b || all
+				if v != dom[b*nb+c] {
+					dom[b*nb+c] = v
+					changed = true
+				}
+			}
+		}
+	}
+	// Uses.
+	for b, blk in bs {
+		if !reach[b] {
+			continue
+		}
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			let used = Uses(x)
+			let call = twoExit(x)
+			let ea = f.EdgeA[i]
+			let eb = f.EdgeB[i]
+			for u in used.Concat(ea).Concat(eb) {
+				if u < 0 || u >= n || defB[u] < 0 {
+					errs = errs.Append("\(f.Name): use of undefined local \(u) at \(i)")
+					continue
+				}
+				let own = call && (u == x.D || u == x.C)
+				let ok = if defB[u] == b { defI[u] < i || own } else { dom[b*nb+defB[u]] }
+				if !ok {
+					errs = errs.Append("\(f.Name): use of \(u) at \(i) not dominated by its definition")
+				}
+			}
+			if call {
+				for u in ea {
+					if u == x.C {
+						errs = errs.Append("\(f.Name): the failure local \(u) passed on the success edge at \(i)")
+					}
+				}
+				for u in eb {
+					if u == x.D && u >= 0 {
+						errs = errs.Append("\(f.Name): the result \(u) passed on the failure edge at \(i)")
+					}
+				}
+			}
+			let ss = Succs(x)
+			for k, l in ss {
+				let args = if k == 0 { ea } else { eb }
+				let ps = f.LabelParams[l]
+				if args.Len() != ps.Len() {
+					errs = errs.Append("\(f.Name): \(args.Len()) edge arguments for \(ps.Len()) parameters of label \(l) at \(i)")
+				} else {
+					for j, a in args {
+						if a >= 0 && a < n && f.Locals[a] != f.Locals[ps[j]] {
+							errs = errs.Append("\(f.Name): edge argument \(a) of type \(f.Locals[a]) for a parameter of type \(f.Locals[ps[j]]) at \(i)")
+						}
+					}
+				}
+			}
+			errs = errs.Concat(typeErrs(p, f, x, i))
+		}
+	}
+	errs
+}
+
+// typeErrs is what is wrong with the types of x's operands.
+func typeErrs(p Program, f Func, x Ins, i int) []string {
+	let mut errs = []string{}
+	let op = x.Op
+	if op == OBranch && tyOf(f, x.A) != TBool {
+		errs = errs.Append("\(f.Name): branch on a local of type \(tyOf(f, x.A)) at \(i)")
+	}
+	if op == OMove && tyOf(f, x.A) != tyOf(f, x.D) {
+		errs = errs.Append("\(f.Name): move of type \(tyOf(f, x.A)) into type \(tyOf(f, x.D)) at \(i)")
+	}
+	if op == ORet && x.A >= 0 && tyOf(f, x.A) != f.Result {
+		errs = errs.Append("\(f.Name): return of type \(tyOf(f, x.A)) from a function of result \(f.Result) at \(i)")
+	}
+	if op == OFail && (x.B < 0 || x.B >= f.Fails.Len() || tyOf(f, x.A) != f.Fails[x.B]) {
+		errs = errs.Append("\(f.Name): failure \(x.B) of type \(tyOf(f, x.A)) at \(i)")
+	}
+	if op == OBin && x.C >= BEq && tyOf(f, x.D) != TBool {
+		errs = errs.Append("\(f.Name): comparison into type \(tyOf(f, x.D)) at \(i)")
+	}
+	if op == OCall && x.A >= 0 && x.A < p.Funcs.Len() {
+		let g = p.Funcs[x.A]
+		if x.Xs.Len() != g.Params {
+			errs = errs.Append("\(f.Name): \(x.Xs.Len()) arguments to \(g.Name) of \(g.Params) parameters at \(i)")
+		} else {
+			for j, a in x.Xs {
+				if tyOf(f, a) != g.Locals[j] {
+					errs = errs.Append("\(f.Name): argument \(j) of type \(tyOf(f, a)) to \(g.Name)'s parameter of type \(g.Locals[j]) at \(i)")
+				}
+			}
+		}
+	}
+	errs
+}
+
+func tyOf(f Func, l int) int { if l >= 0 && l < f.Locals.Len() { f.Locals[l] } else { -1 } }
