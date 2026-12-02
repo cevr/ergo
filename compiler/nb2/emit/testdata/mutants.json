@@ -534,11 +534,35 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "capLayout",
-      "from": "\tlet mut off = 8\n",
-      "to": "\tlet mut off = 0\n",
-      "rule": "A closure's captures start after its code word (byte 8).",
+      "from": "\tlet mut off = 16\n",
+      "to": "\tlet mut off = 8\n",
+      "rule": "A closure's captures start after its code and descriptor words (byte 16).",
       "killers": [
-        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-thunk-capture-dup-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\tif desc != uint32(0) {\n\t\te.AddrSym(c.regs.args[0], desc",
+      "to": "\tif desc == uint32(1) {\n\t\te.AddrSym(c.regs.args[0], desc",
+      "rule": "A closure's thunk dups the counted captures it passes: the cell keeps its own.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-closure-desc-word-zeroed",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "capDesc",
+      "from": "\tif refs.Len() == 0 {",
+      "to": "\tif refs.Len() >= 0 {",
+      "rule": "A closure over a counted capture names its captures' descriptor.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
       ]
     },
     {

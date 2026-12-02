@@ -199,3 +199,30 @@ test RecordsHoldingAFloatCrossC {
 		assert nativeObs(st, out, err, false) == "int:3282"
 	}
 }
+// countedCapture: Main captures a counted string (itoa's cell) in a
+// closure and calls it; the thunk dups the capture for the callee (the
+// cell keeps its own), so the string is no longer unique: Main gives 0,
+// or 1 if the cell's descriptor or the thunk's dup is missing.
+func countedCapture() mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let lam = fn("lam", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{kIns(1, 7), mkIns(mir.ORet, -1, 1, -1, -1)})
+	let code = []mir.Ins{kIns(1, 42), mir.Ins{..xsIns(mir.OExt, 2, -1, []int{1}), S: "itoa"}, xsIns(mir.OClosure, 3, 0, []int{2}), xsIns(mir.OCallClo, 4, 3, []int{}), mkIns(mir.OIsUnique, 5, 2, -1, -1), mkIns(mir.OBranch, -1, 5, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), kIns(6, 1), mkIns(mir.ORet, -1, 6, -1, -1), mkIns(mir.OLabel, -1, 1, -1, -1), kIns(7, 0), mkIns(mir.ORet, -1, 7, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TString, ft, mir.TInt, mir.TBool, mir.TInt, mir.TInt}, mir.TInt, []int{}, 2, code)
+	mir.Program{Types: t, Funcs: []mir.Func{lam, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// ClosureCellsCountTheirCaptures runs countedCapture natively (the
+// interpreter keeps no counts): a closure's cell holds its captures'
+// descriptor and its thunk dups them for the call.
+test ClosureCellsCountTheirCaptures {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("counted", countedCapture(), rt)
+		assert nativeObs(st, out, err, false) == "int:0"
+	}
+}
