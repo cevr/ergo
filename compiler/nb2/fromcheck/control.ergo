@@ -308,7 +308,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
 			return refuse("assign: index of a \(bt.Name)")
 		}
-		let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+		let i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))
 		let mut v = try exprTo(pb, fb, a.Rhs, bt.Elem)
 		if op != 0 {
 			let cur = newLocal(fb, bt.Elem)
@@ -401,7 +401,7 @@ func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
 			return refuse("place: an element of a \(bt.Name)")
 		}
-		let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+		let i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))
 		let t = newLocal(fb, bt.Elem)
 		emit(fb, ins(mir.OIndex, t, base, i, -1))
 		fb.backs = fb.backs.Append(back{into: base, from: t, field: -1, index: i})
@@ -409,6 +409,19 @@ func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case _:
 		refuse("place: kind \(syntax.KindOf(tr, n))")
 	}
+}
+
+// indexTo is the index n as an int: an index of any integer type (a
+// uint32 id) converts, as the Go route indexes with it.
+func indexTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let i = try lowerExpr(pb, fb, n, mir.TInt)
+	let t = pb.tab.Types[fb.locals[i]]
+	if fb.locals[i] == mir.TInt || t.Kind != mir.KInt && t.Kind != mir.KUint {
+		return try coerce(pb, fb, i, mir.TInt)
+	}
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OConv, d, i, -1, -1))
+	d
 }
 
 // storeBacks emits the backs pushed since mark, innermost first, and

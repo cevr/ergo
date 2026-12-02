@@ -160,7 +160,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		try drain(pb)
 		s = s + 1
 	}
-	let order = initOrder(*pb, inits)
+	let order = initOrder(pb, inits)
 	let mut fb = try newFb(pb, pb.gdecls[0].pkg, pb.gdecls[0].file, []int{}, 0)
 	for k in order {
 		let d = newLocal(&fb, pb.gtypes[k])
@@ -176,7 +176,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 // initOrder is the slots in the order their initializers run: repeatedly
 // the first slot in package and declaration order whose reads are all
 // done.
-func initOrder(pb Pb, inits []int) []int {
+func initOrder(pb mut Pb, inits []int) []int {
 	let n = inits.Len()
 	let mut reads = [][]int{}
 	for k in 0..n {
@@ -220,7 +220,7 @@ func initOrder(pb Pb, inits []int) []int {
 }
 
 // sortByDecl is the slots ks ordered by package, file and declaration.
-func sortByDecl(pb Pb, ks []int) []int {
+func sortByDecl(pb mut Pb, ks []int) []int {
 	let mut out = ks
 	for i in 1..out.Len() {
 		let mut j = i
@@ -246,7 +246,7 @@ func declBefore(a letDecl, b letDecl) bool {
 
 // globalsRead is the slots function fi reads, itself or through the
 // functions it calls or names.
-func globalsRead(pb Pb, fi int) []int {
+func globalsRead(pb mut Pb, fi int) []int {
 	let mut seen = Map[int, bool]{}
 	let mut stack = []int{fi}
 	let mut out = []int{}

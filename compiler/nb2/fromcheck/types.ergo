@@ -153,7 +153,7 @@ func argKey(pb Pb, args []int) string {
 // parameters standing for subst), reserved first so a record that holds
 // itself through a slice ends.
 func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, subst []int) int fails Refused {
-	match try known(*pb, key) {
+	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -173,7 +173,7 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 
 // unionOf is the union type key of the variants vs (types of package at).
 func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKey], subst []int) int fails Refused {
-	match try known(*pb, key) {
+	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -193,7 +193,7 @@ func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKe
 
 // known is the type of key when interned, refused when a type of key
 // was refused before (its reserved entry was never filled).
-func known(pb Pb, key string) option.Option[int] fails Refused {
+func known(pb mut Pb, key string) option.Option[int] fails Refused {
 	match pb.bad.Get(key) {
 	case option.Some as why:
 		return refuse(why.Value)
