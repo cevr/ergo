@@ -6,7 +6,7 @@
       "origin": "wf10 NB2-LINK r1",
       "file": "compiler/nb2/mir/mir.ergo",
       "decl": "layoutKey",
-      "from": "\tfor j, s in seen {\n\t\tif s == i {\n\t\t\treturn \"@\\(seen.Len()-j)\"\n\t\t}\n\t}\n",
+      "from": "\tfor j, s in seen {\n\t\tif s == i {\n\t\t\treturn \"@\\(seen.Len() - j)\"\n\t\t}\n\t}\n",
       "to": "",
       "rule": "LayoutKey breaks cycles on recursive records through slices instead of overflowing the stack.",
       "killers": [

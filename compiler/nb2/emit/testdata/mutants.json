@@ -1064,8 +1064,8 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/float.ergo",
       "decl": "floatBits",
-      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
-      "to": "sign | uint64(scale2(a, e + bias + mbits))",
+      "from": "sign | uint64(scale2(a, e+bias-1+mbits))",
+      "to": "sign | uint64(scale2(a, e+bias+mbits))",
       "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
       "killers": [
         "compiler/nb2/emit:law:FloatBitsAreGos"
@@ -1076,7 +1076,7 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/float.ergo",
       "decl": "floatBits",
-      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
+      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0/x < 0.0)",
       "to": "let neg = x < 0.0",
       "rule": "-0.0's constant keeps its sign bit.",
       "killers": [
@@ -1184,7 +1184,7 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/entry.ergo",
       "decl": "handleShown",
-      "from": "\tbase[strings.LastIndex(base, \".\")+1:base.Len()]\n",
+      "from": "\tbase[strings.LastIndex(base, \".\")+1 : base.Len()]\n",
       "to": "\tbase\n",
       "rule": "A report shows a handle or secret field by its type's bare name (<Ref>, <Redacted>), as runtime/v1's report does.",
       "killers": [
