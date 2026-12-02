@@ -599,6 +599,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	for err in s.PkgErrors {
 		io.Stdout.Println(err)
 	}
+	io.Stdout.Println("selfholding \(s.SelfHolding.Len())\t" + strings.Join(s.SelfHolding, " "))
 	if verbose {
 		for rf in s.Refusals {
 			io.Stdout.Println(rf.Func + "\t" + rf.Why)

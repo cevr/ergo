@@ -1,3 +1,4 @@
+import option
 import slices
 
 // Verify checks a function in SSA form and gives what is wrong (empty:
@@ -6,11 +7,190 @@ import slices
 // (a fallible call's D on its success edge, its C on its failure edge);
 // edges carry one argument per parameter of the type of the parameter;
 // and operands have the types their op needs.
+// LayoutErrs names each type reachable by value or reference from roots
+// whose layout its parts do not fit: a field past the end of its record
+// or tuple, or a variant past the end of its union. A type that holds
+// itself by value has no such layout unless its cycle is boxed.
+func LayoutErrs(t Table, roots []int) []string {
+	let mut errs = []string{}
+	let mut seen = slices.Repeat([]bool{false}, t.Types.Len())
+	let mut work = roots
+	let holding = SelfHolding(t)
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0:work.Len()-1]
+		if i < 0 || i >= t.Types.Len() || seen[i] {
+			continue
+		}
+		seen[i] = true
+		let ty = t.Types[i]
+		if slices.Contains(holding, i) {
+			errs = errs.Append("type \(ty.Name) holds itself by value")
+		}
+		if ty.Kind == KRecord || ty.Kind == KTuple {
+			for fl in ty.Fields {
+				if fl.T >= 0 && fl.T < t.Types.Len() && (fl.Off < 0 || fl.Off+t.Types[fl.T].Size > ty.Size) {
+					errs = errs.Append("type \(ty.Name) (size \(ty.Size)): field \(fl.Name) at \(fl.Off) of size \(t.Types[fl.T].Size) does not fit")
+				}
+				work = work.Append(fl.T)
+			}
+		} else if ty.Kind == KUnion {
+			for v in ty.Variants {
+				if v >= 0 && v < t.Types.Len() && ty.PayloadOff+t.Types[v].Size > ty.Size {
+					errs = errs.Append("type \(ty.Name) (size \(ty.Size)): variant \(t.Types[v].Name) of size \(t.Types[v].Size) does not fit")
+				}
+				work = work.Append(v)
+			}
+		} else {
+			work = work.Append(ty.Elem).Append(ty.Value).Concat(ty.Params)
+		}
+	}
+	errs
+}
+
+// genGroup is a group of k types from seed: type i is a record (fields)
+// or a union (variants); each part is an int, a slice of a group type (a
+// reference) or a group type by value. by[i] is i's by-value parts.
+type genGroup {
+	union []bool,
+	parts [][]int,
+	by    [][]int,
+}
+
+func lcg(s int) int { (s * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
+
+func newGroup(seed int) genGroup {
+	let mut s = lcg(seed + 1)
+	let k = 2 + s % 4
+	let mut g = genGroup{union: []bool{}, parts: [][]int{}, by: [][]int{}}
+	for _ in 0..k {
+		s = lcg(s)
+		g.union = g.union.Append(s % 2 == 0)
+		s = lcg(s)
+		let np = 1 + s % 3
+		let mut ps = []int{}
+		let mut bs = []int{}
+		for _ in 0..np {
+			s = lcg(s)
+			let r = s % (2 * k + 1)
+			// 0: int; 1..k: a slice of type r-1; k+1..2k: type r-k-1 by value.
+			ps = ps.Append(r)
+			if r > k {
+				bs = bs.Append(r - k - 1)
+			}
+		}
+		g.parts = g.parts.Append(ps)
+		g.by = g.by.Append(bs)
+	}
+	g
+}
+
+// cyclic is whether some group type reaches itself through by-value parts
+// (the law's own model, apart from Components).
+func cyclic(g genGroup) bool {
+	for i in 0..g.by.Len() {
+		let mut seen = slices.Repeat([]bool{false}, g.by.Len())
+		let mut work = g.by[i]
+		for work.Len() > 0 {
+			let j = work[work.Len()-1]
+			work = work[0:work.Len()-1]
+			if j == i {
+				return true
+			}
+			if !seen[j] {
+				seen[j] = true
+				work = work.Concat(g.by[j])
+			}
+		}
+	}
+	false
+}
+
+// buildType is group type i in t, reserved first and filled after its
+// parts, as fromcheck builds a declared type.
+func buildType(t mut Table, g genGroup, i int, seed int) int {
+	let key = "gen\(seed).T\(i)"
+	match Find(*t, key) {
+	case option.Some as f:
+		return f.Value
+	case option.None:
+	}
+	let at = Reserve(t, key)
+	let k = g.by.Len()
+	let mut ts = []int{}
+	for r in g.parts[i] {
+		if r == 0 {
+			ts = ts.Append(TInt)
+		} else if r <= k {
+			ts = ts.Append(SliceOf(t, buildType(t, g, r-1, seed)))
+		} else {
+			ts = ts.Append(buildType(t, g, r-k-1, seed))
+		}
+	}
+	if g.union[i] {
+		// A union's variants are records: each part wrapped in one.
+		let mut vs = []int{}
+		for j, pt in ts {
+			vs = vs.Append(Intern(t, Type{..scalar(KRecord, "V\(j)", 0, 1), Key: key + ".V\(j)", Fields: []Field{Field{Name: "x", T: pt, Off: 0}}}))
+		}
+		Fill(t, at, Type{..scalar(KUnion, "T\(i)", 0, 1), Key: key, Variants: vs})
+	} else {
+		let mut fs = []Field{}
+		for j, pt in ts {
+			fs = fs.Append(Field{Name: "f\(j)", T: pt, Off: 0})
+		}
+		Fill(t, at, Type{..scalar(KRecord, "T\(i)", 0, 1), Key: key, Fields: fs})
+	}
+	at
+}
+
+// stable is whether every type of t is its own layout in t: no part was
+// laid against a size its type no longer has (a reservation's placeholder).
+func stable(t Table) bool {
+	for ty in t.Types {
+		let l = layout(t, ty)
+		if l.Size != ty.Size || l.PayloadOff != ty.PayloadOff {
+			return false
+		}
+		for j, fl in l.Fields {
+			if fl.Off != ty.Fields[j].Off {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// LayoutRefusesSelfHoldingTypes: for generated groups of records and
+// unions that hold each other by value or through slices, built in a
+// random order as the front builds them, LayoutErrs accepts the group
+// exactly when no type holds itself by value and every type is its own
+// layout (none was laid against a reservation's placeholder).
+law LayoutRefusesSelfHoldingTypes(seed int) {
+	let g = newGroup(seed)
+	let mut t = NewTable()
+	let start = (seed % g.by.Len() + g.by.Len()) % g.by.Len()
+	let mut roots = []int{}
+	for j in 0..g.by.Len() {
+		roots = roots.Append(buildType(&t, g, (start + j) % g.by.Len(), seed))
+	}
+	(LayoutErrs(t, roots).Len() == 0) == (!cyclic(g) && stable(t))
+}
+
 func Verify(p Program, fi int) []string {
 	let f = p.Funcs[fi]
 	let mut errs = []string{}
 	if !f.SSA {
 		return []string{"\(f.Name): not in SSA form"}
+	}
+	// Every type a local reaches has a layout its parts fit in.
+	errs = LayoutErrs(p.Types, f.Locals.Append(f.Result).Concat(f.Fails)).Concat(errs)
+	if errs.Len() > 0 {
+		let mut named = []string{}
+		for e in errs {
+			named = named.Append("\(f.Name): " + e)
+		}
+		return named
 	}
 	let (bs, at) = Blocks(f)
 	let n = f.Locals.Len()
