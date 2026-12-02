@@ -183,7 +183,7 @@ func parseUnitStatusFilter(status json.Optional[string]) option.Option[UnitStatu
 	case option.Some[string] as st:
 		match ParseUnitStatus(st.Value) {
 		case option.Some[UnitStatus] as parsed:
-			option.Some[UnitStatus]{Value: parsed.Value}
+			option.Some[UnitStatus]{parsed.Value}
 		case option.None:
 			InvalidInput{Field: "status", Why: "must be open, accepted, landed, or closed"}
 		}
@@ -199,7 +199,7 @@ func parseDecisionStatusOpt(status json.Optional[string]) option.Option[Decision
 	case option.Some[string] as st:
 		match ParseDecisionStatus(st.Value) {
 		case option.Some[DecisionStatus] as parsed:
-			option.Some[DecisionStatus]{Value: parsed.Value}
+			option.Some[DecisionStatus]{parsed.Value}
 		case option.None:
 			InvalidInput{Field: "status", Why: "must be open, superseded, or closed"}
 		}
@@ -252,7 +252,7 @@ func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound 
 	case option.Some[LandingLease] as l:
 		l.Value
 	case option.None:
-		StoreFailed{Reason: "lease missing after execute"}
+		StoreFailed{"lease missing after execute"}
 	}
 }
 
@@ -263,7 +263,7 @@ func LandingEnd(s Service, req LandingEndInput) RunMeta fails NotFound | Already
 	case option.Some[RunMeta] as m:
 		m.Value
 	case option.None:
-		StoreFailed{Reason: "run meta missing after execute"}
+		StoreFailed{"run meta missing after execute"}
 	}
 }
 
@@ -311,7 +311,7 @@ func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound 
 	case option.Some[Decision] as d:
 		d.Value
 	case option.None:
-		StoreFailed{Reason: "decision missing after execute"}
+		StoreFailed{"decision missing after execute"}
 	}
 }
 
@@ -348,7 +348,7 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 	case option.Some[Landing] as l:
 		l.Value
 	case option.None:
-		StoreFailed{Reason: "landing missing after execute"}
+		StoreFailed{"landing missing after execute"}
 	}
 }
 
@@ -396,7 +396,7 @@ func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | A
 			matched = false
 		}
 	}
-	StoreFailed{Reason: "ledger event missing after execute"}
+	StoreFailed{"ledger event missing after execute"}
 }
 
 // EventLog returns filtered, ordered, and paginated operational ledger events.
@@ -448,9 +448,9 @@ func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | Al
 			}
 		case RunHeadUpdated as h:
 			if matched {
-				head = option.Some[string]{Value: h.Head}
+				head = option.Some[string]{h.Head}
 			}
-		case UnitOpened, ReceiptRecorded, UnitWasAccepted, UnitWasLanded, UnitWasClosed, CommitmentAdded, CommitmentWasAssigned, CommitmentWasLanded, CommitmentWasDecided, CommitmentWasWithdrawn, QueueUpserted, QueueRemoved, QuestionAsked, QuestionWasAnswered, QuestionWasWithdrawn, UnitOwnerChanged, LandingLeaseTaken, LandingLeaseTakenOver, LandingLeaseEnded, SessionReported, UnitPlanned, RunWasSet, EdgeAdded, SignalRecorded, EdgeMet, UnitLandObserved:
+		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
@@ -480,8 +480,8 @@ func reportFromEvents(repo string, run string, parsed ParsedPlan, evs []Event) I
 		case LedgerEventAppended:
 			added = added + 1
 		case RunHeadUpdated as h:
-			head = option.Some[string]{Value: h.Head}
-		case CommandAccepted, UnitOpened, ReceiptRecorded, UnitWasAccepted, UnitWasLanded, UnitWasClosed, CommitmentAdded, CommitmentWasAssigned, CommitmentWasLanded, CommitmentWasDecided, CommitmentWasWithdrawn, QueueUpserted, QueueRemoved, QuestionAsked, QuestionWasAnswered, QuestionWasWithdrawn, UnitOwnerChanged, LandingLeaseTaken, LandingLeaseTakenOver, LandingLeaseEnded, SessionReported, UnitPlanned, RunWasSet, EdgeAdded, SignalRecorded, EdgeMet, UnitLandObserved:
+			head = option.Some[string]{h.Head}
+		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }

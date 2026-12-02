@@ -24,12 +24,23 @@ type GitFailed { Reason string }
 type Git {
 	// Contains is OnBranch when head is an ancestor of branch, Equivalent when every commit of head not on branch has a patch-equivalent commit on branch, NotOnBranch otherwise, and UnknownHead when the checkout does not have head.
 	Contains(checkout string, branch string, head string) Containment fails GitFailed,
+
+	// ContainsIsARead: asking twice gives one answer, so reconcile may ask again (a second reconcile, a retry) without moving what it settles.
+	law ContainsIsARead(pick int) {
+		let head = []string{"HEAD", "main", "base", "0123456789abcdef0123456789abcdef01234567"}[((pick % 4) + 4) % 4]
+		let first = Contains(".", "main", head) catch {
+		case GitFailed:
+			let _ = Contains(".", "main", head) catch { case GitFailed: return true }
+			return false
+		}
+		(Contains(".", "main", head) catch { case GitFailed: return false }) == first
+	},
 }
 
 type unconfiguredGit {} implements Git
 
 func Contains(_ unconfiguredGit, _ string, _ string, _ string) Containment fails GitFailed {
-	GitFailed{Reason: "no git provider configured"}
+	GitFailed{"no git provider configured"}
 }
 
 // ObserveLand records that the unit's head is on the default branch at Commit, landed by something other than this ledger (a plain git merge, another host); a landed unit takes it as a no-op.
@@ -87,7 +98,7 @@ func decideObserveLand(state State, c ObserveLand, at string) []Event fails Refu
 func applyObservedLand(state State, e UnitLandObserved) State {
 	let moved = match state.Units.Get(e.Unit) {
 	case option.Some[Unit] as cur:
-		State{..state, Units: state.Units.Put(e.Unit, Unit{..cur.Value, Status: UnitLanded, Head: option.Some[string]{Value: e.Head}, Landed: option.Some[string]{Value: e.Commit}, UpdatedAt: e.At})}
+		State{..state, Units: state.Units.Put(e.Unit, Unit{..cur.Value, Status: UnitLanded, Head: option.Some[string]{e.Head}, Landed: option.Some[string]{e.Commit}, UpdatedAt: e.At})}
 	case option.None:
 		state
 	}
@@ -127,7 +138,7 @@ func reconcileHead(s Service, u UnitSummary) option.Option[string] fails StoreFa
 				true
 			}
 			if newer {
-				best = option.Some[string]{Value: h.Value}
+				best = option.Some[string]{h.Value}
 				bestRev = row.Revs.Head
 			}
 		case option.None:
@@ -158,7 +169,7 @@ func Reconcile(s Service, req ReconcileInput) ReconcileReport fails NotFound | A
 		let mut offset = 0
 		let mut more = true
 		for more {
-			let page = try s.store.ListUnits(UnitFilter{Repo: option.Some[string]{Value: req.Repo}, Run: option.Some[string]{Value: req.Run}, Status: option.Some[UnitStatus]{Value: st}, Limit: 500, Offset: offset})
+			let page = try s.store.ListUnits(UnitFilter{Repo: option.Some[string]{req.Repo}, Run: option.Some[string]{req.Run}, Status: option.Some[UnitStatus]{st}, Limit: 500, Offset: offset})
 			units = units.Concat(page.Items)
 			offset = offset + page.Items.Len()
 			more = page.HasMore && page.Items.Len() > 0

@@ -84,11 +84,11 @@ func DecisionStatusName(s DecisionStatus) string {
 func ParseDecisionStatus(text string) option.Option[DecisionStatus] {
 	match text {
 	case "open":
-		option.Some[DecisionStatus]{Value: DecisionOpen}
+		option.Some[DecisionStatus]{DecisionOpen}
 	case "superseded":
-		option.Some[DecisionStatus]{Value: DecisionSuperseded}
+		option.Some[DecisionStatus]{DecisionSuperseded}
 	case "closed":
-		option.Some[DecisionStatus]{Value: DecisionClosed}
+		option.Some[DecisionStatus]{DecisionClosed}
 	case _:
 		option.None
 	}
@@ -96,7 +96,7 @@ func ParseDecisionStatus(text string) option.Option[DecisionStatus] {
 
 // DecisionStatusNameRoundTrips verifies that every DecisionStatus survives formatting and parsing.
 law DecisionStatusNameRoundTrips(s DecisionStatus) {
-	ParseDecisionStatus(DecisionStatusName(s)) == option.Some[DecisionStatus]{Value: s}
+	ParseDecisionStatus(DecisionStatusName(s)) == option.Some[DecisionStatus]{s}
 }
 
 // DecisionKey uniquely identifies a Decision within a repository and run.

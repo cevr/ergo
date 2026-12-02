@@ -18,8 +18,8 @@ test ContainsReadsAncestryAndPatches {
 		assert made.Status == 0
 		let a = strings.TrimSpace(try exec.Runner.Run(exec.New("git", []string{"rev-parse", "a"})).Stdout)
 		let tip = strings.TrimSpace(try exec.Runner.Run(exec.New("git", []string{"rev-parse", "main"})).Stdout)
-		assert (try orchestrate.Git.Contains(".", "main", "a")) == (orchestrate.OnBranch{Commit: a})
-		assert (try orchestrate.Git.Contains(".", "main", "b")) == (orchestrate.Equivalent{Commit: tip})
+		assert (try orchestrate.Git.Contains(".", "main", "a")) == (orchestrate.OnBranch{a})
+		assert (try orchestrate.Git.Contains(".", "main", "b")) == (orchestrate.Equivalent{tip})
 		assert (try orchestrate.Git.Contains(".", "main", "c")) == orchestrate.NotOnBranch
 		assert (try orchestrate.Git.Contains(".", "main", "0123456789abcdef0123456789abcdef01234567")) == orchestrate.UnknownHead
 	}

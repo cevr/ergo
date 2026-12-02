@@ -64,14 +64,14 @@ func Contains(g Git, _ string, branch string, head string) orchestrate.Containme
 	case option.Some[string] as t:
 		t.Value
 	case option.None:
-		return orchestrate.GitFailed{Reason: "no branch " + branch}
+		return orchestrate.GitFailed{"no branch " + branch}
 	}
 	if g.Parents.Get(head) == option.None {
 		return orchestrate.UnknownHead
 	}
 	let onBranch = reach(g, tip)
 	if onBranch.Get(head) != option.None {
-		return orchestrate.OnBranch{Commit: head}
+		return orchestrate.OnBranch{head}
 	}
 	let mut patches = Map[string, bool]{}
 	for c, _ in onBranch {
@@ -82,7 +82,7 @@ func Contains(g Git, _ string, branch string, head string) orchestrate.Containme
 			return orchestrate.NotOnBranch
 		}
 	}
-	orchestrate.Equivalent{Commit: tip}
+	orchestrate.Equivalent{tip}
 }
 
 // ReconcileObservesForeignLands verifies, over generated histories in which each unit's lane is merged into main by plain git, cherry-picked onto it, left off it, or never reported, that after one reconcile a unit reads landed exactly when main holds its head by ancestry or by patch, holding the commit git named; that its unit edges are met; and that a second reconcile records no event.
@@ -110,17 +110,17 @@ law ReconcileObservesForeignLands(codes []int) {
 			let merge = "m-\(i)"
 			g = Commit(g, merge, []string{tip, head}, "pm-\(i)")
 			tip = merge
-			want = want.Put(id, option.Some[string]{Value: head})
+			want = want.Put(id, option.Some[string]{head})
 		case 1:
 			let pick = "c-\(i)"
 			g = Commit(g, pick, []string{tip}, "p-\(i)")
 			tip = pick
-			want = want.Put(id, option.Some[string]{Value: "tip"})
+			want = want.Put(id, option.Some{"tip"})
 		case _:
 			want = want.Put(id, option.None)
 		}
 		if a%4 != 3 {
-			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "rc"}, Unit: json.Present[string]{Value: id}, Role: json.Present[string]{Value: "implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present[string]{Value: "t"}, Outcome: json.Absent, Verdict: json.Present[string]{Value: "ready"}, File: json.Absent, Head: json.Present[string]{Value: head}}) catch {
+			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present{"repo"}, Run: json.Present{"rc"}, Unit: json.Present[string]{id}, Role: json.Present{"implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present{"t"}, Outcome: json.Absent, Verdict: json.Present{"ready"}, File: json.Absent, Head: json.Present[string]{head}}) catch {
 			case _:
 				return false
 			}
@@ -132,21 +132,15 @@ law ReconcileObservesForeignLands(codes []int) {
 	g = Point(g, "main", tip)
 	let live = orchestrate.WithGit(svc, g)
 	let input = orchestrate.ReconcileInput{Actor: "reconcile", Repo: "repo", Run: "rc", Checkout: json.Absent, Branch: json.Absent}
-	let _ = live.Reconcile(input) catch {
-	case _:
-		return false
-	}
-	let seq = (store.Events(0) catch {
-	case _:
-		return false
-	}).Len()
+	let _ = live.Reconcile(input) catch { case _: return false }
+	let seq = (store.Events(0) catch { case _: return false }).Len()
 	for i, _ in codes {
 		let id = "u-\(i)"
 		let u = live.UnitState(orchestrate.UnitStateInput{Repo: "repo", Run: "rc", ID: id}) catch {
 		case _:
 			return false
 		}
-		let edges = live.EdgeList(orchestrate.EdgeListInput{Repo: "repo", Run: "rc", Subject: json.Present[string]{Value: "next-\(i)"}, Open: json.Absent}) catch {
+		let edges = live.EdgeList(orchestrate.EdgeListInput{Repo: "repo", Run: "rc", Subject: json.Present[string]{"next-\(i)"}, Open: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -154,7 +148,7 @@ law ReconcileObservesForeignLands(codes []int) {
 		match wanted(want, id) {
 		case option.Some[string] as by:
 			let commit = if by.Value == "tip" { tip } else { by.Value }
-			if u.Unit.Status != orchestrate.UnitLanded || u.Unit.Landed != (option.Some[string]{Value: commit}) || !met {
+			if u.Unit.Status != orchestrate.UnitLanded || u.Unit.Landed != (option.Some[string]{commit}) || !met {
 				return false
 			}
 		case option.None:
@@ -163,13 +157,7 @@ law ReconcileObservesForeignLands(codes []int) {
 			}
 		}
 	}
-	let again = live.Reconcile(input) catch {
-	case _:
-		return false
-	}
-	let seq2 = (store.Events(0) catch {
-	case _:
-		return false
-	}).Len()
+	let again = live.Reconcile(input) catch { case _: return false }
+	let seq2 = (store.Events(0) catch { case _: return false }).Len()
 	seq2 == seq && again.Landed.Len() == 0
 }

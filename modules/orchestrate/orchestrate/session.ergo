@@ -319,7 +319,7 @@ func decideReportSession(state State, c ReportSession, at string) []Event fails 
 		SessionOf(c.Session)
 	}
 	let merged = MergeSession(cur, c)
-	[]Event{SessionReported{Session: merged}}.Concat(phaseOnReport(state, cur, merged, at))
+	[]Event{SessionReported{merged}}.Concat(phaseOnReport(state, cur, merged, at))
 }
 
 // SessionReport executes ReportSession and returns the session row the report merged into.

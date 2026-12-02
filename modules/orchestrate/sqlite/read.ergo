@@ -83,10 +83,7 @@ func readerRows(reader option.Option[sqlite.DB], err string, stmt string) []sql.
 	let db = try openDB(reader, err)
 	db.Query(stmt, []sql.Value{}) catch {
 	case sql.Other as e:
-		let code = strconv.Atoi(e.Code) catch {
-		case strconv.Malformed, strconv.OutOfRange:
-			-1
-		}
+		let code = strconv.Atoi(e.Code) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
 		if code%256 == 1 || code%256 == 8 {
 			return orchestrate.InvalidInput{Field: "sql", Why: e.Message}
 		}
@@ -134,18 +131,11 @@ func CheckQueryNeverWrites(_ livePersistence) bool needs go.Foreign {
 		return false
 	}
 	let fileOK = queryNeverWritesOn(file, true)
-	file.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	file.Close() catch { case orchestrate.StoreFailed: }
 	cleanupVerifyDB(dir, name)
-	let memory = Open(":memory:") catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let memory = Open(":memory:") catch { case orchestrate.StoreFailed: return false }
 	let memoryOK = queryNeverWritesOn(memory, false)
-	memory.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	memory.Close() catch { case orchestrate.StoreFailed: }
 	fileOK && memoryOK
 }
 
@@ -196,10 +186,7 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 		}
 		if bypass {
 			let lifts = strings.HasPrefix(stmt, "ATTACH") || strings.HasPrefix(stmt, "DETACH") || strings.HasPrefix(stmt, "PRAGMA query_only") || strings.Contains(stmt, "scratch.")
-			let ran = readerRows(st.reader, st.err, stmt) catch {
-			case _:
-				[]sql.Row{}
-			}
+			let ran = readerRows(st.reader, st.err, stmt) catch { case _: []sql.Row{} }
 			let _ = ran
 			let wrote = readerWrote(st)
 			refused = refused && (lifts || !wrote)
@@ -233,10 +220,7 @@ func readerWrote(st Store) bool needs go.Foreign {
 	case orchestrate.StoreFailed:
 		return true
 	}
-	let n = intAt(rows[0], 0, "probe") catch {
-	case orchestrate.StoreFailed:
-		return true
-	}
+	let n = intAt(rows[0], 0, "probe") catch { case orchestrate.StoreFailed: return true }
 	n != 0
 }
 

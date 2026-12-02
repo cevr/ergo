@@ -26,7 +26,7 @@ func graphColumnsTx() fails orchestrate.StoreFailed needs sql.Tx {
 }
 
 func meetEdgesTx(where string, args []sql.Value, at string, by string) fails orchestrate.StoreFailed needs sql.Tx {
-	let _ = try execTx("UPDATE edges SET met_at = ?, met_by = ? WHERE met_at IS NULL AND "+where, []sql.Value{sql.Text{S: at}, sql.Text{S: by}}.Concat(args))
+	let _ = try execTx("UPDATE edges SET met_at = ?, met_by = ? WHERE met_at IS NULL AND "+where, []sql.Value{sql.Text{at}, sql.Text{by}}.Concat(args))
 }
 
 func meetUnitEdgesTx(key orchestrate.UnitKey, status orchestrate.UnitStatus, at string) fails orchestrate.StoreFailed needs sql.Tx {
@@ -35,10 +35,10 @@ func meetUnitEdgesTx(key orchestrate.UnitKey, status orchestrate.UnitStatus, at 
 		return
 	}
 	let mut marks = ""
-	let mut args = []sql.Value{sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}}
+	let mut args = []sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}}
 	for i, u in reached {
 		marks = marks + if i == 0 { "?" } else { ", ?" }
-		args = args.Append(sql.Text{S: u})
+		args = args.Append(sql.Text{u})
 	}
 	try meetEdgesTx("repo = ? AND run = ? AND on_kind = 'unit' AND ref = ? AND until IN ("+marks+")", args, at, orchestrate.UnitStatusName(status))
 }
@@ -48,33 +48,33 @@ func applyGraphEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed need
 	case orchestrate.UnitPlanned as e:
 		let _ = try execTx(
 			"UPDATE units SET law = ?, round = ?, phase = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
-			[]sql.Value{optTextVal(e.Law), sql.Int{N: int64(e.Round)}, sql.Text{S: orchestrate.UnitPhaseName(e.Phase)}, sql.Text{S: e.At}, sql.Text{S: e.Unit.Repo}, sql.Text{S: e.Unit.Run}, sql.Text{S: e.Unit.ID}},
+			[]sql.Value{optTextVal(e.Law), sql.Int{int64(e.Round)}, sql.Text{orchestrate.UnitPhaseName(e.Phase)}, sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
 		)
 	case orchestrate.RunWasSet as e:
 		let _ = try execTx(
 			"INSERT INTO run_meta (repo, run, main_head, updated_at, goal, plan) VALUES (?, ?, NULL, ?, ?, ?) ON CONFLICT(repo, run) DO UPDATE SET goal = excluded.goal, plan = excluded.plan, updated_at = excluded.updated_at",
-			[]sql.Value{sql.Text{S: e.Repo}, sql.Text{S: e.Run}, sql.Text{S: e.At}, sql.Text{S: e.Goal}, optTextVal(e.Plan)},
+			[]sql.Value{sql.Text{e.Repo}, sql.Text{e.Run}, sql.Text{e.At}, sql.Text{e.Goal}, optTextVal(e.Plan)},
 		)
 	case orchestrate.EdgeAdded as e:
 		let x = e.Edge
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO edges (repo, run, subject, on_kind, ref, until, why, next, since, met_at, met_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			[]sql.Value{sql.Text{S: x.Key.Repo}, sql.Text{S: x.Key.Run}, sql.Text{S: x.Key.Subject}, sql.Text{S: x.Key.On}, sql.Text{S: x.Key.Ref}, sql.Text{S: x.Key.Until}, sql.Text{S: x.Why}, sql.Text{S: x.Next}, sql.Text{S: x.Since}, optTextVal(x.MetAt), optTextVal(x.MetBy)},
+			[]sql.Value{sql.Text{x.Key.Repo}, sql.Text{x.Key.Run}, sql.Text{x.Key.Subject}, sql.Text{x.Key.On}, sql.Text{x.Key.Ref}, sql.Text{x.Key.Until}, sql.Text{x.Why}, sql.Text{x.Next}, sql.Text{x.Since}, optTextVal(x.MetAt), optTextVal(x.MetBy)},
 		)
 	case orchestrate.SignalRecorded as e:
 		let k = e.Signal.Key
 		let _ = try execTx(
 			"INSERT INTO signals (repo, run, on_kind, ref, at, actor) VALUES (?, ?, ?, ?, ?, ?)",
-			[]sql.Value{sql.Text{S: k.Repo}, sql.Text{S: k.Run}, sql.Text{S: k.On}, sql.Text{S: k.Ref}, sql.Text{S: e.Signal.At}, sql.Text{S: e.Signal.Actor}},
+			[]sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.On}, sql.Text{k.Ref}, sql.Text{e.Signal.At}, sql.Text{e.Signal.Actor}},
 		)
-		try meetEdgesTx("repo = ? AND run = ? AND on_kind = ? AND ref = ?", []sql.Value{sql.Text{S: k.Repo}, sql.Text{S: k.Run}, sql.Text{S: k.On}, sql.Text{S: k.Ref}}, e.Signal.At, "signal")
+		try meetEdgesTx("repo = ? AND run = ? AND on_kind = ? AND ref = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.On}, sql.Text{k.Ref}}, e.Signal.At, "signal")
 	case orchestrate.EdgeMet as e:
 		let k = e.Key
-		try meetEdgesTx("repo = ? AND run = ? AND subject = ? AND on_kind = ? AND ref = ? AND until = ?", []sql.Value{sql.Text{S: k.Repo}, sql.Text{S: k.Run}, sql.Text{S: k.Subject}, sql.Text{S: k.On}, sql.Text{S: k.Ref}, sql.Text{S: k.Until}}, e.At, e.By)
+		try meetEdgesTx("repo = ? AND run = ? AND subject = ? AND on_kind = ? AND ref = ? AND until = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.Subject}, sql.Text{k.On}, sql.Text{k.Ref}, sql.Text{k.Until}}, e.At, e.By)
 	case orchestrate.UnitLandObserved as e:
 		let _ = try execTx(
 			"UPDATE units SET status = 'landed', head = ?, landed = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
-			[]sql.Value{sql.Text{S: e.Head}, sql.Text{S: e.Commit}, sql.Text{S: e.At}, sql.Text{S: e.Unit.Repo}, sql.Text{S: e.Unit.Run}, sql.Text{S: e.Unit.ID}},
+			[]sql.Value{sql.Text{e.Head}, sql.Text{e.Commit}, sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
 		)
 		try meetUnitEdgesTx(e.Unit, orchestrate.UnitLanded, e.At)
 	case orchestrate.UnitWasAccepted as e:
@@ -84,12 +84,12 @@ func applyGraphEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed need
 	case orchestrate.UnitWasClosed as e:
 		try meetUnitEdgesTx(e.Unit, orchestrate.UnitClosed, e.At)
 	case orchestrate.QuestionWasAnswered as e:
-		try meetEdgesTx("on_kind = 'owner' AND ref = ?", []sql.Value{sql.Text{S: strconv.Itoa(e.ID)}}, e.AnsweredAt, "answered")
+		try meetEdgesTx("on_kind = 'owner' AND ref = ?", []sql.Value{sql.Text{strconv.Itoa(e.ID)}}, e.AnsweredAt, "answered")
 	case orchestrate.QuestionWasWithdrawn as e:
-		try meetEdgesTx("on_kind = 'owner' AND ref = ?", []sql.Value{sql.Text{S: strconv.Itoa(e.ID)}}, e.AnsweredAt, "withdrawn")
+		try meetEdgesTx("on_kind = 'owner' AND ref = ?", []sql.Value{sql.Text{strconv.Itoa(e.ID)}}, e.AnsweredAt, "withdrawn")
 	case orchestrate.LandingRecorded as e:
 		let l = e.Landing
-		try meetEdgesTx("repo = ? AND run = ? AND on_kind = 'land' AND ref = ?", []sql.Value{sql.Text{S: l.Repo}, sql.Text{S: l.Run}, sql.Text{S: strconv.Itoa(l.LandingNumber)}}, l.LandedAt, "landing")
+		try meetEdgesTx("repo = ? AND run = ? AND on_kind = 'land' AND ref = ?", []sql.Value{sql.Text{l.Repo}, sql.Text{l.Run}, sql.Text{strconv.Itoa(l.LandingNumber)}}, l.LandedAt, "landing")
 	case _:
 	}
 }
@@ -127,11 +127,11 @@ func signalsWhereTx(where string, args []sql.Value) Map[orchestrate.SignalKey, o
 
 func queryEdgesTx(filter orchestrate.EdgeFilter) []orchestrate.Edge fails orchestrate.StoreFailed needs sql.Tx {
 	let mut where = " WHERE repo = ? AND run = ?"
-	let mut args = []sql.Value{sql.Text{S: filter.Repo}, sql.Text{S: filter.Run}}
+	let mut args = []sql.Value{sql.Text{filter.Repo}, sql.Text{filter.Run}}
 	match filter.Subject {
 	case option.Some[string] as s:
 		where = where + " AND subject = ?"
-		args = args.Append(sql.Text{S: s.Value})
+		args = args.Append(sql.Text{s.Value})
 	case option.None:
 	}
 	if filter.OpenOnly {
@@ -146,7 +146,7 @@ func queryEdgesTx(filter orchestrate.EdgeFilter) []orchestrate.Edge fails orches
 
 func queryUnitSessionsTx(key orchestrate.UnitKey) []orchestrate.Session fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = []orchestrate.Session{}
-	for row in try queryTx("SELECT session_json FROM sessions WHERE repo = ? AND run = ? AND unit_id = ? ORDER BY id", []sql.Value{sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}}) {
+	for row in try queryTx("SELECT session_json FROM sessions WHERE repo = ? AND run = ? AND unit_id = ? ORDER BY id", []sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}}) {
 		out = out.Append(try decodeSession(try textAt(row, 0, "session_json")))
 	}
 	out
@@ -160,11 +160,11 @@ func queryRunPlanTx(repo string, run string) orchestrate.RunPlanView fails orche
 	case option.None:
 	}
 	let mut units = state.Units
-	for row in try queryTx(unitColumns+" WHERE repo = ? AND run = ?", []sql.Value{sql.Text{S: repo}, sql.Text{S: run}}) {
+	for row in try queryTx(unitColumns+" WHERE repo = ? AND run = ?", []sql.Value{sql.Text{repo}, sql.Text{run}}) {
 		let u = try scanUnit(row)
 		units = units.Put(u.Key, u)
 	}
-	let edges = try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = 'unit'", []sql.Value{sql.Text{S: repo}, sql.Text{S: run}})
+	let edges = try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = 'unit'", []sql.Value{sql.Text{repo}, sql.Text{run}})
 	orchestrate.QueryRunPlan(orchestrate.State{..state, Units: units, Edges: edges}, repo, run)
 }
 
@@ -175,25 +175,19 @@ func scopeGraphTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.S
 	case orchestrate.ObserveLand as c:
 		try scopeUnitTx(out, c.Unit, option.None)
 	case orchestrate.AddEdge as c:
-		let k = orchestrate.EdgeKeyOf(c) catch {
-		case orchestrate.InvalidInput:
-			return out
-		}
-		let args = []sql.Value{sql.Text{S: k.Repo}, sql.Text{S: k.Run}, sql.Text{S: k.On}, sql.Text{S: k.Ref}}
+		let k = orchestrate.EdgeKeyOf(c) catch { case orchestrate.InvalidInput: return out }
+		let args = []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.On}, sql.Text{k.Ref}}
 		let s = orchestrate.State{
 			..out,
-			Edges:   try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ? AND subject = ? AND until = ?", args.Append(sql.Text{S: k.Subject}).Append(sql.Text{S: k.Until})),
+			Edges:   try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ? AND subject = ? AND until = ?", args.Append(sql.Text{k.Subject}).Append(sql.Text{k.Until})),
 			Signals: try signalsWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ?", args),
 		}
-		let n = strconv.Atoi(k.Ref) catch {
-		case _:
-			-1
-		}
+		let n = strconv.Atoi(k.Ref) catch { case _: -1 }
 		match k.On {
 		case "unit":
 			try scopeUnitTx(s, orchestrate.UnitKey{Repo: k.Repo, Run: k.Run, ID: k.Ref}, option.None)
 		case "land":
-			let rows = try queryTx("SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at FROM landings WHERE repo = ? AND run = ? AND landing_number = ?", []sql.Value{sql.Text{S: k.Repo}, sql.Text{S: k.Run}, sql.Int{N: int64(n)}})
+			let rows = try queryTx("SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at FROM landings WHERE repo = ? AND run = ? AND landing_number = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Int{int64(n)}})
 			if rows.Len() == 0 {
 				return s
 			}
@@ -210,21 +204,13 @@ func scopeGraphTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.S
 			s
 		}
 	case orchestrate.MeetEdge as c:
-		let ref = if c.On == "owner" { refNumber(c.Ref) } else { c.Ref }
-		orchestrate.State{..out, Signals: try signalsWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ?", []sql.Value{sql.Text{S: c.Repo}, sql.Text{S: c.Run}, sql.Text{S: c.On}, sql.Text{S: ref}})}
+		let k = orchestrate.SignalKeyOf(c)
+		orchestrate.State{..out, Signals: try signalsWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ?", []sql.Value{sql.Text{k.Repo}, sql.Text{k.Run}, sql.Text{k.On}, sql.Text{k.Ref}})}
 	case orchestrate.MeetDueEdges as c:
-		orchestrate.State{..out, Edges: try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = 'time' AND met_at IS NULL", []sql.Value{sql.Text{S: c.Repo}, sql.Text{S: c.Run}})}
+		orchestrate.State{..out, Edges: try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = 'time' AND met_at IS NULL", []sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}})}
 	case _:
 		out
 	}
-}
-
-func refNumber(ref string) string {
-	let n = strconv.Atoi(ref) catch {
-	case _:
-		return ref
-	}
-	strconv.Itoa(n)
 }
 
 // UnitSessions returns the session rows that name the unit, sorted by id.

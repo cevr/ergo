@@ -215,6 +215,8 @@ func Query(_ Store, _ string, _ int) orchestrate.QueryResult fails orchestrate.I
 
 let overMemoryStore = context { orchestrate.Store: New() }
 
+let overMemoryGit = context { orchestrate.Git: Point(Commit(NewGit(), "base", []string{}, "p-base"), "main", "base") }
+
 func sampleHost() host.Static fails host.Malformed {
 	try host.NewStatic(
 		host.Status{

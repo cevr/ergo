@@ -147,41 +147,17 @@ func execOutcomeTag(st orchestrate.Store, env orchestrate.Envelope) string {
 let agreeKey = orchestrate.UnitKey{Repo: "repo", Run: "agree", ID: "u-0"}
 
 func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
-	let memSnap = mem.Snapshot() catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqSnap = sq.Snapshot() catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memEvs = mem.Events(0) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqEvs = sq.Events(0) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let memSnap = mem.Snapshot() catch { case orchestrate.StoreFailed: return false }
+	let sqSnap = sq.Snapshot() catch { case orchestrate.StoreFailed: return false }
+	let memEvs = mem.Events(0) catch { case orchestrate.StoreFailed: return false }
+	let sqEvs = sq.Events(0) catch { case orchestrate.StoreFailed: return false }
 	if memSnap != sqSnap || memEvs != sqEvs || orchestrate.Fold(orchestrate.EventList(sqEvs)) != sqSnap {
 		return false
 	}
-	let memUnit = mem.Unit(agreeKey) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqUnit = sq.Unit(agreeKey) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memRecs = mem.Receipts(agreeKey) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqRecs = sq.Receipts(agreeKey) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let memUnit = mem.Unit(agreeKey) catch { case orchestrate.StoreFailed: return false }
+	let sqUnit = sq.Unit(agreeKey) catch { case orchestrate.StoreFailed: return false }
+	let memRecs = mem.Receipts(agreeKey) catch { case orchestrate.StoreFailed: return false }
+	let sqRecs = sq.Receipts(agreeKey) catch { case orchestrate.StoreFailed: return false }
 	let memCommits = mem.ListCommitments(option.None, option.None) catch {
 	case orchestrate.StoreFailed:
 		return false
@@ -190,38 +166,14 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	case orchestrate.StoreFailed:
 		return false
 	}
-	let memQueue = mem.ListQueue(option.None) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqQueue = sq.ListQueue(option.None) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memQs = mem.ListQuestions(false) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqQs = sq.ListQuestions(false) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memOpenQs = mem.ListQuestions(true) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqOpenQs = sq.ListQuestions(true) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memRM = mem.RunMeta("repo", "agree") catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqRM = sq.RunMeta("repo", "agree") catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let memQueue = mem.ListQueue(option.None) catch { case orchestrate.StoreFailed: return false }
+	let sqQueue = sq.ListQueue(option.None) catch { case orchestrate.StoreFailed: return false }
+	let memQs = mem.ListQuestions(false) catch { case orchestrate.StoreFailed: return false }
+	let sqQs = sq.ListQuestions(false) catch { case orchestrate.StoreFailed: return false }
+	let memOpenQs = mem.ListQuestions(true) catch { case orchestrate.StoreFailed: return false }
+	let sqOpenQs = sq.ListQuestions(true) catch { case orchestrate.StoreFailed: return false }
+	let memRM = mem.RunMeta("repo", "agree") catch { case orchestrate.StoreFailed: return false }
+	let sqRM = sq.RunMeta("repo", "agree") catch { case orchestrate.StoreFailed: return false }
 	let memSum = mem.RunSummary("repo", "agree", 5) catch {
 	case orchestrate.StoreFailed:
 		return false
@@ -230,42 +182,18 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	case orchestrate.StoreFailed:
 		return false
 	}
-	let uf = orchestrate.UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Status: option.None, Limit: 2, Offset: 0}
-	let memUnits = mem.ListUnits(uf) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqUnits = sq.ListUnits(uf) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let df = orchestrate.DecisionFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.None, Limit: 10, Offset: 0}
-	let memDecs = mem.ListDecisions(df) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqDecs = sq.ListDecisions(df) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let lf = orchestrate.LandingFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Limit: 10, Offset: 0}
-	let memLands = mem.ListLandings(lf) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqLands = sq.ListLandings(lf) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let ef = orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 10, Offset: 0}
-	let memEvLog = mem.ListEventLog(ef) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqEvLog = sq.ListEventLog(ef) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let uf = orchestrate.UnitFilter{Repo: option.Some{"repo"}, Run: option.Some{"agree"}, Status: option.None, Limit: 2, Offset: 0}
+	let memUnits = mem.ListUnits(uf) catch { case orchestrate.StoreFailed: return false }
+	let sqUnits = sq.ListUnits(uf) catch { case orchestrate.StoreFailed: return false }
+	let df = orchestrate.DecisionFilter{Repo: option.Some{"repo"}, Run: option.Some{"agree"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.None, Limit: 10, Offset: 0}
+	let memDecs = mem.ListDecisions(df) catch { case orchestrate.StoreFailed: return false }
+	let sqDecs = sq.ListDecisions(df) catch { case orchestrate.StoreFailed: return false }
+	let lf = orchestrate.LandingFilter{Repo: option.Some{"repo"}, Run: option.Some{"agree"}, Limit: 10, Offset: 0}
+	let memLands = mem.ListLandings(lf) catch { case orchestrate.StoreFailed: return false }
+	let sqLands = sq.ListLandings(lf) catch { case orchestrate.StoreFailed: return false }
+	let ef = orchestrate.EventLogFilter{Repo: option.Some{"repo"}, Run: option.Some{"agree"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 10, Offset: 0}
+	let memEvLog = mem.ListEventLog(ef) catch { case orchestrate.StoreFailed: return false }
+	let sqEvLog = sq.ListEventLog(ef) catch { case orchestrate.StoreFailed: return false }
 		memUnit == sqUnit &&
 		memRecs == sqRecs &&
 		memCommits == sqCommits &&
@@ -307,7 +235,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	let queueKey = "q-\(slot)"
 	let cmd orchestrate.Command = match kind {
 	case 0:
-		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{Value: "/lanes/\(slot)"}, Branch: option.Some[string]{Value: "b-\(slot)"}}
+		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{"/lanes/\(slot)"}, Branch: option.Some[string]{"b-\(slot)"}}
 	case 1:
 		orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok"}
 	case 2:
@@ -317,7 +245,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 4:
 		orchestrate.LandUnit{Unit: key, Head: head}
 	case 5:
-		orchestrate.CloseUnit{Unit: key}
+		orchestrate.CloseUnit{key}
 	case 6:
 		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.None}
 	case 7:
@@ -331,7 +259,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 11:
 		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}}
 	case 12:
-		orchestrate.RemoveQueueItem{Key: queueKey}
+		orchestrate.RemoveQueueItem{queueKey}
 	case 13:
 		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes"}
 	case 14:
@@ -346,12 +274,12 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 			orchestrate.TransferUnit{Unit: key, To: "actor-0"}
 		}
 	case 16:
-		let sup = if slot == 2 { option.Some[string]{Value: "dec-0"} } else { option.None }
-		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{Value: "u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
+		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None}
 	case 17:
-		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{Value: "/logs/g\(slot).log"}, LandedAt: option.None}
+		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None}
 	case 18:
-		orchestrate.RecordLedgerEvent{Repo: "repo", Run: "agree", Kind: "hand-back", UnitID: option.Some[string]{Value: "u-\(slot)"}, Summary: "Hand back \(index)", SourceKey: option.Some[string]{Value: "sk-\(slot)"}, CreatedAt: option.None}
+		orchestrate.RecordLedgerEvent{Repo: "repo", Run: "agree", Kind: "hand-back", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Hand back \(index)", SourceKey: option.Some[string]{"sk-\(slot)"}, CreatedAt: option.None}
 	case 19:
 		let planText = "- 2026-11-26T10:00:0\(slot)Z RULED (Rule \(slot)): keep clean.\nMAIN MOVED 2026-11-26T10:01:0\(slot)Z: main = 1234ab\(slot)0 (Landing \(slot + 10), group g\(slot)). Tips: U-\(slot)\n- 2026-11-26T10:02:0\(slot)Z DISPATCHED (Worker) U-\(slot): run\n"
 		orchestrate.IngestPlan{Repo: "repo", Run: "agree", Text: planText}
@@ -365,10 +293,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)
 
 func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign {
-	let dir = freshWALDir() catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let dir = freshWALDir() catch { case orchestrate.StoreFailed: return false }
 	let name = "agree.db"
 	let path = dir + "/" + name
 	let mem = memory.New()
@@ -379,9 +304,7 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 	case option.Some[Store] as existing:
 		resetStoreData(existing.Value) catch {
 		case orchestrate.StoreFailed:
-			existing.Value.Close() catch {
-			case orchestrate.StoreFailed:
-			}
+			existing.Value.Close() catch { case orchestrate.StoreFailed: }
 			cleanupVerifyDB(dir, name)
 			return false
 		}
@@ -393,9 +316,7 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 		}
 		resetStoreData(opened) catch {
 		case orchestrate.StoreFailed:
-			opened.Close() catch {
-			case orchestrate.StoreFailed:
-			}
+			opened.Close() catch { case orchestrate.StoreFailed: }
 			cleanupVerifyDB(dir, name)
 			return false
 		}
@@ -412,13 +333,10 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 			break
 		}
 		if memTag.Len() >= 6 && memTag[0:6] == "OK:new" {
-			prevAccepted = option.Some[orchestrate.Envelope]{Value: env}
+			prevAccepted = option.Some[orchestrate.Envelope]{env}
 		}
 	}
-	sq.Close() catch {
-	case orchestrate.StoreFailed:
-		ok = false
-	}
+	sq.Close() catch { case orchestrate.StoreFailed: ok = false }
 	if ok {
 		let reopened = Open(path) catch {
 		case orchestrate.StoreFailed:
@@ -430,21 +348,16 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 			let kept = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
 				match cur {
 				case option.None:
-					(true, option.Some[Store]{Value: reopened})
+					(true, option.Some[Store]{reopened})
 				case option.Some[Store]:
 					(false, cur)
 				}
 			})
 			if !kept {
-				reopened.Close() catch {
-				case orchestrate.StoreFailed:
-				}
+				reopened.Close() catch { case orchestrate.StoreFailed: }
 			}
 		} else {
-			reopened.Close() catch {
-			case orchestrate.StoreFailed:
-				ok = false
-			}
+			reopened.Close() catch { case orchestrate.StoreFailed: ok = false }
 		}
 	}
 	ok
@@ -453,10 +366,7 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign {
 	let bump = 1 + ((futureBump%5)+5)%5
 	let futureVer = CurrentSchemaVersion + bump
-	let (dir, name) = nextVerifyDBPath("fence") catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
+	let (dir, name) = nextVerifyDBPath("fence") catch { case orchestrate.StoreFailed: return false }
 	let path = dir + "/" + name
 	let st = Open(path) catch {
 	case orchestrate.StoreFailed:
@@ -470,18 +380,14 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "fence", ID: "u-fence"}, Title: "Keep", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 	}) catch {
 	case _:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let bumpUserVersionOnly = futureBump%2 == 0
 	let dbHandle = openDB(st.db, st.err) catch {
 	case orchestrate.StoreFailed:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -490,21 +396,17 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 			if bumpUserVersionOnly {
 				let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(futureVer), []sql.Value{})
 			} else {
-				let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(futureVer)}})
+				let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{int64(futureVer)}})
 			}
 			true
 		}
 	} catch {
 	case _:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	st.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	st.Close() catch { case orchestrate.StoreFailed: }
 	let mut refused = false
 	let opened = Open(path) catch {
 	case orchestrate.StoreFailed:
@@ -512,9 +414,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		Store{db: option.None, reader: option.None, err: "refused"}
 	}
 	if !refused {
-		opened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		opened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -571,33 +471,25 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 	}
 	let _ = st.Execute(baseEnv) catch {
 	case _:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let beforeSnap = st.Snapshot() catch {
 	case orchestrate.StoreFailed:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let beforeEvs = st.Events(0) catch {
 	case orchestrate.StoreFailed:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let rbDB = openDB(st.db, st.err) catch {
 	case orchestrate.StoreFailed:
-		st.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -606,7 +498,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 		sqlite.WriteTransaction() {
 			let _ = try execTx(
 				"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, ?, ?, ?)",
-				[]sql.Value{sql.Int{N: 99}, sql.Text{S: "aborted-cmd"}, sql.Text{S: "deadbeef"}, sql.Text{S: "{}"}},
+				[]sql.Value{sql.Int{99}, sql.Text{"aborted-cmd"}, sql.Text{"deadbeef"}, sql.Text{"{}"}},
 			)
 			let _ = try execTx(
 				"INSERT INTO units (repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at) VALUES ('repo', 'rollback', 'ghost', 'Ghost', '[\"acceptance\"]', NULL, NULL, 'open', NULL, '2026-11-24T11:01:00Z', '2026-11-24T11:01:00Z')",
@@ -622,9 +514,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 	case _:
 		false
 	}
-	st.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	st.Close() catch { case orchestrate.StoreFailed: }
 	let reopened = Open(path) catch {
 	case orchestrate.StoreFailed:
 		cleanupVerifyDB(dir, name)
@@ -632,31 +522,23 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 	}
 	let afterSnap = reopened.Snapshot() catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let afterEvs = reopened.Events(0) catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let ghost = reopened.Unit(orchestrate.UnitKey{Repo: "repo", Run: "rollback", ID: "ghost"}) catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	reopened.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	reopened.Close() catch { case orchestrate.StoreFailed: }
 	cleanupVerifyDB(dir, name)
 	aborted && afterSnap == beforeSnap && afterEvs == beforeEvs && ghost == option.None && orchestrate.Fold(orchestrate.EventList(afterEvs)) == afterSnap
 }
@@ -679,9 +561,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 	}
 	let s2 = Open(path) catch {
 	case orchestrate.StoreFailed:
-		s1.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		s1.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -755,12 +635,8 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 	}
 	let r1 = t1.Wait()
 	let r2 = t2.Wait()
-	s1.Close() catch {
-	case orchestrate.StoreFailed:
-	}
-	s2.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	s1.Close() catch { case orchestrate.StoreFailed: }
+	s2.Close() catch { case orchestrate.StoreFailed: }
 	let reopened = Open(path) catch {
 	case orchestrate.StoreFailed:
 		cleanupVerifyDB(dir, name)
@@ -768,39 +644,29 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 	}
 	let units = reopened.Snapshot() catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let queue = reopened.ListQueue(option.None) catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let evs = reopened.Events(0) catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let snap = reopened.Snapshot() catch {
 	case orchestrate.StoreFailed:
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-		}
+		reopened.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	reopened.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	reopened.Close() catch { case orchestrate.StoreFailed: }
 	cleanupVerifyDB(dir, name)
 	let mut dense = true
 	for i, ev in evs {

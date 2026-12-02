@@ -41,15 +41,15 @@ func UnitPhaseName(p UnitPhase) string {
 func ParseUnitPhase(text string) option.Option[UnitPhase] {
 	match text {
 	case "new":
-		option.Some[UnitPhase]{Value: PhaseNew}
+		option.Some[UnitPhase]{PhaseNew}
 	case "implement":
-		option.Some[UnitPhase]{Value: PhaseImplement}
+		option.Some[UnitPhase]{PhaseImplement}
 	case "verify":
-		option.Some[UnitPhase]{Value: PhaseVerify}
+		option.Some[UnitPhase]{PhaseVerify}
 	case "waiting":
-		option.Some[UnitPhase]{Value: PhaseWaiting}
+		option.Some[UnitPhase]{PhaseWaiting}
 	case "stuck":
-		option.Some[UnitPhase]{Value: PhaseStuck}
+		option.Some[UnitPhase]{PhaseStuck}
 	case _:
 		option.None
 	}
@@ -57,7 +57,7 @@ func ParseUnitPhase(text string) option.Option[UnitPhase] {
 
 // UnitPhaseNameRoundTrips verifies that every UnitPhase survives formatting and parsing.
 law UnitPhaseNameRoundTrips(p UnitPhase) {
-	ParseUnitPhase(UnitPhaseName(p)) == option.Some[UnitPhase]{Value: p}
+	ParseUnitPhase(UnitPhaseName(p)) == option.Some[UnitPhase]{p}
 }
 
 // PlanUnit sets a unit's Done law, round and phase; an absent field keeps its value.
@@ -159,9 +159,9 @@ func applyRunSet(state State, e RunWasSet) State {
 	let rk = RunKey{Repo: e.Repo, Run: e.Run}
 	let next = match state.RunMetas.Get(rk) {
 	case option.Some[RunMeta] as m:
-		RunMeta{..m.Value, Goal: option.Some[string]{Value: e.Goal}, Plan: e.Plan, UpdatedAt: e.At}
+		RunMeta{..m.Value, Goal: option.Some[string]{e.Goal}, Plan: e.Plan, UpdatedAt: e.At}
 	case option.None:
-		RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.None, UpdatedAt: e.At, Goal: option.Some[string]{Value: e.Goal}, Plan: e.Plan}
+		RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.None, UpdatedAt: e.At, Goal: option.Some[string]{e.Goal}, Plan: e.Plan}
 	}
 	State{..state, RunMetas: state.RunMetas.Put(rk, next)}
 }
@@ -170,7 +170,7 @@ func applyRunSet(state State, e RunWasSet) State {
 func SessionUnit(s Session) option.Option[UnitKey] {
 	match (s.Repo, s.Run, s.Unit) {
 	case (option.Some[string] as repo, option.Some[string] as run, option.Some[string] as id):
-		option.Some[UnitKey]{Value: UnitKey{Repo: repo.Value, Run: run.Value, ID: id.Value}}
+		option.Some{UnitKey{Repo: repo.Value, Run: run.Value, ID: id.Value}}
 	case _:
 		option.None
 	}
@@ -216,9 +216,9 @@ func phaseOnReport(state State, cur Session, merged Session, at string) []Event 
 		case option.None:
 			PhaseWaiting
 		}
-	} else if started && merged.Role == (option.Some[string]{Value: "implementor"}) {
+	} else if started && merged.Role == (option.Some{"implementor"}) {
 		PhaseImplement
-	} else if started && merged.Role == (option.Some[string]{Value: "verifier"}) {
+	} else if started && merged.Role == (option.Some{"verifier"}) {
 		PhaseVerify
 	} else {
 		u.Phase
@@ -256,7 +256,7 @@ func QueryRunPlan(state State, repo string, run string) RunPlanView {
 func QueryUnitSessions(state State, key UnitKey) []Session {
 	let mut out = []Session{}
 	for _, s in state.Sessions {
-		if SessionUnit(s) == (option.Some[UnitKey]{Value: key}) {
+		if SessionUnit(s) == (option.Some[UnitKey]{key}) {
 			out = out.Append(s)
 		}
 	}
@@ -265,21 +265,21 @@ func QueryUnitSessions(state State, key UnitKey) []Session {
 
 // RunPlanReadsBack verifies that a plan set through run-set, unit-open, unit-plan and edge-add reads back from the units and edges as it was set: the goal and plan text, each unit's law, round and phase, and the units each waits on.
 law RunPlanReadsBack(codes []int) {
-	let mut s = lawApply(EmptyState(), lawEnv("goal", "root", 0, SetRun{Repo: "repo", Run: "plan", Goal: "one ledger", Plan: option.Some[string]{Value: "edges, then reconcile"}}))
+	let mut s = lawApply(EmptyState(), lawEnv("goal", "root", 0, SetRun{Repo: "repo", Run: "plan", Goal: "one ledger", Plan: option.Some{"edges, then reconcile"}}))
 	let mut want = []PlanEntry{}
 	for i, c in codes {
 		let a = ((c % 1000) + 1000) % 1000
 		let id = "p-\(i)"
 		let key = UnitKey{Repo: "repo", Run: "plan", ID: id}
 		s = lawApply(s, lawEnv("open-\(i)", "root", i, OpenUnit{Key: key, Title: "Part \(i)", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
-		let lawText = if a%2 == 0 { option.Some[string]{Value: "law \(a)"} } else { option.None }
+		let lawText = if a%2 == 0 { option.Some[string]{"law \(a)"} } else { option.None }
 		let phase = match ParseUnitPhase([]string{"new", "implement", "verify", "waiting", "stuck"}[a%5]) {
 		case option.Some[UnitPhase] as p:
 			p.Value
 		case option.None:
 			PhaseNew
 		}
-		s = lawApply(s, lawEnv("plan-\(i)", "root", i, PlanUnit{Unit: key, Law: lawText, Round: option.Some[int]{Value: a % 4}, Phase: option.Some[UnitPhase]{Value: phase}}))
+		s = lawApply(s, lawEnv("plan-\(i)", "root", i, PlanUnit{Unit: key, Law: lawText, Round: option.Some[int]{a % 4}, Phase: option.Some[UnitPhase]{phase}}))
 		let mut after = []string{}
 		for j in 0..i {
 			if (a/(j+1))%2 == 1 {
@@ -291,7 +291,7 @@ law RunPlanReadsBack(codes []int) {
 		want = want.Append(PlanEntry{ID: id, Title: "Part \(i)", Law: lawText, Round: a % 4, Phase: phase, Status: UnitOpen, After: slices.SortFunc(after, func(x string, y string) int { cmp.Compare(x, y) })})
 	}
 	let got = QueryRunPlan(s, "repo", "plan")
-	got.Goal == option.Some[string]{Value: "one ledger"} && got.Plan == option.Some[string]{Value: "edges, then reconcile"} && got.Units == slices.SortFunc(want, func(a PlanEntry, b PlanEntry) int { cmp.Compare(a.ID, b.ID) })
+	got.Goal == option.Some{"one ledger"} && got.Plan == option.Some{"edges, then reconcile"} && got.Units == slices.SortFunc(want, func(a PlanEntry, b PlanEntry) int { cmp.Compare(a.ID, b.ID) })
 }
 
 // UnitPlan executes PlanUnit and returns the unit with its law, round and phase.
@@ -300,7 +300,7 @@ func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists 
 	case option.Some[string] as text:
 		match ParseUnitPhase(text.Value) {
 		case option.Some[UnitPhase] as p:
-			option.Some[UnitPhase]{Value: p.Value}
+			option.Some[UnitPhase]{p.Value}
 		case option.None:
 			return InvalidInput{Field: "phase", Why: "must be new, implement, verify, waiting or stuck"}
 		}
@@ -318,7 +318,7 @@ func RunSet(s Service, req RunSetInput) RunMeta fails NotFound | AlreadyExists |
 	case option.Some[RunMeta] as m:
 		m.Value
 	case option.None:
-		StoreFailed{Reason: "run meta missing after execute"}
+		StoreFailed{"run meta missing after execute"}
 	}
 }
 

@@ -15,7 +15,7 @@ func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	if uvRows.Len() > 0 {
 		uv = try intAt(uvRows[0], 0, "user_version")
 		if uv > CurrentSchemaVersion {
-			return orchestrate.StoreFailed{Reason: "incompatible sqlite user_version \(uv) > \(CurrentSchemaVersion)"}
+			return orchestrate.StoreFailed{"incompatible sqlite user_version \(uv) > \(CurrentSchemaVersion)"}
 		}
 	}
 	if uv != CurrentSchemaVersion {
@@ -28,7 +28,7 @@ func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	if metaRows.Len() > 0 {
 		let ver = try intAt(metaRows[0], 0, "schema_version")
 		if ver > CurrentSchemaVersion || ver < 1 {
-			return orchestrate.StoreFailed{Reason: "incompatible schema_version \(ver) != \(CurrentSchemaVersion)"}
+			return orchestrate.StoreFailed{"incompatible schema_version \(ver) != \(CurrentSchemaVersion)"}
 		}
 		if ver == CurrentSchemaVersion && uv == CurrentSchemaVersion {
 			return
@@ -40,7 +40,7 @@ func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	} else {
 		let _ = try execTx(
 			"INSERT INTO schema_meta (id, schema_version, next_question_id, next_event_id) VALUES (1, ?, 1, 1)",
-			[]sql.Value{sql.Int{N: int64(CurrentSchemaVersion)}},
+			[]sql.Value{sql.Int{int64(CurrentSchemaVersion)}},
 		)
 	}
 	try createTablesTx()
@@ -95,7 +95,7 @@ func migrateSchemaTx(fromVer int) fails orchestrate.StoreFailed needs sql.Tx {
 	try graphColumnsTx()
 	let _ = try execTx(
 		"UPDATE schema_meta SET schema_version = ? WHERE id = 1",
-		[]sql.Value{sql.Int{N: int64(CurrentSchemaVersion)}},
+		[]sql.Value{sql.Int{int64(CurrentSchemaVersion)}},
 	)
 }
 
@@ -118,7 +118,7 @@ func migrateOwnersTx() fails orchestrate.StoreFailed needs sql.Tx {
 		seq = seq + 1
 		let _ = try execTx(
 			"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, 'schema-v4-owner', '', ?)",
-			[]sql.Value{sql.Int{N: int64(seq)}, sql.Text{S: encodeEvent(ev)}},
+			[]sql.Value{sql.Int{int64(seq)}, sql.Text{encodeEvent(ev)}},
 		)
 		try applyEventSQL(ev, seq)
 	}
@@ -127,7 +127,7 @@ func migrateOwnersTx() fails orchestrate.StoreFailed needs sql.Tx {
 func hasTableTx(table string) bool fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
-		[]sql.Value{sql.Text{S: table}},
+		[]sql.Value{sql.Text{table}},
 	)
 	rows.Len() > 0
 }
@@ -175,41 +175,41 @@ func createTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
 func execTx(stmt string, args []sql.Value) sql.Result fails orchestrate.StoreFailed needs sql.Tx {
 	sql.Tx.Exec(stmt, args) catch {
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "sql unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"sql unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "sql serialization: " + e.Message}
+		return orchestrate.StoreFailed{"sql serialization: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "sql deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"sql deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "sql timeout: " + e.Message}
+		return orchestrate.StoreFailed{"sql timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "sql closed: " + e.Message}
+		return orchestrate.StoreFailed{"sql closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "sql other (" + e.Code + "): " + e.Message}
+		return orchestrate.StoreFailed{"sql other (" + e.Code + "): " + e.Message}
 	}
 }
 
 func queryTx(stmt string, args []sql.Value) []sql.Row fails orchestrate.StoreFailed needs sql.Tx {
 	sql.Tx.Query(stmt, args) catch {
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "sql unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"sql unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "sql serialization: " + e.Message}
+		return orchestrate.StoreFailed{"sql serialization: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "sql deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"sql deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "sql timeout: " + e.Message}
+		return orchestrate.StoreFailed{"sql timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "sql closed: " + e.Message}
+		return orchestrate.StoreFailed{"sql closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "sql other (" + e.Code + "): " + e.Message}
+		return orchestrate.StoreFailed{"sql other (" + e.Code + "): " + e.Message}
 	}
 }
 
 func optTextVal(v option.Option[string]) sql.Value {
 	match v {
 	case option.Some[string] as s:
-		sql.Text{S: s.Value}
+		sql.Text{s.Value}
 	case option.None:
 		sql.Null
 	}
@@ -217,39 +217,39 @@ func optTextVal(v option.Option[string]) sql.Value {
 
 func textAt(row sql.Row, index int, col string) string fails orchestrate.StoreFailed {
 	if index < 0 || index >= row.Values.Len() {
-		return orchestrate.StoreFailed{Reason: "missing column " + col}
+		return orchestrate.StoreFailed{"missing column " + col}
 	}
 	match row.Values[index] {
 	case sql.Text as t:
 		t.S
 	case _:
-		orchestrate.StoreFailed{Reason: "expected TEXT for " + col}
+		orchestrate.StoreFailed{"expected TEXT for " + col}
 	}
 }
 
 func optTextAt(row sql.Row, index int, col string) option.Option[string] fails orchestrate.StoreFailed {
 	if index < 0 || index >= row.Values.Len() {
-		return orchestrate.StoreFailed{Reason: "missing column " + col}
+		return orchestrate.StoreFailed{"missing column " + col}
 	}
 	match row.Values[index] {
 	case sql.Null:
 		option.None
 	case sql.Text as t:
-		option.Some[string]{Value: t.S}
+		option.Some[string]{t.S}
 	case _:
-		orchestrate.StoreFailed{Reason: "expected nullable TEXT for " + col}
+		orchestrate.StoreFailed{"expected nullable TEXT for " + col}
 	}
 }
 
 func intAt(row sql.Row, index int, col string) int fails orchestrate.StoreFailed {
 	if index < 0 || index >= row.Values.Len() {
-		return orchestrate.StoreFailed{Reason: "missing column " + col}
+		return orchestrate.StoreFailed{"missing column " + col}
 	}
 	match row.Values[index] {
 	case sql.Int as n:
 		int(n.N)
 	case _:
-		orchestrate.StoreFailed{Reason: "expected INTEGER for " + col}
+		orchestrate.StoreFailed{"expected INTEGER for " + col}
 	}
 }
 
@@ -260,7 +260,7 @@ func encodeCommand(cmd orchestrate.Command) string {
 func decodeCommand(text string) orchestrate.Command fails orchestrate.StoreFailed {
 	json.Decode(json.Codec[orchestrate.Command]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return orchestrate.StoreFailed{Reason: "corrupt command payload json"}
+		return orchestrate.StoreFailed{"corrupt command payload json"}
 	}
 }
 
@@ -275,7 +275,7 @@ func encodeEvent(ev orchestrate.Event) string {
 func decodeEvent(text string) orchestrate.Event fails orchestrate.StoreFailed {
 	json.Decode(json.Codec[orchestrate.Event]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return orchestrate.StoreFailed{Reason: "corrupt event payload json"}
+		return orchestrate.StoreFailed{"corrupt event payload json"}
 	}
 }
 
@@ -286,6 +286,6 @@ func encodeTags(tags []string) string {
 func decodeTags(text string) []string fails orchestrate.StoreFailed {
 	json.Decode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return orchestrate.StoreFailed{Reason: "corrupt queue tags json"}
+		return orchestrate.StoreFailed{"corrupt queue tags json"}
 	}
 }

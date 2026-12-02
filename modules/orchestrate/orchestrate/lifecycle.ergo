@@ -33,9 +33,9 @@ func UnitActionName(a UnitAction) string {
 // UnitFinal reports whether a unit status is terminal and admits no further transitions.
 func UnitFinal(s UnitStatus) bool {
 	match s {
-	case UnitLanded, UnitClosed:
+	case UnitLanded | UnitClosed:
 		true
-	case UnitOpen, UnitAccepted:
+	case UnitOpen | UnitAccepted:
 		false
 	}
 }
@@ -69,7 +69,7 @@ law LandRequiresAccept(s UnitStatus) {
 		s == UnitAccepted
 	case machines.Stay[UnitStatus]:
 		false
-	case machines.Ignore, machines.Reject:
+	case machines.Ignore | machines.Reject:
 		s != UnitAccepted
 	}
 }
@@ -82,7 +82,7 @@ law FinalUnitTakesNoAction(s UnitStatus, a UnitAction) {
 	match StepUnit(s, a) {
 	case machines.Reject:
 		true
-	case machines.Enter[UnitStatus], machines.Stay[UnitStatus], machines.Ignore:
+	case machines.Enter[UnitStatus] | machines.Stay[UnitStatus] | machines.Ignore:
 		false
 	}
 }
@@ -94,7 +94,7 @@ func unitCanClose(s UnitStatus) bool {
 	match machines.Next(s, StepUnit(s, ActClose)) {
 	case UnitClosed:
 		true
-	case UnitOpen, UnitAccepted, UnitLanded:
+	case UnitOpen | UnitAccepted | UnitLanded:
 		false
 	}
 }
@@ -130,7 +130,7 @@ type QuestionAction = ActAnswer | ActWithdraw
 // QuestionFinal reports whether a question status is terminal.
 func QuestionFinal(s QuestionStatus) bool {
 	match s {
-	case QuestionAnswered, QuestionWithdrawn:
+	case QuestionAnswered | QuestionWithdrawn:
 		true
 	case QuestionOpen:
 		false
@@ -157,7 +157,7 @@ law FinalQuestionTakesNoAction(s QuestionStatus, a QuestionAction) {
 	match StepQuestion(s, a) {
 	case machines.Reject:
 		true
-	case machines.Enter[QuestionStatus], machines.Stay[QuestionStatus], machines.Ignore:
+	case machines.Enter[QuestionStatus] | machines.Stay[QuestionStatus] | machines.Ignore:
 		false
 	}
 }

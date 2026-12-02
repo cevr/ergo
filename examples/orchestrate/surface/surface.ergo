@@ -236,9 +236,7 @@ func outLines() []string needs go.Foreign {
 			}
 		}
 	}
-	store.Close() catch {
-	case orchestrate.StoreFailed:
-	}
+	store.Close() catch { case orchestrate.StoreFailed: }
 	out
 }
 

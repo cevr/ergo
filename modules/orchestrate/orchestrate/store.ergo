@@ -101,14 +101,8 @@ type Store {
 				ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 			}
 		}
-		let stored = Events(0) catch {
-		case StoreFailed:
-			return true
-		}
-		let snap = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
+		let stored = Events(0) catch { case StoreFailed: return true }
+		let snap = Snapshot() catch { case StoreFailed: return true }
 		denseStoredEvents(stored) && Fold(EventList(stored)) == snap
 	},
 
@@ -128,28 +122,16 @@ type Store {
 		case _:
 			return false
 		}
-		let snap1 = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
-		let evs1 = Events(0) catch {
-		case StoreFailed:
-			return true
-		}
+		let snap1 = Snapshot() catch { case StoreFailed: return true }
+		let evs1 = Events(0) catch { case StoreFailed: return true }
 		let second = Execute(env) catch {
 		case StoreFailed:
 			return true
 		case _:
 			return false
 		}
-		let snap2 = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
-		let evs2 = Events(0) catch {
-		case StoreFailed:
-			return true
-		}
+		let snap2 = Snapshot() catch { case StoreFailed: return true }
+		let evs2 = Events(0) catch { case StoreFailed: return true }
 		let mut reused = false
 		let _ = Execute(Envelope{
 			ID:      cid,
@@ -165,23 +147,14 @@ type Store {
 		case _:
 			return false
 		}
-		let snap3 = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
+		let snap3 = Snapshot() catch { case StoreFailed: return true }
 		!first.Duplicate && first.Events.Len() > 0 && second.Duplicate && second.Events.Len() == 0 && second.Seq == first.Seq && snap1 == snap2 && evs1 == evs2 && reused && snap3 == snap1
 	},
 
 	// StoreRefusedLeavesStateUnchanged verifies that a refused command appends no events and leaves Snapshot unchanged.
 	law StoreRefusedLeavesStateUnchanged(tag int) {
-		let beforeSnap = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
-		let beforeEvents = Events(0) catch {
-		case StoreFailed:
-			return true
-		}
+		let beforeSnap = Snapshot() catch { case StoreFailed: return true }
+		let beforeEvents = Events(0) catch { case StoreFailed: return true }
 		let mut refused = false
 		let _ = Execute(Envelope{
 			ID:      CommandID("store-refuse-\(tag)"),
@@ -197,14 +170,8 @@ type Store {
 		case _:
 			return false
 		}
-		let afterSnap = Snapshot() catch {
-		case StoreFailed:
-			return true
-		}
-		let afterEvents = Events(0) catch {
-		case StoreFailed:
-			return true
-		}
+		let afterSnap = Snapshot() catch { case StoreFailed: return true }
+		let afterEvents = Events(0) catch { case StoreFailed: return true }
 		refused && afterSnap == beforeSnap && afterEvents == beforeEvents
 	},
 
@@ -214,7 +181,7 @@ type Store {
 		let cid = "sq-c-\(tag)"
 		let qkey = "sq-q-\(tag)"
 		let cmds = []Envelope{
-			Envelope{ID: CommandID("sq1-\(tag)"), Actor: "root", At: "2026-11-24T09:00:00Z", Command: OpenUnit{Key: key, Title: "Unit", Requires: []string{"test"}, Lane: option.Some[string]{Value: "/l"}, Branch: option.Some[string]{Value: "b"}}},
+			Envelope{ID: CommandID("sq1-\(tag)"), Actor: "root", At: "2026-11-24T09:00:00Z", Command: OpenUnit{Key: key, Title: "Unit", Requires: []string{"test"}, Lane: option.Some{"/l"}, Branch: option.Some{"b"}}},
 			Envelope{ID: CommandID("sq2-\(tag)"), Actor: "root", At: "2026-11-24T09:01:00Z", Command: RecordReceipt{Unit: key, Kind: "test", Command: "ergo test", Head: "abc", ExitCode: 0, ExitLines: "ok"}},
 			Envelope{ID: CommandID("sq3-\(tag)"), Actor: "root", At: "2026-11-24T09:02:00Z", Command: AcceptUnit{Unit: key, Head: "abc"}},
 			Envelope{ID: CommandID("sq4-\(tag)"), Actor: "root", At: "2026-11-24T09:03:00Z", Command: AddCommitment{ID: cid, Title: "Commit", Kind: "plan-part"}},
@@ -222,10 +189,10 @@ type Store {
 			Envelope{ID: CommandID("sq6-\(tag)"), Actor: "root", At: "2026-11-24T09:05:00Z", Command: UpsertQueueItem{Key: qkey, Priority: 2, Title: "Q", Body: "B", Status: "open", Tags: []string{"t"}}},
 			Envelope{ID: CommandID("sq7-\(tag)"), Actor: "w1", At: "2026-11-24T09:06:00Z", Command: AskQuestion{ID: option.None, Prompt: "P?", Assumption: "A", ConcreteAction: "Do X"}},
 			Envelope{ID: CommandID("sq8-\(tag)"), Actor: "root", At: "2026-11-24T09:07:00Z", Command: BeginLanding{Repo: "repo", Run: "store", ExpectedHead: "head-99", LifetimeSeconds: 600}},
-			Envelope{ID: CommandID("sq9-\(tag)"), Actor: "owner", At: "2026-11-24T09:08:00Z", Command: RecordDecision{Repo: "repo", Run: "store", ID: "sq-d-\(tag)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{Value: key.ID}, Title: "Rule", Body: "Body", Status: DecisionOpen, Supersedes: option.None, CreatedAt: option.None}},
+			Envelope{ID: CommandID("sq9-\(tag)"), Actor: "owner", At: "2026-11-24T09:08:00Z", Command: RecordDecision{Repo: "repo", Run: "store", ID: "sq-d-\(tag)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{key.ID}, Title: "Rule", Body: "Body", Status: DecisionOpen, Supersedes: option.None, CreatedAt: option.None}},
 			Envelope{ID: CommandID("sq10-\(tag)"), Actor: "root", At: "2026-11-24T09:09:00Z", Command: RecordLanding{Repo: "repo", Run: "store", LandingNumber: 1, GroupID: "grp-1", Head: "head-99", Tips: []string{key.ID}, Summary: "Landed", LogPath: option.None, LandedAt: option.None}},
-			Envelope{ID: CommandID("sq11-\(tag)"), Actor: "w1", At: "2026-11-24T09:10:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "store", Kind: "hand-back", UnitID: option.Some[string]{Value: key.ID}, Summary: "Done", SourceKey: option.Some[string]{Value: "sk-\(tag)"}, CreatedAt: option.None}},
-			Envelope{ID: CommandID("sq12-\(tag)"), Actor: "w1", At: "2026-11-24T09:11:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "store", Kind: "accepted", UnitID: option.Some[string]{Value: key.ID}, Summary: "Accepted", SourceKey: option.Some[string]{Value: "sk2-\(tag)"}, CreatedAt: option.None}},
+			Envelope{ID: CommandID("sq11-\(tag)"), Actor: "w1", At: "2026-11-24T09:10:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "store", Kind: "hand-back", UnitID: option.Some[string]{key.ID}, Summary: "Done", SourceKey: option.Some[string]{"sk-\(tag)"}, CreatedAt: option.None}},
+			Envelope{ID: CommandID("sq12-\(tag)"), Actor: "w1", At: "2026-11-24T09:11:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "store", Kind: "accepted", UnitID: option.Some[string]{key.ID}, Summary: "Accepted", SourceKey: option.Some[string]{"sk2-\(tag)"}, CreatedAt: option.None}},
 		}
 		for env in cmds {
 			let _ = Execute(env) catch {
@@ -235,85 +202,37 @@ type Store {
 				return false
 			}
 		}
-		let snap = Snapshot() catch {
+		let snap = Snapshot() catch { case StoreFailed: return true }
+		let u = Unit(key) catch { case StoreFailed: return true }
+		let recs = Receipts(key) catch { case StoreFailed: return true }
+		let cm = Commitment(cid) catch { case StoreFailed: return true }
+		let cms = ListCommitments(option.Some[CommitmentStatus]{CommitAssigned}, option.Some{"w1"}) catch {
 		case StoreFailed:
 			return true
 		}
-		let u = Unit(key) catch {
+		let qs = ListQueue(option.Some{"open"}) catch {
 		case StoreFailed:
 			return true
 		}
-		let recs = Receipts(key) catch {
-		case StoreFailed:
-			return true
-		}
-		let cm = Commitment(cid) catch {
-		case StoreFailed:
-			return true
-		}
-		let cms = ListCommitments(option.Some[CommitmentStatus]{Value: CommitAssigned}, option.Some[string]{Value: "w1"}) catch {
-		case StoreFailed:
-			return true
-		}
-		let qs = ListQueue(option.Some[string]{Value: "open"}) catch {
-		case StoreFailed:
-			return true
-		}
-		let q1 = Question(1) catch {
-		case StoreFailed:
-			return true
-		}
-		let qlist = ListQuestions(true) catch {
-		case StoreFailed:
-			return true
-		}
-		let rm = RunMeta("repo", "store") catch {
-		case StoreFailed:
-			return true
-		}
-		let rsum = RunSummary("repo", "store", 5) catch {
-		case StoreFailed:
-			return true
-		}
-		let uf = UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Status: option.Some[UnitStatus]{Value: UnitAccepted}, Limit: 10, Offset: 0}
-		let upage = ListUnits(uf) catch {
-		case StoreFailed:
-			return true
-		}
-		let dec = Decision("repo", "store", "sq-d-\(tag)") catch {
-		case StoreFailed:
-			return true
-		}
-		let df = DecisionFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.Some[DecisionStatus]{Value: DecisionOpen}, Limit: 10, Offset: 0}
-		let dpage = ListDecisions(df) catch {
-		case StoreFailed:
-			return true
-		}
-		let land = Landing("repo", "store", 1) catch {
-		case StoreFailed:
-			return true
-		}
-		let lf = LandingFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Limit: 10, Offset: 0}
-		let lpage = ListLandings(lf) catch {
-		case StoreFailed:
-			return true
-		}
-		let ef = EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 10, Offset: 0}
-		let epage = ListEventLog(ef) catch {
-		case StoreFailed:
-			return true
-		}
-		let esf0 = EventLogSinceFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Kind: option.None, UnitID: option.None, Actor: option.None, SinceID: 0, Limit: 10}
-		let espage0 = ListEventLogSince(esf0) catch {
-		case StoreFailed:
-			return true
-		}
+		let q1 = Question(1) catch { case StoreFailed: return true }
+		let qlist = ListQuestions(true) catch { case StoreFailed: return true }
+		let rm = RunMeta("repo", "store") catch { case StoreFailed: return true }
+		let rsum = RunSummary("repo", "store", 5) catch { case StoreFailed: return true }
+		let uf = UnitFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Status: option.Some[UnitStatus]{UnitAccepted}, Limit: 10, Offset: 0}
+		let upage = ListUnits(uf) catch { case StoreFailed: return true }
+		let dec = Decision("repo", "store", "sq-d-\(tag)") catch { case StoreFailed: return true }
+		let df = DecisionFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.Some[DecisionStatus]{DecisionOpen}, Limit: 10, Offset: 0}
+		let dpage = ListDecisions(df) catch { case StoreFailed: return true }
+		let land = Landing("repo", "store", 1) catch { case StoreFailed: return true }
+		let lf = LandingFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Limit: 10, Offset: 0}
+		let lpage = ListLandings(lf) catch { case StoreFailed: return true }
+		let ef = EventLogFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 10, Offset: 0}
+		let epage = ListEventLog(ef) catch { case StoreFailed: return true }
+		let esf0 = EventLogSinceFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Kind: option.None, UnitID: option.None, Actor: option.None, SinceID: 0, Limit: 10}
+		let espage0 = ListEventLogSince(esf0) catch { case StoreFailed: return true }
 		let cursorID = if espage0.Items.Len() > 0 { espage0.Items[0].ID } else { 0 }
-		let esf1 = EventLogSinceFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "store"}, Kind: option.None, UnitID: option.None, Actor: option.None, SinceID: cursorID, Limit: 10}
-		let espage1 = ListEventLogSince(esf1) catch {
-		case StoreFailed:
-			return true
-		}
+		let esf1 = EventLogSinceFilter{Repo: option.Some{"repo"}, Run: option.Some{"store"}, Kind: option.None, UnitID: option.None, Actor: option.None, SinceID: cursorID, Limit: 10}
+		let espage1 = ListEventLogSince(esf1) catch { case StoreFailed: return true }
 			queriesMatchSnapshot(snap, key, cid, u, recs, cm, cms, qs, q1, qlist) &&
 			ledgerQueriesMatchSnapshot(snap, "repo", "store", "sq-d-\(tag)", uf, df, lf, ef, rm, rsum, upage, dec, dpage, land, lpage, epage) &&
 			espage0 == QueryEventLogSince(snap, esf0) &&
@@ -367,8 +286,8 @@ func queriesMatchSnapshot(
 		u == UnitByKey(snap, key) &&
 		recs == ReceiptsOf(snap, key) &&
 		cm == CommitmentByID(snap, cid) &&
-		cms == ListCommitments(snap, option.Some[CommitmentStatus]{Value: CommitAssigned}, option.Some[string]{Value: "w1"}) &&
-		qs == ListQueue(snap, option.Some[string]{Value: "open"}) &&
+		cms == ListCommitments(snap, option.Some[CommitmentStatus]{CommitAssigned}, option.Some{"w1"}) &&
+		qs == ListQueue(snap, option.Some{"open"}) &&
 		q1 == QuestionByID(snap, 1) &&
 		qlist == ListQuestions(snap, true)
 }

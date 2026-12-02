@@ -8,21 +8,21 @@ import strings
 type Git { run exec.Runner } implements orchestrate.Git
 
 // New is the Git over a Runner.
-func New(run exec.Runner) Git { Git{run: run} }
+func New(run exec.Runner) Git { Git{run} }
 
 func reads(g Git, checkout string, args []string) exec.Result fails orchestrate.GitFailed {
 	g.run.Run(exec.New("git", []string{"--no-optional-locks", "-C", checkout}.Concat(args))) catch {
 	case exec.NotFound:
-		return orchestrate.GitFailed{Reason: "git is not on PATH"}
+		return orchestrate.GitFailed{"git is not on PATH"}
 	case exec.Denied:
-		return orchestrate.GitFailed{Reason: "git may not run"}
+		return orchestrate.GitFailed{"git may not run"}
 	case exec.Failed as f:
-		return orchestrate.GitFailed{Reason: "git: \(f.Reason)"}
+		return orchestrate.GitFailed{"git: \(f.Reason)"}
 	}
 }
 
 func failed(checkout string, args []string, r exec.Result) orchestrate.GitFailed {
-	orchestrate.GitFailed{Reason: "git \(strings.Join(args, " ")) in \(checkout): \(strings.TrimSpace(r.Stderr))"}
+	orchestrate.GitFailed{"git \(strings.Join(args, " ")) in \(checkout): \(strings.TrimSpace(r.Stderr))"}
 }
 
 // Contains is three reads: the head and the branch resolved, merge-base --is-ancestor, and, when the head is not an ancestor, git cherry, whose "+" lines are the head's commits with no patch-equivalent commit on the branch.
@@ -42,7 +42,7 @@ func Contains(g Git, checkout string, branch string, head string) orchestrate.Co
 	let anc = try reads(g, checkout, ancArgs)
 	match anc.Status {
 	case 0:
-		return orchestrate.OnBranch{Commit: commit}
+		return orchestrate.OnBranch{commit}
 	case 1:
 	case _:
 		return failed(checkout, ancArgs, anc)
@@ -57,5 +57,5 @@ func Contains(g Git, checkout string, branch string, head string) orchestrate.Co
 			return orchestrate.NotOnBranch
 		}
 	}
-	orchestrate.Equivalent{Commit: tip}
+	orchestrate.Equivalent{tip}
 }

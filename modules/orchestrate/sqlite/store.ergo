@@ -20,17 +20,17 @@ func Open(path string) Store fails orchestrate.StoreFailed needs go.Foreign {
 	let (writePath, readPath) = connectionPaths(path)
 	let db = sqlite.Open(writePath) catch {
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "open unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"open unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "open busy: " + e.Message}
+		return orchestrate.StoreFailed{"open busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "open deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"open deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "open timeout: " + e.Message}
+		return orchestrate.StoreFailed{"open timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "open closed: " + e.Message}
+		return orchestrate.StoreFailed{"open closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "open failed: " + e.Message}
+		return orchestrate.StoreFailed{"open failed: " + e.Message}
 	}
 	let st = try initStore(db)
 	let reader = openReader(readPath) catch {
@@ -73,9 +73,9 @@ func Close(s Store) fails orchestrate.StoreFailed needs go.Foreign {
 	let db = try openDB(s.db, s.err)
 	db.Close() catch {
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "close closed: " + e.Message}
+		return orchestrate.StoreFailed{"close closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "close failed: " + e.Message}
+		return orchestrate.StoreFailed{"close failed: " + e.Message}
 	}
 }
 
@@ -84,7 +84,7 @@ func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails orchestrat
 	case option.Some[sqlite.DB] as d:
 		d.Value
 	case option.None:
-		orchestrate.StoreFailed{Reason: err}
+		orchestrate.StoreFailed{err}
 	}
 }
 
@@ -100,22 +100,22 @@ func initStore(db sqlite.DB) Store fails orchestrate.StoreFailed needs go.Foreig
 		return e
 	case sql.Unique as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"init unique: " + e.Constraint}
 	case sql.Serialization as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init busy: " + e.Message}
+		return orchestrate.StoreFailed{"init busy: " + e.Message}
 	case sql.Deadlock as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"init deadlock: " + e.Message}
 	case sql.Timeout as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init timeout: " + e.Message}
+		return orchestrate.StoreFailed{"init timeout: " + e.Message}
 	case sql.Closed as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init closed: " + e.Message}
+		return orchestrate.StoreFailed{"init closed: " + e.Message}
 	case sql.Other as e:
 		sqlite.CloseQuietly(db)
-		return orchestrate.StoreFailed{Reason: "init failed: " + e.Message}
+		return orchestrate.StoreFailed{"init failed: " + e.Message}
 	}
 	Store{db: option.Some[sqlite.DB]{db}, reader: option.None, err: ""}
 }
@@ -154,17 +154,17 @@ func executeOn(opt option.Option[sqlite.DB], err string, env orchestrate.Envelop
 	case orchestrate.StoreFailed as e:
 		return e
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "tx unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"tx unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "tx busy: " + e.Message}
+		return orchestrate.StoreFailed{"tx busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "tx deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"tx deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "tx timeout: " + e.Message}
+		return orchestrate.StoreFailed{"tx timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "tx closed: " + e.Message}
+		return orchestrate.StoreFailed{"tx closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "tx failed: " + e.Message}
+		return orchestrate.StoreFailed{"tx failed: " + e.Message}
 	}
 }
 
@@ -185,7 +185,7 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 	let digest = commandDigest(payloadJSON)
 	let seenRows = try queryTx(
 		"SELECT payload_digest, payload_json FROM commands WHERE command_id = ?",
-		[]sql.Value{sql.Text{S: string(env.ID)}},
+		[]sql.Value{sql.Text{string(env.ID)}},
 	)
 	if seenRows.Len() > 0 {
 		let storedDigest = try textAt(seenRows[0], 0, "payload_digest")
@@ -194,7 +194,7 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 			let curSeq = try lastSeqTx()
 			return orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}
 		}
-		return orchestrate.CommandReused{ID: env.ID}
+		return orchestrate.CommandReused{env.ID}
 	}
 	let state = try loadScopeTx(env)
 	let events = try decideForTx(state, env)
@@ -204,10 +204,10 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 		let _ = try execTx(
 			"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Int{N: int64(seq)},
-				sql.Text{S: string(env.ID)},
-				sql.Text{S: digest},
-				sql.Text{S: encodeEvent(ev)},
+				sql.Int{int64(seq)},
+				sql.Text{string(env.ID)},
+				sql.Text{digest},
+				sql.Text{encodeEvent(ev)},
 			},
 		)
 		try applyEventSQL(ev, seq)
@@ -262,17 +262,17 @@ func readOn[T](opt option.Option[sqlite.DB], err string, body func() T fails orc
 	case orchestrate.StoreFailed as e:
 		return e
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "read unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"read unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "read busy: " + e.Message}
+		return orchestrate.StoreFailed{"read busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "read deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"read deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "read timeout: " + e.Message}
+		return orchestrate.StoreFailed{"read timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "read closed: " + e.Message}
+		return orchestrate.StoreFailed{"read closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "read failed: " + e.Message}
+		return orchestrate.StoreFailed{"read failed: " + e.Message}
 	}
 }
 
@@ -467,7 +467,7 @@ func freshWALDir() string fails orchestrate.StoreFailed needs go.Foreign {
 	}
 	let dir = os.MkdirTemp("", "orch-sqlite-wal-*") catch {
 	case go.Error as e:
-		return orchestrate.StoreFailed{Reason: "mkdirtemp: " + e.Text}
+		return orchestrate.StoreFailed{"mkdirtemp: " + e.Text}
 	}
 	lawWALDir.Set(dir)
 	dir
@@ -503,17 +503,17 @@ func resetStoreData(st Store) Store fails orchestrate.StoreFailed needs go.Forei
 	case orchestrate.StoreFailed as e:
 		return e
 	case sql.Unique as e:
-		return orchestrate.StoreFailed{Reason: "reset unique: " + e.Constraint}
+		return orchestrate.StoreFailed{"reset unique: " + e.Constraint}
 	case sql.Serialization as e:
-		return orchestrate.StoreFailed{Reason: "reset busy: " + e.Message}
+		return orchestrate.StoreFailed{"reset busy: " + e.Message}
 	case sql.Deadlock as e:
-		return orchestrate.StoreFailed{Reason: "reset deadlock: " + e.Message}
+		return orchestrate.StoreFailed{"reset deadlock: " + e.Message}
 	case sql.Timeout as e:
-		return orchestrate.StoreFailed{Reason: "reset timeout: " + e.Message}
+		return orchestrate.StoreFailed{"reset timeout: " + e.Message}
 	case sql.Closed as e:
-		return orchestrate.StoreFailed{Reason: "reset closed: " + e.Message}
+		return orchestrate.StoreFailed{"reset closed: " + e.Message}
 	case sql.Other as e:
-		return orchestrate.StoreFailed{Reason: "reset failed: " + e.Message}
+		return orchestrate.StoreFailed{"reset failed: " + e.Message}
 	}
 	st
 }
@@ -527,6 +527,6 @@ func openLawFileWAL() Store fails orchestrate.StoreFailed needs go.Foreign {
 	let dir = try freshWALDir()
 	sqlite.RemoveDatabase(dir, "law.db")
 	let st = try Open(dir + "/law.db")
-	prevLawDB.Set(option.Some[Store]{Value: st})
+	prevLawDB.Set(option.Some[Store]{st})
 	st
 }

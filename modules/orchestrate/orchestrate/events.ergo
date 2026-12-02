@@ -238,9 +238,9 @@ func Apply(state State, ev Event) State {
 		}
 		State{..state, Receipts: state.Receipts.Put(r.ID, r), ReceiptOrder: order}
 	case UnitWasAccepted as e:
-		meetUnitEdges(moveUnit(state, e.Unit, UnitAccepted, option.Some[string]{Value: e.Head}, e.At), e.Unit, UnitAccepted, e.At)
+		meetUnitEdges(moveUnit(state, e.Unit, UnitAccepted, option.Some[string]{e.Head}, e.At), e.Unit, UnitAccepted, e.At)
 	case UnitWasLanded as e:
-		meetUnitEdges(moveUnit(state, e.Unit, UnitLanded, option.Some[string]{Value: e.Head}, e.At), e.Unit, UnitLanded, e.At)
+		meetUnitEdges(moveUnit(state, e.Unit, UnitLanded, option.Some[string]{e.Head}, e.At), e.Unit, UnitLanded, e.At)
 	case UnitWasClosed as e:
 		match state.Units.Get(e.Unit) {
 		case option.Some[Unit] as cur:
@@ -268,8 +268,8 @@ func Apply(state State, ev Event) State {
 			let next = Commitment{
 				..cur.Value,
 				Status:    CommitAssigned,
-				Owner:     option.Some[string]{Value: e.Owner},
-				Lane:      option.Some[string]{Value: e.Lane},
+				Owner:     option.Some[string]{e.Owner},
+				Lane:      option.Some[string]{e.Lane},
 				UpdatedAt: e.At,
 			}
 			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
@@ -282,7 +282,7 @@ func Apply(state State, ev Event) State {
 			let next = Commitment{
 				..cur.Value,
 				Status:    CommitLanded,
-				LandedSHA: option.Some[string]{Value: e.LandedSHA},
+				LandedSHA: option.Some[string]{e.LandedSHA},
 				UpdatedAt: e.At,
 			}
 			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
@@ -295,7 +295,7 @@ func Apply(state State, ev Event) State {
 			let next = Commitment{
 				..cur.Value,
 				Status:       CommitDecided,
-				DecisionNote: option.Some[string]{Value: e.Note},
+				DecisionNote: option.Some[string]{e.Note},
 				UpdatedAt:    e.At,
 			}
 			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
@@ -308,7 +308,7 @@ func Apply(state State, ev Event) State {
 			let next = Commitment{
 				..cur.Value,
 				Status:       CommitWithdrawn,
-				DecisionNote: option.Some[string]{Value: e.Note},
+				DecisionNote: option.Some[string]{e.Note},
 				UpdatedAt:    e.At,
 			}
 			State{..state, Commitments: state.Commitments.Put(e.ID, next)}
@@ -334,9 +334,9 @@ func Apply(state State, ev Event) State {
 			let next = Question{
 				..cur.Value,
 				Status:     QuestionAnswered,
-				Answer:     option.Some[string]{Value: e.Answer},
-				AnsweredBy: option.Some[string]{Value: e.AnsweredBy},
-				AnsweredAt: option.Some[string]{Value: e.AnsweredAt},
+				Answer:     option.Some[string]{e.Answer},
+				AnsweredBy: option.Some[string]{e.AnsweredBy},
+				AnsweredAt: option.Some[string]{e.AnsweredAt},
 			}
 			meetOwnerEdges(State{..state, Questions: state.Questions.Put(e.ID, next)}, e.ID, "answered", e.AnsweredAt)
 		case option.None:
@@ -349,8 +349,8 @@ func Apply(state State, ev Event) State {
 				..cur.Value,
 				Status:     QuestionWithdrawn,
 				Answer:     e.Answer,
-				AnsweredBy: option.Some[string]{Value: e.AnsweredBy},
-				AnsweredAt: option.Some[string]{Value: e.AnsweredAt},
+				AnsweredBy: option.Some[string]{e.AnsweredBy},
+				AnsweredAt: option.Some[string]{e.AnsweredAt},
 			}
 			meetOwnerEdges(State{..state, Questions: state.Questions.Put(e.ID, next)}, e.ID, "withdrawn", e.AnsweredAt)
 		case option.None:
@@ -360,9 +360,9 @@ func Apply(state State, ev Event) State {
 		let rk = RunKey{Repo: e.Repo, Run: e.Run}
 		let rm = match state.RunMetas.Get(rk) {
 		case option.Some[RunMeta] as cur:
-			RunMeta{..cur.Value, MainHead: option.Some[string]{Value: e.Head}, UpdatedAt: e.UpdatedAt}
+			RunMeta{..cur.Value, MainHead: option.Some[string]{e.Head}, UpdatedAt: e.UpdatedAt}
 		case option.None:
-			RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.Some[string]{Value: e.Head}, UpdatedAt: e.UpdatedAt, Goal: option.None, Plan: option.None}
+			RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.Some[string]{e.Head}, UpdatedAt: e.UpdatedAt, Goal: option.None, Plan: option.None}
 		}
 		State{..state, RunMetas: state.RunMetas.Put(rk, rm)}
 	case UnitOwnerChanged as e:
@@ -431,7 +431,7 @@ func applyDecision(state State, d Decision) State {
 	}
 	let mut childSuperseded = false
 	for _, existing in state.Decisions {
-		if existing.Repo == d.Repo && existing.Run == d.Run && existing.Supersedes == (option.Some[string]{Value: d.ID}) {
+		if existing.Repo == d.Repo && existing.Run == d.Run && existing.Supersedes == (option.Some[string]{d.ID}) {
 			childSuperseded = true
 			break
 		}
@@ -480,10 +480,7 @@ law ReplayMatchesIncremental(steps []int) {
 	let mut all = []Event{}
 	for i, code in steps {
 		let env = generatedEnvelope(i, code)
-		let evs = Decide(incremental, env) catch {
-		case _:
-			[]Event{}
-		}
+		let evs = Decide(incremental, env) catch { case _: []Event{} }
 		for ev in evs {
 			incremental = Apply(incremental, ev)
 			all = all.Append(ev)
@@ -504,7 +501,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	let queueKey = "q-\(slot)"
 	let cmd Command = match kind {
 	case 0:
-		OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{Value: "/lanes/\(slot)"}, Branch: option.None}
+		OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{"/lanes/\(slot)"}, Branch: option.None}
 	case 1:
 		RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok"}
 	case 2:
@@ -514,7 +511,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 4:
 		LandUnit{Unit: key, Head: head}
 	case 5:
-		CloseUnit{Unit: key}
+		CloseUnit{key}
 	case 6:
 		AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part"}
 	case 7:
@@ -526,7 +523,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 10:
 		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}}
 	case 11:
-		RemoveQueueItem{Key: queueKey}
+		RemoveQueueItem{queueKey}
 	case 12:
 		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes"}
 	case 13:
@@ -534,26 +531,26 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 14:
 		BeginLanding{Repo: "repo", Run: runName, ExpectedHead: head, LifetimeSeconds: 60}
 	case 15:
-		let sup = if slot == 2 { option.Some[string]{Value: "dec-0"} } else { option.None }
-		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{Value: "u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
+		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None}
 	case 16:
-		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{Value: "/logs/g\(slot).log"}, LandedAt: option.None}
+		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None}
 	case 17:
-		RecordLedgerEvent{Repo: "repo", Run: runName, Kind: "dispatched", UnitID: option.Some[string]{Value: "u-\(slot)"}, Summary: "Dispatched \(slot)", SourceKey: option.None, CreatedAt: option.None}
+		RecordLedgerEvent{Repo: "repo", Run: runName, Kind: "dispatched", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Dispatched \(slot)", SourceKey: option.None, CreatedAt: option.None}
 	case 18:
 		let text = "- 2026-11-26T10:00:0\(slot)Z RULED (Rule \(slot)): keep invariant.\nMAIN MOVED 2026-11-26T10:01:0\(slot)Z: main = abcdef\(slot)0 (Landing \(slot + 1), group grp-\(slot)). Tips: U-\(slot)\n- 2026-11-26T10:02:0\(slot)Z DISPATCHED (Worker) U-\(slot): start\n"
 		IngestPlan{Repo: "repo", Run: runName, Text: text}
 	case 19:
-		OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.Some[string]{Value: "b-\(slot)"}}
+		OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.Some[string]{"b-\(slot)"}}
 	case 20:
 		EndLanding{Repo: "repo", Run: runName, NewHead: "head-\(index % 2)"}
 	case 21:
-		let ended = if (code/69)%2 == 0 { option.Some[string]{Value: at} } else { option.None }
-		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: runName}, Unit: option.Some[string]{Value: key.ID}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some[string]{Value: "ready"} } else { option.None }, File: option.None, Head: option.Some[string]{Value: head}}
+		let ended = if (code/69)%2 == 0 { option.Some[string]{at} } else { option.None }
+		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some{"repo"}, Run: option.Some[string]{runName}, Unit: option.Some[string]{key.ID}, Role: option.Some{"implementor"}, Round: option.Some[int]{slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some{"ready"} } else { option.None }, File: option.None, Head: option.Some[string]{head}}
 	case 22:
-		PlanUnit{Unit: key, Law: option.Some[string]{Value: "law \(slot)"}, Round: option.Some[int]{Value: slot}, Phase: option.Some[UnitPhase]{Value: if slot == 0 { PhaseImplement } else { PhaseVerify }}}
+		PlanUnit{Unit: key, Law: option.Some[string]{"law \(slot)"}, Round: option.Some[int]{slot}, Phase: option.Some[UnitPhase]{if slot == 0 { PhaseImplement } else { PhaseVerify }}}
 	case 23:
-		SetRun{Repo: "repo", Run: runName, Goal: "goal \(slot)", Plan: if slot == 2 { option.None } else { option.Some[string]{Value: "plan \(slot)"} }}
+		SetRun{Repo: "repo", Run: runName, Goal: "goal \(slot)", Plan: if slot == 2 { option.None } else { option.Some[string]{"plan \(slot)"} }}
 	case 24:
 		let on = []string{"unit", "land", "owner", "wake", "time"}[((code/87)%5+5)%5]
 		let ref = match on {
