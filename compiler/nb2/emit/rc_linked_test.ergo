@@ -631,9 +631,10 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 }
 
 // EmitLinkedRCSeed23MapDeleteTombstone verifies NB2-FUZZ/found-1.md seed 23
-// under LinkedRC: shrunk seed 23 has no emitMapPut at all; native LinkedRC
-// agrees with RC interp (both leave a tombstone at slot 0 -> [0] with length 1)
-// while plain interp compacts (-> [1] with length 1).
+// under LinkedRC: shrunk seed 23 has no emitMapPut at all. It reads at an
+// index no OMapNext gave, which mir.Verify refuses; both interpreters read
+// the live entry of that ordinal ([1] with length 1), native the slot
+// ([0] with length 1).
 test EmitLinkedRCSeed23MapDeleteTombstone {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -678,7 +679,10 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 	assert plainRes.Kind == interp.RDefect
 	assert rcRes.Kind == interp.RDefect
 	assert strings.Contains(plainRes.Msg, "[1] with length 1")
-	assert strings.Contains(rcRes.Msg, "[0] with length 2")
+	// One model: a cursor is the ordinal of a live entry in both interpreters.
+	assert strings.Contains(rcRes.Msg, "[1] with length 1")
+	// The shape reads at an index no OMapNext gave: Verify refuses it.
+	assert mir.Verify(mir.ProgramToSSA(p), 0).Len() > 0
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		let (st, _, err) = try runNativeRC("rc_seed23", rcp, rt, true)
