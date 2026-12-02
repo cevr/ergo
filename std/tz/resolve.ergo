@@ -143,7 +143,7 @@ func StartOfDay(z Zone, d civil.Date) time.Time {
 // ResolveInvertsCivil: the wall time a zone shows at t resolves to t: a
 // Unique at t, or an Overlap that holds t.
 law ResolveInvertsCivil(i int64, s int64, ns int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let t = anyInstant(s, ns)
 	let ok = match Resolve(z, Civil(z, t)) {
 	case Unique as u:
@@ -164,14 +164,12 @@ func within(n int64, lo int64, hi int64) int64 {
 	if r < 0 { lo + (r + span) } else { lo + r }
 }
 
-// anyZone is the zone i names of std's IANA copy.
-func anyZone(i int64) Zone {
+// anyZone is the zone i names of std's IANA copy; a zone of the copy that
+// FromTZif cannot read fails the law that draws it.
+func anyZone(i int64) Zone fails BadData {
 	let names = ianaNames()
 	let name = names[int(within(i, 0, int64(names.Len()-1)))]
-	FromTZif(name, ianaZone(name)) catch {
-	case BadData:
-		Unreachable("std's IANA copy holds only zones Go's reader reads")
-	}
+	try FromTZif(name, ianaZone(name))
 }
 
 // anyInstant is the instant s names from 1900 to 2100, with nanoseconds.
@@ -181,7 +179,7 @@ func anyInstant(s int64, ns int64) time.Time { time.Unix(within(s, -2208988800, 
 // Gap at that change; Before and After show wall times one gap before and
 // after it, and Compatible takes After.
 law GapIsNeverShown(i int64, s int64, k int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), true) {
 	case option.None:
 		return true
@@ -217,7 +215,7 @@ func nextChange(z Zone, t time.Time, forward bool) option.Option[Transition] {
 // otherwise, at wall times from an hour before a drawn change, forward or
 // back, to two hours after it.
 law CompatibleShiftIsCompatible(i int64, s int64, k int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), k%2 == 0) {
 	case option.None:
 		return true
@@ -240,7 +238,7 @@ law CompatibleShiftIsCompatible(i int64, s int64, k int64) {
 // an Overlap whose Earlier and Later both show it, the change's length
 // apart, and Compatible takes Earlier.
 law OverlapIsOrdered(i int64, s int64, k int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let c = match nextChange(z, anyInstant(s, 0), false) {
 	case option.None:
 		return true
@@ -262,7 +260,7 @@ law OverlapIsOrdered(i int64, s int64, k int64) {
 // StartOfDayIsFirst: the start of a date a zone shows is on that date, and
 // the second before it is on an earlier one.
 law StartOfDayIsFirst(i int64, s int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let d = Civil(z, anyInstant(s, 0)).Date
 	let start = StartOfDay(z, d)
 	Civil(z, start).Date == d && civil.Before(Civil(z, time.Unix(time.UnixSeconds(start)-1, 0)).Date, d)
@@ -271,7 +269,7 @@ law StartOfDayIsFirst(i int64, s int64) {
 // TransitionsChange: each transition is a change, at its instant, from the
 // offset of the second before, in order, inside the range.
 law TransitionsChange(i int64, s int64, k int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let from = anyInstant(s, 0)
 	let to = time.Unix(time.UnixSeconds(from)+within(k, 0, 3*366*86400), 0)
 	let mut last = time.UnixSeconds(from) - 1
@@ -289,7 +287,7 @@ law TransitionsChange(i int64, s int64, k int64) {
 // laws 5): a yield that returns false at its k-th call is called min(k,
 // count) times.
 law ZoneTransitionsStops(i int64, s int64, stop int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let from = anyInstant(s, 0)
 	let to = time.Unix(time.UnixSeconds(from)+10*366*86400, 0)
 	let mut n = 0

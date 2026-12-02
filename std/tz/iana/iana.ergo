@@ -17,7 +17,8 @@ type Zones {} implements tz.Zones
 func New() Zones { Zones }
 
 // Load is the zone name of std's copy, or UnknownZone when the copy has no
-// zone of that name. A name is the database's (America/Toronto, Etc/UTC,
+// zone of that name it reads (as host.Load, a TZif it cannot read is no
+// zone). A name is the database's (America/Toronto, Etc/UTC,
 // the backward links such as US/Eastern); a host's other files
 // (posixrules, localtime) are not names.
 func Load(_ Zones, name string) tz.Zone fails tz.UnknownZone {
@@ -27,7 +28,7 @@ func Load(_ Zones, name string) tz.Zone fails tz.UnknownZone {
 	}
 	tz.FromTZif(name, data) catch {
 	case tz.BadData:
-		Unreachable("scripts/tzdata writes only zones Go's reader reads")
+		return tz.UnknownZone{Name: name}
 	}
 }
 

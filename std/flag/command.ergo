@@ -102,9 +102,12 @@ law HelpNamesEveryCommand(n int) {
 
 // Group declares a command level. Flags belong to leaves; a group consumes
 // exactly its name and delegates the remaining arguments to its children.
+// A group with no children is a leaf whose Build fails UnknownCommand,
+// naming no known command.
 func Group[C, E](name string, usage string, commands []Command[C, E]) Command[C, E] {
-	if commands.Len() == 0 { return Unreachable("flag: a group needs a child command") }
-	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C { Unreachable("flag: a group has no Build") }, Commands: commands}
+	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C fails E | Help | Unknown | NeedsValue | Invalid | Missing | Extra | UnknownCommand {
+		return UnknownCommand{Name: "", Known: commandNames(commands), Group: []string{name}}
+	}, Commands: commands}
 }
 
 // Root declares the program name and its optional --version built-in.
@@ -231,9 +234,6 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 	match ownLeaf(commands) {
 	case option.Some[Command[C, E]] as own:
 		let leaf = own.Value
-		if leaf.Commands.Len() > 0 {
-			return Unreachable("flag: a group's own leaf has no children")
-		}
 		if helpAsked(Set{..leaf.Set, Name: name}, args) {
 			return Help{Text: CommandUsage(name, usage, commands)}
 		}
@@ -249,10 +249,12 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 	UnknownCommand{Name: first, Known: commandNames(commands), Group: groups}
 }
 
-// ownLeaf is the child named "" of a level: its own leaf.
+// ownLeaf is the child named "" of a level that has no children: its own
+// leaf. A child named "" with children is no leaf, so a level that has
+// only such a child fails UnknownCommand.
 func ownLeaf[C, E](commands []Command[C, E]) option.Option[Command[C, E]] {
 	for c in commands {
-		if c.Name == "" {
+		if c.Name == "" && c.Commands.Len() == 0 {
 			return option.Some[Command[C, E]]{Value: c}
 		}
 	}

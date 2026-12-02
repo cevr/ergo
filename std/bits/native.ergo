@@ -90,15 +90,19 @@ func mul64(x uint64, y uint64) (uint64, uint64) {
 	(x1*y1 + (t >> uint64(32)) + (w1 >> uint64(32)), x * y)
 }
 
+type divByZero {}
+
+type quotientOverflow {}
+
 // div64 is the quotient and remainder of (hi, lo) by y, as Go's Div64 (a
-// long division in 32-bit digits, Hacker's Delight's divlu); y == 0 or
-// y <= hi is a defect, as Go's panics.
-func div64(hi uint64, lo uint64, y0 uint64) (uint64, uint64) {
+// long division in 32-bit digits, Hacker's Delight's divlu); y == 0
+// fails divByZero and y <= hi fails quotientOverflow, where Go's panics.
+func div64(hi uint64, lo uint64, y0 uint64) (uint64, uint64) fails divByZero | quotientOverflow {
 	if y0 == uint64(0) {
-		Unreachable("integer divide by zero")
+		return divByZero
 	}
 	if y0 <= hi {
-		Unreachable("integer overflow")
+		return quotientOverflow
 	}
 	if hi == uint64(0) {
 		return (lo / y0, lo % y0)
@@ -193,7 +197,7 @@ law WideAgreesWithGo(x uint64, y uint64, c uint64, k int, j int) {
 law DivAgreesWithGo(hi uint64, lo uint64, y uint64, k int, j int) {
 	let yy = spread(y, k) | uint64(1)
 	let hh = spread(hi, j) % yy
-	let (q, r) = div64(hh, lo, yy)
+	let (q, r) = try div64(hh, lo, yy)
 	let (gq, gr) = Div64(hh, lo, yy)
 	assert "\(q) \(r)" == "\(gq) \(gr)"
 	true
