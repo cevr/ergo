@@ -24,6 +24,8 @@ github.com/cevr/ergo/runtime/v1.StrconvParseInt	strconv	parseInt
 github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv	unquote
 strconv.Quote	strconv	quote
 strconv.QuoteRune	strconv	quoteRune
+strconv.FormatFloat	strconv	formatFloatGo
+github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv	ParseFloat
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
 unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
 unicode/utf8.RuneCountInString	utf8	runeCount
@@ -49,6 +51,17 @@ strings.IndexAny	strings	indexAny
 strings.LastIndexAny	strings	lastIndexAny
 strings.Compare	strings	compare
 strings.Split	strings	split
+github.com/cevr/ergo/runtime/v1.StringsJoin	strings	join
+path/filepath.Clean	filepath	clean
+path/filepath.Split	filepath	split
+path/filepath.Base	filepath	base
+path/filepath.Dir	filepath	dir
+path/filepath.IsAbs	filepath	isAbs
+github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath	join
+github.com/cevr/ergo/runtime/v1.FilepathExt	filepath	ext
+github.com/cevr/ergo/runtime/v1.FilepathRel	filepath	rel
+path/filepath.Match	filepath	matchName
+crypto/sha256.Sum256	sha256	sum256
 strings.SplitN	strings	splitN
 strings.Fields	strings	fields
 strings.TrimSpace	strings	trimSpace

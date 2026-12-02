@@ -1,0 +1,32 @@
+// rcalias: counted values aliased and overwritten in loops: a string, a
+// slice and a record holding both are copied, the copy or the original
+// is replaced each round, and slices and Maps are written in place while
+// another binding shares them (each binding sees only its own writes).
+type Pair { name string, xs []int }
+
+func Main(argc int) string {
+	let mut s = "seed-" + "\(argc)"
+	let mut keep = s
+	let mut xs = []int{argc, 2, 3}
+	let mut p = Pair{name: s, xs: xs}
+	let mut m = Map[string, []int]{}.Put("a", xs)
+	for i in 0..6 {
+		let old = s
+		s = s + "\(i)"
+		if i % 2 == 0 {
+			keep = old
+		}
+		let ys = xs
+		xs[0] = xs[0] + i
+		xs = xs.Append(i)
+		let q = p
+		p = Pair{name: q.name + "!", xs: ys}
+		p.xs[1] = i * 10
+		m = m.Put("b\(i % 3)", ys).Put("a", p.xs)
+	}
+	let mut total = 0
+	for k, v in m {
+		total = total + k.Len() * 100 + v.Len() + v[0]
+	}
+	"\(s) \(keep) \(xs.Len()) \(xs[0]) \(p.name) \(p.xs[1]) \(total)\n"
+}

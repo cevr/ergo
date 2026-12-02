@@ -33,6 +33,7 @@ type Ctx {
 	rtSyms     Map[string, uint32],
 	tdSyms     Map[string, int],
 	probing    bool,
+	rcMode     bool, // touched for NB2-RC-NATIVE
 	defectAt   uint32,
 	fn         int,
 	homes      []Home,
@@ -56,7 +57,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
 }
 
 func tdLookup(c Ctx, name string) int {

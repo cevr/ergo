@@ -19,6 +19,8 @@ github.com/cevr/ergo/runtime/v1.StrconvParseInt	strconv.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv.QuoteAgreesWithGo
 strconv.Quote	strconv.QuoteAgreesWithGo
 strconv.QuoteRune	strconv.QuoteAgreesWithGo
+strconv.FormatFloat	strconv.FormatFloat32AgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv.ParseFloatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8.DecodeAgreesWithGo
 unicode/utf8.DecodeRuneInString	utf8.DecodePairAgreesWithGo
 unicode/utf8.RuneCountInString	utf8.DecodeAgreesWithGo
@@ -44,6 +46,17 @@ strings.IndexAny	strings.SearchAgreesWithGo
 strings.LastIndexAny	strings.SearchAgreesWithGo
 strings.Compare	strings.SearchAgreesWithGo
 strings.Split	strings.SplitAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StringsJoin	strings.SplitAgreesWithGo
+path/filepath.Clean	filepath.AgreesWithGo
+path/filepath.Split	filepath.AgreesWithGo
+path/filepath.Base	filepath.AgreesWithGo
+path/filepath.Dir	filepath.AgreesWithGo
+path/filepath.IsAbs	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathExt	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathRel	filepath.AgreesWithGo
+path/filepath.Match	filepath.MatchAgreesWithGo
+crypto/sha256.Sum256	sha256.SumAgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
 strings.Fields	strings.SplitAgreesWithGo
 strings.TrimSpace	strings.TrimAgreesWithGo

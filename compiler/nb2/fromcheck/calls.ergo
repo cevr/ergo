@@ -30,6 +30,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 			}
 		case option.None:
 		}
+		match try selfOpCall(pb, fb, n, ce, want) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		if trailing != option.None {
 			return refuse("call: trailing block of an unresolved call (\(kindName(fb, ce.Fun)))")
 		}
@@ -184,7 +189,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -297,6 +302,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			// A pattern-bound receiver whose method localType does not type
 			// (checker ask 10): its refusal names the method.
 			let _ = try localType(pb, fb, se.X)
+			// A call the checker left untyped (MakeSlice[T](n).Append(x)):
+			// the cause is the checker's, not the selector.
+			if syntax.KindOf(tr, se.X) == syntax.KCallExpr {
+				return refuse("untyped: the checker left the call receiving .\(name)(…) untyped")
+			}
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:

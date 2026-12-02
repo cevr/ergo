@@ -201,8 +201,131 @@ func zeroConstIns(tab mir.Table, ty int, d int) (mir.Ins, bool) {
 	(insOf(mir.OConst, d, -1, -1, -1), false)
 }
 
+// verifyMirAll reports whether every function of p passes compiler/nb2/mir.Verify
+// after mir.ProgramToSSA (or directly when already in SSA form).
+func verifyMirAll(p mir.Program) bool {
+	let ssa = if p.Funcs.Len() > 0 && p.Funcs[0].SSA { p } else { mir.ProgramToSSA(p) }
+	for fi in 0..ssa.Funcs.Len() {
+		if mir.Verify(ssa, fi).Len() > 0 {
+			return false
+		}
+	}
+	true
+}
+
+// payloadTagsWellFormed rejects candidates where an OPayload reads a union
+// local into a variant whose tag cannot match any reaching OVariant definition
+// (preventing shrink steps from turning OTag-guarded dispatches into UB).
+func payloadTagsWellFormed(p mir.Program) bool {
+	let tys = p.Types.Types
+	for f in p.Funcs {
+		let nLoc = f.Locals.Len()
+		// tagMask[l]: bitmask of known OVariant tags; -1 means unknown (param, call, etc.).
+		let mut tagMask = []int{0}.Repeat(nLoc)
+		for i in 0..f.Params {
+			tagMask[i] = -1
+		}
+		for ins in f.Code {
+			if ins.Op == mir.OLabel || isTerminator(ins.Op) {
+				continue
+			}
+			if ins.D >= 0 && ins.D < nLoc {
+				let dt = f.Locals[ins.D]
+				if dt >= 0 && dt < tys.Len() && tys[dt].Kind == mir.KUnion {
+					if ins.Op == mir.OVariant && ins.B >= 0 && ins.B < 62 {
+						if tagMask[ins.D] >= 0 {
+							tagMask[ins.D] = tagMask[ins.D] | (1 << uint64(ins.B))
+						}
+					} else if ins.Op != mir.OMove {
+						tagMask[ins.D] = -1
+					}
+				}
+			}
+			if isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc {
+				tagMask[ins.C] = -1
+			}
+		}
+		let mut changed = true
+		for changed {
+			changed = false
+			for ins in f.Code {
+				if ins.Op == mir.OMove && ins.D >= 0 && ins.D < nLoc && ins.A >= 0 && ins.A < nLoc {
+					let dt = f.Locals[ins.D]
+					if dt >= 0 && dt < tys.Len() && tys[dt].Kind == mir.KUnion {
+						let srcM = tagMask[ins.A]
+						let dstM = tagMask[ins.D]
+						let merged = if srcM < 0 || dstM < 0 { -1 } else { dstM | srcM }
+						if merged != dstM {
+							tagMask[ins.D] = merged
+							changed = true
+						}
+					}
+				}
+			}
+		}
+		let mut hasTagDispatch = []bool{false}.Repeat(nLoc)
+		for ins in f.Code {
+			if ins.Op == mir.OTag && ins.A >= 0 && ins.A < nLoc {
+				hasTagDispatch[ins.A] = true
+			}
+		}
+		for ins in f.Code {
+			if ins.Op == mir.OPayload && ins.A >= 0 && ins.A < nLoc && ins.D >= 0 && ins.D < nLoc {
+				if hasTagDispatch[ins.A] {
+					continue
+				}
+				let m = tagMask[ins.A]
+				if m <= 0 {
+					continue
+				}
+				let ut = tys[f.Locals[ins.A]]
+				let dt = f.Locals[ins.D]
+				let mut ok = false
+				for vi, vt in ut.Variants {
+					if vt == dt && vi < 62 && (m&(1<<uint64(vi))) != 0 {
+						ok = true
+					}
+				}
+				if !ok {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// branchGuardsPayload reports whether the OBranch at pc dispatches on an OTag
+// test of a union local that is read by OPayload in f.
+func branchGuardsPayload(f mir.Func, pc int) bool {
+	let cond = f.Code[pc].A
+	let mut tagLoc = -1
+	for ins in f.Code {
+		if ins.Op == mir.OBin && ins.D == cond && (ins.C == mir.BEq || ins.C == mir.BNe) {
+			for t in f.Code {
+				if t.Op == mir.OTag && (t.D == ins.A || t.D == ins.B) {
+					tagLoc = t.A
+				}
+			}
+		}
+	}
+	if tagLoc < 0 {
+		return false
+	}
+	for ins in f.Code {
+		if ins.Op == mir.OPayload && ins.A == tagLoc {
+			return true
+		}
+	}
+	false
+}
+
+func shrinkWellFormed(cand mir.Program) bool {
+	Verify(cand).Len() == 0 && verifyMirAll(cand) && payloadTagsWellFormed(cand)
+}
+
 func acceptShrinkCandidate[R](cand mir.Program, origTerminates bool, pred func(mir.Program) bool needs R) bool needs R {
-	if Verify(cand).Len() != 0 {
+	if !shrinkWellFormed(cand) {
 		return false
 	}
 	if origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {
@@ -218,7 +341,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, origTerminates bool, pred func(mir.
 	// Pass 1: collapse branches to one arm and strip dead/unreachable ops.
 	for pc in 0..n {
 		let ins = f.Code[pc]
-		if ins.Op == mir.OBranch {
+		if ins.Op == mir.OBranch && !branchGuardsPayload(f, pc) {
 			for arm in 0..2 {
 				let tgt = if arm == 0 { ins.B } else { ins.C }
 				let mut code = slices.Clone(f.Code)
@@ -349,10 +472,10 @@ func tryShrinkFunc[R](p mir.Program, fi int, origTerminates bool, pred func(mir.
 }
 
 // Shrink reduces a failing mir.Program by op removal, branch collapse, and
-// dead-code stripping while preserving both Verify(cand) == empty and
-// pred(cand) == true at every step.
+// dead-code stripping while preserving Verify(cand), mir.Verify(ToSSA(cand)),
+// payload tag safety, and pred(cand) == true at every step.
 func Shrink[R](p mir.Program, pred func(mir.Program) bool needs R) mir.Program needs R {
-	if Verify(p).Len() > 0 || !pred(p) {
+	if !shrinkWellFormed(p) || !pred(p) {
 		return p
 	}
 	let origTerminates = !IsStepBudgetExhausted(RunInterp(p))
@@ -395,5 +518,101 @@ law ShrinkReducesFailingProgram() {
 		hasSub
 	}
 	let reduced = Shrink(p, wantFail)
-	Verify(reduced).Len() == 0 && wantFail(reduced) && CountOps(reduced) < origOps
+	shrinkWellFormed(reduced) && wantFail(reduced) && CountOps(reduced) < origOps
+}
+
+// ShrinkKeepsMirVerifyAndPayloadTags: every shrink step keeps mir.Verify clean
+// (after mir.ProgramToSSA) and never collapses an OTag guard into a
+// tag-mismatched OPayload (regression for NB2-FUZZ FOUND-2).
+law ShrinkKeepsMirVerifyAndPayloadTags() {
+	// 1. Generated seeds including seed 47 keep mir.Verify clean when shrunk.
+	for seed in []int{5, 23, 47} {
+		let p = Gen(seed, 6)
+		let want = func(cand mir.Program) bool {
+			for f in cand.Funcs {
+				for ins in f.Code {
+					if ins.Op == mir.OBin && ins.C == mir.BAdd {
+						return true
+					}
+				}
+			}
+			false
+		}
+		let reduced = Shrink(p, want)
+		if !shrinkWellFormed(reduced) || !want(reduced) || CountOps(reduced) >= CountOps(p) {
+			return false
+		}
+	}
+	// 2. Targeted union dispatch (tag=1 VarB with OTag==0 guard before OPayload VarA):
+	// Shrink must never collapse the OTag branch into an unguarded wrong-tag OPayload.
+	let mut tab = mir.NewTable()
+	let ts = buildTypes(&tab)
+	let mut fg = newFgen(tab, ts)
+	let _ = addParam(&fg, mir.TInt)
+	let pVal = emitConst(&fg, ts.ti16, 0)
+	let qVal = emitConst(&fg, ts.tu8, 34)
+	let vb = addLocal(&fg, ts.recVarB)
+	markUse(&fg, pVal)
+	markUse(&fg, qVal)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, vb, -1, -1, -1), Xs: []int{pVal, qVal}})
+	let u = addLocal(&fg, ts.unionAB)
+	markUse(&fg, vb)
+	emitIns(&fg, insOf(mir.OVariant, u, vb, 1, -1))
+	let tag = addLocal(&fg, mir.TInt)
+	markUse(&fg, u)
+	emitIns(&fg, insOf(mir.OTag, tag, u, -1, -1))
+	let c0 = emitConst(&fg, mir.TInt, 0)
+	let is0 = emitBin(&fg, mir.BEq, tag, c0)
+	let l0 = newLbl(&fg)
+	let l1 = newLbl(&fg)
+	let lDone = newLbl(&fg)
+	let res = addLocal(&fg, mir.TInt)
+	emitBranch(&fg, is0, l0, l1)
+	emitLabel(&fg, l0)
+	let pa = addLocal(&fg, ts.recVarA)
+	markUse(&fg, u)
+	emitIns(&fg, insOf(mir.OPayload, pa, u, -1, -1))
+	let fa = addLocal(&fg, mir.TInt)
+	markUse(&fg, pa)
+	emitIns(&fg, insOf(mir.OField, fa, pa, 0, -1))
+	emitMoveTo(&fg, res, fa)
+	emitJump(&fg, lDone)
+	emitLabel(&fg, l1)
+	let pb = addLocal(&fg, ts.recVarB)
+	markUse(&fg, u)
+	emitIns(&fg, insOf(mir.OPayload, pb, u, -1, -1))
+	let fb = addLocal(&fg, ts.ti16)
+	markUse(&fg, pb)
+	emitIns(&fg, insOf(mir.OField, fb, pb, 0, -1))
+	let fbi = emitConv(&fg, fb, mir.TInt)
+	emitMoveTo(&fg, res, fbi)
+	emitJump(&fg, lDone)
+	emitLabel(&fg, lDone)
+	markUse(&fg, res)
+	emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
+	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let lureWrongPayload = func(cand mir.Program) bool {
+		let mut sawPay = false
+		for f in cand.Funcs {
+			for ins in f.Code {
+				if ins.Op == mir.OPayload && f.Locals[ins.D] == ts.recVarA {
+					sawPay = true
+				}
+			}
+		}
+		sawPay
+	}
+	let shrunk = Shrink(prog, lureWrongPayload)
+	if !shrinkWellFormed(shrunk) {
+		return false
+	}
+	// The OBranch guarding OPayload VarA must still be present (never collapsed to jump l0).
+	let mut hasBranch = false
+	for ins in shrunk.Funcs[0].Code {
+		if ins.Op == mir.OBranch {
+			hasBranch = true
+		}
+	}
+	hasBranch
 }

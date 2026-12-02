@@ -49,7 +49,9 @@ type typeset {
 	tf64        int,
 	recPair     int,
 	recBox      int,
+	recErrTiny  int,
 	recErr      int,
+	recErrWide  int,
 	recVarA     int,
 	recVarB     int,
 	recVarS     int,
@@ -58,6 +60,7 @@ type typeset {
 	tupMixed    int,
 	unionAB     int,
 	unionRich   int,
+	failErr1    int,
 	failUnion   int,
 	sliceInt    int,
 	sliceI16    int,
@@ -124,7 +127,14 @@ func buildTypes(tab mut mir.Table) typeset {
 		mir.Field{Name: "y", T: tu16, Off: 0},
 		mir.Field{Name: "z", T: ti64, Off: 0},
 	})
+	let recErrTiny = internRec(tab, "ErrTiny", "fuzz.ErrTiny", []mir.Field{
+		mir.Field{Name: "b", T: tu8, Off: 0},
+	})
 	let recErr = internRec(tab, "Err", "fuzz.Err", []mir.Field{
+		mir.Field{Name: "code", T: ti64, Off: 0},
+	})
+	let recErrWide = internRec(tab, "ErrWide", "fuzz.ErrWide", []mir.Field{
+		mir.Field{Name: "s", T: mir.TString, Off: 0},
 		mir.Field{Name: "code", T: ti64, Off: 0},
 	})
 	let recVarA = internRec(tab, "VarA", "fuzz.VarA", []mir.Field{
@@ -153,7 +163,8 @@ func buildTypes(tab mut mir.Table) typeset {
 	let tupMixed = mir.TupleOf(tab, []int{ti64, mir.TString, mir.TBool})
 	let unionAB = internUnion(tab, "Choice", "fuzz.Choice", []int{recVarA, recVarB})
 	let unionRich = internUnion(tab, "Rich", "fuzz.Rich", []int{recVarA, recVarB, recVarS})
-	let failUnion = internUnion(tab, "FailErr", "fuzz.FailErr", []int{recErr})
+	let failErr1 = internUnion(tab, "FailErr", "fuzz.FailErr", []int{recErr})
+	let failUnion = internUnion(tab, "Fail3", "fuzz.Fail3", []int{recErrTiny, recErr, recErrWide})
 	let sliceInt = mir.SliceOf(tab, ti64)
 	let sliceI16 = mir.SliceOf(tab, ti16)
 	let sliceU8 = mir.SliceOf(tab, tu8)
@@ -173,7 +184,9 @@ func buildTypes(tab mut mir.Table) typeset {
 		tf64:        tf64,
 		recPair:     recPair,
 		recBox:      recBox,
+		recErrTiny:  recErrTiny,
 		recErr:      recErr,
+		recErrWide:  recErrWide,
 		recVarA:     recVarA,
 		recVarB:     recVarB,
 		recVarS:     recVarS,
@@ -182,6 +195,7 @@ func buildTypes(tab mut mir.Table) typeset {
 		tupMixed:    tupMixed,
 		unionAB:     unionAB,
 		unionRich:   unionRich,
+		failErr1:    failErr1,
 		failUnion:   failUnion,
 		sliceInt:    sliceInt,
 		sliceI16:    sliceI16,
@@ -771,10 +785,16 @@ func emitSeqAndMap(fg mut fgen, r mut rng, x int, y int) int {
 	markUse(fg, k3)
 	markUse(fg, takenElem)
 	emitIns(fg, insOf(mir.OMapPut, m1, m0, k3, takenElem))
-	let m2 = addLocal(fg, fg.ts.mapII)
+	let k4 = emitConst(fg, mir.TInt, nextN(r, 11)+60)
+	let m1b = addLocal(fg, fg.ts.mapII)
 	markUse(fg, m1)
+	markUse(fg, k4)
+	markUse(fg, strLen)
+	emitIns(fg, insOf(mir.OMapPut, m1b, m1, k4, strLen))
+	let m2 = addLocal(fg, fg.ts.mapII)
+	markUse(fg, m1b)
 	markUse(fg, k1)
-	emitIns(fg, insOf(mir.OMapDelete, m2, m1, k1, -1))
+	emitIns(fg, insOf(mir.OMapDelete, m2, m1b, k1, -1))
 	let hasK1 = addLocal(fg, mir.TBool)
 	markUse(fg, m2)
 	markUse(fg, k1)
@@ -788,36 +808,98 @@ func emitSeqAndMap(fg mut fgen, r mut rng, x int, y int) int {
 	markUse(fg, m2)
 	emitIns(fg, insOf(mir.OLen, mLen, m2, -1, -1))
 
+	// Alias m2 before the loop and range over the start snapshot mAlias while
+	// mutating m2 (OMapDelete + OMapPut) inside the loop, matching
+	// fromcheck/maps.ergo:mapRange (OMapNext/OMapKeyAt on start snapshot,
+	// OMapHas/OMapGet on the live mutated map) so COW aliasing and Go's
+	// map-range rules hold.
+	let mAlias = addLocal(fg, fg.ts.mapII)
+	emitMoveTo(fg, mAlias, m2)
+	let didMut = emitConst(fg, mir.TBool, 0)
 	let cur = emitConst(fg, mir.TInt, 0)
 	let mAcc = emitConst(fg, mir.TInt, 0)
 	let step1 = emitConst(fg, mir.TInt, 1)
 	let mHead = newLbl(fg)
 	let mBody = newLbl(fg)
+	let mLive = newLbl(fg)
+	let mCont = newLbl(fg)
 	let mExit = newLbl(fg)
 	emitLabel(fg, mHead)
 	let nxt = addLocal(fg, mir.TInt)
-	markUse(fg, m2)
+	markUse(fg, mAlias)
 	markUse(fg, cur)
-	emitIns(fg, insOf(mir.OMapNext, nxt, m2, cur, -1))
+	emitIns(fg, insOf(mir.OMapNext, nxt, mAlias, cur, -1))
 	let zeroM = emitConst(fg, mir.TInt, 0)
 	let hasMore = emitBin(fg, mir.BGe, nxt, zeroM)
 	emitBranch(fg, hasMore, mBody, mExit)
 	emitLabel(fg, mBody)
 	let mk = addLocal(fg, mir.TInt)
-	markUse(fg, m2)
+	markUse(fg, mAlias)
 	markUse(fg, nxt)
-	emitIns(fg, insOf(mir.OMapKeyAt, mk, m2, nxt, -1))
+	emitIns(fg, insOf(mir.OMapKeyAt, mk, mAlias, nxt, -1))
+	let liveHas = addLocal(fg, mir.TBool)
+	markUse(fg, m2)
+	markUse(fg, mk)
+	emitIns(fg, insOf(mir.OMapHas, liveHas, m2, mk, -1))
+	emitBranch(fg, liveHas, mLive, mCont)
+	emitLabel(fg, mLive)
 	let mv = addLocal(fg, mir.TInt)
 	markUse(fg, m2)
-	markUse(fg, nxt)
-	emitIns(fg, insOf(mir.OMapValAt, mv, m2, nxt, -1))
+	markUse(fg, mk)
+	emitIns(fg, insOf(mir.OMapGet, mv, m2, mk, -1))
 	let kv = emitBin(fg, mir.BSub, mv, mk)
 	let nAcc = emitBin(fg, mir.BAdd, mAcc, kv)
 	emitMoveTo(fg, mAcc, nAcc)
+	let lSkipMut = newLbl(fg)
+	let lDoMut = newLbl(fg)
+	emitBranch(fg, didMut, lSkipMut, lDoMut)
+	emitLabel(fg, lDoMut)
+	let kTrue = emitConst(fg, mir.TBool, 1)
+	emitMoveTo(fg, didMut, kTrue)
+	let mDel = addLocal(fg, fg.ts.mapII)
+	markUse(fg, m2)
+	markUse(fg, k3)
+	emitIns(fg, insOf(mir.OMapDelete, mDel, m2, k3, -1))
+	let mUpd = addLocal(fg, fg.ts.mapII)
+	markUse(fg, mDel)
+	markUse(fg, k4)
+	markUse(fg, kv)
+	emitIns(fg, insOf(mir.OMapPut, mUpd, mDel, k4, kv))
+	let mPut = addLocal(fg, fg.ts.mapII)
+	markUse(fg, mUpd)
+	markUse(fg, k1)
+	markUse(fg, kv)
+	emitIns(fg, insOf(mir.OMapPut, mPut, mUpd, k1, kv))
+	emitMoveTo(fg, m2, mPut)
+	emitJump(fg, mCont)
+	emitLabel(fg, lSkipMut)
+	emitJump(fg, mCont)
+	emitLabel(fg, mCont)
 	let nCur = emitBin(fg, mir.BAdd, nxt, step1)
 	emitMoveTo(fg, cur, nCur)
 	emitJump(fg, mHead)
 	emitLabel(fg, mExit)
+
+	let mAliasLen = addLocal(fg, mir.TInt)
+	markUse(fg, mAlias)
+	emitIns(fg, insOf(mir.OLen, mAliasLen, mAlias, -1, -1))
+	let mAliasHasK2 = addLocal(fg, mir.TBool)
+	markUse(fg, mAlias)
+	markUse(fg, k2)
+	emitIns(fg, insOf(mir.OMapHas, mAliasHasK2, mAlias, k2, -1))
+	let mAliasHasK2i = boolToInt(fg, mAliasHasK2)
+	let mAliasGetK2 = addLocal(fg, mir.TInt)
+	markUse(fg, mAlias)
+	markUse(fg, k2)
+	emitIns(fg, insOf(mir.OMapGet, mAliasGetK2, mAlias, k2, -1))
+	let m2LenAfter = addLocal(fg, mir.TInt)
+	markUse(fg, m2)
+	emitIns(fg, insOf(mir.OLen, m2LenAfter, m2, -1, -1))
+	let m2HasK1 = addLocal(fg, mir.TBool)
+	markUse(fg, m2)
+	markUse(fg, k1)
+	emitIns(fg, insOf(mir.OMapHas, m2HasK1, m2, k1, -1))
+	let m2HasK1i = boolToInt(fg, m2HasK1)
 
 	let r1 = emitBin(fg, mir.BSub, takenElem, origAt1)
 	let r2 = emitBin(fg, mir.BAdd, restLen, strLen)
@@ -828,7 +910,12 @@ func emitSeqAndMap(fg mut fgen, r mut rng, x int, y int) int {
 	let r7 = emitBin(fg, mir.BXor, r3, r4)
 	let r8 = emitBin(fg, mir.BSub, r6, r7)
 	let r9 = emitBin(fg, mir.BAdd, r8, r5)
-	emitBin(fg, mir.BXor, r9, mAcc)
+	let r10 = emitBin(fg, mir.BXor, r9, mAcc)
+	let ra0 = emitBin(fg, mir.BAdd, mAliasLen, mAliasHasK2i)
+	let ra1 = emitBin(fg, mir.BXor, ra0, mAliasGetK2)
+	let ra2 = emitBin(fg, mir.BAdd, m2LenAfter, m2HasK1i)
+	let ra3 = emitBin(fg, mir.BSub, ra1, ra2)
+	emitBin(fg, mir.BXor, r10, ra3)
 }
 
 func emitControlledDefect(fg mut fgen, r mut rng, x int) int {
@@ -1681,7 +1768,7 @@ func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int,
 	fg.depth[rLeaf] = max2(fg.depth[liveBefore0], fg.depth[leafArg1]) + 2
 
 	let midOut = addLocal(&fg, mir.TInt)
-	let failU = addLocal(&fg, ts.failUnion)
+	let failU = addLocal(&fg, ts.failErr1)
 	let lMidFail = newLbl(&fg)
 	let lMidJoin = newLbl(&fg)
 	let midRes = addLocal(&fg, mir.TInt)

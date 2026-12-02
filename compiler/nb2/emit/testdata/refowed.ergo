@@ -1,0 +1,62 @@
+// refowed: refagg with a Ref of a Ref (the inner cell outlives the
+// outer's Set) and a method call (Len) on the value a Ref's Get gives.
+// Every copy of a Ref is the same cell.
+import sync
+
+type Box { r sync.Ref[int], tag string }
+
+type Holder = Empty | Full
+
+type Empty {}
+
+type Full { b Box }
+
+func bumpAll[T](rs []sync.Ref[T], f func(T) T) {
+	for r in rs {
+		r.Update(f)
+	}
+}
+
+func total(rs []sync.Ref[int]) int {
+	let mut t = 0
+	for r in rs {
+		t = t * 10 + r.Get()
+	}
+	t
+}
+
+func through(h Holder) int {
+	match h {
+	case Empty:
+		-1
+	case Full as f:
+		f.b.r.Update(func(v int) int { v + 100 })
+		f.b.r.Get()
+	}
+}
+
+func Main(argc int) string {
+	let a = sync.NewRef(argc)
+	let b = Box{r: a, tag: "b"}
+	let c = b
+	c.r.Set(7)
+	let rs = []sync.Ref[int]{a, sync.NewRef(2), b.r}
+	bumpAll(rs, func(v int) int { v * 3 })
+	let m = Map[string, sync.Ref[int]]{}.Put("x", a)
+	let viaMap = match m.Get("x") {
+	case Some as s:
+		s.Value.Get()
+	case None:
+		-1
+	}
+	let h = through(Full{b: c})
+	let outer = sync.NewRef(sync.NewRef("in"))
+	outer.Get().Set("changed")
+	let inner = outer.Get()
+	outer.Set(sync.NewRef("fresh"))
+	let names = sync.NewRef([]string{"p"})
+	names.Update(func(xs []string) []string { xs.Append("q") })
+	let snap = names.Get()
+	names.Update(func(xs []string) []string { xs.Append("r") })
+	"\(a.Get()) \(b.r.Get()) \(total(rs)) \(viaMap) \(h) \(inner.Get()) \(outer.Get().Get()) \(snap.Len()) \(names.Get().Len())\n"
+}

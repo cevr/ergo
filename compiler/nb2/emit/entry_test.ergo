@@ -39,3 +39,34 @@ test MainNeedingAmbientRunsNatively {
 		assert try runNativeInt("ambientstop", ambientMain(1)) == "exit 1: error: Stop{Code:41}\n"
 	}
 }
+
+// handleFail is a program whose entry prog.main() fails Bad{r sync.Ref,
+// s config.Redacted[string], n int}, with zero handle words: the report
+// must not read them.
+func handleFail() mir.Program {
+	let mut t = mir.NewTable()
+	let h = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "sync.Ref", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TInt, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "sync.Ref[int]"})
+	let s = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "config.Redacted[string]", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TString, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "config.Redacted[string]"})
+	let bad = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Bad", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "r", T: h, Off: 0}, mir.Field{Name: "s", T: s, Off: 0}, mir.Field{Name: "n", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "prog.Bad"})
+	let f = mir.NewFunc("prog.main", 0, []int{h, s, mir.TInt, bad}, mir.TUnit, []int{bad}, []mir.Ins{
+		mkIns(mir.OZero, 0, -1, -1, -1),
+		mkIns(mir.OZero, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 5},
+		mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{0, 1, 2}},
+		mkIns(mir.OFail, -1, 3, 0, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// HandlesInAReportShowTheirTypeName runs natively a main failing with a
+// record holding a sync.Ref and a config.Redacted: the report shows each
+// as Go's does, <Ref> and <Redacted>, never what it holds.
+test HandlesInAReportShowTheirTypeName {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		assert try runNativeInt("handlefail", handleFail()) == "exit 1: error: Bad{r:<Ref> s:<Redacted> n:5}\n"
+	}
+}
