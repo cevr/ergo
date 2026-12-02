@@ -33,6 +33,39 @@ void ergo_rc_drop_elems(void *p, const ErgoTypeDesc *elem) {
     ergo_rc_free(p);
 }
 
+/* Every handle cell's payload starts with the routine that drops what it
+   holds (ergo_ref.c, ergo_queue.c). */
+void ergo_handle_drop(void *h) {
+    if (h != NULL) {
+        ergo_rc_drop(h, *(ErgoDropFn *)h);
+    }
+}
+
+/* Closure cell layout (compiler/nb2/emit/call.ergo): word 0 thunk, word 1
+   boxed entry, word 2 captures ErgoTypeDesc* (NULL if none counted),
+   bytes 24+ the captures tuple. */
+static void closure_drop_payload(void *clo) {
+    const ErgoTypeDesc *desc = ((const ErgoTypeDesc *const *)clo)[2];
+    if (desc != NULL) {
+        ergo_desc_drop(desc, (uint8_t *)clo + 24u);
+    }
+}
+
+void ergo_closure_drop(void *clo) {
+    ergo_rc_drop(clo, closure_drop_payload);
+}
+
+uint32_t ergo_closure_share(void *clo) {
+    if (!ergo_rc_share(clo)) {
+        return 0u;
+    }
+    const ErgoTypeDesc *desc = ((const ErgoTypeDesc *const *)clo)[2];
+    if (desc != NULL) {
+        (void)ergo_desc_share(desc, (uint8_t *)clo + 24u);
+    }
+    return 1u;
+}
+
 void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
     for (uint32_t r = 0; r < d->nrefs; r++) {
         const ErgoTypeRef *ref = &d->refs[r];
@@ -61,6 +94,12 @@ void ergo_desc_drop(const ErgoTypeDesc *d, void *v) {
             break;
         case ERGO_REF_MAP:
             ergo_map_drop((ErgoMap *)w);
+            break;
+        case ERGO_REF_HANDLE:
+            ergo_handle_drop(w);
+            break;
+        case ERGO_REF_CLOSURE:
+            ergo_closure_drop(w);
             break;
         default:
             break;
@@ -128,6 +167,12 @@ uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v) {
             break;
         case ERGO_REF_MAP:
             any |= ergo_map_share((ErgoMap *)w);
+            break;
+        case ERGO_REF_HANDLE:
+            /* A handle's cell is shared from its birth (ergo_ref.c). */
+            break;
+        case ERGO_REF_CLOSURE:
+            any |= ergo_closure_share(w);
             break;
         default:
             break;

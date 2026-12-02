@@ -288,7 +288,7 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 //	idx < 0: "panic: runtime error: index out of range [idx]\n"
 //	idx >= 0: "panic: runtime error: index out of range [idx] with length len\n"
 func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
-	let prev = tdFindSym(c.Obj, ".L.nb2.index_oob")
+	let prev = tdLookup(*c, ".L.nb2.index_oob")
 	if prev >= 0 {
 		return uint32(prev)
 	}
@@ -320,6 +320,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Call(c.defectAt)
 	a.Leave(uint32(192))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.nb2.index_oob", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, ".L.nb2.index_oob", sym)
 	try place(c, &a, sym)
 	sym
 }
@@ -1107,9 +1108,9 @@ law SeqRefusesInvalidTargets() {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let mut refused = false
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
@@ -1133,7 +1134,7 @@ law SeqRefusesInvalidTargets() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let mut mapRefused = false
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badMapF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
@@ -1158,9 +1159,9 @@ law SeqRefusesInvalidTargets() {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:

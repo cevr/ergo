@@ -228,3 +228,213 @@ test ClosureCellsCountTheirCaptures {
 		assert nativeObs(st, out, err, false) == "int:0"
 	}
 }
+// boxedC defines two C functions that call an Ergo closure the way the
+// runtime does (ergo_call_closure1): on an int, giving an int, and on an
+// int, giving a 24-byte record whose fields they sum.
+let boxedC = "#include <stdint.h>\nvoid ergo_call_closure1(void *clo, const void *arg, void *out);\nint64_t ergo_test_apply(void *clo, int64_t x) { int64_t out; ergo_call_closure1(clo, &x, &out); return out; }\ntypedef struct { int64_t a, b, c; } R3;\nint64_t ergo_test_apply3(void *clo, int64_t x) { R3 out; ergo_call_closure1(clo, &x, &out); return out.a + out.b + out.c; }\n"
+
+// boxedCalls: Main closes lam (x + k) and lam3 ({x, k, x + k}) over k = 5
+// and has C call each on 37 through its boxed entry: 42 + 84 = 126.
+func boxedCalls() mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let rec3 = mkRecType(&t, "Rec3", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}, mir.Field{Name: "C", T: mir.TInt, Off: 0}})
+	let ft3 = mir.FuncOf(&t, []int{mir.TInt}, rec3, false)
+	let lam = fn("lam", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.OBin, 2, 1, 0, mir.BAdd), mkIns(mir.ORet, -1, 2, -1, -1)})
+	let lam3 = fn("lam3", 2, []int{mir.TInt, mir.TInt, mir.TInt, rec3}, rec3, []int{}, 0, []mir.Ins{mkIns(mir.OBin, 2, 1, 0, mir.BAdd), xsIns(mir.ORec, 3, -1, []int{1, 0, 2}), mkIns(mir.ORet, -1, 3, -1, -1)})
+	let code = []mir.Ins{kIns(1, 5), kIns(2, 37), xsIns(mir.OClosure, 3, 0, []int{1}), xsIns(mir.OClosure, 4, 1, []int{1}), mir.Ins{..xsIns(mir.OExt, 5, -1, []int{3, 2}), S: "ergo_test_apply"}, mir.Ins{..xsIns(mir.OExt, 6, -1, []int{4, 2}), S: "ergo_test_apply3"}, mkIns(mir.OBin, 7, 5, 6, mir.BAdd), mkIns(mir.ORet, -1, 7, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, ft, ft3, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{lam, lam3, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// TheRuntimeCallsClosures has C code call Ergo closures through
+// ergo_call_closure1 and the cells' boxed entries, a result in registers
+// and one through the buffer. C calls them, so it runs natively only.
+test TheRuntimeCallsClosures {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		try fs.Writes.WriteFile("boxed.c", boxedC)
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "boxed.o", "boxed.c"})).WithEnv("PATH", "/usr/bin:/bin"))
+		assert r.Status == 0
+		let obj = try fs.Files.ReadFile("boxed.o")
+		let (st, out, err) = try runNativeRt("boxed", boxedCalls(), rt.Append(obj.Bytes()))
+		assert nativeObs(st, out, err, false) == "int:126"
+	}
+}
+
+// refOps: a sync.Ref[int] made with 5; Update with x + k (k = 10) gives
+// 15; Set 100; Modify with x -> (x + 3, x + 1) gives 103 and leaves 101.
+// Main gives 15 + 103 + 101 = 219.
+func refOps() mir.Program {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let fp = mir.FuncOf(&t, []int{mir.TInt}, pair, false)
+	let inc = fn("inc", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.OBin, 2, 1, 0, mir.BAdd), mkIns(mir.ORet, -1, 2, -1, -1)})
+	let split = fn("split", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, pair}, pair, []int{}, 0, []mir.Ins{kIns(1, 3), kIns(2, 1), mkIns(mir.OBin, 3, 0, 1, mir.BAdd), mkIns(mir.OBin, 4, 0, 2, mir.BAdd), xsIns(mir.ORec, 5, -1, []int{3, 4}), mkIns(mir.ORet, -1, 5, -1, -1)})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	// 0 argc, 1 desc, 2 five, 3 h, 4 k, 5 f, 6 g, 7 hundred, 8 m, 9 r, 10 g2, 11 sum, 12 sum2
+	let code = []mir.Ins{mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TInt}, kIns(2, 5), ext(3, []int{1, 2}, "ergo_ref_new"), kIns(4, 10), xsIns(mir.OClosure, 5, 0, []int{4}), ext(-1, []int{3, 5}, "ergo_ref_update"), ext(6, []int{3}, "ergo_ref_get"), kIns(7, 100), ext(-1, []int{3, 7}, "ergo_ref_set"), xsIns(mir.OClosure, 8, 1, []int{}), ext(9, []int{3, 8}, "ergo_ref_modify"), ext(10, []int{3}, "ergo_ref_get"), mkIns(mir.OBin, 11, 6, 9, mir.BAdd), mkIns(mir.OBin, 12, 11, 10, mir.BAdd), mkIns(mir.ORet, -1, 12, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, ref, mir.TInt, ft, mir.TInt, mir.TInt, fp, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{inc, split, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// RefOpsRunNatively runs a sync.Ref's operations natively: new, Update
+// through a closure the runtime calls, Get, Set, Modify. It calls the
+// runtime's cell, so it runs natively only.
+test RefOpsRunNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("refops", refOps(), rt)
+		assert nativeObs(st, out, err, false) == "int:219"
+	}
+}
+// queueOps: a std/queue Queue[int] of capacity 2. Push 1 and Offer 2 go
+// in; Offer 3 is Full (2); Slide 4 evicts 1 (status 1, value 1); Poll
+// gives 2; Len is 1; after End, Pop gives 4, then Closed (1); Drain gives
+// what is left (nothing). Main gives 2 + 1 + 1 + 2 + 1 + 4 + 1 = 12.
+func queueOps() mir.Program {
+	let mut t = mir.NewTable()
+	let q = mir.Handle(&t, "queue.Queue", mir.TInt)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
+	let fld = func(d int, a int, i int) mir.Ins { mkIns(mir.OField, d, a, i, -1) }
+	let add = func(d int, a int, b int) mir.Ins { mkIns(mir.OBin, d, a, b, mir.BAdd) }
+	let code = []mir.Ins{mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TInt}, kIns(2, 2), ext(3, []int{1, 2}, "ergo_queue_new"), kIns(4, 1), ext(5, []int{3, 4}, "ergo_queue_push"), kIns(6, 2), ext(7, []int{3, 6}, "ergo_queue_offer"), kIns(8, 3), ext(9, []int{3, 8}, "ergo_queue_offer"), kIns(10, 4), ext(11, []int{3, 10}, "ergo_queue_slide"), fld(12, 11, 0), fld(13, 11, 1), ext(14, []int{3}, "ergo_queue_poll"), fld(15, 14, 1), ext(16, []int{3}, "ergo_queue_len"), ext(-1, []int{3}, "ergo_queue_end"), ext(17, []int{3}, "ergo_queue_pop"), fld(18, 17, 1), ext(19, []int{3}, "ergo_queue_pop"), fld(20, 19, 0), ext(21, []int{3}, "ergo_queue_drain"), add(22, 9, 12), add(23, 22, 13), add(24, 23, 15), add(25, 24, 16), add(26, 25, 18), add(27, 26, 20), mkIns(mir.ORet, -1, 27, -1, -1)}
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, q}
+	for _ in 4..11 {
+		locals = locals.Append(mir.TInt)
+	}
+	locals = locals.Concat([]int{pair, mir.TInt, mir.TInt, pair, mir.TInt, mir.TInt, pair, mir.TInt, pair, mir.TInt, sl})
+	for _ in 22..28 {
+		locals = locals.Append(mir.TInt)
+	}
+	let main = fn("Main", 1, locals, mir.TInt, []int{}, 0, code)
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// QueueOpsRunNatively runs std/queue's rows natively, statuses and the
+// (int, T) pairs through the cell (ergo_queue.c). It calls the
+// runtime's cell, so it runs natively only.
+test QueueOpsRunNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("queueops", queueOps(), rt)
+		assert nativeObs(st, out, err, false) == "int:12"
+	}
+}
+// cloFails binds g to a value of a fallible func(int) int and calls it
+// through the value, with a handler of Miss | Busy, on 200, -3 and 5. g
+// fails with order's types (0 Miss{A, B}, a buffer's worth; 1 Busy{N},
+// a register's; 2 Other, which Miss | Busy does not name): Busy{x} above
+// 100, Miss{x, x} below 0 when it can, else x + 1. A Miss answers its A
+// - 1000, a Busy its N + 1000; Main sums the three answers.
+func cloFails(order []int) mir.Program { cloFailsOn(order, []int{200, -3, 5}, false) }
+
+// cloFailsOn is cloFails on ks; with widen, g is bound to a value of its
+// own failset and moved into the Miss | Busy one (fromcheck's widening).
+func cloFailsOn(order []int, ks []int, widen bool) mir.Program {
+	let mut t = mir.NewTable()
+	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 8}})
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let other = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "MissBusy", []int{miss, busy})
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{miss, busy})
+	let mut fset = []int{}
+	for i in order {
+		fset = fset.Append(if i == 0 { miss } else if i == 1 { busy } else { other })
+	}
+	let failAt = func(ty int) int {
+		let mut at = -1
+		for i, x in fset {
+			if x == ty {
+				at = i
+			}
+		}
+		at
+	}
+	// g's locals: 0 x, 1 hundred, 2 big, 3 busy, 4 zero, 5 neg, 6 miss, 7 one, 8 x+1
+	let bigTy = if failAt(busy) >= 0 { busy } else { other }
+	let mut gc = []mir.Ins{kIns(1, 100), mkIns(mir.OBin, 2, 0, 1, mir.BGt), mkIns(mir.OBranch, -1, 2, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), xsIns(mir.ORec, 3, -1, []int{0}), mkIns(mir.OFail, -1, 3, failAt(bigTy), -1), mkIns(mir.OLabel, -1, 1, -1, -1)}
+	if failAt(miss) >= 0 {
+		gc = gc.Concat([]mir.Ins{kIns(4, 0), mkIns(mir.OBin, 5, 0, 4, mir.BLt), mkIns(mir.OBranch, -1, 5, 2, 3), mkIns(mir.OLabel, -1, 2, -1, -1), xsIns(mir.ORec, 6, -1, []int{0, 0}), mkIns(mir.OFail, -1, 6, failAt(miss), -1)})
+	}
+	gc = gc.Concat([]mir.Ins{mkIns(mir.OLabel, -1, 3, -1, -1), kIns(7, 1), mkIns(mir.OBin, 8, 0, 7, mir.BAdd), mkIns(mir.ORet, -1, 8, -1, -1)})
+	let g = fn("g", 1, []int{mir.TInt, mir.TInt, mir.TBool, bigTy, mir.TInt, mir.TBool, miss, mir.TInt, mir.TInt}, mir.TInt, fset, 4, gc)
+	let mut code = []mir.Ins{mkIns(mir.OFuncRef, 1, 0, -1, -1)}
+	let mut locals = []int{mir.TInt, ft}
+	if widen {
+		code = []mir.Ins{mkIns(mir.OFuncRef, 2, 0, -1, -1), mkIns(mir.OMove, 1, 2, -1, -1)}
+		locals = locals.Append(mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, fset))
+	}
+	let mut outs = []int{}
+	for i, k in ks {
+		let b = locals.Len()
+		let lb = 4 * i
+		locals = locals.Concat([]int{mir.TInt, mir.TInt, u, mir.TInt, mir.TInt, mir.TBool, miss, mir.TInt, busy, mir.TInt, mir.TInt, mir.TInt})
+		code = code.Concat([]mir.Ins{kIns(b, k), kIns(b+4, 0), kIns(b+11, 1000), mir.Ins{..xsIns(mir.OCallClo, b+1, 1, []int{b}), B: lb, C: b + 2}, mkIns(mir.OBin, b+10, b+1, b+4, mir.BAdd), mkIns(mir.OJump, -1, lb+3, -1, -1), mkIns(mir.OLabel, -1, lb, -1, -1), mkIns(mir.OTag, b+3, b+2, -1, -1), mkIns(mir.OBin, b+5, b+3, b+4, mir.BEq), mkIns(mir.OBranch, -1, b+5, lb+1, lb+2), mkIns(mir.OLabel, -1, lb+1, -1, -1), mkIns(mir.OPayload, b+6, b+2, -1, -1), mkIns(mir.OField, b+7, b+6, 0, -1), mkIns(mir.OBin, b+10, b+7, b+11, mir.BSub), mkIns(mir.OJump, -1, lb+3, -1, -1), mkIns(mir.OLabel, -1, lb+2, -1, -1), mkIns(mir.OPayload, b+8, b+2, -1, -1), mkIns(mir.OField, b+9, b+8, 0, -1), mkIns(mir.OBin, b+10, b+9, b+11, mir.BAdd), mkIns(mir.OLabel, -1, lb+3, -1, -1)})
+		outs = outs.Append(b + 10)
+	}
+	let mut sum = outs[0]
+	for o in outs[1:outs.Len()] {
+		let s = locals.Len()
+		locals = locals.Append(mir.TInt)
+		code = code.Append(mkIns(mir.OBin, s, sum, o, mir.BAdd))
+		sum = s
+	}
+	code = code.Append(mkIns(mir.ORet, -1, sum, -1, -1))
+	let main = fn("Main", 1, locals, mir.TInt, []int{}, 4*ks.Len(), code)
+	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func cloFailsWhy(order []int) string { whyNot(cloFails(order)) }
+
+// whyNot is why p is not emitted, "" when it is.
+func whyNot(p mir.Program) string {
+	let _ = Object(p, true) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	""
+}
+
+// ClosureFailuresReachTheirHandler: a function whose failure set is the
+// value's reordered (Busy | Miss for Miss | Busy) or narrower (Busy) is
+// called through the value and each failure reaches the handler as the
+// failure it is, its payload widened into the caller's buffer
+// (cloorder.ergo's wrong answer): natively as by mir's interpreter. A
+// value bound to its own failset and moved into the wider one (OMove,
+// fromcheck's widening) is wrapped in a closure that maps the same way. A
+// function failing with a type the value's set does not name is refused
+// by name.
+test ClosureFailuresReachTheirHandler {
+	assert cloFailsWhy([]int{2}) == "function failset differs from the value's type"
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for i, order in [][]int{[]int{1, 0}, []int{1}, []int{0, 1}} {
+			for widen in []bool{false, true} {
+				let p = cloFailsOn(order, []int{200, -3, 5}, widen)
+				let (st, out, err) = try runNativeRt("clofails\(i)", p, rt)
+				assert nativeObs(st, out, err, false) == interpObs(p)
+			}
+		}
+	}
+}

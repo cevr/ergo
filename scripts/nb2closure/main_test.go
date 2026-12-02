@@ -57,3 +57,54 @@ func TestLeanClosureIsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// TestFuncsTableFixture checks the declaration-reach rule (exported/main
+// seeds, unexported-type methods, test/law exclusion, test-only import
+// exclusion) on a small synthetic fixture matching backend.BuildClosureOf.
+func TestFuncsTableFixture(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, src string) {
+		t.Helper()
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("compiler/app/main.ergo", strings.Join([]string{
+		"import compiler/used",
+		"import compiler/testonly",
+		"type box { n int }",
+		"func val(b box) int { b.n }",
+		"func helper() int { val(box{n: used.Pub()}) }",
+		"func testHelper() int { testonly.Only() }",
+		"func main() int { helper() }",
+		"test T { assert testHelper() == 1 }",
+		"law L(x int) { testHelper() == 1 }",
+	}, "\n")+"\n")
+	write("compiler/used/used.ergo", "func Pub() int { priv() }\nfunc priv() int { 1 }\nfunc dead() int { 2 }\n")
+	write("compiler/testonly/testonly.ergo", "func Only() int { 1 }\n")
+
+	c, err := Of(dir, "compiler/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := FuncsTable(c)
+	want := strings.Join([]string{
+		"# Build closure of compiler/app",
+		"# Packages: 2, Functions: 5",
+		"pkg\tcompiler/app\tcompiler\t3",
+		"fn\tcompiler/app\tval",
+		"fn\tcompiler/app\thelper",
+		"fn\tcompiler/app\tmain",
+		"pkg\tcompiler/used\tcompiler\t2",
+		"fn\tcompiler/used\tPub",
+		"fn\tcompiler/used\tpriv",
+		"",
+	}, "\n")
+	if got != want {
+		t.Fatalf("FuncsTable mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}

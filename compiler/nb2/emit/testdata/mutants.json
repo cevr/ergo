@@ -271,33 +271,23 @@
     },
     {
       "name": "emit-rc-share-closure-skipped",
-      "origin": "wf10 NB2-EMIT-DESC r1",
+      "origin": "wf10 NB2-EMIT-DESC r8",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitShareAt",
-      "from": "\tif k == mir.KFunc {\n\t\tlet shareFn = try closureShareSym(c)\n",
-      "to": "\tif k == mir.KFunc && false {\n\t\tlet shareFn = try closureShareSym(c)\n",
-      "rule": "OShare on a mir.KFunc closure cell must mark the cell shared via ergo_rc_share.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
+      "from": "\tif k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_closure_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif k == mir.KFunc && false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_closure_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "rule": "OShare on a mir.KFunc closure cell must mark the cell and its captures shared via ergo_closure_share.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
-      "name": "emit-rc-share-closure-captures-skipped",
-      "origin": "wf10 NB2-EMIT-DESC r3",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "closureShareSym",
-      "from": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], 16)\n\ta.Call(rtSym(c, \"ergo_desc_share\"))\n",
-      "to": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], 16)\n",
-      "rule": "OShare on a closure cell must mark its counted captures shared via ergo_desc_share using word 1's descriptor.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
-    },
-    {
-      "name": "emit-rc-drop-record-with-closure-leaks",
-      "origin": "wf10 NB2-EMIT-DESC r3",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "rcNeedsInlineWalk",
-      "from": "\tif lt.Kind == mir.KUnion || lt.Kind == mir.KFunc {\n",
-      "to": "\tif lt.Kind == mir.KUnion {\n",
-      "rule": "Dropping a record holding a KFunc field must walk the field inline through closureDropSym so the closure's counted captures are freed.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
+      "name": "emit-typedesc-closure-ref-plain-bytes",
+      "origin": "wf10 NB2-EMIT-DESC r8",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\tif k == mir.KFunc {\n\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefClosure, ElemTy: -1}}\n",
+      "to": "\tif k == mir.KFunc {\n\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}\n",
+      "rule": "mir.KFunc fields in descriptors must emit RefClosure (ERGO_REF_CLOSURE) so closures captured inside another closure cell (including coerceClosure), records, or slices drop and share their captures instead of leaking them.",
+      "killers": ["compiler/nb2/emit:EmitRcNestedAndCoercedClosureCapturesLiveZero", "compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
       "name": "emit-typedesc-op-addr-zeroed",
@@ -314,9 +304,9 @@
       "origin": "wf10 NB2-EXTERN DESC r4",
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "tdCollectRefs",
-      "from": "\tif k == mir.KString || k == mir.KFunc || k == mir.KHandle {\n",
-      "to": "\tif k == mir.KString || k == mir.KFunc {\n",
-      "rule": "mir.KHandle fields in descriptors must emit RefCell so records/tuples/unions/slices share and drop the handle cell.",
+      "from": "\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefHandle, ElemTy: -1}}\n",
+      "to": "\t\treturn []TypeRef{}\n",
+      "rule": "mir.KHandle fields in descriptors must emit RefHandle so records/tuples/unions/slices drop the handle cell (ergo_handle_drop).",
       "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
     },
     {
@@ -596,9 +586,9 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "capLayout",
-      "from": "\tlet mut off = 16\n",
-      "to": "\tlet mut off = 8\n",
-      "rule": "A closure's captures start after its code and descriptor words (byte 16).",
+      "from": "\tlet mut off = cloCaps\n",
+      "to": "\tlet mut off = 16\n",
+      "rule": "A closure's captures start after its code, boxed and descriptor words (byte 24).",
       "killers": [
         "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
       ]
@@ -637,6 +627,114 @@
       "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
       "killers": [
         "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-ref-modify-t-offset",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "refCall",
+      "from": "ArgK{K: pair.Fields[1].Off}",
+      "to": "ArgK{K: 0}",
+      "rule": "Modify's cell keeps the pair's T, at its offset in (R, T), not R.",
+      "killers": [
+        "compiler/nb2/emit:RefOpsRunNatively"
+      ]
+    },
+    {
+      "name": "emit-ref-const-stays-imm",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "mutHomes",
+      "from": "\t\tif ins.Op == mir.OExt && byAddress(ins.S) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A constant passed to a sync.Ref row by address lives on the stack.",
+      "killers": [
+        "compiler/nb2/emit:RefOpsRunNatively"
+      ]
+    },
+    {
+      "name": "emit-queue-pair-t-offset",
+      "origin": "wf10 NB2-EXTERN CALL r2",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "queueCall",
+      "from": "\t\t\ttry callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: off}}, NoResult)\n",
+      "to": "\t\t\ttry callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: 0}}, NoResult)\n",
+      "rule": "Pop and Poll write T at its offset in the (int, T) pair, past the status word.",
+      "killers": [
+        "compiler/nb2/emit:QueueOpsRunNatively"
+      ]
+    },
+    {
+      "name": "emit-closure-failset-unguarded",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "adapts",
+      "from": "\t\tif indexOf(want, x) < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A closure whose function fails with a type the value's failure set does not name is refused.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-closure-widening-move-not-wrapped",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "moveKeepsFails",
+      "from": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants\n",
+      "to": "\ttrue\n",
+      "rule": "A function value moved into a function type of another failset is wrapped (coerceClosure), its tags mapped by type.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-coerce-tag-unmapped",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "coerceThunk",
+      "from": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(j+1))\n",
+      "to": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(i+1))\n",
+      "rule": "The coerce thunk maps the wrapped closure's failure tag to the tag of that failure in the wider set.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-closure-fail-tag-unmapped",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t\tif j != i {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A closure's thunk maps its function's failure tag to the tag of that failure in the value's set (cloorder.ergo).",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-closure-fail-payload-not-widened",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t} else if !ws.Regs {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
+      "to": "\t} else if false {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
+      "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-call-boxed-entry-missing",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "makeClosure",
+      "from": "\t\te.AddrSym(t, boxed, uint64(0))\n",
+      "to": "\t\te.MoveImm(t, uint64(0))\n",
+      "rule": "A closure of one argument that cannot fail names its boxed entry in word 1, which the runtime calls.",
+      "killers": [
+        "compiler/nb2/emit:TheRuntimeCallsClosures"
       ]
     },
     {

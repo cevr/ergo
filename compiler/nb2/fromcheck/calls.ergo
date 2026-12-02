@@ -237,7 +237,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		let name = text(fb, ce.Fun)
 		if nargs == 1 && slices.Contains(basicNames, name) {
 			let to = try typeOf(pb, fb, n)
-			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			// The operand at its own type (int(b - '0') of a byte b is a
+			// byte subtraction), else at the conversion's (a constant).
+			let arg = syntax.Item(tr, ce.Args, 0)
+			let at = optType(pb, fb, arg)
+			let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
 			if fb.locals[x] == to {
 				return x
 			}

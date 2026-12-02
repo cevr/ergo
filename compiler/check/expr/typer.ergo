@@ -1097,6 +1097,17 @@ func walk(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	}
 }
 
+// withBlockCall is whether e is with … { body }.
+func withBlockCall(k Pkg, t Typer, e dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, e) != syntax.KCallExpr {
+		return false
+	}
+	let c = syntax.CallExprOf(tr, e)
+	let f = c.Fun
+	syntax.KindOf(tr, f) == syntax.KIdent && nameAt(k, t, f) == "with" && c.Trailing != dense.NoID[syntax.Node]()
+}
+
 func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
@@ -1111,7 +1122,15 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 			case option.None:
 			}
 		} else {
-			expr(s, k, t, e, Free)
+			let r = expr(s, k, t, e, Free)
+			// A with in statement position discards its body's value:
+			// the Go checker gives it no value.
+			if isSome(r) && withBlockCall(k, *t, e) && t.record && t.Entries.Len() > 0 {
+				let last = t.Entries.Len() - 1
+				if t.Entries[last].At == pnode(k, t.file, e) {
+					t.Entries[last] = Entry{..t.Entries[last], T: infer.NoValue(s)}
+				}
+			}
 		}
 	} else if kd == syntax.KDeclStmt {
 		let d = syntax.DeclStmtOf(tr, x)
