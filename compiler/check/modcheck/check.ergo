@@ -471,6 +471,43 @@ law ImportedNewtypesHaveTheirUnderlyingType(n int) {
 	r.Checked && kinds == []int{store.KBasic, store.KBasic, store.KSlice}
 }
 
+// GenericReexportsAreTheirDeclaration: a generic type a std package
+// re-exports by an alias directive (machines.Decision, core.Seq) is the
+// declaration it names, one type with it: its variants are the prelude
+// union's, a function value is a core.Seq, and core.Seq[T] is
+// collections.Seq[T].
+law GenericReexportsAreTheirDeclaration(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/collections", "/std/core", "/std/machines", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/collections/collections.ergo", "/std/core/types.ergo", "/std/machines/types.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"type Seq[T own] func(yield func(v T) bool)\n\nfunc Collect[T](s Seq[T]) []T {\n\tlet mut out = []T{}\n\tfor v in s {\n\t\tout = out.Append(v)\n\t}\n\tout\n}\n",
+		"// ergo:alias Seq\ntype Seq[T own] {}\n",
+		"// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Decision\ntype Decision {}\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Decision[S, O] = Enter[S] | Stay[S]\n",
+		"import collections\nimport core\nimport machines\n\nfunc Step(n int) machines.Decision[int, int] {\n\tif n > \(n % 7) { machines.Enter[int]{Next: n} } else { machines.Stay[int]{Next: n} }\n}\n\nfunc Next(n int) int {\n\tmatch Step(n) {\n\tcase machines.Enter[int] as e:\n\t\te.Next\n\tcase machines.Stay[int] as st:\n\t\tst.Next\n\t}\n}\n\nfunc Ones() core.Seq[int] {\n\tfunc(yield func(v int) bool) {\n\t\tif yield(1) {\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc All[T](s core.Seq[T]) []T { collections.Collect(s) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	r.Checked
+}
+
 // PkgName is the name of the package at pkgPath: its last element, main
 // for a root.
 func PkgName(pkgPath string) string {
