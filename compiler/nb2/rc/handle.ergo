@@ -1,0 +1,33 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// RefCellsBalance: a sync.Ref of a string under rc.Insert. The handle is
+// copied (one use moves it, a later use of the original needs a dup), a
+// Set through the copy replaces the counted string the cell holds, and a
+// Get through the original returns it. The RC interpreter agrees with the
+// plain one and ends with no live cell: the cell's count and the strings
+// it held are balanced.
+law RefCellsBalance() {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "sync.Ref", mir.TString)
+	let ins = func(op uint8, d int, a int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	// 0 desc, 1 "a", 2 h, 3 copy, 4 "b", 5 unit, 6 got, 7 len
+	let code = []mir.Ins{
+		mir.Ins{..ins(mir.OTypeDesc, 0, -1, []int{}, ""), K: mir.TString},
+		ins(mir.OStr, 1, 0, []int{}, ""),
+		ins(mir.OExt, 2, -1, []int{0, 1}, "ergo_ref_new"),
+		ins(mir.OMove, 3, 2, []int{}, ""),
+		ins(mir.OStr, 4, 1, []int{}, ""),
+		ins(mir.OExt, 5, -1, []int{3, 4}, "ergo_ref_set"),
+		ins(mir.OExt, 6, -1, []int{2}, "ergo_ref_get"),
+		ins(mir.OLen, 7, 6, []int{}, ""),
+		ins(mir.ORet, -1, 7, []int{}, ""),
+	}
+	let f = mir.NewFunc("ref_cells_balance", 0, []int{mir.TInt, mir.TString, ref, ref, mir.TString, mir.TUnit, mir.TString, mir.TInt}, mir.TInt, []int{}, code, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "bcd"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = interp.New(p, 1000)
+	let want = interp.Call(&m, 0, []interp.V{})
+	let rcErr = interp.CheckRC(Insert(p), []interp.V{}, want, "")
+	let ssaErr = interp.CheckRC(Insert(mir.ProgramToSSA(p)), []interp.V{}, want, "")
+	want.Kind == interp.RValue && want.V.N == 3 && rcErr == "" && ssaErr == "" && mir.Verify(mir.ProgramToSSA(p), 0).Len() == 0
+}

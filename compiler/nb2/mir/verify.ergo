@@ -254,6 +254,17 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 	if op == OBin && x.C >= BEq && tyOf(f, x.D) != TBool {
 		errs = errs.Append("\(f.Name): comparison into type \(tyOf(f, x.D)) at \(i)")
 	}
+	let tys = p.Types.Types
+	if op == OTypeDesc {
+		let dk = if tyOf(f, x.D) >= 0 { tys[tyOf(f, x.D)].Kind } else { KUnit }
+		if x.K < 0 || x.K >= tys.Len() || x.D < 0 || !(dk == KInt || dk == KUint) || tys[tyOf(f, x.D)].Size != 8 {
+			errs = errs.Append("\(f.Name): typedesc of type \(x.K) into a local of type \(tyOf(f, x.D)) at \(i) (want a known type, a word)")
+		}
+	}
+	// A handle is opaque: only runtime operations (OExt) see into it.
+	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {
+		errs = errs.Append("\(f.Name): op \(opName(op)) into the handle \(x.A) at \(i)")
+	}
 	if op == OCall && x.A >= 0 && x.A < p.Funcs.Len() {
 		let g = p.Funcs[x.A]
 		if x.Xs.Len() != g.Params {

@@ -28,6 +28,13 @@ let KTuple = uint8(11)
 let KParam = uint8(12)
 let KCap = uint8(13)
 
+// KHandle is a type the runtime provides (an extern go type sealed by
+// runtimeOnly: sync.Ref, queue.Queue): one word, the address of a runtime
+// cell with nativert's RC header. Every copy is the same cell (the cell is
+// shared), so a write through one copy is seen through all. Elem is the
+// type it holds (T), Name its extern type (e.g. "sync.Ref").
+let KHandle = uint8(14)
+
 // Field is a field of a record or tuple: its name, type and byte offset.
 type Field { Name string, T int, Off int }
 
@@ -149,6 +156,11 @@ let OCall = uint8(160)
 let OExt = uint8(161)
 let OFuncRef = uint8(162)
 let OCallValue = uint8(163)
+
+// OTypeDesc D K: D (a word) is the type descriptor of type K, what a
+// runtime operation of a generic handle (sync.NewRef[T]) is given so it can
+// copy and drop a T it does not know. Reads no local.
+let OTypeDesc = uint8(164)
 // ops: CORE in Call (175..181, append only)
 // ops: POLY (Call family, 182..193, append only)
 
@@ -397,6 +409,9 @@ func layout(t Table, ty Type) Type {
 	if k == KSlice {
 		return Type{..ty, Size: SliceBytes, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
 	}
+	if k == KHandle {
+		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
 	if k == KCap {
 		return Type{..ty, Size: 16, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
 	}
@@ -432,6 +447,12 @@ func Float(t mut Table, width int) int {
 // SliceOf is the slice type of elements e.
 func SliceOf(t mut Table, e int) int {
 	Intern(t, Type{..scalar(KSlice, "[]"+t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+}
+
+// Handle is the handle type of the extern type name (e.g. "sync.Ref")
+// holding elem: KHandle, 8 bytes, a counted, shared cell.
+func Handle(t mut Table, name string, elem int) int {
+	Intern(t, Type{..scalar(KHandle, name, 8, 8), Elem: elem, Key: name + "[" + t.Types[elem].Key + "]"})
 }
 
 // MapOf is the map type of keys k and values v.
