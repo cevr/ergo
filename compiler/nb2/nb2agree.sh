@@ -3,7 +3,8 @@
 # and the Go route's corpus binary with the tree's bin/ergo, runs every program
 # of the corpus on the Go route and compares its observation, whole values, with
 # the interpreter's (OUT/corpus/NAME.nb2). Prints one line per program that does
-# not agree, then "agree A refused R disagree D of N"; exit 1 when any
+# not agree, then "agree A refused R disagree D of N (oracle GOVERSION
+# GOEXPERIMENT=X)", naming the Go the oracle ran on; exit 1 when any
 # disagrees, 0 otherwise (a refusal is never agreement).
 # Run from the repository root.
 set -e
@@ -42,5 +43,5 @@ while read -r name kind seed result; do
 		fi ;;
 	esac
 done <"$out/corpus/manifest.txt"
-echo "agree $agree refused $refused disagree $disagree of $n"
+echo "agree $agree refused $refused disagree $disagree of $n (oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT))"
 [ "$disagree" = 0 ]
