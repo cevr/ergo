@@ -61,7 +61,8 @@ type LetType { Name string, T dense.ID[store.TKey] }
 // types them (a written type or the value's); a let it cannot type is
 // left out. An importer reads them (importedLet: conf.Total).
 func WithLetTypes(s mut store.Store, k Pkg) Pkg {
-	let mut t = newTyper(s, k, false)
+	// A recording typer: a let's value reads its bad-node marks.
+	let mut t = newTyper(s, k, true)
 	let mut out = []LetType{}
 	for i in 0..t.lets.Len() {
 		packageLet(s, k, &t, i)
