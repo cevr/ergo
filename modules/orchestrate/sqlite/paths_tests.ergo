@@ -1,6 +1,7 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import core
 import explore
-import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
 import option
 import sync
 import testing
@@ -44,7 +45,7 @@ func osEnvelope(cmd osCmd, step int) orchestrate.Envelope {
 			ID:      orchestrate.CommandID("sql-paths-green-\(step)"),
 			Actor:   "w1",
 			At:      ts,
-			Command: orchestrate.RecordReceipt{Unit: osKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok"},
+			Command: orchestrate.RecordReceipt{Unit: osKey, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent},
 		}
 	case osAccept:
 		orchestrate.Envelope{

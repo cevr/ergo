@@ -1,3 +1,4 @@
+import json
 import option
 
 // KindWork is a unit that follows implement -> verify -> land: receipts, an accept and a landing.
@@ -103,6 +104,7 @@ func applyPlanningOpened(state State, e PlanningOpened) State {
 		Landed:    option.None,
 		Kind:      KindPlanning,
 		Result:    option.None,
+		Spec:      option.None,
 	}
 	State{..state, Units: state.Units.Put(e.Key, u)}
 }
@@ -143,7 +145,7 @@ law PlanningStaysOutsideTheMachine(steps []int) {
 		let act = c / 2
 		let cmd Command = match act {
 		case 0:
-			RecordReceipt{Unit: key, Kind: "acceptance", Command: "t", Head: "x", ExitCode: 0, ExitLines: "ok"}
+			RecordReceipt{Unit: key, Kind: "acceptance", Command: "t", Head: "x", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}
 		case 1:
 			AcceptUnit{Unit: key, Head: "x"}
 		case 2:

@@ -1392,6 +1392,39 @@ func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
 		oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
 		compareHostAnswers(t, got, oracle)
 	})
+	t.Run("eprint", func(t *testing.T) {
+		// Go's IOEprint writes its text as it is on standard error, after
+		// what standard output holds: the driver's two streams are that.
+		for _, text := range []string{"", "a line\n", "\xff\x00 no feed", strings.Repeat("z", 60000)} {
+			cmd := exec.CommandContext(ctx, drv, "eprint", hex.EncodeToString([]byte(text)))
+			var out, errb bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("eprint: %v", err)
+			}
+			if out.String() != "out" || errb.String() != text {
+				t.Errorf("eprint %q: stdout %q, stderr %q", text, out.String(), errb.String())
+			}
+		}
+	})
+	t.Run("writes", func(t *testing.T) {
+		// The writes (fs.Writes' twins) change the tree, so the driver
+		// and the oracle each run the script in a tree of their own.
+		var in strings.Builder
+		for _, l := range hostWriteScript {
+			fmt.Fprintf(&in, "%s", l[0])
+			for _, a := range l[1:] {
+				fmt.Fprintf(&in, " %s", hex.EncodeToString([]byte(a)))
+			}
+			in.WriteString("\n")
+		}
+		mine, theirs := filepath.Join(tmp, "wc"), filepath.Join(tmp, "wgo")
+		seedWriteTree(t, mine)
+		seedWriteTree(t, theirs)
+		got := runHostDriver(t, ctx, drv, mine, nil, in.String(), "batch")
+		oracle := runHostDriver(t, ctx, os.Args[0], theirs, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
+		compareHostAnswers(t, got, oracle)
+	})
 	t.Run("args", func(t *testing.T) {
 		for _, as := range [][]string{{}, {""}, {"a b", "\xff", "--x=1", strings.Repeat("y", 5000)}} {
 			got := runHostDriver(t, ctx, drv, root, nil, "", append([]string{"args"}, as...)...)
@@ -1569,7 +1602,8 @@ func TestNativeHostOracle(t *testing.T) {
 		v := os.Getenv(string(key))
 		fmt.Fprintf(&out, "%d:%s\n", len(v), v)
 	case "tty":
-		fmt.Fprintf(&out, "T %d\n", map[bool]int{false: 0, true: 1}[v1.IOStdinIsTerminal()])
+		b := map[bool]int{false: 0, true: 1}
+		fmt.Fprintf(&out, "T %d %d\n", b[v1.IOStdinIsTerminal()], b[v1.IOStderrIsTerminal()])
 	case "getwd":
 		for _, c := range os.Args[slices.Index(os.Args, "--")+1:] {
 			if err := os.Chdir(c); err != nil {
@@ -1614,6 +1648,25 @@ func errnoOf(err error) int {
 // the path a confinement takes in the folder p), in the driver's form.
 func goHostAnswer(op, p, q string) string {
 	switch op {
+	case "mkdir", "chmod":
+		perm, _ := strconv.ParseInt(q, 8, 64)
+		if op == "mkdir" {
+			return fmt.Sprintf("E %d", v1.FSHostMkdir(p, int(perm)))
+		}
+		return fmt.Sprintf("E %d", v1.FSHostChmod(p, int(perm)))
+	case "remove":
+		return fmt.Sprintf("E %d", v1.FSHostRemove(p))
+	case "rename":
+		return fmt.Sprintf("E %d", v1.FSHostRename(p, q))
+	case "write", "writemode", "append":
+		how := map[string]int{"write": 0, "writemode": 1, "append": 2}[op]
+		return fmt.Sprintf("E %d", v1.FSHostWriteFile(p, q, 0o640, how))
+	case "perm":
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return fmt.Sprintf("P %d 0", errnoOf(err))
+		}
+		return fmt.Sprintf("P 0 %o", fi.Sys().(*syscall.Stat_t).Mode&0o7777)
 	case "confine", "confinelast":
 		f := v1.FSConfine
 		if op == "confinelast" {
@@ -1649,6 +1702,39 @@ func goHostAnswer(op, p, q string) string {
 		fmt.Fprintf(&b, "\n%d:%s", len(e.Name()), e.Name())
 	}
 	return b.String()
+}
+
+// hostWriteScript is the writes subtest's script, run from an empty tree
+// with the links seedWriteTree makes: each op's errno, then the tree it
+// leaves (contents, modes, names). Each failure the twins name is here:
+// EEXIST, ENOENT, ENOTDIR, EISDIR, ELOOP, EINVAL, ENOTEMPTY, EACCES.
+var hostWriteScript = [][]string{
+	{"write", "plain", "hello"}, {"perm", "plain"}, {"readfile", "plain"},
+	{"writemode", "plain", "x"}, {"perm", "plain"}, {"chmod", "plain", "600"}, {"write", "plain", "y"}, {"perm", "plain"},
+	{"write", "link", "via"}, {"readfile", "plain"}, {"perm", "link"}, {"write", "dangling", "made"}, {"readfile", "newfile"}, {"write", "loop1", "x"},
+	{"mkdir", "d", "755"}, {"mkdir", "d", "755"}, {"mkdir", "missing/x", "755"}, {"mkdir", "plain/x", "755"}, {"perm", "d"},
+	{"write", "d", "x"}, {"write", "dirlink", "x"}, {"write", "missing/x", "x"}, {"write", "", "x"}, {"write", "a\x00b", "x"},
+	{"append", "log", "a"}, {"append", "log", "b"}, {"readfile", "log"}, {"perm", "log"}, {"append", "d", "x"}, {"chmod", "missing", "700"},
+	{"rename", "plain", "d"}, {"rename", "plain", "p2"}, {"rename", "missing", "p3"}, {"rename", "p2", "d/p2"}, {"readdir", "d"},
+	{"mkdir", "d/e", "755"}, {"rename", "d/p2", "d/e"}, {"rename", "d/e", "d/e"}, {"rename", "d", "d/e/f"},
+	{"mkdir", "ro", "500"}, {"write", "ro/f", "x"}, {"mkdir", "ro/g", "755"}, {"chmod", "ro", "700"}, {"write", "ro/f", "x"},
+	{"remove", "d"}, {"remove", "d/e"}, {"remove", "d/p2"}, {"remove", "d"}, {"remove", "missing"}, {"remove", "link"}, {"remove", "plain/x"},
+	{"readdir", "."}, {"readdir", "ro"},
+}
+
+// seedWriteTree makes the writes subtest's tree at root: an empty folder
+// but for links (to a file the script makes, to nothing, a loop, and to a
+// folder it makes).
+func seedWriteTree(t *testing.T, root string) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{"link": "plain", "dangling": "newfile", "loop1": "loop2", "loop2": "loop1", "dirlink": "d"} {
+		if err := os.Symlink(to, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // seedHostTree makes the law's tree at root and gives the paths it asks
