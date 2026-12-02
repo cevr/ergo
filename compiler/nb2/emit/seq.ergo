@@ -1,7 +1,990 @@
 import compiler/nb2/mir
 import compiler/objfmt
 
-// emitSeq emits an op of its family. Until E2 fills it, it refuses every op.
+type rtArg =
+	| RtImm{V uint64}
+	| RtLocal{Local int, Off int, Width int, Signed bool}
+	| RtAddr{Local int}
+	| RtSym{Sym uint32}
+
+type descRef { off uint32, kind uint32, elemSym uint32 }
+
 func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
-	refuse(*c, opName(ins.Op), "not emitted yet (E2: sequences)")
+	let op = ins.Op
+	if op == mir.OLen {
+		try emitLen(c, e, ins)
+	} else if op == mir.OSlice {
+		try emitSliceLit(c, e, ins)
+	} else if op == mir.OIndex {
+		try emitIndex(c, e, ins)
+	} else if op == mir.OSetIndex {
+		try emitSetIndex(c, e, ins)
+	} else if op == mir.OAppend {
+		try emitAppend(c, e, ins)
+	} else if op == mir.OSub {
+		try emitSub(c, e, ins)
+	} else if op == mir.OBin {
+		try emitStrBin(c, e, ins)
+	} else if op == mir.OExt && ins.S == "concat" {
+		try emitSliceConcat(c, e, ins)
+	} else if op == mir.OStringBytes {
+		emitStringBytes(c, e, ins)
+	} else if op == mir.OBytesText {
+		emitBytesText(c, e, ins)
+	} else if op == mir.OBytesAppendStr {
+		emitBytesAppendStr(c, e, ins)
+	} else if op == mir.OBytesAppendFrom {
+		emitBytesAppendFrom(c, e, ins)
+	} else if op == mir.OSliceMake {
+		try emitSliceMake(c, e, ins)
+	} else if op == mir.OSliceClone {
+		try emitSliceClone(c, e, ins)
+	} else if op == mir.OSliceRepeat {
+		try emitSliceRepeat(c, e, ins)
+	} else if op == mir.OSliceTakeAt {
+		try emitSliceTakeAt(c, e, ins)
+	} else if op == mir.OSliceGrow {
+		emitSliceGrow(c, e, ins)
+	} else {
+		return refuse(*c, opName(op), "not emitted yet (E2: sequences)")
+	}
+}
+
+func loadRtArg[E objfmt.Emitter](c Ctx, e mut E, reg uint8, arg rtArg) {
+	match arg {
+	case RtImm as im:
+		e.MoveImm(reg, im.V)
+	case RtLocal as lc:
+		loadTo(c, e, reg, lc.Local, lc.Off, lc.Width, lc.Signed)
+	case RtAddr as ad:
+		addrTo(c, e, reg, ad.Local)
+	case RtSym as sy:
+		e.AddrSym(reg, sy.Sym, uint64(0))
+	}
+}
+
+// Local SysV integer-class runtime call helper; E3's extern.ergo replaces this.
+func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
+	for i, arg in args {
+		loadRtArg(*c, e, c.regs.args[i], arg)
+	}
+	e.Call(c.Obj.EnsureUndefSym(symbol))
+}
+
+func stackReg[E objfmt.Emitter](e E) uint8 { e.StackReg() }
+
+// Local SysV helper for runtime entries taking an ErgoSlice (24 B, MEMORY class)
+// on the stack and returning an ErgoSlice through hidden sret in args[0].
+func callRtSliceSret[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, dst int, slice int, capAsLen bool, extra []rtArg) {
+	let sp = stackReg(*e)
+	let t = scratch(*c, 0)
+	e.ArithImm(objfmt.ArithSub, sp, 32)
+	loadTo(*c, e, t, slice, 0, 8, false)
+	e.Store(t, sp, 0, 8)
+	loadTo(*c, e, t, slice, 8, 8, false)
+	e.Store(t, sp, 8, 8)
+	if capAsLen {
+		e.Store(t, sp, 16, 8)
+	} else {
+		loadTo(*c, e, t, slice, 16, 8, false)
+		e.Store(t, sp, 16, 8)
+	}
+	addrTo(*c, e, c.regs.args[0], dst)
+	for i, arg in extra {
+		loadRtArg(*c, e, c.regs.args[i+1], arg)
+	}
+	e.Call(c.Obj.EnsureUndefSym(symbol))
+	e.ArithImm(objfmt.ArithAdd, sp, 32)
+}
+
+func hexU64(v uint64) string {
+	let digits = "0123456789abcdef"
+	let mut out = []byte{}
+	let mut sh = 60
+	for sh >= 0 {
+		let d = int((v >> uint64(sh)) & uint64(0xf))
+		out = out.Append(digits[d])
+		sh = sh - 4
+	}
+	out.Text()
+}
+
+func appendU32LE(bs []byte, v uint32) []byte {
+	let mut out = bs
+	out = out.Append(byte(v & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
+	out
+}
+
+func appendU64LE(bs []byte, v uint64) []byte {
+	let mut out = bs
+	out = appendU32LE(out, uint32(v&uint64(0xffffffff)))
+	out = appendU32LE(out, uint32(v>>uint64(32)))
+	out
+}
+
+func findDefinedSym(o objfmt.Object, name string) int {
+	for i in 0..o.SymNameID.Len() {
+		if o.SymSec[i] != objfmt.SecUndef && o.SymName(uint32(i)) == name {
+			return i
+		}
+	}
+	-1
+}
+
+func collectDescRefs(c mut Ctx, ty int, baseOff uint32) []descRef fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k == mir.KString {
+		return []descRef{descRef{off: baseOff, kind: uint32(0), elemSym: uint32(0)}}
+	}
+	if k == mir.KSlice {
+		let es = try descSym(c, lt.Elem)
+		return []descRef{descRef{off: baseOff, kind: uint32(1), elemSym: es}}
+	}
+	if k == mir.KMap {
+		return []descRef{descRef{off: baseOff, kind: uint32(3), elemSym: uint32(0)}}
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut out = []descRef{}
+		for f in lt.Fields {
+			let sub = try collectDescRefs(c, f.T, baseOff+uint32(f.Off))
+			out = out.Concat(sub)
+		}
+		return out
+	}
+	if k == mir.KUnion {
+		if lt.Desc.Drop {
+			return refuse(*c, "typedesc", "counted union descriptor \(lt.Name) (E3: typedesc)")
+		}
+		return []descRef{}
+	}
+	[]descRef{}
+}
+
+// Local weak ErgoTypeDesc emitter (56 B layout from compiler/nativert/ergo_rt.h);
+// E3's typedesc.ergo replaces this.
+func descSym(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if lt.Kind == mir.KInt && lt.Size == 8 {
+		return c.Obj.EnsureUndefSym("ergo_desc_int64")
+	}
+	if lt.Kind == mir.KUint && lt.Size == 1 {
+		return c.Obj.EnsureUndefSym("ergo_desc_uint8")
+	}
+	if lt.Kind == mir.KBool {
+		return c.Obj.EnsureUndefSym("ergo_desc_bool")
+	}
+	if lt.Kind == mir.KFloat && lt.Size == 8 {
+		return c.Obj.EnsureUndefSym("ergo_desc_float64")
+	}
+	if lt.Kind == mir.KString {
+		return c.Obj.EnsureUndefSym("ergo_desc_string")
+	}
+	let name = "ergo.desc." + hexU64(lt.Desc.Hash)
+	let prev = findDefinedSym(c.Obj, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let refs = try collectDescRefs(c, ty, uint32(0))
+	let mut body = []byte{}
+	body = appendU64LE(body, lt.Desc.Hash)
+	body = appendU32LE(body, uint32(lt.Size))
+	body = appendU32LE(body, uint32(lt.Align))
+	body = appendU32LE(body, uint32(refs.Len()))
+	body = appendU32LE(body, uint32(0))
+	body = appendU64LE(body, uint64(0))
+	body = appendU64LE(body, uint64(0))
+	body = appendU64LE(body, uint64(0))
+	body = appendU64LE(body, uint64(0))
+	if refs.Len() == 0 {
+		let off = c.Obj.AppendRodataBytes(body, uint32(8))
+		return c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecRodata, Value: uint64(off), Size: uint64(56)})
+	}
+	let mut refBytes = []byte{}
+	for r in refs {
+		refBytes = appendU32LE(refBytes, r.off)
+		refBytes = appendU32LE(refBytes, r.kind)
+		refBytes = appendU64LE(refBytes, uint64(0))
+	}
+	let refsOff = c.Obj.AppendDataBytes(refBytes, uint32(8))
+	let refsSym = c.Obj.AddLocalData(".L.refs.\(refsOff)", uint64(refsOff), uint64(refBytes.Len()))
+	for i, r in refs {
+		if r.kind == uint32(1) {
+			c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: r.elemSym, Addend: uint64(0)})
+		}
+	}
+	let descOff = c.Obj.AppendDataBytes(body, uint32(8))
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(descOff), Size: uint64(56)})
+	c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(24), Kind: objfmt.RelocAbs64, Sym: refsSym, Addend: uint64(0)})
+	sym
+}
+
+func emitOomCheck[E objfmt.Emitter](c mut Ctx, e mut E, ptrReg uint8) {
+	let ok = e.Label()
+	e.CompareImm(ptrReg, 0)
+	e.JumpIf(objfmt.CondNe, ok)
+	defect(c, e, "fatal error: runtime: out of memory")
+	e.Place(ok)
+}
+
+func emitByteCopyLoop[E objfmt.Emitter](e mut E, pDst uint8, pSrc uint8, rem uint8, tmp uint8) {
+	let loop8 = e.Label()
+	let loop1 = e.Label()
+	let done = e.Label()
+	e.Place(loop8)
+	e.CompareImm(rem, 8)
+	e.JumpIf(objfmt.CondLt, loop1)
+	e.Load(tmp, pSrc, 0, 8, false)
+	e.Store(tmp, pDst, 0, 8)
+	e.ArithImm(objfmt.ArithAdd, pSrc, 8)
+	e.ArithImm(objfmt.ArithAdd, pDst, 8)
+	e.ArithImm(objfmt.ArithSub, rem, 8)
+	e.Jump(loop8)
+	e.Place(loop1)
+	e.CompareImm(rem, 0)
+	e.JumpIf(objfmt.CondLe, done)
+	e.Load(tmp, pSrc, 0, 1, false)
+	e.Store(tmp, pDst, 0, 1)
+	e.ArithImm(objfmt.ArithAdd, pSrc, 1)
+	e.ArithImm(objfmt.ArithAdd, pDst, 1)
+	e.ArithImm(objfmt.ArithSub, rem, 1)
+	e.Jump(loop1)
+	e.Place(done)
+}
+
+// Emits a loop calling ergo_desc_dup(elemDesc, ptr + i*stride) for count elements.
+// Expects [sp+ptrOff] = starting pointer, [sp+cntOff] = remaining count; clobbers both slots.
+func emitDupElemsLoop[E objfmt.Emitter](c mut Ctx, e mut E, elemDesc uint32, stride int, ptrOff int, cntOff int) {
+	let sp = stackReg(*e)
+	let dupSym = c.Obj.EnsureUndefSym("ergo_desc_dup")
+	let loop = e.Label()
+	let done = e.Label()
+	let t = scratch(*c, 0)
+	e.Place(loop)
+	e.Load(t, sp, cntOff, 8, true)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondLe, done)
+	e.AddrSym(c.regs.args[0], elemDesc, uint64(0))
+	e.Load(c.regs.args[1], sp, ptrOff, 8, false)
+	e.Call(dupSym)
+	e.Load(t, sp, ptrOff, 8, false)
+	e.ArithImm(objfmt.ArithAdd, t, stride)
+	e.Store(t, sp, ptrOff, 8)
+	e.Load(t, sp, cntOff, 8, true)
+	e.ArithImm(objfmt.ArithSub, t, 1)
+	e.Store(t, sp, cntOff, 8)
+	e.Jump(loop)
+	e.Place(done)
+}
+
+func emitStoreZeroSlice[E objfmt.Emitter](c Ctx, e mut E, dst int, baseOff int) {
+	let t = scratch(c, 0)
+	e.MoveImm(t, uint64(0))
+	storeFrom(c, e, dst, baseOff, t, 8)
+	storeFrom(c, e, dst, baseOff+8, t, 8)
+	storeFrom(c, e, dst, baseOff+16, t, 8)
+}
+
+func emitLen[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind == mir.KSlice || at.Kind == mir.KString {
+		let t = scratch(*c, 0)
+		loadTo(*c, e, t, ins.A, 8, 8, false)
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		return
+	}
+	if at.Kind == mir.KMap {
+		callRt(c, e, "ergo_map_len", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+		storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+		return
+	}
+	refuse(*c, "len", "len of \(at.Name) (kind \(at.Kind))")
+}
+
+func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KSlice {
+		return refuse(*c, "slice", "destination is \(dt.Name), not a slice")
+	}
+	let n = ins.Xs.Len()
+	if n == 0 {
+		emitStoreZeroSlice(*c, e, ins.D, 0)
+		return
+	}
+	let et = c.P.Types.Types[dt.Elem]
+	let stride = et.Size
+	let bytes = if stride == 0 { 1 } else { n * stride }
+	callRt(c, e, "ergo_rc_alloc", []rtArg{RtImm{uint64(bytes)}, RtImm{uint64(0)}, RtImm{uint64(0)}})
+	emitOomCheck(c, e, c.regs.rets[0])
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let t = scratch(*c, 0)
+	e.MoveImm(t, uint64(n))
+	storeFrom(*c, e, ins.D, 8, t, 8)
+	storeFrom(*c, e, ins.D, 16, t, 8)
+	let elemDesc = if et.Desc.Drop { try descSym(c, dt.Elem) } else { uint32(0) }
+	let base = c.regs.args[0]
+	loadTo(*c, e, base, ins.D, 0, 8, false)
+	for i, x in ins.Xs {
+		let elemOff = i * stride
+		let mut off = 0
+		for off < stride {
+			let w = chunk(stride - off)
+			loadTo(*c, e, t, x, off, w, false)
+			e.Store(t, base, elemOff+off, w)
+			off = off + w
+		}
+		if et.Desc.Drop {
+			e.AddrOf(c.regs.args[1], base, elemOff)
+			e.AddrSym(c.regs.args[0], elemDesc, uint64(0))
+			e.Call(c.Obj.EnsureUndefSym("ergo_desc_dup"))
+			loadTo(*c, e, base, ins.D, 0, 8, false)
+		}
+	}
+}
+
+func emitBoundsCheck[E objfmt.Emitter](c mut Ctx, e mut E, idxReg uint8, seqLocal int) {
+	let ln = c.regs.args[1]
+	loadTo(*c, e, ln, seqLocal, 8, 8, false)
+	e.Compare(idxReg, ln)
+	let ok = e.Label()
+	e.JumpIf(objfmt.CondLo, ok)
+	defect(c, e, "panic: runtime error: index out of range")
+	e.Place(ok)
+}
+
+func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KSlice && at.Kind != mir.KString {
+		return refuse(*c, "index", "index of \(at.Name) (kind \(at.Kind))")
+	}
+	let idx = c.regs.args[0]
+	loadTo(*c, e, idx, ins.B, 0, 8, true)
+	emitBoundsCheck(c, e, idx, ins.A)
+	let ptr = c.regs.args[1]
+	loadTo(*c, e, ptr, ins.A, 0, 8, false)
+	let t = scratch(*c, 0)
+	if at.Kind == mir.KString {
+		e.Arith(objfmt.ArithAdd, ptr, idx)
+		e.Load(t, ptr, 0, 1, false)
+		storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+		return
+	}
+	let et = c.P.Types.Types[at.Elem]
+	let stride = et.Size
+	if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, idx, t)
+	}
+	if stride > 0 {
+		e.Arith(objfmt.ArithAdd, ptr, idx)
+	}
+	let scalar = et.Kind == mir.KInt || et.Kind == mir.KUint || et.Kind == mir.KBool || et.Kind == mir.KFloat
+	if scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {
+		e.Load(t, ptr, 0, stride, et.Kind == mir.KInt)
+		storeFrom(*c, e, ins.D, 0, t, stride)
+		return
+	}
+	let mut off = 0
+	for off < stride {
+		let w = chunk(stride - off)
+		e.Load(t, ptr, off, w, false)
+		storeFrom(*c, e, ins.D, off, t, w)
+		off = off + w
+	}
+}
+
+func emitCloneSlice[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, elemTy int) fails NotEmitted {
+	let et = c.P.Types.Types[elemTy]
+	let stride = et.Size
+	let elemDesc = if et.Desc.Drop { try descSym(c, elemTy) } else { uint32(0) }
+	let empty = e.Label()
+	let done = e.Label()
+	let rLen = c.regs.args[0]
+	let t = scratch(*c, 0)
+	loadTo(*c, e, rLen, src, 8, 8, false)
+	e.CompareImm(rLen, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	if stride == 0 {
+		e.MoveImm(rLen, uint64(1))
+	} else if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, rLen, t)
+	}
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(0))
+	e.Call(c.Obj.EnsureUndefSym("ergo_rc_alloc"))
+	emitOomCheck(c, e, c.regs.rets[0])
+	let sp = stackReg(*e)
+	let spBytes = if et.Desc.Drop { 32 } else { 16 }
+	e.ArithImm(objfmt.ArithSub, sp, spBytes)
+	e.Store(c.regs.rets[0], sp, 0, 8)
+	if stride > 0 {
+		let pDst = c.regs.args[0]
+		let pSrc = c.regs.args[1]
+		let rem = c.regs.args[2]
+		e.Load(pDst, sp, 0, 8, false)
+		loadTo(*c, e, pSrc, src, 0, 8, false)
+		loadTo(*c, e, rem, src, 8, 8, false)
+		if stride > 1 {
+			e.MoveImm(t, uint64(stride))
+			e.Arith(objfmt.ArithMul, rem, t)
+		}
+		emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	}
+	if et.Desc.Drop {
+		e.Load(t, sp, 0, 8, false)
+		e.Store(t, sp, 8, 8)
+		loadTo(*c, e, t, src, 8, 8, false)
+		e.Store(t, sp, 16, 8)
+		emitDupElemsLoop(c, e, elemDesc, stride, 8, 16)
+	}
+	let t1 = scratch(*c, 1)
+	e.Load(t, sp, 0, 8, false)
+	loadTo(*c, e, t1, src, 8, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, spBytes)
+	storeFrom(*c, e, dst, 0, t, 8)
+	storeFrom(*c, e, dst, 8, t1, 8)
+	storeFrom(*c, e, dst, 16, t1, 8)
+	e.Jump(done)
+	e.Place(empty)
+	emitStoreZeroSlice(*c, e, dst, 0)
+	e.Place(done)
+}
+
+func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KSlice {
+		return refuse(*c, "setindex", "destination is \(dt.Name), not a slice")
+	}
+	if ins.C >= 0 && ins.C != ins.D {
+		copyBytes(*c, e, ins.D, ins.C, dt.Size)
+	}
+	let idx = c.regs.args[0]
+	loadTo(*c, e, idx, ins.B, 0, 8, true)
+	emitBoundsCheck(c, e, idx, ins.D)
+	// Preserve Ergo value semantics before post-RC uniqueness proofs exist:
+	// copy into a fresh block so aliased views never see the write.
+	try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
+	let et = c.P.Types.Types[dt.Elem]
+	let stride = et.Size
+	let ptr = c.regs.args[1]
+	let t = scratch(*c, 0)
+	loadTo(*c, e, idx, ins.B, 0, 8, true)
+	loadTo(*c, e, ptr, ins.D, 0, 8, false)
+	if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, idx, t)
+	}
+	if stride > 0 {
+		e.Arith(objfmt.ArithAdd, ptr, idx)
+	}
+	let mut off = 0
+	for off < stride {
+		let w = chunk(stride - off)
+		loadTo(*c, e, t, ins.A, off, w, false)
+		e.Store(t, ptr, off, w)
+		off = off + w
+	}
+	if et.Desc.Drop {
+		let elemDesc = try descSym(c, dt.Elem)
+		e.AddrSym(c.regs.args[0], elemDesc, uint64(0))
+		e.Call(c.Obj.EnsureUndefSym("ergo_desc_dup"))
+	}
+}
+
+func emitAppend[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KSlice {
+		return refuse(*c, "append", "source is \(at.Name), not a slice")
+	}
+	let et = c.P.Types.Types[at.Elem]
+	let elemDesc = try descSym(c, at.Elem)
+	// Pre-RC value semantics: dup A's block so ergo_slice_append takes its COW
+	// path and drops our extra ref; dup B if counted because append moves B in.
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+	if et.Desc.Drop {
+		callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{elemDesc}, RtAddr{ins.B}})
+	}
+	callRtSliceSret(c, e, "ergo_slice_append", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, RtAddr{ins.B}, RtImm{uint64(1)}})
+}
+
+func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	let loArg = if ins.B >= 0 { RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true} } else { RtImm{uint64(0)} }
+	let hiArg = if ins.C >= 0 { RtLocal{Local: ins.C, Off: 0, Width: 8, Signed: true} } else { RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false} }
+	if at.Kind == mir.KString {
+		callRt(c, e, "ergo_str_sub", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, loArg, hiArg})
+		storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+		storeFrom(*c, e, ins.D, 8, c.regs.rets[1], 8)
+		return
+	}
+	if at.Kind == mir.KSlice {
+		let elemDesc = try descSym(c, at.Elem)
+		callRtSliceSret(c, e, "ergo_slice_sub", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})
+		return
+	}
+	refuse(*c, "sub", "slice of \(at.Name) (kind \(at.Kind))")
+}
+
+func emitStrBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let op = ins.C
+	if op == mir.BAdd {
+		emitStrConcat(c, e, ins)
+		return
+	}
+	if op >= mir.BEq && op <= mir.BGe {
+		emitStrCmp(c, e, ins)
+		return
+	}
+	refuse(*c, "bin", "string operator \(op)")
+}
+
+func emitStrConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let empty = e.Label()
+	let done = e.Label()
+	let total = c.regs.args[0]
+	let lenB = scratch(*c, 0)
+	loadTo(*c, e, total, ins.A, 8, 8, false)
+	loadTo(*c, e, lenB, ins.B, 8, 8, false)
+	e.Arith(objfmt.ArithAdd, total, lenB)
+	e.CompareImm(total, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	let sp = stackReg(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	e.Store(total, sp, 8, 8)
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(0))
+	e.Call(c.Obj.EnsureUndefSym("ergo_rc_alloc"))
+	emitOomCheck(c, e, c.regs.rets[0])
+	e.Store(c.regs.rets[0], sp, 0, 8)
+	let pDst = c.regs.args[0]
+	let pSrc = c.regs.args[1]
+	let rem = c.regs.args[2]
+	let t = scratch(*c, 0)
+	e.Load(pDst, sp, 0, 8, false)
+	loadTo(*c, e, pSrc, ins.A, 0, 8, false)
+	loadTo(*c, e, rem, ins.A, 8, 8, false)
+	emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	loadTo(*c, e, pSrc, ins.B, 0, 8, false)
+	loadTo(*c, e, rem, ins.B, 8, 8, false)
+	emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	let t1 = scratch(*c, 1)
+	e.Load(t, sp, 0, 8, false)
+	e.Load(t1, sp, 8, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+	storeFrom(*c, e, ins.D, 8, t1, 8)
+	e.Jump(done)
+	e.Place(empty)
+	e.MoveImm(lenB, uint64(0))
+	storeFrom(*c, e, ins.D, 0, lenB, 8)
+	storeFrom(*c, e, ins.D, 8, lenB, 8)
+	e.Place(done)
+}
+
+func emitStrCmp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let op = ins.C
+	let pa = c.regs.args[0]
+	let pb = c.regs.args[1]
+	let rem = c.regs.args[2]
+	let b0 = scratch(*c, 0)
+	let b1 = scratch(*c, 1)
+	let keep = e.Label()
+	let loop = e.Label()
+	let tail = e.Label()
+	let decide = e.Label()
+	loadTo(*c, e, rem, ins.A, 8, 8, false)
+	loadTo(*c, e, b0, ins.B, 8, 8, false)
+	e.Compare(rem, b0)
+	e.JumpIf(objfmt.CondLo, keep)
+	e.Move(rem, b0)
+	e.Place(keep)
+	loadTo(*c, e, pa, ins.A, 0, 8, false)
+	loadTo(*c, e, pb, ins.B, 0, 8, false)
+	e.Place(loop)
+	e.CompareImm(rem, 0)
+	e.JumpIf(objfmt.CondEq, tail)
+	e.Load(b0, pa, 0, 1, false)
+	e.Load(b1, pb, 0, 1, false)
+	e.Compare(b0, b1)
+	e.JumpIf(objfmt.CondNe, decide)
+	e.ArithImm(objfmt.ArithAdd, pa, 1)
+	e.ArithImm(objfmt.ArithAdd, pb, 1)
+	e.ArithImm(objfmt.ArithSub, rem, 1)
+	e.Jump(loop)
+	e.Place(tail)
+	loadTo(*c, e, b0, ins.A, 8, 8, false)
+	loadTo(*c, e, b1, ins.B, 8, 8, false)
+	e.Compare(b0, b1)
+	e.Place(decide)
+	let cond = if op == mir.BEq {
+		objfmt.CondEq
+	} else if op == mir.BNe {
+		objfmt.CondNe
+	} else if op == mir.BLt {
+		objfmt.CondLo
+	} else if op == mir.BLe {
+		objfmt.CondLs
+	} else if op == mir.BGt {
+		objfmt.CondHi
+	} else {
+		objfmt.CondHs
+	}
+	e.SetIf(cond, b0)
+	storeFrom(*c, e, ins.D, 0, b0, 1)
+}
+
+func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.Xs.Len() != 2 {
+		return refuse(*c, "concat", "expected 2 slice arguments, got \(ins.Xs.Len())")
+	}
+	let a = ins.Xs[0]
+	let b = ins.Xs[1]
+	let at = typeOf(*c, a)
+	if at.Kind != mir.KSlice {
+		return refuse(*c, "concat", "concat of \(at.Name), not a slice")
+	}
+	let et = c.P.Types.Types[at.Elem]
+	let elemDesc = try descSym(c, at.Elem)
+	let emptyB = e.Label()
+	let done = e.Label()
+	let t = scratch(*c, 0)
+	loadTo(*c, e, t, b, 8, 8, false)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, emptyB)
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: a, Off: 0, Width: 8, Signed: false}})
+	if et.Desc.Drop {
+		let sp = stackReg(*e)
+		e.ArithImm(objfmt.ArithSub, sp, 16)
+		loadTo(*c, e, t, b, 0, 8, false)
+		e.Store(t, sp, 0, 8)
+		loadTo(*c, e, t, b, 8, 8, false)
+		e.Store(t, sp, 8, 8)
+		emitDupElemsLoop(c, e, elemDesc, et.Size, 0, 8)
+		e.ArithImm(objfmt.ArithAdd, sp, 16)
+	}
+	callRtSliceSret(c, e, "ergo_slice_append", ins.D, a, false, []rtArg{RtSym{elemDesc}, RtLocal{Local: b, Off: 0, Width: 8, Signed: false}, RtLocal{Local: b, Off: 8, Width: 8, Signed: false}})
+	e.Jump(done)
+	e.Place(emptyB)
+	if ins.D != a {
+		copyBytes(*c, e, ins.D, a, at.Size)
+	}
+	e.Place(done)
+}
+
+func emitStringBytes[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	callRt(c, e, "ergo_std_str_bytes", []rtArg{RtAddr{ins.D}, RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}})
+}
+
+func emitBytesText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	callRt(c, e, "ergo_std_bytes_text", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 16, Width: 8, Signed: false}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	storeFrom(*c, e, ins.D, 8, c.regs.rets[1], 8)
+}
+
+func emitBytesAppendStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	// Pass cap = len so ergo_std_append_str allocates a fresh buffer when n > 0
+	// and never mutates an aliased []byte view.
+	callRt(c, e, "ergo_std_append_str", []rtArg{RtAddr{ins.D}, RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 8, Width: 8, Signed: false}})
+}
+
+func emitBytesAppendFrom[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	callRt(c, e, "ergo_std_append_from", []rtArg{RtAddr{ins.D}, RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, RtLocal{Local: ins.A, Off: 8, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true}, RtLocal{Local: ins.C, Off: 0, Width: 8, Signed: true}})
+}
+
+func emitSliceMake[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KSlice {
+		return refuse(*c, "slicemake", "destination is \(dt.Name), not a slice")
+	}
+	let et = c.P.Types.Types[dt.Elem]
+	let stride = et.Size
+	let ok = e.Label()
+	let empty = e.Label()
+	let done = e.Label()
+	let rCap = c.regs.args[0]
+	let t = scratch(*c, 0)
+	loadTo(*c, e, rCap, ins.A, 0, 8, true)
+	e.CompareImm(rCap, 0)
+	e.JumpIf(objfmt.CondGe, ok)
+	defect(c, e, "panic: runtime error: makeslice: cap out of range")
+	e.Place(ok)
+	e.CompareImm(rCap, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	if stride == 0 {
+		e.MoveImm(rCap, uint64(1))
+	} else if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, rCap, t)
+	}
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(0))
+	e.Call(c.Obj.EnsureUndefSym("ergo_rc_alloc"))
+	emitOomCheck(c, e, c.regs.rets[0])
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	e.MoveImm(t, uint64(0))
+	storeFrom(*c, e, ins.D, 8, t, 8)
+	loadTo(*c, e, t, ins.A, 0, 8, true)
+	storeFrom(*c, e, ins.D, 16, t, 8)
+	e.Jump(done)
+	e.Place(empty)
+	emitStoreZeroSlice(*c, e, ins.D, 0)
+	e.Place(done)
+}
+
+func emitSliceClone[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KSlice {
+		return refuse(*c, "sliceclone", "destination is \(dt.Name), not a slice")
+	}
+	try emitCloneSlice(c, e, ins.D, ins.A, dt.Elem)
+}
+
+func emitSliceRepeat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KSlice {
+		return refuse(*c, "slicerepeat", "destination is \(dt.Name), not a slice")
+	}
+	let et = c.P.Types.Types[dt.Elem]
+	let stride = et.Size
+	let elemDesc = if et.Desc.Drop { try descSym(c, dt.Elem) } else { uint32(0) }
+	let ok = e.Label()
+	let empty = e.Label()
+	let done = e.Label()
+	let t = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	loadTo(*c, e, t, ins.B, 0, 8, true)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondGe, ok)
+	defect(c, e, "panic: slices.Repeat: count cannot be negative")
+	e.Place(ok)
+	loadTo(*c, e, t1, ins.A, 8, 8, false)
+	e.Arith(objfmt.ArithMul, t, t1)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	let sp = stackReg(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 32)
+	e.Store(t, sp, 24, 8)
+	e.Move(c.regs.args[0], t)
+	if stride == 0 {
+		e.MoveImm(c.regs.args[0], uint64(1))
+	} else if stride > 1 {
+		e.MoveImm(t1, uint64(stride))
+		e.Arith(objfmt.ArithMul, c.regs.args[0], t1)
+	}
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(0))
+	e.Call(c.Obj.EnsureUndefSym("ergo_rc_alloc"))
+	emitOomCheck(c, e, c.regs.rets[0])
+	e.Store(c.regs.rets[0], sp, 0, 8)
+	e.Store(c.regs.rets[0], sp, 8, 8)
+	loadTo(*c, e, t, ins.B, 0, 8, true)
+	e.Store(t, sp, 16, 8)
+	if stride > 0 {
+		let repLoop = e.Label()
+		let repDone = e.Label()
+		e.Place(repLoop)
+		e.Load(t, sp, 16, 8, true)
+		e.CompareImm(t, 0)
+		e.JumpIf(objfmt.CondLe, repDone)
+		let pDst = c.regs.args[0]
+		let pSrc = c.regs.args[1]
+		let rem = c.regs.args[2]
+		e.Load(pDst, sp, 8, 8, false)
+		loadTo(*c, e, pSrc, ins.A, 0, 8, false)
+		loadTo(*c, e, rem, ins.A, 8, 8, false)
+		if stride > 1 {
+			e.MoveImm(t, uint64(stride))
+			e.Arith(objfmt.ArithMul, rem, t)
+		}
+		emitByteCopyLoop(e, pDst, pSrc, rem, t)
+		e.Store(pDst, sp, 8, 8)
+		e.Load(t, sp, 16, 8, true)
+		e.ArithImm(objfmt.ArithSub, t, 1)
+		e.Store(t, sp, 16, 8)
+		e.Jump(repLoop)
+		e.Place(repDone)
+	}
+	if et.Desc.Drop {
+		e.Load(t, sp, 0, 8, false)
+		e.Store(t, sp, 8, 8)
+		e.Load(t, sp, 24, 8, false)
+		e.Store(t, sp, 16, 8)
+		emitDupElemsLoop(c, e, elemDesc, stride, 8, 16)
+	}
+	e.Load(t, sp, 0, 8, false)
+	e.Load(t1, sp, 24, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 32)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+	storeFrom(*c, e, ins.D, 8, t1, 8)
+	storeFrom(*c, e, ins.D, 16, t1, 8)
+	e.Jump(done)
+	e.Place(empty)
+	emitStoreZeroSlice(*c, e, ins.D, 0)
+	e.Place(done)
+}
+
+func emitSliceTakeAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	let at = typeOf(*c, ins.A)
+	if dt.Kind != mir.KTuple || dt.Fields.Len() != 2 || at.Kind != mir.KSlice {
+		return refuse(*c, "slicetakeat", "expected (elem, slice) tuple from slice")
+	}
+	let et = c.P.Types.Types[at.Elem]
+	let stride = et.Size
+	let elemOff = dt.Fields[0].Off
+	let restOff = dt.Fields[1].Off
+	let elemDesc = if et.Desc.Drop { try descSym(c, at.Elem) } else { uint32(0) }
+	let idx = c.regs.args[0]
+	loadTo(*c, e, idx, ins.B, 0, 8, true)
+	emitBoundsCheck(c, e, idx, ins.A)
+	let ptr = c.regs.args[1]
+	let t = scratch(*c, 0)
+	loadTo(*c, e, ptr, ins.A, 0, 8, false)
+	if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, idx, t)
+	}
+	if stride > 0 {
+		e.Arith(objfmt.ArithAdd, ptr, idx)
+	}
+	let mut off = 0
+	for off < stride {
+		let w = chunk(stride - off)
+		e.Load(t, ptr, off, w, false)
+		storeFrom(*c, e, ins.D, elemOff+off, t, w)
+		off = off + w
+	}
+	let empty = e.Label()
+	let done = e.Label()
+	let rLen = c.regs.args[0]
+	loadTo(*c, e, rLen, ins.A, 8, 8, false)
+	e.ArithImm(objfmt.ArithSub, rLen, 1)
+	e.CompareImm(rLen, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	let sp = stackReg(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 32)
+	e.Store(rLen, sp, 24, 8)
+	if stride == 0 {
+		e.MoveImm(rLen, uint64(1))
+	} else if stride > 1 {
+		e.MoveImm(t, uint64(stride))
+		e.Arith(objfmt.ArithMul, rLen, t)
+	}
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(0))
+	e.Call(c.Obj.EnsureUndefSym("ergo_rc_alloc"))
+	emitOomCheck(c, e, c.regs.rets[0])
+	e.Store(c.regs.rets[0], sp, 0, 8)
+	if stride > 0 {
+		let pDst = c.regs.args[0]
+		let pSrc = c.regs.args[1]
+		let rem = c.regs.args[2]
+		e.Load(pDst, sp, 0, 8, false)
+		loadTo(*c, e, pSrc, ins.A, 0, 8, false)
+		loadTo(*c, e, rem, ins.B, 0, 8, true)
+		if stride > 1 {
+			e.MoveImm(t, uint64(stride))
+			e.Arith(objfmt.ArithMul, rem, t)
+		}
+		emitByteCopyLoop(e, pDst, pSrc, rem, t)
+		// Advance pSrc past the removed element (stride bytes) and copy tail.
+		e.ArithImm(objfmt.ArithAdd, pSrc, stride)
+		e.Load(rem, sp, 24, 8, false)
+		loadTo(*c, e, t, ins.B, 0, 8, true)
+		e.Arith(objfmt.ArithSub, rem, t)
+		if stride > 1 {
+			e.MoveImm(t, uint64(stride))
+			e.Arith(objfmt.ArithMul, rem, t)
+		}
+		emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	}
+	if et.Desc.Drop {
+		e.Load(t, sp, 0, 8, false)
+		e.Store(t, sp, 8, 8)
+		e.Load(t, sp, 24, 8, false)
+		e.Store(t, sp, 16, 8)
+		emitDupElemsLoop(c, e, elemDesc, stride, 8, 16)
+	}
+	let t1 = scratch(*c, 1)
+	e.Load(t, sp, 0, 8, false)
+	e.Load(t1, sp, 24, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 32)
+	storeFrom(*c, e, ins.D, restOff, t, 8)
+	storeFrom(*c, e, ins.D, restOff+8, t1, 8)
+	storeFrom(*c, e, ins.D, restOff+16, t1, 8)
+	e.Jump(done)
+	e.Place(empty)
+	emitStoreZeroSlice(*c, e, ins.D, restOff)
+	e.Place(done)
+}
+
+func emitSliceGrow[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let ok = e.Label()
+	let t = scratch(*c, 0)
+	loadTo(*c, e, t, ins.B, 0, 8, true)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondGe, ok)
+	defect(c, e, "panic: strings.Builder.Grow: negative count")
+	e.Place(ok)
+	if ins.D != ins.A {
+		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
+	}
+}
+
+// SeqRefusesInvalidTargets: emitSeq refuses non-slice destinations on OSlice
+// and OSetIndex, and accepts valid string len/index/cmp in an ELF image.
+law SeqRefusesInvalidTargets() {
+	let t = mir.NewTable()
+	let badF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  0,
+		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+	}
+	let mut refused = false
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
+	case NotEmitted:
+		refused = true
+		[]byte{}
+	}
+	let okF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TBool, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLen, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  0,
+		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+	}
+	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0}) catch {
+	case NotEmitted:
+		return false
+	}
+	refused && okImg.Len() > 0
 }

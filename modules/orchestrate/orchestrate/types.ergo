@@ -106,7 +106,7 @@ law UnitStatusNameRoundTrips(s UnitStatus) {
 	ParseUnitStatus(UnitStatusName(s)) == option.Some[UnitStatus]{Value: s}
 }
 
-// Unit is the projected state of one orchestrated work unit: its owner (the actor that opened it or took it over), the receipt kinds its verdict requires, its lane path and branch as facts, and the head it was accepted or landed at.
+// Unit is the projected state of one orchestrated work unit: its owner (the actor that opened it or took it over), the receipt kinds its verdict requires, its lane path and branch as facts, the head it was accepted or landed at, its Done law, round and working phase, and, when a land was observed rather than made here, the commit that holds its head on the default branch.
 type Unit {
 	Key       UnitKey,
 	Owner     string,
@@ -118,6 +118,10 @@ type Unit {
 	Head      option.Option[string],
 	CreatedAt string,
 	UpdatedAt string,
+	Law       option.Option[string],
+	Round     int,
+	Phase     UnitPhase,
+	Landed    option.Option[string],
 }
 
 // Receipt is one run of a check for a unit: its kind, the command, the head it ran at, its exit code and exit lines.
@@ -293,6 +297,8 @@ type State {
 	NextEventID        int,
 	Commands           Map[CommandID, Command],
 	Sessions           Map[string, Session],
+	Edges              Map[EdgeKey, Edge],
+	Signals            Map[SignalKey, Signal],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -315,5 +321,7 @@ func EmptyState() State {
 		NextEventID:        1,
 		Commands:           Map[CommandID, Command]{},
 		Sessions:           Map[string, Session]{},
+		Edges:              Map[EdgeKey, Edge]{},
+		Signals:            Map[SignalKey, Signal]{},
 	}
 }

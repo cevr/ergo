@@ -19,6 +19,8 @@
 // std is the folder "std" in DIR or a folder above it, else above the
 // working folder.
 
+import compiler/check/modcheck
+import compiler/contentmap
 import compiler/nb2
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
@@ -134,7 +136,7 @@ func failureText(t mir.Table, ty int, v interp.V) string {
 }
 
 func main() needs os.Ambient | go.Foreign {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			refuse("usage: nb2run DIR [ARGS...]")

@@ -5,7 +5,6 @@ import compiler/check/load
 import compiler/check/lowerfacts
 import compiler/check/task
 import compiler/check/types
-import compiler/contentmap
 import compiler/driver
 import compiler/report
 import compiler/syntax
@@ -34,7 +33,7 @@ type Report { Checked bool, Packages []string, WaveCount uint32, Revision string
 // (load.OutsideUnits), each typed with the packages it reads (load.TypeAt)
 // and diagnosed by every pass (Diags). strict and environ key the
 // revision's actions; threads binds on up to that many tasks.
-func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	let (r, _) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)
 	r
 }
@@ -42,7 +41,7 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 // CheckLoaded is Check with the program it loaded: the checked packages,
 // the bootstrap std packages and every std package their imports reach,
 // as load.LoadAll made it (no package when a file does not parse).
-func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	try checkWith(store, workDir, stdDir, strict, environ, threads, false)
 }
 
@@ -57,7 +56,7 @@ test CheckLoadedReportsAsCheckDoes {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
-	let (plain, loaded, pkgs) = with context { fs.Files: mem } { bothReportsOf("/ws", "./app") }
+	let (plain, loaded, pkgs) = with context { fs.Files: mem, Expander: NoDerives } { bothReportsOf("/ws", "./app") }
 	assert strings.Contains(plain, "unknownName")
 	assert loaded == plain
 	assert pkgs > 0
@@ -71,7 +70,7 @@ func reportText(r Report) string {
 	out
 }
 
-func bothReportsOf(workDir string, target string) (string, string, int) needs fs.Files {
+func bothReportsOf(workDir string, target string) (string, string, int) needs fs.Files | Expander {
 	let st = driver.Discover(workDir, []string{target}) catch {
 	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return ("", "", 0)
@@ -90,7 +89,7 @@ func bothReportsOf(workDir string, target string) (string, string, int) needs fs
 // CheckFacts is Check with each checked package's facts for the lowering
 // in Facts: a line of lowerfacts.Lines after its package's folder as the
 // check displays it.
-func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	let (r, _) = try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
 	r
 }
@@ -109,7 +108,7 @@ type Pkg { Path string, Dir string, Files []Source }
 // it loaded.
 type Diagnosed { Findings [][]Finding, Facts []string, Prog load.Program }
 
-func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	let mut pkgs = []Pkg{}
 	let mut rawDeps = [][]uint32{}
 	for u in 0..int(store.PkgCount) {
@@ -198,7 +197,7 @@ func ParseFinding(parsed syntax.Parsed, disp string) Finding {
 // (load.TypeAt) and diagnosed by every pass (Diags); its findings display
 // its files from workDir. A package that is not diagnosed is only loaded,
 // for the packages that read it. threads binds on up to that many tasks.
-func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files {
+func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files | Expander {
 	let mut units = []load.Unit{}
 	let mut userSet = Map[string, bool]{}
 	for p in pkgs {
@@ -218,10 +217,10 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 	}
 	let bootstrapCount = units.Len()
 	let (pext, pforeign) = PreludeTables(units, threads)
-	let mut expanded = []contentmap.Expanded{}
+	let mut expanded = []Expanded{}
 	for p in pkgs {
 		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
-		let x = contentmap.ExpandUnit(load.Unit{
+		let x = ExpandUnit(load.Unit{
 			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(p.Path), PkgPath: p.Path},
 			Files: bFiles,
 			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
@@ -291,7 +290,7 @@ type typedPkg { facts []string, findings []Finding }
 // typePkg types the program's i-th loaded package (load.TypeAt) and
 // diagnoses it by every pass (Diags), with its facts for the lowering
 // when withFacts; path names a finding past its files.
-func typePkg(prog load.Program, i int, path string, expanded []contentmap.Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool) typedPkg {
+func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool) typedPkg {
 	let ui = prog.Units[i]
 	let typed = load.TypeAt(prog, i)
 	let mut facts = []string{}

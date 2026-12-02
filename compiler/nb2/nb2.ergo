@@ -13,7 +13,7 @@ import fs
 // Check is the program compiler/check loads for the packages targets
 // (folders relative to root) of the module at root, std read from std:
 // as ergo check loads one, through fs.Files only.
-func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused needs fs.Files {
+func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused needs fs.Files | modcheck.Expander {
 	let st = driver.Discover(root, targets) catch {
 	case driver.DiscoverError as e:
 		return fromcheck.Refused{Why: "check: discover " + e.Reason}
@@ -38,7 +38,7 @@ func Check(root string, std string, targets []string) load.Program fails fromche
 // Compile is the mir program of the package rootPath's function entry
 // (and everything it calls), checked from root as Check does, its
 // externs bound by std's native.externs.
-func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files {
+func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files | modcheck.Expander {
 	let p = try Check(root, std, targets)
 	// The extern table: std's native.externs (none without std).
 	let text = if std == "" { "" } else {
