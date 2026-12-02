@@ -846,3 +846,248 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 		assert nativeObs(st2, out2, err2, false) == want
 	}
 }
+
+test EmitSeqMapAtBoundsDefectsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let mII = mir.MapOf(&t, mir.TInt, mir.TInt)
+	let slI = mir.SliceOf(&t, mir.TInt)
+	let u8 = mir.Int(&t, 1, false)
+	let mkProg = func(locals []int, code []mir.Ins, strs []string) mir.Program {
+		let f = mir.Func{
+			Name:        "Main",
+			Params:      1,
+			Locals:      locals,
+			Result:      mir.TInt,
+			Fails:       []int{},
+			Code:        code,
+			Labels:      0,
+			MutArgs:     []bool{false},
+			SSA:         false,
+			LabelParams: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
+		}
+		mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	// Shrunk fuzz program (4 ops): OMapLit empty map then OMapKeyAt(0).
+	let pKeyEmpty0 = mkProg([]int{mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OMapLit, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.OMapKeyAt, 3, 1, 2, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, []string{})
+	// Sibling: OMapValAt(0) on empty map.
+	let pValEmpty0 = mkProg([]int{mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OMapLit, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.OMapValAt, 3, 1, 2, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, []string{})
+	// Negative index on empty map: OMapKeyAt(-1) and OMapValAt(-1).
+	let pKeyNeg = mkProg([]int{mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OMapLit, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: -1},
+		mkIns(mir.OMapKeyAt, 3, 1, 2, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, []string{})
+	let pValNeg = mkProg([]int{mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OMapLit, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: -1},
+		mkIns(mir.OMapValAt, 3, 1, 2, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, []string{})
+	// Non-empty 1-entry map indexed at len (1): OMapKeyAt(1) and OMapValAt(1).
+	let pKeyAtLen = mkProg([]int{mir.TInt, mir.TInt, mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+		mir.Ins{..mkIns(mir.OMapLit, 3, -1, -1, -1), Xs: []int{1, 2}},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 1},
+		mkIns(mir.OMapKeyAt, 5, 3, 4, -1),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	}, []string{})
+	let pValAtLen = mkProg([]int{mir.TInt, mir.TInt, mir.TInt, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+		mir.Ins{..mkIns(mir.OMapLit, 3, -1, -1, -1), Xs: []int{1, 2}},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 1},
+		mkIns(mir.OMapValAt, 5, 3, 4, -1),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	}, []string{})
+	// Emptied map (put then delete -> non-NULL with tombstone at slot 0, len 0).
+	let pKeyTombstone = mkProg([]int{mir.TInt, mir.TInt, mir.TInt, mII, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+		mir.Ins{..mkIns(mir.OMapLit, 3, -1, -1, -1), Xs: []int{1, 2}},
+		mkIns(mir.OMapDelete, 4, 3, 1, -1),
+		mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+		mkIns(mir.OMapKeyAt, 6, 4, 5, -1),
+		mkIns(mir.ORet, -1, 6, -1, -1),
+	}, []string{})
+	let pValTombstone = mkProg([]int{mir.TInt, mir.TInt, mir.TInt, mII, mII, mir.TInt, mir.TInt}, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+		mir.Ins{..mkIns(mir.OMapLit, 3, -1, -1, -1), Xs: []int{1, 2}},
+		mkIns(mir.OMapDelete, 4, 3, 1, -1),
+		mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+		mkIns(mir.OMapValAt, 6, 4, 5, -1),
+		mkIns(mir.ORet, -1, 6, -1, -1),
+	}, []string{})
+	// Empty map find/has/delete/next all stay safe and agree with interp.
+	let pEmptyOps = mkProg([]int{mir.TInt, mII, mir.TInt, mir.TBool, mir.TInt, mII, mir.TInt, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OMapLit, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 42},
+		mkIns(mir.OMapHas, 3, 1, 2, -1),
+		mkIns(mir.OMapGet, 4, 1, 2, -1),
+		mkIns(mir.OMapDelete, 5, 1, 2, -1),
+		mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 0},
+		mkIns(mir.OMapNext, 7, 5, 6, -1),
+		mkIns(mir.OLen, 8, 5, -1, -1),
+		mkIns(mir.OBin, 8, 8, 4, mir.BAdd),
+		mkIns(mir.OBin, 8, 8, 7, mir.BAdd),
+		mkIns(mir.ORet, -1, 8, -1, -1),
+	}, []string{})
+	// Slice and string index at exact len (and empty at 0).
+	let pSliceAtLen = mkProg([]int{mir.TInt, mir.TInt, mir.TInt, slI, mir.TInt, mir.TInt}, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+		mir.Ins{..mkIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{1, 2}},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 2},
+		mkIns(mir.OIndex, 5, 3, 4, -1),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	}, []string{})
+	let pSliceEmpty0 = mkProg([]int{mir.TInt, slI, mir.TInt, mir.TInt}, []mir.Ins{
+		mkIns(mir.OSlice, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.OIndex, 3, 1, 2, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	}, []string{})
+	let pStrAtLen = mkProg([]int{mir.TInt, mir.TString, mir.TInt, u8, mir.TInt}, []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 2},
+		mkIns(mir.OIndex, 3, 1, 2, -1),
+		mkIns(mir.OConv, 4, 3, -1, -1),
+		mkIns(mir.ORet, -1, 4, -1, -1),
+	}, []string{"ab"})
+	let pStrEmpty0 = mkProg([]int{mir.TInt, mir.TString, mir.TInt, u8, mir.TInt}, []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mkIns(mir.OIndex, 3, 1, 2, -1),
+		mkIns(mir.OConv, 4, 3, -1, -1),
+		mkIns(mir.ORet, -1, 4, -1, -1),
+	}, []string{""})
+	let names = []string{
+		"seq_map_key_empty0", "seq_map_val_empty0",
+		"seq_map_key_neg", "seq_map_val_neg",
+		"seq_map_key_atlen", "seq_map_val_atlen",
+		"seq_map_key_tomb", "seq_map_val_tomb",
+		"seq_slice_atlen", "seq_slice_empty0",
+		"seq_str_atlen", "seq_str_empty0",
+	}
+	let progs = []mir.Program{
+		pKeyEmpty0, pValEmpty0,
+		pKeyNeg, pValNeg,
+		pKeyAtLen, pValAtLen,
+		pKeyTombstone, pValTombstone,
+		pSliceAtLen, pSliceEmpty0,
+		pStrAtLen, pStrEmpty0,
+	}
+	let wants = []string{
+		"panic: runtime error: index out of range [0] with length 0",
+		"panic: runtime error: index out of range [0] with length 0",
+		"panic: runtime error: index out of range [-1]",
+		"panic: runtime error: index out of range [-1]",
+		"panic: runtime error: index out of range [1] with length 1",
+		"panic: runtime error: index out of range [1] with length 1",
+		"panic: runtime error: index out of range [0] with length 0",
+		"panic: runtime error: index out of range [0] with length 0",
+		"panic: runtime error: index out of range [2] with length 2",
+		"panic: runtime error: index out of range [0] with length 0",
+		"panic: runtime error: index out of range [2] with length 2",
+		"panic: runtime error: index out of range [0] with length 0",
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for i, name in names {
+			let p = progs[i]
+			let (st, o, e) = try runNativeRt(name, p, rt)
+			assert nativeObs(st, o, e, false) == "defect"
+			assert firstStderrLine(e) == interpDefectLine(p)
+			assert firstStderrLine(e) == wants[i]
+		}
+		let (stOk, oOk, eOk) = try runNativeRt("seq_map_empty_ops", pEmptyOps, rt)
+		assert nativeObs(stOk, oOk, eOk, false) == interpObs(pEmptyOps)
+		assert interpObs(pEmptyOps) == "int:-1"
+	}
+}
+
+test EmitSeqRuneConvAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let i32 = mir.Int(&t, 4, true)
+	let u8 = mir.Int(&t, 1, false)
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt,    // 0: argc
+			i32, i32, i32, i32, i32, i32, i32, // 1..7: 'A', 0xE9, 0x20AC, 0x1F600, -1, 0xD800, 0x110000
+			u8,          // 8: 'Z' (90)
+			mir.TString, mir.TString, mir.TString, mir.TString, // 9..12
+			mir.TString, mir.TString, mir.TString, mir.TString, // 13..16
+			mir.TString, // 17: acc
+		},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 65},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 233},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 8364},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 128512},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: -1},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 55296},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 1114112},
+			mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 90},
+			mkIns(mir.OConv, 9, 1, -1, -1),
+			mkIns(mir.OConv, 10, 2, -1, -1),
+			mkIns(mir.OConv, 11, 3, -1, -1),
+			mkIns(mir.OConv, 12, 4, -1, -1),
+			mkIns(mir.OConv, 13, 5, -1, -1),
+			mkIns(mir.OConv, 14, 6, -1, -1),
+			mkIns(mir.OConv, 15, 7, -1, -1),
+			mkIns(mir.OConv, 16, 8, -1, -1),
+			mkIns(mir.OBin, 17, 9, 10, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 11, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 12, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 13, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 14, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 15, mir.BAdd),
+			mkIns(mir.OBin, 17, 17, 16, mir.BAdd),
+			mkIns(mir.ORet, -1, 17, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_rune_conv", p, rt)
+		assert nativeObs(st, out, err, true) == want
+		assert want == "str:Aé€😀���Z"
+	}
+}
+
+

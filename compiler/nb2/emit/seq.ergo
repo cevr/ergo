@@ -43,6 +43,8 @@ func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try emitSub(c, e, ins)
 	} else if op == mir.OBin {
 		try emitStrBin(c, e, ins)
+	} else if op == mir.OConv {
+		try emitConvToStr(c, e, ins)
 	} else if op == mir.OExt && ins.S == "concat" {
 		try emitSliceConcat(c, e, ins)
 	} else if op == mir.OStringBytes {
@@ -490,10 +492,43 @@ func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	if at.Kind == mir.KSlice {
 		let elemDesc = try TypeDescSym(c, at.Elem)
-		try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+		if ins.C >= 0 {
+			let inLen = e.Label()
+			let done = e.Label()
+			let t0 = scratch(*c, 0)
+			let t1 = scratch(*c, 1)
+			loadTo(*c, e, t0, ins.C, 0, 8, true)
+			loadTo(*c, e, t1, ins.A, 8, 8, false)
+			e.Compare(t0, t1)
+			e.JumpIf(objfmt.CondLe, inLen)
+			try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+			e.Jump(done)
+			e.Place(inLen)
+			try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+			e.Place(done)
+			return
+		}
+		try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
 		return
 	}
 	refuse(*c, "sub", "slice of \(at.Name) (kind \(at.Kind))")
+}
+
+func emitConvToStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let ft = typeOf(*c, ins.A)
+	let tt = typeOf(*c, ins.D)
+	if tt.Kind != mir.KString {
+		return refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")
+	}
+	if ft.Kind == mir.KString {
+		copyBytes(*c, e, ins.D, ins.A, tt.Size)
+		return
+	}
+	if ft.Kind == mir.KInt || ft.Kind == mir.KUint {
+		try callC(c, e, rtSym(c, "ergo_std_rune_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: ft.Size, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})
+		return
+	}
+	refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")
 }
 
 func emitStrBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -1028,6 +1063,15 @@ func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string)
 	}
 	let dt = typeOf(*c, ins.D)
 	try callC(c, e, rtSym(c, symbol), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.B, Off: 0, Width: 8, Signed: true}}, NoResult)
+	let ok = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondNe, ok)
+	try callC(c, e, rtSym(c, "ergo_map_len"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.Move(c.regs.args[1], c.regs.rets[0])
+	loadTo(*c, e, c.regs.args[0], ins.B, 0, 8, true)
+	let oobSym = try ensureIndexOobSym(c)
+	e.Call(oobSym)
+	e.Place(ok)
 	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
 }
 
