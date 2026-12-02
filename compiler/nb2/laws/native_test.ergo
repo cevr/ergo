@@ -1,0 +1,44 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import os
+
+let onNativeHost = context needs os.TestAmbient {
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// NativeRouteExecutesAndCatchesFalse: RunNative compiles a wrapped law with
+// compiler/nb2/emit.Linked into an ELF64 binary, runs it under prlimit, and
+// returns NativeHolds when every case is true and NativeDisagree with the
+// exact failing case index when a case returns false.
+test NativeRouteExecutesAndCatchesFalse {
+	let tab = mir.NewTable()
+	let idBool = mir.Func{
+		Name:        "test.IdBool",
+		Params:      1,
+		Locals:      []int{mir.TBool},
+		Result:      mir.TBool,
+		Fails:       []int{},
+		Code:        []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0}
+	let (rPass, rFail) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(1)}}, [][]byte{}, dir, "nb2_laws_pass")
+		let p2 = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(0)}}, [][]byte{}, dir, "nb2_laws_fail")
+		(p1, p2)
+	}
+	assert rPass.Status == NativeHolds && rFail.Status == NativeDisagree && rFail.FailCase == 1
+}

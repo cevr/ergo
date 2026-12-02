@@ -1,0 +1,684 @@
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/footprint
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import exec
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// VHolds, VRefused, and VDisagree are the per-law oracle verdict kinds.
+let VHolds = 0
+let VRefused = 1
+let VDisagree = 2
+
+// DefaultStepBudget is the interpreter instruction cap per law case.
+let DefaultStepBudget = 2000000
+
+// Options configures law execution over a loaded program.
+type Options {
+	Seed        uint64,
+	SeededCases int,
+	StepBudget  int,
+	NativeDir   string,
+	RuntimeObjs [][]byte,
+	RunNative   bool,
+}
+
+// DefaultOptions returns the standard deterministic law oracle options.
+func DefaultOptions(nativeDir string) Options {
+	Options{
+		Seed:        uint64(1),
+		SeededCases: DefaultSeededCases,
+		StepBudget:  DefaultStepBudget,
+		NativeDir:   nativeDir,
+		RuntimeObjs: [][]byte{},
+		RunNative:   true,
+	}
+}
+
+// LawResult records the interp and native verdicts for one top-level law.
+type LawResult {
+	Pkg          string,
+	Name         string,
+	Exhaustive   bool,
+	CasesRun     int,
+	InterpStatus int,
+	InterpWhy    string,
+	Input        string,
+	NativeStatus int,
+	NativeWhy    string,
+	NativeInput  string,
+}
+
+// CauseCount is one refusal cause and how many laws hit it.
+type CauseCount {
+	Cause string,
+	Count int,
+}
+
+// Summary aggregates verdicts and refusal causes across all eligible laws.
+type Summary {
+	Total          int,
+	Holds          int,
+	Refused        int,
+	Disagree       int,
+	NativeHolds    int,
+	NativeRefused  int,
+	NativeDisagree int,
+	RefusalCauses  []CauseCount,
+	NativeCauses   []CauseCount,
+	Results        []LawResult,
+}
+
+type candidate {
+	pkg           string,
+	pkgIdx        int,
+	fnIdx         int,
+	name          string,
+	pnames        []string,
+	hasParamWhere bool,
+}
+
+type judgedProgram {
+	prog       mir.Program,
+	plan       InputPlan,
+	paramTypes []int,
+}
+
+func nameText(p syntax.Parsed, n dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, n) {
+	case syntax.Name as nm:
+		syntax.TokText(p, nm.Tok)
+	case _:
+		""
+	}
+}
+
+func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
+}
+
+func hasContextInNode(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
+	let tr = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KContextLit {
+			return true
+		}
+		if kd == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, x)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && nameText(p, ce.Fun) == "with" {
+				return true
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+func isOpParam(d load.Typed, t dense.ID[store.TKey]) bool {
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		return isOpParam(d, store.OperandsOf(s, t)[0])
+	}
+	if k == store.KNamed {
+		let nm = store.TypeNameText(s, store.ArgOf(s, t))
+		for r in d.K.Recs {
+			if r.Name == nm && r.Op {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func inspectLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) ([]string, bool) {
+	let mut names = []string{}
+	let mut hasWhere = false
+	match dense.Unpack(params) {
+	case option.Some as pl:
+		match syntax.ViewOf(p.Tree, pl.Value) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as fd:
+					if dense.Unpack(fd.Where) != option.None {
+						hasWhere = true
+					}
+					let n = syntax.Len(fd.Names)
+					if n == 0 {
+						names = names.Append("")
+					}
+					for j in 0..n {
+						names = names.Append(nameText(p, syntax.Item(p.Tree, fd.Names, j)))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	(names, hasWhere)
+}
+
+func selectLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
+	let fp = footprint.Of(d.S, d.K, d.T)
+	let mut out = []candidate{}
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl {
+			continue
+		}
+		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
+		if ld.Equation || ld.Rewrite || ld.Quant >= 0 {
+			continue
+		}
+		if dense.Unpack(ld.Reach) != option.None || dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
+			continue
+		}
+		let body = match dense.Unpack(ld.Body) {
+		case option.Some as b:
+			b.Value
+		case option.None:
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+			continue
+		}
+		let n = ops.Len() - 3
+		if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
+			continue
+		}
+		if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
+			continue
+		}
+		if footprint.Caps(fp, i).Len() > 0 || hasContextInNode(p, body) {
+			continue
+		}
+		let mut capParam = false
+		for pi in 0..n {
+			if isOpParam(d, ops[pi]) {
+				capParam = true
+				break
+			}
+		}
+		if capParam {
+			continue
+		}
+		let (pnames, hasWhere) = inspectLawParams(p, ld.Params)
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nameText(p, f.Name), pnames: pnames, hasParamWhere: hasWhere})
+	}
+	out
+}
+
+func collectPkgRefinements(refs mut Map[string, facts.Refinement], pkgPath string, d load.Typed) {
+	let mut s = d.S
+	for r in facts.Refinements(&s, d.K) {
+		match r.R {
+		case option.Some as rf:
+			let nm = nameText(d.K.Parsed[r.File], r.Name)
+			if nm != "" {
+				*refs = (*refs).Put(pkgPath+"."+nm, rf.Value)
+			}
+		case option.None:
+		}
+	}
+}
+
+func collectCandidates(loaded Loaded) ([]candidate, Map[string, facts.Refinement]) {
+	let mut targetSet = Map[string, bool]{}
+	for t in loaded.Targets {
+		targetSet = targetSet.Put(t, true)
+	}
+	let mut refs = Map[string, facts.Refinement]{}
+	let mut cands = []candidate{}
+	for i, dep in loaded.Program.Loaded {
+		if targetSet.Get(dep.Path) == option.None {
+			continue
+		}
+		let typed = load.TypeAt(loaded.Program, i)
+		collectPkgRefinements(&refs, dep.Path, typed)
+		for c in selectLaws(typed, dep.Path, i) {
+			cands = cands.Append(c)
+		}
+	}
+	(cands, refs)
+}
+
+func causeKey(why string) string {
+	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
+		return why
+	}
+	if strings.HasPrefix(why, "name: ") {
+		return if strings.Contains(why, "(global") { "name: a package-level value (global)" } else { "name: unresolved name" }
+	}
+	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
+		return "type: named type is no record or union"
+	}
+	if strings.HasPrefix(why, "try: failure ") {
+		return "try: failure not in fails row"
+	}
+	if strings.HasPrefix(why, "extern: no native.externs row for ") {
+		return "extern: no native.externs row"
+	}
+	if strings.HasPrefix(why, "call: unresolved selector") {
+		return "call: unresolved selector"
+	}
+	let mut out = strings.NewBuilder()
+	for i in 0..why.Len() {
+		let c = why[i]
+		if c >= '0' && c <= '9' {
+			out.WriteString("N")
+			continue
+		}
+		out.WriteString(why[i : i+1])
+		if out.Len() > 64 {
+			break
+		}
+	}
+	out.String()
+}
+
+func callInterp(prog mir.Program, args []interp.V, steps int) interp.Result {
+	let mut m = interp.New(prog, steps)
+	interp.Call(&m, prog.Entry, args)
+}
+
+func isInterpRefusal(r interp.Result) bool {
+	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")
+}
+
+func isInterpDisagree(r interp.Result) bool {
+	if r.Kind == interp.RDefect {
+		return strings.HasPrefix(r.Msg, "panic: ")
+	}
+	if r.Kind == interp.RFail {
+		return true
+	}
+	r.V.N == 0
+}
+
+func interpDisagreeWhy(r interp.Result) string {
+	if r.Kind == interp.RDefect {
+		return "interp defect: " + r.Msg
+	}
+	if r.Kind == interp.RFail {
+		return "interp unexpected failure"
+	}
+	"interp returned false"
+}
+
+func trimProgram(loaded Loaded, rootPath string) load.Program {
+	let p = loaded.Program
+	let mut byPath = Map[string, int]{}
+	for i, d in p.Loaded {
+		if byPath.Get(d.Path) == option.None {
+			byPath = byPath.Put(d.Path, i)
+		}
+	}
+	let mut queue = []string{rootPath, "prelude", "option", "collections", "core"}
+	for r in loaded.Rows {
+		if r.Package != "" {
+			queue = queue.Append(r.Package)
+		}
+	}
+	let mut keep = Map[string, bool]{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let cur = queue[qi]
+		qi = qi + 1
+		if keep.Get(cur) != option.None {
+			continue
+		}
+		match byPath.Get(cur) {
+		case option.Some as idx:
+			keep = keep.Put(cur, true)
+			for imp in store.ImportPaths(p.Loaded[idx.Value].S) {
+				if keep.Get(imp) == option.None {
+					queue = queue.Append(imp)
+				}
+			}
+		case option.None:
+		}
+	}
+	let mut deps = []expr.Dep{}
+	let mut units = []int{}
+	for i, d in p.Loaded {
+		if keep.Get(d.Path) != option.None {
+			deps = deps.Append(d)
+			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
+		}
+	}
+	load.Program{Loaded: deps, Units: units}
+}
+
+func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, refs Map[string, facts.Refinement], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+	let base = LawResult{
+		Pkg:          cand.pkg,
+		Name:         cand.name,
+		Exhaustive:   false,
+		CasesRun:     0,
+		InterpStatus: VRefused,
+		InterpWhy:    "",
+		Input:        "",
+		NativeStatus: VRefused,
+		NativeWhy:    "no link",
+		NativeInput:  "",
+	}
+	if cand.hasParamWhere {
+		return (LawResult{..base, InterpWhy: "law: parameter where clause", NativeWhy: "law: parameter where clause"}, option.None)
+	}
+	// Pre-screen the law body once against the shared Pb typing cache so
+	// laws whose own body is refused do not re-type the package via Program.
+	let _ = fromcheck.Func(pbCache, cand.pkgIdx, cand.fnIdx, []int{}) catch {
+	case fromcheck.Refused as rf:
+		let k = causeKey(rf.Why)
+		return (LawResult{..base, InterpWhy: k, NativeWhy: k}, option.None)
+	}
+	let prog = fromcheck.Program(trimmed, cand.pkg, cand.name, loaded.Rows) catch {
+	case fromcheck.Refused as rf:
+		let k = causeKey(rf.Why)
+		return (LawResult{..base, InterpWhy: k, NativeWhy: k}, option.None)
+	}
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid"}, option.None)
+		}
+	}
+	let entry = prog.Funcs[prog.Entry]
+	let mut paramTypes = []int{}
+	for pi in 0..entry.Params {
+		paramTypes = paramTypes.Append(entry.Locals[pi])
+	}
+	let (plan, planErr) = PlanInputs(prog.Types, refs, cand.pkg+"."+cand.name, paramTypes, opts.Seed, opts.SeededCases)
+	if planErr != "" {
+		return (LawResult{..base, InterpWhy: planErr, NativeWhy: planErr}, option.None)
+	}
+	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
+	let mut ran = 0
+	for args in plan.Cases {
+		ran = ran + 1
+		let r = callInterp(prog, args, steps)
+		if isInterpRefusal(r) {
+			let k = causeKey(r.Msg)
+			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, NativeWhy: k}, option.None)
+		}
+		if isInterpDisagree(r) {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, args, func(trial []interp.V) bool {
+				isInterpDisagree(callInterp(prog, trial, steps))
+			})
+			let smallR = callInterp(prog, small, steps)
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    interpDisagreeWhy(smallR),
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "interp disagreed",
+				},
+				option.None,
+			)
+		}
+		let rs = callInterp(ssa, args, steps)
+		if isInterpDisagree(rs) || isInterpRefusal(rs) {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, args, func(trial []interp.V) bool {
+				let tr = callInterp(ssa, trial, steps)
+				isInterpDisagree(tr) || isInterpRefusal(tr)
+			})
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    "ssa differs from pre-ssa: " + interpDisagreeWhy(rs),
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "ssa disagreed",
+				},
+				option.None,
+			)
+		}
+	}
+	(
+		LawResult{
+			..base,
+			Exhaustive:   plan.Exhaustive,
+			CasesRun:     ran,
+			InterpStatus: VHolds,
+		},
+		option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}},
+	)
+}
+
+func bumpCause(m Map[string, int], k string) Map[string, int] {
+	let prev = match m.Get(k) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		0
+	}
+	m.Put(k, prev+1)
+}
+
+func sortedCauses(m Map[string, int]) []CauseCount {
+	let mut out = []CauseCount{}
+	for k, v in m {
+		out = out.Append(CauseCount{Cause: k, Count: v})
+	}
+	slices.SortFunc(out, func(a CauseCount, b CauseCount) int {
+		if a.Count != b.Count {
+			return b.Count - a.Count
+		}
+		if a.Cause < b.Cause {
+			return -1
+		}
+		if a.Cause > b.Cause {
+			return 1
+		}
+		0
+	})
+}
+
+func summarize(results []LawResult) Summary {
+	let mut holds = 0
+	let mut refused = 0
+	let mut disagree = 0
+	let mut nHolds = 0
+	let mut nRefused = 0
+	let mut nDisagree = 0
+	let mut causes = Map[string, int]{}
+	let mut nCauses = Map[string, int]{}
+	for r in results {
+		if r.InterpStatus == VHolds {
+			holds = holds + 1
+		} else if r.InterpStatus == VRefused {
+			refused = refused + 1
+			causes = bumpCause(causes, r.InterpWhy)
+		} else {
+			disagree = disagree + 1
+		}
+		if r.NativeStatus == VHolds {
+			nHolds = nHolds + 1
+		} else if r.NativeStatus == VRefused {
+			nRefused = nRefused + 1
+			nCauses = bumpCause(nCauses, r.NativeWhy)
+		} else {
+			nDisagree = nDisagree + 1
+		}
+	}
+	Summary{
+		Total:          results.Len(),
+		Holds:          holds,
+		Refused:        refused,
+		Disagree:       disagree,
+		NativeHolds:    nHolds,
+		NativeRefused:  nRefused,
+		NativeDisagree: nDisagree,
+		RefusalCauses:  sortedCauses(causes),
+		NativeCauses:   sortedCauses(nCauses),
+		Results:        results,
+	}
+}
+
+// RunLoaded judges every eligible top-level law in loaded.Targets through
+// fromcheck, mir-interp (pre-SSA and verified SSA), and the native route.
+func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
+	let (cands, refs) = collectCandidates(loaded)
+	let mut pbCache = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pbCache, loaded.Rows)
+	let mut lastPkg = ""
+	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut results = []LawResult{}
+	for i, c in cands {
+		if c.pkg != lastPkg {
+			trimmed = trimProgram(loaded, c.pkg)
+			lastPkg = c.pkg
+		}
+		let (r0, jpOpt) = judgeInterp(loaded, &pbCache, trimmed, refs, c, opts)
+		let mut r = r0
+		if opts.RunNative {
+			match jpOpt {
+			case option.Some as jp:
+				let nr = RunNative(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, opts.RuntimeObjs, opts.NativeDir, "law_\(i)")
+				if nr.Status == NativeHolds {
+					r.NativeStatus = VHolds
+					r.NativeWhy = ""
+				} else if nr.Status == NativeRefused {
+					r.NativeStatus = VRefused
+					r.NativeWhy = nr.Why
+				} else {
+					r.NativeStatus = VDisagree
+					r.NativeWhy = nr.Why
+					if nr.FailCase >= 0 && nr.FailCase < jp.Value.plan.Cases.Len() {
+						r.NativeInput = FormatArgs(jp.Value.prog.Types, c.pnames, jp.Value.paramTypes, jp.Value.plan.Cases[nr.FailCase])
+					}
+				}
+			case option.None:
+			}
+		}
+		results = results.Append(r)
+	}
+	summarize(results)
+}
+
+// RunLoadedInterp judges every eligible top-level law on mir-interp only
+// (native counts as refused "no link"), requiring no filesystem write or exec
+// capability for in-memory law tests.
+func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+	let (cands, refs) = collectCandidates(loaded)
+	let mut pbCache = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pbCache, loaded.Rows)
+	let mut lastPkg = ""
+	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut results = []LawResult{}
+	for c in cands {
+		if c.pkg != lastPkg {
+			trimmed = trimProgram(loaded, c.pkg)
+			lastPkg = c.pkg
+		}
+		let (r, _) = judgeInterp(loaded, &pbCache, trimmed, refs, c, opts)
+		results = results.Append(r)
+	}
+	summarize(results)
+}
+
+// FormatFound returns one FOUND line per interp or native disagreement with its
+// smallest failing input.
+func FormatFound(s Summary) string {
+	let mut b = strings.NewBuilder()
+	for r in s.Results {
+		if r.InterpStatus == VDisagree {
+			b.WriteString("FOUND \(r.Pkg).\(r.Name) interp: \(r.InterpWhy) input=\(r.Input)\n")
+		}
+		if r.NativeStatus == VDisagree {
+			b.WriteString("FOUND \(r.Pkg).\(r.Name) native: \(r.NativeWhy) input=\(r.NativeInput)\n")
+		}
+	}
+	b.String()
+}
+
+// ScoreboardLine formats the scoreboard line carried in NOTICE messages.
+func ScoreboardLine(s Summary) string {
+	"holds \(s.Holds) of \(s.Total) (interp), \(s.NativeHolds) of \(s.Total) (native)"
+}
+
+// FormatReport renders FOUND lines, refusal counts by cause, and the summary
+// lines ("laws holds H refused R disagree D of N" and native).
+func FormatReport(s Summary) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(FormatFound(s))
+	for c in s.RefusalCauses {
+		b.WriteString("refused\t\(c.Count)\t\(c.Cause)\n")
+	}
+	for c in s.NativeCauses {
+		b.WriteString("native\trefused\t\(c.Count)\t\(c.Cause)\n")
+	}
+	b.WriteString("laws holds \(s.Holds) refused \(s.Refused) disagree \(s.Disagree) of \(s.Total)\n")
+	b.WriteString("native laws holds \(s.NativeHolds) refused \(s.NativeRefused) disagree \(s.NativeDisagree) of \(s.Total)\n")
+	b.String()
+}
+
+// FalseLawReportsDisagreeWithInput: a deliberately false top-level law is
+// reported as disagree with its smallest failing input, while a true finite
+// law is exhaustively verified and counted as holds.
+law FalseLawReportsDisagreeWithInput() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "law AlwaysTrue(b bool) { b || !b }\n\nlaw DeliberatelyFalse(n int) { n < 5 }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let rep = FormatReport(sum)
+	if sum.Total != 2 || sum.Holds != 1 || sum.Refused != 0 || sum.Disagree != 1 {
+		return false
+	}
+	let mut foundTrue = false
+	let mut foundFalse = false
+	for r in sum.Results {
+		if r.Name == "AlwaysTrue" && r.InterpStatus == VHolds && r.Exhaustive && r.CasesRun == 2 {
+			foundTrue = true
+		}
+		if r.Name == "DeliberatelyFalse" && r.InterpStatus == VDisagree && r.Input == "(n=5)" {
+			foundFalse = true
+		}
+	}
+	foundTrue && foundFalse && strings.Contains(rep, "FOUND demo/demo.DeliberatelyFalse interp: interp returned false input=(n=5)") && strings.Contains(rep, "laws holds 1 refused 0 disagree 1 of 2")
+}

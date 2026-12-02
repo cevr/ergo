@@ -35,6 +35,7 @@ import compiler/nb2
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
+import compiler/nb2/laws
 import compiler/nb2/mir
 import compiler/nativert
 import compiler/nb2/rc
@@ -49,7 +50,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -77,7 +78,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
 	}
-	fs.Writes.WriteFile(root + "/ergo.mod", "module \(module)\n") catch {
+	fs.Writes.WriteFile(root+"/ergo.mod", "module \(module)\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot write ergo.mod"}
 	}
@@ -249,7 +250,7 @@ func mainFailRow(src string) []string {
 	if at < 0 {
 		return []string{}
 	}
-	let mut row = src[at+18:src.Len()]
+	let mut row = src[at+18 : src.Len()]
 	row = row[0:strings.Index(row, " {")]
 	let nd = strings.Index(row, " needs ")
 	if nd >= 0 {
@@ -275,11 +276,11 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			case fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot make \(pdir)"}
 			}
-			let mut text = strings.ReplaceAll(p.Text, "import prog/", "import agree/" + e.name + "/")
+			let mut text = strings.ReplaceAll(p.Text, "import prog/", "import agree/"+e.name+"/")
 			if e.result == "main" {
 				text = strings.ReplaceAll(text, "func main()", "func Run()")
 			}
-			try write(pdir + "/" + filepath.Base(pdir) + ".ergo", text)
+			try write(pdir+"/"+filepath.Base(pdir)+".ergo", text)
 		}
 		imports.WriteString("import agree/\(e.name)\n")
 		if e.result == "main" {
@@ -308,8 +309,8 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
 	let main = "import io\nimport os\n" + imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
-	try write(dir + "/ergo.mod", "module agree\n")
-	try write(dir + "/main.ergo", main)
+	try write(dir+"/ergo.mod", "module agree\n")
+	try write(dir+"/main.ergo", main)
 }
 
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner | modcheck.Expander {
@@ -327,7 +328,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 			if eq <= 0 {
 				return usage()
 			}
-			let path = args[i+1][eq+1:args[i+1].Len()]
+			let path = args[i+1][eq+1 : args[i+1].Len()]
 			let src = fs.Files.ReadFile(path) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
@@ -353,7 +354,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 		for p in e.pkgs {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
-		try write(dir + "/" + e.name + ".ergo", all.String())
+		try write(dir+"/"+e.name+".ergo", all.String())
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
 		case fromcheck.Refused as r:
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
@@ -365,8 +366,8 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
-	try write(dir + "/manifest.txt", manifest.String())
-	try goRoute(dir + "/goroute", es)
+	try write(dir+"/manifest.txt", manifest.String())
+	try goRoute(dir+"/goroute", es)
 }
 
 // runtimeObjects is compiler/nativert's freestanding runtime compiled with
@@ -543,7 +544,7 @@ func causeKey(why string) string {
 			out.WriteString("N")
 			continue
 		}
-		out.WriteString(why[i:i+1])
+		out.WriteString(why[i : i+1])
 		if out.Len() > 60 {
 			break
 		}
@@ -552,7 +553,7 @@ func causeKey(why string) string {
 }
 
 func bump(m Map[string, int], k string, n int) Map[string, int] {
-	m.Put(k, countOf(m, k) + n)
+	m.Put(k, countOf(m, k)+n)
 }
 
 // gap lowers every function of every package of the program rooted at
@@ -634,7 +635,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 			if verbose {
 				io.Stdout.Println(line)
 			}
-			ws = ws.Append(line[strings.Index(line, "\t")+1:line.Len()])
+			ws = ws.Append(line[strings.Index(line, "\t")+1 : line.Len()])
 		}
 		why = why.Put(path, ws)
 	}
@@ -650,7 +651,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 				lowered = lowered + countOf(low, path)
 				total = total + countOf(low, path) + ws.Value.Len()
 				for w in ws.Value {
-					causes = bump(causes, laneOf(w) + "\t" + causeKey(w), 1)
+					causes = bump(causes, laneOf(w)+"\t"+causeKey(w), 1)
 					lanes = bump(lanes, laneOf(w), 1)
 				}
 			case option.None:
@@ -683,6 +684,66 @@ func countOf(m Map[string, int], k string) int {
 	}
 }
 
+func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Writes | io.Stdout | exec.Runner | modcheck.Expander {
+	let mut stdDir = ""
+	let mut nativeDir = ""
+	let mut seed uint64 = uint64(1)
+	let mut seededCases = laws.DefaultSeededCases
+	let mut targets = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-std" && i+1 < args.Len() {
+			stdDir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-native-dir" && i+1 < args.Len() {
+			nativeDir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-seed" && i+1 < args.Len() {
+			let s = strconv.Atoi(args[i+1]) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return usage()
+			}
+			seed = uint64(s)
+			i = i + 2
+		} else if args[i] == "-cases" && i+1 < args.Len() {
+			let c = strconv.Atoi(args[i+1]) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return usage()
+			}
+			seededCases = c
+			i = i + 2
+		} else if strings.HasPrefix(args[i], "-") {
+			return usage()
+		} else {
+			targets = targets.Append(args[i])
+			i = i + 1
+		}
+	}
+	if targets.Len() == 0 {
+		return usage()
+	}
+	let workDir = os.Process.Getwd() catch {
+	case os.NoWorkdir:
+		"."
+	}
+	let loaded = laws.LoadPackages(workDir, stdDir, targets) catch {
+	case laws.LoadError as e:
+		return os.Exit{Code: 1, Message: "nb2 laws: " + e.Why}
+	}
+	let rt = if nativeDir != "" { try runtimeObjects(nativeDir + "/rt") } else { [][]byte{} }
+	let opts = laws.Options{
+		..laws.DefaultOptions(nativeDir),
+		Seed:        seed,
+		SeededCases: seededCases,
+		RuntimeObjs: rt,
+	}
+	let sum = laws.RunLoaded(loaded, opts)
+	io.Stdout.Print(laws.FormatReport(sum))
+	if sum.Disagree > 0 || sum.NativeDisagree > 0 {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
@@ -697,6 +758,8 @@ func main() fails os.Exit needs os.Ambient {
 			try gap(args[1:args.Len()])
 		} else if args[0] == "runtime" && args.Len() == 3 && args[1] == "-o" {
 			let _ = try runtimeObjects(args[2])
+		} else if args[0] == "laws" {
+			try runLaws(args[1:args.Len()])
 		} else {
 			return usage()
 		}
