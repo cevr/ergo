@@ -149,7 +149,13 @@ let OCallValue = uint8(163)
 // ops: POLY in Call (182..193, append only)
 // ops: SEQ in Call (194..199, append only)
 
-// Rc: counts (inserted by rc/ on the SSA form). None yet.
+// Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
+// SEQ's rc/ pass, which defines their operands and semantics
+// (interp/seq.ergo) and their roles in ssa.ergo.
+let ODup = uint8(200)
+let ODrop = uint8(201)
+let OShare = uint8(202)
+let OIsUnique = uint8(203)
 // ops: CORE in Rc (210..214, append only)
 // ops: POLY in Rc (215..219, append only)
 // ops: SEQ in Rc (220..227, append only)
