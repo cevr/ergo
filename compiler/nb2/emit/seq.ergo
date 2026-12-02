@@ -45,6 +45,22 @@ func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try emitSliceTakeAt(c, e, ins)
 	} else if op == mir.OSliceGrow {
 		emitSliceGrow(c, e, ins)
+	} else if op == mir.OMapLit {
+		try emitMapLit(c, e, ins)
+	} else if op == mir.OMapHas {
+		try emitMapHas(c, e, ins)
+	} else if op == mir.OMapGet {
+		try emitMapGet(c, e, ins)
+	} else if op == mir.OMapPut {
+		try emitMapPut(c, e, ins)
+	} else if op == mir.OMapDelete {
+		try emitMapDelete(c, e, ins)
+	} else if op == mir.OMapNext {
+		try emitMapNext(c, e, ins)
+	} else if op == mir.OMapKeyAt {
+		try emitMapAt(c, e, ins, "ergo_map_key_at")
+	} else if op == mir.OMapValAt {
+		try emitMapAt(c, e, ins, "ergo_map_val_at")
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E2: sequences)")
 	}
@@ -933,6 +949,142 @@ func emitSliceGrow[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	if ins.D != ins.A {
 		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
 	}
+}
+
+func mapKeyDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if lt.Kind != mir.KString && lt.Desc.Drop {
+		return refuse(*c, "map", "map key descriptor for \(lt.Name) needs custom hash/equal (E3: typedesc)")
+	}
+	try descSym(c, ty)
+}
+
+func emitCopyFromPtr[E objfmt.Emitter](c Ctx, e mut E, dst int, ptrReg uint8, n int) {
+	let t = scratch(c, 0)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		e.Load(t, ptrReg, off, w, false)
+		storeFrom(c, e, dst, off, t, w)
+		off = off + w
+	}
+}
+
+func emitMapLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KMap {
+		return refuse(*c, "maplit", "destination is \(dt.Name), not a map")
+	}
+	if ins.Xs.Len()%2 != 0 {
+		return refuse(*c, "maplit", "odd operand count \(ins.Xs.Len())")
+	}
+	if ins.Xs.Len() == 0 {
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(0))
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		return
+	}
+	let kDesc = try mapKeyDescSym(c, dt.Elem)
+	let vDesc = try descSym(c, dt.Value)
+	let kt = c.P.Types.Types[dt.Elem]
+	let vt = c.P.Types.Types[dt.Value]
+	callRt(c, e, "ergo_map_make", []rtArg{RtSym{kDesc}, RtSym{vDesc}, RtImm{uint64(ins.Xs.Len() / 2)}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let mut i = 0
+	for i+1 < ins.Xs.Len() {
+		let k = ins.Xs[i]
+		let v = ins.Xs[i+1]
+		if kt.Desc.Drop {
+			callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{kDesc}, RtAddr{k}})
+		}
+		if vt.Desc.Drop {
+			callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{vDesc}, RtAddr{v}})
+		}
+		callRt(c, e, "ergo_map_put", []rtArg{RtLocal{Local: ins.D, Off: 0, Width: 8, Signed: false}, RtSym{kDesc}, RtSym{vDesc}, RtAddr{k}, RtAddr{v}})
+		storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+		i = i + 2
+	}
+}
+
+func emitMapHas[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "maphas", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_map_find", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	e.CompareImm(c.regs.rets[0], 0)
+	let t = scratch(*c, 0)
+	e.SetIf(objfmt.CondNe, t)
+	storeFrom(*c, e, ins.D, 0, t, 1)
+}
+
+func emitMapGet[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapget", "source is \(at.Name), not a map")
+	}
+	let dt = typeOf(*c, ins.D)
+	callRt(c, e, "ergo_map_find", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	let missing = e.Label()
+	let done = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, missing)
+	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	e.Jump(done)
+	e.Place(missing)
+	zeroRange(*c, e, ins.D, 0, dt.Size)
+	e.Place(done)
+}
+
+func emitMapPut[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapput", "source is \(at.Name), not a map")
+	}
+	let kDesc = try mapKeyDescSym(c, at.Elem)
+	let vDesc = try descSym(c, at.Value)
+	let kt = c.P.Types.Types[at.Elem]
+	let vt = c.P.Types.Types[at.Value]
+	// Pre-RC value semantics: dup m so ergo_map_put takes its COW path and
+	// drops our extra reference, leaving any aliased map untouched.
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+	if kt.Desc.Drop {
+		callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{kDesc}, RtAddr{ins.B}})
+	}
+	if vt.Desc.Drop {
+		callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{vDesc}, RtAddr{ins.C}})
+	}
+	callRt(c, e, "ergo_map_put", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtSym{kDesc}, RtSym{vDesc}, RtAddr{ins.B}, RtAddr{ins.C}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapDelete[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapdelete", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+	callRt(c, e, "ergo_map_delete", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapNext[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapnext", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_map_next", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, symbol, "source is \(at.Name), not a map")
+	}
+	let dt = typeOf(*c, ins.D)
+	callRt(c, e, symbol, []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true}})
+	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
 }
 
 // SeqRefusesInvalidTargets: emitSeq refuses non-slice destinations on OSlice

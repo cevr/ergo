@@ -130,6 +130,36 @@
       "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
       "rule": "OSliceMake rejects negative capacity with Go's makeslice defect.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-mapget-missing-zero-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapGet",
+      "from": "\te.Place(missing)\n\tzeroRange(*c, e, ins.D, 0, dt.Size)\n",
+      "to": "\te.Place(missing)\n",
+      "rule": "OMapGet zeroes the destination when ergo_map_find returns NULL.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-mapput-cow-dup-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapPut",
+      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
+      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-maphas-cond-inverted",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapHas",
+      "from": "\te.SetIf(objfmt.CondNe, t)\n",
+      "to": "\te.SetIf(objfmt.CondEq, t)\n",
+      "rule": "OMapHas returns true iff ergo_map_find returns non-NULL.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
     }
   ]
 }

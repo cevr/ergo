@@ -460,3 +460,117 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 		assert interpObs(pNegMake) == "defect"
 	}
 }
+
+test EmitSeqMapsAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let recP = mkRecType(&t, "MapVal", []mir.Field{
+		mir.Field{Name: "A", T: mir.TInt, Off: 0},
+		mir.Field{Name: "B", T: mir.TInt, Off: 0},
+	})
+	let mRecT = mir.MapOf(&t, mir.TInt, recP)
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	let mStrT = mir.MapOf(&t, mir.TString, mir.TInt)
+	let chkT = mkRecType(&t, "MapChk", []mir.Field{
+		mir.Field{Name: "OrigA", T: mir.TInt, Off: 0},
+		mir.Field{Name: "CopyA", T: mir.TInt, Off: 0},
+		mir.Field{Name: "MissA", T: mir.TInt, Off: 0},
+		mir.Field{Name: "HasK", T: mir.TBool, Off: 0},
+		mir.Field{Name: "LenM", T: mir.TInt, Off: 0},
+		mir.Field{Name: "FirstK", T: mir.TString, Off: 0},
+		mir.Field{Name: "FirstV", T: mir.TInt, Off: 0},
+	})
+	// Part 1: Map[int, MapVal] — empty lit, put 10->(1,2), 20->(3,4), COW copy c = m,
+	// put 10->(99,88) on c (m[10] stays (1,2)!), delete 20 from c, get missing key 99 -> (0,0).
+	// Part 2: Map[string, int] (using heap-allocated strings from OBytesText) —
+	// lit{"a": 10, "b": 20}, overwrite "a"->99 (keeps "a" first), delete "a", re-put "a"->77 ("b" is now first!),
+	// read first entry via OMapNext(0) + OMapKeyAt + OMapValAt -> ("b", 20).
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, // 0: argc
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 1..8 consts
+			recP, recP, recP,             // 9: (1,2), 10: (3,4), 11: (99,88)
+			mRecT, mRecT,                 // 12: m, 13: c
+			recP, recP, recP,             // 14: m[10], 15: c[10], 16: c[99] (missing -> zero)
+			mir.TInt, mir.TInt, mir.TInt, // 17: OrigA, 18: CopyA, 19: MissA
+			mir.TBool, mir.TInt,          // 20: HasK (c has 20? false), 21: LenM (len(m)==2)
+			mir.TString, mir.TString, bsT, bsT, mir.TString, mir.TString, // 22..27: heap "a", "b"
+			mStrT, mStrT, mStrT, mStrT,                                   // 28: ms0, 29: ms1, 30: ms2, 31: ms3
+			mir.TInt, mir.TInt, mir.TString, mir.TInt,                    // 32: 0, 33: nextIdx, 34: firstK, 35: firstV
+			chkT, chkT, mir.TBool, mir.TInt,                              // 36: got, 37: want, 38: eq, 39: ret
+		},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 10},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 20},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 99},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 2},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 4},
+			mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 88},
+			mir.Ins{..mkIns(mir.ORec, 9, -1, -1, -1), Xs: []int{4, 5}},
+			mir.Ins{..mkIns(mir.ORec, 10, -1, -1, -1), Xs: []int{6, 7}},
+			mir.Ins{..mkIns(mir.ORec, 11, -1, -1, -1), Xs: []int{3, 8}},
+			// Empty map lit -> NULL, then put 10->(1,2), 20->(3,4)
+			mkIns(mir.OMapLit, 12, -1, -1, -1),
+			mkIns(mir.OMapPut, 12, 12, 1, 9),
+			mkIns(mir.OMapPut, 12, 12, 2, 10),
+			// Copy c = m, overwrite 10->(99,88), delete 20
+			mkIns(mir.OMove, 13, 12, -1, -1),
+			mkIns(mir.OMapPut, 13, 13, 1, 11),
+			mkIns(mir.OMapDelete, 13, 13, 2, -1),
+			mkIns(mir.OMapGet, 14, 12, 1, -1),
+			mkIns(mir.OMapGet, 15, 13, 1, -1),
+			mkIns(mir.OMapGet, 16, 13, 3, -1),
+			mkIns(mir.OField, 17, 14, 0, -1),
+			mkIns(mir.OField, 18, 15, 0, -1),
+			mkIns(mir.OField, 19, 16, 0, -1),
+			mkIns(mir.OMapHas, 20, 13, 2, -1),
+			mkIns(mir.OLen, 21, 12, -1, -1),
+			// Heap strings "a" and "b" (valid RC headers)
+			mkIns(mir.OStr, 22, 0, -1, -1),
+			mkIns(mir.OStr, 23, 1, -1, -1),
+			mkIns(mir.OStringBytes, 24, 22, -1, -1),
+			mkIns(mir.OStringBytes, 25, 23, -1, -1),
+			mkIns(mir.OBytesText, 26, 24, -1, -1),
+			mkIns(mir.OBytesText, 27, 25, -1, -1),
+			mir.Ins{..mkIns(mir.OMapLit, 28, -1, -1, -1), Xs: []int{26, 1, 27, 2}},
+			mkIns(mir.OMapPut, 29, 28, 26, 3),
+			mkIns(mir.OMapDelete, 30, 29, 26, -1),
+			mkIns(mir.OMapPut, 31, 30, 26, 8),
+			mir.Ins{..mkIns(mir.OConst, 32, -1, -1, -1), K: 0},
+			mkIns(mir.OMapNext, 33, 31, 32, -1),
+			mkIns(mir.OMapKeyAt, 34, 31, 33, -1),
+			mkIns(mir.OMapValAt, 35, 31, 33, -1),
+			// Check all 7 observed fields against expected values!
+			mir.Ins{..mkIns(mir.ORec, 36, -1, -1, -1), Xs: []int{17, 18, 19, 20, 21, 34, 35}},
+			mir.Ins{..mkIns(mir.OConst, 38, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.ORec, 37, -1, -1, -1), Xs: []int{4, 3, 32, 38, 5, 23, 2}},
+			mkIns(mir.OBin, 38, 36, 37, mir.BEq),
+			mkIns(mir.OBranch, -1, 38, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 35, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 39, -1, -1, -1), K: -1},
+			mkIns(mir.ORet, -1, 39, -1, -1),
+		},
+		Labels:  2,
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("seq_maps", p, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:20"
+	}
+}
