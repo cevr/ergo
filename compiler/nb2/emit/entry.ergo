@@ -341,6 +341,15 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 	e.Place(ok)
 }
 
+// handleShown is how runtime/v1's report shows a field holding a runtime
+// handle or a secret (sync.Ref, queue.Queue, config.Redacted): its type's
+// name without package or type arguments, never what it holds.
+func handleShown(name string) string {
+	let br = strings.Index(name, "[")
+	let base = if br < 0 { name } else { name[0:br] }
+	base[strings.LastIndex(base, ".")+1:base.Len()]
+}
+
 // exitReport writes os.Exit's Message and a newline when it is not empty
 // and sets the status to its Code, or, for a Code outside 1..125 and
 // 129..192, writes why and sets 1.
@@ -421,21 +430,7 @@ func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int
 		writeText(c, e, 2, "false", write)
 		e.Place(done)
 	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
-		let dSym = try TypeDescSym(c, ty)
-		e.AddrSym(r.args[0], dSym, uint64(0))
-		e.AddrOf(r.args[1], base, at)
-		e.AddrOf(r.args[2], r.frame, -32)
-		e.MoveImm(r.args[3], uint64(32))
-		e.Call(rtSym(c, "ergo_desc_format"))
-		let okLen = e.Label()
-		e.CompareImm(r.rets[0], 32)
-		e.JumpIf(objfmt.CondLe, okLen)
-		e.MoveImm(r.rets[0], uint64(32))
-		e.Place(okLen)
-		e.Move(r.args[2], r.rets[0])
-		e.AddrOf(r.args[1], r.frame, -32)
-		e.MoveImm(r.args[0], uint64(2))
-		e.Call(write)
+		writeText(c, e, 2, "<" + handleShown(lt.Name) + ">", write)
 	} else {
 		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
 	}

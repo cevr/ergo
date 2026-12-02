@@ -1162,6 +1162,18 @@
       "killers": [
         "compiler/nb2/emit:EmitSeqCapAgreesWithInterpAndRC"
       ]
+    },
+    {
+      "name": "emit-entry-handle-shown-qualified",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "handleShown",
+      "from": "\tbase[strings.LastIndex(base, \".\")+1:base.Len()]\n",
+      "to": "\tbase\n",
+      "rule": "A report shows a handle or secret field by its type's bare name (<Ref>, <Redacted>), as runtime/v1's report does.",
+      "killers": [
+        "compiler/nb2/emit:HandlesInAReportShowTheirTypeName"
+      ]
     }
   ]
 }

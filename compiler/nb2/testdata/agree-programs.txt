@@ -73,3 +73,7 @@ failorder=compiler/nb2/emit/testdata/failorder.ergo
 ifacewidths=compiler/nb2/emit/testdata/ifacewidths.ergo
 refmix=compiler/nb2/emit/testdata/refmix.ergo
 closlate=compiler/nb2/emit/testdata/closlate.ergo
+refagg=compiler/nb2/emit/testdata/refagg.ergo
+refowed=compiler/nb2/emit/testdata/refowed.ergo
+qwrap=compiler/nb2/emit/testdata/qwrap.ergo
+handlereport=compiler/nb2/emit/testdata/handlereport.ergo

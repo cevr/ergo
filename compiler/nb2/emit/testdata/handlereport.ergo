@@ -1,0 +1,12 @@
+// handlereport: an unhandled failure whose record holds a sync.Ref, a
+// queue.Queue and a config.Redacted: the report shows each by its type's
+// name (<Ref> <Queue> <Redacted>), never what it holds.
+import sync
+import queue
+import config
+
+type Bad { r sync.Ref[int], q queue.Queue[string], s config.Redacted[int], n int }
+
+func main() fails Bad {
+	return Bad{r: sync.NewRef(3), q: queue.New[string](2), s: config.NewRedacted(4), n: 5}
+}
