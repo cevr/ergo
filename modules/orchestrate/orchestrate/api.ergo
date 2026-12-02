@@ -18,16 +18,18 @@ type UnitOpenInput {
 
 // ReceiptRecordInput records one run of a check for the unit (repo, run, id): its kind, the command, the head it ran at, its exit code and exit lines.
 type ReceiptRecordInput {
-	CommandID CommandID,
-	Actor     string,
-	Repo      string,
-	Run       string,
-	ID        string,
-	Kind      string,
-	Command   string,
-	Head      string,
-	ExitCode  int,
-	ExitLines string,
+	CommandID  CommandID,
+	Actor      string,
+	Repo       string,
+	Run        string,
+	ID         string,
+	Kind       string,
+	Command    string,
+	Head       string,
+	ExitCode   int,
+	ExitLines  string,
+	Tree       json.Optional[string],
+	DurationMs json.Optional[int],
 }
 
 // UnitStateInput names the unit (repo, run, id) to read.
@@ -55,13 +57,18 @@ type UnitCloseInput {
 	ID        string,
 }
 
-// CommitmentAddInput registers a new tracked commitment.
+// CommitmentAddInput registers a new tracked commitment, of the run (repo, run) when it names one, with its JSON object document meta (source, quote, rank, prerequisites).
 type CommitmentAddInput {
 	CommandID CommandID,
 	Actor     string,
 	ID        string,
 	Title     string,
 	Kind      string,
+	Repo      json.Optional[string],
+	Run       json.Optional[string],
+	Meta      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // CommitmentAssignInput assigns an open or assigned commitment to an owner and lane.
@@ -96,7 +103,7 @@ type CommitmentListInput {
 	Owner  json.Optional[string],
 }
 
-// QueueUpsertInput inserts or replaces a prioritized queue entry by key.
+// QueueUpsertInput inserts or replaces a prioritized queue entry by key, in the queue of session when it names one, with its JSON object document meta (owner, who, at, after, on, choices).
 type QueueUpsertInput {
 	CommandID CommandID,
 	Actor     string,
@@ -106,6 +113,10 @@ type QueueUpsertInput {
 	Body      string,
 	Status    string,
 	Tags      []string,
+	Session   json.Optional[string],
+	Meta      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QueueRemoveInput deletes an existing queue entry by key.
@@ -115,12 +126,13 @@ type QueueRemoveInput {
 	Key       string,
 }
 
-// QueueListInput filters queue entries optionally by status.
+// QueueListInput filters queue entries optionally by status and by the session whose queue holds them.
 type QueueListInput {
-	Status json.Optional[string],
+	Status  json.Optional[string],
+	Session json.Optional[string],
 }
 
-// QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action.
+// QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action; session is the asking session, target the session it is put to, and meta its JSON object document (header, options).
 type QuestionAskInput {
 	CommandID      CommandID,
 	Actor          string,
@@ -128,6 +140,11 @@ type QuestionAskInput {
 	Prompt         string,
 	Assumption     string,
 	ConcreteAction string,
+	Session        json.Optional[string],
+	Target         json.Optional[string],
+	Meta           json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QuestionAnswerInput answers or withdraws an open async question.
@@ -169,6 +186,21 @@ type Api {
 
 	// Dock lists the dock's rows, jobs and shells from one source: fixed columns name, phase, agent, model, status and first start ("" when empty), ordered by first start.
 	Dock(input DockInput) []DockRow fails InvalidInput | StoreFailed,
+
+	// VerifyRecord opens or updates a batch verification of the run: the heads it verifies, the units it covers, its round; a verdict (accepted, or changes with its findings document) ends it, and only its opener records on it.
+	VerifyRecord(input VerifyRecordInput) Verification fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// HandBackRecord records a worker's hand-back of a unit (its role, round, verdict and document), unrouted until the orchestrator routes or rejects it; one per unit, role and round.
+	HandBackRecord(input HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// HandBackRoute routes an unrouted hand-back, or rejects it with why; a hand-back is routed once.
+	HandBackRoute(input HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// StartRecord records what the host did with one asked start, by its call id: started, held, denied or lowered, and why; a later record of the call replaces it.
+	StartRecord(input StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// RunReceipt records one run of a check at a head of the run outside any unit (a merge, accept or deep check on the default branch), with its tree and duration; it never counts toward a unit's verdict.
+	RunReceipt(input RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// UnitResult names the result document of an open planning unit; a work unit refuses it.
 	UnitResult(input UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
@@ -269,10 +301,10 @@ type Api {
 	// RunPlan reads a run's plan back: its goal and plan text, and each unit with its law, round, phase, status and the units it waits on.
 	RunPlan(input RunPlanInput) RunPlanView fails InvalidInput | StoreFailed,
 
-	// EdgeAdd records what a unit or item waits on (a unit reaching a state, a landing, an owner answer, an orchestrator question, a time, a hold or a wake) and the step its meeting triggers; it is met at once when its target is already there, and a met edge never reopens.
+	// EdgeAdd records what a unit or item waits on (a unit reaching a state, a landing, an owner answer, an orchestrator question, a time, a hold, a wake, a commit on the default branch, a commitment ending, or a word a person gives) and the step its meeting triggers; it is met at once when its target is already there, and a met edge never reopens.
 	EdgeAdd(input EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// EdgeMeet reports an outside fact (an owner answer, an orchestrator question closed, a hold opened, a wake fired) that meets every edge of the run on it, now or when added later.
+	// EdgeMeet reports an outside fact (an owner answer, an orchestrator question closed, a hold opened, a wake fired, a commit on the default branch, a word given) that meets every edge of the run on it, now or when added later.
 	EdgeMeet(input EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// EdgeList lists a run's edges, optionally of one subject, optionally only the open ones.
@@ -358,15 +390,15 @@ type Api {
 		let idLand = "c-api-a-\(tag)"
 		let idDecide = "c-api-b-\(tag)"
 		let idWithdraw = "c-api-c-\(tag)"
-		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature"}) catch {
+		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision"}) catch {
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up"}) catch {
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -417,18 +449,18 @@ type Api {
 	law ApiQueueRoundTrips(tag int) {
 		let kHigh = "q-api-h-\(tag)"
 		let kLow = "q-api-l-\(tag)"
-		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}}
+		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}
 		let first = QueueUpsert(reqHigh) catch { case _: return false }
 		let replayed = QueueUpsert(reqHigh) catch { case _: return false }
-		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}}) catch {
+		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let readyRows = QueueList(QueueListInput{json.Present{"ready"}}) catch {
+		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allBefore = QueueList(QueueListInput{json.Absent}) catch {
+		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -442,21 +474,21 @@ type Api {
 		case _:
 			return false
 		}
-		let allAfter = QueueList(QueueListInput{json.Absent}) catch { case _: return false }
+		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent}) catch { case _: return false }
 		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
 	},
 
 	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
 	law ApiQuestionRoundTrips(tag int) {
-		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema"}
+		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
 		let q1 = QuestionAsk(ask1) catch { case _: return false }
 		let q1Replay = QuestionAsk(ask1) catch { case _: return false }
-		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag"}) catch {
+		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
 		let mut nonMonotonic = false
-		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None"}) catch {
+		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case InvalidInput as inv:
 			nonMonotonic = inv.Field == "id"
 			q1
@@ -512,7 +544,7 @@ type Api {
 		case _:
 			return false
 		}
-		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Kind: "test", Command: "ergo test", Head: "h2", ExitCode: 0, ExitLines: "PASS long-blob-omitted-in-unit-list"}) catch {
+		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Kind: "test", Command: "ergo test", Head: "h2", ExitCode: 0, ExitLines: "PASS long-blob-omitted-in-unit-list", Tree: json.Absent, DurationMs: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -520,7 +552,7 @@ type Api {
 		case _:
 			return false
 		}
-		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Kind: "test", Command: "ergo test", Head: "h3", ExitCode: 0, ExitLines: "PASS"}) catch {
+		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Kind: "test", Command: "ergo test", Head: "h3", ExitCode: 0, ExitLines: "PASS", Tree: json.Absent, DurationMs: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -540,19 +572,19 @@ type Api {
 		case _:
 			return false
 		}
-		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}}) catch {
+		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}}) catch {
+		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}}) catch {
+		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}}) catch {
+		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -838,7 +870,7 @@ func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
 }
 
 func apiReceipt(key UnitStateInput, n string, exit int) ReceiptRecordInput {
-	ReceiptRecordInput{CommandID: CommandID("api-v-\(n)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: exit, ExitLines: "exit \(exit)"}
+	ReceiptRecordInput{CommandID: CommandID("api-v-\(n)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: exit, ExitLines: "exit \(exit)", Tree: json.Absent, DurationMs: json.Absent}
 }
 
 func apiVerdict(key UnitStateInput, n string) UnitVerdictInput {
@@ -884,7 +916,7 @@ func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists 
 // ReceiptRecord executes RecordReceipt and returns the recorded Receipt, whose ID is the command ID.
 func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RecordReceipt{Unit: key, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RecordReceipt{Unit: key, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines, Tree: req.Tree, DurationMs: req.DurationMs}))
 	for ev in done.Events {
 		match ev {
 		case ReceiptRecorded as e:
@@ -932,7 +964,7 @@ func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExist
 
 // CommitmentAdd executes AddCommitment and returns the added Commitment.
 func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind})
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind, Repo: req.Repo, Run: req.Run, Meta: req.Meta, Refs: req.Refs})
 }
 
 // CommitmentAssign executes AssignCommitment and returns the updated Commitment.
@@ -960,7 +992,7 @@ func CommitmentList(s Service, req CommitmentListInput) []Commitment fails Inval
 
 // QueueUpsert executes UpsertQueueItem and returns the recorded QueueItem.
 func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags, Session: req.Session, Meta: req.Meta, Refs: req.Refs}))
 	for ev in done.Events {
 		match ev {
 		case QueueUpserted as e:
@@ -994,12 +1026,26 @@ func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists
 func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | StoreFailed {
 	let status = json.OptionOf[string](req.Status)
 	try requireOptionalText("status", status)
-	try s.store.ListQueue(status)
+	let session = json.OptionOf[string](req.Session)
+	try requireOptionalText("session", session)
+	let items = try s.store.ListQueue(status)
+	match session {
+	case option.Some[string] as want:
+		let mut out = []QueueItem{}
+		for item in items {
+			if item.Session == (json.Present[string]{want.Value}) {
+				out = out.Append(item)
+			}
+		}
+		out
+	case option.None:
+		items
+	}
 }
 
 // QuestionAsk executes AskQuestion and returns the opened Question.
 func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction, Session: req.Session, Target: req.Target, Meta: req.Meta, Refs: req.Refs}))
 	for ev in done.Events {
 		match ev {
 		case QuestionAsked as e:

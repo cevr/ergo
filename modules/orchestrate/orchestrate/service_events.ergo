@@ -329,6 +329,26 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "unit-planned", option.Some[string]{e.Unit.ID}, "round \(e.Round), phase \(UnitPhaseName(e.Phase))", "ledger", e.At)}
 	case RunWasSet as e:
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Repo, e.Run, "run-set", option.None, e.Goal, "ledger", e.At)}
+	case UnitSpecSet as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "unit-spec-set", option.Some[string]{e.Unit.ID}, "spec set", "ledger", e.At)}
+	case VerificationRecorded as e:
+		let v = e.Verification
+		let verdict = match v.Verdict {
+		case option.Some[BatchVerdict] as d:
+			BatchVerdictName(d.Value)
+		case option.None:
+			"open"
+		}
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, v.Key.Repo, v.Key.Run, "verification-recorded", option.None, "verification \(v.Key.ID) r\(v.Round): \(verdict)", v.Owner, v.UpdatedAt)}
+	case HandBackRecorded as e:
+		let h = e.HandBack
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, h.Key.Repo, h.Key.Run, "hand-back-recorded", option.Some[string]{h.Key.Unit}, "\(h.Key.Role) r\(h.Key.Round): \(h.Verdict)", h.RecordedBy, h.RecordedAt)}
+	case HandBackWasRouted as e:
+		let h = e.HandBack
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, h.Key.Repo, h.Key.Run, "hand-back-routed", option.Some[string]{h.Key.Unit}, "\(h.Key.Role) r\(h.Key.Round): \(HandBackRoutingName(h.Routing))", "ledger", "")}
+	case StartRecorded as e:
+		let st = e.Start
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "start-recorded", option.None, "\(st.CallID) \(StartOutcomeName(st.Outcome))", st.RecordedBy, st.At)}
 	case EdgeAdded as e:
 		let k = e.Edge.Key
 		let state = if e.Edge.MetAt != option.None { "met" } else { "open" }
@@ -522,7 +542,7 @@ law ProjectStoredEventCoversDomainTransitions(tag int) {
 	let mut state = EmptyState()
 	let envs = []Envelope{
 		Envelope{ID: CommandID("pe-1-\(tag)"), Actor: "root", At: "2026-11-26T00:00:00Z", Command: OpenUnit{Key: key, Title: "One", Requires: []string{"test"}, Lane: option.None, Branch: option.None}},
-		Envelope{ID: CommandID("pe-2-\(tag)"), Actor: "root", At: "2026-11-26T00:01:00Z", Command: RecordReceipt{Unit: key, Kind: "test", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok"}},
+		Envelope{ID: CommandID("pe-2-\(tag)"), Actor: "root", At: "2026-11-26T00:01:00Z", Command: RecordReceipt{Unit: key, Kind: "test", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}},
 		Envelope{ID: CommandID("pe-3-\(tag)"), Actor: "root", At: "2026-11-26T00:02:00Z", Command: AcceptUnit{Unit: key, Head: "h1"}},
 		Envelope{ID: CommandID("pe-4-\(tag)"), Actor: "root", At: "2026-11-26T00:03:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "p-\(tag)", Kind: "hand-back", UnitID: option.Some{"u1"}, Summary: "ready", SourceKey: option.None, CreatedAt: option.None}},
 	}

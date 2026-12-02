@@ -13,7 +13,7 @@ type Request = orchestrateapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of orchestrate.Api, in its order.
-let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-list", "queue-upsert", "queue-remove", "queue-list", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
+let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "verify-record", "hand-back-record", "hand-back-route", "start-record", "run-receipt", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-list", "queue-upsert", "queue-remove", "queue-list", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -35,6 +35,16 @@ func Description(name string) string {
 		orchestrateapi.Doc(orchestrateapi.PlanningOpenOp)
 	case "dock":
 		orchestrateapi.Doc(orchestrateapi.DockOp)
+	case "verify-record":
+		orchestrateapi.Doc(orchestrateapi.VerifyRecordOp)
+	case "hand-back-record":
+		orchestrateapi.Doc(orchestrateapi.HandBackRecordOp)
+	case "hand-back-route":
+		orchestrateapi.Doc(orchestrateapi.HandBackRouteOp)
+	case "start-record":
+		orchestrateapi.Doc(orchestrateapi.StartRecordOp)
+	case "run-receipt":
+		orchestrateapi.Doc(orchestrateapi.RunReceiptOp)
 	case "unit-result":
 		orchestrateapi.Doc(orchestrateapi.UnitResultOp)
 	case "commitment-add":
@@ -137,6 +147,16 @@ func Input(name string) json.Value {
 		orchestrateapi.Schema(orchestrateapi.PlanningOpenOp)
 	case "dock":
 		orchestrateapi.Schema(orchestrateapi.DockOp)
+	case "verify-record":
+		orchestrateapi.Schema(orchestrateapi.VerifyRecordOp)
+	case "hand-back-record":
+		orchestrateapi.Schema(orchestrateapi.HandBackRecordOp)
+	case "hand-back-route":
+		orchestrateapi.Schema(orchestrateapi.HandBackRouteOp)
+	case "start-record":
+		orchestrateapi.Schema(orchestrateapi.StartRecordOp)
+	case "run-receipt":
+		orchestrateapi.Schema(orchestrateapi.RunReceiptOp)
 	case "unit-result":
 		orchestrateapi.Schema(orchestrateapi.UnitResultOp)
 	case "commitment-add":
@@ -239,6 +259,16 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("PlanningOpenRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "dock":
 		rpc.Tagged("DockRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "verify-record":
+		rpc.Tagged("VerifyRecordRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "hand-back-record":
+		rpc.Tagged("HandBackRecordRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "hand-back-route":
+		rpc.Tagged("HandBackRouteRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "start-record":
+		rpc.Tagged("StartRecordRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "run-receipt":
+		rpc.Tagged("RunReceiptRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "unit-result":
 		rpc.Tagged("UnitResultRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "commitment-add":
@@ -344,6 +374,16 @@ func Arguments(r Request) (string, json.Value) {
 		("planning-open", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.DockRequest as x:
 		("dock", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.VerifyRecordRequest as x:
+		("verify-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.HandBackRecordRequest as x:
+		("hand-back-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.HandBackRouteRequest as x:
+		("hand-back-route", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.StartRecordRequest as x:
+		("start-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.RunReceiptRequest as x:
+		("run-receipt", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitResultRequest as x:
 		("unit-result", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentAddRequest as x:
@@ -445,6 +485,16 @@ func Show(o orchestrateapi.Outcome) json.Value fails mcp.ToolError {
 		case orchestrateapi.PlanningOpenReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.DockReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.VerifyRecordReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.HandBackRecordReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.HandBackRouteReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.StartRecordReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.RunReceiptReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitResultReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -602,6 +652,21 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 		case orchestrateapi.DockRequest:
 			let v = try rpc.Decode[[]orchestrate.DockRow]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.DockReply{Value: v}}
+		case orchestrateapi.VerifyRecordRequest:
+			let v = try rpc.Decode[orchestrate.Verification]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.VerifyRecordReply{Value: v}}
+		case orchestrateapi.HandBackRecordRequest:
+			let v = try rpc.Decode[orchestrate.HandBack]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.HandBackRecordReply{Value: v}}
+		case orchestrateapi.HandBackRouteRequest:
+			let v = try rpc.Decode[orchestrate.HandBack]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.HandBackRouteReply{Value: v}}
+		case orchestrateapi.StartRecordRequest:
+			let v = try rpc.Decode[orchestrate.Start]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.StartRecordReply{Value: v}}
+		case orchestrateapi.RunReceiptRequest:
+			let v = try rpc.Decode[orchestrate.Receipt]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.RunReceiptReply{Value: v}}
 		case orchestrateapi.UnitResultRequest:
 			let v = try rpc.Decode[orchestrate.Unit]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.UnitResultReply{Value: v}}
@@ -1009,6 +1074,226 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool dock answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.VerifyRecordRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool verify-record answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.HandBackRecordRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool hand-back-record answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.HandBackRouteRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool hand-back-route answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.StartRecordRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool start-record answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.RunReceiptRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool run-receipt answered an undeclared failure: " + text}
 			}
 		case orchestrateapi.UnitResultRequest:
 			match rpc.TagOf(text) {

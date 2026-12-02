@@ -422,7 +422,150 @@ func Verify(p Program, fi int) []string {
 			errs = errs.Concat(typeErrs(p, f, x, i))
 		}
 	}
+	errs.Concat(cursorErrs(f))
+}
+
+// cursorErrs is what is wrong with f's map cursors. A cursor is the ordinal
+// of a live entry of one map value: (a) the map an OMapNext steps through
+// does not change on the loop that moves its cursor (in SSA form, the map
+// is no parameter of the label whose parameter the cursor is), and (b) an
+// OMapKeyAt or OMapValAt reads only at an index an OMapNext gave on the
+// same map. A changed map, or a deleted entry, has no cursor.
+func cursorErrs(f Func) []string {
+	let n = f.Locals.Len()
+	// in[q]: the values each edge passes to label parameter q.
+	let mut isParam = slices.Repeat([]bool{false}, n)
+	for ps in f.LabelParams {
+		for q in ps {
+			if q >= 0 && q < n {
+				isParam[q] = true
+			}
+		}
+	}
+	let mut ins = slices.Repeat([][]int{[]int{}}, n)
+	for i, x in f.Code {
+		for k, l in Succs(x) {
+			let args = if k == 0 { f.EdgeA[i] } else { f.EdgeB[i] }
+			let ps = f.LabelParams[l]
+			for j, a in args {
+				if j < ps.Len() && ps[j] >= 0 && ps[j] < n {
+					ins[ps[j]] = ins[ps[j]].Append(a)
+				}
+			}
+		}
+	}
+	// root[v]: the value v is, through parameters to which every edge passes
+	// the parameter itself or one same value. Each parameter is set at most
+	// once, so the search ends.
+	let mut root = []int{}
+	for v in 0..n {
+		root = root.Append(v)
+	}
+	// A move is the value it moves.
+	let mut moved = slices.Repeat([]int{-1}, n)
+	for x in f.Code {
+		if x.Op == OMove && x.D >= 0 && x.D < n && x.A >= 0 && x.A < n {
+			moved[x.D] = x.A
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for q in 0..n {
+			if moved[q] >= 0 && root[q] == q && findRoot(root, moved[q]) != q {
+				root[q] = findRoot(root, moved[q])
+				changed = true
+			}
+			if isParam[q] && root[q] == q {
+				let mut one = -1
+				let mut many = false
+				for a in ins[q] {
+					let ra = findRoot(root, a)
+					if ra != q {
+						if one < 0 {
+							one = ra
+						} else if one != ra {
+							many = true
+						}
+					}
+				}
+				if !many && one >= 0 {
+					root[q] = one
+					changed = true
+				}
+			}
+		}
+	}
+	let r = func(v int) int { findRoot(root, v) }
+	let mut nextOf = slices.Repeat([]int{-2}, n)
+	for x in f.Code {
+		if x.Op == OMapNext && x.D >= 0 && x.D < n {
+			nextOf[x.D] = r(x.A)
+		}
+	}
+	let mut errs = []string{}
+	for i, x in f.Code {
+		// (a) A map that is a changing parameter, its cursor being one too,
+		// changes on the loop that moves the cursor.
+		if x.Op == OMapNext && r(x.A) == x.A && x.A >= 0 && x.A < n && isParam[x.A] && r(x.B) == x.B && x.B >= 0 && x.B < n && isParam[x.B] {
+			errs = errs.Append("\(f.Name): mapnext at \(i): its map \(x.A) changes on the loop that moves its cursor \(x.B)")
+		}
+		if (x.Op == OMapKeyAt || x.Op == OMapValAt) && (r(x.B) < 0 || r(x.B) >= n || nextOf[r(x.B)] != r(x.A)) {
+			errs = errs.Append("\(f.Name): \(opName(x.Op)) at \(i): its index \(x.B) is no cursor an OMapNext gave on map \(x.A)")
+		}
+	}
 	errs
+}
+
+// findRoot follows root from v to a value that is its own root.
+func findRoot(root []int, v int) int {
+	let mut x = v
+	for x >= 0 && x < root.Len() && root[x] != x {
+		x = root[x]
+	}
+	x
+}
+
+// cursorLoop is one-key map m's iteration summing its keys, as fromcheck
+// lowers a range: the cursor steps through m, and the body deletes the key
+// from live (fromcheck's shape), from m itself (changing the cursor's map),
+// or reads the key from live at m's cursor (a cursor of another map).
+func cursorLoop(shape int) Program {
+	let mut t = NewTable()
+	let mt = MapOf(&t, TInt, TInt)
+	let delFrom = if shape == 1 { 1 } else { 9 }
+	let keyMap = if shape == 2 { 9 } else { 1 }
+	let code = []Ins{
+		Ins{Op: OConst, D: 0, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 7, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapLit, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""},
+		Ins{Op: OMapLit, D: 9, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""},
+		Ins{Op: OConst, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 8, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapNext, D: 3, A: 1, B: 2, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 5, A: 3, B: 4, C: BGe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBranch, D: -1, A: 5, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapKeyAt, D: 6, A: keyMap, B: 3, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 7, A: 7, B: 6, C: BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapDelete, D: delFrom, A: delFrom, B: 6, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 2, A: 3, B: 8, C: BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = NewFunc("cursor", 0, []int{TInt, mt, TInt, TInt, TInt, TBool, TInt, TInt, TInt, mt}, TInt, []int{}, code, 3)
+	ProgramToSSA(Program{Types: t, Funcs: []Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+}
+
+// MapCursorsStayOnOneMap: Verify accepts a range as fromcheck lowers it
+// (the cursor steps through the start map, the body changes another), and
+// refuses the cursor of a map the loop changes and a key read at another
+// map's cursor.
+law MapCursorsStayOnOneMap() {
+	Verify(cursorLoop(0), 0).Len() == 0 && Verify(cursorLoop(1), 0).Len() > 0 && Verify(cursorLoop(2), 0).Len() > 0
 }
 
 // typeErrs is what is wrong with the types of x's operands.

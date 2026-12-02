@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
 import option
 import pace
 import testing
@@ -142,8 +143,8 @@ test OrchestrateStoreConcurrentLinearizable {
 	let store = New()
 	let key = orchestrate.UnitKey{Repo: "repo", Run: "conc", ID: "u1"}
 	let open = concEnv("open", orchestrate.OpenUnit{Key: key, Title: "Unit 1", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})
-	let green = concEnv("green", orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok"})
-	let red = concEnv("red", orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 1, ExitLines: "FAIL"})
+	let green = concEnv("green", orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent})
+	let red = concEnv("red", orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: 1, ExitLines: "FAIL", Tree: json.Absent, DurationMs: json.Absent})
 	let accept1 = concEnv("accept-1", orchestrate.AcceptUnit{Unit: key, Head: "h"})
 	let accept2 = concEnv("accept-2", orchestrate.AcceptUnit{Unit: key, Head: "h"})
 	let plans = [][]orchAct{

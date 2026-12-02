@@ -181,3 +181,10 @@ github.com/cevr/ergo/runtime/v1.OSGetenv	os.EnvironAgreesWithGo	ergo_os_getenv
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_read_all
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stdin_is_terminal
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_is_terminal
+github.com/cevr/ergo/runtime/v1.FSHostWriteFile	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_write_file
+github.com/cevr/ergo/runtime/v1.FSHostMkdir	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_mkdir
+github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_chmod
+github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
+github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
+github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
+github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stderr_is_terminal
