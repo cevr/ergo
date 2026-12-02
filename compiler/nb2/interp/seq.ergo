@@ -2527,7 +2527,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] && lrefs[ins.C] > 0 {
 					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
 				}
-				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				let tag = failTag(h.p, f, ins, c.n, r.fail) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
@@ -2663,7 +2667,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] && lrefs[ins.C] > 0 {
 					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
 				}
-				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				let tag = failTag(h.p, f, ins, fnIdx, r.fail) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
