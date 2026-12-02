@@ -103,3 +103,10 @@ From Neon's clean-slate round, section E (neon-cleanslate-round-1.md, "The 100×
 | Test time | Go route 3,990-5,953 M cold, 76-80 M warm | mutant runner already 59x cold, 353x warm | 50x-500x warm; 5-20x cold | compile-speed.md, common.md |
 
 Neon's summary: a hundred times faster than Go is not possible on steady-state compute and I/O, partly possible on allocation-heavy code, and possible (in several cases already reached) on start-up, size, actors, compile, incremental compile and cache size. Targets are stated per axis, never as one number.
+
+## Differs from Go on purpose
+
+| Rule | Go (the Go route) | Here | Why | Program |
+| --- | --- | --- | --- | --- |
+| Map order | a random start and order per loop | the Map's insertion order | ruled: no program may depend on it | compiler/nb2/emit/testdata/maporder.ergo prints only order-free facts |
+| A for over a slice whose body both writes its elements and binds the variable anew (`xs[i] = …` and `xs = xs.Append(…)` in one body) | the loop sees an element write until an append moves the array, which depends on the slice's capacity | the loop ranges over the slice it started with and sees no element write made in that body | capacity is not visible under "maps and slices are values" (decisions 2026-11-08, q26), so nothing can say when Go's array moved; a body that only writes elements does see them, as Go's does, and one that only rebinds keeps the start slice, as Go's does | Repro: `let mut xs = []int{1, 2, 3, 4}; for i, x in xs { if i == 0 { xs[2] = 30; xs = xs.Append(9) } … }` prints x = 3 here, 30 on the Go route; compiler/nb2/testdata/slicemutloop.ergo prints only the two cases that agree |
