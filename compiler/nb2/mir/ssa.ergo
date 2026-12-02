@@ -18,14 +18,19 @@ func IsTerm(i Ins) bool {
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OBranch || op == OFail || op == ORet
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
-func readsB(op uint8) bool { op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub }
+func readsB(op uint8) bool {
+	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
+}
+
+// readsC is whether op's C is a local it reads (OSub's C when present).
+func readsC(op uint8) bool { op == OSub || op == OMapPut || op == OBytesAppendFrom }
 
 // readsXs is whether op's Xs are locals it reads.
-func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue }
+func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit }
 
 // updates is whether op updates a record or slice in place (pre-SSA: D
 // itself; SSA: the local C names).
@@ -40,7 +45,7 @@ func Uses(i Ins) []int {
 	if readsB(i.Op) && i.B >= 0 {
 		u = u.Append(i.B)
 	}
-	if i.Op == OSub && i.C >= 0 {
+	if readsC(i.Op) && i.C >= 0 {
 		u = u.Append(i.C)
 	}
 	if updates(i.Op) {
@@ -223,7 +228,7 @@ func renameUses(i Ins, cur []int) Ins {
 	if readsB(i.Op) && i.B >= 0 {
 		r.B = cur[i.B]
 	}
-	if i.Op == OSub && i.C >= 0 {
+	if readsC(i.Op) && i.C >= 0 {
 		r.C = cur[i.C]
 	}
 	if updates(i.Op) {

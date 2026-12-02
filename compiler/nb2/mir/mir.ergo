@@ -63,11 +63,13 @@ type Desc { Drop bool, Share bool, Hash uint64 }
 type Table { Types []Type, by Map[string, int] }
 
 // Op is an instruction's operation.
-// Ops are numbered by family: family f owns [f*40, f*40+40), and Family
-// is op / 40, so an emitter dispatches on the family and each family's
-// ops sit in one file. Within a family, numbers +0..+19 are MIR's, +20..+26
-// the CORE lane's, +27..+33 POLY's, +34..+39 SEQ's (the seam rule's
-// blocks: a lane appends in its own block, never renumbers another's).
+// Ops are numbered by family, each family one range of numbers, so an
+// emitter dispatches on Family(op) and each family's ops sit in one file:
+// Core 0..39, Agg 40..79, Seq 80..159, Call 160..199, Rc 200..227, Iface
+// 228..255. Within a family the first numbers are MIR's, then one block
+// each for the CORE, POLY and SEQ lanes (the seam rule's blocks, marked
+// below with their ranges): a lane appends in its own block, never
+// renumbers another's.
 let FCore = uint8(0)
 let FAgg = uint8(1)
 let FSeq = uint8(2)
@@ -76,7 +78,24 @@ let FRc = uint8(4)
 let FIface = uint8(5)
 
 // Family is the family of op.
-func Family(op uint8) uint8 { op / 40 }
+func Family(op uint8) uint8 {
+	if op < 40 {
+		return FCore
+	}
+	if op < 80 {
+		return FAgg
+	}
+	if op < 160 {
+		return FSeq
+	}
+	if op < 200 {
+		return FCall
+	}
+	if op < 228 {
+		return FRc
+	}
+	FIface
+}
 
 // Core: scalars, copies and control.
 let OConst = uint8(1)
@@ -117,47 +136,47 @@ let OSetIndex = uint8(83)
 let OLen = uint8(84)
 let OAppend = uint8(85)
 let OSub = uint8(86)
-// ops: CORE in Seq (100..106, append only)
-// ops: POLY in Seq (107..113, append only)
-// ops: SEQ in Seq (114..119, append only)
+// ops: CORE in Seq (100..109, append only)
+// ops: POLY in Seq (110..119, append only)
+// ops: SEQ in Seq (120..159, append only): see the SEQ block below
 
 // Call: calls, externs and function values.
-let OCall = uint8(120)
-let OExt = uint8(121)
-let OFuncRef = uint8(122)
-let OCallValue = uint8(123)
-// ops: CORE in Call (140..146, append only)
-// ops: POLY in Call (147..153, append only)
-// ops: SEQ in Call (154..159, append only)
+let OCall = uint8(160)
+let OExt = uint8(161)
+let OFuncRef = uint8(162)
+let OCallValue = uint8(163)
+// ops: CORE in Call (175..181, append only)
+// ops: POLY in Call (182..193, append only)
+// ops: SEQ in Call (194..199, append only)
 
 // Rc: counts (inserted by rc/ on the SSA form). None yet.
-// ops: CORE in Rc (180..186, append only)
-// ops: POLY in Rc (187..193, append only)
-// ops: SEQ in Rc (194..199, append only)
+// ops: CORE in Rc (210..214, append only)
+// ops: POLY in Rc (215..219, append only)
+// ops: SEQ in Rc (220..227, append only)
 
 // Iface: interface values. None yet.
-// ops: CORE in Iface (220..226, append only)
-// ops: POLY in Iface (227..233, append only)
-// ops: SEQ in Iface (234..239, append only)
+// ops: CORE in Iface (236..241, append only)
+// ops: POLY in Iface (242..249, append only)
+// ops: SEQ in Iface (250..255, append only)
 
-// ops: SEQ
-let OMapLit = uint8(64)
-let OMapHas = uint8(65)
-let OMapGet = uint8(66)
-let OMapPut = uint8(67)
-let OMapDelete = uint8(68)
-let OMapNext = uint8(69)
-let OMapKeyAt = uint8(70)
-let OMapValAt = uint8(71)
-let OSliceRepeat = uint8(72)
-let OSliceClone = uint8(73)
-let OSliceMake = uint8(74)
-let OSliceTakeAt = uint8(75)
-let OStringBytes = uint8(76)
-let OBytesText = uint8(77)
-let OBytesAppendStr = uint8(78)
-let OBytesAppendFrom = uint8(79)
-let OSliceGrow = uint8(80)
+// ops: SEQ (Seq family, 120..159, append only)
+let OMapLit = uint8(120)
+let OMapHas = uint8(121)
+let OMapGet = uint8(122)
+let OMapPut = uint8(123)
+let OMapDelete = uint8(124)
+let OMapNext = uint8(125)
+let OMapKeyAt = uint8(126)
+let OMapValAt = uint8(127)
+let OSliceRepeat = uint8(128)
+let OSliceClone = uint8(129)
+let OSliceMake = uint8(130)
+let OSliceTakeAt = uint8(131)
+let OStringBytes = uint8(132)
+let OBytesText = uint8(133)
+let OBytesAppendStr = uint8(134)
+let OBytesAppendFrom = uint8(135)
+let OSliceGrow = uint8(136)
 
 // Binary operators (OBin's C).
 let BAdd = 1
