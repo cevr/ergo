@@ -1,0 +1,7 @@
+// A string indexed at its last byte, then one past it: a defect.
+func Main(argc int) int {
+	let s = "hello"
+	let last = int(s[s.Len() - 1])
+	let past = int(s[s.Len() - 1 + argc])
+	last + past
+}

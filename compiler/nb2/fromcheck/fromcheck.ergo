@@ -10,7 +10,27 @@
 // operators, names), control.ergo (blocks, if, loops, assignment),
 // calls.ergo (calls, builtins, generics), records.ergo (records, tuples,
 // slices, strings), match.ergo (unions, match, patterns), failures.ergo
-// (fails rows, try, catch, return).
+// (fails rows, try, catch, return), handles.ergo (runtime handles:
+// sync.Ref, config.Redacted, queue.Queue and queue.OpenQueue).
+//
+// Types the checker owes. fromcheck never infers a type; two named
+// interims do, so the self-build is not held:
+//
+//   - checker ask 13: the checker leaves a call of a generic operation
+//     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
+//     (handles.ergo) gives such a call on a runtime handle the result its
+//     handle type fixes exactly, and refuses by name any other method. Each
+//     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
+//     day the checker types the node, and then handleCallType is deleted.
+//   - checker ask 10: the checker records no type at the uses of a local
+//     bound by a pattern (case option.Some{Value: v}, case Rec{Xs: xs}) or
+//     by a let of a match expression. localType (expr.ergo) gives such a
+//     use the local's own mir type, a field of it its declared type, and a
+//     method call on it the receiver's own type only where the method's
+//     declaration fixes it (a slice's Append, a slice's or string's Slice);
+//     any other method is refused by name. Each use counts in Owed; the
+//     test CheckerStillOwesPatternBoundTypes fails the day the checker
+//     types the use, and then localType is deleted.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -50,7 +70,14 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
+	// owed counts the nodes handleCallType and localType typed (Types the
+	// checker owes).
+	owed    int,
 }
+
+// Owed is how many calls lowering pb typed that the checker left untyped
+// (Types the checker owes): 0 once the checker types them all.
+func Owed(pb Pb) int { pb.owed }
 
 // want is a function to lower: its package, its index in the package's
 // Fns, and the mir types of its type arguments.
@@ -90,6 +117,30 @@ type Fb {
 // globals so far, for probing emission per function after Func.
 func Snapshot(pb mut Pb) mir.Program { mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: []int{}} }
 
+// Pending is one queued function instantiation recorded by funcRef when
+// Pb.follow is true.
+type Pending { Pkg int, Fn int, Targs []int, Key string, At int }
+
+// DrainPending returns and clears the queued instantiations in pb.
+func DrainPending(pb mut Pb) []Pending {
+	let mut out = []Pending{}
+	for w in pb.pending {
+		let key = if w.at >= 0 && w.at < pb.keys.Len() { pb.keys[w.at] } else { "" }
+		out = out.Append(Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: key, At: w.at})
+	}
+	pb.pending = []want{}
+	out
+}
+
+// TypeName is the display name of mir type ty in pb's type table.
+func TypeName(pb mut Pb, ty int) string {
+	if ty >= 0 && ty < pb.tab.Types.Len() {
+		pb.tab.Types[ty].Name
+	} else {
+		"t\(ty)"
+	}
+}
+
 // NewPb is the lowering of p; follow is whether a call's callee is lowered
 // too (a program to run) or only named (one function at a time).
 func NewPb(p load.Program, follow bool) Pb {
@@ -107,7 +158,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
 }
 
 // Program lowers the program's entry: the function named entry (Main or

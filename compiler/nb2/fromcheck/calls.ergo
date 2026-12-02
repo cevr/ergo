@@ -184,7 +184,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -237,7 +237,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		let name = text(fb, ce.Fun)
 		if nargs == 1 && slices.Contains(basicNames, name) {
 			let to = try typeOf(pb, fb, n)
-			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			// The operand at its own type (int(b - '0') of a byte b is a
+			// byte subtraction), else at the conversion's (a constant).
+			let arg = syntax.Item(tr, ce.Args, 0)
+			let at = optType(pb, fb, arg)
+			let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
 			if fb.locals[x] == to {
 				return x
 			}
@@ -268,7 +272,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		let rt = optType(pb, fb, se.X)
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
-			return try handleMethod(pb, fb, ce, se, rt, name)
+			return try handleMethod(pb, fb, n, ce, se, rt, name)
 		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
@@ -283,6 +287,16 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.Some as d:
 			return d.Value
 		case option.None:
+		}
+		// A receiver with a checked type that does not lower: its refusal is
+		// the cause (optType drops it), not the selector.
+		match checkedType(fb, se.X) {
+		case option.Some as t:
+			let _ = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+			// A pattern-bound receiver whose method localType does not type
+			// (checker ask 10): its refusal names the method.
+			let _ = try localType(pb, fb, se.X)
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
