@@ -39,7 +39,11 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		return capRef{key: "row:P\(store.ArgOf(s, t))", at: at, name: ""}
 	}
 	if k == store.KWiredNeeds {
-		return capRef{key: "wired:P\(store.ArgOf(s, store.OperandsOf(s, t)[0]))", at: at, name: ""}
+		let p = store.OperandsOf(s, t)[0]
+		if store.KindOfType(s, p) != store.KParam {
+			return refuse("capability: wired[T] of a concrete T (an instance packs it)")
+		}
+		return capRef{key: "wired:P\(store.ArgOf(s, p))", at: at, name: ""}
 	}
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
