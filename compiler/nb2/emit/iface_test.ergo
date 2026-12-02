@@ -62,6 +62,196 @@ test EmitIfaceTestdataCompilesAndRunsNatively {
 	}
 }
 
+// EmitIfaceMultiInterfaceProviderRunsNatively proves one concrete counted
+// type (HostBox holding a heap string) can be boxed into two distinct
+// interfaces (Reader and Writer) in the same object: both interfaces
+// dispatch their own methods natively, OIfaceIs matches HostBox on both
+// (even on the cloned descriptor), and dropping both frees all heap
+// blocks (live_blocks == 0).
+test EmitIfaceMultiInterfaceProviderRunsNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	// Part 1: full nb2.Compile end-to-end with one concrete type providing two capabilities.
+	let src = "type Reader {\n" +
+		"\tRead(x int) int,\n" +
+		"}\n" +
+		"type Writer {\n" +
+		"\tWrite(x int) int,\n" +
+		"}\n" +
+		"type HostBox { Tag string, Bias int } implements Reader, Writer\n" +
+		"func Read(h HostBox, x int) int { h.Bias + x }\n" +
+		"func Write(h HostBox, x int) int { h.Bias * 10 + x }\n" +
+		"func both(x int) int needs Reader | Writer {\n" +
+		"\tReader.Read(x) + Writer.Write(x + 1)\n" +
+		"}\n" +
+		"func Main(argc int) int {\n" +
+		"\tlet h = HostBox{Tag: \"host\" + \":ok\", Bias: 7}\n" +
+		"\twith context { Reader: h, Writer: h } { both(argc + 2) }\n" +
+		"}\n"
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("ifacemulti")
+		try fs.Writes.WriteFile("ifacemulti/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ifacemulti/prog.ergo", src)
+		let prog = try nb2.Compile("ifacemulti", "", []string{"."}, "prog", "Main")
+		let want = interpObs(prog)
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("iface_multi_e2e", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:84"
+	}
+
+	// Part 2: low-level RC & OIfaceIs check on the cloned descriptor (live_blocks == 0).
+	let mut t = mir.NewTable()
+	let hostT = mkRecType(&t, "HostRec", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TString, Off: 0},
+		mir.Field{Name: "Bias", T: mir.TInt, Off: 0},
+	})
+	let otherT = mkRecType(&t, "OtherRec", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let ifaceT = mkIfaceType(&t, "Cap", []mir.Field{})
+	let statsT = mkRecType(&t, "StatsBuf4", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// Locals: 0: host1, 1: host2, 2: if1, 3: if2, 4: is1, 5: is2, 6: isOther, 7: arg, 8: r1, 9: r2, 10: stats
+	let fMain = mkTestEmptyFunc("main", []int{hostT, hostT, ifaceT, ifaceT, mir.TBool, mir.TBool, mir.TBool, mir.TInt, mir.TInt, mir.TInt, statsT})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	let r = c.regs
+
+	// Method 1: returns box.Bias + arg (Bias at offset 16)
+	let mut m1 = objfmt.NewAmd64Asm()
+	m1.Enter(uint32(16))
+	m1.Load(r.rets[0], r.args[0], 16, 8, true)
+	m1.Arith(objfmt.ArithAdd, r.rets[0], r.args[1])
+	m1.Leave(uint32(16))
+	let m1Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "host_m1", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &m1, m1Sym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// Method 2: returns box.Bias * arg (Bias at offset 16)
+	let mut m2 = objfmt.NewAmd64Asm()
+	m2.Enter(uint32(16))
+	m2.Load(r.rets[0], r.args[0], 16, 8, true)
+	m2.Arith(objfmt.ArithMul, r.rets[0], r.args[1])
+	m2.Leave(uint32(16))
+	let m2Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "host_m2", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &m2, m2Sym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 0), "alpha-tag")
+	a.MoveImm(r.tmps[0], uint64(7))
+	storeFrom(c, &a, 0, 16, r.tmps[0], 8)
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 1), "beta-tag")
+	a.MoveImm(r.tmps[0], uint64(9))
+	storeFrom(c, &a, 1, 16, r.tmps[0], 8)
+	EmitIfaceMake(&c, &a, 2, 0, []uint32{m1Sym}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIfaceMake(&c, &a, 3, 1, []uint32{m2Sym}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// Both if1 (canonical) and if2 (cloned) must match hostT and not otherT.
+	EmitIfaceIs(&c, &a, 4, 2, hostT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 4, 1, frame, uint64(10))
+	EmitIfaceIs(&c, &a, 5, 3, hostT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 5, 1, frame, uint64(11))
+	EmitIfaceIs(&c, &a, 6, 3, otherT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 6, 0, frame, uint64(12))
+	// Call m1 on if1 (7 + 4 = 11) and m2 on if2 (9 * 4 = 36).
+	a.MoveImm(r.tmps[0], uint64(4))
+	storeFrom(c, &a, 7, 0, r.tmps[0], 8)
+	EmitIfaceCall(&c, &a, 8, 2, 0, []int{7}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 8, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 11, frame, uint64(13))
+	EmitIfaceCall(&c, &a, 9, 3, 0, []int{7}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 9, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 36, frame, uint64(14))
+	// Drop both interfaces -> both heap strings and both boxes must be freed (0 live blocks).
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 3) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, rcLocalOff(c, 10), frame, uint64(15))
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let objBytes = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("iface_multi_rc", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/iface_multi_rc", []string{}))
+		assert res.Status == 0
+	}
+}
+
 // EmitIfaceMirIsDataAndDropThroughFunc runs OIfaceMake (242), OIfaceIs (243),
 // OIfaceData (244) and ODrop (201) end-to-end through unmodified emitFunc /
 // executableWithRuntime and proves native execution agrees with interp.

@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import strings
 
 // RefCell, RefElems, RefIface and RefMap are ErgoTypeRef.kind values
 // matching compiler/nativert/ergo_rt.h.
@@ -227,6 +228,25 @@ func tdRuntimeSym(lt mir.Type) string {
 	""
 }
 
+func tdIdOf(lt mir.Type) uint64 {
+	if lt.Kind == mir.KInt && lt.Size == 8 {
+		return uint64(1)
+	}
+	if lt.Kind == mir.KUint && lt.Size == 1 {
+		return uint64(2)
+	}
+	if lt.Kind == mir.KBool {
+		return uint64(3)
+	}
+	if lt.Kind == mir.KFloat && lt.Size == 8 {
+		return uint64(4)
+	}
+	if lt.Kind == mir.KString {
+		return uint64(5)
+	}
+	lt.Desc.Hash
+}
+
 func tdFindRelocAt(o objfmt.Object, sec uint32, off uint32) int {
 	for i in 0..o.RelocSec.Len() {
 		if o.RelocSec[i] == sec && o.RelocOff[i] == off {
@@ -270,6 +290,44 @@ func tdEmitMethodsTable(c mut Ctx, methods []uint32) uint32 {
 		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(8*i), Kind: objfmt.RelocAbs64, Sym: fnSym, Addend: uint64(0)})
 	}
 	sym
+}
+
+// tdCloneDescWithMethods emits (or reuses) a local ErgoTypeDesc clone of
+// the canonical descriptor at srcOff, preserving its id, layout, refs,
+// hash and equal relocations while attaching a distinct interface method
+// table. This lets one concrete type (e.g. fs.Host) be boxed into
+// multiple interfaces (e.g. fs.Files and fs.Writes) in the same object.
+func tdCloneDescWithMethods(c mut Ctx, hex string, srcOff uint32, methods []uint32) uint32 {
+	let prefix = ".L.idesc." + hex + "."
+	for i in 0..c.Obj.SymNameID.Len() {
+		if c.Obj.SymSec[i] == objfmt.SecData && strings.HasPrefix(c.Obj.SymName(uint32(i)), prefix) {
+			if tdMethodsMatch(c.Obj, uint32(c.Obj.SymValue[i]), methods) {
+				return uint32(i)
+			}
+		}
+	}
+	let raw = c.Obj.Data[int(srcOff) : int(srcOff)+int(ErgoTypeDescSize)]
+	let mut copy = []byte{}
+	for b in raw {
+		copy = copy.Append(b)
+	}
+	let cloneOff = c.Obj.AppendDataBytes(copy, uint32(8))
+	let cloneSym = c.Obj.AddLocalData(prefix+"\(cloneOff)", uint64(cloneOff), ErgoTypeDescSize)
+	for fOff in []uint32{uint32(24), uint32(32), uint32(40)} {
+		let rIdx = tdFindRelocAt(c.Obj, objfmt.SecData, srcOff+fOff)
+		if rIdx >= 0 {
+			c.Obj.AddReloc(objfmt.RelocSpec{
+				Sec:    objfmt.SecData,
+				Off:    cloneOff + fOff,
+				Kind:   c.Obj.RelocKind[rIdx],
+				Sym:    c.Obj.RelocSym[rIdx],
+				Addend: c.Obj.RelocAddend[rIdx],
+			})
+		}
+	}
+	let mSym = tdEmitMethodsTable(c, methods)
+	c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: cloneOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: mSym, Addend: uint64(0)})
+	cloneSym
 }
 
 func tdEmitHashField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int) fails NotEmitted {
@@ -484,7 +542,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 				let mSym = tdEmitMethodsTable(c, methods)
 				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: curOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: mSym, Addend: uint64(0)})
 			} else if !tdMethodsMatch(c.Obj, curOff, methods) {
-				return refuse(*c, "typedesc", "concrete type \(lt.Name) boxed into multiple interfaces with distinct method tables")
+				return tdCloneDescWithMethods(c, hex, curOff, methods)
 			}
 		}
 		return sym
@@ -508,7 +566,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 		eqSym = int(try tdEmitEqFn(c, ty, hex))
 	}
 	let mut body = []byte{}
-	body = tdPutU64(body, lt.Desc.Hash)
+	body = tdPutU64(body, tdIdOf(lt))
 	body = tdPutU32(body, uint32(lt.Size))
 	body = tdPutU32(body, uint32(lt.Align))
 	body = tdPutU32(body, uint32(refs.Len()))

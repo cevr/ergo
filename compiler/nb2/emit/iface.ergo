@@ -57,8 +57,9 @@ func EmitIfaceMake[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, metho
 }
 
 // EmitIfaceIs tests whether interface local ifaceLocal dynamically holds
-// concreteTy by comparing word 0 against TypeDescSym(c, concreteTy)'s
-// address (sound across objects by weak deduplication, OneDescriptorPerType).
+// concreteTy by checking word 0 is non-null and its ErgoTypeDesc.id
+// (offset 0) equals TypeDescSym(c, concreteTy)'s id (sound across
+// objects and across per-interface method-table descriptor clones).
 func EmitIfaceIs[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, concreteTy int) fails NotEmitted {
 	let _ = try rcCheckLocal(*c, "ifaceis", dst)
 	let iTy = try rcCheckLocal(*c, "ifaceis", ifaceLocal)
@@ -69,10 +70,16 @@ func EmitIfaceIs[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, 
 	let descSym = try TypeDescSym(c, concreteTy)
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
+	let done = e.Label()
 	loadTo(*c, e, t0, ifaceLocal, 0, 8, false)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.Load(t0, t0, 0, 8, false)
 	e.AddrSym(t1, descSym, uint64(0))
+	e.Load(t1, t1, 0, 8, false)
 	e.Compare(t0, t1)
 	e.SetIf(objfmt.CondEq, t0)
+	e.Place(done)
 	storeFrom(*c, e, dst, 0, t0, 1)
 }
 
