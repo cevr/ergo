@@ -51,3 +51,7 @@ strslice=compiler/nb2/emit/testdata/strslice.ergo
 uintindex=compiler/nb2/testdata/uintindex.ergo
 unioneq=compiler/nb2/testdata/unioneq.ergo
 unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo
+fallcap=compiler/nb2/emit/testdata/fallcap.ergo
+cloorder=compiler/nb2/emit/testdata/cloorder.ergo
+failorder=compiler/nb2/emit/testdata/failorder.ergo
+ifacewidths=compiler/nb2/emit/testdata/ifacewidths.ergo

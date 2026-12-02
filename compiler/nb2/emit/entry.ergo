@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import strings
 
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
 // p's entry: a func main() exits 0; a Main(argc int) int or string runs
@@ -139,11 +140,15 @@ let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x
 func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
-	let isMain = f.Params == 0 && rt.Kind == mir.KUnit
+	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
 	let isInt = f.Params == 1 && rt.Kind == mir.KInt && rt.Size == 8
 	let isStr = f.Params == 1 && rt.Kind == mir.KString
 	if !isMain && !isInt && !isStr {
-		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string")
+		let mut ps = []string{}
+		for p in paramTypes(f) {
+			ps = ps.Append("\(c.P.Types.Types[p].Name) (kind \(c.P.Types.Types[p].Kind), \(c.P.Types.Types[p].Fields.Len()) operations)")
+		}
+		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string: \(f.Name)(\(strings.Join(ps, ", "))) \(rt.Name)")
 	}
 	if f.Fails.Len() > 0 && !isMain {
 		return refuse(*c, "entry", "a Main(argc) that fails")
@@ -153,6 +158,17 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
+	}
+	if isMain && f.Params > 0 {
+		let (slots, _) = planOf(c.P.Types, paramTypes(f), 0, c.regs.args.Len())
+		for i, p in paramTypes(f) {
+			if slots[i].Stack >= 0 {
+				return refuse(*c, "entry", "main needs \(f.Params) authorities, more than its argument registers hold")
+			}
+			for w in 0..words(c.P.Types.Types[p].Size) {
+				e.MoveImm(c.regs.args[slots[i].Reg+w], uint64(0))
+			}
+		}
 	}
 	e.Call(c.fnSyms[c.P.Entry])
 	if flush {
@@ -183,6 +199,21 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
 	e.Leave(uint32(48))
+}
+
+// authorities is whether every parameter of f is an authority: the
+// prelude's Ambient (needs Ambient; its one operation is unexported, so
+// no program calls it) or a capability of no operations, a token no
+// operation reads, which the entry passes as a zero interface value, as
+// the interpreter runs main with no arguments.
+func authorities(t mir.Table, f mir.Func) bool {
+	for p in paramTypes(f) {
+		let pt = t.Types[p]
+		if pt.Kind != mir.KCap || (pt.Fields.Len() > 0 && pt.Key != "cap:prelude.Ambient") {
+			return false
+		}
+	}
+	true
 }
 
 // callInits calls the program's Inits in order, each a function of no
