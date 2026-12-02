@@ -237,6 +237,11 @@ let rcKindRefPoisoned = uint8(7)
 // [capacity, 1 once ended].
 let rcKindQueue = uint8(8)
 
+// touched for MIR (POLY, the task runtime's cells: tasks.ergo): a Set's
+// and a Task's cells, whose elems capTys types.
+let rcKindSet = uint8(9)
+let rcKindTask = uint8(10)
+
 type rv {
 	n    int,
 	f    float64,
@@ -484,7 +489,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 				dropVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
@@ -542,7 +547,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 				shareVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
 		for i, e in c.elems {
 			shareVal(h, c.capTys[i], e, ctx)
 		}
@@ -998,6 +1003,10 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
 		return try refExternRC(h, redactedAsRef(name), args, argTys, resTy)
+	}
+	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
+	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
+		return try taskExternRC(h, name, args, resTy)
 	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
