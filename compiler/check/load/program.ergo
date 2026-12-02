@@ -504,8 +504,24 @@ func TypeAt(p Program, i int) Typed {
 			}
 		}
 	}
+	// And the packages its imports import that it does not (one hop):
+	// the types it meets through them (types.WithReach).
+	let mut reach = []expr.Dep{}
+	for e in deps {
+		for path in store.ImportPaths(e.S) {
+			if path == d.Path || hasDep(deps, path) || hasDep(reach, path) {
+				continue
+			}
+			for f in p.Loaded {
+				if f.Path == path {
+					reach = reach.Append(f)
+					break
+				}
+			}
+		}
+	}
 	let mut s = d.S
-	let k = expr.WithDeps(d.K, deps)
+	let k = expr.WithReachDeps(expr.WithDeps(d.K, deps), reach)
 	let t = expr.Check(&s, k)
 	Typed{S: s, K: k, T: t}
 }

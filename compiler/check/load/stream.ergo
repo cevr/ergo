@@ -12,8 +12,9 @@ import slices
 // packages (the first package of each path, as TypeAt reads them) and,
 // unless it is a bootstrap package, the prelude, option, collections and
 // core, which its typing reads. Waves[w] is wave w's packages in the run's
-// order; Last[i] is the last wave that reads package i, -1 when none does,
-// so nothing of i need be kept past it. Whole is true when some package
+// order; Last[i] is the last wave that reads package i or a package
+// that reads it (Step reads one hop past its imports), -1 when none
+// does, so nothing of i need be kept past it. Whole is true when some package
 // sits on a cycle of these reads: then no order exists and the run is
 // checked whole (LoadAll), as an import cycle is.
 type Plan { Waves [][]int, Last []int, Whole bool }
@@ -91,6 +92,12 @@ func PlanOf(paths []string, imports [][]string) Plan {
 			if level[i] > last[j] {
 				last[j] = level[i]
 			}
+			// Step reads one hop further (WithReachDeps).
+			for j2 in reads[j] {
+				if level[i] > last[j2] {
+					last[j2] = level[i]
+				}
+			}
 		}
 	}
 	Plan{Waves: waves, Last: last, Whole: left > 0}
@@ -117,7 +124,17 @@ func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, thr
 	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(l.s)), arts)
 	let a = if keep { option.Some[Art]{Value: artOf(u, l)} } else { option.None }
 	let mut ts = l.s
-	let tk = expr.WithDeps(l.k, deps)
+	// And the packages its imports import that it does not (one hop),
+	// as TypeAt reads them; Plan keeps their Arts to this wave.
+	let mut more = []string{}
+	for e in deps {
+		for path in store.ImportPaths(e.S) {
+			if path != u.Path && !slices.Contains(more, path) {
+				more = more.Append(path)
+			}
+		}
+	}
+	let tk = expr.WithReachDeps(expr.WithDeps(l.k, deps), depsOf(more, arts))
 	let t = expr.Check(&ts, tk)
 	Stepped{T: Typed{S: ts, K: tk, T: t}, A: a}
 }
@@ -318,6 +335,7 @@ func planOrdered(picks []int) bool {
 		}
 	}
 	let mut wantLast = slices.Repeat([]int{-1}, paths.Len())
+	let mut readsOf = [][]int{}
 	for i, p in paths {
 		let mut reads = []int{}
 		for imp in imports[i] {
@@ -344,8 +362,20 @@ func planOrdered(picks []int) bool {
 			if waveOf[j] >= waveOf[i] {
 				return false
 			}
+		}
+		readsOf = readsOf.Append(reads)
+	}
+	// A reader keeps what it reads and what those read (one hop: Step's
+	// WithReachDeps).
+	for i in 0..paths.Len() {
+		for j in readsOf[i] {
 			if waveOf[i] > wantLast[j] {
 				wantLast[j] = waveOf[i]
+			}
+			for j2 in readsOf[j] {
+				if waveOf[i] > wantLast[j2] {
+					wantLast[j2] = waveOf[i]
+				}
 			}
 		}
 	}
