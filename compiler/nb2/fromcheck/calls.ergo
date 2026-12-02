@@ -68,6 +68,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		sub = targs
 	}
 	let mut args = []int{}
+	let mark = fb.backs.Len()
 	for i, an in argNodes {
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
 		args = args.Append(try argTo(pb, fb, an, ops[i], pt))
@@ -82,6 +83,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		i = mir.Ins{..i, B: h.label, C: h.local}
 	}
 	emit(fb, i)
+	afterCall(fb, mark)
 	d
 }
 

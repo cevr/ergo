@@ -241,9 +241,12 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		}
 		try assignLocal(pb, fb, try varOf(*fb, a.Lhs), a.Rhs, op)
 	case syntax.StarExpr:
-		try assignLocal(pb, fb, try placeOf(pb, fb, a.Lhs), a.Rhs, op)
+		let mark = fb.backs.Len()
+		try assignLocal(pb, fb, try placeRead(pb, fb, a.Lhs), a.Rhs, op)
+		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
-		let base = try placeOf(pb, fb, se.X)
+		let mark = fb.backs.Len()
+		let base = try placeRead(pb, fb, se.X)
 		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
@@ -255,8 +258,10 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			v = d
 		}
 		emit(fb, ins(mir.OSetField, base, v, fi, -1))
+		storeBacks(fb, mark)
 	case syntax.IndexExpr as ie:
-		let base = try placeOf(pb, fb, ie.X)
+		let mark = fb.backs.Len()
+		let base = try placeRead(pb, fb, ie.X)
 		let bt = pb.tab.Types[fb.locals[base]]
 		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
 			return refuse("assign: index of a \(bt.Name)")
@@ -271,6 +276,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			v = d
 		}
 		emit(fb, ins(mir.OSetIndex, base, v, i, -1))
+		storeBacks(fb, mark)
 	case _:
 		refuse("assign: target kind \(syntax.KindOf(tr, a.Lhs))")
 	}
@@ -286,24 +292,126 @@ func argTo(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], pk dense.ID[store.TKe
 	try exprTo(pb, fb, an, pt)
 }
 
-// mutPlace is the local a mut argument (&x, or a receiver x) names: a
-// local variable or a mut parameter, passed as itself.
+// mutPlace is the local a mut argument (&p, or a receiver p) names: the
+// place p read by placeRead, its write-backs left on fb.backs for the
+// call to store at both exits (afterCall).
 func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match syntax.ViewOf(fb.p.Tree, n) {
 	case syntax.ParenExpr as pe:
 		try mutPlace(pb, fb, pe.X)
-	case syntax.StarExpr as st:
-		try mutPlace(pb, fb, st.X)
 	case syntax.UnaryExpr as u:
 		if syntax.TokKind(fb.p, u.Op) != syntax.And {
 			return refuse("mut: an argument that is no place")
 		}
-		try mutPlace(pb, fb, u.X)
+		try placeRead(pb, fb, u.X)
+	case _:
+		try placeRead(pb, fb, n)
+	}
+}
+
+// localPlace is the local &x names outside a mut argument: a local
+// variable or a mut parameter only, since nothing would store a nested
+// place back.
+func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.ParenExpr as pe:
+		try localPlace(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try localPlace(pb, fb, st.X)
 	case syntax.Name:
 		try varOf(*fb, n)
 	case _:
-		refuse("mut: a nested place as a mut argument")
+		refuse("mut: a nested place outside a mut argument")
 	}
+}
+
+// back stores a place's local into its container after the local
+// changed: into.field := from, or into[index] := from when field < 0.
+type back { into int, from int, field int, index int }
+
+// placeRead is a local holding the place n's value: a local variable or a
+// mut parameter is itself; a field of a place, or an element of a slice
+// place, is read into a new local, and the back that stores it into its
+// container is pushed on fb.backs, outermost first.
+func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.Name:
+		try varOf(*fb, n)
+	case syntax.ParenExpr as pe:
+		try placeRead(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try placeRead(pb, fb, st.X)
+	case syntax.SelectorExpr as se:
+		let base = try placeRead(pb, fb, se.X)
+		let bt = pb.tab.Types[fb.locals[base]]
+		if bt.Kind != mir.KRecord && bt.Kind != mir.KTuple {
+			return refuse("place: .\(text(*fb, se.Sel)) of a \(bt.Name)")
+		}
+		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
+		let t = newLocal(fb, bt.Fields[fi].T)
+		emit(fb, ins(mir.OField, t, base, fi, -1))
+		fb.backs = fb.backs.Append(back{into: base, from: t, field: fi, index: -1})
+		t
+	case syntax.IndexExpr as ie:
+		let base = try placeRead(pb, fb, ie.X)
+		let bt = pb.tab.Types[fb.locals[base]]
+		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
+			return refuse("place: an element of a \(bt.Name)")
+		}
+		let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+		let t = newLocal(fb, bt.Elem)
+		emit(fb, ins(mir.OIndex, t, base, i, -1))
+		fb.backs = fb.backs.Append(back{into: base, from: t, field: -1, index: i})
+		t
+	case _:
+		refuse("place: kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+// storeBacks emits the backs pushed since mark, innermost first, and
+// drops them.
+func storeBacks(fb mut Fb, mark int) {
+	let bs = fb.backs[mark:fb.backs.Len()]
+	fb.backs = fb.backs[0:mark]
+	emitBacks(fb, bs)
+}
+
+func emitBacks(fb mut Fb, bs []back) {
+	for j in 0..bs.Len() {
+		let b = bs[bs.Len()-1-j]
+		if b.field >= 0 {
+			emit(fb, ins(mir.OSetField, b.into, b.from, b.field, -1))
+		} else {
+			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
+		}
+	}
+}
+
+// afterCall stores the places of the mut arguments of the call just
+// emitted (the backs pushed since mark) at both of its exits: after its
+// value, and on its failure edge before the failure's handler.
+func afterCall(fb mut Fb, mark int) {
+	if fb.backs.Len() == mark {
+		return
+	}
+	let at = fb.code.Len() - 1
+	let c = fb.code[at]
+	if c.Op != mir.OCall || c.B < 0 {
+		storeBacks(fb, mark)
+		return
+	}
+	let bs = fb.backs[mark:fb.backs.Len()]
+	fb.backs = fb.backs[0:mark]
+	let failed = newLabel(fb)
+	let ok = newLabel(fb)
+	fb.code[at] = mir.Ins{..c, B: failed}
+	emitBacks(fb, bs)
+	jump(fb, ok)
+	label(fb, failed)
+	emitBacks(fb, bs)
+	jump(fb, c.B)
+	label(fb, ok)
 }
 
 // assignLocal stores rhs (op it with the old value unless op is 0) in l.
@@ -314,21 +422,6 @@ func assignLocal(pb mut Pb, fb mut Fb, l int, rhs dense.ID[syntax.Node], op int)
 		emit(fb, ins(mir.OMove, l, v, -1, -1))
 	} else {
 		emit(fb, ins(mir.OBin, l, l, v, op))
-	}
-}
-
-// placeOf is the local an assignment's base names: a local variable
-// (one level: a.F = v, xs[i] = v).
-func placeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, n) {
-	case syntax.Name:
-		try varOf(*fb, n)
-	case syntax.ParenExpr as pe:
-		try placeOf(pb, fb, pe.X)
-	case syntax.StarExpr as st:
-		try placeOf(pb, fb, st.X)
-	case _:
-		refuse("assign: a nested place")
 	}
 }
 

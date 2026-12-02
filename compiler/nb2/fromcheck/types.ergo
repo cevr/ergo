@@ -153,7 +153,7 @@ func argKey(pb Pb, args []int) string {
 // parameters standing for subst), reserved first so a record that holds
 // itself through a slice ends.
 func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, subst []int) int fails Refused {
-	match mir.Find(pb.tab, key) {
+	match try known(*pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -161,7 +161,11 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 	let i = mir.Reserve(&pb.tab, key)
 	let mut fs = []mir.Field{}
 	for f in fields {
-		fs = fs.Append(mir.Field{Name: f.Name, T: try typeIn(pb, at, f.T, subst), Off: 0})
+		let ft = typeIn(pb, at, f.T, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
 	i
@@ -169,7 +173,7 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 
 // unionOf is the union type key of the variants vs (types of package at).
 func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKey], subst []int) int fails Refused {
-	match mir.Find(pb.tab, key) {
+	match try known(*pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -177,10 +181,52 @@ func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKe
 	let i = mir.Reserve(&pb.tab, key)
 	let mut ts = []int{}
 	for v in vs {
-		ts = ts.Append(try typeIn(pb, at, v, subst))
+		let vt = typeIn(pb, at, v, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		ts = ts.Append(vt)
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: name, Variants: ts})
 	i
+}
+
+// known is the type of key when interned, refused when a type of key
+// was refused before (its reserved entry was never filled).
+func known(pb Pb, key string) option.Option[int] fails Refused {
+	match pb.bad.Get(key) {
+	case option.Some as why:
+		return refuse(why.Value)
+	case option.None:
+	}
+	mir.Find(pb.tab, key)
+}
+
+// spoil records that the type reserved at i is refused (r), and with it
+// every type made since that holds it: they were made while it was
+// unfilled.
+func spoil(pb mut Pb, i int, r Refused) Refused {
+	let mut bad = Map[int, bool]{}
+	bad = bad.Put(i, true)
+	pb.bad = pb.bad.Put(pb.tab.Types[i].Key, r.Why)
+	for j in i+1..pb.tab.Types.Len() {
+		let t = pb.tab.Types[j]
+		let mut holds = bad.Get(t.Elem) != option.None || bad.Get(t.Value) != option.None
+		for f in t.Fields {
+			holds = holds || bad.Get(f.T) != option.None
+		}
+		for v in t.Variants {
+			holds = holds || bad.Get(v) != option.None
+		}
+		for p in t.Params {
+			holds = holds || bad.Get(p) != option.None
+		}
+		if holds {
+			bad = bad.Put(j, true)
+			pb.bad = pb.bad.Put(t.Key, r.Why)
+		}
+	}
+	r
 }
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {

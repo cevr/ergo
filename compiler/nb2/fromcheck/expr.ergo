@@ -151,7 +151,7 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 		return constStr(pb, fb, s)
 	}
 	if tk == syntax.Rune {
-		let s = strconv.Unquote("\"" + raw[1:raw.Len()-1] + "\"") catch {
+		let s = strconv.Unquote("\"" + runeBody(raw[1:raw.Len()-1]) + "\"") catch {
 		case _:
 			return refuse("literal: rune \(raw)")
 		}
@@ -159,6 +159,18 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 		return constInt(fb, t, int(utf8.DecodeRuneInString(s).Rune))
 	}
 	refuse("literal: token kind \(tk)")
+}
+
+// runeBody is a rune literal's body as the body of a string literal: a
+// double quote escaped, an escaped single quote plain.
+func runeBody(body string) string {
+	if body == "\"" {
+		return "\\\""
+	}
+	if body == "\\'" {
+		return "'"
+	}
+	body
 }
 
 func stripUnderscores(s string) string {
@@ -312,7 +324,7 @@ func binOp(tk uint8) int {
 func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, want int) int fails Refused {
 	let tk = syntax.TokKind(fb.p, u.Op)
 	if tk == syntax.And {
-		return try mutPlace(pb, fb, u.X)
+		return try localPlace(pb, fb, u.X)
 	}
 	let t = try litType(pb, *fb, n, want, -1)
 	if tk == syntax.Sub {
