@@ -293,6 +293,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			// A pattern-bound receiver whose method localType does not type
 			// (checker ask 10): its refusal names the method.
 			let _ = try localType(pb, fb, se.X)
+			// A call the checker left untyped (MakeSlice[T](n).Append(x)):
+			// the cause is the checker's, not the selector.
+			if syntax.KindOf(tr, se.X) == syntax.KCallExpr {
+				return refuse("untyped: the checker left the call receiving .\(name)(…) untyped")
+			}
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
