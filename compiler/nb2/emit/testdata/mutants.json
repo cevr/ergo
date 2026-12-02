@@ -996,6 +996,18 @@
       "killers": [
         "compiler/nb2/emit:EmitSeqRuneConvAgreeWithInterp"
       ]
+    },
+    {
+      "name": "emit-seq-cap-reads-len",
+      "origin": "wf10 NB2-EMIT-AGG r5 (mir.OCap)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitCap",
+      "from": "\tloadTo(*c, e, t, ins.A, 16, 8, false)\n\tstoreFrom(*c, e, ins.D, 0, t, 8)\n",
+      "to": "\tloadTo(*c, e, t, ins.A, 8, 8, false)\n\tstoreFrom(*c, e, ins.D, 0, t, 8)\n",
+      "rule": "OCap must load the slice capacity word at byte offset 16, never the length word at offset 8.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqCapAgreesWithInterpAndRC"
+      ]
     }
   ]
 }
