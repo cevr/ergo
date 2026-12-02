@@ -61,6 +61,13 @@ int64_t ergo_sys_newfstatat(int32_t dirfd, const char *path, void *st, int32_t f
 int64_t ergo_sys_fstat(int32_t fd, void *st);
 int64_t ergo_sys_getdents64(int32_t fd, void *buf, size_t n);
 int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
+int64_t ergo_sys_mkdirat(int32_t dirfd, const char *path, uint32_t mode);
+int64_t ergo_sys_unlinkat(int32_t dirfd, const char *path, int32_t flags);
+int64_t ergo_sys_renameat2(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, uint32_t flags);
+int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
+int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
+int64_t ergo_sys_fsync(int32_t fd);
+int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 
 uint8_t *ergo_host_block(int64_t cap);
 int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[HOST_PATH_MAX]);
@@ -827,4 +834,298 @@ ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uin
     hb_free(&dir);
     hb_free(&out);
     return r;
+}
+
+/* fs.Writes (runtime/v1 host.go's FSHost* twins): each answers an errno,
+   0 on success, so std's one Ergo body makes the same failure on both
+   routes. A mode is its permission bits (Go's FileMode & ModePerm). */
+
+enum {
+    W_EEXIST = 17,
+    W_ENOENT = 2,
+    W_ENOTDIR = 20,
+    W_EISDIR = 21,
+    W_ELOOP = 40,
+    W_O_WRONLY = 01,
+    W_O_CREAT = 0100,
+    W_O_EXCL = 0200,
+    W_O_APPEND = 02000,
+    W_O_CLOEXEC = 02000000,
+    W_AT_REMOVEDIR = 0x200,
+    W_LINKS_MAX = 40
+};
+
+/* Go's os.Mkdir: 0 or the errno. */
+int64_t ergo_fs_mkdir(const uint8_t *p, int64_t n, int64_t perm) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        do {
+            e = ergo_sys_mkdirat(H_AT_FDCWD, c, (uint32_t)perm & 0777u);
+        } while (e == -H_EINTR);
+    }
+    return -e;
+}
+
+/* Go's os.Chmod. */
+int64_t ergo_fs_chmod(const uint8_t *p, int64_t n, int64_t perm) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        do {
+            e = ergo_sys_fchmodat(H_AT_FDCWD, c, (uint32_t)perm & 0777u);
+        } while (e == -H_EINTR);
+    }
+    return -e;
+}
+
+static int64_t w_unlink(const char *c, int32_t flags) {
+    int64_t e;
+    do {
+        e = ergo_sys_unlinkat(H_AT_FDCWD, c, flags);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+/* Go's os.Remove: unlink, else rmdir; of two failures rmdir's, unless it
+   is ENOTDIR (the name is no directory, so unlink's is the real one). */
+int64_t ergo_fs_remove(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e != 0) {
+        return -e;
+    }
+    e = w_unlink(c, 0);
+    if (e == 0) {
+        return 0;
+    }
+    int64_t e1 = w_unlink(c, W_AT_REMOVEDIR);
+    if (e1 == 0) {
+        return 0;
+    }
+    return e1 != -W_ENOTDIR ? -e1 : -e;
+}
+
+static int64_t w_lstat(const char *c, HostKStat *st) {
+    int64_t e;
+    do {
+        e = ergo_sys_newfstatat(H_AT_FDCWD, c, st, H_AT_SYMLINK_NOFOLLOW);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+/* Go's os.Rename on Unix: a directory at to is EEXIST before the call,
+   unless from is that same file under another name (from's own failure
+   first); then rename(2). */
+int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, from);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, to);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    HostKStat nt, ot;
+    if (w_lstat(to, &nt) == 0 && (nt.mode & H_S_IFMT) == H_S_IFDIR) {
+        int64_t oe = w_lstat(from, &ot);
+        if (oe != 0) {
+            return -oe;
+        }
+        int same = n == m;
+        for (int64_t i = 0; same && i < n; i++) {
+            same = p[i] == q[i];
+        }
+        if (same || ot.dev != nt.dev || ot.ino != nt.ino) {
+            return W_EEXIST;
+        }
+    }
+    do {
+        e = ergo_sys_renameat2(H_AT_FDCWD, from, H_AT_FDCWD, to, 0u);
+    } while (e == -H_EINTR);
+    return -e;
+}
+
+static int64_t w_len(const char *c) {
+    int64_t k = 0;
+    while (c[k] != 0) {
+        k++;
+    }
+    return k;
+}
+
+/* runtime/v1's followLink: while path's last element is a symbolic link,
+   its text, read relative to the link's directory (not cleaned), at most
+   40 links (then ELOOP). A name Lstat cannot read is kept as it is. */
+static int64_t w_follow(char path[HOST_PATH_MAX]) {
+    char text[HOST_PATH_MAX];
+    for (int k = 0;; k++) {
+        HostKStat st;
+        if (w_lstat(path, &st) != 0 || (st.mode & H_S_IFMT) != H_S_IFLNK) {
+            return 0;
+        }
+        if (k == W_LINKS_MAX) {
+            return -W_ELOOP;
+        }
+        int64_t r;
+        do {
+            r = ergo_sys_readlinkat(H_AT_FDCWD, path, text, sizeof text);
+        } while (r == -H_EINTR);
+        if (r < 0) {
+            return r;
+        }
+        if (r >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        int64_t dir = 0;
+        if (r == 0 || text[0] != '/') {
+            for (int64_t i = w_len(path); i > 0; i--) {
+                if (path[i - 1] == '/') {
+                    dir = i;
+                    break;
+                }
+            }
+        }
+        if (dir + r >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        for (int64_t i = 0; i < r; i++) {
+            path[dir + i] = text[i];
+        }
+        path[dir + r] = 0;
+    }
+}
+
+static int64_t w_open(const char *c, int32_t flags, uint32_t mode) {
+    int64_t fd;
+    do {
+        fd = ergo_sys_openat(H_AT_FDCWD, c, flags | W_O_CLOEXEC, mode);
+    } while (fd == -H_EINTR);
+    return fd;
+}
+
+static int64_t w_write_all(int32_t fd, const uint8_t *t, int64_t tn) {
+    int64_t done = 0;
+    while (done < tn) {
+        int64_t w = ergo_sys_write(fd, t + done, (size_t)(tn - done));
+        if (w == -H_EINTR) {
+            continue;
+        }
+        if (w < 0) {
+            return w;
+        }
+        done += w;
+    }
+    return 0;
+}
+
+/* runtime/v1's createSibling: a new file beside dest named dest.tmpN for
+   a random uint32 N, made with mode (less the umask); a name that exists
+   is tried again, 100 times. The name is left in tmp. */
+static int64_t w_sibling(const char *dest, uint32_t mode, char tmp[HOST_PATH_MAX]) {
+    int64_t dn = w_len(dest);
+    for (int i = 0;; i++) {
+        uint32_t r = 0;
+        while (ergo_sys_getrandom(&r, sizeof r, 0u) != (int64_t)sizeof r) {
+        }
+        char dig[12];
+        int d = 0;
+        do {
+            dig[d++] = (char)('0' + r % 10u);
+            r /= 10u;
+        } while (r != 0u);
+        if (dn + 4 + d >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        for (int64_t k = 0; k < dn; k++) {
+            tmp[k] = dest[k];
+        }
+        tmp[dn] = '.';
+        tmp[dn + 1] = 't';
+        tmp[dn + 2] = 'm';
+        tmp[dn + 3] = 'p';
+        for (int k = 0; k < d; k++) {
+            tmp[dn + 4 + k] = dig[d - 1 - k];
+        }
+        tmp[dn + 4 + d] = 0;
+        int64_t fd = w_open(tmp, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+        if (fd == -W_EEXIST && i < 100) {
+            continue;
+        }
+        return fd;
+    }
+}
+
+/* fs.Host's WriteFile (how 0), WriteFileMode (how 1, exactly perm) and
+   AppendFile (how 2): runtime/v1's writeFile and FSAppendFile. A write is
+   a new file beside the link-followed path, synced and renamed over it;
+   without how 1 it takes the mode of the file it replaces, else 0666
+   less the umask. A directory there is EISDIR. An append opens the path
+   with O_APPEND (0666 less the umask when it makes it) and writes once. */
+int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how) {
+    char dest[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, dest);
+    if (e != 0) {
+        return -e;
+    }
+    if (how == 2) {
+        int64_t fd = w_open(dest, W_O_WRONLY | W_O_APPEND | W_O_CREAT, 0666u);
+        if (fd < 0) {
+            return -fd;
+        }
+        e = w_write_all((int32_t)fd, t, tn);
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        return e != 0 ? -e : -ce;
+    }
+    e = w_follow(dest);
+    if (e != 0) {
+        return -e;
+    }
+    int exact = how == 1;
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int keep = exact;
+    HostKStat st;
+    do {
+        e = ergo_sys_newfstatat(H_AT_FDCWD, dest, &st, 0);
+    } while (e == -H_EINTR);
+    if (e == 0 && (st.mode & H_S_IFMT) == H_S_IFDIR) {
+        return W_EISDIR;
+    }
+    if (e == 0 && !exact) {
+        mode = st.mode & 0777u;
+        keep = 1;
+    } else if (e != 0 && e != -W_ENOENT) {
+        return -e;
+    }
+    char tmp[HOST_PATH_MAX];
+    int64_t fd = w_sibling(dest, exact ? mode : 0666u, tmp);
+    if (fd < 0) {
+        return -fd;
+    }
+    e = exact ? ergo_sys_fchmod((int32_t)fd, mode) : 0;
+    if (e == 0) {
+        e = w_write_all((int32_t)fd, t, tn);
+        if (e == 0) {
+            e = ergo_sys_fsync((int32_t)fd);
+        }
+        if (e == 0 && keep && !exact) {
+            e = ergo_sys_fchmod((int32_t)fd, mode);
+        }
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (e == 0) {
+            e = ce;
+        }
+    } else {
+        (void)ergo_sys_close((int32_t)fd);
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_renameat2(H_AT_FDCWD, tmp, H_AT_FDCWD, dest, 0u);
+        } while (e == -H_EINTR);
+    }
+    if (e != 0) {
+        (void)w_unlink(tmp, 0);
+        return -e;
+    }
+    return 0;
 }

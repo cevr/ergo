@@ -2186,3 +2186,34 @@ func isMapType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let u = underType(s, k, k.facts, ty)
 	wireIsProviderMap(*s, k, u) || store.KindOfType(*s, u) == store.KMap
 }
+
+// TypedLetsAreTheirWrittenType: the local a let with a written type
+// declares has that type (DefType at its name), not its value's: let mut
+// t Tree = Leaf is a Tree, let mut x Option[int] = None an Option[int].
+law TypedLetsAreTheirWrittenType(n int) {
+	let src = "type Leaf {}\n\ntype Node { L int }\n\ntype Tree = Leaf | Node\n\nfunc f(p int) int {\n\tlet mut t Tree = Leaf\n\tif p > \(n % 5) {\n\t\tt = Node{L: p}\n\t}\n\tmatch t {\n\tcase Leaf:\n\t\t0\n\tcase Node as x:\n\t\tx.L\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KVarSpec {
+			let v = syntax.VarSpecOf(tr, x)
+			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
+			case option.Some{Value: dt}:
+				if store.KindOfType(s, dt) != store.KNamed || store.TypeNameText(s, store.ArgOf(s, dt)) != "Tree" {
+					return false
+				}
+				seen = seen + 1
+			case option.None:
+				return false
+			}
+		}
+	}
+	seen == 1
+}

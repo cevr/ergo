@@ -14,6 +14,7 @@ import (
 	maps "maps"
 	go__math "math"
 	go__math_sbits "math/bits"
+	go__path_sfilepath "path/filepath"
 	go__runtime "runtime"
 	slices "slices"
 	strconv "strconv"
@@ -27967,11 +27968,12 @@ func (h code__disk) folderOf(env *ergo__Env, path string) error {
 
 func (h fs__Host) WriteFile(env *ergo__Env, path string, text string) error {
 	env.task.Check()
+	t := h
 	v, err := (h).at(env, path)
 	if err != nil {
 		return err
 	}
-	err_1 := ergo.FSWriteFile(v, text)
+	err_1 := (t).hostWriteFile(env, v, text)
 	if err_1 != nil {
 		return err_1
 	}
@@ -28049,11 +28051,12 @@ func (h fs__Host) Exchange(env *ergo__Env, a string, b string) error {
 
 func (h fs__Host) Remove(env *ergo__Env, path string) error {
 	env.task.Check()
+	t := h
 	v, err := (h).atLast(env, path)
 	if err != nil {
 		return err
 	}
-	err_1 := ergo.FSRemove(v)
+	err_1 := (t).hostRemove(env, v)
 	if err_1 != nil {
 		return err_1
 	}
@@ -34454,13 +34457,23 @@ func strings__LastIndex(s string, sub string) int {
 
 func (h fs__Host) MkdirAll(env *ergo__Env, path string) error {
 	env.task.Check()
+	t := h
 	v, err := (h).at(env, path)
 	if err != nil {
 		return err
 	}
-	err_1 := ergo.FSMkdirAll(v)
+	err_1 := (t).hostMkdirAll(env, v)
 	if err_1 != nil {
 		return err_1
+	}
+	return nil
+}
+
+func (h fs__Host) hostWriteFile(env *ergo__Env, path string, text string) error {
+	env.task.Check()
+	err := (h).hostWriteVia(env, path, text, int(0), int(0))
+	if err != nil {
+		return err
 	}
 	return nil
 }
@@ -34512,11 +34525,12 @@ func ergo__fs__tabBitsFill(i int, a0 fs__Access) int {
 
 func (h fs__Host) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 	env.task.Check()
+	t := h
 	v, err := (h).at(env, path)
 	if err != nil {
 		return err
 	}
-	t := v
+	t_1 := v
 	var v_1 int
 	{
 		a := mode.Owner
@@ -34529,7 +34543,7 @@ func (h fs__Host) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 			v_2 = ergo__fs__tabBitsFill(i, a)
 		}
 		v_3 := v_2
-		t_1 := (v_3 * int(64))
+		t_2 := (v_3 * int(64))
 		a_1 := mode.Group
 		i_1 := 0
 		i_1 = i_1*6 + int(a_1.tag)
@@ -34540,7 +34554,7 @@ func (h fs__Host) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 			v_4 = ergo__fs__tabBitsFill(i_1, a_1)
 		}
 		v_5 := v_4
-		t_2 := (t_1 + (v_5 * int(8)))
+		t_3 := (t_2 + (v_5 * int(8)))
 		a_2 := mode.Other
 		i_2 := 0
 		i_2 = i_2*6 + int(a_2.tag)
@@ -34551,12 +34565,45 @@ func (h fs__Host) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 			v_6 = ergo__fs__tabBitsFill(i_2, a_2)
 		}
 		v_7 := v_6
-		v_1 = (t_2 + v_7)
+		v_1 = (t_3 + v_7)
 	}
-	err_1 := ergo.FSChmod(t, v_1)
+	err_1 := (t).hostChmod(env, t_1, v_1)
 	if err_1 != nil {
 		return err_1
 	}
+	return nil
+}
+
+func (_p fs__Host) hostRemove(env *ergo__Env, path string) error {
+	env.task.Check()
+	t := path
+	v := ergo.FSHostRemove(path)
+	var err error
+	_ = err
+	{
+		var e int = v
+		if e == int(2) {
+			err = ergo.NotFound{Path: t}
+			goto fail
+		}
+		if (e == int(1)) || (e == int(13)) {
+			err = ergo.Denied{Path: t}
+			goto fail
+		}
+		if e != int(0) {
+			t_1 := t
+			v_1 := os__ErrnoText(e)
+			err = ergo.Failed{Path: t_1, Reason: v_1}
+			goto fail
+		}
+	}
+	goto past
+fail:
+	if err != nil {
+		return err
+	}
+past:
+	;
 	return nil
 }
 
@@ -36345,6 +36392,28 @@ func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
 	return v_1, nil
 }
 
+func (h fs__Host) hostMkdirAll(env *ergo__Env, path string) error {
+	env.task.Check()
+	t := path
+	v := (h).hostMkdirAllVia(env, path, int(511), false)
+	err := fs__allFails(t, v)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (_p fs__Host) hostWriteVia(env *ergo__Env, path string, text string, perm int, how int) error {
+	env.task.Check()
+	t := path
+	v := ergo.FSHostWriteFile(path, text, perm, how)
+	err := fs__errnoFails(t, v)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 type fs__NoAccess struct {
 }
 
@@ -36401,6 +36470,17 @@ func ergo__textcode__BadMode(v code__BadMode) string {
 	return "{}"
 }
 
+func (_p fs__Host) hostChmod(env *ergo__Env, path string, perm int) error {
+	env.task.Check()
+	t := path
+	v := ergo.FSHostChmod(path, perm)
+	err := fs__errnoFails(t, v)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 func (m fs__Mode) Perm() int {
 	a := m.Owner
 	i := 0
@@ -36454,6 +36534,37 @@ func fs__Bits(a fs__Access) int {
 		return int(7)
 	default:
 		panic("ergo: defect: no case of the match at std/fs/fs.ergo:134:2 matched")
+	}
+}
+
+func os__ErrnoText(e int) string {
+	var v string
+	if (string)(go__runtime.GOOS) == "darwin" {
+		v_1 := os__darwinErrnoText(e)
+		v = v_1
+	} else {
+		v_2 := os__linuxErrnoText(e)
+		v = v_2
+	}
+	var t string = v
+	if t == "" {
+		var v_3 string
+		{
+			if e < int(0) {
+				v_4 := os__negDecimal(e)
+				v_3 = ("-" + v_4)
+				goto inl
+			} else {
+				v_5 := os__negDecimal((int(0) - e))
+				v_3 = v_5
+				goto inl
+			}
+		}
+	inl:
+		_ = 0
+		return ("errno " + v_3)
+	} else {
+		return t
 	}
 }
 
@@ -37624,42 +37735,607 @@ func strings__ToLower(s string) string {
 	return r
 }
 
-func os__ErrnoText(e int) string {
-	var v string
-	if (string)(go__runtime.GOOS) == "darwin" {
-		v_1 := os__darwinErrnoText(e)
-		v = v_1
-	} else {
-		v_2 := os__linuxErrnoText(e)
-		v = v_2
-	}
-	var t string = v
-	if t == "" {
-		var v_3 string
-		{
-			if e < int(0) {
-				v_4 := os__negDecimal(e)
-				v_3 = ("-" + v_4)
-				goto inl
-			} else {
-				v_5 := os__negDecimal((int(0) - e))
-				v_3 = v_5
-				goto inl
-			}
-		}
-	inl:
-		_ = 0
-		return ("errno " + v_3)
-	} else {
-		return t
-	}
-}
-
 func fs__confinedOf(path string, p string, ok bool) (string, error) {
 	if !ok {
 		return "", ergo.Denied{Path: path}
 	}
 	return p, nil
+}
+
+func fs__allFails(path string, e int) error {
+	if (e == int(1)) || (e == int(13)) {
+		return ergo.Denied{Path: path}
+	}
+	if e != int(0) {
+		t := path
+		v := os__ErrnoText(e)
+		return ergo.Failed{Path: t, Reason: v}
+	}
+	return nil
+}
+
+func (h fs__Host) hostMkdirAllVia(env *ergo__Env, path string, perm int, exact bool) int {
+	env.task.Check()
+	var mode int
+	var se int
+	v := func() struct {
+		F0 int
+		F1 int
+		F2 int
+		F3 int
+		F4 int
+	} {
+		part, part_1, part_2, part_3, part_4 := ergo.FSHostStat(path)
+		return struct {
+			F0 int
+			F1 int
+			F2 int
+			F3 int
+			F4 int
+		}{part, part_1, part_2, part_3, part_4}
+	}()
+	_, mode, _, _, se = v.F0, v.F1, v.F2, v.F3, v.F4
+	if se == int(0) {
+		v_1 := fs__isDirMode(mode)
+		if v_1 {
+			return int(0)
+		}
+		return int(20)
+	}
+	if exact {
+		v_2 := strings__TrimRight(path, "/")
+		v_3 := filepath__Dir(v_2)
+		if ((v_2 != "") && (v_3 != v_2)) && (v_3 != ".") {
+			v_4 := (h).hostMkdirAllVia(env, v_3, perm, exact)
+			if v_4 != int(0) {
+				return v_4
+			}
+		}
+	} else {
+		v_5 := strings__TrimRight(path, "/")
+		v_6 := strings__LastIndex(v_5, "/")
+		if v_6 > int(0) {
+			t := h
+			v_7 := ergo.StringsSlice(path, int(0), v_6)
+			v_8 := (t).hostMkdirAllVia(env, v_7, perm, exact)
+			if v_8 != int(0) {
+				return v_8
+			}
+		}
+	}
+	v_9 := ergo.FSHostMkdir(path, perm)
+	if v_9 != int(0) {
+		var lmode int
+		var le int
+		v_10 := func() struct {
+			F0 int
+			F1 int
+			F2 int
+			F3 int
+			F4 int
+		} {
+			part_5, part_6, part_7, part_8, part_9 := ergo.FSHostLstat(path)
+			return struct {
+				F0 int
+				F1 int
+				F2 int
+				F3 int
+				F4 int
+			}{part_5, part_6, part_7, part_8, part_9}
+		}()
+		_, lmode, _, _, le = v_10.F0, v_10.F1, v_10.F2, v_10.F3, v_10.F4
+		b := (le == int(0))
+		if b {
+			v_11 := fs__isDirMode(lmode)
+			b = v_11
+		}
+		if b {
+			return int(0)
+		}
+		return v_9
+	}
+	if exact {
+		v_12 := ergo.FSHostChmod(path, perm)
+		return v_12
+	}
+	return int(0)
+}
+
+func os__darwinErrnoText(e int) string {
+	switch e {
+	case int(1):
+		return "operation not permitted"
+	case int(2):
+		return "no such file or directory"
+	case int(3):
+		return "no such process"
+	case int(4):
+		return "interrupted system call"
+	case int(5):
+		return "input/output error"
+	case int(6):
+		return "device not configured"
+	case int(7):
+		return "argument list too long"
+	case int(8):
+		return "exec format error"
+	case int(9):
+		return "bad file descriptor"
+	case int(10):
+		return "no child processes"
+	case int(11):
+		return "resource deadlock avoided"
+	case int(12):
+		return "cannot allocate memory"
+	case int(13):
+		return "permission denied"
+	case int(14):
+		return "bad address"
+	case int(15):
+		return "block device required"
+	case int(16):
+		return "resource busy"
+	case int(17):
+		return "file exists"
+	case int(18):
+		return "cross-device link"
+	case int(19):
+		return "operation not supported by device"
+	case int(20):
+		return "not a directory"
+	case int(21):
+		return "is a directory"
+	case int(22):
+		return "invalid argument"
+	case int(23):
+		return "too many open files in system"
+	case int(24):
+		return "too many open files"
+	case int(25):
+		return "inappropriate ioctl for device"
+	case int(26):
+		return "text file busy"
+	case int(27):
+		return "file too large"
+	case int(28):
+		return "no space left on device"
+	case int(29):
+		return "illegal seek"
+	case int(30):
+		return "read-only file system"
+	case int(31):
+		return "too many links"
+	case int(32):
+		return "broken pipe"
+	case int(33):
+		return "numerical argument out of domain"
+	case int(34):
+		return "result too large"
+	case int(35):
+		return "resource temporarily unavailable"
+	case int(36):
+		return "operation now in progress"
+	case int(37):
+		return "operation already in progress"
+	case int(38):
+		return "socket operation on non-socket"
+	case int(39):
+		return "destination address required"
+	case int(40):
+		return "message too long"
+	case int(41):
+		return "protocol wrong type for socket"
+	case int(42):
+		return "protocol not available"
+	case int(43):
+		return "protocol not supported"
+	case int(44):
+		return "socket type not supported"
+	case int(45):
+		return "operation not supported"
+	case int(46):
+		return "protocol family not supported"
+	case int(47):
+		return "address family not supported by protocol family"
+	case int(48):
+		return "address already in use"
+	case int(49):
+		return "can't assign requested address"
+	case int(50):
+		return "network is down"
+	case int(51):
+		return "network is unreachable"
+	case int(52):
+		return "network dropped connection on reset"
+	case int(53):
+		return "software caused connection abort"
+	case int(54):
+		return "connection reset by peer"
+	case int(55):
+		return "no buffer space available"
+	case int(56):
+		return "socket is already connected"
+	case int(57):
+		return "socket is not connected"
+	case int(58):
+		return "can't send after socket shutdown"
+	case int(59):
+		return "too many references: can't splice"
+	case int(60):
+		return "operation timed out"
+	case int(61):
+		return "connection refused"
+	case int(62):
+		return "too many levels of symbolic links"
+	case int(63):
+		return "file name too long"
+	case int(64):
+		return "host is down"
+	case int(65):
+		return "no route to host"
+	case int(66):
+		return "directory not empty"
+	case int(67):
+		return "too many processes"
+	case int(68):
+		return "too many users"
+	case int(69):
+		return "disc quota exceeded"
+	case int(70):
+		return "stale NFS file handle"
+	case int(71):
+		return "too many levels of remote in path"
+	case int(72):
+		return "RPC struct is bad"
+	case int(73):
+		return "RPC version wrong"
+	case int(74):
+		return "RPC prog. not avail"
+	case int(75):
+		return "program version wrong"
+	case int(76):
+		return "bad procedure for program"
+	case int(77):
+		return "no locks available"
+	case int(78):
+		return "function not implemented"
+	case int(79):
+		return "inappropriate file type or format"
+	case int(80):
+		return "authentication error"
+	case int(81):
+		return "need authenticator"
+	case int(82):
+		return "device power is off"
+	case int(83):
+		return "device error"
+	case int(84):
+		return "value too large to be stored in data type"
+	case int(85):
+		return "bad executable (or shared library)"
+	case int(86):
+		return "bad CPU type in executable"
+	case int(87):
+		return "shared library version mismatch"
+	case int(88):
+		return "malformed Mach-o file"
+	case int(89):
+		return "operation canceled"
+	case int(90):
+		return "identifier removed"
+	case int(91):
+		return "no message of desired type"
+	case int(92):
+		return "illegal byte sequence"
+	case int(93):
+		return "attribute not found"
+	case int(94):
+		return "bad message"
+	case int(95):
+		return "EMULTIHOP (Reserved)"
+	case int(96):
+		return "no message available on STREAM"
+	case int(97):
+		return "ENOLINK (Reserved)"
+	case int(98):
+		return "no STREAM resources"
+	case int(99):
+		return "not a STREAM"
+	case int(100):
+		return "protocol error"
+	case int(101):
+		return "STREAM ioctl timeout"
+	case int(102):
+		return "operation not supported on socket"
+	case int(103):
+		return "policy not found"
+	case int(104):
+		return "state not recoverable"
+	case int(105):
+		return "previous owner died"
+	case int(106):
+		return "interface output queue is full"
+	default:
+		return ""
+	}
+}
+
+func os__linuxErrnoText(e int) string {
+	switch e {
+	case int(1):
+		return "operation not permitted"
+	case int(2):
+		return "no such file or directory"
+	case int(3):
+		return "no such process"
+	case int(4):
+		return "interrupted system call"
+	case int(5):
+		return "input/output error"
+	case int(6):
+		return "no such device or address"
+	case int(7):
+		return "argument list too long"
+	case int(8):
+		return "exec format error"
+	case int(9):
+		return "bad file descriptor"
+	case int(10):
+		return "no child processes"
+	case int(11):
+		return "resource temporarily unavailable"
+	case int(12):
+		return "cannot allocate memory"
+	case int(13):
+		return "permission denied"
+	case int(14):
+		return "bad address"
+	case int(15):
+		return "block device required"
+	case int(16):
+		return "device or resource busy"
+	case int(17):
+		return "file exists"
+	case int(18):
+		return "invalid cross-device link"
+	case int(19):
+		return "no such device"
+	case int(20):
+		return "not a directory"
+	case int(21):
+		return "is a directory"
+	case int(22):
+		return "invalid argument"
+	case int(23):
+		return "too many open files in system"
+	case int(24):
+		return "too many open files"
+	case int(25):
+		return "inappropriate ioctl for device"
+	case int(26):
+		return "text file busy"
+	case int(27):
+		return "file too large"
+	case int(28):
+		return "no space left on device"
+	case int(29):
+		return "illegal seek"
+	case int(30):
+		return "read-only file system"
+	case int(31):
+		return "too many links"
+	case int(32):
+		return "broken pipe"
+	case int(33):
+		return "numerical argument out of domain"
+	case int(34):
+		return "numerical result out of range"
+	case int(35):
+		return "resource deadlock avoided"
+	case int(36):
+		return "file name too long"
+	case int(37):
+		return "no locks available"
+	case int(38):
+		return "function not implemented"
+	case int(39):
+		return "directory not empty"
+	case int(40):
+		return "too many levels of symbolic links"
+	case int(42):
+		return "no message of desired type"
+	case int(43):
+		return "identifier removed"
+	case int(44):
+		return "channel number out of range"
+	case int(45):
+		return "level 2 not synchronized"
+	case int(46):
+		return "level 3 halted"
+	case int(47):
+		return "level 3 reset"
+	case int(48):
+		return "link number out of range"
+	case int(49):
+		return "protocol driver not attached"
+	case int(50):
+		return "no CSI structure available"
+	case int(51):
+		return "level 2 halted"
+	case int(52):
+		return "invalid exchange"
+	case int(53):
+		return "invalid request descriptor"
+	case int(54):
+		return "exchange full"
+	case int(55):
+		return "no anode"
+	case int(56):
+		return "invalid request code"
+	case int(57):
+		return "invalid slot"
+	case int(59):
+		return "bad font file format"
+	case int(60):
+		return "device not a stream"
+	case int(61):
+		return "no data available"
+	case int(62):
+		return "timer expired"
+	case int(63):
+		return "out of streams resources"
+	case int(64):
+		return "machine is not on the network"
+	case int(65):
+		return "package not installed"
+	case int(66):
+		return "object is remote"
+	case int(67):
+		return "link has been severed"
+	case int(68):
+		return "advertise error"
+	case int(69):
+		return "srmount error"
+	case int(70):
+		return "communication error on send"
+	case int(71):
+		return "protocol error"
+	case int(72):
+		return "multihop attempted"
+	case int(73):
+		return "RFS specific error"
+	case int(74):
+		return "bad message"
+	case int(75):
+		return "value too large for defined data type"
+	case int(76):
+		return "name not unique on network"
+	case int(77):
+		return "file descriptor in bad state"
+	case int(78):
+		return "remote address changed"
+	case int(79):
+		return "can not access a needed shared library"
+	case int(80):
+		return "accessing a corrupted shared library"
+	case int(81):
+		return ".lib section in a.out corrupted"
+	case int(82):
+		return "attempting to link in too many shared libraries"
+	case int(83):
+		return "cannot exec a shared library directly"
+	case int(84):
+		return "invalid or incomplete multibyte or wide character"
+	case int(85):
+		return "interrupted system call should be restarted"
+	case int(86):
+		return "streams pipe error"
+	case int(87):
+		return "too many users"
+	case int(88):
+		return "socket operation on non-socket"
+	case int(89):
+		return "destination address required"
+	case int(90):
+		return "message too long"
+	case int(91):
+		return "protocol wrong type for socket"
+	case int(92):
+		return "protocol not available"
+	case int(93):
+		return "protocol not supported"
+	case int(94):
+		return "socket type not supported"
+	case int(95):
+		return "operation not supported"
+	case int(96):
+		return "protocol family not supported"
+	case int(97):
+		return "address family not supported by protocol"
+	case int(98):
+		return "address already in use"
+	case int(99):
+		return "cannot assign requested address"
+	case int(100):
+		return "network is down"
+	case int(101):
+		return "network is unreachable"
+	case int(102):
+		return "network dropped connection on reset"
+	case int(103):
+		return "software caused connection abort"
+	case int(104):
+		return "connection reset by peer"
+	case int(105):
+		return "no buffer space available"
+	case int(106):
+		return "transport endpoint is already connected"
+	case int(107):
+		return "transport endpoint is not connected"
+	case int(108):
+		return "cannot send after transport endpoint shutdown"
+	case int(109):
+		return "too many references: cannot splice"
+	case int(110):
+		return "connection timed out"
+	case int(111):
+		return "connection refused"
+	case int(112):
+		return "host is down"
+	case int(113):
+		return "no route to host"
+	case int(114):
+		return "operation already in progress"
+	case int(115):
+		return "operation now in progress"
+	case int(116):
+		return "stale file handle"
+	case int(117):
+		return "structure needs cleaning"
+	case int(118):
+		return "not a XENIX named type file"
+	case int(119):
+		return "no XENIX semaphores available"
+	case int(120):
+		return "is a named type file"
+	case int(121):
+		return "remote I/O error"
+	case int(122):
+		return "disk quota exceeded"
+	case int(123):
+		return "no medium found"
+	case int(124):
+		return "wrong medium type"
+	case int(125):
+		return "operation canceled"
+	case int(126):
+		return "required key not available"
+	case int(127):
+		return "key has expired"
+	case int(128):
+		return "key has been revoked"
+	case int(129):
+		return "key was rejected by service"
+	case int(130):
+		return "owner died"
+	case int(131):
+		return "state not recoverable"
+	case int(132):
+		return "operation not possible due to RF-kill"
+	default:
+		return ""
+	}
+}
+
+func os__negDecimal(n int) string {
+	var k int = (int(0) - (n % int(10)))
+	var d string = "0123456789"[k:(k + int(1))]
+	if n > int(-10) {
+		return d
+	} else {
+		v := os__negDecimal((n / int(10)))
+		return (v + d)
+	}
 }
 
 func fs__statName(path string) string {
@@ -38513,501 +39189,18 @@ func (a *strconv__decimal) digitsBelow(s string) bool {
 
 var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
-func os__darwinErrnoText(e int) string {
-	switch e {
-	case int(1):
-		return "operation not permitted"
-	case int(2):
-		return "no such file or directory"
-	case int(3):
-		return "no such process"
-	case int(4):
-		return "interrupted system call"
-	case int(5):
-		return "input/output error"
-	case int(6):
-		return "device not configured"
-	case int(7):
-		return "argument list too long"
-	case int(8):
-		return "exec format error"
-	case int(9):
-		return "bad file descriptor"
-	case int(10):
-		return "no child processes"
-	case int(11):
-		return "resource deadlock avoided"
-	case int(12):
-		return "cannot allocate memory"
-	case int(13):
-		return "permission denied"
-	case int(14):
-		return "bad address"
-	case int(15):
-		return "block device required"
-	case int(16):
-		return "resource busy"
-	case int(17):
-		return "file exists"
-	case int(18):
-		return "cross-device link"
-	case int(19):
-		return "operation not supported by device"
-	case int(20):
-		return "not a directory"
-	case int(21):
-		return "is a directory"
-	case int(22):
-		return "invalid argument"
-	case int(23):
-		return "too many open files in system"
-	case int(24):
-		return "too many open files"
-	case int(25):
-		return "inappropriate ioctl for device"
-	case int(26):
-		return "text file busy"
-	case int(27):
-		return "file too large"
-	case int(28):
-		return "no space left on device"
-	case int(29):
-		return "illegal seek"
-	case int(30):
-		return "read-only file system"
-	case int(31):
-		return "too many links"
-	case int(32):
-		return "broken pipe"
-	case int(33):
-		return "numerical argument out of domain"
-	case int(34):
-		return "result too large"
-	case int(35):
-		return "resource temporarily unavailable"
-	case int(36):
-		return "operation now in progress"
-	case int(37):
-		return "operation already in progress"
-	case int(38):
-		return "socket operation on non-socket"
-	case int(39):
-		return "destination address required"
-	case int(40):
-		return "message too long"
-	case int(41):
-		return "protocol wrong type for socket"
-	case int(42):
-		return "protocol not available"
-	case int(43):
-		return "protocol not supported"
-	case int(44):
-		return "socket type not supported"
-	case int(45):
-		return "operation not supported"
-	case int(46):
-		return "protocol family not supported"
-	case int(47):
-		return "address family not supported by protocol family"
-	case int(48):
-		return "address already in use"
-	case int(49):
-		return "can't assign requested address"
-	case int(50):
-		return "network is down"
-	case int(51):
-		return "network is unreachable"
-	case int(52):
-		return "network dropped connection on reset"
-	case int(53):
-		return "software caused connection abort"
-	case int(54):
-		return "connection reset by peer"
-	case int(55):
-		return "no buffer space available"
-	case int(56):
-		return "socket is already connected"
-	case int(57):
-		return "socket is not connected"
-	case int(58):
-		return "can't send after socket shutdown"
-	case int(59):
-		return "too many references: can't splice"
-	case int(60):
-		return "operation timed out"
-	case int(61):
-		return "connection refused"
-	case int(62):
-		return "too many levels of symbolic links"
-	case int(63):
-		return "file name too long"
-	case int(64):
-		return "host is down"
-	case int(65):
-		return "no route to host"
-	case int(66):
-		return "directory not empty"
-	case int(67):
-		return "too many processes"
-	case int(68):
-		return "too many users"
-	case int(69):
-		return "disc quota exceeded"
-	case int(70):
-		return "stale NFS file handle"
-	case int(71):
-		return "too many levels of remote in path"
-	case int(72):
-		return "RPC struct is bad"
-	case int(73):
-		return "RPC version wrong"
-	case int(74):
-		return "RPC prog. not avail"
-	case int(75):
-		return "program version wrong"
-	case int(76):
-		return "bad procedure for program"
-	case int(77):
-		return "no locks available"
-	case int(78):
-		return "function not implemented"
-	case int(79):
-		return "inappropriate file type or format"
-	case int(80):
-		return "authentication error"
-	case int(81):
-		return "need authenticator"
-	case int(82):
-		return "device power is off"
-	case int(83):
-		return "device error"
-	case int(84):
-		return "value too large to be stored in data type"
-	case int(85):
-		return "bad executable (or shared library)"
-	case int(86):
-		return "bad CPU type in executable"
-	case int(87):
-		return "shared library version mismatch"
-	case int(88):
-		return "malformed Mach-o file"
-	case int(89):
-		return "operation canceled"
-	case int(90):
-		return "identifier removed"
-	case int(91):
-		return "no message of desired type"
-	case int(92):
-		return "illegal byte sequence"
-	case int(93):
-		return "attribute not found"
-	case int(94):
-		return "bad message"
-	case int(95):
-		return "EMULTIHOP (Reserved)"
-	case int(96):
-		return "no message available on STREAM"
-	case int(97):
-		return "ENOLINK (Reserved)"
-	case int(98):
-		return "no STREAM resources"
-	case int(99):
-		return "not a STREAM"
-	case int(100):
-		return "protocol error"
-	case int(101):
-		return "STREAM ioctl timeout"
-	case int(102):
-		return "operation not supported on socket"
-	case int(103):
-		return "policy not found"
-	case int(104):
-		return "state not recoverable"
-	case int(105):
-		return "previous owner died"
-	case int(106):
-		return "interface output queue is full"
-	default:
-		return ""
-	}
+func fs__isDirMode(mode int) bool {
+	return ((mode & int(61440)) == int(16384))
 }
 
-func os__linuxErrnoText(e int) string {
-	switch e {
-	case int(1):
-		return "operation not permitted"
-	case int(2):
-		return "no such file or directory"
-	case int(3):
-		return "no such process"
-	case int(4):
-		return "interrupted system call"
-	case int(5):
-		return "input/output error"
-	case int(6):
-		return "no such device or address"
-	case int(7):
-		return "argument list too long"
-	case int(8):
-		return "exec format error"
-	case int(9):
-		return "bad file descriptor"
-	case int(10):
-		return "no child processes"
-	case int(11):
-		return "resource temporarily unavailable"
-	case int(12):
-		return "cannot allocate memory"
-	case int(13):
-		return "permission denied"
-	case int(14):
-		return "bad address"
-	case int(15):
-		return "block device required"
-	case int(16):
-		return "device or resource busy"
-	case int(17):
-		return "file exists"
-	case int(18):
-		return "invalid cross-device link"
-	case int(19):
-		return "no such device"
-	case int(20):
-		return "not a directory"
-	case int(21):
-		return "is a directory"
-	case int(22):
-		return "invalid argument"
-	case int(23):
-		return "too many open files in system"
-	case int(24):
-		return "too many open files"
-	case int(25):
-		return "inappropriate ioctl for device"
-	case int(26):
-		return "text file busy"
-	case int(27):
-		return "file too large"
-	case int(28):
-		return "no space left on device"
-	case int(29):
-		return "illegal seek"
-	case int(30):
-		return "read-only file system"
-	case int(31):
-		return "too many links"
-	case int(32):
-		return "broken pipe"
-	case int(33):
-		return "numerical argument out of domain"
-	case int(34):
-		return "numerical result out of range"
-	case int(35):
-		return "resource deadlock avoided"
-	case int(36):
-		return "file name too long"
-	case int(37):
-		return "no locks available"
-	case int(38):
-		return "function not implemented"
-	case int(39):
-		return "directory not empty"
-	case int(40):
-		return "too many levels of symbolic links"
-	case int(42):
-		return "no message of desired type"
-	case int(43):
-		return "identifier removed"
-	case int(44):
-		return "channel number out of range"
-	case int(45):
-		return "level 2 not synchronized"
-	case int(46):
-		return "level 3 halted"
-	case int(47):
-		return "level 3 reset"
-	case int(48):
-		return "link number out of range"
-	case int(49):
-		return "protocol driver not attached"
-	case int(50):
-		return "no CSI structure available"
-	case int(51):
-		return "level 2 halted"
-	case int(52):
-		return "invalid exchange"
-	case int(53):
-		return "invalid request descriptor"
-	case int(54):
-		return "exchange full"
-	case int(55):
-		return "no anode"
-	case int(56):
-		return "invalid request code"
-	case int(57):
-		return "invalid slot"
-	case int(59):
-		return "bad font file format"
-	case int(60):
-		return "device not a stream"
-	case int(61):
-		return "no data available"
-	case int(62):
-		return "timer expired"
-	case int(63):
-		return "out of streams resources"
-	case int(64):
-		return "machine is not on the network"
-	case int(65):
-		return "package not installed"
-	case int(66):
-		return "object is remote"
-	case int(67):
-		return "link has been severed"
-	case int(68):
-		return "advertise error"
-	case int(69):
-		return "srmount error"
-	case int(70):
-		return "communication error on send"
-	case int(71):
-		return "protocol error"
-	case int(72):
-		return "multihop attempted"
-	case int(73):
-		return "RFS specific error"
-	case int(74):
-		return "bad message"
-	case int(75):
-		return "value too large for defined data type"
-	case int(76):
-		return "name not unique on network"
-	case int(77):
-		return "file descriptor in bad state"
-	case int(78):
-		return "remote address changed"
-	case int(79):
-		return "can not access a needed shared library"
-	case int(80):
-		return "accessing a corrupted shared library"
-	case int(81):
-		return ".lib section in a.out corrupted"
-	case int(82):
-		return "attempting to link in too many shared libraries"
-	case int(83):
-		return "cannot exec a shared library directly"
-	case int(84):
-		return "invalid or incomplete multibyte or wide character"
-	case int(85):
-		return "interrupted system call should be restarted"
-	case int(86):
-		return "streams pipe error"
-	case int(87):
-		return "too many users"
-	case int(88):
-		return "socket operation on non-socket"
-	case int(89):
-		return "destination address required"
-	case int(90):
-		return "message too long"
-	case int(91):
-		return "protocol wrong type for socket"
-	case int(92):
-		return "protocol not available"
-	case int(93):
-		return "protocol not supported"
-	case int(94):
-		return "socket type not supported"
-	case int(95):
-		return "operation not supported"
-	case int(96):
-		return "protocol family not supported"
-	case int(97):
-		return "address family not supported by protocol"
-	case int(98):
-		return "address already in use"
-	case int(99):
-		return "cannot assign requested address"
-	case int(100):
-		return "network is down"
-	case int(101):
-		return "network is unreachable"
-	case int(102):
-		return "network dropped connection on reset"
-	case int(103):
-		return "software caused connection abort"
-	case int(104):
-		return "connection reset by peer"
-	case int(105):
-		return "no buffer space available"
-	case int(106):
-		return "transport endpoint is already connected"
-	case int(107):
-		return "transport endpoint is not connected"
-	case int(108):
-		return "cannot send after transport endpoint shutdown"
-	case int(109):
-		return "too many references: cannot splice"
-	case int(110):
-		return "connection timed out"
-	case int(111):
-		return "connection refused"
-	case int(112):
-		return "host is down"
-	case int(113):
-		return "no route to host"
-	case int(114):
-		return "operation already in progress"
-	case int(115):
-		return "operation now in progress"
-	case int(116):
-		return "stale file handle"
-	case int(117):
-		return "structure needs cleaning"
-	case int(118):
-		return "not a XENIX named type file"
-	case int(119):
-		return "no XENIX semaphores available"
-	case int(120):
-		return "is a named type file"
-	case int(121):
-		return "remote I/O error"
-	case int(122):
-		return "disk quota exceeded"
-	case int(123):
-		return "no medium found"
-	case int(124):
-		return "wrong medium type"
-	case int(125):
-		return "operation canceled"
-	case int(126):
-		return "required key not available"
-	case int(127):
-		return "key has expired"
-	case int(128):
-		return "key has been revoked"
-	case int(129):
-		return "key was rejected by service"
-	case int(130):
-		return "owner died"
-	case int(131):
-		return "state not recoverable"
-	case int(132):
-		return "operation not possible due to RF-kill"
-	default:
-		return ""
-	}
+func strings__TrimRight(s string, cutset string) string {
+	r := go__strings.TrimRight(s, cutset)
+	return r
 }
 
-func os__negDecimal(n int) string {
-	var k int = (int(0) - (n % int(10)))
-	var d string = "0123456789"[k:(k + int(1))]
-	if n > int(-10) {
-		return d
-	} else {
-		v := os__negDecimal((n / int(10)))
-		return (v + d)
-	}
+func filepath__Dir(path string) string {
+	r := go__path_sfilepath.Dir(path)
+	return r
 }
 
 type flag__arity struct {

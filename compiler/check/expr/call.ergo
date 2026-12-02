@@ -227,6 +227,20 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return some(store.TBasic(s, bUint64))
 		}
 	}
+	// MakeSlice[T](n) is an empty []T with room for n elements
+	// (builtin.ergo): its instance is func(capacity int) []T.
+	if isBuiltin(k, *t, fun, "MakeSlice") && indexed && written.Len() == 1 && c.Trailing == dense.NoID[syntax.Node]() {
+		let et = types.Resolve(s, envOf(*s, k, *t), written[0])
+		if !isInvalidT(*s, et) {
+			let params = []dense.ID[store.TKey]{store.TBasic(s, bInt)}
+			let rt = store.TSlice(s, et)
+			let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
+			note(k, t, c.Fun, store.TSig(s, params, rt, emptyRow, emptyRow))
+			arity(k, t, x, n, 1)
+			args(s, k, t, c, params)
+			return some(rt)
+		}
+	}
 	// The callee: a function of the package, or of an import (pkg.F).
 	let callee = if syntax.KindOf(tr, fun) == syntax.KIdent {
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
@@ -742,8 +756,10 @@ func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option
 	}
 	if t.fn >= 0 {
 		let fn = k.Fns[t.fn]
-		if kind == store.KParam {
-			let at = store.ArgOf(*s, recv)
+		// A mut E receiver is E's (e.Label() with e mut E).
+		let base = infer.ReceiverBase(*s, recv)
+		if store.KindOfType(*s, base) == store.KParam {
+			let at = store.ArgOf(*s, base)
 			if at < fn.SelfBounds.Len() {
 				return dense.Unpack(fn.SelfBounds[at].Op)
 			}
@@ -1660,4 +1676,55 @@ law WithBodiesHaveTheirValue(n int) {
 		}
 	}
 	calls == 5
+}
+
+// MakeSliceIsItsSlice: MakeSlice[T](n) is a []T (its instance func(int)
+// []T), so the let it binds is typed, as the Go checker types it.
+law MakeSliceIsItsSlice(n int) {
+	let src = "func f(p int) int {\n\tlet b = MakeSlice[byte](p + \(n % 5))\n\tlet _ = b\n\tp\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut slices = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, x) && store.KindOfType(s, e.T) == store.KSlice {
+					slices = slices + 1
+				}
+			}
+		}
+	}
+	slices == 1
+}
+
+// ConstraintMembersAreTyped: a member of an operation type that bounds a
+// type parameter, called on a value of the parameter (e.Count() with e E,
+// e.Label() with e mut E), is the member's call, as the Go checker types
+// it.
+law ConstraintMembersAreTyped(n int) {
+	let src = "type Em {\n\tmut Label() uint32,\n\tCount() int,\n}\n\ntype A { n uint32 } implements Em\n\nfunc Label(a mut A) uint32 { a.n }\n\nfunc Count(a A) int { \(n % 3) }\n\nfunc use[E Em](e mut E) uint32 { e.Label() }\n\nfunc cnt[E Em](e E) int { e.Count() }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			calls = calls + 1
+			if !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+				return false
+			}
+		}
+	}
+	calls == 2
 }

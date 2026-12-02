@@ -1,0 +1,45 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+import os
+
+// BoolTextsAreStaticBlocks: a bool's text ("true", "false", OExt btoa)
+// is a static block, so a counted program that concatenates and drops
+// both texts runs to its value with no live block (before, it was bare
+// .rodata and the counted drop freed it: a segfault on every program
+// that interpolates a bool, such as receq's neighbours unioneq and arrays).
+test BoolTextsAreStaticBlocks {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TString, mir.TString, mir.TString},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 5},
+			mkIns(mir.OBin, 3, 0, 1, mir.BGt),
+			mkIns(mir.OBin, 4, 0, 2, mir.BGt),
+			mir.Ins{..mkIns(mir.OExt, 5, -1, -1, -1), S: "btoa", Xs: []int{3}},
+			mir.Ins{..mkIns(mir.OExt, 6, -1, -1, -1), S: "btoa", Xs: []int{4}},
+			mkIns(mir.OBin, 7, 5, 6, mir.BAdd),
+			mkIns(mir.ORet, -1, 7, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRC("rc_booltext", rc.Insert(p), rt, true)
+		assert nativeObs(st, out, err, true) == "str:truefalse"
+	}
+}

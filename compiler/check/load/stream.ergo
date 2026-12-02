@@ -12,8 +12,9 @@ import slices
 // packages (the first package of each path, as TypeAt reads them) and,
 // unless it is a bootstrap package, the prelude, option, collections and
 // core, which its typing reads. Waves[w] is wave w's packages in the run's
-// order; Last[i] is the last wave that reads package i, -1 when none does,
-// so nothing of i need be kept past it. Whole is true when some package
+// order; Last[i] is the last wave that reads package i or a package
+// whose reads reach it (Step reads the closure below its imports), -1
+// when none does, so nothing of i need be kept past it. Whole is true when some package
 // sits on a cycle of these reads: then no order exists and the run is
 // checked whole (LoadAll), as an import cycle is.
 type Plan { Waves [][]int, Last []int, Whole bool }
@@ -87,9 +88,21 @@ func PlanOf(paths []string, imports [][]string) Plan {
 		if level[i] >= 0 {
 			waves[level[i]] = waves[level[i]].Append(i)
 		}
-		for j in reads[i] {
+		// Step reads the closure below its reads (WithReachDeps).
+		let mut stack = reads[i]
+		let mut done = slices.Repeat([]bool{false}, paths.Len())
+		for stack.Len() > 0 {
+			let j = stack[stack.Len()-1]
+			stack = stack[0 : stack.Len()-1]
+			if done[j] {
+				continue
+			}
+			done[j] = true
 			if level[i] > last[j] {
 				last[j] = level[i]
+			}
+			for j2 in reads[j] {
+				stack = stack.Append(j2)
 			}
 		}
 	}
@@ -117,7 +130,28 @@ func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, thr
 	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(l.s)), arts)
 	let a = if keep { option.Some[Art]{Value: artOf(u, l)} } else { option.None }
 	let mut ts = l.s
-	let tk = expr.WithDeps(l.k, deps)
+	// And the packages below its imports (their closure), as TypeAt
+	// reads them; Plan keeps their Arts to this wave.
+	let mut below = []expr.Dep{}
+	let mut seen = []string{u.Path}
+	for e in deps {
+		seen = seen.Append(e.Path)
+	}
+	let mut at = 0
+	for at < deps.Len()+below.Len() {
+		let e = if at < deps.Len() { deps[at] } else { below[at-deps.Len()] }
+		at = at + 1
+		for path in store.ImportPaths(e.S) {
+			if slices.Contains(seen, path) {
+				continue
+			}
+			seen = seen.Append(path)
+			for f in depsOf([]string{path}, arts) {
+				below = below.Append(f)
+			}
+		}
+	}
+	let tk = expr.WithReachDeps(expr.WithDeps(l.k, deps), below)
 	let t = expr.Check(&ts, tk)
 	Stepped{T: Typed{S: ts, K: tk, T: t}, A: a}
 }
@@ -318,6 +352,7 @@ func planOrdered(picks []int) bool {
 		}
 	}
 	let mut wantLast = slices.Repeat([]int{-1}, paths.Len())
+	let mut readsOf = [][]int{}
 	for i, p in paths {
 		let mut reads = []int{}
 		for imp in imports[i] {
@@ -344,6 +379,24 @@ func planOrdered(picks []int) bool {
 			if waveOf[j] >= waveOf[i] {
 				return false
 			}
+		}
+		readsOf = readsOf.Append(reads)
+	}
+	// A reader keeps everything below what it reads (Step's
+	// WithReachDeps): wantLast[j] is the last wave of a reader whose
+	// reads reach j, by paths of reads.
+	for i in 0..paths.Len() {
+		let mut below = readsOf[i]
+		let mut k = 0
+		for k < below.Len() {
+			for j2 in readsOf[below[k]] {
+				if !slices.Contains(below, j2) {
+					below = below.Append(j2)
+				}
+			}
+			k = k + 1
+		}
+		for j in below {
 			if waveOf[i] > wantLast[j] {
 				wantLast[j] = waveOf[i]
 			}
