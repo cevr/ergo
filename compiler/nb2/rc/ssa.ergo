@@ -32,8 +32,9 @@ func edgeOpsSSA(liveAvail []bool, edgeArgs []int, freeIn []bool, counted []bool,
 	ops
 }
 
-func emitSSA(code mut []mir.Ins, ea mut [][]int, eb mut [][]int, ins mir.Ins, a []int, b []int) {
+func emitSSA(code mut []mir.Ins, ea mut [][]int, eb mut [][]int, outs mut [][]int, ins mir.Ins, a []int, b []int) {
 	*code = (*code).Append(ins)
+	*outs = (*outs).Append([]int{})
 	*ea = (*ea).Append(a)
 	*eb = (*eb).Append(b)
 }
@@ -126,6 +127,9 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 						if d >= 0 && d < nl {
 							cur[d] = false
 						}
+						for o in mir.OutsAt(f, i) {
+							cur[o] = false
+						}
 					}
 					for u in insUsesIn(f, ins) {
 						if u >= 0 && u < nl && counted[u] {
@@ -163,6 +167,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	let mut code = []mir.Ins{}
 	let mut ea = [][]int{}
 	let mut eb = [][]int{}
+	let mut outs = [][]int{}
 	let mut tramps = []ssaTrampoline{}
 
 	for bi, blk in bs {
@@ -191,6 +196,10 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					if d >= 0 && d < nl {
 						cur[d] = false
 					}
+					// The call's mut arguments, named anew after it.
+					for o in mir.OutsAt(f, k) {
+						cur[o] = false
+					}
 				}
 				for u in insUsesIn(f, ins) {
 					if u >= 0 && u < nl && counted[u] {
@@ -204,7 +213,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 		if bi == 0 {
 			for p in 0..f.Params {
 				if p < nl && counted[p] && !isMutParam(f, p) && !liveIn[0][p] {
-					emitSSA(&code, &ea, &eb, mkDrop(p), []int{}, []int{})
+					emitSSA(&code, &ea, &eb, &outs, mkDrop(p), []int{}, []int{})
 				}
 			}
 		}
@@ -214,11 +223,11 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			let ins = f.Code[idx]
 			let liveAfter = after[j]
 			if ins.Op == mir.OLabel {
-				emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+				emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
 				if ins.A >= 0 && ins.A < f.LabelParams.Len() {
 					for p in f.LabelParams[ins.A] {
 						if p >= 0 && p < nl && counted[p] && !liveIn[bi][p] {
-							emitSSA(&code, &ea, &eb, mkDrop(p), []int{}, []int{})
+							emitSSA(&code, &ea, &eb, &outs, mkDrop(p), []int{}, []int{})
 						}
 					}
 				}
@@ -227,7 +236,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 
 			if two && idx == termIdx {
 				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-				let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+				let borrowed = movedOut(f, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
@@ -235,11 +244,11 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					if c > 0 && !isB {
 						let need = c + (if liveAfter[u] { 1 } else { 0 })
 						for _ in 1..need {
-							emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+							emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 						}
 					} else if c > 0 && isB {
 						for _ in 0..c {
-							emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+							emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 						}
 					}
 				}
@@ -256,6 +265,12 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				}
 				if ins.C >= 0 && ins.C < nl && counted[ins.C] {
 					liveFail[ins.C] = true
+				}
+				for o in mir.OutsAt(f, idx) {
+					if o >= 0 && o < nl && counted[o] {
+						liveOk[o] = true
+						liveFail[o] = true
+					}
 				}
 				let origEA = slices.Clone(f.EdgeA[idx])
 				let origEB = slices.Clone(f.EdgeB[idx])
@@ -282,7 +297,8 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					callIns = mir.Ins{..callIns, B: edgeLbl}
 					callEB = []int{}
 				}
-				emitSSA(&code, &ea, &eb, callIns, callEA, callEB)
+				emitSSA(&code, &ea, &eb, &outs, callIns, callEA, callEB)
+				outs[outs.Len()-1] = mir.OutsAt(f, idx)
 				continue
 			}
 
@@ -291,9 +307,9 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				let dstFree = if ins.A >= 0 && ins.A < at.Len() && at[ins.A] >= 0 { freeIn[at[ins.A]] } else { newBoolVec(nl) }
 				let ops = edgeOpsSSA(liveAfter, origEA, dstFree, counted, nl)
 				for op in ops {
-					emitSSA(&code, &ea, &eb, op, []int{}, []int{})
+					emitSSA(&code, &ea, &eb, &outs, op, []int{}, []int{})
 				}
-				emitSSA(&code, &ea, &eb, ins, origEA, []int{})
+				emitSSA(&code, &ea, &eb, &outs, ins, origEA, []int{})
 				continue
 			}
 
@@ -323,17 +339,17 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					br = mir.Ins{..br, C: edgeLbl}
 					brEB = []int{}
 				}
-				emitSSA(&code, &ea, &eb, br, brEA, brEB)
+				emitSSA(&code, &ea, &eb, &outs, br, brEA, brEB)
 				continue
 			}
 
 			if ins.Op == mir.ODefect {
-				emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+				emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
 				continue
 			}
 
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+			let borrowed = movedOut(f, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
 			let distinct = uniqueInts(consumed, borrowed)
 			for u in distinct {
 				let c = countInt(consumed, u)
@@ -341,34 +357,57 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				if c > 0 && !isB {
 					let need = c + (if liveAfter[u] { 1 } else { 0 })
 					for _ in 1..need {
-						emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+						emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 					}
 				} else if c > 0 && isB {
 					for _ in 0..c {
-						emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+						emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 					}
 				}
 			}
-			emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+			emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
+			outs[outs.Len()-1] = mir.OutsAt(f, idx)
 			for u in uniqueInts(borrowed, []int{}) {
 				if !liveAfter[u] {
-					emitSSA(&code, &ea, &eb, mkDrop(u), []int{}, []int{})
+					emitSSA(&code, &ea, &eb, &outs, mkDrop(u), []int{}, []int{})
 				}
 			}
 			let d = insDef(ins)
 			if d >= 0 && d < nl && counted[d] && !liveAfter[d] {
-				emitSSA(&code, &ea, &eb, mkDrop(d), []int{}, []int{})
+				emitSSA(&code, &ea, &eb, &outs, mkDrop(d), []int{}, []int{})
+			}
+			for o in mir.OutsAt(f, idx) {
+				if o >= 0 && o < nl && counted[o] && !liveAfter[o] {
+					emitSSA(&code, &ea, &eb, &outs, mkDrop(o), []int{}, []int{})
+				}
 			}
 		}
 	}
 
 	for tr in tramps {
-		emitSSA(&code, &ea, &eb, mkLabel(tr.lbl), []int{}, []int{})
+		emitSSA(&code, &ea, &eb, &outs, mkLabel(tr.lbl), []int{}, []int{})
 		for op in tr.ops {
-			emitSSA(&code, &ea, &eb, op, []int{}, []int{})
+			emitSSA(&code, &ea, &eb, &outs, op, []int{}, []int{})
 		}
-		emitSSA(&code, &ea, &eb, mkJump(tr.target), tr.args, []int{})
+		emitSSA(&code, &ea, &eb, &outs, mkJump(tr.target), tr.args, []int{})
 	}
 
-	mir.Func{..f, Code: code, Labels: labels, LabelParams: labelParams, EdgeA: ea, EdgeB: eb}
+	mir.Func{..f, Code: code, Labels: labels, LabelParams: labelParams, EdgeA: ea, EdgeB: eb, Outs: outs}
+}
+
+// movedOut is borrowed less the mut arguments of the call at idx when it
+// names them anew (SSA): the old name's reference moves into the call and
+// comes back under the new name, so it is neither borrowed nor dropped.
+func movedOut(f mir.Func, idx int, borrowed []int) []int {
+	if mir.OutsAt(f, idx).Len() == 0 {
+		return borrowed
+	}
+	let ins = f.Code[idx]
+	let mut out = []int{}
+	for u in borrowed {
+		if !containsInt(ins.Xs, u) {
+			out = out.Append(u)
+		}
+	}
+	out
 }

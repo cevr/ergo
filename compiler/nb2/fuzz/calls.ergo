@@ -17,6 +17,7 @@ func makeFunc(name string, params int, locals []int, result int, failTys []int, 
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs: [][]int{},
 	}
 }
 
@@ -576,6 +577,23 @@ law MutCallPreSSARCBalances() {
 		let pNoMut = mir.Program{..p, Funcs: []mir.Func{noMutCallee, p.Funcs[1]}}
 		let (oNoMut, _) = rcCheckedOutcome(rc.Insert(pNoMut))
 		if SameOutcome(o, oNoMut) {
+			return false
+		}
+	}
+	true
+}
+
+
+
+// MutCallsAgreeInSSA: across 20 seeds a mut call's SSA form verifies,
+// balances its references and returns what its plain form returns, under
+// the RC-checking interpreter and the plain one (FindMutCallSSAGap finds
+// nothing): the callee's last names flow back through its returns' Xs and
+// the call's Outs.
+law MutCallsAgreeInSSA() {
+	for seed in 0..20 {
+		let (found, _) = FindMutCallSSAGap(seed)
+		if found {
 			return false
 		}
 	}
