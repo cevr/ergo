@@ -27,7 +27,7 @@ type Git {
 
 	// ContainsIsARead: asking twice gives one answer, so reconcile may ask again (a second reconcile, a retry) without moving what it settles.
 	law ContainsIsARead(pick int) {
-		let head = []string{"HEAD", "main", "base", "0123456789abcdef0123456789abcdef01234567"}[((pick % 4) + 4) % 4]
+		let head = []string{"HEAD", "main", "base", "0123456789abcdef0123456789abcdef01234567"}[((pick%4)+4)%4]
 		let first = Contains(".", "main", head) catch {
 		case GitFailed:
 			let _ = Contains(".", "main", head) catch { case GitFailed: return true }
@@ -88,6 +88,7 @@ func decideObserveLand(state State, c ObserveLand, at string) []Event fails Refu
 	try requireText("head", c.Head)
 	try requireText("commit", c.Commit)
 	let u = try existingUnit(state, c.Unit)
+	try requireWork(u, "land")
 	if u.Status == UnitLanded {
 		return []Event{}
 	}

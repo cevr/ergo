@@ -1765,8 +1765,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/serve/supervisor.ergo",
       "decl": "DefaultCorePolicy",
-      "from": "\t\tStrategy:  tasks.RestForOne,\n\t\tIntensity: tasks.Intensity{Max: 8, Period: 30s},\n",
-      "to": "\t\tStrategy:  tasks.OneForOne,\n\t\tIntensity: tasks.Intensity{Max: 8, Period: 30s},\n",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n\t\tIntensity: supervise.Intensity{Max: 8, Period: 30s},\n",
+      "to": "\t\tStrategy:  supervise.OneForOne,\n\t\tIntensity: supervise.Intensity{Max: 8, Period: 30s},\n",
       "rule": "The core daemon tree is RestForOne: a crashed subsystem restarts with every subsystem started after it.",
       "killers": [
         "modules/atlas/serve:law:DaemonLifecycle.RestForOneRestartsEveryLaterSubsystem",

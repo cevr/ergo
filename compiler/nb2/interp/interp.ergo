@@ -14,8 +14,10 @@ import strings
 type V { N int, F float64, S string, Xs []V }
 
 // Result is how a run ended: a value, a failure (Fail the index into the
-// function's failure set, V its value) or a defect (Msg its report line).
-type Result { Kind int, V V, Fail int, Msg string }
+// function's failure set, V its value) or a defect (Msg its report line);
+// Muts holds the function's parameters as they ended when it has a mut
+// one (core.ergo: mutsOut), none otherwise.
+type Result { Kind int, V V, Fail int, Msg string, Muts []V }
 
 let RValue = 0
 let RFail = 1
@@ -23,7 +25,7 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
 
@@ -45,10 +47,10 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}}
 }
 
-func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg} }
+func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
 
 // wrap is n as the integer type ty holds it: truncated to its width,
 // sign-extended when signed.
@@ -98,7 +100,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = unit()
 		} else if op == mir.OConst {
 			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { V{..unit(), F: ins.F} } else { IntV(ins.K) }
+			ls[ins.D] = if k == mir.KFloat { narrow(tab, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
 		} else if op == mir.OStr {
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
@@ -108,7 +110,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			case Defect as d:
 				return defect(d.Msg)
 			}
-			ls[ins.D] = if r.S == "" && r.Xs.Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { r }
+			ls[ins.D] = if r.S == "" && r.Xs.Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { narrow(tab, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
 			let x = ls[ins.A]
 			let ty = f.Locals[ins.D]
@@ -132,6 +134,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if r.Kind == RDefect {
 				return r
 			}
+			writeBack(&ls, ins.Xs, mir.OutsAt(f, at), m.P.Funcs[ins.A], r)
 			if r.Kind == RFail {
 				if ins.B < 0 {
 					return defect("nb2 interp: unhandled failure")
@@ -233,9 +236,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
 		} else if op == mir.ORet {
-			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: ""}
+			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
 		} else if op == mir.OFail {
-			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: ""}
+			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
 		} else if op == mir.ODefect {
 			return defect(m.P.Strs[ins.A])
 		} else if op == mir.OFuncRef {
@@ -252,6 +255,8 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
 			}
+		} else if isCoreOp(op) {
+			stepCore(m, &ls, ins)
 		} else if isSeqOp(op) {
 			let r = stepSeq(tab, f, ls, ins) catch {
 			case Defect as d:
@@ -278,7 +283,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			return defect("nb2 interp: unknown op \(op)")
 		}
 	}
-	Result{Kind: RValue, V: unit(), Fail: -1, Msg: ""}
+	Result{Kind: RValue, V: unit(), Fail: -1, Msg: "", Muts: mutsOut(f, ls, []int{})}
 }
 
 // Defect is a run's defect raised inside an operation.
@@ -421,12 +426,12 @@ func convert(t mir.Table, from int, to int, v V) V {
 	let tk = t.Types[to].Kind
 	if tk == mir.KFloat {
 		if fk == mir.KFloat {
-			return v
+			return narrow(t, to, v)
 		}
 		if isUnsigned64(t, from) {
-			return V{..unit(), F: float64(uint64(v.N))}
+			return narrow(t, to, V{..unit(), F: float64(uint64(v.N))})
 		}
-		return V{..unit(), F: float64(v.N)}
+		return narrow(t, to, V{..unit(), F: float64(v.N)})
 	}
 	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
 		return IntV(wrap(t, to, int(v.F)))

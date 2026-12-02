@@ -244,11 +244,11 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	case _:
 		return option.None
 	}
-	let path = goImport(fb.p, text(*fb, se.X))
+	let path = goImport(fb.p, text(fb, se.X))
 	if path == "" {
 		return option.None
 	}
-	let target = path + "." + text(*fb, se.Sel)
+	let target = path + "." + text(fb, se.Sel)
 	let row = try rowFor(pb, target)
 	let tr = fb.p.Tree
 	if row.Package == "" {

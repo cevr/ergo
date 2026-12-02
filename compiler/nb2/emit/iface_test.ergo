@@ -62,7 +62,7 @@ test EmitIfaceCrossPackageIfacePkgLeakZero {
 	// box_odd(n int)     -> Iface{desc(Odd), box(Odd{n})}
 	let fBoxM = mkTestEmptyFunc("box_missing", []int{mir.TInt, missingT, ifaceT})
 	let fBoxO = mkTestEmptyFunc("box_odd", []int{mir.TInt, oddT, ifaceT})
-	let mut ca = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fBoxM, fBoxO}, Strs: []string{}, Entry: 0})
+	let mut ca = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fBoxM, fBoxO}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	ca.defectAt = ca.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.a", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(ca.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
 
 	// Emit box_missing in Object A
@@ -136,7 +136,7 @@ test EmitIfaceCrossPackageIfacePkgLeakZero {
 	// 0: iface, 1: isM (bool), 2: isO (bool), 3: unboxedM (Missing), 4: unboxedO (Odd),
 	// 5: acc (int), 6: statsBuf
 	let fMain = mkTestEmptyFunc("main", []int{ifaceT, mir.TBool, mir.TBool, missingT, oddT, mir.TInt, statsBuf})
-	let mut cb = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0})
+	let mut cb = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	cb.defectAt = cb.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.b", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(cb.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
 	cb.fn = 0
 	let (hb, bb) = frameOf(cb.P.Types, fMain)
@@ -271,7 +271,7 @@ test EmitIfaceMethodAndCapCallsExecuteNatively {
 	// Locals: 0: adder, 1: mul, 2: op1 (iface), 3: op2 (iface), 4: arg5 (int),
 	//         5: res1 (int), 6: res2 (int), 7: capRec, 8: res3 (int), 9: stats
 	let fMain = mkTestEmptyFunc("main", []int{adderT, mulT, ifaceT, ifaceT, mir.TInt, mir.TInt, mir.TInt, capRecT, mir.TInt, statsBuf})
-	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
 	let r = c.regs
 
@@ -414,7 +414,7 @@ test EmitIfaceNilCallDefects {
 	let mut t = mir.NewTable()
 	let ifaceT = mkIfaceType(&t, "NilOp")
 	let fMain = mkTestEmptyFunc("main", []int{ifaceT, mir.TInt})
-	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
 	c.fn = 0
 	let (hs, bs) = frameOf(c.P.Types, fMain)

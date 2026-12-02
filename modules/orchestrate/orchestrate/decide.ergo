@@ -57,7 +57,9 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		if c.ExitLines.Len() > MaxExitLinesBytes {
 			return InvalidInput{Field: "exitLines", Why: "exceeds 4096 bytes; keep the exit lines, not the log"}
 		}
-		try requireOwner(try existingUnit(state, c.Unit), env.Actor)
+		let ru = try existingUnit(state, c.Unit)
+		try requireOwner(ru, env.Actor)
+		try requireWork(ru, "receipt")
 		[]Event{ReceiptRecorded{
 			Receipt{
 				ID:         string(env.ID),
@@ -76,6 +78,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireText("head", c.Head)
 		let u = try existingUnit(state, c.Unit)
 		try requireOwner(u, env.Actor)
+		try requireWork(u, "accept")
 		try requireUnitAction(u, ActAccept)
 		try requireGreen(state, u, c.Head)
 		[]Event{UnitWasAccepted{Unit: c.Unit, Head: c.Head, At: env.At}}
@@ -84,6 +87,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireText("head", c.Head)
 		let u = try existingUnit(state, c.Unit)
 		try requireOwner(u, env.Actor)
+		try requireWork(u, "land")
 		try requireUnitAction(u, ActLand)
 		let _ = try heldLease(state, c.Unit.Repo, c.Unit.Run, env.Actor, try unixAt(env.At))
 		let accepted = match u.Head {
@@ -101,7 +105,14 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireKey(c.Unit)
 		let u = try existingUnit(state, c.Unit)
 		try requireOwner(u, env.Actor)
-		try requireUnitAction(u, ActClose)
+		match u.Kind {
+		case KindPlanning:
+			if UnitFinal(u.Status) {
+				return InvalidTransition{Kind: "unit", ID: UnitKeyText(u.Key), From: UnitStatusName(u.Status), Action: "close"}
+			}
+		case KindWork:
+			try requireUnitAction(u, ActClose)
+		}
 		[]Event{UnitWasClosed{Unit: c.Unit, At: env.At}}
 	case TransferUnit as c:
 		try requireKey(c.Unit)
@@ -408,6 +419,10 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try decideReportSession(state, c, env.At)
 	case PlanUnit as c:
 		try decidePlanUnit(state, c, env.Actor, env.At)
+	case OpenPlanning as c:
+		try decideOpenPlanning(state, c, env.Actor, env.At)
+	case RecordResult as c:
+		try decideRecordResult(state, c, env.Actor, env.At)
 	case SetRun as c:
 		try decideSetRun(c, env.At)
 	case AddEdge as c:
@@ -535,6 +550,10 @@ func Scope(state State, env Envelope) State {
 	case CloseUnit as c:
 		scopeUnit(state, out, c.Unit, option.None)
 	case TransferUnit as c:
+		scopeUnit(state, out, c.Unit, option.None)
+	case OpenPlanning as c:
+		scopeUnit(state, out, c.Key, option.None)
+	case RecordResult as c:
 		scopeUnit(state, out, c.Unit, option.None)
 	case BeginLanding as c:
 		scopeRun(state, out, c.Repo, c.Run)
@@ -1249,6 +1268,8 @@ func unitTarget(cmd Command) option.Option[UnitKey] {
 	case CloseUnit as c:
 		option.Some[UnitKey]{c.Unit}
 	case TransferUnit as c:
+		option.Some[UnitKey]{c.Unit}
+	case RecordResult as c:
 		option.Some[UnitKey]{c.Unit}
 	case _:
 		option.None

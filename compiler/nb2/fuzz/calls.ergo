@@ -159,7 +159,7 @@ func buildCallsClosuresProgram(tab mut mir.Table, ts typeset, strs []string, r m
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fLeaf, fCloPure, fCloFail, fMain}, Strs: strs, Entry: 3}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fLeaf, fCloPure, fCloFail, fMain}, Strs: strs, Entry: 3, Globals: []int{}, Inits: []int{}}
 }
 
 func buildIfaceImplAStep(tab mir.Table, ts typeset) mir.Func {
@@ -409,7 +409,7 @@ func buildIfaceProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, 
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fAStep, fACheck, fSStep, fSCheck, fMain}, Strs: strs, Entry: 4}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fAStep, fACheck, fSStep, fSCheck, fMain}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
 }
 
 // GenMutCall builds a deterministic multi-function mir.Program exercising
@@ -512,7 +512,7 @@ func GenMutCall(seed int, size int) mir.Program {
 	markUse(&fg, out)
 	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1}
+	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 func rcCheckedOutcome(p mir.Program) (Outcome, interp.RCStats) {
@@ -584,17 +584,16 @@ law MutCallPreSSARCBalances() {
 }
 
 
+
 // MutCallsAgreeInSSA: across 20 seeds a mut call's SSA form verifies,
-// balances its references and returns what its plain form returns under
-// the RC-checking interpreter (the callee's last names flow back through
-// its returns' Xs and the call's Outs).
+// balances its references and returns what its plain form returns, under
+// the RC-checking interpreter and the plain one (FindMutCallSSAGap finds
+// nothing): the callee's last names flow back through its returns' Xs and
+// the call's Outs.
 law MutCallsAgreeInSSA() {
 	for seed in 0..20 {
-		let p = GenMutCall(seed, 4)
-		let s = mir.ProgramToSSA(p)
-		let (pre, _) = rcCheckedOutcome(rc.Insert(p))
-		let (got, st) = rcCheckedOutcome(rc.Insert(s))
-		if VerifySSA(s).Len() > 0 || st.Errors.Len() > 0 || st.LiveCells != 0 || !SameOutcome(pre, got) {
+		let (found, _) = FindMutCallSSAGap(seed)
+		if found {
 			return false
 		}
 	}

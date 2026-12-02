@@ -27,7 +27,7 @@ func readsA(op uint8) bool {
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
 func readsB(op uint8) bool {
-	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
+	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OSetGlobal || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
 }
 
 // readsC is whether op's C is a local it reads (OSub's C when present).
@@ -433,7 +433,7 @@ law MutCallsRenameTheirArguments() {
 	let call = Ins{..plain(OCall, -1, 0), Xs: []int{0}}
 	let k = Ins{..plain(OConst, 0, -1), K: 1}
 	let main = NewFunc("p.main", 0, []int{TInt}, TInt, []int{}, []Ins{k, call, plain(ORet, -1, 0)}, 0)
-	let p = Program{Types: NewTable(), Funcs: []Func{g, main}, Strs: []string{}, Entry: 1}
+	let p = Program{Types: NewTable(), Funcs: []Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 	let s = ProgramToSSA(p)
 	let f = s.Funcs[1]
 	let at = 1

@@ -57,6 +57,7 @@ var (
 	stage1    = flag.Bool("stage1", false, "stage 1 of -bootstrap: regenerate with the linked parser one layout behind")
 	probe     = flag.Bool("probe", false, "print the linked parser's layout and the lines of this tree it refuses, and regenerate nothing")
 	hold      = flag.Bool("hold", false, "-probe, and hold back on disk the lines the linked parser refuses (the step before stage 1)")
+	digest    = flag.Bool("digest", false, "print the generator digest of this tree (the stamp's first line) and regenerate nothing")
 )
 
 func main() {
@@ -74,6 +75,14 @@ func run() error {
 	}
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		return fmt.Errorf("run it from the repository root: %w", err)
+	}
+	if *digest {
+		inputs, err := linked.GeneratorDigest(root)
+		if err != nil {
+			return err
+		}
+		fmt.Println(inputs)
+		return nil
 	}
 	layout, err := syntax.LinkedLayout()
 	if err != nil {

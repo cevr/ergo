@@ -272,7 +272,7 @@ law AggRefusesInvalidIndices(badIdx int) {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{}, Entry: 0}) catch {
+	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:
 		return false
 	}
@@ -287,7 +287,7 @@ law AggRefusesInvalidIndices(badIdx int) {
 		},
 	}
 	let mut refused = false
-	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:
 		refused = true
 		[]byte{}

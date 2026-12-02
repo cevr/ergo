@@ -1,0 +1,373 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import strings
+
+// CArg is one argument of a C call by its System V class. INTEGER words:
+// ArgWord (Width bytes at byte Off of local V, extended to 64 bits, by
+// sign when Signed), ArgK (a constant), ArgAddr (local V's address),
+// ArgSym (a symbol's address). MEMORY: ArgMem, Size bytes of local V
+// copied to the stack, or ArgMemWords, a value made on the stack of local
+// V's 8-byte words at Offs, in order (a slice passed with its length as
+// its capacity: Offs 0, 8, 8). SSE: ArgFloat, the float local V in the
+// next float register.
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Double bool}
+
+// CRes is where a C call's result goes: nowhere, into local D from the
+// result registers (INTEGER class, at most 16 bytes), into D from the
+// first float register (SSE class), or into D through a hidden result
+// pointer (MEMORY class, over 16 bytes).
+type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | ThroughSret{D int}
+
+// floatRegs is how many float registers System V passes arguments in.
+let floatRegs = 8
+
+// rtSym is the symbol of the C function name, undefined in the object
+// until the link resolves it (compiler/nativert's entries start "ergo_").
+func rtSym(c mut Ctx, name string) uint32 { c.Obj.EnsureUndefSym(name) }
+
+// callC calls the C function sym on args by the System V amd64 ABI: an
+// ErgoSlice-sized result through a hidden pointer in the first register,
+// INTEGER words in the argument registers in order, the words past them
+// and every MEMORY argument on the stack in order, the stack 16-byte
+// aligned at the call, then the result stored into its local.
+func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CRes) fails NotEmitted {
+	let sp = stackOf(*e)
+	let sret = match res {
+	case ThroughSret:
+		true
+	case _:
+		false
+	}
+	let mut regArgs = []CArg{}
+	let mut floats = []CArg{}
+	let mut stack = []CArg{}
+	let mut used = if sret { 1 } else { 0 }
+	for a in args {
+		match a {
+		case ArgFloat:
+			if floats.Len() >= floatRegs {
+				return refuse(*c, "ext", "more than \(floatRegs) float arguments")
+			}
+			floats = floats.Append(a)
+			continue
+		case _:
+		}
+		let onStack = match a {
+		case ArgMem | ArgMemWords:
+			true
+		case _:
+			used >= c.regs.args.Len()
+		}
+		if onStack {
+			stack = stack.Append(a)
+		} else {
+			regArgs = regArgs.Append(a)
+			used = used + 1
+		}
+	}
+	let mut words = 0
+	for a in stack {
+		words = words + stackBytes(a)
+	}
+	let area = roundTo(words, 16)
+	if area > 0 {
+		e.ArithImm(objfmt.ArithSub, sp, area)
+	}
+	let t = scratch(*c, 0)
+	let mut at = 0
+	for a in stack {
+		match a {
+		case ArgMem as m:
+			let mut off = 0
+			for off < m.Size {
+				let w = chunk(m.Size - off)
+				loadTo(*c, e, t, m.V, off, w, false)
+				e.Store(t, sp, at+off, w)
+				off = off + w
+			}
+		case ArgMemWords as m:
+			for i, o in m.Offs {
+				loadTo(*c, e, t, m.V, o, 8, false)
+				e.Store(t, sp, at+8*i, 8)
+			}
+		case _:
+			try argTo(c, e, t, a)
+			e.Store(t, sp, at, 8)
+		}
+		at = at + stackBytes(a)
+	}
+	let mut r = 0
+	match res {
+	case ThroughSret as s:
+		addrTo(*c, e, c.regs.args[0], s.D)
+		r = 1
+	case _:
+	}
+	for a in regArgs {
+		try argTo(c, e, c.regs.args[r], a)
+		r = r + 1
+	}
+	for i, a in floats {
+		match a {
+		case ArgFloat as f:
+			loadTo(*c, e, t, f.V, 0, if f.Double { 8 } else { 4 }, false)
+			e.FloatFromBits(uint8(i), t, f.Double)
+		case _:
+		}
+	}
+	e.Call(sym)
+	if area > 0 {
+		e.ArithImm(objfmt.ArithAdd, sp, area)
+	}
+	match res {
+	case InRegs as d:
+		let size = typeOf(*c, d.D).Size
+		try storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 8 { 8 } else { size })
+		if size > 8 {
+			try storeWord(c, e, d.D, 8, c.regs.rets[1], size-8)
+		}
+	case InFloat as d:
+		let size = typeOf(*c, d.D).Size
+		e.FloatToBits(c.regs.rets[0], uint8(0), size == 8)
+		storeFrom(*c, e, d.D, 0, c.regs.rets[0], size)
+	case _:
+	}
+}
+
+// intText sets ins.D to the decimal text of the integer ins.Xs[0],
+// signed or not: its digits built backwards in 48 bytes of stack, then
+// copied into a fresh cell (ergo_rc_alloc).
+func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
+	let a = c.regs.args
+	let x = c.regs.rets[0]
+	let p = a[0]
+	let ten = a[1]
+	let digit = a[3]
+	let neg = a[4]
+	let q = a[5]
+	let t = scratch(*c, 0)
+	let sp = stackOf(*e)
+	let v = ins.Xs[0]
+	e.ArithImm(objfmt.ArithSub, sp, 48)
+	loadTo(*c, e, x, v, 0, typeOf(*c, v).Size, signed)
+	e.MoveImm(neg, uint64(0))
+	if signed {
+		let pos = e.Label()
+		e.CompareImm(x, 0)
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
+	e.AddrOf(p, sp, 48)
+	e.MoveImm(ten, uint64(10))
+	let loop = e.Label()
+	e.Place(loop)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.Move(digit, x)
+	e.Divide(x, ten, false, false)
+	e.Move(q, x)
+	e.Arith(objfmt.ArithMul, q, ten)
+	e.Arith(objfmt.ArithSub, digit, q)
+	e.ArithImm(objfmt.ArithAdd, digit, 48)
+	e.Store(digit, p, 0, 1)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondNe, loop)
+	let done = e.Label()
+	e.CompareImm(neg, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.MoveImm(digit, uint64(45))
+	e.Store(digit, p, 0, 1)
+	e.Place(done)
+	e.AddrOf(q, sp, 48)
+	e.Arith(objfmt.ArithSub, q, p)
+	e.Store(p, sp, 0, 8)
+	e.Store(q, sp, 8, 8)
+	e.Move(a[0], q)
+	e.MoveImm(a[1], uint64(0))
+	e.MoveImm(a[2], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_alloc"))
+	e.Move(a[0], x)
+	e.Load(a[1], sp, 0, 8, false)
+	e.Load(a[2], sp, 8, 8, false)
+	let copy = e.Label()
+	e.Place(copy)
+	e.Load(t, a[1], 0, 1, false)
+	e.Store(t, a[0], 0, 1)
+	e.ArithImm(objfmt.ArithAdd, a[0], 1)
+	e.ArithImm(objfmt.ArithAdd, a[1], 1)
+	e.ArithImm(objfmt.ArithSub, a[2], 1)
+	e.CompareImm(a[2], 0)
+	e.JumpIf(objfmt.CondNe, copy)
+	storeFrom(*c, e, ins.D, 0, x, 8)
+	e.Load(t, sp, 8, 8, false)
+	storeFrom(*c, e, ins.D, 8, t, 8)
+	e.ArithImm(objfmt.ArithAdd, sp, 48)
+}
+
+// boolText sets ins.D to "true" or "false", text in .rodata.
+func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let t = scratch(*c, 0)
+	let n = scratch(*c, 1)
+	let yes = rodataText(c, "true")
+	let no = rodataText(c, "false")
+	let other = e.Label()
+	let done = e.Label()
+	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, other)
+	e.AddrSym(t, yes, uint64(0))
+	e.MoveImm(n, uint64(4))
+	e.Jump(done)
+	e.Place(other)
+	e.AddrSym(t, no, uint64(0))
+	e.MoveImm(n, uint64(5))
+	e.Place(done)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+	storeFrom(*c, e, ins.D, 8, n, 8)
+}
+
+// rodataText is a local symbol over text s in .rodata.
+func rodataText(c mut Ctx, s string) uint32 {
+	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
+	c.Obj.AddLocalRodata(".L.t\(off)", uint64(off), uint64(s.Len()))
+}
+
+// stackOf is e's stack register, read through a non-mut e.
+func stackOf[E objfmt.Emitter](e E) uint8 { e.StackReg() }
+
+// stackBytes is the bytes argument a takes on the stack: a word, or a
+// MEMORY argument's size rounded to words.
+func stackBytes(a CArg) int {
+	match a {
+	case ArgMem as m:
+		roundTo(m.Size, 8)
+	case ArgMemWords as m:
+		8 * m.Offs.Len()
+	case _:
+		8
+	}
+}
+
+// argTo puts INTEGER argument a in reg.
+func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmitted {
+	match a {
+	case ArgWord as w:
+		loadTo(*c, e, reg, w.V, w.Off, w.Width, w.Signed)
+	case ArgK as k:
+		e.MoveImm(reg, uint64(k.K))
+	case ArgAddr as d:
+		addrTo(*c, e, reg, d.V)
+	case ArgSym as s:
+		e.AddrSym(reg, s.Sym, uint64(0))
+	case ArgMem | ArgMemWords:
+		return refuse(*c, "ext", "a MEMORY argument in a register")
+	case ArgFloat:
+		return refuse(*c, "ext", "a float argument in an integer register")
+	}
+}
+
+// storeWord stores the low n bytes of reg at byte off of local v.
+func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, n int) fails NotEmitted {
+	if n != 1 && n != 2 && n != 4 && n != 8 {
+		return refuse(*c, "ext", "a result word of \(n) bytes")
+	}
+	storeFrom(*c, e, v, off, reg, n)
+}
+
+// argsOf is how local v passes to a runtime entry: none for an empty
+// value; a slice as its three words (pointer, length, capacity), as the
+// runtime's entries take one (native.externs: "a string is two words");
+// else by its type's class, one or two INTEGER words up to 16 bytes,
+// MEMORY over 16; a float in the next float register (SSE). An aggregate
+// holding a float is refused.
+func argsOf(c Ctx, v int) []CArg fails NotEmitted {
+	let lt = typeOf(c, v)
+	if lt.Kind == mir.KFloat {
+		return []CArg{ArgFloat{V: v, Double: lt.Size == 8}}
+	}
+	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
+		return refuse(c, "ext", "an aggregate argument holding a float (SSE class)")
+	}
+	if lt.Size == 0 {
+		return []CArg{}
+	}
+	if lt.Kind == mir.KSlice {
+		return []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}, ArgWord{V: v, Off: 8, Width: 8, Signed: true}, ArgWord{V: v, Off: 16, Width: 8, Signed: true}}
+	}
+	if lt.Size > 16 {
+		return []CArg{ArgMem{V: v, Size: lt.Size}}
+	}
+	let w0 = if lt.Size > 8 { 8 } else { lt.Size }
+	if w0 != 1 && w0 != 2 && w0 != 4 && w0 != 8 || lt.Size > 8 && lt.Size != 12 && lt.Size != 16 {
+		return refuse(c, "ext", "an argument of \(lt.Size) bytes")
+	}
+	let first = ArgWord{V: v, Off: 0, Width: w0, Signed: lt.Kind == mir.KInt}
+	if lt.Size <= 8 {
+		return []CArg{first}
+	}
+	[]CArg{first, ArgWord{V: v, Off: 8, Width: lt.Size - 8, Signed: false}}
+}
+
+// resOf is where a C function's result of local d's type goes.
+func resOf(c Ctx, d int) CRes fails NotEmitted {
+	if d < 0 {
+		return NoResult
+	}
+	let lt = typeOf(c, d)
+	if lt.Kind == mir.KFloat {
+		return InFloat{D: d}
+	}
+	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
+		return refuse(c, "ext", "an aggregate result holding a float (SSE class)")
+	}
+	if lt.Size == 0 {
+		NoResult
+	} else if lt.Size > 16 {
+		ThroughSret{D: d}
+	} else {
+		InRegs{D: d}
+	}
+}
+
+// hasFloat is whether type i holds a float anywhere.
+func hasFloat(t mir.Table, i int) bool {
+	let ty = t.Types[i]
+	if ty.Kind == mir.KFloat {
+		return true
+	}
+	for f in ty.Fields {
+		if hasFloat(t, f.T) {
+			return true
+		}
+	}
+	for v in ty.Variants {
+		if hasFloat(t, v) {
+			return true
+		}
+	}
+	false
+}
+
+// emitExt emits an OExt: a call of a C function of compiler/nativert by
+// its name, its arguments and result by their types' classes.
+func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.S == "itoa" || ins.S == "utoa" {
+		intText(c, e, ins, ins.S == "itoa")
+		return
+	}
+	if ins.S == "btoa" {
+		boolText(c, e, ins)
+		return
+	}
+	if !strings.HasPrefix(ins.S, "ergo_") {
+		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
+	}
+	let mut args = []CArg{}
+	for x in ins.Xs {
+		args = args.Concat(try argsOf(*c, x))
+	}
+	let res = try resOf(*c, ins.D)
+	try callC(c, e, rtSym(c, ins.S), args, res)
+}

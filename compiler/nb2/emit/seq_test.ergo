@@ -1,7 +1,6 @@
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
-import compiler/objfmt
 import exec
 import fs
 import os
@@ -26,39 +25,7 @@ func compileFreestandingRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Fa
 	objs
 }
 
-func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted {
-	let mut c = newCtx(p)
-	let codeOff = c.Obj.AppendText(defectCode)
-	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
-	let mut syms = []uint32{}
-	for i, f in p.Funcs {
-		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
-	}
-	c.fnSyms = syms
-	for fi in 0..p.Funcs.Len() {
-		let mut a = objfmt.NewAmd64Asm()
-		try emitFunc(&c, &a, fi)
-		try place(&c, &a, c.fnSyms[fi])
-	}
-	c.fn = p.Entry
-	let mut a = objfmt.NewAmd64Asm()
-	try entryMain(&c, &a)
-	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	try place(&c, &a, mainAt)
-	let prog = objfmt.WriteELF64(c.Obj) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
-	}
-	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
-	}
-	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rtObjs), objfmt.DevStartSym) catch {
-	case objfmt.NotLinked as n:
-		return refuse(c, "link", n.Op+": "+n.Reason)
-	}
-	l.Image
-}
+func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted { try Linked(p, rtObjs) }
 
 func runNativeRt(name string, p mir.Program, rtObjs [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
 	let img = try executableWithRuntime(p, rtObjs)
@@ -208,7 +175,7 @@ test EmitSeqByteAndInt16StrideAgreeWithInterp {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
@@ -275,7 +242,7 @@ test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
@@ -376,7 +343,7 @@ test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
@@ -429,8 +396,10 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			EdgeB: [][]int{},
 			Outs: [][]int{},
 		}},
-		Strs:  []string{},
-		Entry: 0,
+		Strs:    []string{},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
 	}
 	// Case 1b: OIndex with idx == 5 on slice of len 2 -> "panic: runtime error: index out of range [5] with length 2"
 	let pHiIdx = mir.Program{
@@ -459,6 +428,8 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 		}},
 		Strs:  []string{},
 		Entry: 0,
+		Globals: []int{},
+		Inits: []int{},
 	}
 	// Case 1c: OIndex with idx == 4 on string "ab" (len 2) -> "panic: runtime error: index out of range [4] with length 2"
 	let pStrHiIdx = mir.Program{
@@ -485,6 +456,8 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 		}},
 		Strs:  []string{"ab"},
 		Entry: 0,
+		Globals: []int{},
+		Inits: []int{},
 	}
 	// Case 2: OSub with hi > len (even when cap > hi after MakeSlice(8) + Append x1!)
 	let pBadSub = mir.Program{
@@ -514,8 +487,10 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			EdgeB: [][]int{},
 			Outs: [][]int{},
 		}},
-		Strs:  []string{},
-		Entry: 0,
+		Strs:    []string{},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
 	}
 	// Case 3: OSliceMake with cap == -1
 	let pNegMake = mir.Program{
@@ -540,8 +515,10 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			EdgeB: [][]int{},
 			Outs: [][]int{},
 		}},
-		Strs:  []string{},
-		Entry: 0,
+		Strs:    []string{},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
 	}
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
@@ -676,7 +653,7 @@ test EmitSeqMapsAgreeWithInterp {
 		EdgeB:       [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
@@ -847,7 +824,7 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 		EdgeB:       [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	// Also verify seq + rc share ONE TypeDescSym cleanly in the same program by
 	// appending ODrop on []OptStr (local 41) and Map[PadKey, int] (local 26) before ORet.
@@ -859,7 +836,7 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 		}
 		rcCode = rcCode.Append(ins)
 	}
-	let pRc = mir.Program{Types: t, Funcs: []mir.Func{mir.Func{..f, Code: rcCode}}, Strs: []string{"ab", "ac"}, Entry: 0}
+	let pRc = mir.Program{Types: t, Funcs: []mir.Func{mir.Func{..f, Code: rcCode}}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		let (st, out, err) = try runNativeRt("seq_typedesc_complex", p, rt)

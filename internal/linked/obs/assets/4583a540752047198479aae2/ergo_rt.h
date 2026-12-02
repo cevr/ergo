@@ -190,6 +190,12 @@ void *ergo_rc_alloc(uint64_t payload_size, uint32_t type_tag, uint32_t flags);
 uint32_t ergo_rc_share(void *p);
 void *ergo_rc_dup(void *p);
 void ergo_rc_drop(void *p, ErgoDropFn drop_fn);
+/* ergo_rc_drop in two halves, for a caller that walks the payload itself:
+   ergo_rc_release drops one reference and says it was the last (never for
+   NULL or a static cell); then the caller drops what the payload holds
+   and frees the cell with ergo_rc_free. */
+bool ergo_rc_release(void *p);
+void ergo_rc_free(void *p);
 bool ergo_rc_is_unique(const void *p);
 uint32_t ergo_rc_count(const void *p);
 void *ergo_rc_reuse_or_alloc(void *old_ptr, uint64_t new_size, uint32_t new_type_tag, ErgoDropFn drop_old);
@@ -198,6 +204,135 @@ uint32_t ergo_rc_type_tag(const void *p);
 uint64_t ergo_rc_payload_size(const void *p);
 uint64_t ergo_rc_capacity(const void *p);
 uint32_t ergo_rc_flags(const void *p);
+
+/* Type descriptors (NB2-RT): one read-only record per type, emitted by
+   the compiler as a weak symbol named after the type's identity, so the
+   same type in two objects links to one address. A value's counted words
+   are listed by byte offset in refs; the runtime drops, dups and shares a
+   value by walking them. hash and equal are NULL for a type compared by
+   its bytes (no counted word and no padding the compiler leaves
+   unwritten): ergo_desc_hash and ergo_desc_equal then read its size
+   bytes. methods is the interface method table, or NULL. */
+
+typedef struct ErgoTypeDesc ErgoTypeDesc;
+
+enum {
+    /* A cell of plain bytes (a string's data, a []int's block). */
+    ERGO_REF_CELL = 0,
+    /* A cell of elements of type elem (a []string's, a []Rec's block);
+       its slots past any slice's length are zero. */
+    ERGO_REF_ELEMS = 1,
+    /* An interface: the word at offset is the descriptor of the boxed
+       value's type (NULL for a nil interface), the next word its box, a
+       cell whose payload is one value of that type. */
+    ERGO_REF_IFACE = 2,
+    /* A map (ErgoMap). */
+    ERGO_REF_MAP = 3
+};
+
+typedef struct ErgoTypeRef {
+    uint32_t offset;
+    uint32_t kind;
+    const ErgoTypeDesc *elem;
+} ErgoTypeRef;
+
+_Static_assert(sizeof(ErgoTypeRef) == 16, "ErgoTypeRef must be 16 bytes");
+_Static_assert(offsetof(ErgoTypeRef, offset) == 0, "ErgoTypeRef.offset offset");
+_Static_assert(offsetof(ErgoTypeRef, kind) == 4, "ErgoTypeRef.kind offset");
+_Static_assert(offsetof(ErgoTypeRef, elem) == 8, "ErgoTypeRef.elem offset");
+
+typedef uint64_t (*ErgoHashFn)(const void *v, uint64_t seed);
+typedef bool (*ErgoEqualFn)(const void *a, const void *b);
+
+struct ErgoTypeDesc {
+    uint64_t id;
+    uint32_t size;
+    uint32_t align;
+    uint32_t nrefs;
+    uint32_t flags;
+    const ErgoTypeRef *refs;
+    ErgoHashFn hash;
+    ErgoEqualFn equal;
+    const void *const *methods;
+};
+
+_Static_assert(sizeof(ErgoTypeDesc) == 56, "ErgoTypeDesc must be 56 bytes");
+_Static_assert(offsetof(ErgoTypeDesc, id) == 0, "ErgoTypeDesc.id offset");
+_Static_assert(offsetof(ErgoTypeDesc, size) == 8, "ErgoTypeDesc.size offset");
+_Static_assert(offsetof(ErgoTypeDesc, align) == 12, "ErgoTypeDesc.align offset");
+_Static_assert(offsetof(ErgoTypeDesc, nrefs) == 16, "ErgoTypeDesc.nrefs offset");
+_Static_assert(offsetof(ErgoTypeDesc, flags) == 20, "ErgoTypeDesc.flags offset");
+_Static_assert(offsetof(ErgoTypeDesc, refs) == 24, "ErgoTypeDesc.refs offset");
+_Static_assert(offsetof(ErgoTypeDesc, hash) == 32, "ErgoTypeDesc.hash offset");
+_Static_assert(offsetof(ErgoTypeDesc, equal) == 40, "ErgoTypeDesc.equal offset");
+_Static_assert(offsetof(ErgoTypeDesc, methods) == 48, "ErgoTypeDesc.methods offset");
+
+/* The descriptors of the types the runtime itself names. */
+extern const ErgoTypeDesc ergo_desc_int64;
+extern const ErgoTypeDesc ergo_desc_uint8;
+extern const ErgoTypeDesc ergo_desc_bool;
+extern const ErgoTypeDesc ergo_desc_float64;
+extern const ErgoTypeDesc ergo_desc_string;
+
+/* Drops, dups and shares the counted words of the value at v of type d
+   (the value itself is not a cell: it lives in a frame, a block or a
+   box). ergo_desc_share returns 1 when it marked any cell shared. */
+void ergo_desc_drop(const ErgoTypeDesc *d, void *v);
+void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
+uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
+uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
+bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* Drops one reference to the cell p whose payload holds values of type
+   elem (elem NULL: plain bytes); the last one drops each value, then
+   frees the cell. */
+void ergo_rc_drop_elems(void *p, const ErgoTypeDesc *elem);
+
+/* Slices of any element type (NB2-RT). An ErgoSlice's ptr is its block's
+   payload (NULL for an empty slice with no block). */
+
+/* append(s, src[0:n]...): the n values at src move in (the caller gives
+   up their references). s's block is written in place when it is unique
+   and has room; else the result is a fresh block of Go's grown capacity,
+   and s's values move into it (unique) or are dup'd (shared, static). */
+ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *src, int64_t n);
+/* s[i:j], Go's bounds defects. s is borrowed. i == 0 shares s's block
+   (one dup); else the values from i to s's capacity are copied into a
+   fresh block (each dup'd), so the result's capacity is s.cap - i as in
+   Go. */
+ErgoSlice ergo_slice_sub(ErgoSlice s, const ErgoTypeDesc *elem, int64_t i, int64_t j);
+/* Go's growslice capacity (nextslicecap, in elements) for a slice of cap
+   that must hold need (ergo_std.c). */
+int64_t ergo_std_grown(int64_t cap, int64_t need);
+
+/* Maps (NB2-RT): a cell holding an ErgoMap; NULL is the empty map. Keys
+   and values are stored by their descriptors' sizes, hashed and compared
+   through the key's descriptor, and iterate in insertion order (a key
+   put again keeps its place; a deleted key put again goes last). A
+   function that changes a map takes it (one reference) and returns the
+   map to use from then on: the same cell when it was unique, else a copy
+   (Perceus's copy on write). */
+
+typedef struct ErgoMap ErgoMap;
+
+ErgoMap *ergo_map_make(const ErgoTypeDesc *key, const ErgoTypeDesc *val, int64_t hint);
+int64_t ergo_map_len(const ErgoMap *m);
+/* The value of key in m, borrowed, or NULL. */
+void *ergo_map_find(const ErgoMap *m, const void *key);
+/* m[key] = val: key and val move in. A key already present keeps its
+   place; the key passed is dropped and the old value with it. */
+ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDesc *val_desc, const void *key, const void *val);
+/* delete(m, key): key is borrowed. */
+ErgoMap *ergo_map_delete(ErgoMap *m, const void *key);
+/* Iteration: the first live entry at or after i, or -1; its key and
+   value, borrowed. */
+int64_t ergo_map_next(const ErgoMap *m, int64_t i);
+void *ergo_map_key_at(const ErgoMap *m, int64_t i);
+void *ergo_map_val_at(const ErgoMap *m, int64_t i);
+/* Drops one reference to m (NULL is a no-op). */
+void ergo_map_drop(ErgoMap *m);
+/* Marks m and what it holds shared: ergo_rc_share's walk for a map. */
+uint32_t ergo_map_share(ErgoMap *m);
 
 /* Scoped O(1) chunked bump arena */
 

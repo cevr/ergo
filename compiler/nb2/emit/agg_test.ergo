@@ -120,7 +120,7 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
 	// Also test SSA form OSetField (C >= 0 copies source C into D before setting field B).
 	let mut ssaOnly = []mir.Ins{}
@@ -134,7 +134,7 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 		}
 		ssaOnly = ssaOnly.Append(ins)
 	}
-	let pSSA = mir.Program{Types: t, Funcs: []mir.Func{mir.Func{..f, Code: ssaOnly}}, Strs: []string{}, Entry: 0}
+	let pSSA = mir.Program{Types: t, Funcs: []mir.Func{mir.Func{..f, Code: ssaOnly}}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
 		let got = try runNativeInt("agg_rec", p)
 		assert got == want
@@ -213,7 +213,7 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 		EdgeB: [][]int{},
 		Outs: [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ok", "no"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ok", "no"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
 	with onEmitHost {
 		let got = try runNativeInt("agg_union", p)

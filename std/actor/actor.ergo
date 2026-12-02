@@ -15,11 +15,12 @@ import core
 import machines
 import option
 import schedule
+import supervise
+import sync
 import task
 import tasks
-import time
-import sync
 import testing
+import time
 
 // Stopped is the failure of Send and Ask on an actor that has ended (Done,
 // a failure after a Send or a timer, a defect, Stop) or whose Stop was
@@ -588,21 +589,21 @@ func stagedAgrees(acts []int, clock time.Manual) bool needs time.Scheduler {
 	same
 }
 
-func waitFromVerdict(v tasks.Verdict) duration {
+func waitFromVerdict(v supervise.Verdict) duration {
 	match v {
-	case tasks.RestartAfter as r:
+	case supervise.RestartAfter as r:
 		if r.Wait < 0ns {
 			return 0ns
 		}
 		r.Wait
-	case tasks.GiveUp:
+	case supervise.GiveUp:
 		-1ns
 	}
 }
 
 // Supervise is StartMachine for an actor that restarts after a defect
 // (MU7; runtime.md, Machines and actors 18), under the policy of
-// tasks.Restart evaluated through tasks.Decide: a defect of a step, a timer,
+// tasks.Restart evaluated through supervise.Decide: a defect of a step, a timer,
 // a work, a child or a source ends the actor's incarnation, and while fewer
 // than policy.Limit restarts were made, a new incarnation starts in m's
 // initial state, never in the last one. The crash ends the incarnation as
@@ -620,30 +621,30 @@ func Supervise[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], capacity 
 // deliberate defects (`die`).
 func SuperviseLive[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
 	let first = m.Initial
-	let sup = tasks.LimitPolicy(policy.Limit)
+	let sup = supervise.LimitPolicy(policy.Limit)
 	let past = sync.NewRef[[]duration]([]duration{})
 	launchLive(m, capacity, sink, func() S { first }, policy.Limit, func() duration {
-		waitFromVerdict(tasks.NextRestart(sup, past, 0s))
+		waitFromVerdict(supervise.NextRestart(sup, past, 0s))
 	})
 }
 
-// SuperviseWith is Supervise under a full tasks.Supervision policy
+// SuperviseWith is Supervise under a full supervise.Supervision policy
 // (Intensity sliding window and Backoff schedule evaluated through
-// tasks.Decide on time.Clock and slept on Scheduler).
-func SuperviseWith[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
+// supervise.Decide on time.Clock and slept on Scheduler).
+func SuperviseWith[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
 	SuperviseLiveWith(liveOf(m), capacity, sink, policy)
 }
 
 // SuperviseLiveWith is SuperviseWith for a LiveMachine whose step or work may
 // raise deliberate defects (`die`).
-func SuperviseLiveWith[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
+func SuperviseLiveWith[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
 	let first = m.Initial
 	let origin = time.Clock.Now()
 	let past = sync.NewRef[[]duration]([]duration{})
 	let active = if policy.Intensity.Max > 0 { 1 } else { 0 }
 	launchLive(m, capacity, sink, func() S { first }, active, func() duration needs time.Clock {
 		let now = time.Clock.Now().Sub(origin)
-		waitFromVerdict(tasks.NextRestart(policy, past, now))
+		waitFromVerdict(supervise.NextRestart(policy, past, now))
 	})
 }
 
@@ -843,25 +844,25 @@ func SuperviseDurable[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R
 // may raise deliberate defects (`die`).
 func SuperviseDurableLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
 	let first = m.Initial
-	let sup = tasks.LimitPolicy(policy.Limit)
+	let sup = supervise.LimitPolicy(policy.Limit)
 	let past = sync.NewRef[[]duration]([]duration{})
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
 		launchLive(durableLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, policy.Limit, func() duration {
-			waitFromVerdict(tasks.NextRestart(sup, past, 0s))
+			waitFromVerdict(supervise.NextRestart(sup, past, 0s))
 		})
 	})
 }
 
-// SuperviseDurableWith is SuperviseDurable under a full tasks.Supervision
+// SuperviseDurableWith is SuperviseDurable under a full supervise.Supervision
 // policy (Intensity sliding window and Backoff schedule evaluated through
-// tasks.Decide on time.Clock and slept on Scheduler).
-func SuperviseDurableWith[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+// supervise.Decide on time.Clock and slept on Scheduler).
+func SuperviseDurableWith[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
 	SuperviseDurableLiveWith(liveOf(m), capacity, sink, policy, recover, save)
 }
 
 // SuperviseDurableLiveWith is SuperviseDurableWith for a LiveMachine whose step
 // or work may raise deliberate defects (`die`).
-func SuperviseDurableLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+func SuperviseDurableLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
 	let first = m.Initial
 	let active = if policy.Intensity.Max > 0 { 1 } else { 0 }
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
@@ -869,14 +870,14 @@ func SuperviseDurableLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, 
 		let past = sync.NewRef[[]duration]([]duration{})
 		launchLive(durableLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, active, func() duration needs time.Clock {
 			let now = time.Clock.Now().Sub(origin)
-			waitFromVerdict(tasks.NextRestart(policy, past, now))
+			waitFromVerdict(supervise.NextRestart(policy, past, now))
 		})
 	})
 }
 
 law SuperviseWithWindowAndBackoff(k int) {
 	let _ = k
-	let policy = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
 	let c1 = testing.NewVirtualClock(0)
 	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
 		let start = time.Clock.Now()
@@ -954,7 +955,7 @@ law SuperviseWithWindowAndBackoff(k int) {
 
 law SuperviseDurableWithRecoversAndBacksOff(k int) {
 	let _ = k
-	let policy = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
 	let c = testing.NewVirtualClock(0)
 	let cell = sync.NewRef[option.Option[int]](option.None)
 	with context { time.Scheduler: c, time.Clock: c } {
