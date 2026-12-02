@@ -32,6 +32,9 @@ type Scoreboard {
 	PkgErrors      []string,
 	Uninstantiated []string,
 	Link           LinkSummary,
+	// SelfHolding names each type of the lowered program that holds itself
+	// by value (mir.SelfHolding): its layout needs a box on its cycle.
+	SelfHolding []string,
 }
 
 // ClosureFilter restricts a scoreboard to the packages and functions listed
@@ -472,6 +475,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Causes:         groupCauses(refusals),
 		PkgErrors:      pkgErrs,
 		Uninstantiated: uninst,
+		SelfHolding:    selfHolding(fromcheck.TableOf(pb)),
 		Link:           emptyLinkSummary(),
 	}
 	let mut build = if hasCl {
@@ -617,8 +621,18 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		Causes:         groupCauses(bRefs),
 		PkgErrors:      pkgErrs,
 		Uninstantiated: bUninst,
+		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
 	}
+}
+
+// selfHolding names the types of t that hold themselves by value.
+func selfHolding(t mir.Table) []string {
+	let mut out = []string{}
+	for i in mir.SelfHolding(t) {
+		out = out.Append(t.Types[i].Key)
+	}
+	out
 }
 
 func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
@@ -1189,6 +1203,7 @@ test CausesSortedDescending {
 		Causes:         rows,
 		PkgErrors:      []string{},
 		Uninstantiated: []string{},
+		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
 	}
 	let md = FormatByCause(sb)

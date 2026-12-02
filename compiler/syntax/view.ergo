@@ -133,7 +133,7 @@ type View =
 	| DeclStmt{Decl dense.ID[Node]}
 	| ExprStmt{X dense.ID[Node]}
 	| AssignStmt{Lhs dense.ID[Node], Tok int, Rhs dense.ID[Node]}
-	| ReturnStmt{Return int, Result dense.Opt[Node]}
+	| ReturnStmt{Return int, Result dense.Opt[Node], Fail bool}
 	| BranchStmt{Tok int}
 	| BlockStmt{Lbrace int, List List, Rbrace int}
 	| IfStmt{If int, Cond dense.ID[Node], Body dense.ID[Node], ElsePos int, Else dense.Opt[Node]}
@@ -541,7 +541,7 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 	case AssignStmt as x:
 		row(t, KAssignStmt, uint32(x.Tok), wid(x.Lhs), wid(x.Rhs))
 	case ReturnStmt as x:
-		row(t, KReturnStmt, uint32(x.Return), wopt(x.Result), uint32(0))
+		row(t, KReturnStmt, uint32(x.Return), wopt(x.Result), if x.Fail { uint32(1) } else { uint32(0) })
 	case BranchStmt as x:
 		row(t, KBranchStmt, uint32(x.Tok), uint32(0), uint32(0))
 	case BlockStmt as x:

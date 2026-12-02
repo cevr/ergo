@@ -95,7 +95,7 @@ func ReturnStmtOf(t Tree, id dense.ID[Node]) ReturnStmt {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
 	let a = t.a[int(i)]
-	ReturnStmt{Return: int(tok), Result: onid(t, a)}
+	ReturnStmt{Return: int(tok), Result: onid(t, a), Fail: t.b[int(i)] == uint32(1)}
 }
 
 // BranchStmtOf reads a row of kind KBranchStmt.

@@ -1,0 +1,718 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import os
+
+func icOrderedSubset(univ []int, idx int) []int {
+	// idx 0 is empty [] (infallible); idx 1..15 are all 15 non-empty ordered
+	// subsets of the 3-element universe [0, 1, 2].
+	let tbl = [][]int{
+		[]int{},
+		[]int{0},
+		[]int{1},
+		[]int{2},
+		[]int{0, 1},
+		[]int{1, 0},
+		[]int{0, 2},
+		[]int{2, 0},
+		[]int{1, 2},
+		[]int{2, 1},
+		[]int{0, 1, 2},
+		[]int{0, 2, 1},
+		[]int{1, 0, 2},
+		[]int{1, 2, 0},
+		[]int{2, 0, 1},
+		[]int{2, 1, 0},
+	}
+	let k = if idx < 0 { -idx } else { idx }
+	let row = tbl[k%tbl.Len()]
+	let mut out = []int{}
+	for i in row {
+		out = out.Append(univ[i])
+	}
+	out
+}
+
+// buildFoundRC1Repro reproduces NB2-FUZZ/found-rc-1.md (shrunk seed 7, 31 ops):
+// OIfaceMake consumes two OFuncRef locals (step, check); emitIfaceMakeOp must
+// drop those consumed closure cells under rcMode so live_blocks == 0.
+func buildFoundRC1Repro() mir.Program {
+	let mut t = mir.NewTable()
+	let varA = mkRecType(&t, "VarA", []mir.Field{mir.Field{Name: "x", T: mir.TInt, Off: 0}})
+	let errTy = mkRecType(&t, "Err", []mir.Field{mir.Field{Name: "code", T: mir.TInt, Off: 0}})
+	let errTiny = mkRecType(&t, "ErrTiny", []mir.Field{mir.Field{Name: "k", T: mir.TInt, Off: 0}})
+	let stepSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let chkSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errTy, errTiny})
+	let stepFnA = mir.FuncOf(&t, []int{varA, mir.TInt}, mir.TInt, false)
+	let chkFnA = mir.FuncFails(&t, []int{varA, mir.TInt}, mir.TInt, []int{errTy, errTiny})
+	let stepper = mkIfaceType(&t, "Stepper", []mir.Field{
+		mir.Field{Name: "step", T: stepSig, Off: 0},
+		mir.Field{Name: "check", T: chkSig, Off: 0},
+	})
+	let failU = mkUnionType(&t, "ChkFail", []int{errTy, errTiny})
+
+	let fStep = feFunc("implA_step", 2, []int{varA, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []bool{false, false}, []mir.Ins{
+		mkIns(mir.OField, 2, 0, 0, -1),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	})
+	let fCheck = feFunc("implA_check", 2, []int{varA, mir.TInt, mir.TInt, errTy}, mir.TInt, []int{errTy, errTiny}, 0, []bool{false, false}, []mir.Ins{
+		mkIns(mir.OField, 2, 0, 0, -1),
+		xsIns(mir.ORec, 3, -1, []int{2}),
+		mkIns(mir.OFail, -1, 3, 0, -1),
+	})
+	// Main(argc int) int: builds Stepper from VarA using two OFuncRef locals,
+	// calls step, calls check (caught), also tests duplicate/reused OFuncRef.
+	let mLocals = []int{mir.TInt, mir.TInt, varA, stepFnA, chkFnA, stepper, mir.TInt, mir.TInt, failU, errTy, mir.TInt, stepper}
+	let mCode = []mir.Ins{
+		kIns(1, 5),
+		xsIns(mir.ORec, 2, -1, []int{1}),
+		mkIns(mir.OFuncRef, 3, 0, -1, -1),
+		mkIns(mir.OFuncRef, 4, 1, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 5, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3, 4}, S: ""},
+		// Reuse same OFuncRef locals in a second OIfaceMake to prove dup+drop balance.
+		mir.Ins{Op: mir.OIfaceMake, D: 11, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3, 4}, S: ""},
+		mir.Ins{Op: mir.OIfaceCall, D: 6, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "step"},
+		mir.Ins{Op: mir.OIfaceCall, D: 7, A: 11, B: 0, C: 8, K: 0, F: 0.0, Xs: []int{6}, S: "check"},
+		mkIns(mir.ORet, -1, 7, -1, -1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OPayload, 9, 8, -1, -1),
+		mkIns(mir.OField, 10, 9, 0, -1),
+		mkIns(mir.ORet, -1, 10, -1, -1),
+	}
+	let mainF = feFunc("Main", 1, mLocals, mir.TInt, []int{}, 1, []bool{false}, mCode)
+	mir.Program{Types: t, Funcs: []mir.Func{fStep, fCheck, mainF}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitFoundRC1IfaceMakeOFuncRefLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let p = buildFoundRC1Repro()
+		let (wantRes, wantObs) = interpRunObs(p)
+		assert wantObs == "int:5"
+		let rcp = rc.Insert(p)
+		assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+		let (st, out, err) = try runNativeRC("found_rc_1", rcp, rt, true)
+		assert nativeObs(st, out, err, false) == wantObs
+	}
+}
+
+// buildFoundRC2Repro reproduces NB2-FUZZ/found-rc-2.md (18-op UAF + double-free):
+// VarS{s: "hello" + "world"} boxed in S, called twice with an intervening
+// "XXXXX" + "YYYYY" allocation reusing any prematurely freed slot. When
+// failFirst is true, the first call exits via OFail before the second call.
+func buildFoundRC2Repro(failFirst bool) mir.Program {
+	let mut t = mir.NewTable()
+	let varS = mkRecType(&t, "VarS", []mir.Field{mir.Field{Name: "s", T: mir.TString, Off: 0}})
+	let getSig = if failFirst {
+		mir.FuncFails(&t, []int{mir.TInt}, mir.TString, []int{mir.TString})
+	} else {
+		mir.FuncOf(&t, []int{mir.TInt}, mir.TString, false)
+	}
+	let getFn = if failFirst {
+		mir.FuncFails(&t, []int{varS, mir.TInt}, mir.TString, []int{mir.TString})
+	} else {
+		mir.FuncOf(&t, []int{varS, mir.TInt}, mir.TString, false)
+	}
+	let ifaceS = mkIfaceType(&t, "S", []mir.Field{mir.Field{Name: "get", T: getSig, Off: 0}})
+	let failU = mkUnionType(&t, "GetFail", []int{mir.TString})
+	let strs = []string{"hello", "world", "XXXXX", "YYYYY"}
+
+	let mut implCode = []mir.Ins{}
+	let mut implLocals = []int{varS, mir.TInt, mir.TString}
+	let mut implFails = []int{}
+	let mut implLabels = 0
+	if failFirst {
+		implFails = []int{mir.TString}
+		implLocals = []int{varS, mir.TInt, mir.TString, mir.TInt, mir.TBool}
+		implLabels = 2
+		implCode = []mir.Ins{
+			mkIns(mir.OField, 2, 0, 0, -1),
+			kIns(3, 1),
+			mkIns(mir.OBin, 4, 1, 3, mir.BEq),
+			mkIns(mir.OBranch, -1, 4, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OFail, -1, 2, 0, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}
+	} else {
+		implCode = []mir.Ins{
+			mkIns(mir.OField, 2, 0, 0, -1),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}
+	}
+	let fGet = feFunc("impl_get", 2, implLocals, mir.TString, implFails, implLabels, []bool{false, false}, implCode)
+
+	// Main(argc int) string
+	let mLocals = []int{
+		mir.TInt, mir.TString, mir.TString, mir.TString,
+		varS, getFn, ifaceS, mir.TString, mir.TInt,
+		mir.TString, mir.TString, mir.TString, mir.TString,
+		failU,
+	}
+	let mut mCode = []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		xsIns(mir.ORec, 4, -1, []int{3}),
+		mkIns(mir.OFuncRef, 5, 0, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 6, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{5}, S: ""},
+	}
+	let mut mLabels = 0
+	if failFirst {
+		mLabels = 2
+		mCode = mCode.Concat([]mir.Ins{
+			// First call with argc=1 triggers OFail; handler catches and drops failU.
+			mir.Ins{Op: mir.OIfaceCall, D: 7, A: 6, B: 0, C: 13, K: 0, F: 0.0, Xs: []int{0}, S: "get"},
+			mkIns(mir.OLen, 8, 7, -1, -1),
+			mkIns(mir.OJump, -1, 1, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			kIns(8, 10),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OStr, 9, 2, -1, -1),
+			mkIns(mir.OStr, 10, 3, -1, -1),
+			mkIns(mir.OBin, 11, 9, 10, mir.BAdd),
+			// Second call with arg=10 succeeds and must still read "helloworld".
+			mir.Ins{Op: mir.OIfaceCall, D: 12, A: 6, B: 0, C: 13, K: 0, F: 0.0, Xs: []int{8}, S: "get"},
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	} else {
+		mCode = mCode.Concat([]mir.Ins{
+			mir.Ins{Op: mir.OIfaceCall, D: 7, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "get"},
+			mkIns(mir.OLen, 8, 7, -1, -1),
+			mkIns(mir.OStr, 9, 2, -1, -1),
+			mkIns(mir.OStr, 10, 3, -1, -1),
+			mkIns(mir.OBin, 11, 9, 10, mir.BAdd),
+			mir.Ins{Op: mir.OIfaceCall, D: 12, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{8}, S: "get"},
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		})
+	}
+	let mainF = feFunc("Main", 1, mLocals, mir.TString, []int{}, mLabels, []bool{false}, mCode)
+	mir.Program{Types: t, Funcs: []mir.Func{fGet, mainF}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitFoundRC2IfaceThunkReceiverDupNoUAF {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for failFirst in []bool{false, true} {
+			let p = buildFoundRC2Repro(failFirst)
+			let (wantRes, wantObs) = interpRunObs(p)
+			assert wantObs == "str:helloworld"
+			let rcp = rc.Insert(p)
+			assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			let tag = if failFirst { "fail" } else { "ok" }
+			let (st, out, err) = try runNativeRC("found_rc_2_\(tag)", rcp, rt, true)
+			assert nativeObs(st, out, err, true) == wantObs
+		}
+	}
+}
+
+// genClosedFailsetSweep implements Generator 1 from fault-edge-plan.md
+// (C1, C2, C3, C4, C5, C6, A2):
+//   - Universe of 3 failure types: {TInt (8B), TString (16B counted), BigErr (48B counted)}
+//   - subsetIdx 0..15: empty [] (infallible) plus all 15 non-empty ordered subsets
+//   - shape 0 = ShapeIface, 1 = ShapeClosure, 2 = ShapeCoerceClosure, 3 = ShapeNestedClosure
+//   - Calls the target twice (first OFail with pick when fallible, second ORet
+//     returning a counted heap string) and checks both translated failure and
+//     success results before dropping everything to 0 live blocks.
+func genClosedFailsetSweep(shape int, subsetIdx int, pick int) mir.Program {
+	let sh = (if shape < 0 { -shape } else { shape }) % 4
+	let subIdx = (if subsetIdx < 0 { -subsetIdx } else { subsetIdx }) % 16
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let storeRec = mkRecType(&t, "StoreRec", []mir.Field{
+		mir.Field{Name: "Prefix", T: mir.TString, Off: 0},
+		mir.Field{Name: "Items", T: slStr, Off: 0},
+	})
+	let bigErr = mkRecType(&t, "SweepBigErr", []mir.Field{
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Msg", T: mir.TString, Off: 0},
+		mir.Field{Name: "Tags", T: slStr, Off: 0},
+	})
+	let univ = []int{mir.TInt, mir.TString, bigErr}
+	let calleeFails = icOrderedSubset(univ, subIdx)
+	// Caller/op failset:
+	// - ShapeIface & ShapeCoerceClosure: always full 3-type universe (widens empty & all 15 subsets!)
+	// - ShapeClosure & ShapeNestedClosure: caller uses calleeFails directly (infallible when subIdx==0).
+	let callerFails = if sh == 0 || sh == 2 { univ } else { calleeFails }
+	let callerFailU = if callerFails.Len() > 0 { mkUnionType(&t, "CallerFail", callerFails) } else { mir.TUnit }
+
+	let strs = []string{"p\(subIdx)-", "x", "it-", "e-", "ok:", "POISON", "REUSE!"}
+
+	// Func 0: target(store StoreRec, mode int) string fails calleeFails
+	// mode == 0 -> fail with variant pick % calleeFails.Len() (if calleeFails non-empty)
+	// mode != 0 -> return store.Prefix + "ok:" + store.Items[0]
+	// Locals:
+	//  0: store (StoreRec), 1: mode (int)
+	//  2: pref (string), 3: items ([]string), 4: zero (int), 5: cond (bool)
+	//  6: errInt (int), 7: eLit (string), 8: errStr (string), 9: errBig (BigErr)
+	//  10: okLit (string), 11: it0 (string), 12: res (string)
+	let tLocals = []int{
+		storeRec, mir.TInt,
+		mir.TString, slStr, mir.TInt, mir.TBool,
+		mir.TInt, mir.TString, mir.TString, bigErr,
+		mir.TString, mir.TString, mir.TString,
+	}
+	let mut tCode = []mir.Ins{
+		mkIns(mir.OField, 2, 0, 0, -1),
+		mkIns(mir.OField, 3, 0, 1, -1),
+		kIns(4, 0),
+	}
+	let mut tLabels = 0
+	if calleeFails.Len() > 0 {
+		tLabels = 2
+		let fIdx = (if pick < 0 { -pick } else { pick }) % calleeFails.Len()
+		let fTy = calleeFails[fIdx]
+		tCode = tCode.Concat([]mir.Ins{
+			mkIns(mir.OBin, 5, 1, 4, mir.BEq),
+			mkIns(mir.OBranch, -1, 5, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+		})
+		if fTy == mir.TInt {
+			tCode = tCode.Concat([]mir.Ins{
+				kIns(6, 70+fIdx),
+				mkIns(mir.OFail, -1, 6, fIdx, -1),
+			})
+		} else if fTy == mir.TString {
+			tCode = tCode.Concat([]mir.Ins{
+				mkIns(mir.OStr, 7, 3, -1, -1),
+				mkIns(mir.OBin, 8, 7, 2, mir.BAdd),
+				mkIns(mir.OFail, -1, 8, fIdx, -1),
+			})
+		} else {
+			tCode = tCode.Concat([]mir.Ins{
+				kIns(6, 90+fIdx),
+				mkIns(mir.OStr, 7, 3, -1, -1),
+				mkIns(mir.OBin, 8, 7, 2, mir.BAdd),
+				xsIns(mir.ORec, 9, -1, []int{6, 8, 3}),
+				mkIns(mir.OFail, -1, 9, fIdx, -1),
+			})
+		}
+		tCode = tCode.Append(mkIns(mir.OLabel, -1, 1, -1, -1))
+	}
+	tCode = tCode.Concat([]mir.Ins{
+		mkIns(mir.OStr, 10, 4, -1, -1),
+		mkIns(mir.OIndex, 11, 3, 4, -1),
+		mkIns(mir.OBin, 12, 2, 10, mir.BAdd),
+		mkIns(mir.OBin, 12, 12, 11, mir.BAdd),
+		mkIns(mir.ORet, -1, 12, -1, -1),
+	})
+	let targetF = feFunc("target", 2, tLocals, mir.TString, calleeFails, tLabels, []bool{false, false}, tCode)
+
+	let innerCloTy = if calleeFails.Len() > 0 {
+		mir.FuncFails(&t, []int{mir.TInt}, mir.TString, calleeFails)
+	} else {
+		mir.FuncOf(&t, []int{mir.TInt}, mir.TString, false)
+	}
+	let callerCloTy = if callerFails.Len() > 0 {
+		mir.FuncFails(&t, []int{mir.TInt}, mir.TString, callerFails)
+	} else {
+		mir.FuncOf(&t, []int{mir.TInt}, mir.TString, false)
+	}
+	let targetFnTy = if calleeFails.Len() > 0 {
+		mir.FuncFails(&t, []int{storeRec, mir.TInt}, mir.TString, calleeFails)
+	} else {
+		mir.FuncOf(&t, []int{storeRec, mir.TInt}, mir.TString, false)
+	}
+	let ifaceTy = mkIfaceType(&t, "SweepIface", []mir.Field{
+		mir.Field{Name: "run", T: callerCloTy, Off: 0},
+	})
+
+	// Func 1 (used by ShapeNestedClosure): outer(inner innerCloTy, mode int) string fails calleeFails
+	let outerF = if calleeFails.Len() > 0 {
+		let innerFailU = mkUnionType(&t, "InnerFail", calleeFails)
+		let oLocals = []int{innerCloTy, mir.TInt, mir.TString, innerFailU, mir.TInt, mir.TInt, mir.TString, bigErr, mir.TBool}
+		let mut oCode = []mir.Ins{
+			mir.Ins{Op: mir.OCallClo, D: 2, A: 0, B: 0, C: 3, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 4, 3, -1, -1),
+		}
+		// Re-fail with the exact matching tag of calleeFails.
+		let mut lbls = 1
+		for vi, vTy in calleeFails {
+			let nextL = lbls
+			lbls = lbls + 1
+			oCode = oCode.Concat([]mir.Ins{
+				kIns(5, vi),
+				mkIns(mir.OBin, 8, 4, 5, mir.BEq),
+				mkIns(mir.OBranch, -1, 8, lbls, nextL),
+				mkIns(mir.OLabel, -1, lbls, -1, -1),
+			})
+			lbls = lbls + 1
+			if vTy == mir.TInt {
+				oCode = oCode.Concat([]mir.Ins{
+					mkIns(mir.OPayload, 5, 3, -1, -1),
+					mkIns(mir.OFail, -1, 5, vi, -1),
+				})
+			} else if vTy == mir.TString {
+				oCode = oCode.Concat([]mir.Ins{
+					mkIns(mir.OPayload, 6, 3, -1, -1),
+					mkIns(mir.OFail, -1, 6, vi, -1),
+				})
+			} else {
+				oCode = oCode.Concat([]mir.Ins{
+					mkIns(mir.OPayload, 7, 3, -1, -1),
+					mkIns(mir.OFail, -1, 7, vi, -1),
+				})
+			}
+			oCode = oCode.Append(mkIns(mir.OLabel, -1, nextL, -1, -1))
+		}
+		oCode = oCode.Append(mkIns(mir.OStr, 2, 4, -1, -1))
+		oCode = oCode.Append(mkIns(mir.ORet, -1, 2, -1, -1))
+		feFunc("outer", 2, oLocals, mir.TString, calleeFails, lbls, []bool{false, false}, oCode)
+	} else {
+		feFunc("outer", 2, []int{innerCloTy, mir.TInt, mir.TString}, mir.TString, []int{}, 0, []bool{false, false}, []mir.Ins{
+			mir.Ins{Op: mir.OCallClo, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		})
+	}
+
+	// Func 2: Main(argc int) string
+	// Locals:
+	//  0: argc (int)
+	//  1..3: str pieces -> 4: pref (heap), 5: item (heap), 6: items ([]string), 7: store (StoreRec)
+	//  8: fnRef (targetFnTy), 9: ifc (ifaceTy), 10: innerClo (innerCloTy), 11: clo (callerCloTy)
+	//  12: zero (int), 13: one (int), 14: r1 (string), 15: r2 (string), 16: ferr (callerFailU)
+	//  17: tag (int), 18: fi (int), 19: fInt (int), 20: fStr (string), 21: fBig (BigErr), 22: fOut (string)
+	//  23: p1 (string), 24: p2 (string), 25: poison (string), 26: cmp (bool), 27: out (string)
+	let mLocals = []int{
+		mir.TInt,
+		mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, slStr, storeRec,
+		targetFnTy, ifaceTy, innerCloTy, callerCloTy,
+		mir.TInt, mir.TInt, mir.TString, mir.TString, callerFailU,
+		mir.TInt, mir.TInt, mir.TInt, mir.TString, bigErr, mir.TString,
+		mir.TString, mir.TString, mir.TString, mir.TBool, mir.TString,
+	}
+	let mut mCode = []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OBin, 4, 1, 2, mir.BAdd),
+		mkIns(mir.OStr, 3, 2, -1, -1),
+		mkIns(mir.OBin, 5, 3, 4, mir.BAdd),
+		xsIns(mir.OSlice, 6, -1, []int{5}),
+		xsIns(mir.ORec, 7, -1, []int{4, 6}),
+		kIns(12, 0),
+		kIns(13, 1),
+	}
+	if sh == 0 {
+		mCode = mCode.Concat([]mir.Ins{
+			mkIns(mir.OFuncRef, 8, 0, -1, -1),
+			mir.Ins{Op: mir.OIfaceMake, D: 9, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{8}, S: ""},
+		})
+	} else if sh == 1 {
+		mCode = mCode.Append(xsIns(mir.OClosure, 11, 0, []int{7}))
+	} else if sh == 2 {
+		mCode = mCode.Concat([]mir.Ins{
+			xsIns(mir.OClosure, 10, 0, []int{7}),
+			mkIns(mir.OMove, 11, 10, -1, -1),
+		})
+	} else {
+		mCode = mCode.Concat([]mir.Ins{
+			xsIns(mir.OClosure, 10, 0, []int{7}),
+			xsIns(mir.OClosure, 11, 1, []int{10}),
+		})
+	}
+
+	// Call 1 with mode = 0 (triggers OFail when calleeFails non-empty, else ORet).
+	let failLbl = if callerFails.Len() > 0 { 0 } else { -1 }
+	let failLoc = if callerFails.Len() > 0 { 16 } else { -1 }
+	if sh == 0 {
+		mCode = mCode.Append(mir.Ins{Op: mir.OIfaceCall, D: 14, A: 9, B: failLbl, C: failLoc, K: 0, F: 0.0, Xs: []int{12}, S: "run"})
+	} else {
+		mCode = mCode.Append(mir.Ins{Op: mir.OCallClo, D: 14, A: 11, B: failLbl, C: failLoc, K: 0, F: 0.0, Xs: []int{12}, S: ""})
+	}
+	let mut mLabels = 0
+	if callerFails.Len() > 0 {
+		// Normal path from call 1 -> fOut = r1, jump to after-call1 (label 1).
+		mCode = mCode.Concat([]mir.Ins{
+			mkIns(mir.OMove, 22, 14, -1, -1),
+			mkIns(mir.OJump, -1, 1, -1, -1),
+			// Label 0: failed call 1 -> decode tag and extract counted/scalar payload into fOut.
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 17, 16, -1, -1),
+		})
+		mLabels = 2
+		for vi, vTy in callerFails {
+			let hitL = mLabels
+			let nextL = mLabels + 1
+			mLabels = mLabels + 2
+			mCode = mCode.Concat([]mir.Ins{
+				kIns(18, vi),
+				mkIns(mir.OBin, 26, 17, 18, mir.BEq),
+				mkIns(mir.OBranch, -1, 26, hitL, nextL),
+				mkIns(mir.OLabel, -1, hitL, -1, -1),
+			})
+			if vTy == mir.TInt {
+				mCode = mCode.Concat([]mir.Ins{
+					mkIns(mir.OPayload, 19, 16, -1, -1),
+					feExt(22, []int{19}, "itoa"),
+				})
+			} else if vTy == mir.TString {
+				mCode = mCode.Append(mkIns(mir.OPayload, 22, 16, -1, -1))
+			} else {
+				mCode = mCode.Concat([]mir.Ins{
+					mkIns(mir.OPayload, 21, 16, -1, -1),
+					mkIns(mir.OField, 22, 21, 1, -1),
+				})
+			}
+			mCode = mCode.Concat([]mir.Ins{
+				mkIns(mir.OJump, -1, 1, -1, -1),
+				mkIns(mir.OLabel, -1, nextL, -1, -1),
+			})
+		}
+		mCode = mCode.Concat([]mir.Ins{
+			mkIns(mir.OStr, 22, 4, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+		})
+	} else {
+		mCode = mCode.Append(mkIns(mir.OMove, 22, 14, -1, -1))
+	}
+
+	// Allocate a poison heap string between calls to catch any UAF on receiver/captures!
+	mCode = mCode.Concat([]mir.Ins{
+		mkIns(mir.OStr, 23, 5, -1, -1),
+		mkIns(mir.OStr, 24, 6, -1, -1),
+		mkIns(mir.OBin, 25, 23, 24, mir.BAdd),
+	})
+	// Call 2 with mode = 1 (always succeeds via ORet returning a counted heap string).
+	if sh == 0 {
+		mCode = mCode.Append(mir.Ins{Op: mir.OIfaceCall, D: 15, A: 9, B: failLbl, C: failLoc, K: 0, F: 0.0, Xs: []int{13}, S: "run"})
+	} else {
+		mCode = mCode.Append(mir.Ins{Op: mir.OCallClo, D: 15, A: 11, B: failLbl, C: failLoc, K: 0, F: 0.0, Xs: []int{13}, S: ""})
+	}
+	mCode = mCode.Concat([]mir.Ins{
+		mkIns(mir.OBin, 27, 22, 15, mir.BAdd),
+		mkIns(mir.ORet, -1, 27, -1, -1),
+	})
+	let mainF = feFunc("Main", 1, mLocals, mir.TString, []int{}, mLabels, []bool{false}, mCode)
+	let funcs = if sh == 3 { []mir.Func{targetF, outerF, mainF} } else { []mir.Func{targetF, mainF} }
+	let entry = if sh == 3 { 2 } else { 1 }
+	mir.Program{Types: t, Funcs: funcs, Strs: strs, Entry: entry, Globals: []int{}, Inits: []int{}}
+}
+
+// ClosedFailsetIfaceAndClosureRCBalancesAndEmits: across all 4 dispatch shapes
+// (interface, closure, coerceClosure, nested closure) and all 16 subsets of the
+// 3-type failure universe (empty + 15 ordered subsets), every program balances
+// under interp.CheckRC (plain + SSA) and emits cleanly under rcMode + checkLeak.
+law ClosedFailsetIfaceAndClosureRCBalancesAndEmits(shape int, subsetIdx int, pick int) {
+	let p = genClosedFailsetSweep(shape, subsetIdx, pick)
+	let (wantRes, _) = interpRunObs(p)
+	let rcp = rc.Insert(p)
+	let plainOk = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+	let obj = objectWith(rcp, true, true, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	let ssaP = mir.ProgramToSSA(p)
+	let ssaRcp = rc.Insert(ssaP)
+	let ssaOk = interp.CheckRC(ssaRcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+	plainOk && ssaOk && obj.Len() > 0
+}
+
+test EmitFaultEdgeClosedFailsetIfaceAndClosureLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		// Sweep all 16 subsets (empty [] + 15 ordered non-empty subsets) for
+		// ShapeIface (0) and ShapeCoerceClosure (2), and representative subsets
+		// for ShapeClosure (1) and ShapeNestedClosure (3).
+		for sub in 0..16 {
+			for sh in []int{0, 2} {
+				let pick = sub % 3
+				let p = genClosedFailsetSweep(sh, sub, pick)
+				let (wantRes, wantObs) = interpRunObs(p)
+				let rcp = rc.Insert(p)
+				assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+				let (st, out, err) = try runNativeRC("fe_sweep_\(sh)_\(sub)", rcp, rt, true)
+				assert nativeObs(st, out, err, true) == wantObs
+			}
+		}
+		for sub in []int{0, 1, 2, 3, 5, 8, 10, 15} {
+			for sh in []int{1, 3} {
+				let pick = sub % 3
+				let p = genClosedFailsetSweep(sh, sub, pick)
+				let (wantRes, wantObs) = interpRunObs(p)
+				let rcp = rc.Insert(p)
+				assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+				let (st, out, err) = try runNativeRC("fe_sweep_\(sh)_\(sub)", rcp, rt, true)
+				assert nativeObs(st, out, err, true) == wantObs
+			}
+		}
+	}
+}
+
+// buildIfaceAndClosureValueOps exercises interface value dup/drop/borrow
+// (aliased interfaces, nil interface, zero-sized boxed value, interface
+// widening to any, interface inside record/slice/map/union/closure), closure
+// self-wrap (l = OClosure wrap [l]), uncalled closures/coerced closures with
+// counted captures, and boxed closure captures through sync.Ref.Update.
+func buildIfaceAndClosureValueOps() mir.Program {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mapSS = mir.MapOf(&t, mir.TString, mir.TString)
+	let refStr = mir.Handle(&t, "sync.Ref", mir.TString)
+	let emptyRec = mkRecType(&t, "ZeroRec", []mir.Field{})
+	let storeRec = mkRecType(&t, "BoxStore", []mir.Field{
+		mir.Field{Name: "Label", T: mir.TString, Off: 0},
+		mir.Field{Name: "Items", T: slStr, Off: 0},
+	})
+	let getSig = mir.FuncOf(&t, []int{}, mir.TString, false)
+	let getStoreFn = mir.FuncOf(&t, []int{storeRec}, mir.TString, false)
+	let getZeroFn = mir.FuncOf(&t, []int{emptyRec}, mir.TString, false)
+	let getterIface = mkIfaceType(&t, "Getter", []mir.Field{
+		mir.Field{Name: "get", T: getSig, Off: 0},
+	})
+	let anyIface = feEmptyIface(&t, "AnyVal", "cap:ic.Any")
+	let holderRec = mkRecType(&t, "IfaceHolder", []mir.Field{
+		mir.Field{Name: "G", T: getterIface, Off: 0},
+		mir.Field{Name: "A", T: anyIface, Off: 0},
+	})
+	let slIfc = mir.SliceOf(&t, getterIface)
+	let mapIfc = mir.MapOf(&t, mir.TString, getterIface)
+	let uniIfc = mkUnionType(&t, "IfaceUni", []int{mir.TInt, getterIface})
+	let fnUnitStr = mir.FuncOf(&t, []int{}, mir.TString, false)
+	let fnStrStr = mir.FuncOf(&t, []int{mir.TString}, mir.TString, false)
+	let fnUnitStrFail = mir.FuncFails(&t, []int{}, mir.TString, []int{mir.TString})
+
+	let strs = []string{"lbl-", "1", "it-", "zero", "wrap:", "cap:", "k", "ref-"}
+
+	// Func 0: storeGet(s BoxStore) string -> s.Label + s.Items[0]
+	let fStoreGet = feFunc("storeGet", 1, []int{storeRec, mir.TString, slStr, mir.TInt, mir.TString, mir.TString}, mir.TString, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OField, 1, 0, 0, -1),
+		mkIns(mir.OField, 2, 0, 1, -1),
+		kIns(3, 0),
+		mkIns(mir.OIndex, 4, 2, 3, -1),
+		mkIns(mir.OBin, 5, 1, 4, mir.BAdd),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	})
+	// Func 1: zeroGet(z ZeroRec) string -> "zero"
+	let fZeroGet = feFunc("zeroGet", 1, []int{emptyRec, mir.TString}, mir.TString, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OStr, 1, 3, -1, -1),
+		mkIns(mir.ORet, -1, 1, -1, -1),
+	})
+	// Func 2: baseClo(s string) string -> s
+	let fBaseClo = feFunc("baseClo", 1, []int{mir.TString}, mir.TString, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.ORet, -1, 0, -1, -1),
+	})
+	// Func 3: wrapClo(inner func() string, tag string) string -> tag + inner()
+	let fWrapClo = feFunc("wrapClo", 2, []int{fnUnitStr, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, 0, []bool{false, false}, []mir.Ins{
+		mir.Ins{Op: mir.OCallClo, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	})
+	// Func 4: refUpd(prefix string, cur string) string -> prefix + cur (boxed closure with counted capture!)
+	let fRefUpd = feFunc("refUpd", 2, []int{mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, 0, []bool{false, false}, []mir.Ins{
+		mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	})
+	// Func 5: bigCapClo(g Getter, m Map[string,string], r Ref[string]) string -> g.get() + r.Get()
+	let fBigCap = feFunc("bigCapClo", 3, []int{getterIface, mapSS, refStr, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, 0, []bool{false, false, false}, []mir.Ins{
+		mir.Ins{Op: mir.OIfaceCall, D: 3, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "get"},
+		feExt(4, []int{2}, "ergo_ref_get"),
+		mkIns(mir.OBin, 5, 3, 4, mir.BAdd),
+		mkIns(mir.ORet, -1, 5, -1, -1),
+	})
+
+	// Func 6: Main(argc int) string
+	let mLocals = []int{
+		mir.TInt,
+		mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, slStr, storeRec,
+		getStoreFn, getterIface, getterIface, anyIface, anyIface,
+		emptyRec, getZeroFn, getterIface,
+		holderRec, slIfc, mir.TString, mapIfc, uniIfc,
+		mir.TBool, storeRec, mir.TString, mir.TString,
+		fnUnitStr, mir.TString, mir.TString, fnUnitStrFail,
+		mir.TInt, refStr, fnStrStr, mapSS, fnUnitStr,
+		mir.TString, mir.TString, mir.TString, mir.TString,
+	}
+	let mCode = []mir.Ins{
+		// Build counted StoreRec{Label: "lbl-1", Items: ["it-lbl-1"]}
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mkIns(mir.OStr, 2, 1, -1, -1),
+		mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		mkIns(mir.OStr, 4, 2, -1, -1),
+		mkIns(mir.OBin, 5, 4, 3, mir.BAdd),
+		xsIns(mir.OSlice, 6, -1, []int{5}),
+		xsIns(mir.ORec, 7, -1, []int{3, 6}),
+		// Box into Getter interface, alias via OMove, widen to AnyVal, also nil AnyVal.
+		mkIns(mir.OFuncRef, 8, 0, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 9, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{8}, S: ""},
+		mkIns(mir.OMove, 10, 9, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 11, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mkIns(mir.OZero, 12, -1, -1, -1),
+		// Box zero-sized ZeroRec into Getter interface and call get().
+		xsIns(mir.ORec, 13, -1, []int{}),
+		mkIns(mir.OFuncRef, 14, 1, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 15, A: 13, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{14}, S: ""},
+		mir.Ins{Op: mir.OIfaceCall, D: 23, A: 15, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "get"},
+		// Store interfaces into Record, Slice, Map, Union.
+		xsIns(mir.ORec, 16, -1, []int{9, 11}),
+		xsIns(mir.OSlice, 17, -1, []int{10, 15}),
+		mkIns(mir.OStr, 18, 6, -1, -1),
+		xsIns(mir.OMapLit, 19, -1, []int{18, 10}),
+		mkIns(mir.OVariant, 20, 10, 1, -1),
+		// OIfaceIs + OIfaceData borrow + OIfaceCall on alias after container usage.
+		mir.Ins{Op: mir.OIfaceIs, D: 21, A: 11, B: -1, C: -1, K: storeRec, F: 0.0, Xs: []int{}, S: ""},
+		mkIns(mir.OIfaceData, 22, 11, -1, -1),
+		mir.Ins{Op: mir.OIfaceCall, D: 24, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "get"},
+		// Self-wrapping closure in same local 25: l25 = OClosure wrapClo [l25, tag]
+		xsIns(mir.OClosure, 25, 2, []int{3}),
+		mkIns(mir.OStr, 26, 4, -1, -1),
+		mkIns(mir.OBin, 27, 26, 2, mir.BAdd),
+		xsIns(mir.OClosure, 25, 3, []int{25, 27}),
+		// Coerced closure dropped with 0 calls!
+		mkIns(mir.OMove, 28, 25, -1, -1),
+		// Call self-wrapped closure 25 directly.
+		mir.Ins{Op: mir.OCallClo, D: 34, A: 25, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		// Ref with boxed closure capturing heap string!
+		feTypeDesc(29, mir.TString),
+		mkIns(mir.OStr, 26, 7, -1, -1),
+		mkIns(mir.OBin, 27, 26, 2, mir.BAdd),
+		feExt(30, []int{29, 27}, "ergo_ref_new"),
+		mkIns(mir.OStr, 26, 5, -1, -1),
+		mkIns(mir.OBin, 27, 26, 2, mir.BAdd),
+		xsIns(mir.OClosure, 31, 4, []int{27}),
+		feExt(-1, []int{30, 31}, "ergo_ref_update"),
+		// Closure capturing (Getter interface, Map, Ref): dropped uncalled AND called!
+		xsIns(mir.OMapLit, 32, -1, []int{18, 3}),
+		xsIns(mir.OClosure, 33, 5, []int{10, 32, 30}),
+		// Also build an uncalled copy via OClosure and let rc drop it without calling.
+		xsIns(mir.OClosure, 25, 5, []int{10, 32, 30}),
+		mir.Ins{Op: mir.OCallClo, D: 35, A: 33, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		// Combine results.
+		mkIns(mir.OBin, 36, 23, 24, mir.BAdd),
+		mkIns(mir.OBin, 36, 36, 34, mir.BAdd),
+		mkIns(mir.OBin, 37, 36, 35, mir.BAdd),
+		mkIns(mir.ORet, -1, 37, -1, -1),
+	}
+	let mainF = feFunc("Main", 1, mLocals, mir.TString, []int{}, 0, []bool{false}, mCode)
+	mir.Program{Types: t, Funcs: []mir.Func{fStoreGet, fZeroGet, fBaseClo, fWrapClo, fRefUpd, fBigCap, mainF}, Strs: strs, Entry: 6, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitIfaceAndClosureRCValueOpsLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let p = buildIfaceAndClosureValueOps()
+		let (wantRes, wantObs) = interpRunObs(p)
+		let rcp = rc.Insert(p)
+		assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+		let (st, out, err) = try runNativeRC("ic_val_ops", rcp, rt, true)
+		assert nativeObs(st, out, err, true) == wantObs
+	}
+}

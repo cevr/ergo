@@ -1,0 +1,36 @@
+// rciface: interface values holding records with counted fields, made in
+// a loop, replaced, kept in a slice, and bound in with blocks; the
+// providers are dropped when the blocks end.
+type Namer {
+	Name(i int) string,
+}
+
+type Words { ws []string, sep string } implements Namer
+
+func Name(w Words, i int) string {
+	w.ws[i % w.ws.Len()] + w.sep
+}
+
+type Fixed { s string } implements Namer
+
+func Name(f Fixed, i int) string {
+	f.s + "\(i)"
+}
+
+func call(i int) string needs Namer {
+	Namer.Name(i) + Namer.Name(i + 1)
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for i in 0..4 {
+		let ws = Words{ws: []string{"a\(i)", "b", "c"}, sep: "-"}
+		let r = if i % 2 == 0 {
+			with context { Namer: ws } { call(i + argc) }
+		} else {
+			with context { Namer: Fixed{s: "f" + "\(i)"} } { call(i) }
+		}
+		out = out + r + ";"
+	}
+	out + "\n"
+}
