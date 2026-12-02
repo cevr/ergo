@@ -100,6 +100,10 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_io_print":
 		m.Out.WriteString(args[0].S)
 		unit()
+	case "ergo_unreachable":
+		// Unreachable(reason) at a source position (fromcheck unreachable):
+		// the defect runtime/v1's UnreachableAt raises.
+		return Defect{Msg: "panic: unreachable at " + args[1].S + ": " + args[0].S}
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
 		return Defect{Msg: args[0].S}

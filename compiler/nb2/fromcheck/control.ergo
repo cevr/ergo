@@ -4,7 +4,6 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
-import strconv
 import strings
 
 // lowerBody lowers a function's body: its statements, and its tail as the
@@ -726,53 +725,5 @@ func bindName(fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
 		fb.vars = fb.vars.Put(pnodeIx(fb, n), c)
 	case _:
 		refuse("range: a pattern binding")
-	}
-}
-
-// unreachableCall is the prelude's Unreachable(reason) at n: the run stops
-// with the defect "unreachable at FILE:LINE:COL: reason", the text of the
-// Go route's UnreachableAt (runtime/v1 data.go). Its result is the bottom
-// type: a local of want that no path reads.
-func unreachableCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
-	let a = unparen(fb, syntax.Item(fb.p.Tree, ce.Args, 0))
-	let src = syntax.SourceOf(fb.p)
-	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
-	let file = fb.d.K.Files[fb.file].Name
-	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
-	let head = "panic: unreachable at \(base):\(pos.Line):\(pos.Column): "
-	match literalString(fb, a) {
-	case option.Some as s:
-		emit(fb, ins(mir.ODefect, -1, strIndex(pb, head + s.Value), -1, -1))
-	case option.None:
-		// A computed reason: the report is built at run time and stops the
-		// run (the defect after it is never reached).
-		let r = try exprTo(pb, fb, a, mir.TString)
-		let msg = cat(fb, constStr(pb, fb, head), r)
-		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
-		emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
-	}
-	label(fb, newLabel(fb))
-	let d = deadLocal(fb, want)
-	if want >= 0 && want != mir.TUnit {
-		emit(fb, ins(mir.OZero, d, -1, -1, -1))
-	}
-	d
-}
-
-// literalString is the value of the string literal a, none for any other
-// expression.
-func literalString(fb mut Fb, a dense.ID[syntax.Node]) option.Option[string] {
-	match syntax.ViewOf(fb.p.Tree, a) {
-	case syntax.BasicLit as bl:
-		if syntax.TokKind(fb.p, bl.Tok) != syntax.String {
-			return option.None
-		}
-		let s = strconv.Unquote(syntax.TokText(fb.p, bl.Tok)) catch {
-		case _:
-			return option.None
-		}
-		option.Some[string]{Value: s}
-	case _:
-		option.None
 	}
 }
