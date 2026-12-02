@@ -402,6 +402,37 @@ func capDesc(c mut Ctx, cs []int) uint32 {
 	}
 }
 
+// closureDropSym is the symbol of the local routine that drops a closure
+// cell's captures (ErgoDropFn, given the cell's payload): by the
+// descriptor in word 1, at byte 16, when word 1 is not 0. Emitted once per
+// object, the first time a drop asks for it.
+func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
+	let name = c.Obj.Names.Intern("nb2.closure.drop")
+	for i in 0..c.Obj.SymNameID.Len() {
+		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
+			return uint32(i)
+		}
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.closure.drop", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	let r = c.regs
+	objfmt.Open(&a, shape)
+	let done = a.Label()
+	a.Load(r.args[1], r.args[0], 8, 8, false)
+	a.CompareImm(r.args[1], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	a.Move(scratch(*c, 0), r.args[0])
+	a.Move(r.args[0], r.args[1])
+	a.Move(r.args[1], scratch(*c, 0))
+	a.ArithImm(objfmt.ArithAdd, r.args[1], 16)
+	a.Call(rtSym(c, "ergo_desc_drop"))
+	a.Place(done)
+	objfmt.Close(&a, shape)
+	try place(c, &a, sym)
+	sym
+}
+
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let caps = if ins.Op == mir.OClosure { ins.Xs } else { []int{} }

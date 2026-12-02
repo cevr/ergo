@@ -87,7 +87,12 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KFunc {
+	if k == mir.KFunc {
+		let dropFn = try closureDropSym(c)
+		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: dropFn}}, NoResult)
+		return
+	}
+	if k == mir.KString {
 		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
 		return
 	}

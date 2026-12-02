@@ -568,6 +568,18 @@
       ]
     },
     {
+      "name": "emit-call-closure-drop-keeps-captures",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "closureDropSym",
+      "from": "\ta.Call(rtSym(c, \"ergo_desc_drop\"))\n",
+      "to": "",
+      "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
       "name": "emit-call-thunk-own-stack-param",
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
