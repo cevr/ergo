@@ -1,10 +1,6 @@
-// refowed: refagg with a Ref of a Ref and a method call (Len) on a value
-// a Ref's Get gives; nb2 refuses both (call: unresolved selector) while
-// the checker owes the handle calls' resolution. sync.Ref handles shared and aliased
-// through aggregates and
-// generics: a Ref in a record copied twice, in a slice, in a Map, in a
-// union payload, a Ref of a Ref, and a generic function updating every
-// Ref of a slice; every copy is the same cell.
+// refowed: refagg with a Ref of a Ref (the inner cell outlives the
+// outer's Set) and a method call (Len) on the value a Ref's Get gives.
+// Every copy of a Ref is the same cell.
 import sync
 
 type Box { r sync.Ref[int], tag string }

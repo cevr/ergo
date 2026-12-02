@@ -2,8 +2,7 @@
 // generics: a Ref in a record copied twice, in a slice, in a Map, in a
 // union payload, and a generic function updating every Ref of a slice;
 // every copy is the same cell. refowed adds a Ref of a Ref and a method
-// call on a value a Ref gives, which nb2 refuses (call: unresolved
-// selector) while the checker owes the resolution of handle calls.
+// call on a value a Ref gives.
 import sync
 
 type Box { r sync.Ref[int], tag string }
