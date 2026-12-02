@@ -6,3 +6,4 @@
 # int) runs on argc = 1 + len(ARGS), a func main as written. Or it refuses: status 1 and a first
 # line of standard error that begins "refused: ". Its outcomes go to native_kinds.ratchet under
 # NAME. A line here is all a new route needs.
+nb2 nb2/cmd/nb2run
