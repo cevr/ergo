@@ -117,7 +117,7 @@ func CheckRC(count int) RCSummary {
 law RCBalancesAndPreservesInterpOn1000Seeds() {
 	let sum = CheckRC(1000)
 	if sum.Findings.Len() > 0 {
-		Unreachable("RC disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+		return false
 	}
 	sum.Total == 1000 && sum.PreSSAOk == 1000 && sum.SSAOk == 1000 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
 }
@@ -185,7 +185,7 @@ func CheckRCOnLaws(seedsPerLaw int) RCSummary {
 law RCBalancesAndPreservesAdmittedLaws() {
 	let sum = CheckRCOnLaws(40)
 	if sum.Findings.Len() > 0 {
-		Unreachable("RC law disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+		return false
 	}
 	sum.Total == 200 && sum.PreSSAOk == 200 && sum.SSAOk == 200 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
 }
@@ -249,7 +249,7 @@ func CheckRCOnGlobals(count int) RCSummary {
 law RCBalancesAndPreservesGlobals() {
 	let sum = CheckRCOnGlobals(200)
 	if sum.Findings.Len() > 0 {
-		Unreachable("RC globals disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+		return false
 	}
 	sum.Total == 200 && sum.PreSSAOk == 200 && sum.SSAOk == 200 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
 }

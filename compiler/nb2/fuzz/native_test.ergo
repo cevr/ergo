@@ -1,6 +1,7 @@
 import exec
 import fs
 import os
+import strings
 
 let onNativeHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -19,17 +20,25 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
+	let mut compileErr = ""
 	let sum = with onNativeHost {
 		let rt = CompileRuntime() catch {
 		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
-			Unreachable("failed to compile nativert freestanding runtime")
+			compileErr = "failed to compile nativert freestanding runtime"
+			[][]byte{}
 		}
-		CompareNativeLinked(1000, rt)
+		if compileErr != "" {
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+		} else {
+			CompareNativeLinked(1000, rt)
+		}
 	}
+	assert compileErr == ""
 	if sum.UnexpectedFindings.Len() > 0 {
-		Unreachable("linked native unexpected disagreement (judged=\(sum.Judged) agreed=\(sum.Agreed) disagreed=\(sum.Disagreed)): \(sum.UnexpectedFindings[0])")
+		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.UnexpectedFindings, "\n")
+		assert report == ""
 	}
-	assert sum.Total == 1000 && sum.Judged >= 900 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Judged+sum.Refused == sum.Total
+	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
 }
 
 // AdmittedLawProgramsAgreeWhenEmitted: runs all 5 admitted std/slices and
@@ -49,15 +58,22 @@ test GlobalsEmitAgreesWithInterpWhenEmitted {
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
+	let mut compileErr = ""
 	let sum = with onNativeHost {
 		let rt = CompileRuntime() catch {
 		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
-			Unreachable("failed to compile nativert freestanding runtime")
+			compileErr = "failed to compile nativert freestanding runtime"
+			[][]byte{}
 		}
-		CompareNativeLinkedGlobals(100, rt)
+		if compileErr != "" {
+			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}, UnexpectedFindings: []string{}}
+		} else {
+			CompareNativeLinkedGlobals(100, rt)
+		}
 	}
+	assert compileErr == ""
 	if sum.Findings.Len() > 0 {
-		Unreachable("linked native globals disagreement (judged=\(sum.Judged) agreed=\(sum.Agreed) disagreed=\(sum.Disagreed)): \(sum.Findings[0])")
+		assert sum.Findings[0] == ""
 	}
 	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
 }

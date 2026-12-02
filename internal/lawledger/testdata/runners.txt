@@ -365,12 +365,14 @@ explore SessionReleasesOnEveryExit	TestStdExploreLawsRun
 explore TraceErrorsNameTheLine	TestStdExploreLawsRun
 explore WalksAgreeWithReference	TestStdExploreLawsRun
 filepath AbsFromIsAbsolute	TestStdLawsRun
+filepath AgreesWithGo	none
 filepath BaseHasNoSeparator	none
 filepath CleanIsIdempotent	none
 filepath CleanKeepsRoot	none
 filepath ExtIsSuffixOfBase	none
 filepath ExtIsTheExtOfBase	none
 filepath JoinOfDirAndBase	none
+filepath MatchAgreesWithGo	none
 filepath MatchItself	TestStdLawsRun
 filepath RelThenJoin	none
 filepath SplitRebuilds	none
@@ -922,6 +924,7 @@ sha256 DigestKeepsTheHasher	TestStdDigestLaws
 sha256 NothingIsSumOfEmpty	TestStdDigestLaws
 sha256 PartsAreTheWhole	TestStdDigestLaws
 sha256 SumIs32Bytes	none
+sha256 SumAgreesWithGo	none
 sha512 SumIs64Bytes	none
 signal PollTakesOnce	TestStdLawsRun
 signal QuietRunsBody	TestStdLawsRun
@@ -1479,6 +1482,7 @@ json AppendFloatAgreesWithGo	none
 strconv FormatFloatAgreesAtTheEdges	none
 strconv FormatFloatAgreesOnDrawnFloats	none
 strconv FormatFloatAgreesWithGo	none
+strconv FormatFloat32AgreesWithGo	none
 strconv FormatOfParseIsCanonical	none
 strconv ParseFloatAgreesAtTheEdges	none
 strconv ParseFloatAgreesWithGo	none
