@@ -1,0 +1,76 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import go math
+
+// emitCore emits a core op: constants, moves, labels, jumps, branches,
+// returns and defects.
+func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let op = ins.Op
+	if op == mir.OLabel {
+		e.Place(label(*c, ins.A))
+	} else if op == mir.OConst {
+		let lt = typeOf(*c, ins.D)
+		let t = scratch(*c, 0)
+		e.MoveImm(t, constBits(lt, ins))
+		storeFrom(*c, e, ins.D, 0, t, lt.Size)
+	} else if op == mir.OStr {
+		let t = scratch(*c, 0)
+		e.AddrSym(t, strSym(c, ins.A), uint64(0))
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		e.MoveImm(t, uint64(c.P.Strs[ins.A].Len()))
+		storeFrom(*c, e, ins.D, 8, t, 8)
+	} else if op == mir.OMove {
+		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
+	} else if op == mir.OJump {
+		e.Jump(label(*c, ins.A))
+	} else if op == mir.OBranch {
+		let t = scratch(*c, 0)
+		loadTo(*c, e, t, ins.A, 0, 1, false)
+		e.CompareImm(t, 0)
+		e.JumpIf(objfmt.CondNe, label(*c, ins.B))
+		e.Jump(label(*c, ins.C))
+	} else if op == mir.ORet {
+		try ret(c, e, ins.A)
+	} else if op == mir.ODefect {
+		defect(c, e, c.P.Strs[ins.A])
+	} else {
+		return refuse(*c, opName(op), "not emitted yet (E1: core)")
+	}
+}
+
+// constBits is the bits of ins's constant as a value of type lt: a
+// float's IEEE bits, an integer's two's complement.
+func constBits(lt mir.Type, ins mir.Ins) uint64 {
+	if lt.Kind == mir.KFloat {
+		return if lt.Size == 4 { uint64(math.Float32bits(float32(ins.F))) } else { math.Float64bits(ins.F) }
+	}
+	uint64(ins.K)
+}
+
+// strSym is the symbol of the program's text i in .rodata, made once.
+func strSym(c mut Ctx, i int) uint32 {
+	if c.strSyms[i] >= 0 {
+		return uint32(c.strSyms[i])
+	}
+	let s = c.P.Strs[i]
+	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
+	let sym = c.Obj.AddLocalRodata(".L.s\(i)", uint64(off), uint64(s.Len()))
+	c.strSyms[i] = int(sym)
+	sym
+}
+
+// ret returns local v (-1: no value) in the result registers, a word to
+// a register, and closes the frame.
+func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	if v >= 0 {
+		let lt = typeOf(*c, v)
+		let n = words(lt.Size)
+		if n < 0 {
+			return refuse(*c, "ret", "a result of \(lt.Size) bytes (the call ABI, E3)")
+		}
+		for w in 0..n {
+			loadTo(*c, e, c.regs.rets[w], v, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+		}
+	}
+	objfmt.Close(e, c.shape)
+}
