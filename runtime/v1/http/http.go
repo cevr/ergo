@@ -73,6 +73,12 @@ type HTTPWriteFailed struct{ Reason string }
 
 func (e HTTPWriteFailed) Error() string { return "http.WriteFailed: " + e.Reason }
 
+// HTTPStarted is http.Started: a second answer (Stream or SendBytes) to a
+// request whose response has already started.
+type HTTPStarted struct{}
+
+func (HTTPStarted) Error() string { return "http.Started: the response has already started" }
+
 // Exchange is the response side of one served request: std http's live
 // Streaming provider writes a streamed body through it. Its request task
 // owns it: Serve's transport goroutine waits for that task's end before it
@@ -89,15 +95,15 @@ type Exchange struct {
 func (*Exchange) runtimeOnly() {}
 
 // Begin commits status and header and flushes them, so the client sees
-// the response start before the first part. A second Begin is a defect:
-// a response starts once.
+// the response start before the first part. A response starts once: a
+// Begin after it started fails HTTPStarted, and writes nothing.
 //
 //ergo:wait none
-func (x *Exchange) Begin(status int, header []HTTPField) {
+func (x *Exchange) Begin(status int, header []HTTPField) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.started || x.ended {
-		panic("http.Stream: the response has already started")
+		return HTTPStarted{}
 	}
 	x.started = true
 	h := x.w.Header()
@@ -110,6 +116,7 @@ func (x *Exchange) Begin(status int, header []HTTPField) {
 	}
 	x.w.WriteHeader(status)
 	_ = http.NewResponseController(x.w).Flush()
+	return nil
 }
 
 // Write sends text as the next part of the body and flushes it. A stop of
@@ -137,16 +144,16 @@ func (x *Exchange) Write(t *rt.Task, text string) error {
 // length, straight from body's buffer (std http SendBytes, GX9):
 // no string of the body is made. The header rules are the buffered
 // form's (an empty body has no content type, none is sniffed). A
-// response that has started is a defect, as Begin's is. A write the
+// response that has started fails HTTPStarted, as Begin does. A write the
 // connection refuses is dropped, as the buffered form's is: the client
 // went away, and the request ends with it.
 //
 //ergo:wait none
-func (x *Exchange) Send(status int, header []HTTPField, body []byte) {
+func (x *Exchange) Send(status int, header []HTTPField, body []byte) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.started || x.ended {
-		panic("http.SendBytes: the response has already started")
+		return HTTPStarted{}
 	}
 	x.started, x.ended = true, true
 	h := x.w.Header()
@@ -161,6 +168,7 @@ func (x *Exchange) Send(status int, header []HTTPField, body []byte) {
 	if len(body) > 0 {
 		_, _ = x.w.Write(body)
 	}
+	return nil
 }
 
 // End closes the stream: every later Write fails.

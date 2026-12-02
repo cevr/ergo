@@ -16,10 +16,7 @@ let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
 // strconv.formatBits. It counts the digits, appends that many zeros and
 // writes the digits from the last back, so base 10 divides by the
 // constant 10 only.
-func appendBits(out []byte, u uint64, base int, neg bool) []byte {
-	if base < 2 || base > 36 {
-		Unreachable("strconv: illegal AppendInt/FormatInt base")
-	}
+func appendBits(out []byte, u uint64, base Base, neg bool) []byte {
 	let mut o = out
 	if neg {
 		o = o.Append('-')
@@ -48,7 +45,7 @@ func appendBits(out []byte, u uint64, base int, neg bool) []byte {
 		o[i] = digits[int(v)]
 		return o
 	}
-	let b = uint64(base)
+	let b = uint64(int(base))
 	let mut t = u
 	for t >= b {
 		t = t / b
@@ -80,14 +77,14 @@ func magnitude(n int64) uint64 {
 	uint64(n)
 }
 
-func formatInt(n int64, base int) string {
+func formatInt(n int64, base Base) string {
 	if base == 10 {
 		return formatDecimal(magnitude(n), n < int64(0))
 	}
 	appendBits(MakeSlice[byte](20), magnitude(n), base, n < int64(0)).Text()
 }
 
-func formatUint(n uint64, base int) string {
+func formatUint(n uint64, base Base) string {
 	if base == 10 {
 		return formatDecimal(n, false)
 	}
@@ -103,27 +100,31 @@ func formatBool(b bool) string {
 	"false"
 }
 
-func appendInt(out []byte, n int64, base int) []byte { appendBits(out, magnitude(n), base, n < int64(0)) }
+func appendInt(out []byte, n int64, base Base) []byte { appendBits(out, magnitude(n), base, n < int64(0)) }
 
-func appendUint(out []byte, n uint64, base int) []byte { appendBits(out, n, base, false) }
+func appendUint(out []byte, n uint64, base Base) []byte { appendBits(out, n, base, false) }
 
-// legalBase maps any int to a base strconv takes, 2 to 36.
-func legalBase(base int) int { ((base%35)+35)%35 + 2 }
+// legalBaseInt maps any int to a base strconv takes, 2 to 36.
+func legalBaseInt(base int) int { ((base%35)+35)%35 + 2 }
+
+// legalBase is legalBaseInt(base) as a Base.
+func legalBase(base int) Base fails Unsatisfied { try ParseBase(legalBaseInt(base)) }
 
 // FormatAgreesWithGo: formatInt, formatUint, itoa, formatBool and the
 // appenders write what Go's strconv writes, MinInt64, MaxUint64 and zero
 // among the drawn values.
 law FormatAgreesWithGo(n int64, u uint64, base int, b bool, prefix string) {
-	assert formatBody(n, u, legalBase(base), b, prefix) == formatGo(n, u, legalBase(base), b, prefix)
+	let bs = try legalBase(base)
+	assert formatBody(n, u, bs, b, prefix) == formatGo(n, u, bs, b, prefix)
 	true
 }
 
-func formatBody(n int64, u uint64, bs int, b bool, prefix string) string {
+func formatBody(n int64, u uint64, bs Base, b bool, prefix string) string {
 	"\(formatInt(n, bs)) \(formatUint(u, bs)) \(itoa(int(n))) \(formatBool(b)) \(appendInt(prefix.Bytes(), n, bs).Text()) \(appendUint(prefix.Bytes(), u, bs).Text())"
 }
 
-func formatGo(n int64, u uint64, bs int, b bool, prefix string) string {
-	"\(strconv.FormatInt(n, bs)) \(strconv.FormatUint(u, bs)) \(strconv.Itoa(int(n))) \(strconv.FormatBool(b)) \(AppendInt(prefix.Bytes(), n, bs).Text()) \(AppendUint(prefix.Bytes(), u, bs).Text())"
+func formatGo(n int64, u uint64, bs Base, b bool, prefix string) string {
+	"\(strconv.FormatInt(n, int(bs))) \(strconv.FormatUint(u, int(bs))) \(strconv.Itoa(int(n))) \(strconv.FormatBool(b)) \(AppendInt(prefix.Bytes(), n, bs).Text()) \(AppendUint(prefix.Bytes(), u, bs).Text())"
 }
 
 let edgeInts = []int64{int64(0), int64(1), int64(-1), int64(9223372036854775807), int64(-9223372036854775807) - int64(1)}
@@ -133,7 +134,8 @@ let edgeUints = []uint64{uint64(0), maxUint64, uint64(35), uint64(36)}
 // FormatAgreesAtTheEdges: the same at the values a draw may miss:
 // MinInt64, MaxInt64, MaxUint64, zero and the base itself.
 law FormatAgreesAtTheEdges(base int, k int) {
-	assert formatBody(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], legalBase(base), true, "") == formatGo(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], legalBase(base), true, "")
+	let bs = try legalBase(base)
+	assert formatBody(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], bs, true, "") == formatGo(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], bs, true, "")
 	true
 }
 
@@ -328,13 +330,11 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 
 // parseInt is ParseInt: base 10 by parseDecimal, as runtime/v1 reads it,
 // any other base as Go's strconv.ParseInt. A base outside 0 and 2..36, or
-// bits outside 0..64, is a defect.
+// bits outside 0..64, reads no text: it fails Malformed, where Go's fails
+// its own "invalid base" or "invalid bit size" error.
 func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange {
-	if base != 0 && (base < 2 || base > 36) {
-		Unreachable("strconv.ParseInt: invalid base " + itoa(base))
-	}
-	if bits0 < 0 || bits0 > 64 {
-		Unreachable("strconv.ParseInt: invalid bit size " + itoa(bits0))
+	if (base != 0 && (base < 2 || base > 36)) || bits0 < 0 || bits0 > 64 {
+		fail Malformed{Text: s}
 	}
 	let bits = if bits0 == 0 { 64 } else { bits0 }
 	if base == 10 {
@@ -419,7 +419,7 @@ func parseBase(base int) int {
 	if base%3 == 1 {
 		return 10
 	}
-	legalBase(base)
+	legalBaseInt(base)
 }
 
 func parseBody(t string, bs int, bz int) string {

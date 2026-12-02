@@ -56,8 +56,8 @@ extern go github.com/cevr/ergo/runtime/v1/rpc.RPCEnvelope type Envelope { Tag st
 // serves other routes beside RPC calls Answer from its own handler.
 // limits are http.Serve's: a body over MaxBodyBytes is refused with 413.
 func Serve[R](l net.Listener, limits http.Limits, mount string, handle own func(tag string, payload string) string fails Failed needs R) fails http.InvalidLimits needs R | time.Scheduler {
-	try http.Serve(l, limits, func(r http.Request) http.Response needs R | http.Streaming {
-		Answer(r, mount, handle)
+	try http.Serve(l, limits, func(r http.Request) http.Response fails http.Started needs R | http.Streaming {
+		try Answer(r, mount, handle)
 	})
 }
 
@@ -74,8 +74,9 @@ func Serve[R](l net.Listener, limits http.Limits, mount string, handle own func(
 // method is a 404 with no body (Effect's router has one POST route); a
 // body over the limit is 413 and a failed read 400; a body that is not
 // Effect RPC's (Malformed) is a 200 whose one message is a Defect
-// {name, message}, in the body's framing.
-func Answer[R](r http.Request, mount string, handle own func(tag string, payload string) string fails Failed needs R) http.Response needs R | http.Streaming {
+// {name, message}, in the body's framing. A request whose response has
+// started fails http.Started.
+func Answer[R](r http.Request, mount string, handle own func(tag string, payload string) string fails Failed needs R) http.Response fails http.Started needs R | http.Streaming {
 	let base = strings.TrimSuffix(mount, "/")
 	if (r.Path != base && r.Path != base+"/") || r.Method != "POST" {
 		return http.Response{Status: 404, Header: []http.Field{}, Body: ""}
@@ -97,7 +98,7 @@ func Answer[R](r http.Request, mount string, handle own func(tag string, payload
 			return defect(m.Name, m.Reason, framed)
 		}
 		if framed {
-			return http.Stream(200, []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, func(w http.BodyWriter) fails http.WriteFailed needs R {
+			return try http.Stream(200, []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, func(w http.BodyWriter) fails http.WriteFailed needs R {
 				try exitLines(envelopes, handle, func(line string) fails http.WriteFailed { try w.Write(line) })
 			})
 		}
@@ -195,7 +196,10 @@ func Loopback(handle own func(tag string, payload string) string fails Failed) C
 		let id = nextID()
 		let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: request(id, tag, payload)}}
 		let answer = with context { http.Streaming: http.NewRecorder() } {
-			Answer(r, "/rpc", handle)
+			Answer(r, "/rpc", handle) catch {
+			case http.Started:
+				fail Transport{Reason: "the loopback answered one request twice"}
+			}
 		}
 		let contentType = match http.Header(answer.Header, "Content-Type") {
 		case option.Some as c:

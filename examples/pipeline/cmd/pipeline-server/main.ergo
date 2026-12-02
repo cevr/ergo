@@ -33,7 +33,7 @@ let limits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout
 // Route answers r: /health with 200 "ok", and every other path as the
 // Effect RPC server mounted at /rpc (which answers 404 for a path that
 // is not its own).
-func Route(r http.Request) http.Response needs pipeline.Pipeline | http.Streaming {
+func Route(r http.Request) http.Response fails http.Started needs pipeline.Pipeline | http.Streaming {
 	if r.Path == "/health" {
 		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"}}, Body: "ok\n"}
 	}

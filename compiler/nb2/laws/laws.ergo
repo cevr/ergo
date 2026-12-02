@@ -52,6 +52,7 @@ func DefaultOptions(nativeDir string) Options {
 type LawResult {
 	Pkg          string,
 	Name         string,
+	Label        string,
 	Exhaustive   bool,
 	CasesRun     int,
 	InterpStatus int,
@@ -89,13 +90,16 @@ type Summary {
 }
 
 type candidate {
-	pkg           string,
-	pkgIdx        int,
-	fnIdx         int,
-	name          string,
-	pnames        []string,
-	paramRefs     []ParamRef,
-	hasParamWhere bool,
+	pkg            string,
+	pkgIdx         int,
+	fnIdx          int,
+	name           string,
+	label          string,
+	pnames         []string,
+	paramRefs      []ParamRef,
+	hasParamWhere  bool,
+	member         option.Option[memberBinding],
+	sometimesSites []SometimesSite,
 }
 
 type judgedProgram {
@@ -426,7 +430,9 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs Map[string, Refined
 			continue
 		}
 		let (pnames, hasWhere) = inspectLawParams(p, ld.Params)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nameText(p, f.Name), pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere})
+		let nm = nameText(p, f.Name)
+		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites})
 	}
 	out
 }
@@ -467,6 +473,9 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 		}
 		let typed = load.TypeAt(loaded.Program, i)
 		for c in selectLaws(loaded, byPath, refs, typed, dep.Path, i) {
+			cands = cands.Append(c)
+		}
+		for c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
 	}
@@ -517,14 +526,20 @@ func callInterp(prog mir.Program, args []interp.V, steps int) interp.Result {
 	interp.Run(&m, args)
 }
 
+func callInterpMachine(prog mir.Program, args []interp.V, steps int) (interp.Machine, interp.Result) {
+	let mut m = interp.New(prog, steps)
+	let r = interp.Run(&m, args)
+	(m, r)
+}
+
 func isInterpRefusal(r interp.Result) bool {
-	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") && !strings.HasPrefix(r.Msg, "assert failed at ")
+	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") && !strings.HasPrefix(r.Msg, "assert failed at ") && !strings.HasPrefix(r.Msg, "always failed at ")
 }
 
 func isInterpDisagree(r interp.Result) bool {
 	if r.Kind == interp.RDefect {
 		// A failed assert refutes the law (fromcheck assertStmt).
-		return strings.HasPrefix(r.Msg, "panic: ") || strings.HasPrefix(r.Msg, "assert failed at ")
+		return strings.HasPrefix(r.Msg, "panic: ") || strings.HasPrefix(r.Msg, "assert failed at ") || strings.HasPrefix(r.Msg, "always failed at ")
 	}
 	if r.Kind == interp.RFail {
 		return true
@@ -590,6 +605,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	let base = LawResult{
 		Pkg:          cand.pkg,
 		Name:         cand.name,
+		Label:        cand.label,
 		Exhaustive:   false,
 		CasesRun:     0,
 		InterpStatus: VRefused,
@@ -606,19 +622,29 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		let ln = LaneOfCause(w)
 		return (LawResult{..base, InterpWhy: w, InterpLane: ln, NativeWhy: w, NativeLane: ln}, option.None)
 	}
-	// Pre-screen the law body once against the shared Pb typing cache so
-	// laws whose own body is refused do not re-type the package via Program.
-	let _ = fromcheck.Func(pbCache, cand.pkgIdx, cand.fnIdx, []int{}) catch {
-	case fromcheck.Refused as rf:
-		let k = CauseKey(rf.Why)
-		let ln = LaneOfCause(rf.Why)
-		return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
-	}
-	let prog = fromcheck.Program(trimmed, cand.pkg, cand.name, loaded.Rows) catch {
-	case fromcheck.Refused as rf:
-		let k = CauseKey(rf.Why)
-		let ln = LaneOfCause(rf.Why)
-		return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+	let prog = match cand.member {
+	case option.Some as mb:
+		lowerMemberProgram(trimmed, loaded.Rows, mb.Value) catch {
+		case fromcheck.Refused as rf:
+			let k = CauseKey(rf.Why)
+			let ln = LaneOfCause(rf.Why)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+		}
+	case option.None:
+		// Pre-screen the law body once against the shared Pb typing cache so
+		// laws whose own body is refused do not re-type the package via Program.
+		let _ = fromcheck.Func(pbCache, cand.pkgIdx, cand.fnIdx, []int{}) catch {
+		case fromcheck.Refused as rf:
+			let k = CauseKey(rf.Why)
+			let ln = LaneOfCause(rf.Why)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+		}
+		fromcheck.Program(trimmed, cand.pkg, cand.name, loaded.Rows) catch {
+		case fromcheck.Refused as rf:
+			let k = CauseKey(rf.Why)
+			let ln = LaneOfCause(rf.Why)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+		}
 	}
 	let ssa = mir.ProgramToSSA(prog)
 	for fi in 0..ssa.Funcs.Len() {
@@ -640,9 +666,11 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	}
 	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
 	let mut ran = 0
+	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
+	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	for args in plan.Cases {
 		ran = ran + 1
-		let r = callInterp(prog, args, steps)
+		let (mPre, r) = callInterpMachine(prog, args, steps)
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
@@ -667,7 +695,8 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 				option.None,
 			)
 		}
-		let rs = callInterp(ssa, args, steps)
+		RecordSometimesHits(&preSometimes, mPre.SometimesHits)
+		let (mSsa, rs) = callInterpMachine(ssa, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				let tr = callInterp(ssa, trial, steps)
@@ -687,6 +716,37 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 				option.None,
 			)
 		}
+		RecordSometimesHits(&ssaSometimes, mSsa.SometimesHits)
+	}
+	let (preSomeMsg, preSomeOk) = CheckSometimes(preSometimes, ran)
+	if !preSomeOk {
+		return (
+			LawResult{
+				..base,
+				Exhaustive:   plan.Exhaustive,
+				CasesRun:     ran,
+				InterpStatus: VDisagree,
+				InterpWhy:    preSomeMsg,
+				NativeWhy:    "interp disagreed",
+				NativeLane:   LaneOfCause("interp disagreed"),
+			},
+			option.None,
+		)
+	}
+	let (ssaSomeMsg, ssaSomeOk) = CheckSometimes(ssaSometimes, ran)
+	if !ssaSomeOk {
+		return (
+			LawResult{
+				..base,
+				Exhaustive:   plan.Exhaustive,
+				CasesRun:     ran,
+				InterpStatus: VDisagree,
+				InterpWhy:    "ssa differs from pre-ssa: " + ssaSomeMsg,
+				NativeWhy:    "ssa disagreed",
+				NativeLane:   LaneOfCause("ssa disagreed"),
+			},
+			option.None,
+		)
 	}
 	(
 		LawResult{
@@ -827,7 +887,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		if opts.RunNative {
 			match jpOpt {
 			case option.Some as jp:
-				let nr = RunNative(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, opts.RuntimeObjs, opts.NativeDir, "law_\(i)")
+				let nr = RunNativeWithSometimes(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, c.sometimesSites, opts.RuntimeObjs, opts.NativeDir, "law_\(i)")
 				if nr.Status == NativeHolds {
 					r.NativeStatus = VHolds
 					r.NativeWhy = ""
@@ -870,6 +930,19 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 		results = results.Append(r)
 	}
 	summarize(results)
+}
+
+// FormatVerdict renders one law result in Go-route test line format
+// ("ok law I.L for P at Inst (N cases)", "FAIL ...", or "skip ...").
+func FormatVerdict(r LawResult) string {
+	let lbl = if r.Label != "" { r.Label } else { "law " + r.Name }
+	if r.InterpStatus == VHolds {
+		return "ok \(lbl) (\(r.CasesRun) cases)"
+	}
+	if r.InterpStatus == VDisagree {
+		return "FAIL \(lbl): \(r.InterpWhy)"
+	}
+	"skip \(lbl): \(r.InterpWhy)"
 }
 
 // FormatFound returns one FOUND line per interp or native disagreement with its
@@ -1044,9 +1117,9 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 		return false
 	}
 	let results = []LawResult{
-		LawResult{Pkg: "p", Name: "HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: ""},
-		LawResult{Pkg: "p", Name: "NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: ""},
-		LawResult{Pkg: "p", Name: "BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: ""},
+		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: ""},
+		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: ""},
+		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: ""},
 	}
 	let s = summarize(results)
 	let md = FormatByCause(s)

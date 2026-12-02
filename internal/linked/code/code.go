@@ -33430,27 +33430,42 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 		return v_3
 	} else {
 		if fmt == uint8(98) {
-			v_4 := ergo__strconv__fmtBOwned(dst, neg, mant, (exp - int(52)))
+			var v_4 []uint8
+			{
+				var exp_1 int = (exp - int(52))
+				var dst_1 []uint8 = dst
+				if neg {
+					dst_1 = ergo__Append[uint8](dst_1, uint8(45))
+				}
+				v_6 := strconv__AppendUint(dst_1, mant, strconv__Base(10))
+				v_7 := ergo__Append[uint8](slices.Clip(slices.Clone(v_6)), uint8(112))
+				dst_1 = v_7
+				if exp_1 >= int(0) {
+					dst_1 = ergo__Append[uint8](dst_1, uint8(43))
+				}
+				v_4 = strconv__AppendInt(dst_1, int64(exp_1), strconv__Base(10))
+
+			}
 			return v_4
 		} else {
 			if (fmt == uint8(120)) || (fmt == uint8(88)) {
-				v_5 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
-				return v_5
+				v_10 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
+				return v_10
 			} else {
 				if prec < int(0) {
-					v_6 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
-					return v_6
+					v_11 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
+					return v_11
 				} else {
 					var fprec int = prec
 					var digits_1 int = prec
 					if fmt == uint8(102) {
 						if exp >= int(0) {
-							v_7 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_7) + prec)
+							v_12 := strconv__log10Pow2((int(1) + exp))
+							digits_1 = ((int(1) + v_12) + prec)
 						} else {
 							t_1 := (int(1) + prec)
-							v_8 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_8)
+							v_13 := strconv__log10Pow2((-exp))
+							digits_1 = (t_1 - v_13)
 						}
 					} else {
 						if (fmt == uint8(101)) || (fmt == uint8(69)) {
@@ -33467,13 +33482,13 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 						}
 					}
 					if (mant != uint64(0)) && (digits_1 > int(18)) {
-						var v_9 []uint8
+						var v_14 []uint8
 						{
-							var exp_1 int = (exp - int(52))
+							var exp_2 int = (exp - int(52))
 							var prec0 int = fprec
 							var d strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
 							(&d).assignDecimal(mant)
-							(&d).shiftDecimal(exp_1)
+							(&d).shiftDecimal(exp_2)
 							var prec_1 int = prec0
 							if (fmt == uint8(101)) || (fmt == uint8(69)) {
 								(&d).roundDecimal((prec_1 + int(1)))
@@ -33489,36 +33504,36 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 									}
 								}
 							}
-							v_9 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
+							v_14 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
 
 						}
-						return v_9
+						return v_14
 					} else {
 						var buf [32]uint8 = [32]uint8{}
 						var dp int = int(0)
 						var nd int = int(0)
 						if (mant != uint64(0)) && (digits_1 > int(0)) {
-							v_11 := bits__Len64(mant)
-							var s int = (int(64) - v_11)
+							v_16 := bits__Len64(mant)
+							var s int = (int(64) - v_16)
 							var d_1 uint64
 							var p int
-							v_12 := strconv__fixedWidthFloat((mant << uint64(s)), ((exp - s) - int(52)), digits_1, fprec, fmt)
-							d_1, p = v_12.F0, v_12.F1
+							v_17 := strconv__fixedWidthFloat((mant << uint64(s)), ((exp - s) - int(52)), digits_1, fprec, fmt)
+							d_1, p = v_17.F0, v_17.F1
 							if d_1 != uint64(0) {
-								var v_13 int
+								var v_18 int
 								{
-									v_14 := bits__Len64(d_1)
-									v_13 = strconv__log10Pow2(v_14)
-									if d_1 >= strconv__uint64pow10[v_13] {
-										v_13 = (v_13 + int(1))
-										goto inl_1
+									v_19 := bits__Len64(d_1)
+									v_18 = strconv__log10Pow2(v_19)
+									if d_1 >= strconv__uint64pow10[v_18] {
+										v_18 = (v_18 + int(1))
+										goto inl_2
 									}
 
 								}
-							inl_1:
+							inl_2:
 								_ = 0
-								nd = strconv__putDigits((&buf), d_1, v_13)
-								dp = (v_13 + p)
+								nd = strconv__putDigits((&buf), d_1, v_18)
+								dp = (v_18 + p)
 							}
 						}
 						t_2 := dst
@@ -33526,14 +33541,14 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 						t_4 := buf[int(0):int(32)]
 						t_5 := dp
 						t_6 := nd
-						var v_17 int
+						var v_22 int
 						if mant == uint64(0) {
-							v_17 = prec
+							v_22 = prec
 						} else {
-							v_17 = fprec
+							v_22 = fprec
 						}
-						v_18 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_17, fmt, false)
-						return v_18
+						v_23 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_22, fmt, false)
+						return v_23
 					}
 				}
 			}
@@ -35170,23 +35185,16 @@ func strconv__appendText(dst0 []uint8, s string) []uint8 {
 	return ergo__strconv__appendTextOwned(slices.Clone(dst0), s)
 }
 
-func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
-	var dst []uint8 = dst0
-	if neg {
-		dst = ergo__Append[uint8](dst, uint8(45))
-	}
-	v_1 := ergo.StrconvAppendUint(dst, mant, int(10))
-	v_2 := ergo__Append[uint8](v_1, uint8(112))
-	dst = v_2
-	if exp >= int(0) {
-		dst = ergo__Append[uint8](dst, uint8(43))
-	}
-	v_4 := ergo.StrconvAppendInt(dst, int64(exp), int(10))
-	return v_4
+func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
+	v := ergo.StrconvAppendUint(slices.Clip(out), n, int(base))
+	return v
 }
 
-func strconv__fmtB(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
-	return ergo__strconv__fmtBOwned(slices.Clone(dst0), neg, mant, exp)
+type strconv__Base int
+
+func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
+	v := ergo.StrconvAppendInt(slices.Clip(out), n, int(base))
+	return v
 }
 
 func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
@@ -36635,6 +36643,8 @@ func ergo__Cloneslot(v flag__slot) flag__slot {
 }
 
 func (s flag__Set) Parse(args []string) (flag__Values, error) {
+	var err error
+	_ = err
 	{
 		var flags []flag__Flag = s.Flags
 		v := flag__doubled(flags)
@@ -36642,12 +36652,20 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 		switch s_1.tag {
 		case 0:
 			d := s_1.as0()
-			panic(ergo.UnreachableAt(("flag: a flag spelling is declared twice: " + d.Value), "std/flag/parse.ergo:273:3"))
+			err = flag__Invalid{Name: d.Value, Text: "", Reason: "the flag spelling is declared twice in this set"}
+			goto fail
 		case 1:
 		default:
-			panic("ergo: defect: no case of the match at std/flag/parse.ergo:271:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/parse.ergo:272:2 matched")
 		}
 	}
+	goto past
+fail:
+	if err != nil {
+		return *new(flag__Values), err
+	}
+past:
+	;
 	v_1 := flag__mayAskHelp(args)
 	b := v_1
 	if b {
@@ -36755,8 +36773,8 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 		v_30 := flag__isSwitch(f)
 		if v_30 {
 			if hasValue {
-				v_31, err := strconv__ParseBool(given)
-				if err != nil {
+				v_31, err_1 := strconv__ParseBool(given)
+				if err_1 != nil {
 					return *new(flag__Values), flag__Invalid{Name: name, Text: given, Reason: "parse error"}
 				}
 				v_29.b = v_31
@@ -36773,9 +36791,9 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 				given = args[i]
 				i += int(1)
 			}
-			v_33, err_1 := flag__read(f, name, given)
-			if err_1 != nil {
-				return *new(flag__Values), err_1
+			v_33, err_2 := flag__read(f, name, given)
+			if err_2 != nil {
+				return *new(flag__Values), err_2
 			}
 			v_29 = v_33
 		}
@@ -37005,7 +37023,7 @@ func flag__Describe(f flag__Failure) string {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:804:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:799:2 matched")
 	}
 }
 
@@ -38774,7 +38792,7 @@ func flag__nameOf(f flag__Flag) string {
 		return c_1.base.name
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:575:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:576:2 matched")
 	}
 }
 
@@ -38957,51 +38975,47 @@ func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups [
 	case 0:
 		own := s.as0()
 		var leaf flag__Command[C] = own.Value
-		v_16 := len(leaf.Commands)
-		if v_16 > int(0) {
-			return ergo.Never[C]("flag: a group's own leaf has no children", "std/flag/command.ergo:235:11"), nil
-		}
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_17 := (u_1).helpAsked(args)
-		if v_17 {
-			v_18 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_18}
+		v_16 := (u_1).helpAsked(args)
+		if v_16 {
+			v_17 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_17}
 		}
-		v_19 := len(args)
-		b_1 := (v_19 == int(0))
+		v_18 := len(args)
+		b_1 := (v_18 == int(0))
 		if !b_1 {
-			v_20 := strings__HasPrefix(first, "-")
-			b_1 = v_20
+			v_19 := strings__HasPrefix(first, "-")
+			b_1 = v_19
 		}
 		b := b_1
 		if !b {
-			v_21 := len(leaf.Set.Args)
-			b = (v_21 > int(0))
+			v_20 := len(leaf.Set.Args)
+			b = (v_20 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_22, err_3 := (u_2).Parse(args)
+			v_21, err_3 := (u_2).Parse(args)
 			if err_3 != nil {
 				return *new(C), err_3
 			}
-			v_23, err_4 := leaf.Build(env, v_22)
+			v_22, err_4 := leaf.Build(env, v_21)
 			if err_4 != nil {
 				return *new(C), err_4
 			}
-			return v_23, nil
+			return v_22, nil
 		}
 	case 1:
-		v_24 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_24 {
-			v_25 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_25}
+		v_23 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_23 {
+			v_24 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_24}
 		}
 	}
 	t_3 := first
-	v_26 := flag__commandNames[C](commands)
-	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_26, Group: groups}
+	v_25 := flag__commandNames[C](commands)
+	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_25, Group: groups}
 }
 
 func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[codetool_scodeapi__Request], args []string) (codetool_scodeapi__Request, error) {
@@ -39075,51 +39089,47 @@ func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, g
 	case 0:
 		own := s.as0()
 		var leaf flag__Command[codetool_scodeapi__Request] = own.Value
-		v_16 := len(leaf.Commands)
-		if v_16 > int(0) {
-			return ergo.Never[codetool_scodeapi__Request]("flag: a group's own leaf has no children", "std/flag/command.ergo:235:11"), nil
-		}
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_17 := (u_1).helpAsked(args)
-		if v_17 {
-			v_18 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_18}
+		v_16 := (u_1).helpAsked(args)
+		if v_16 {
+			v_17 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_17}
 		}
-		v_19 := len(args)
-		b_1 := (v_19 == int(0))
+		v_18 := len(args)
+		b_1 := (v_18 == int(0))
 		if !b_1 {
-			v_20 := strings__HasPrefix(first, "-")
-			b_1 = v_20
+			v_19 := strings__HasPrefix(first, "-")
+			b_1 = v_19
 		}
 		b := b_1
 		if !b {
-			v_21 := len(leaf.Set.Args)
-			b = (v_21 > int(0))
+			v_20 := len(leaf.Set.Args)
+			b = (v_20 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_22, err_3 := (u_2).Parse(args)
+			v_21, err_3 := (u_2).Parse(args)
 			if err_3 != nil {
 				return *new(codetool_scodeapi__Request), err_3
 			}
-			v_23, err_4 := leaf.Build(env, v_22)
+			v_22, err_4 := leaf.Build(env, v_21)
 			if err_4 != nil {
 				return *new(codetool_scodeapi__Request), err_4
 			}
-			return v_23, nil
+			return v_22, nil
 		}
 	case 1:
-		v_24 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_24 {
-			v_25 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_25}
+		v_23 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_23 {
+			v_24 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_24}
 		}
 	}
 	t_3 := first
-	v_26 := flag__commandNamesMono_i93032418(commands)
-	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_26, Group: groups}
+	v_25 := flag__commandNamesMono_i93032418(commands)
+	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_25, Group: groups}
 }
 
 func ergo__textflag__Help(v flag__Help) string {
@@ -39638,9 +39648,7 @@ func flag__heldFlag(f flag__Flag, v flag__Values) int {
 	if b {
 		return v_2
 	}
-	v_4 := flag__notInSet(v_1)
-	v_5 := len(v_4)
-	return v_5
+	return int(-1)
 }
 
 func (f flag__StringFlag) held(v flag__Values) int {
@@ -39656,15 +39664,18 @@ func (f flag__StringFlag) held(v flag__Values) int {
 			_ = v_2
 		}
 	}
-	v_3 := flag__notInSet(f.name)
-	v_4 := len(v_3)
-	return v_4
+	return int(-1)
 }
 
 func flag__ownLeaf[C any](commands []flag__Command[C]) option__Option[flag__Command[C]] {
 	for _, v := range commands {
 		var c flag__Command[C] = v
-		if c.Name == "" {
+		b := (c.Name == "")
+		if b {
+			v_1 := len(c.Commands)
+			b = (v_1 == int(0))
+		}
+		if b {
 			return (option__Option[flag__Command[C]]{}).of0(option__Some[flag__Command[C]]{Value: c})
 		}
 	}
@@ -39703,7 +39714,12 @@ func flag__commandNames[C any](commands []flag__Command[C]) []string {
 func flag__ownLeafMono_i93032418(commands []flag__Command[codetool_scodeapi__Request]) option__Option[flag__Command[codetool_scodeapi__Request]] {
 	for _, v := range commands {
 		var c flag__Command[codetool_scodeapi__Request] = v
-		if c.Name == "" {
+		b := (c.Name == "")
+		if b {
+			v_1 := len(c.Commands)
+			b = (v_1 == int(0))
+		}
+		if b {
 			return (option__Option[flag__Command[codetool_scodeapi__Request]]{}).of0(option__Some[flag__Command[codetool_scodeapi__Request]]{Value: c})
 		}
 	}
@@ -40103,12 +40119,8 @@ func flag__sameHandle(a flag__Flag, b flag__Flag) bool {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:618:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:619:2 matched")
 	}
-}
-
-func flag__notInSet(name string) string {
-	panic(ergo.UnreachableAt((("flag -" + name) + " is not a flag of the parsed set"), "std/flag/flag.ergo:709:2"))
 }
 
 func flag__commandHelp[C any](name string, prefix string, commands []flag__Command[C]) string {

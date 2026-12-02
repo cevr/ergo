@@ -295,7 +295,11 @@ func run(kind string, n int) string fails os.Exit {
 		}
 	case "strconv.FormatInt":
 		for i in 0..n {
-			acc += strconv.FormatInt(int64(i*7919), 2+(i&31)).Len()
+			let base = strconv.ParseBase(2 + (i & 31)) catch {
+			case Unsatisfied:
+				10
+			}
+			acc += strconv.FormatInt(int64(i*7919), base).Len()
 		}
 	case "strconv.FormatBool":
 		for i in 0..n {
