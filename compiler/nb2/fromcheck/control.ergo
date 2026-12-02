@@ -105,7 +105,7 @@ func diverged(fb mut Fb) bool {
 	if k == 0 {
 		return false
 	}
-	let op = fb.code[k - 1].Op
+	let op = fb.code[k-1].Op
 	op == mir.OJump || op == mir.ORet || op == mir.OFail || op == mir.ODefect
 }
 
@@ -321,23 +321,23 @@ func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
 		return true
 	}
 	if tt.Kind == mir.KSlice {
-		return printable(pb, fb, tt.Elem, depth + 1)
+		return printable(pb, fb, tt.Elem, depth+1)
 	}
 	if tt.Kind == mir.KMap {
-		return printable(pb, fb, tt.Elem, depth + 1) && printable(pb, fb, tt.Value, depth + 1)
+		return printable(pb, fb, tt.Elem, depth+1) && printable(pb, fb, tt.Value, depth+1)
 	}
 	if tt.Kind == mir.KTuple {
 		for f in tt.Fields {
-			if !printable(pb, fb, f.T, depth + 1) {
+			if !printable(pb, fb, f.T, depth+1) {
 				return false
 			}
 		}
 		return true
 	}
-	let own = tt.Key.Len() > pb.paths[fb.pkg].Len() && tt.Key[0:pb.paths[fb.pkg].Len() + 1] == pb.paths[fb.pkg] + "."
+	let own = tt.Key.Len() > pb.paths[fb.pkg].Len() && tt.Key[0:pb.paths[fb.pkg].Len()+1] == pb.paths[fb.pkg]+"."
 	if tt.Kind == mir.KRecord && own {
 		for f in tt.Fields {
-			if !printable(pb, fb, f.T, depth + 1) {
+			if !printable(pb, fb, f.T, depth+1) {
 				return false
 			}
 		}
@@ -345,7 +345,7 @@ func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
 	}
 	if tt.Kind == mir.KUnion && own {
 		for v in tt.Variants {
-			if !printable(pb, fb, v, depth + 1) {
+			if !printable(pb, fb, v, depth+1) {
 				return false
 			}
 		}
@@ -422,13 +422,13 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
 	let e = pb.tab.Types[t.Elem]
-	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg] + "." + e.Name
+	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
 	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
 	if !own && !basic {
 		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
 	}
 	let s = newLocal(fb, mir.TString)
-	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]" + e.Name + "{"), -1, -1))
+	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+e.Name+"{"), -1, -1))
 	let sep = newLocal(fb, mir.TString)
 	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ""), -1, -1))
 	let n = newLocal(fb, mir.TInt)

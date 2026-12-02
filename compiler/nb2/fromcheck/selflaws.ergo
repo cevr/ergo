@@ -45,7 +45,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let ops = store.OperandsOf(cd.S, cf.Sig)
 	let np = ops.Len() - 3
 	let nargs = syntax.Len(ce.Args)
-	if np != nargs + 1 {
+	if np != nargs+1 {
 		return refuse("law: \(nargs + 1) arguments for \(name)'s \(np) parameters")
 	}
 	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
@@ -102,7 +102,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
 	let np = ops.Len() - 3
 	let nargs = syntax.Len(ce.Args)
-	if np != nargs + 1 {
+	if np != nargs+1 {
 		return refuse("call: \(nargs + 1) arguments for \(name)'s \(np) parameters")
 	}
 	if store.KindOfType(cd.S, ops[np+2]) == store.KRow && store.OperandsOf(cd.S, ops[np+2]).Len() > 0 {

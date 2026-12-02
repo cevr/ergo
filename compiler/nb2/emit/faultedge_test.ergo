@@ -503,7 +503,7 @@ func genMainFailReport(mode int) mir.Program {
 		Params:     []int{},
 		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
 		// The exit failure is keyed by its t row's kind (handles-from-rows).
-		Key:        "exit:os.Exit",
+		Key: "exit:os.Exit",
 	})
 	let strs = []string{"glob-", "init", "boom-", "1", "bye-", "live-"}
 	let initF = feFunc("initG", 0, []int{mir.TString, mir.TString, mir.TString}, mir.TUnit, []int{}, 0, []bool{}, []mir.Ins{

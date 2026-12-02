@@ -70,7 +70,7 @@ func handleRow(pb mut Pb, rt int, op string) (handleDecl, nativert.Row) fails Re
 	case option.None:
 		return refuse("handle: \(ht.Name) has no declaration")
 	}
-	let row = try rowFor(pb, hd.target + "." + op)
+	let row = try rowFor(pb, hd.target+"."+op)
 	if row.Extern.Symbol == "" {
 		return refuse("handle: \(hd.target).\(op) has no runtime symbol")
 	}
@@ -121,7 +121,7 @@ func failureRecord(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
 	for r in d.K.Recs {
 		if r.Name == name && !r.Op {
-			return try recordOf(pb, at, pb.paths[at] + "." + name, name, r.Fields, []int{})
+			return try recordOf(pb, at, pb.paths[at]+"."+name, name, r.Fields, []int{})
 		}
 	}
 	refuse("handle: no record \(pb.paths[at]).\(name)")
@@ -352,14 +352,13 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 	for f in d.K.Fns {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
-			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot + 1:k.Len()] {
+			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot+1:k.Len()] {
 				return true
 			}
 		}
 	}
 	false
 }
-
 
 // handleCallType is the result type of n when n is a method call on a
 // runtime handle that the checker left untyped (checker ask 13; Types the

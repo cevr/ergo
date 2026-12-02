@@ -452,7 +452,7 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 func handleShown(name string) string {
 	let br = strings.Index(name, "[")
 	let base = if br < 0 { name } else { name[0:br] }
-	base[strings.LastIndex(base, ".")+1:base.Len()]
+	base[strings.LastIndex(base, ".")+1 : base.Len()]
 }
 
 // exitReport writes os.Exit's Message and a newline when it is not empty
@@ -535,7 +535,7 @@ func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int
 		writeText(c, e, 2, "false", write)
 		e.Place(done)
 	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
-		writeText(c, e, 2, "<" + handleShown(lt.Name) + ">", write)
+		writeText(c, e, 2, "<"+handleShown(lt.Name)+">", write)
 	} else {
 		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
 	}

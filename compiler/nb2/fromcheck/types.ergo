@@ -124,10 +124,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
-				return try recordOf(pb, at, key + argKey(pb, sub), name, r.Fields, sub)
+				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
 			}
 			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
+				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
 					try hostType(pb, at, name)
 				}
 				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
@@ -166,7 +166,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:" + path + "." + name)) {
+				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
 					try hostType(pb, dep, name)
 				}
 				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
@@ -245,7 +245,6 @@ func arrayLen(tab mir.Table, t int) int {
 func sliceOfArray(pb mut Pb, t int) int {
 	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
 }
-
 
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when

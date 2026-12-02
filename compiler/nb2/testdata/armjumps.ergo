@@ -56,5 +56,5 @@ func either(ms []Mem, k int) int {
 
 func Main(argc int) string {
 	let ms = []Mem{Mem{Name: "a", N: 1}, Mem{Name: "b", N: 7}, Mem{Name: "c", N: 9}}
-	"\(total(ms, []string{"a", "x", "b"})) \(firstBig(ms)) \(either(ms, argc)) \(either(ms, argc - 5))\n"
+	"\(total(ms, []string{"a", "x", "b"})) \(firstBig(ms)) \(either(ms, argc)) \(either(ms, argc-5))\n"
 }

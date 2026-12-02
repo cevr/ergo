@@ -309,7 +309,9 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 law QueuesAreFirstInFirstOut(a int, b int, c int) {
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut m = New(p, 1000)
-	let op = func(mm mut Machine, name string, args []V) V { queueExtern(mm, name, args) catch { case Defect: IntV(-99) } }
+	let op = func(mm mut Machine, name string, args []V) V {
+		queueExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
 	let q = op(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(2)})
 	let in1 = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
 	let in2 = op(&m, "ergo_queue_offer", []V{q, IntV(b)}).N
