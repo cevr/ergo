@@ -22,7 +22,7 @@ func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo || i.Op == OIfaceC
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
@@ -34,7 +34,7 @@ func readsB(op uint8) bool {
 func readsC(op uint8) bool { op == OSub || op == OMapPut || op == OBytesAppendFrom }
 
 // readsXs is whether op's Xs are locals it reads.
-func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo || op == OIfaceMake || op == OIfaceCall }
+func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo || op == OIfaceMake || op == OIfaceCall || op == ORet || op == OFail }
 
 // updates is whether op updates a record or slice in place (pre-SSA: D
 // itself; SSA: the local C names).
@@ -272,8 +272,28 @@ func mutLocals(funcs []Func, x Ins) []int {
 	out
 }
 
+// withMutReturns is f with each return and failure reading the mut
+// parameters (Xs): the caller takes them back, so in SSA they read the
+// parameters' last names.
+func withMutReturns(f Func) Func {
+	let mut ps = []int{}
+	for q, m in f.MutArgs {
+		if m && q < f.Params {
+			ps = ps.Append(q)
+		}
+	}
+	if ps.Len() == 0 {
+		return f
+	}
+	let mut code = []Ins{}
+	for x in f.Code {
+		code = code.Append(if (x.Op == ORet || x.Op == OFail) && x.Xs.Len() == 0 { Ins{..x, Xs: ps} } else { x })
+	}
+	Func{..f, Code: code}
+}
+
 func toSSA(funcs []Func, f Func) Func {
-	let g = normalize(f)
+	let g = withMutReturns(normalize(f))
 	let (bs, at) = Blocks(g)
 	let live = liveIns(g, bs, at)
 	let n = g.Locals.Len()

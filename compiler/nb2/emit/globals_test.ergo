@@ -1,0 +1,103 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import os
+
+test EmitGlobalsDataBssRodataAndInitOrderExecuteNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let recT = mkRecType(&t, "GState", []mir.Field{
+		mir.Field{Name: "A", T: mir.TInt, Off: 0},
+		mir.Field{Name: "B", T: mir.TInt, Off: 0},
+	})
+	let fStub = mir.Func{
+		Name:        "Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, recT, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs: [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{fStub}, Strs: []string{}, Entry: 0}
+	let mut c = newCtx(p)
+	// Three globals:
+	// 0: out (.bss, 16 B GState, depends on 1 and 2, init func 1)
+	// 1: ro (.rodata, 8 B little-endian 100, static)
+	// 2: seed (.data, 8 B little-endian 42, init func 0 bumps it to 50)
+	let specs = []GlobalSpec{
+		GlobalSpec{Name: "nb2.g.out", Sec: GSecBss, Size: 16, Align: 8, Init: []byte{}, Deps: []int{1, 2}, InitFunc: 1},
+		GlobalSpec{Name: "nb2.g.ro", Sec: GSecRodata, Size: 8, Align: 8, Init: []byte{byte(100)}, Deps: []int{}, InitFunc: -1},
+		GlobalSpec{Name: "nb2.g.seed", Sec: GSecData, Size: 8, Align: 8, Init: []byte{byte(42)}, Deps: []int{}, InitFunc: 0},
+	}
+	let order = try GlobalInitOrder(specs)
+	let gSyms = try PlaceGlobals(&c.Obj, specs)
+	let init0Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.init.0", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let init1Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.init.1", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let entrySym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.Main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{entrySym}
+	let (homes, bytes) = frameOf(c.P.Types, fStub)
+	c.homes = homes
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+
+	// init0: reads seed (42), adds 8 -> stores 50 into seed.
+	let mut a0 = objfmt.NewAmd64Asm()
+	objfmt.Open(&a0, c.shape)
+	EmitGlobalLoad(c, &a0, 2, gSyms[2], 8)
+	loadTo(c, &a0, scratch(c, 0), 2, 0, 8, true)
+	a0.ArithImm(objfmt.ArithAdd, scratch(c, 0), 8)
+	storeFrom(c, &a0, 2, 0, scratch(c, 0), 8)
+	EmitGlobalStore(c, &a0, gSyms[2], 2, 8)
+	objfmt.Close(&a0, c.shape)
+	try place(&c, &a0, init0Sym)
+
+	// init1: reads ro (100) into local 1.A and seed (50) into local 1.B, stores 16-byte record into .bss out!
+	let mut a1 = objfmt.NewAmd64Asm()
+	objfmt.Open(&a1, c.shape)
+	EmitGlobalLoad(c, &a1, 2, gSyms[1], 8)
+	copyLocalSlice(c, &a1, 1, 0, 2, 0, 8)
+	EmitGlobalLoad(c, &a1, 2, gSyms[2], 8)
+	copyLocalSlice(c, &a1, 1, 8, 2, 0, 8)
+	EmitGlobalStore(c, &a1, gSyms[0], 1, 16)
+	objfmt.Close(&a1, c.shape)
+	try place(&c, &a1, init1Sym)
+
+	// Entry: calls global inits in topological order (init0 BEFORE init1!),
+	// loads 16-byte out from .bss, sums out.A + out.B -> 150!
+	let mut ae = objfmt.NewAmd64Asm()
+	objfmt.Open(&ae, c.shape)
+	EmitGlobalInitCalls(&ae, order, specs, []uint32{init0Sym, init1Sym})
+	EmitGlobalLoad(c, &ae, 1, gSyms[0], 16)
+	loadTo(c, &ae, scratch(c, 0), 1, 0, 8, true)
+	loadTo(c, &ae, scratch(c, 1), 1, 8, 8, true)
+	ae.Arith(objfmt.ArithAdd, scratch(c, 0), scratch(c, 1))
+	storeFrom(c, &ae, 2, 0, scratch(c, 0), 8)
+	try ret(&c, &ae, 2)
+	try place(&c, &ae, entrySym)
+
+	let mut am = objfmt.NewAmd64Asm()
+	try entryMain(&c, &am)
+	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(&c, &am, mainAt)
+
+	let prog = try objfmt.WriteELF64(c.Obj)
+	let start = try objfmt.WriteELF64(objfmt.DevStartX64("main"))
+	let linked = try objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}, objfmt.DevStartSym)
+	with onEmitHost {
+		try fs.Writes.WriteFileMode("globals_exec", linked.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let r = try exec.Runner.Run(exec.New(dir+"/globals_exec", []string{}))
+		assert r.Status == 0
+		assert r.Stdout == "150\n"
+	}
+}

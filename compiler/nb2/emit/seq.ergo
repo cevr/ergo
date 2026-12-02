@@ -7,8 +7,6 @@ type rtArg =
 	| RtAddr{Local int}
 	| RtSym{Sym uint32}
 
-type descRef { off uint32, kind uint32, elemSym uint32 }
-
 func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
 	if op == mir.OLen {
@@ -45,6 +43,22 @@ func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try emitSliceTakeAt(c, e, ins)
 	} else if op == mir.OSliceGrow {
 		emitSliceGrow(c, e, ins)
+	} else if op == mir.OMapLit {
+		try emitMapLit(c, e, ins)
+	} else if op == mir.OMapHas {
+		try emitMapHas(c, e, ins)
+	} else if op == mir.OMapGet {
+		try emitMapGet(c, e, ins)
+	} else if op == mir.OMapPut {
+		try emitMapPut(c, e, ins)
+	} else if op == mir.OMapDelete {
+		try emitMapDelete(c, e, ins)
+	} else if op == mir.OMapNext {
+		try emitMapNext(c, e, ins)
+	} else if op == mir.OMapKeyAt {
+		try emitMapAt(c, e, ins, "ergo_map_key_at")
+	} else if op == mir.OMapValAt {
+		try emitMapAt(c, e, ins, "ergo_map_val_at")
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E2: sequences)")
 	}
@@ -95,131 +109,6 @@ func callRtSliceSret[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, dst in
 	}
 	e.Call(c.Obj.EnsureUndefSym(symbol))
 	e.ArithImm(objfmt.ArithAdd, sp, 32)
-}
-
-func hexU64(v uint64) string {
-	let digits = "0123456789abcdef"
-	let mut out = []byte{}
-	let mut sh = 60
-	for sh >= 0 {
-		let d = int((v >> uint64(sh)) & uint64(0xf))
-		out = out.Append(digits[d])
-		sh = sh - 4
-	}
-	out.Text()
-}
-
-func appendU32LE(bs []byte, v uint32) []byte {
-	let mut out = bs
-	out = out.Append(byte(v & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	out
-}
-
-func appendU64LE(bs []byte, v uint64) []byte {
-	let mut out = bs
-	out = appendU32LE(out, uint32(v&uint64(0xffffffff)))
-	out = appendU32LE(out, uint32(v>>uint64(32)))
-	out
-}
-
-func findDefinedSym(o objfmt.Object, name string) int {
-	for i in 0..o.SymNameID.Len() {
-		if o.SymSec[i] != objfmt.SecUndef && o.SymName(uint32(i)) == name {
-			return i
-		}
-	}
-	-1
-}
-
-func collectDescRefs(c mut Ctx, ty int, baseOff uint32) []descRef fails NotEmitted {
-	let lt = c.P.Types.Types[ty]
-	let k = lt.Kind
-	if k == mir.KString {
-		return []descRef{descRef{off: baseOff, kind: uint32(0), elemSym: uint32(0)}}
-	}
-	if k == mir.KSlice {
-		let es = try descSym(c, lt.Elem)
-		return []descRef{descRef{off: baseOff, kind: uint32(1), elemSym: es}}
-	}
-	if k == mir.KMap {
-		return []descRef{descRef{off: baseOff, kind: uint32(3), elemSym: uint32(0)}}
-	}
-	if k == mir.KRecord || k == mir.KTuple {
-		let mut out = []descRef{}
-		for f in lt.Fields {
-			let sub = try collectDescRefs(c, f.T, baseOff+uint32(f.Off))
-			out = out.Concat(sub)
-		}
-		return out
-	}
-	if k == mir.KUnion {
-		if lt.Desc.Drop {
-			return refuse(*c, "typedesc", "counted union descriptor \(lt.Name) (E3: typedesc)")
-		}
-		return []descRef{}
-	}
-	[]descRef{}
-}
-
-// Local weak ErgoTypeDesc emitter (56 B layout from compiler/nativert/ergo_rt.h);
-// E3's typedesc.ergo replaces this.
-func descSym(c mut Ctx, ty int) uint32 fails NotEmitted {
-	let lt = c.P.Types.Types[ty]
-	if lt.Kind == mir.KInt && lt.Size == 8 {
-		return c.Obj.EnsureUndefSym("ergo_desc_int64")
-	}
-	if lt.Kind == mir.KUint && lt.Size == 1 {
-		return c.Obj.EnsureUndefSym("ergo_desc_uint8")
-	}
-	if lt.Kind == mir.KBool {
-		return c.Obj.EnsureUndefSym("ergo_desc_bool")
-	}
-	if lt.Kind == mir.KFloat && lt.Size == 8 {
-		return c.Obj.EnsureUndefSym("ergo_desc_float64")
-	}
-	if lt.Kind == mir.KString {
-		return c.Obj.EnsureUndefSym("ergo_desc_string")
-	}
-	let name = "ergo.desc." + hexU64(lt.Desc.Hash)
-	let prev = findDefinedSym(c.Obj, name)
-	if prev >= 0 {
-		return uint32(prev)
-	}
-	let refs = try collectDescRefs(c, ty, uint32(0))
-	let mut body = []byte{}
-	body = appendU64LE(body, lt.Desc.Hash)
-	body = appendU32LE(body, uint32(lt.Size))
-	body = appendU32LE(body, uint32(lt.Align))
-	body = appendU32LE(body, uint32(refs.Len()))
-	body = appendU32LE(body, uint32(0))
-	body = appendU64LE(body, uint64(0))
-	body = appendU64LE(body, uint64(0))
-	body = appendU64LE(body, uint64(0))
-	body = appendU64LE(body, uint64(0))
-	if refs.Len() == 0 {
-		let off = c.Obj.AppendRodataBytes(body, uint32(8))
-		return c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecRodata, Value: uint64(off), Size: uint64(56)})
-	}
-	let mut refBytes = []byte{}
-	for r in refs {
-		refBytes = appendU32LE(refBytes, r.off)
-		refBytes = appendU32LE(refBytes, r.kind)
-		refBytes = appendU64LE(refBytes, uint64(0))
-	}
-	let refsOff = c.Obj.AppendDataBytes(refBytes, uint32(8))
-	let refsSym = c.Obj.AddLocalData(".L.refs.\(refsOff)", uint64(refsOff), uint64(refBytes.Len()))
-	for i, r in refs {
-		if r.kind == uint32(1) {
-			c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: r.elemSym, Addend: uint64(0)})
-		}
-	}
-	let descOff = c.Obj.AppendDataBytes(body, uint32(8))
-	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(descOff), Size: uint64(56)})
-	c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(24), Kind: objfmt.RelocAbs64, Sym: refsSym, Addend: uint64(0)})
-	sym
 }
 
 func emitOomCheck[E objfmt.Emitter](c mut Ctx, e mut E, ptrReg uint8) {
@@ -324,7 +213,7 @@ func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	e.MoveImm(t, uint64(n))
 	storeFrom(*c, e, ins.D, 8, t, 8)
 	storeFrom(*c, e, ins.D, 16, t, 8)
-	let elemDesc = if et.Desc.Drop { try descSym(c, dt.Elem) } else { uint32(0) }
+	let elemDesc = if et.Desc.Drop { try TypeDescSym(c, dt.Elem) } else { uint32(0) }
 	let base = c.regs.args[0]
 	loadTo(*c, e, base, ins.D, 0, 8, false)
 	for i, x in ins.Xs {
@@ -345,13 +234,121 @@ func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 }
 
-func emitBoundsCheck[E objfmt.Emitter](c mut Ctx, e mut E, idxReg uint8, seqLocal int) {
+func emitBufAppendLit[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, text string) {
+	let off = c.Obj.AppendRodataBytes(text.Bytes(), uint32(1))
+	let sym = c.Obj.AddLocalRodata(".L.oob.\(off)", uint64(off), uint64(text.Len()))
+	let pDst = c.regs.args[0]
+	let pSrc = c.regs.args[1]
+	let rem = c.regs.args[2]
+	let t = scratch(*c, 0)
+	e.Load(pDst, fp, dstSlotOff, 8, false)
+	e.AddrSym(pSrc, sym, uint64(0))
+	e.MoveImm(rem, uint64(text.Len()))
+	emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	e.Store(pDst, fp, dstSlotOff, 8)
+}
+
+func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+	let x = c.regs.rets[0]
+	let neg = c.regs.tmps[0]
+	let p = c.regs.tmps[1]
+	let ten = c.regs.args[1]
+	let digit = c.regs.args[3]
+	let q = c.regs.args[4]
+	e.Load(x, fp, valSlotOff, 8, true)
+	e.MoveImm(neg, uint64(0))
+	e.CompareImm(x, 0)
+	let pos = e.Label()
+	e.JumpIf(objfmt.CondGe, pos)
+	e.MoveImm(neg, uint64(1))
+	e.Unary(objfmt.UnaryNeg, x)
+	e.Place(pos)
+	e.AddrOf(p, fp, -161)
+	e.MoveImm(ten, uint64(10))
+	let loop = e.Label()
+	e.Place(loop)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.Move(digit, x)
+	e.Divide(x, ten, false, false)
+	e.Move(q, x)
+	e.Arith(objfmt.ArithMul, q, ten)
+	e.Arith(objfmt.ArithSub, digit, q)
+	e.ArithImm(objfmt.ArithAdd, digit, 48)
+	e.Store(digit, p, 0, 1)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondNe, loop)
+	e.CompareImm(neg, 0)
+	let digitsDone = e.Label()
+	e.JumpIf(objfmt.CondEq, digitsDone)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.MoveImm(digit, uint64(45))
+	e.Store(digit, p, 0, 1)
+	e.Place(digitsDone)
+	let pDst = c.regs.args[0]
+	let pSrc = c.regs.args[1]
+	let rem = c.regs.args[2]
+	let t = scratch(c, 0)
+	e.Move(pSrc, p)
+	e.AddrOf(rem, fp, -161)
+	e.Arith(objfmt.ArithSub, rem, pSrc)
+	e.Load(pDst, fp, dstSlotOff, 8, false)
+	emitByteCopyLoop(e, pDst, pSrc, rem, t)
+	e.Store(pDst, fp, dstSlotOff, 8)
+}
+
+// ensureIndexOobSym emits (once per object) the cold helper .L.nb2.index_oob(idx, len)
+// that prints Go's exact runtime/error.go index-out-of-range message to stderr and exits 2:
+//
+//	idx < 0: "panic: runtime error: index out of range [idx]\n"
+//	idx >= 0: "panic: runtime error: index out of range [idx] with length len\n"
+func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
+	let prev = tdFindSym(c.Obj, ".L.nb2.index_oob")
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	a.Enter(uint32(192))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	a.Store(c.regs.args[1], fp, -16, 8)
+	let t = scratch(*c, 0)
+	a.AddrOf(t, fp, -160)
+	a.Store(t, fp, -24, 8)
+	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
+	emitBufAppendInt(*c, &a, fp, -24, -8)
+	let nonNeg = a.Label()
+	let emitExit = a.Label()
+	a.Load(t, fp, -8, 8, true)
+	a.CompareImm(t, 0)
+	a.JumpIf(objfmt.CondGe, nonNeg)
+	emitBufAppendLit(c, &a, fp, -24, "]\n")
+	a.Jump(emitExit)
+	a.Place(nonNeg)
+	emitBufAppendLit(c, &a, fp, -24, "] with length ")
+	emitBufAppendInt(*c, &a, fp, -24, -16)
+	emitBufAppendLit(c, &a, fp, -24, "\n")
+	a.Place(emitExit)
+	a.AddrOf(c.regs.args[0], fp, -160)
+	a.Load(c.regs.args[1], fp, -24, 8, false)
+	a.Arith(objfmt.ArithSub, c.regs.args[1], c.regs.args[0])
+	a.Call(c.defectAt)
+	a.Leave(uint32(192))
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.nb2.index_oob", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(c, &a, sym)
+	sym
+}
+
+func emitBoundsCheck[E objfmt.Emitter](c mut Ctx, e mut E, idxReg uint8, seqLocal int) fails NotEmitted {
 	let ln = c.regs.args[1]
 	loadTo(*c, e, ln, seqLocal, 8, 8, false)
 	e.Compare(idxReg, ln)
 	let ok = e.Label()
 	e.JumpIf(objfmt.CondLo, ok)
-	defect(c, e, "panic: runtime error: index out of range")
+	if idxReg != c.regs.args[0] {
+		e.Move(c.regs.args[0], idxReg)
+	}
+	let oobSym = try ensureIndexOobSym(c)
+	e.Call(oobSym)
 	e.Place(ok)
 }
 
@@ -362,7 +359,7 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	}
 	let idx = c.regs.args[0]
 	loadTo(*c, e, idx, ins.B, 0, 8, true)
-	emitBoundsCheck(c, e, idx, ins.A)
+	try emitBoundsCheck(c, e, idx, ins.A)
 	let ptr = c.regs.args[1]
 	loadTo(*c, e, ptr, ins.A, 0, 8, false)
 	let t = scratch(*c, 0)
@@ -399,7 +396,7 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 func emitCloneSlice[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, elemTy int) fails NotEmitted {
 	let et = c.P.Types.Types[elemTy]
 	let stride = et.Size
-	let elemDesc = if et.Desc.Drop { try descSym(c, elemTy) } else { uint32(0) }
+	let elemDesc = if et.Desc.Drop { try TypeDescSym(c, elemTy) } else { uint32(0) }
 	let empty = e.Label()
 	let done = e.Label()
 	let rLen = c.regs.args[0]
@@ -464,7 +461,7 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 	let idx = c.regs.args[0]
 	loadTo(*c, e, idx, ins.B, 0, 8, true)
-	emitBoundsCheck(c, e, idx, ins.D)
+	try emitBoundsCheck(c, e, idx, ins.D)
 	// Preserve Ergo value semantics before post-RC uniqueness proofs exist:
 	// copy into a fresh block so aliased views never see the write.
 	try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
@@ -489,7 +486,7 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 		off = off + w
 	}
 	if et.Desc.Drop {
-		let elemDesc = try descSym(c, dt.Elem)
+		let elemDesc = try TypeDescSym(c, dt.Elem)
 		e.AddrSym(c.regs.args[0], elemDesc, uint64(0))
 		e.Call(c.Obj.EnsureUndefSym("ergo_desc_dup"))
 	}
@@ -501,7 +498,7 @@ func emitAppend[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		return refuse(*c, "append", "source is \(at.Name), not a slice")
 	}
 	let et = c.P.Types.Types[at.Elem]
-	let elemDesc = try descSym(c, at.Elem)
+	let elemDesc = try TypeDescSym(c, at.Elem)
 	// Pre-RC value semantics: dup A's block so ergo_slice_append takes its COW
 	// path and drops our extra ref; dup B if counted because append moves B in.
 	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
@@ -522,7 +519,7 @@ func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		return
 	}
 	if at.Kind == mir.KSlice {
-		let elemDesc = try descSym(c, at.Elem)
+		let elemDesc = try TypeDescSym(c, at.Elem)
 		callRtSliceSret(c, e, "ergo_slice_sub", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})
 		return
 	}
@@ -648,7 +645,7 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		return refuse(*c, "concat", "concat of \(at.Name), not a slice")
 	}
 	let et = c.P.Types.Types[at.Elem]
-	let elemDesc = try descSym(c, at.Elem)
+	let elemDesc = try TypeDescSym(c, at.Elem)
 	let emptyB = e.Label()
 	let done = e.Label()
 	let t = scratch(*c, 0)
@@ -750,7 +747,7 @@ func emitSliceRepeat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	}
 	let et = c.P.Types.Types[dt.Elem]
 	let stride = et.Size
-	let elemDesc = if et.Desc.Drop { try descSym(c, dt.Elem) } else { uint32(0) }
+	let elemDesc = if et.Desc.Drop { try TypeDescSym(c, dt.Elem) } else { uint32(0) }
 	let ok = e.Label()
 	let empty = e.Label()
 	let done = e.Label()
@@ -837,10 +834,10 @@ func emitSliceTakeAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	let stride = et.Size
 	let elemOff = dt.Fields[0].Off
 	let restOff = dt.Fields[1].Off
-	let elemDesc = if et.Desc.Drop { try descSym(c, at.Elem) } else { uint32(0) }
+	let elemDesc = if et.Desc.Drop { try TypeDescSym(c, at.Elem) } else { uint32(0) }
 	let idx = c.regs.args[0]
 	loadTo(*c, e, idx, ins.B, 0, 8, true)
-	emitBoundsCheck(c, e, idx, ins.A)
+	try emitBoundsCheck(c, e, idx, ins.A)
 	let ptr = c.regs.args[1]
 	let t = scratch(*c, 0)
 	loadTo(*c, e, ptr, ins.A, 0, 8, false)
@@ -935,10 +932,148 @@ func emitSliceGrow[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	}
 }
 
-// SeqRefusesInvalidTargets: emitSeq refuses non-slice destinations on OSlice
-// and OSetIndex, and accepts valid string len/index/cmp in an ELF image.
+func mapKeyDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !tdIsComparable(c.P.Types, ty, []int{}) {
+		return refuse(*c, "map", "map key type \(lt.Name) is not comparable")
+	}
+	try TypeDescSym(c, ty)
+}
+
+func emitCopyFromPtr[E objfmt.Emitter](c Ctx, e mut E, dst int, ptrReg uint8, n int) {
+	let t = scratch(c, 0)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		e.Load(t, ptrReg, off, w, false)
+		storeFrom(c, e, dst, off, t, w)
+		off = off + w
+	}
+}
+
+func emitMapLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KMap {
+		return refuse(*c, "maplit", "destination is \(dt.Name), not a map")
+	}
+	if ins.Xs.Len()%2 != 0 {
+		return refuse(*c, "maplit", "odd operand count \(ins.Xs.Len())")
+	}
+	if ins.Xs.Len() == 0 {
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(0))
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		return
+	}
+	let kDesc = try mapKeyDescSym(c, dt.Elem)
+	let vDesc = try TypeDescSym(c, dt.Value)
+	let kt = c.P.Types.Types[dt.Elem]
+	let vt = c.P.Types.Types[dt.Value]
+	callRt(c, e, "ergo_map_make", []rtArg{RtSym{kDesc}, RtSym{vDesc}, RtImm{uint64(ins.Xs.Len() / 2)}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let mut i = 0
+	for i+1 < ins.Xs.Len() {
+		let k = ins.Xs[i]
+		let v = ins.Xs[i+1]
+		if kt.Desc.Drop {
+			callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{kDesc}, RtAddr{k}})
+		}
+		if vt.Desc.Drop {
+			callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{vDesc}, RtAddr{v}})
+		}
+		callRt(c, e, "ergo_map_put", []rtArg{RtLocal{Local: ins.D, Off: 0, Width: 8, Signed: false}, RtSym{kDesc}, RtSym{vDesc}, RtAddr{k}, RtAddr{v}})
+		storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+		i = i + 2
+	}
+}
+
+func emitMapHas[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "maphas", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_map_find", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	e.CompareImm(c.regs.rets[0], 0)
+	let t = scratch(*c, 0)
+	e.SetIf(objfmt.CondNe, t)
+	storeFrom(*c, e, ins.D, 0, t, 1)
+}
+
+func emitMapGet[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapget", "source is \(at.Name), not a map")
+	}
+	let dt = typeOf(*c, ins.D)
+	callRt(c, e, "ergo_map_find", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	let missing = e.Label()
+	let done = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, missing)
+	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	e.Jump(done)
+	e.Place(missing)
+	zeroRange(*c, e, ins.D, 0, dt.Size)
+	e.Place(done)
+}
+
+func emitMapPut[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapput", "source is \(at.Name), not a map")
+	}
+	let kDesc = try mapKeyDescSym(c, at.Elem)
+	let vDesc = try TypeDescSym(c, at.Value)
+	let kt = c.P.Types.Types[at.Elem]
+	let vt = c.P.Types.Types[at.Value]
+	// Pre-RC value semantics: dup m so ergo_map_put takes its COW path and
+	// drops our extra reference, leaving any aliased map untouched.
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+	if kt.Desc.Drop {
+		callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{kDesc}, RtAddr{ins.B}})
+	}
+	if vt.Desc.Drop {
+		callRt(c, e, "ergo_desc_dup", []rtArg{RtSym{vDesc}, RtAddr{ins.C}})
+	}
+	callRt(c, e, "ergo_map_put", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtSym{kDesc}, RtSym{vDesc}, RtAddr{ins.B}, RtAddr{ins.C}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapDelete[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapdelete", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})
+	callRt(c, e, "ergo_map_delete", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtAddr{ins.B}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapNext[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, "mapnext", "source is \(at.Name), not a map")
+	}
+	callRt(c, e, "ergo_map_next", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true}})
+	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+}
+
+func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KMap {
+		return refuse(*c, symbol, "source is \(at.Name), not a map")
+	}
+	let dt = typeOf(*c, ins.D)
+	callRt(c, e, symbol, []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}, RtLocal{Local: ins.B, Off: 0, Width: 8, Signed: true}})
+	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+}
+
+// SeqRefusesInvalidTargets: emitSeq refuses non-slice destinations on OSlice,
+// refuses non-comparable map keys, and accepts valid string len/index/cmp in an ELF image.
 law SeqRefusesInvalidTargets() {
-	let t = mir.NewTable()
+	let mut t = mir.NewTable()
+	let badSliceT = mir.SliceOf(&t, mir.TInt)
+	let badMapT = mir.MapOf(&t, badSliceT, mir.TInt)
 	let badF = mir.Func{
 		Name:   "Main",
 		Params: 1,
@@ -949,9 +1084,9 @@ law SeqRefusesInvalidTargets() {
 			mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{false},
-		SSA: false,
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
@@ -961,6 +1096,30 @@ law SeqRefusesInvalidTargets() {
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
 	case NotEmitted:
 		refused = true
+		[]byte{}
+	}
+	let badMapF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, badSliceT, mir.TInt, badMapT},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OMapLit, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 2}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs: [][]int{},
+	}
+	let mut mapRefused = false
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badMapF}, Strs: []string{}, Entry: 0}) catch {
+	case NotEmitted:
+		mapRefused = true
 		[]byte{}
 	}
 	let okF = mir.Func{
@@ -976,9 +1135,9 @@ law SeqRefusesInvalidTargets() {
 			mir.Ins{Op: mir.OLen, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{false},
-		SSA: false,
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
@@ -988,5 +1147,5 @@ law SeqRefusesInvalidTargets() {
 	case NotEmitted:
 		return false
 	}
-	refused && okImg.Len() > 0
+	refused && mapRefused && okImg.Len() > 0
 }

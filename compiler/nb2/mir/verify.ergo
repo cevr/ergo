@@ -53,7 +53,7 @@ func Verify(p Program, fi int) []string {
 			}
 		}
 		for i in blk.Start..blk.End {
-			for d in Defs(f.Code[i]).Concat(outsAt(f, i)) {
+			for d in Defs(f.Code[i]).Concat(OutsAt(f, i)) {
 				if d < 0 || d >= n || defB[d] >= 0 {
 					errs = errs.Append("\(f.Name): local \(d) defined twice (at \(i))")
 				} else {
@@ -123,8 +123,8 @@ func Verify(p Program, fi int) []string {
 		for i in blk.Start..blk.End {
 			let x = f.Code[i]
 			let olds = mutArgNames(p, x)
-			if olds.Len() != outsAt(f, i).Len() {
-				errs = errs.Append("\(f.Name): call at \(i) passes \(olds.Len()) mut arguments and names \(outsAt(f, i).Len()) after it")
+			if olds.Len() != OutsAt(f, i).Len() {
+				errs = errs.Append("\(f.Name): call at \(i) passes \(olds.Len()) mut arguments and names \(OutsAt(f, i).Len()) after it")
 				continue
 			}
 			if olds.Len() == 0 {
@@ -162,6 +162,18 @@ func Verify(p Program, fi int) []string {
 			}
 		}
 	}
+	// A return or failure reads each mut parameter's last name.
+	let mut nmut = 0
+	for q, m in f.MutArgs {
+		if m && q < f.Params {
+			nmut = nmut + 1
+		}
+	}
+	for i, x in f.Code {
+		if (x.Op == ORet || x.Op == OFail) && x.Xs.Len() != nmut {
+			errs = errs.Append("\(f.Name): return at \(i) gives back \(x.Xs.Len()) of \(nmut) mut parameters")
+		}
+	}
 	// Uses.
 	for b, blk in bs {
 		if !reach[b] {
@@ -178,7 +190,8 @@ func Verify(p Program, fi int) []string {
 					errs = errs.Append("\(f.Name): use of undefined local \(u) at \(i)")
 					continue
 				}
-				let own = call && (u == x.D || u == x.C)
+				// A call's result, failure and mut arguments' new names reach its edges.
+				let own = call && (u == x.D || u == x.C) || !slices.Contains(used, u) && slices.Contains(OutsAt(f, i), u)
 				let ok = if defB[u] == b { defI[u] < i || own } else { dom[b*nb+defB[u]] }
 				if !ok {
 					errs = errs.Append("\(f.Name): use of \(u) at \(i) not dominated by its definition")
@@ -252,8 +265,8 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 
 func tyOf(f Func, l int) int { if l >= 0 && l < f.Locals.Len() { f.Locals[l] } else { -1 } }
 
-// outsAt is the names the instruction at gives its mut arguments.
-func outsAt(f Func, at int) []int { if at < f.Outs.Len() { f.Outs[at] } else { []int{} } }
+// OutsAt is the names the instruction at gives its mut arguments.
+func OutsAt(f Func, at int) []int { if at < f.Outs.Len() { f.Outs[at] } else { []int{} } }
 
 // mutArgNames is the locals the call x passes to mut parameters.
 func mutArgNames(p Program, x Ins) []int { mutLocals(p.Funcs, x) }
