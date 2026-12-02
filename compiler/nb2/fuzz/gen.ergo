@@ -1780,10 +1780,10 @@ func Gen(seed int, size int) mir.Program {
 	let mut tab = mir.NewTable()
 	let ts = buildTypes(&tab)
 	let allowDefect = nextN(&r, 8) == 0
-	let tier = ((seed % 7) + 7) % 7
+	let tier = ((seed % 8) + 8) % 8
 	let strs = []string{"alpha", "beta", "gamma", "", "ab", "fuzz", "panic: runtime error: fuzz defect", "abc", "a", "z", "café", "cafz", "abz"}
 	if tier == 0 {
-		let wantStr = (((seed/7)%2)+2)%2 == 1
+		let wantStr = (((seed/8)%2)+2)%2 == 1
 		let f0 = buildEmitCoreMainFunc(tab, ts, &r, sz, allowDefect, wantStr)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
@@ -1792,18 +1792,25 @@ func Gen(seed int, size int) mir.Program {
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
 	if tier == 2 {
-		let wantStr = (((seed/7)%2)+2)%2 == 1
+		let wantStr = (((seed/8)%2)+2)%2 == 1
 		let f0 = buildEmitSeqMainFunc(tab, ts, strs, &r, allowDefect, wantStr)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
 	if tier == 3 {
+		return buildEmitLinkedCallsProgram(&tab, ts, strs, &r, allowDefect)
+	}
+	if tier == 4 {
+		let wantStr = (((seed/8)%2)+2)%2 == 1
+		return buildEmitLinkedSeqMapsProgram(&tab, ts, strs, &r, allowDefect, wantStr)
+	}
+	if tier == 5 {
 		let f0 = buildCoreOnlyMainFunc(tab, ts, &r, sz, allowDefect)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
-	if tier == 4 {
+	if tier == 6 {
 		return buildCallsClosuresProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
-	if tier == 5 {
+	if (((seed/8)%2)+2)%2 == 0 {
 		return buildIfaceProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
 	let (f0, leafP1Ty) = buildLeafFunc(tab, ts, &r, sz)

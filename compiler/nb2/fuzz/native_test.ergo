@@ -3,18 +3,32 @@ import fs
 import os
 
 let onNativeHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	exec.Runner: exec.NewTestHost(),
 	os.Self:     os.NewTestHost(),
 }
 
 // NativeEmitAgreesWithInterpOn1000Seeds: runs compiler/nb2/interp against
-// compiler/nb2/emit.Executable on 1,000 generated seeds (no Go binary built;
-// emit.Executable writes the ELF64 image in process and each judged binary
-// runs under prlimit --as=268435456). Refusals count as not judged, never
-// agreement; every judged seed must agree.
+// compiler/nb2/emit.Linked (with compiler/nativert compiled once) on 1,000
+// generated seeds (no Go binary built; emit.Linked writes the ELF64 image in
+// process and each judged binary runs under prlimit --as=268435456). Refusals
+// count as not judged, never agreement; every judged seed must agree.
 test NativeEmitAgreesWithInterpOn1000Seeds {
-	let sum = with onNativeHost { CompareNative(1000) }
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let sum = with onNativeHost {
+		let rt = CompileRuntime() catch {
+		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
+			Unreachable("failed to compile nativert freestanding runtime")
+		}
+		CompareNativeLinked(1000, rt)
+	}
+	if sum.Findings.Len() > 0 {
+		Unreachable("linked native disagreement (judged=\(sum.Judged) agreed=\(sum.Agreed) disagreed=\(sum.Disagreed)): \(sum.Findings[0])")
+	}
 	assert sum.Total == 1000 && sum.Judged > 0 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Judged+sum.Refused == sum.Total && sum.Disagreed == 0
 }
 
