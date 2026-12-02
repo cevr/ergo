@@ -752,6 +752,16 @@
       "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
     },
     {
+      "name": "emit-iface-make-failset-guard-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r5",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceCheckMethodFailset",
+      "from": "\t\t\tif ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "to": "\t\t\tif false && ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "rule": "OIfaceMake must refuse a fallible method whose failset differs in types or order from the operation's union at OIfaceCall.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
+    },
+    {
       "name": "emit-typedesc-clone-refs-dropped",
       "origin": "wf10 NB2-EMIT-DESC r3",
       "file": "compiler/nb2/emit/typedesc.ergo",

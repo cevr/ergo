@@ -819,3 +819,152 @@ test EmitIfaceFallibleOpsExecuteNatively {
 		assert nativeObs(st, out, err, false) == want
 	}
 }
+
+// EmitIfaceMakeRefusesMismatchedMethodFailset proves OIfaceMake refuses a
+// concrete method whose failset is reordered ([Busy, Miss] vs [Miss, Busy])
+// or narrower ([Busy] vs [Miss, Busy]) relative to the operation's union at
+// OIfaceCall, with exact refusal "ifacemake: method failset differs from the
+// operation's", while an equal-failset program emits and runs natively.
+test EmitIfaceMakeRefusesMismatchedMethodFailset {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mkProg = func(methodFails []int) mir.Program {
+		let mut t = mir.NewTable()
+		let missT = mkRecType(&t, "Miss", []mir.Field{
+			mir.Field{Name: "Key", T: mir.TString, Off: 0},
+			mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		})
+		let busyT = mkRecType(&t, "Busy", []mir.Field{
+			mir.Field{Name: "N", T: mir.TInt, Off: 0},
+		})
+		let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+		let storeT = mkIfaceType(&t, "Store", []mir.Field{
+			mir.Field{Name: "Get", T: opSig, Off: 0},
+		})
+		let provT = mkRecType(&t, "Prov", []mir.Field{
+			mir.Field{Name: "Base", T: mir.TInt, Off: 0},
+		})
+		let failU = mir.Intern(&t, mir.Type{
+			Kind:       mir.KUnion,
+			Name:       "StoreGetFail",
+			Size:       0,
+			Align:      1,
+			Width:      0,
+			Fields:     []mir.Field{},
+			Variants:   []int{missT, busyT},
+			PayloadOff: 0,
+			Elem:       -1,
+			Value:      -1,
+			Params:     []int{},
+			Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+			Key:        "t.StoreGetFail",
+		})
+		let mut mFails = []int{}
+		for tag in methodFails {
+			mFails = mFails.Append(if tag == 0 { missT } else { busyT })
+		}
+		// Method Get(p Prov, k int) int fails mFails: always fails with Busy{N: k + 7}
+		// when Busy is present (or returns p.Base + k).
+		let mut busyIdx = -1
+		for i, ft in mFails {
+			if ft == busyT {
+				busyIdx = i
+			}
+		}
+		let fGet = mir.Func{
+			Name:   "Get",
+			Params: 2,
+			Locals: []int{provT, mir.TInt, mir.TInt, mir.TInt, busyT},
+			Result: mir.TInt,
+			Fails:  mFails,
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 7},
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				mkIns(mir.OFail, -1, 4, busyIdx, -1),
+			},
+			Labels:      0,
+			MutArgs:     []bool{false, false},
+			SSA:         false,
+			LabelParams: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
+		}
+		// Main(argc int) int: boxes Prov{Base: 5} into Store, calls Store.Get(argc)
+		// catching failU (Miss | Busy): returns 2000 + b.N on Busy, 1000 on Miss.
+		let fMain = mir.Func{
+			Name:   "Main",
+			Params: 1,
+			Locals: []int{mir.TInt, mir.TInt, provT, opSig, storeT, mir.TInt, failU, mir.TInt, busyT, mir.TInt, mir.TInt, mir.TInt},
+			Result: mir.TInt,
+			Fails:  []int{},
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 5},
+				mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+				mkIns(mir.OFuncRef, 3, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OIfaceMake, 4, 2, -1, -1), Xs: []int{3}},
+				mir.Ins{..mkIns(mir.OIfaceCall, 5, 4, 0, 6), Xs: []int{0}, S: "Get"},
+				mkIns(mir.ORet, -1, 5, -1, -1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mkIns(mir.OTag, 7, 6, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 1},
+				mkIns(mir.OBin, 11, 7, 10, mir.BEq),
+				mkIns(mir.OBranch, -1, 11, 1, 2),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mkIns(mir.OPayload, 8, 6, -1, -1),
+				mkIns(mir.OField, 9, 8, 0, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 2000},
+				mkIns(mir.OBin, 5, 10, 9, mir.BAdd),
+				mkIns(mir.ORet, -1, 5, -1, -1),
+				mkIns(mir.OLabel, -1, 2, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1000},
+				mkIns(mir.ORet, -1, 5, -1, -1),
+			},
+			Labels:      3,
+			MutArgs:     []bool{false},
+			SSA:         false,
+			LabelParams: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
+		}
+		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	}
+
+	// 1. Reordered failset [Busy, Miss] vs operation's [Miss, Busy] must be refused.
+	let mut revOp = ""
+	let mut revWhy = ""
+	let _ = Object(mkProg([]int{1, 0}), true) catch {
+	case NotEmitted as n:
+		revOp = n.Op
+		revWhy = n.Why
+		[]byte{}
+	}
+	assert revOp == "ifacemake"
+	assert revWhy == "method failset differs from the operation's"
+
+	// 2. Narrower failset [Busy] vs operation's [Miss, Busy] must be refused.
+	let mut narOp = ""
+	let mut narWhy = ""
+	let _ = Object(mkProg([]int{1}), true) catch {
+	case NotEmitted as n:
+		narOp = n.Op
+		narWhy = n.Why
+		[]byte{}
+	}
+	assert narOp == "ifacemake"
+	assert narWhy == "method failset differs from the operation's"
+
+	// 3. Equal failset [Miss, Busy] emits and runs natively (Busy{1 + 7} -> 2008).
+	let eqProg = mkProg([]int{0, 1})
+	let want = interpObs(eqProg)
+	assert want == "int:2008"
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("iface_failset_equal", eqProg, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}

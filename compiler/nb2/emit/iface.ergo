@@ -345,17 +345,72 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
 func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let dstTy = try rcCheckLocal(*c, "ifacemake", ins.D)
 	let srcTy = try rcCheckLocal(*c, "ifacemake", ins.A)
-	let _ = dstTy
 	let f = c.P.Funcs[c.fn]
 	let mut meths = []uint32{}
-	for x in ins.Xs {
+	for k, x in ins.Xs {
 		let fi = ifaceResolveFuncRef(f, x)
 		if fi < 0 {
 			return refuse(*c, "ifacemake", "method local \(x) is not a static OFuncRef")
 		}
+		if fi >= 0 && fi < c.P.Funcs.Len() {
+			try ifaceCheckMethodFailset(*c, dstTy, k, c.P.Funcs[fi])
+		}
 		meths = meths.Append(try ifaceMethodThunk(c, srcTy, fi))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+}
+
+func tdIntsEqual(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// ifaceCheckMethodFailset guards OIfaceMake against a method whose failure
+// set differs (in length, member types, or order) from the interface
+// operation's union seen at any fallible OIfaceCall in c.P.Funcs. Until
+// MIR's KCap op type carries the operation's failset directly, this rejects
+// reordered or narrower method failsets whenever a call site is present in
+// the program (as well as fallibility mismatches when none is).
+func ifaceCheckMethodFailset(c Ctx, dstTy int, opIdx int, callee mir.Func) fails NotEmitted {
+	let dt = c.P.Types.Types[dstTy]
+	if opIdx < 0 || opIdx >= dt.Fields.Len() {
+		return
+	}
+	let op = dt.Fields[opIdx]
+	let opFails = strings.HasSuffix(c.P.Types.Types[op.T].Key, "!")
+	if !opFails && callee.Fails.Len() > 0 {
+		return refuse(c, "ifacemake", "method failset differs from the operation's")
+	}
+	if opFails && callee.Fails.Len() == 0 {
+		return refuse(c, "ifacemake", "method failset differs from the operation's")
+	}
+	if !opFails {
+		return
+	}
+	for g in c.P.Funcs {
+		for ci in g.Code {
+			if ci.Op != mir.OIfaceCall || ci.B < 0 || ci.C < 0 || ci.S != op.Name {
+				continue
+			}
+			if ci.A < 0 || ci.A >= g.Locals.Len() || g.Locals[ci.A] != dstTy {
+				continue
+			}
+			if ci.C >= g.Locals.Len() {
+				continue
+			}
+			let ct = c.P.Types.Types[g.Locals[ci.C]]
+			if ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {
+				return refuse(c, "ifacemake", "method failset differs from the operation's")
+			}
+		}
+	}
 }
 
 func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
