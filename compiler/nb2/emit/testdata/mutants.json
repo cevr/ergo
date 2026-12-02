@@ -150,6 +150,76 @@
       "to": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 4 { 4 } else { size })\n",
       "rule": "A C result's first word is stored at its destination's full width (up to 8 bytes): a pointer result is never truncated.",
       "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+    },
+    {
+      "name": "emit-call-stack-param-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "arriveParams",
+      "from": "\t\t\t\te.Load(t, c.regs.frame, 16+s.Stack+off, w, false)\n",
+      "to": "\t\t\t\te.Load(t, c.regs.frame, 8+s.Stack+off, w, false)\n",
+      "rule": "A parameter passed on the stack is read from frame register + 16 (past the saved frame register and return address) + its slot.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-result-buffer-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "bufBytes",
+      "from": "func bufBytes(s RetShape) int { if s.Regs { 0 } else { roundTo(s.Size, 16) } }\n",
+      "to": "func bufBytes(s RetShape) int { 0 }\n",
+      "rule": "A result that does not fit the result registers gets a caller-made buffer above the stack arguments.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-fail-tag-off-by-one",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "emitCall",
+      "from": "\t\ttry retWith(c, e, ins.A, ins.B+1)\n",
+      "to": "\t\ttry retWith(c, e, ins.A, ins.B)\n",
+      "rule": "Failure i returns tag i+1; tag 0 is the value.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-fail-payload-width",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "shapeOf",
+      "from": "\tRetShape{Fails: true, Size: size, Regs: one}\n",
+      "to": "\tRetShape{Fails: true, Size: size, Regs: true}\n",
+      "rule": "A failing function's payload rides in RetReg(1) only when every member fits one word; else in the buffer.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-thunk-capture-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "capLayout",
+      "from": "\tlet mut off = 8\n",
+      "to": "\tlet mut off = 0\n",
+      "rule": "A closure's captures start after its code word (byte 8).",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-thunk-own-stack-param",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t\t\tat = 16 + inSlots[j-n].Stack\n",
+      "to": "\t\t\tat = inSlots[j-n].Stack\n",
+      "rule": "The thunk reads its own stack parameters from frame register + 16 + slot.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-closure-env-hidden-arg",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "callInternal",
+      "from": "\tlet (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())\n",
+      "to": "\tlet (slots, area) = planOf(c.P.Types, ps, 0, c.regs.args.Len())\n",
+      "rule": "A closure call keeps the first argument register for the closure; its arguments start at the second.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
     }
   ]
 }

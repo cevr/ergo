@@ -6,13 +6,18 @@ import strings
 // ArgWord (Width bytes at byte Off of local V, extended to 64 bits, by
 // sign when Signed), ArgK (a constant), ArgAddr (local V's address),
 // ArgSym (a symbol's address). MEMORY: ArgMem, Size bytes of local V
-// copied to the stack.
-type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int}
+// copied to the stack. SSE: ArgFloat, the float local V in the next float
+// register.
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgFloat{V int, Double bool}
 
 // CRes is where a C call's result goes: nowhere, into local D from the
-// result registers (INTEGER class, at most 16 bytes), or into D through a
-// hidden result pointer (MEMORY class, over 16 bytes).
-type CRes = NoResult{} | InRegs{D int} | ThroughSret{D int}
+// result registers (INTEGER class, at most 16 bytes), into D from the
+// first float register (SSE class), or into D through a hidden result
+// pointer (MEMORY class, over 16 bytes).
+type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | ThroughSret{D int}
+
+// floatRegs is how many float registers System V passes arguments in.
+let floatRegs = 8
 
 // rtSym is the symbol of the C function name, undefined in the object
 // until the link resolves it (compiler/nativert's entries start "ergo_").
@@ -32,9 +37,19 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		false
 	}
 	let mut regArgs = []CArg{}
+	let mut floats = []CArg{}
 	let mut stack = []CArg{}
 	let mut used = if sret { 1 } else { 0 }
 	for a in args {
+		match a {
+		case ArgFloat:
+			if floats.Len() >= floatRegs {
+				return refuse(*c, "ext", "more than \(floatRegs) float arguments")
+			}
+			floats = floats.Append(a)
+			continue
+		case _:
+		}
 		let onStack = match a {
 		case ArgMem:
 			true
@@ -85,6 +100,14 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		try argTo(c, e, c.regs.args[r], a)
 		r = r + 1
 	}
+	for i, a in floats {
+		match a {
+		case ArgFloat as f:
+			loadTo(*c, e, t, f.V, 0, if f.Double { 8 } else { 4 }, false)
+			e.FloatFromBits(uint8(i), t, f.Double)
+		case _:
+		}
+	}
 	e.Call(sym)
 	if area > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, area)
@@ -96,6 +119,10 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		if size > 8 {
 			try storeWord(c, e, d.D, 8, c.regs.rets[1], size-8)
 		}
+	case InFloat as d:
+		let size = typeOf(*c, d.D).Size
+		e.FloatToBits(c.regs.rets[0], uint8(0), size == 8)
+		storeFrom(*c, e, d.D, 0, c.regs.rets[0], size)
 	case _:
 	}
 }
@@ -227,6 +254,8 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 		e.AddrSym(reg, s.Sym, uint64(0))
 	case ArgMem:
 		return refuse(*c, "ext", "a MEMORY argument in a register")
+	case ArgFloat:
+		return refuse(*c, "ext", "a float argument in an integer register")
 	}
 }
 
@@ -242,11 +271,15 @@ func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, 
 // value; a slice as its three words (pointer, length, capacity), as the
 // runtime's entries take one (native.externs: "a string is two words");
 // else by its type's class, one or two INTEGER words up to 16 bytes,
-// MEMORY over 16. A float anywhere in it (SSE class) is refused.
+// MEMORY over 16; a float in the next float register (SSE). An aggregate
+// holding a float is refused.
 func argsOf(c Ctx, v int) []CArg fails NotEmitted {
 	let lt = typeOf(c, v)
+	if lt.Kind == mir.KFloat {
+		return []CArg{ArgFloat{V: v, Double: lt.Size == 8}}
+	}
 	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
-		return refuse(c, "ext", "a float argument (SSE class)")
+		return refuse(c, "ext", "an aggregate argument holding a float (SSE class)")
 	}
 	if lt.Size == 0 {
 		return []CArg{}
@@ -274,8 +307,11 @@ func resOf(c Ctx, d int) CRes fails NotEmitted {
 		return NoResult
 	}
 	let lt = typeOf(c, d)
+	if lt.Kind == mir.KFloat {
+		return InFloat{D: d}
+	}
 	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
-		return refuse(c, "ext", "a float result (SSE class)")
+		return refuse(c, "ext", "an aggregate result holding a float (SSE class)")
 	}
 	if lt.Size == 0 {
 		NoResult

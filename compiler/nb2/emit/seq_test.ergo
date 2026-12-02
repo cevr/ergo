@@ -1,7 +1,6 @@
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
-import compiler/objfmt
 import exec
 import fs
 import os
@@ -26,39 +25,7 @@ func compileFreestandingRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Fa
 	objs
 }
 
-func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted {
-	let mut c = newCtx(p)
-	let codeOff = c.Obj.AppendText(defectCode)
-	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
-	let mut syms = []uint32{}
-	for i, f in p.Funcs {
-		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
-	}
-	c.fnSyms = syms
-	for fi in 0..p.Funcs.Len() {
-		let mut a = objfmt.NewAmd64Asm()
-		try emitFunc(&c, &a, fi)
-		try place(&c, &a, c.fnSyms[fi])
-	}
-	c.fn = p.Entry
-	let mut a = objfmt.NewAmd64Asm()
-	try entryMain(&c, &a, true)
-	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	try place(&c, &a, mainAt)
-	let prog = objfmt.WriteELF64(c.Obj) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
-	}
-	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
-	}
-	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rtObjs), objfmt.DevStartSym) catch {
-	case objfmt.NotLinked as n:
-		return refuse(c, "link", n.Op+": "+n.Reason)
-	}
-	l.Image
-}
+func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted { try Linked(p, rtObjs) }
 
 func runNativeRt(name string, p mir.Program, rtObjs [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
 	let img = try executableWithRuntime(p, rtObjs)
