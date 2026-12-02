@@ -10,18 +10,94 @@ import strings
 
 type Stop { Code int }
 
-func shown(f func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes) string needs fs.Writes {
-	f() catch {
-	case fs.NotFound as n:
-		return "NotFound \(n.Path)"
-	case fs.Denied as d:
-		return "Denied \(d.Path)"
-	case fs.Failed as x:
-		return "Failed \(x.Path) \(x.Reason)"
-	case fs.Exists as x:
-		return "Exists \(x.Path)"
-	case fs.CrossDevice as c:
-		return "CrossDevice \(c.From) \(c.To)"
+// Op is one write of the script.
+type Op =
+	| Mkdir{Path string}
+	| Write{Path string, Text string}
+	| WriteMode{Path string, Text string}
+	| Append{Path string, Text string}
+	| MkdirAll{Path string}
+	| Chmod{Path string}
+	| Rename{From string, To string}
+	| Remove{Path string}
+
+// step is op's outcome as text.
+func step(op Op) string needs fs.Writes {
+	match op {
+	case Mkdir as o:
+		fs.Writes.Mkdir(o.Path, fs.SharedDir()) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		case fs.Exists as x:
+			return "Exists \(x.Path)"
+		}
+	case Write as o:
+		fs.Writes.WriteFile(o.Path, o.Text) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+	case WriteMode as o:
+		fs.Writes.WriteFileMode(o.Path, o.Text, fs.Private()) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+	case Append as o:
+		fs.Writes.AppendFile(o.Path, o.Text) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+	case MkdirAll as o:
+		fs.Writes.MkdirAll(o.Path) catch {
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+	case Chmod as o:
+		fs.Writes.Chmod(o.Path, fs.Private()) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+	case Rename as o:
+		fs.Writes.Rename(o.From, o.To) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		case fs.CrossDevice as c:
+			return "CrossDevice \(c.From) \(c.To)"
+		}
+	case Remove as o:
+		fs.Writes.Remove(o.Path) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
 	}
 	"ok"
 }
@@ -29,37 +105,41 @@ func shown(f func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.C
 func clean(root string) needs fs.Writes {
 	for n in []string{"d/e", "d/h", "d", "f", "h", "g", "m", "x/y/z", "x/y", "x", ""} {
 		let p = if n == "" { root } else { root + "/" + n }
-		let _ = shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(p) })
+		let _ = step(Remove{Path: p})
 	}
 }
 
 func run(root string) int needs fs.Writes | fs.Files | io.Stdout {
-	let at = func(n string) string { root + "/" + n }
+	let ops = []Op{
+		Mkdir{Path: root},
+		Write{Path: root + "/f", Text: "one"},
+		Write{Path: root + "/d/f", Text: "x"},
+		Mkdir{Path: root + "/d"},
+		Mkdir{Path: root + "/d"},
+		Write{Path: root + "/d", Text: "x"},
+		WriteMode{Path: root + "/m", Text: "mode"},
+		Append{Path: root + "/g", Text: "a"},
+		Append{Path: root + "/g", Text: "b"},
+		MkdirAll{Path: root + "/x/y/z"},
+		MkdirAll{Path: root + "/f/z"},
+		Chmod{Path: root + "/f"},
+		Chmod{Path: root + "/nope"},
+		Rename{From: root + "/f", To: root + "/d"},
+		Rename{From: root + "/f", To: root + "/h"},
+		Rename{From: root + "/nope", To: root + "/h2"},
+		Rename{From: root + "/h", To: root + "/d/h"},
+		Remove{Path: root + "/d"},
+		Remove{Path: root + "/nope"},
+	}
 	let mut steps = []string{}
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(root, fs.SharedDir()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("f"), "one") }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("d/f"), "x") }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(at("d"), fs.SharedDir()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Mkdir(at("d"), fs.SharedDir()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFile(at("d"), "x") }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.WriteFileMode(at("m"), "mode", fs.Private()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.AppendFile(at("g"), "a") }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.AppendFile(at("g"), "b") }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.MkdirAll(at("x/y/z")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.MkdirAll(at("f/z")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Chmod(at("f"), fs.Private()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Chmod(at("nope"), fs.Private()) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("f"), at("d")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("f"), at("h")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("nope"), at("h2")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Rename(at("h"), at("d/h")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(at("d")) }))
-	steps = steps.Append(shown(func() fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice needs fs.Writes { try fs.Writes.Remove(at("nope")) }))
-	let text = fs.Files.ReadFile(at("d/h")) catch {
+	for op in ops {
+		steps = steps.Append(step(op))
+	}
+	let text = fs.Files.ReadFile(root + "/d/h") catch {
 	case _:
 		"unread"
 	}
-	let g = fs.Files.ReadFile(at("g")) catch {
+	let g = fs.Files.ReadFile(root + "/g") catch {
 	case _:
 		"unread"
 	}

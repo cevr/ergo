@@ -367,7 +367,9 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
 			}
-			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: agree.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
+			// touched for CALL: a program with func main() runs as build's does.
+			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
 		} else {
 			return usage()
 		}
