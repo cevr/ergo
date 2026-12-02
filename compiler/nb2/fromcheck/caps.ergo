@@ -98,30 +98,90 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 }
 
 // capParams adds the capabilities of the needs row (of fb's package) as
-// parameters after the function's own.
+// parameters after the function's own, in capSlots' order.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
-	let s = fb.d.S
-	if store.KindOfType(s, row) != store.KRow {
-		return
-	}
-	for t in store.OperandsOf(s, row) {
-		let c = try capOf(pb, fb.pkg, t)
-		let l = newLocal(fb, try capType(pb, c))
+	for c in try capSlots(pb, *fb, row, fb.subst) {
+		let l = newLocal(fb, c.t)
 		fb.caps = fb.caps.Put(c.key, l)
 		fb.params = fb.params + 1
 	}
 }
 
-// capArgs is the caller's capability of each member of a callee's needs
-// row (of fb's package's pool), in the row's order.
-func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) []int fails Refused {
+// capSlot is a capability a needs row passes: its key and its type.
+type capSlot { key string, t int }
+
+// capSlots is the capabilities of the needs row (of fb's package's pool,
+// its type parameters standing for subst), each once, ordered by key so
+// a caller and its callee agree whatever order the row was written in.
+// A row parameter (needs R) stands for its argument's capabilities: an
+// instance's row argument is the tuple of their types (typeIn of a row);
+// none when the body is lowered uninstantiated.
+func capSlots(pb mut Pb, fb Fb, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
 	let s = fb.d.S
-	let mut out = []int{}
+	let mut out = []capSlot{}
+	for t in capMembers(s, row) {
+		let mut got = []capSlot{}
+		if store.KindOfType(s, t) == store.KParam {
+			let i = store.ArgOf(s, t)
+			if i < subst.Len() && subst[i] != mir.TUnit {
+				let at = pb.tab.Types[subst[i]]
+				let mut ts = []int{subst[i]}
+				if at.Kind == mir.KTuple {
+					ts = []int{}
+					for f in at.Fields {
+						ts = ts.Append(f.T)
+					}
+				}
+				for e in ts {
+					let key = pb.tab.Types[e].Key
+					if pb.tab.Types[e].Kind != mir.KCap || !strings.HasPrefix(key, "cap:") {
+						return refuse("capability: a row argument holding \(pb.tab.Types[e].Name)")
+					}
+					got = got.Append(capSlot{key: key[4:key.Len()], t: e})
+				}
+			}
+		} else {
+			let c = try capOf(pb, fb.pkg, t)
+			got = got.Append(capSlot{key: c.key, t: try capType(pb, c)})
+		}
+		for g in got {
+			let mut j = 0
+			for j < out.Len() && out[j].key < g.key {
+				j = j + 1
+			}
+			if j < out.Len() && out[j].key == g.key {
+				continue
+			}
+			out = out.Slice(0, j).Append(g).Concat(out.Slice(j, out.Len()))
+		}
+	}
+	out
+}
+
+// capMembers is the members of the needs row, a nested row's (an alias
+// of a row) in place, each once.
+func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
 	if store.KindOfType(s, row) != store.KRow {
 		return out
 	}
 	for t in store.OperandsOf(s, row) {
-		let c = try capOf(pb, fb.pkg, t)
+		let xs = if store.KindOfType(s, t) == store.KRow { capMembers(s, t) } else { []dense.ID[store.TKey]{t} }
+		for x in xs {
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
+	}
+	out
+}
+
+// capArgs is the caller's capability of each of a callee's needs row (of
+// fb's package's pool, the callee's type parameters standing for subst),
+// in capSlots' order.
+func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []int fails Refused {
+	let mut out = []int{}
+	for c in try capSlots(pb, *fb, row, subst) {
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
 			out = out.Append(l.Value)
@@ -365,4 +425,45 @@ func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refus
 		}
 	}
 	refuse("capability: no function \(name) of \(pb.tab.Types[pt].Name)")
+}
+
+// capRefOf is the capability (operation type) of the interface type t.
+func capRefOf(pb Pb, t int) capRef fails Refused {
+	let key = pb.tab.Types[t].Key
+	if !strings.HasPrefix(key, "cap:") {
+		return refuse("interface: \(pb.tab.Types[t].Name) is no operation type")
+	}
+	let k = key[4:key.Len()]
+	let dot = strings.LastIndex(k, ".")
+	let path = k[0:dot]
+	capRef{key: k, at: try pkgIndex(pb, path), name: k[dot+1:k.Len()]}
+}
+
+// toIface is l, a value of a type implementing the operation type want,
+// as an interface value of want.
+func toIface(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
+	let c = try capRefOf(*pb, want)
+	if pb.tab.Types[fb.locals[l]].Kind == mir.KCap {
+		return refuse("interface: \(pb.tab.Types[fb.locals[l]].Name) to \(c.key)")
+	}
+	try provide(pb, fb, c, l)
+}
+
+// ifaceCall is x.op(…) on x, an interface value of type t: a call of its
+// operation op.
+func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, x dense.ID[syntax.Node], t int, op string) int fails Refused {
+	let c = try capRefOf(*pb, t)
+	let ops = try capOps(pb, c)
+	for o in ops {
+		if o.Name == op {
+			let f = try lowerExpr(pb, fb, x, t)
+			let tr = fb.p.Tree
+			let mut argNodes = []dense.ID[syntax.Node]{}
+			for i in 0..syntax.Len(ce.Args) {
+				argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
+			}
+			return try callSig(pb, fb, n, f, op, c.at, o.T, []int{}, argNodes)
+		}
+	}
+	refuse("interface: \(c.key) has no operation \(op)")
 }

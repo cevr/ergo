@@ -88,7 +88,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
 	case option.None:
 	}
-	args = args.Concat(try capArgs(pb, fb, ops[np+2]))
+	args = args.Concat(try capArgs(pb, fb, ops[np+2], sub))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
@@ -231,6 +231,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.None:
 		}
 		let rt = optType(pb, *fb, se.X)
+		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
+			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
+		}
 		if rt >= 0 && funcField(*pb, rt, name) {
 			return try valueCall(pb, fb, n, ce)
 		}
@@ -244,7 +247,10 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
-		try makeSliceCall(pb, fb, n, ce, ix)
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(*fb, ix.X) == "MakeSlice" {
+			return try makeSliceCall(pb, fb, n, ce, ix)
+		}
+		try valueCall(pb, fb, n, ce)
 	case _:
 		try valueCall(pb, fb, n, ce)
 	}

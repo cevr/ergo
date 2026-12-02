@@ -215,7 +215,7 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 		let pt = try typeIn(pb, at, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
 	}
-	args = args.Concat(try capArgs(pb, fb, ops[np+2]))
+	args = args.Concat(try capArgs(pb, fb, ops[np+2], fb.subst))
 	let rt = try typeIn(pb, at, ops[np], sub)
 	let failset = try failsOf(pb, at, ops[np+1], sub)
 	let d = newLocal(fb, rt)

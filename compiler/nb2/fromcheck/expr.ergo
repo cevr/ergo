@@ -41,6 +41,9 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	if ht.Kind == mir.KParam || wt.Kind == mir.KParam {
 		return l
 	}
+	if wt.Kind == mir.KCap {
+		return try toIface(pb, fb, l, want)
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 

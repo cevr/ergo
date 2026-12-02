@@ -79,8 +79,20 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), !emptyRow(s, ops[n+1]))
 	}
+	if kind == store.KRow {
+		// A row as a type argument (needs R, fails E): its members' types.
+		let mut ts = []int{}
+		for o in capMembers(s, t) {
+			ts = ts.Append(try typeIn(pb, at, o, subst))
+		}
+		return mir.TupleOf(&pb.tab, ts)
+	}
 	let mut sm = s
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(s) {
+		// An instance's variants are interned into the pool: keep them.
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
 		let key = pb.paths[at] + "." + name + argKey(*pb, subst)
@@ -90,6 +102,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, at, key, name, r.Fields, subst)
+			}
+			if r.Name == name && r.Op {
+				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
 			}
 		}
 		return refuse("type: named type \(name) is no record or union")
@@ -112,6 +127,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for r in dd.K.Recs {
 			if r.Name == name && !r.Op {
 				return try recordOf(pb, dep, key, name, r.Fields, args)
+			}
+			if r.Name == name && r.Op {
+				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
 			}
 		}
 		return refuse("type: imported \(path).\(name) is no record")
