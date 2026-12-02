@@ -65,6 +65,15 @@ int64_t ergo_write(int32_t fd, const uint8_t *p, int64_t n) {
     return r;
 }
 
+/* std io's Errors Eprint (runtime/v1 IOEprint): text on standard error,
+   after what standard output holds (ergo_write flushes it first). */
+void ergo_io_eprint(const uint8_t *p, int64_t n) { (void)ergo_write(2, p, n); }
+
+/* std io's Errors IsTerminal (runtime/v1 IOStderrIsTerminal). */
+int64_t ergo_io_stderr_is_terminal(void) {
+    return ergo_sys_is_terminal(2) ? 1 : 0;
+}
+
 int64_t ergo_io_stdin_is_terminal(void) {
     return ergo_sys_is_terminal(0) ? 1 : 0;
 }

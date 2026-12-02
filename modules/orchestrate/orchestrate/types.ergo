@@ -1,3 +1,4 @@
+import json
 import option
 
 // CommandID uniquely identifies one caller-submitted command for idempotency.
@@ -124,6 +125,7 @@ type Unit {
 	Landed    option.Option[string],
 	Kind      UnitKind,
 	Result    option.Option[string],
+	Spec      option.Option[string],
 }
 
 // Receipt is one run of a check for a unit: its kind, the command, the head it ran at, its exit code and exit lines.
@@ -137,6 +139,10 @@ type Receipt {
 	ExitLines  string,
 	RecordedAt string,
 	RecordedBy string,
+	// Tree is the git tree of the checked files the check ran on; absent in receipts written before schema 9.
+	Tree json.Optional[string],
+	// DurationMs is how long the check ran, in milliseconds; absent in receipts written before schema 9.
+	DurationMs json.Optional[int],
 }
 
 // CommitOpen is an unassigned commitment.
@@ -208,6 +214,10 @@ type Commitment {
 	DecisionNote option.Option[string],
 	CreatedAt    string,
 	UpdatedAt    string,
+	Repo         option.Option[string],
+	Run          option.Option[string],
+	Meta         option.Option[string],
+	Refs         []string,
 }
 
 // QueueItem is one prioritized entry in the shared orchestrator queue.
@@ -219,6 +229,12 @@ type QueueItem {
 	Status    string,
 	Tags      []string,
 	UpdatedAt string,
+	// Session is the session whose queue holds the entry; absent in entries written before schema 9.
+	Session json.Optional[string],
+	// Meta is the entry's JSON object document (the host's own fields); absent in entries written before schema 9.
+	Meta json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QuestionOpen is an unanswered question currently proceeding on its default assumption.
@@ -278,6 +294,14 @@ type Question {
 	AskedAt        string,
 	AnsweredBy     option.Option[string],
 	AnsweredAt     option.Option[string],
+	// Session is the session that asked; absent in questions written before schema 9.
+	Session json.Optional[string],
+	// Target is the session the question is put to; absent when it is put to the owner, and in questions written before schema 9.
+	Target json.Optional[string],
+	// Meta is the question's JSON object document (header, options); absent in questions written before schema 9.
+	Meta json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // State is the complete pure projection folded from the orchestrate event log.
@@ -301,6 +325,9 @@ type State {
 	Sessions           Map[string, Session],
 	Edges              Map[EdgeKey, Edge],
 	Signals            Map[SignalKey, Signal],
+	Verifications      Map[VerificationKey, Verification],
+	HandBacks          Map[HandBackKey, HandBack],
+	Starts             Map[string, Start],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -325,5 +352,8 @@ func EmptyState() State {
 		Sessions:           Map[string, Session]{},
 		Edges:              Map[EdgeKey, Edge]{},
 		Signals:            Map[SignalKey, Signal]{},
+		Verifications:      Map[VerificationKey, Verification]{},
+		HandBacks:          Map[HandBackKey, HandBack]{},
+		Starts:             Map[string, Start]{},
 	}
 }

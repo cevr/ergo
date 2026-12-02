@@ -184,6 +184,13 @@ github.com/cevr/ergo/runtime/v1.OSHostGetwd	c	ergo_os_getcwd		string,int
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	c	ergo_io_stdin_is_terminal		bool
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	c	ergo_io_is_terminal		bool
+github.com/cevr/ergo/runtime/v1.FSHostWriteFile	c	ergo_fs_write_file	string,string,int,int	int
+github.com/cevr/ergo/runtime/v1.FSHostMkdir	c	ergo_fs_mkdir	string,int	int
+github.com/cevr/ergo/runtime/v1.FSHostChmod	c	ergo_fs_chmod	string,int	int
+github.com/cevr/ergo/runtime/v1.FSHostRename	c	ergo_fs_rename	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostRemove	c	ergo_fs_remove	string	int
+github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string	
+github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal		bool
 # Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
 # operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
 # handles.ergo): a c row keyed by a handle type's Go target and an
