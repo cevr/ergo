@@ -1,0 +1,19 @@
+// A deliberate defect on a path that runs: pick dies with a record that
+// names n, built at run time, in a child task; Main's join raises it, so
+// the program ends with the defect "die at die.ergo:13:2: …".
+
+import task
+
+type Picked { N int }
+
+func pick(n int) int defects {
+	if n > 0 {
+		return n
+	}
+	die Picked{N: n}
+}
+
+func Main(argc int) int {
+	let t = task.Go() { pick(argc) + pick(argc - 5) }
+	t.Wait()
+}
