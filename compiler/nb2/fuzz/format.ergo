@@ -329,6 +329,13 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	if op == mir.OSliceGrow {
 		return "\(lhs)slicegrow v\(ins.A), v\(ins.B)"
 	}
+	if op == mir.OFuncRef {
+		let callee = if ins.A >= 0 && ins.A < p.Funcs.Len() { p.Funcs[ins.A].Name } else { "f\(ins.A)" }
+		return "\(lhs)funcref \(callee)"
+	}
+	if op == mir.OCallValue {
+		return "\(lhs)callval v\(ins.A)(\(fmtLocs(ins.Xs)))"
+	}
 	"\(lhs)op\(op) \(ins.A), \(ins.B), \(ins.C)"
 }
 

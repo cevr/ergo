@@ -13,7 +13,6 @@ import compiler/check/load
 import compiler/check/providing
 import compiler/check/rows
 import compiler/check/types
-import compiler/contentmap
 import compiler/syntax
 import dense
 import option
@@ -109,9 +108,9 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 // std holds and deps the resources its imports hold (diag.Resources):
 // the passes of compiler/check/diag, the row pass (rows), the providing
 // check, the typer's and the facts' diagnostics, each at its written
-// position (a generated file's at its derive, contentmap.RemapOf), in the
+// position (a generated file's at its derive, RemapOf), in the
 // Go checker's order (diag.Sorted).
-func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, Map[string, bool]]) []diag.Diag {
+func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string, bool]]) []diag.Diag {
 	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnknownImports(d.K.Files, miss)
@@ -252,13 +251,13 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	// A diagnostic in a generated file stands at its derive.
 	let mut at = []diag.Diag{}
 	for g in ds {
-		let (f, off, n, msg) = contentmap.RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
+		let (f, off, n, msg) = RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
 		// A span stays on its first line (diag.FirstLine).
 		let m = if f >= 0 && f < d.K.Parsed.Len() { diag.FirstLine(d.K.Parsed[f], off, n) } else { n }
 		at = at.Append(diag.Diag{File: f, Offset: off, Length: m, Code: g.Code, Message: msg})
 	}
 	for g in x.Diags {
-		at = at.Append(diag.Diag{File: int(g.FileIndex), Offset: int(g.Offset), Length: int(g.Length), Code: g.Code, Message: g.Message})
+		at = at.Append(g)
 	}
 	diag.Sorted(at)
 }

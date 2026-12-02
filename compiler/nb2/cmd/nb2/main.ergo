@@ -22,6 +22,7 @@
 
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/contentmap
 import compiler/driver
 import compiler/nativelower/agree
 import compiler/nb2/backend
@@ -53,7 +54,7 @@ type Source { Path string, Text string }
 // checkSources is the program compiler/check loads for pkgs, written to
 // the folder root in a module named for the shortest path, with std read
 // from std, as ergo check loads one.
-func checkSources(root string, std string, pkgs []Source) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes {
+func checkSources(root string, std string, pkgs []Source) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -105,7 +106,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise.
-func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes {
+func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -281,7 +282,7 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/main.ergo", main)
 }
 
-func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
+func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -357,7 +358,7 @@ func native(out string, prog mir.Program) bool fails os.Exit needs fs.Writes {
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
 // main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes {
+func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -378,7 +379,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes {
 
 // gap lowers every function of every package of the program rooted at
 // path in the module at dir and prints the counts.
-func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
+func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
 	let verbose = args.Len() > 0 && args[0] == "-v"
 	let rest = if verbose { args[1:args.Len()] } else { args }
 	if rest.Len() != 2 {
@@ -429,7 +430,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()

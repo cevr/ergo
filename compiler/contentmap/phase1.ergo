@@ -1,3 +1,4 @@
+import compiler/check/modcheck
 import compiler/syntax
 import content
 import dense
@@ -108,18 +109,6 @@ func newPendingTable() pendingDeriveTable {
 		Names:    dense.NewStrings(),
 		Done:     dense.NewCol[pendingTag, bool](),
 		Refused:  dense.NewCol[pendingTag, bool](),
-	}
-}
-
-func isProviderPlanNode(p syntax.Parsed, exprID dense.ID[syntax.Node]) bool {
-	match syntax.ViewOf(p.Tree, exprID) {
-	case syntax.CallExpr as ce:
-		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent {
-			return nodeFirstTokText(p, ce.Fun) == "Provider"
-		}
-		false
-	case _:
-		false
 	}
 }
 
@@ -374,7 +363,7 @@ func buildPhase1FileTexts(env phase1BuildEnv) []SourceFile {
 			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
 				match syntax.ViewOf(p.Tree, d) {
 				case syntax.TypeDecl as td:
-					if dense.Unpack(td.Derive) != option.None && dense.Unpack(td.TypeParams) == option.None && !isProviderPlanNode(p, unwrapOptNode(td.Derive)) {
+					if dense.Unpack(td.Derive) != option.None && dense.Unpack(td.TypeParams) == option.None && !modcheck.IsProviderPlan(p, unwrapOptNode(td.Derive)) {
 						continue
 					}
 				case _:

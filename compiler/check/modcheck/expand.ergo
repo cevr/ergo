@@ -1,0 +1,161 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/task
+import compiler/syntax
+import dense
+import fs
+import option
+import strings
+
+// Expander expands a package's inline derives before it is bound: ergo
+// binds the one on the evaluator (contentmap.Expanding), ergo-nb2 binds
+// NoDerives. It reads no file: ExpandUnit reads what it needs.
+type Expander {
+	// Expand is the unit u, whose files have the texts srcs and some
+	// inline derive, after its inline derives, with imported the std
+	// packages u's imports reach (load.Imported).
+	Expand(u load.Unit, srcs []string, imported []task.Package) Expanded,
+
+	// GeneratedFilesFollow: the unit's own files come first and each
+	// generated file after them, so RemapOf finds a file's derive by its
+	// index alone.
+	law GeneratedFilesFollow(n int) {
+		let src = derivingSource(n)
+		let x = Expand(derivingUnit(src), []string{src}, []task.Package{})
+		x.Orig == 1 && x.Srcs.Len() == x.Orig+x.Gen.Len() && x.Unit.Files.Len() == x.Srcs.Len()
+	},
+}
+
+// derivingSource is a file whose one type is an inline derive with
+// argument n.
+func derivingSource(n int) string {
+	"type T derive f(\(n))\n\nfunc g() {}\n"
+}
+
+// derivingUnit is the package main of the one file a.ergo with the text
+// src.
+func derivingUnit(src string) load.Unit {
+	load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"a.ergo"}, Path: "main", Dir: "."}
+}
+
+// ExpandUnit is the unit u, whose files have the texts srcs, after its
+// inline derives (the bound Expander's), reading std from std: with no
+// std ("") or no inline derive, u as it is.
+func ExpandUnit(u load.Unit, srcs []string, std string) Expanded needs fs.Files | Expander {
+	if std == "" || !HasInlineDerive(u.Files) {
+		return Unexpanded(u, srcs)
+	}
+	Expander.Expand(u, srcs, load.Imported(bind.Imports(u.Files), []string{u.Path}, load.ModuleOf(u.Dir), std))
+}
+
+// Expanded is a package after its inline derives are expanded: the unit
+// with each generated file after its own (Srcs their texts, in the
+// unit's file order), Orig the count of the unit's own files, Gen the
+// generated files in the order they follow, and Diags what expansion
+// reports (each in a deriving file).
+type Expanded { Unit load.Unit, Srcs []string, Orig int, Gen []Generated, Diags []diag.Diag }
+
+// Generated is a file a derive generated: the derive's target, the
+// file's text, and At, a diagnostic at an offset and length of the file
+// written in its deriving file.
+type Generated { Target string, Source string, At func(int, int, string, string) diag.Diag }
+
+// Unexpanded is the unit u with the texts srcs as it is: nothing
+// generated, nothing reported.
+func Unexpanded(u load.Unit, srcs []string) Expanded {
+	Expanded{Unit: u, Srcs: srcs, Orig: srcs.Len(), Gen: []Generated{}, Diags: []diag.Diag{}}
+}
+
+// RemapOf is a diagnostic at offset and length in file of x, written in
+// its deriving file when file is generated: (file, offset, length,
+// message).
+func RemapOf(x Expanded, file int, offset int, length int, code string, message string) (int, int, int, string) {
+	if file < x.Orig || file-x.Orig >= x.Gen.Len() {
+		return (file, offset, length, message)
+	}
+	let d = x.Gen[file-x.Orig].At(offset, length, code, message)
+	(d.File, d.Offset, d.Length, d.Message)
+}
+
+// HasInlineDerive is whether some file of files declares a type by an
+// inline derive (type T derive E, E no provider plan).
+func HasInlineDerive(files []bind.File) bool {
+	inlineDerives(files).Len() > 0
+}
+
+// IsProviderPlan is whether the derive expression e of p is a provider
+// plan (Provider(...)), which the binder reads and no evaluator expands.
+func IsProviderPlan(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, e) {
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent {
+			let j = syntax.TokStartingAt(p, syntax.NodePos(p, ce.Fun))
+			return j >= 0 && syntax.TokText(p, j) == "Provider"
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// inlineDerive is an inline derive: its file's index and its derive
+// expression.
+type inlineDerive { file int, expr dense.ID[syntax.Node] }
+
+// inlineDerives is each inline derive of files.
+func inlineDerives(files []bind.File) []inlineDerive {
+	let mut out = []inlineDerive{}
+	for i, f in files {
+		let p = f.Parsed
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for k in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, k)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match (dense.Unpack(td.Derive), dense.Unpack(td.TypeParams)) {
+			case (option.Some{Value: e}, option.None):
+				if !IsProviderPlan(p, e) {
+					out = out.Append(inlineDerive{file: i, expr: e})
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// NoDerives expands nothing: each inline derive of a unit is one finding
+// at its derive, and the unit comes back as it is.
+type NoDerives {} implements Expander
+
+// Expand is u as it is, with a finding at each inline derive.
+func Expand(n NoDerives, u load.Unit, srcs []string, imported []task.Package) Expanded {
+	let mut x = Unexpanded(u, srcs)
+	for d in inlineDerives(u.Files) {
+		let p = u.Files[d.file].Parsed
+		let at = syntax.NodePos(p, d.expr)
+		x.Diags = x.Diags.Append(diag.Diag{File: d.file, Offset: at, Length: syntax.NodeEnd(p, d.expr) - at, Code: noDeriveCode, Message: noDeriveMessage})
+	}
+	x
+}
+
+// NoDerivesRefusesAtTheDerive: an inline derive is one finding at its
+// derive expression, and the unit comes back as it is.
+test NoDerivesRefusesAtTheDerive {
+	let src = derivingSource(7)
+	let x = NoDerives.Expand(derivingUnit(src), []string{src}, []task.Package{})
+	assert x.Diags.Len() == 1 && x.Gen.Len() == 0 && x.Srcs[0] == src
+	let d = x.Diags[0]
+	assert d.File == 0 && d.Offset == strings.Index(src, "f(7)") && d.Length == 4 && d.Code == "E_DERIVE"
+	assert d.Message == "inline derives need the full ergo: this binary has no evaluator"
+}
+
+let noDeriveCode = "E_DERIVE"
+
+let noDeriveMessage = "inline derives need the full ergo: this binary has no evaluator"

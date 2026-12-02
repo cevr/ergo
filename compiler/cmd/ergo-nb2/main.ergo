@@ -37,11 +37,12 @@ func main() fails os.Exit needs os.Ambient {
 		os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	}
 	let code = with context {
-		fs.Files:        fs.NewHost(),
-		fs.Writes:       fs.NewHost(),
-		io.Stdout:       io.NewHost(),
-		io.Stderr:       io.NewErrors(),
-		backend.Backend: backend.Direct,
+		fs.Files:          fs.NewHost(),
+		fs.Writes:         fs.NewHost(),
+		io.Stdout:         io.NewHost(),
+		io.Stderr:         io.NewErrors(),
+		backend.Backend:   backend.Direct,
+		modcheck.Expander: modcheck.NoDerives,
 	} {
 		Run(args, workDir)
 	}
@@ -56,7 +57,7 @@ func main() fails os.Exit needs os.Ambient {
 }
 
 // Run is ergo-nb2 with args (the command first) in workDir: its exit status.
-func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend {
+func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	if args.Len() == 0 {
 		return usage()
 	}
@@ -89,7 +90,7 @@ type checked { Report modcheck.Report, Program load.Program, Root string, StdDir
 // and the exit status.
 type Unchecked { Message string, Code int }
 
-func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.Files {
+func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.Files | modcheck.Expander {
 	let st = driver.Discover(workDir, targets) catch {
 	case driver.DiscoverError as e:
 		return Unchecked{Message: e.Path + ": " + e.Reason, Code: 2}
@@ -166,7 +167,7 @@ func reported(c checked) bool needs io.Stdout {
 	c.Report.Checked
 }
 
-func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
 	let c = checkOf(paths, workDir) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 check: " + u.Message)
@@ -175,7 +176,7 @@ func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | i
 	if reported(c) { 0 } else { 1 }
 }
 
-func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend {
+func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let mut out = ""
 	let mut targets = []string{}
 	let mut i = 0
@@ -217,7 +218,7 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	0
 }
 
-func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend {
+func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let c = checkOf(targets, workDir) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 test: " + u.Message)
@@ -236,7 +237,7 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 	if run.Passed { 0 } else { 1 }
 }
 
-func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
 	if args.Len() > 1 {
 		return usage()
 	}
