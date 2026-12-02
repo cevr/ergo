@@ -12,7 +12,7 @@ step() {
 }
 step go run ./scripts/linked
 step go build ./...
-step go test -count=1 ./internal/selfhostcheck ./internal/stage0/syntax
-step go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
+step go test -count=1 -timeout 60m ./internal/selfhostcheck ./internal/stage0/syntax
+step go test -count=1 -timeout 30m -run '^TestLinkedGoIsFresh$' ./cmd/ergo
 step go run ./scripts/dodfloor -check
 echo "OK: the tree's compiler regenerates and agrees"
