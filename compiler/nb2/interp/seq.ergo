@@ -2644,11 +2644,13 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		if pIdx < f.MutArgs.Len() && f.MutArgs[pIdx] {
 			muts = muts.Append(fromRV(&h, f.Locals[pIdx], r.muts[pIdx]))
 			dropVal(&h, f.Locals[pIdx], r.muts[pIdx], "entry:mutout")
-		} else {
+		} else if pIdx < args.Len() {
 			muts = muts.Append(args[pIdx])
+		} else {
+			muts = muts.Append(zeroVal(p.Types, f.Locals[pIdx]))
 		}
 	}
-	if mutsOut(f, args).Len() > 0 {
+	if slices.Contains(f.MutArgs, true) {
 		res = Result{..res, Muts: muts}
 	}
 	let stats = RCStats{
