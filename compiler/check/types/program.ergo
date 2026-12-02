@@ -251,15 +251,17 @@ func WithAliases(foreign []Foreign, s store.Store, deps []Iface) []Foreign {
 	out
 }
 
-// reachOf is the foreign rows of the types deps declare, each block of
-// one package's rows with its unions' variants by their index in the
-// block: an importer of this package that does not import deps names
-// them by these rows (WithReach), as the Go checker types b.F() of type
-// a.A in a package that imports b and not a.
+// reachOf is the foreign rows of the types deps declare and of the
+// types they reach in turn (each dep's Reach): the closure of the
+// packages below this one, each block of one package's rows with its
+// unions' variants by their index in the block. An importer of this
+// package that does not import those packages names their types by
+// these rows (WithReach), as the Go checker types b.F() of type a.A in a
+// package that imports b and not a, at any depth.
 func reachOf(deps []Iface) []Foreign {
 	let mut out = []Foreign{}
 	for d in deps {
-		if d.Path == "prelude" {
+		if d.Path == "prelude" || hasPath(out, d.Path) {
 			continue
 		}
 		let mut at = slices.Repeat([]int{-1}, d.Decls.Len())
@@ -281,6 +283,24 @@ func reachOf(deps []Iface) []Foreign {
 				}
 			}
 			out = out.Append(Foreign{Qual: "@" + d.Path, Name: x.Name, Arity: x.Kinds.Len(), Path: d.Path, Print: d.Name + "." + x.Name, Key: d.Path + "." + x.Name, Variants: vs})
+		}
+	}
+	// And what each dep reaches, block by block (its variants stay
+	// block-local).
+	for d in deps {
+		let mut i = 0
+		for i < d.Reach.Len() {
+			let path = d.Reach[i].Path
+			let mut end = i
+			for end < d.Reach.Len() && d.Reach[end].Path == path {
+				end = end + 1
+			}
+			if !hasPath(out, path) {
+				for f in d.Reach[i:end] {
+					out = out.Append(f)
+				}
+			}
+			i = end
 		}
 	}
 	out
