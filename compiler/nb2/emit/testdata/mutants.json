@@ -180,6 +180,46 @@
       "to": "\tlet sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindGlobal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})\n",
       "rule": "Type descriptors must be emitted with BindWeak so two objects link to one address (OneDescriptorPerType).",
       "killers": ["compiler/nb2/emit:EmitTypeDescOneDescriptorPerTypeLinksToOneAddress", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-rc-slice-drop-elems-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\tcallRt(c, e, \"ergo_rc_drop_elems\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})\n",
+      "to": "\t\tcallRt(c, e, \"ergo_rc_drop\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})\n",
+      "rule": "ODrop on a slice of counted elements must call ergo_rc_drop_elems so element references are dropped.",
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+    },
+    {
+      "name": "emit-rc-slice-share-elems-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitShareAt",
+      "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\trcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
+      "to": "\t\tcallRt(c, e, \"ergo_rc_share\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})\n",
+      "rule": "OShare on a slice of counted elements must walk elements through ergo_desc_share.",
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+    },
+    {
+      "name": "emit-rc-union-tag-check-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\t\t\tloadTo(*c, e, t0, v, baseOff, 1, false)\n\t\t\te.CompareImm(t0, vi)\n\t\t\te.JumpIf(objfmt.CondNe, nextV)\n",
+      "to": "\t\t\tloadTo(*c, e, t0, v, baseOff, 1, false)\n\t\t\te.CompareImm(t0, vi)\n",
+      "rule": "ODrop on a counted union must dispatch on the 1-byte tag so uncounted variants are never dropped as pointers.",
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+    },
+    {
+      "name": "emit-rc-isunique-always-false",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "EmitIsUnique",
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap) {\n",
+      "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices and maps.",
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     }
   ]
 }

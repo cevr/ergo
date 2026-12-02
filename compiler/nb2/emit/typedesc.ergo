@@ -579,7 +579,7 @@ law TypeDescLayoutMatchesRuntime() {
 	let vInt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VInt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VInt"})
 	let vStr = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VStr", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VStr"})
 	let badUnion = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "BadU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vInt, vStr}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.BadU"})
-	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}}
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0})
 	let sI16 = TypeDescSym(&c, i16) catch { case NotEmitted: return false }
 	let sSlStr = TypeDescSym(&c, slStr) catch { case NotEmitted: return false }

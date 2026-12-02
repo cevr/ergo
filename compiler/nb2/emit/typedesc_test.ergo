@@ -104,7 +104,7 @@ test EmitTypeDescSliceAndMapLiveBlocksZero {
 	let vStr = mkRecType(&t, "StrVal", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
 	let valUnion = mkUnionType(&t, "ValU", []int{vEmpty, vStr})
 	let mapRecU = mir.MapOf(&t, keyRec, valUnion)
-	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}}
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0}
 	let mut c = newCtx(p)
 	let dStr = TypeDescSym(&c, mir.TString) catch {
@@ -371,7 +371,7 @@ test EmitTypeDescOneDescriptorPerTypeLinksToOneAddress {
 		mir.Field{Name: "N", T: mir.TInt, Off: 0},
 		mir.Field{Name: "S", T: mir.TString, Off: 0},
 	})
-	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}}
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0}
 
 	// Object A emits weak ergo.desc.<hex> and get_a() returning its address.
