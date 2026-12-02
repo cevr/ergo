@@ -1,1 +1,2 @@
 cloorder CALL/MIR: a function value of type func(int) int fails Miss | Busy bound to functions failing Busy | Miss or Busy reads the callee's own failure index as the type's union tag (Go 10924749, native 10873686); function value types carry no failset (found-iface.md)
+closlate MIR/front: a closure captures a local's value, so a write by the enclosing function after the capture is not seen (Go 55068, native 19029); fromcheck/closures.ergo refuses only writes inside the closure (found-closure.md)
