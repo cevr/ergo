@@ -447,19 +447,28 @@ func FuncOf(t mut Table, params []int, result int, fallible bool) int {
 
 // LayoutKey is the layout of type i alone: two types of one layout (two
 // newtypes of uint32) have one layout key, so a generic instance keyed by
-// it is shared.
-func LayoutKey(t Table, i int) string {
+// it is shared. Recursive types break cycles by relative depth so
+// structurally equal recursive records still share one key.
+func LayoutKey(t Table, i int) string { layoutKey(t, i, []int{}) }
+
+func layoutKey(t Table, i int, seen []int) string {
+	for j, s in seen {
+		if s == i {
+			return "@\(seen.Len()-j)"
+		}
+	}
 	let ty = t.Types[i]
 	let k = ty.Kind
+	let next = seen.Append(i)
 	if k == KRecord || k == KTuple {
 		let mut parts = []string{}
 		for f in ty.Fields {
-			parts = parts.Append(LayoutKey(t, f.T))
+			parts = parts.Append(layoutKey(t, f.T, next))
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	}
 	if k == KSlice {
-		return "[]" + LayoutKey(t, ty.Elem)
+		return "[]" + layoutKey(t, ty.Elem, next)
 	}
 	if k == KInt || k == KUint || k == KBool {
 		return "i\(ty.Size)"
