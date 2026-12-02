@@ -54,26 +54,28 @@ func uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 }
 
 // shortFloat is the shortest d * 10^p that reads back as m * 2^e, m
-// left-justified (its high bit set): the digits d and the exponent p.
-// As Go's, the two normal cases keep z a constant (11) so their shifts
-// are constant; only a subnormal shifts by a computed z.
-func shortFloat(m uint64, e int) (uint64, int) {
+// left-justified (its high bit set), for a float of mantBits mantissa
+// bits whose least normal exponent is minExp (52 and -1085 for float64,
+// 23 and -189 for float32, as Go's shortFloat[F]): the digits d and the
+// exponent p. A subnormal widens z by its distance below minExp.
+func shortFloat(m uint64, e int, mantBits int, minExp int) (uint64, int) {
 	let mut p = 0
 	let mut lo = uint64(0)
 	let mut hi = uint64(0)
 	let mut odd = uint64(0)
-	if m == uint64(1)<<uint64(63) && e > -1085 {
-		p = -skewed(e + 11)
-		lo = m - (uint64(1) << uint64(9))
-		hi = m + (uint64(1) << uint64(10))
-		odd = (m >> uint64(11)) & uint64(1)
-	} else if e >= -1085 {
-		p = -log10Pow2(e + 11)
-		lo = m - (uint64(1) << uint64(10))
-		hi = m + (uint64(1) << uint64(10))
-		odd = (m >> uint64(11)) & uint64(1)
+	let z0 = 63 - mantBits
+	if m == uint64(1)<<uint64(63) && e > minExp {
+		p = -skewed(e + z0)
+		lo = m - (uint64(1) << uint64(z0-2))
+		hi = m + (uint64(1) << uint64(z0-1))
+		odd = (m >> uint64(z0)) & uint64(1)
+	} else if e >= minExp {
+		p = -log10Pow2(e + z0)
+		lo = m - (uint64(1) << uint64(z0-1))
+		hi = m + (uint64(1) << uint64(z0-1))
+		odd = (m >> uint64(z0)) & uint64(1)
 	} else {
-		let z = 11 + (-1085 - e)
+		let z = z0 + (minExp - e)
 		p = -log10Pow2(e + z)
 		lo = m - (uint64(1) << uint64((z-1)&63))
 		hi = m + (uint64(1) << uint64((z-1)&63))

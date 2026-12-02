@@ -241,6 +241,24 @@
       "to": "        int64_t c = ergo_std_grown(s.cap, need);",
       "rule": "Appending to a non-unique slice with room (n <= cap - len) copies into a fresh block of the same capacity rather than growing early.",
       "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "desc-drop-closure-plain-bytes",
+      "origin": "wf10 NB2-EMIT-DESC r8",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "        case ERGO_REF_CLOSURE:\n            ergo_closure_drop(w);\n            break;",
+      "to": "        case ERGO_REF_CLOSURE:\n            ergo_rc_drop(w, NULL);\n            break;",
+      "rule": "ERGO_REF_CLOSURE in a descriptor must drop the closure via ergo_closure_drop so its counted captures do not leak.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "desc-share-closure-skips-captures",
+      "origin": "wf10 NB2-EMIT-DESC r8",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "        case ERGO_REF_CLOSURE:\n            any |= ergo_closure_share(w);\n            break;",
+      "to": "        case ERGO_REF_CLOSURE:\n            any |= desc_share_cell(w, NULL);\n            break;",
+      "rule": "ERGO_REF_CLOSURE in a descriptor must share the closure via ergo_closure_share so nested captures are marked shared.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
     }
   ]
 }
