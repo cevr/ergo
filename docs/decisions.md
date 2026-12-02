@@ -855,6 +855,8 @@ The owner further clarified that machine steps must be allowed to be effectful. 
 
 The canonical no-value contract is `void`: the `void` type and bare `void` expression describe successful completion without an information-bearing result. Empty parameter and argument lists remain `()`, while `()` is rejected as a type or expression so no-value syntax cannot be confused with grouping or calls. `void` is not absence, `never`, nil, null, or a backend sentinel; `Option<void>` retains its `Some`/`None` distinction. The Go target may use a zero-size carrier in value positions, but that representation does not change the source contract.
 
+**Superseded (orchestrator ruling, 2026-12-02, SPEC-STOCKTAKE):** `void` is not in the language: neither parser reads it as a word, and it is an ordinary name. The unit type has no spelling in source. A function with no result writes no result type (`func f() fails E`), and `()` is only an empty parameter or argument list.
+
 ### Status and pending-ticket clauses moved from NORTH_STAR
 
 NORTH_STAR.md held these clauses inside principle sections. Each is a status, a receipt or a pending ticket for one feature; the principle around it stays in NORTH_STAR.md.
