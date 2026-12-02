@@ -33,6 +33,18 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
 		return capRef{key: pb.paths[at] + "." + name, at: at, name: name}
 	}
+	// A row variable (needs R) and wired[P] stand for capabilities an
+	// instance names: one value, a bundle of them the caller packs.
+	if k == store.KParam {
+		return capRef{key: "row:P\(store.ArgOf(s, t))", at: at, name: ""}
+	}
+	if k == store.KWiredNeeds {
+		let p = store.OperandsOf(s, t)[0]
+		if store.KindOfType(s, p) != store.KParam {
+			return refuse("capability: wired[T] of a concrete T (an instance packs it)")
+		}
+		return capRef{key: "wired:P\(store.ArgOf(s, p))", at: at, name: ""}
+	}
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
 		if name == "" {
@@ -50,6 +62,9 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 // signature (in the pool of c's package); none for an authority (a type
 // of no fields).
 func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
+	if c.name == "" {
+		return []expr.Field{}
+	}
 	let d = try typedAt(pb, c.at)
 	for r in d.K.Recs {
 		if r.Name == c.name {
@@ -98,60 +113,22 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 }
 
 // capParams adds the capabilities of the needs row (of fb's package) as
-// parameters after the function's own, in capSlots' order.
+// parameters after the function's own.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
-	for c in try capSlots(pb, fb.pkg, row, fb.subst) {
-		let l = newLocal(fb, c.t)
+	let s = fb.d.S
+	if store.KindOfType(s, row) != store.KRow {
+		return
+	}
+	for t in store.OperandsOf(s, row) {
+		let c = try capOf(pb, fb.pkg, t)
+		let l = newLocal(fb, try capType(pb, c))
 		fb.caps = fb.caps.Put(c.key, l)
 		fb.params = fb.params + 1
 	}
 }
 
-// capSlot is a capability a needs row passes: its key and its type.
-type capSlot { key string, t int }
-
-// capSlots is the capabilities of the needs row (of package at's pool,
-// its type parameters standing for subst), each once, ordered by key so
-// a caller and its callee agree whatever order the row was written in.
-// A row parameter (needs R) stands for its argument's capabilities: an
-// instance's row argument is rowArg of their types; none when the body is
-// lowered uninstantiated.
-func capSlots(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
-	let s = (try typedAt(pb, at)).S
-	let mut out = []capSlot{}
-	for t in capMembers(s, row) {
-		let mut got = []capSlot{}
-		if store.KindOfType(s, t) == store.KParam {
-			let i = store.ArgOf(s, t)
-			if i < subst.Len() {
-				for e in rowElems(pb, subst[i]) {
-					let key = pb.tab.Types[e].Key
-					if pb.tab.Types[e].Kind != mir.KCap || !strings.HasPrefix(key, "cap:") {
-						return refuse("capability: a row argument holding \(pb.tab.Types[e].Name)")
-					}
-					got = got.Append(capSlot{key: key[4:key.Len()], t: e})
-				}
-			}
-		} else {
-			let c = try capOf(pb, at, t)
-			got = got.Append(capSlot{key: c.key, t: try capType(pb, c)})
-		}
-		for g in got {
-			let mut j = 0
-			for j < out.Len() && out[j].key < g.key {
-				j = j + 1
-			}
-			if j < out.Len() && out[j].key == g.key {
-				continue
-			}
-			out = out.Slice(0, j).Append(g).Concat(out.Slice(j, out.Len()))
-		}
-	}
-	out
-}
-
-// capMembers is the members of the needs row, a nested row's (an alias
-// of a row) in place, each once.
+// capMembers is the members of the row, a nested row's (an alias of a
+// row) in place, each once.
 func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let mut out = []dense.ID[store.TKey]{}
 	if store.KindOfType(s, row) != store.KRow {
@@ -168,12 +145,16 @@ func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] 
 	out
 }
 
-// capArgs is the caller's capability of each of a callee's needs row (of
-// package at's pool, the callee's type parameters standing for subst),
-// in capSlots' order.
-func capArgs(pb mut Pb, fb mut Fb, at int, row dense.ID[store.TKey], subst []int) []int fails Refused {
+// capArgs is the caller's capability of each member of a callee's needs
+// row (of fb's package's pool), in the row's order.
+func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[store.TKey]) []int fails Refused {
+	let s = fb.d.S
 	let mut out = []int{}
-	for c in try capSlots(pb, at, row, subst) {
+	if store.KindOfType(s, row) != store.KRow {
+		return out
+	}
+	for t0 in store.OperandsOf(s, row) {
+		let c = try instMember(pb, fb, t0, inst)
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
 			out = out.Append(l.Value)
@@ -182,6 +163,33 @@ func capArgs(pb mut Pb, fb mut Fb, at int, row dense.ID[store.TKey], subst []int
 		}
 	}
 	out
+}
+
+// instMember is the needs-row member t of a generic callee's signature
+// (its type parameters Param(i)) as the caller sees it: a row variable or
+// wired[P] names the instance's argument i, which must be one of the
+// caller's own (a concrete one is packed by the instance, POLY's). With
+// inst empty, t is in the caller's own frame.
+func instMember(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store.TKey]) capRef fails Refused {
+	let s = fb.d.S
+	let k = store.KindOfType(s, t)
+	if inst.Len() == 0 || k != store.KParam && k != store.KWiredNeeds {
+		return try capOf(pb, fb.pkg, t)
+	}
+	let p = if k == store.KParam { t } else { store.OperandsOf(s, t)[0] }
+	let i = store.ArgOf(s, p)
+	if store.KindOfType(s, p) != store.KParam || i >= inst.Len() {
+		return refuse("capability: a generic callee's row of no instance argument")
+	}
+	let mut a = inst[i]
+	if k == store.KParam && store.KindOfType(s, a) == store.KRow && store.OperandsOf(s, a).Len() == 1 {
+		a = store.OperandsOf(s, a)[0]
+	}
+	if store.KindOfType(s, a) != store.KParam {
+		return refuse("capability: a generic callee's row bound to concrete capabilities (the instance packs them)")
+	}
+	let pre = if k == store.KParam { "row" } else { "wired" }
+	capRef{key: pre + ":P\(store.ArgOf(s, a))", at: fb.pkg, name: ""}
 }
 
 // capCall is the call n of operation op of the capability the checker

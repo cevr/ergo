@@ -268,6 +268,7 @@ type rcHeap {
 	drops   int,
 	inPlace int,
 	errors  []string,
+	globals []rv,
 }
 
 type rcResult {
@@ -303,7 +304,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1267,6 +1268,32 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
+			continue
+		}
+		if op == mir.OGlobal {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = dupVal(h, f.Locals[ins.D], h.globals[ins.A], ctx)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSetGlobal {
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "setglobal-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
+					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
+					lrefs[ins.B] = lrefs[ins.B] - 1
+					if lrefs[ins.B] == 0 {
+						lrefs[ins.B] = -1
+					}
+				}
+			}
+			dropVal(h, h.p.Globals[ins.A], h.globals[ins.A], ctx)
+			h.globals[ins.A] = ls[ins.B]
 			continue
 		}
 		if op == mir.OMove {
@@ -2637,11 +2664,25 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
 	let f = p.Funcs[fi]
-	let mut rargs = []rv{}
-	for i, a in args {
-		rargs = rargs.Append(toRV(&h, f.Locals[i], a))
+	for t in p.Globals {
+		h.globals = h.globals.Append(zeroRV(p.Types, t))
 	}
-	let r = callRC(&h, fi, rargs)
+	let mut r = rcResult{kind: RValue, v: rvZero(), fail: -1, msg: "", muts: []rv{}}
+	if fi == p.Entry {
+		for ii in p.Inits {
+			r = callRC(&h, ii, []rv{})
+			if r.kind != RValue {
+				break
+			}
+		}
+	}
+	if r.kind == RValue {
+		let mut rargs = []rv{}
+		for i, a in args {
+			rargs = rargs.Append(toRV(&h, f.Locals[i], a))
+		}
+		r = callRC(&h, fi, rargs)
+	}
 	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg, Muts: []V{}}
 	if r.kind == RValue {
 		if f.Result != mir.TUnit {
@@ -2666,6 +2707,11 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 	}
 	if slices.Contains(f.MutArgs, true) {
 		res = Result{..res, Muts: muts}
+	}
+	for k, t in p.Globals {
+		if r.kind != RDefect {
+			dropVal(&h, t, h.globals[k], "exit:global")
+		}
 	}
 	let stats = RCStats{
 		LiveCells:   h.live,

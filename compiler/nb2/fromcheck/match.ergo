@@ -1,6 +1,8 @@
+import compiler/check/bind
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import option
 
 // listValue is the value of a statement list (a case's or an arm's body):
 // its last statement's, as want.
@@ -75,6 +77,8 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 			fb.vars = fb.vars.Put(pnodeIx(fb, ap.Name), b)
 		}
 		return inner
+	case syntax.CompositeLit as cl:
+		return try fieldsTest(pb, fb, cl, s, no)
 	case _:
 	}
 	let name = patName(fb, p)
@@ -115,6 +119,59 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	emit(fb, ins(mir.OBranch, -1, c, hit, no))
 	label(fb, hit)
 	s
+}
+
+// fieldsTest is the test of a type pattern with field patterns
+// (Some{Value: v}, Full{S: Plan, N: n}) on the subject s: the type's test,
+// then each field's pattern on the field; a name the checker made a binder
+// binds the field. It gives the matched record.
+func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int fails Refused {
+	let tr = fb.p.Tree
+	let ty = match dense.Unpack(cl.Type) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return refuse("match: a field pattern with no type")
+	}
+	let r = if pb.tab.Types[fb.locals[s]].Kind == mir.KRecord { s } else { try patTest(pb, fb, ty, s, no) }
+	let rt = fb.locals[r]
+	if pb.tab.Types[rt].Kind != mir.KRecord {
+		return refuse("match: field patterns on a \(pb.tab.Types[rt].Name)")
+	}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		let (fi, sub) = match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			(try fieldIndex(pb, fb, rt, text(fb, kv.Key)), kv.Value)
+		case _:
+			(i, e)
+		}
+		if fi >= pb.tab.Types[rt].Fields.Len() {
+			return refuse("match: too many field patterns")
+		}
+		if text(fb, sub) == "_" {
+			continue
+		}
+		let fl = newLocal(fb, pb.tab.Types[rt].Fields[fi].T)
+		emit(fb, ins(mir.OField, fl, r, fi, -1))
+		let binder = match syntax.ViewOf(tr, sub) {
+		case syntax.Name:
+			match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, sub)) {
+			case bind.NotUse:
+				true
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if binder {
+			fb.vars = fb.vars.Put(pnodeIx(fb, sub), fl)
+		} else {
+			let _ = try patTest(pb, fb, sub, fl, no)
+		}
+	}
+	r
 }
 
 // matchValue lowers a match: each case's patterns tested in order, the
