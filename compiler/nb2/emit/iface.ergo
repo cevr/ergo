@@ -109,6 +109,31 @@ func EmitIfaceData[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 // or buffer). A nil interface, nil method table, or nil method slot
 // raises Go's nil-deref defect.
 func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int) fails NotEmitted {
+	try emitIfaceCallFails[E](c, e, dst, ifaceLocal, methodIdx, args, false, -1, -1)
+}
+
+// ifaceFailShape is the fallible interface convention's shape (touched
+// for E1): the failure tag in rets[0], the value or the failure payload
+// always in a buffer as large as the result and every failure of the
+// handler's union u (-1: none handled, the result alone).
+func ifaceFailShape(t mir.Table, result int, u int) RetShape {
+	let mut size = t.Types[result].Size
+	if u >= 0 {
+		for v in t.Types[u].Variants {
+			if t.Types[v].Size > size {
+				size = t.Types[v].Size
+			}
+		}
+	}
+	RetShape{Fails: true, Size: size, Regs: false}
+}
+
+// emitIfaceCallFails is EmitIfaceCall; a fallible operation's call
+// (touched for E1) then branches as callInternal does: no failure, the
+// value from the buffer; a failure, its tag less one and its payload into
+// the handler's union local fu and on to mir label fl (a defect when the
+// call has no handler).
+func emitIfaceCallFails[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int, fallible bool, fl int, fu int) fails NotEmitted {
 	let iTy = try rcCheckLocal(*c, "ifacecall", ifaceLocal)
 	let it = c.P.Types.Types[iTy]
 	if it.Kind != mir.KCap || it.Size != 16 {
@@ -122,7 +147,7 @@ func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 		ps = ps.Append(try rcCheckLocal(*c, "ifacecall", x))
 	}
 	let resTy = if dst >= 0 { try rcCheckLocal(*c, "ifacecall", dst) } else { mir.TUnit }
-	let s = shapeOf(c.P.Types, resTy, []int{})
+	let s = if fallible { ifaceFailShape(c.P.Types, resTy, fu) } else { shapeOf(c.P.Types, resTy, []int{}) }
 	let (slots, area) = planOf(c.P.Types, ps, 1, c.regs.args.Len())
 	let t0 = scratch(*c, 0)
 	let fnReg = scratch(*c, 1)
@@ -159,11 +184,41 @@ func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 	}
 	loadTo(*c, e, c.regs.args[0], ifaceLocal, 8, 8, false)
 	e.CallReg(fnReg)
+	let mut failAt = uint32(0)
+	if fallible {
+		failAt = e.Label()
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondNe, failAt)
+	}
 	if dst >= 0 {
 		try takeResult(c, e, dst, 0, typeOf(*c, dst).Size, s, 0, area)
 	}
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	if fallible {
+		let done = e.Label()
+		e.Jump(done)
+		e.Place(failAt)
+		if fl < 0 || fu < 0 {
+			defect(c, e, "panic: unhandled failure")
+		} else {
+			let u = typeOf(*c, fu)
+			e.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)
+			storeFrom(*c, e, fu, 0, c.regs.rets[0], 1)
+			let mut cap = 0
+			for v in u.Variants {
+				if c.P.Types.Types[v].Size > cap {
+					cap = c.P.Types.Types[v].Size
+				}
+			}
+			try takeResult(c, e, fu, u.PayloadOff, cap, s, 0, area)
+			if total > 0 {
+				e.ArithImm(objfmt.ArithAdd, sp, total)
+			}
+			e.Jump(label(*c, fl))
+		}
+		e.Place(done)
 	}
 }
 
@@ -185,21 +240,25 @@ func ifaceResolveFuncRef(f mir.Func, local int) int {
 // under call.ergo's internal call convention, unboxing the concrete
 // receiver of type srcTy from box+0 into its register or stack slot,
 // forwarding own parameters (register or stack), calling c.P.Funcs[fi],
-// and forwarding any stack result buffer back to the caller.
-func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
+// and forwarding any stack result buffer back to the caller. For a
+// fallible operation (touched for E1) the thunk answers by the fallible
+// interface convention: rets[0] the failure tag (0: none; a method that
+// cannot fail gives 0), the value or failure payload in the caller's
+// buffer, never in registers (ifaceFailShape).
+func ifaceMethodThunk(c mut Ctx, srcTy int, fi int, fallible bool) uint32 fails NotEmitted {
 	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
 		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
 	}
 	let callee = c.P.Funcs[fi]
-	if callee.Fails.Len() > 0 {
-		return refuse(*c, "ifacemake", "fallible interface method \(callee.Name) (failset ABI)")
+	if callee.Fails.Len() > 0 && !fallible {
+		return refuse(*c, "ifacemake", "fallible method \(callee.Name) for an operation that cannot fail")
 	}
 	if callee.Params < 1 {
 		return refuse(*c, "ifacemake", "interface method \(callee.Name) has no receiver parameter")
 	}
 	let tab = c.P.Types
 	let st = tab.Types[srcTy]
-	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash))"
+	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash))\(if fallible { ".f" } else { "" })"
 	let prev = tdFindSym(c.Obj, name)
 	if prev >= 0 {
 		return uint32(prev)
@@ -277,6 +336,14 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
 			a.Store(t, fr, 16+inArea+off, w)
 			off = off + w
 		}
+	} else if fallible {
+		let first = if s.Fails { 1 } else { 0 }
+		for w in 0..words(s.Size) {
+			a.Store(c.regs.rets[first+w], fr, 16+inArea+8*w, 8)
+		}
+	}
+	if fallible && !s.Fails {
+		a.MoveImm(c.regs.rets[0], uint64(0))
 	}
 	if total > 0 {
 		a.ArithImm(objfmt.ArithAdd, sp, total)
@@ -294,22 +361,17 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	let f = c.P.Funcs[c.fn]
 	let mut meths = []uint32{}
 	for k, x in ins.Xs {
-		if k < dt.Fields.Len() && strings.HasSuffix(c.P.Types.Types[dt.Fields[k].T].Key, "!") {
-			return refuse(*c, "ifacemake", "fallible interface operation \(dt.Fields[k].Name) (failset ABI)")
-		}
+		let fallible = k < dt.Fields.Len() && strings.HasSuffix(c.P.Types.Types[dt.Fields[k].T].Key, "!")
 		let fi = ifaceResolveFuncRef(f, x)
 		if fi < 0 {
 			return refuse(*c, "ifacemake", "method local \(x) is not a static OFuncRef")
 		}
-		meths = meths.Append(try ifaceMethodThunk(c, srcTy, fi))
+		meths = meths.Append(try ifaceMethodThunk(c, srcTy, fi, fallible))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
 }
 
 func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
-	if ins.B >= 0 {
-		return refuse(*c, "ifacecall", "fallible OIfaceCall (failset ABI)")
-	}
 	let iTy = try rcCheckLocal(*c, "ifacecall", ins.A)
 	let it = c.P.Types.Types[iTy]
 	if it.Kind != mir.KCap || it.Size != 16 {
@@ -324,10 +386,8 @@ func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	if idx < 0 {
 		return refuse(*c, "ifacecall", "interface \(it.Name) has no operation \(ins.S)")
 	}
-	if strings.HasSuffix(c.P.Types.Types[it.Fields[idx].T].Key, "!") {
-		return refuse(*c, "ifacecall", "fallible OIfaceCall \(ins.S) (failset ABI)")
-	}
-	try EmitIfaceCall[E](c, e, ins.D, ins.A, idx, ins.Xs)
+	let fallible = strings.HasSuffix(c.P.Types.Types[it.Fields[idx].T].Key, "!")
+	try emitIfaceCallFails[E](c, e, ins.D, ins.A, idx, ins.Xs, fallible, ins.B, ins.C)
 }
 
 // emitIface dispatches MIR's FIface family (OIfaceMake, OIfaceIs,
