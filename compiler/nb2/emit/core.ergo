@@ -96,6 +96,10 @@ let staticFlag = 2
 // ret returns local v (-1: no value) in the result registers, a word to
 // a register, and closes the frame.
 func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	if retNeedsCall(*c) {
+		try callRet(c, e, v)
+		return
+	}
 	if v >= 0 {
 		let lt = typeOf(*c, v)
 		let n = words(lt.Size)

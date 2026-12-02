@@ -4,14 +4,33 @@ import compiler/objfmt
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
 // p's entry: a func main() exits 0; a Main(argc int) int or string runs
 // on C's argc and writes its result and a newline to standard output, as
-// the oracle's Go route prints it, and exits 0.
-func Executable(p mir.Program) []byte fails NotEmitted {
+// the oracle's Go route prints it, and exits 0. It links no runtime: a
+// program that calls compiler/nativert is refused at the link (Linked).
+func Executable(p mir.Program) []byte fails NotEmitted { try Linked(p, [][]byte{}) }
+
+// Linked is Executable linked with rt, compiler/nativert's freestanding
+// runtime (nativert.Freestanding()) compiled to objects: its start runs
+// ergo_rt_init before main, and main flushes held standard output before
+// it returns. An empty rt links p alone, with objfmt's start.
+func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	let withRt = rt.Len() > 0
 	let mut c = newCtx(p)
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	if withRt {
+		let raw = c.defectAt
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut a = objfmt.NewAmd64Asm()
+		flushThenDefect(&c, &a, raw)
+		try place(&c, &a, c.defectAt)
+	}
 	let mut syms = []uint32{}
 	for i, f in p.Funcs {
 		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	let caps = try capturesOf(c, p)
+	for i, n in caps {
+		syms = syms.Append(if n < 0 { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
 	}
 	c.fnSyms = syms
 	for fi in 0..p.Funcs.Len() {
@@ -19,24 +38,69 @@ func Executable(p mir.Program) []byte fails NotEmitted {
 		try emitFunc(&c, &a, fi)
 		try place(&c, &a, c.fnSyms[fi])
 	}
+	for fi, n in caps {
+		if n >= 0 {
+			c.fn = fi
+			let mut a = objfmt.NewAmd64Asm()
+			try thunkOf(&c, &a, fi, n)
+			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
+		}
+	}
 	c.fn = p.Entry
 	let mut a = objfmt.NewAmd64Asm()
-	try entryMain(&c, &a)
+	try entryMain(&c, &a, withRt)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	try place(&c, &a, mainAt)
 	let prog = objfmt.WriteELF64(c.Obj) catch {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
 	}
-	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
 	}
-	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}, objfmt.DevStartSym) catch {
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
 		return refuse(c, "link", n.Op+": "+n.Reason)
 	}
 	l.Image
+}
+
+// capturesOf is, for each function of p, how many captures its closures
+// take (an OFuncRef's none), or -1 when no closure is made of it; fnSyms
+// holds the thunk of function i at p.Funcs.Len() + i.
+func capturesOf(c Ctx, p mir.Program) []int fails NotEmitted {
+	let mut caps = []int{}
+	for _ in p.Funcs {
+		caps = caps.Append(-1)
+	}
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OClosure || ins.Op == mir.OFuncRef {
+				let n = if ins.Op == mir.OClosure { ins.Xs.Len() } else { 0 }
+				if caps[ins.A] >= 0 && caps[ins.A] != n {
+					return refuse(c, "closure", "function \(p.Funcs[ins.A].Name) closed over \(caps[ins.A]) and \(n) captures")
+				}
+				caps[ins.A] = n
+			}
+		}
+	}
+	caps
+}
+
+// flushThenDefect writes the defect routine of a program linked with
+// the runtime: standard output it holds is written first, as Go's
+// output reaches the host before a panic's report, then raw's report.
+func flushThenDefect[E objfmt.Emitter](c mut Ctx, e mut E, raw uint32) {
+	let r = c.regs
+	e.Enter(uint32(16))
+	e.Store(r.args[0], r.frame, -8, 8)
+	e.Store(r.args[1], r.frame, -16, 8)
+	e.Call(rtSym(c, "ergo_stdout_flush"))
+	e.Load(r.args[0], r.frame, -8, 8, false)
+	e.Load(r.args[1], r.frame, -16, 8, false)
+	e.Call(raw)
+	e.Trap()
 }
 
 // place finishes e and defines the reserved symbol sym over its code.
@@ -60,8 +124,9 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0xe7, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xf4}
 
 // entryMain is the C-ABI main(argc, argv, envp): it calls the entry with
-// argc as it arrived and writes an int or string result.
-func entryMain[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
+// argc as it arrived, flushes the runtime's held standard output when
+// the runtime is linked, and writes an int or string result.
+func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
 	let isMain = f.Params == 0 && rt.Kind == mir.KUnit
@@ -70,9 +135,26 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 	if !isMain && !isInt && !isStr {
 		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string")
 	}
-	e.Enter(uint32(32))
+	if f.Fails.Len() > 0 && !isMain {
+		return refuse(*c, "entry", "a Main(argc) that fails")
+	}
+	let s = shapeOf(c.P.Types, f.Result, f.Fails)
+	e.Enter(uint32(48))
+	if bufBytes(s) > 0 {
+		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
+	}
 	e.Call(c.fnSyms[c.P.Entry])
+	if flush {
+		e.Store(c.regs.rets[0], c.regs.frame, -40, 8)
+		e.Store(c.regs.rets[1], c.regs.frame, -48, 8)
+		e.Call(rtSym(c, "ergo_stdout_flush"))
+		e.Load(c.regs.rets[0], c.regs.frame, -40, 8, false)
+		e.Load(c.regs.rets[1], c.regs.frame, -48, 8, false)
+	}
 	let write = c.Obj.EnsureUndefSym("write")
+	if f.Fails.Len() > 0 {
+		try failReport(c, e, f, s, write)
+	}
 	if isStr {
 		e.Move(c.regs.args[2], c.regs.rets[1])
 		e.Move(c.regs.args[1], c.regs.rets[0])
@@ -86,16 +168,16 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 		e.MoveImm(c.regs.args[0], uint64(1))
 		e.Call(write)
 	} else if isInt {
-		writeInt(e, c.regs, write)
+		writeInt(e, c.regs, write, 1, true, true)
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
-	e.Leave(uint32(32))
+	e.Leave(uint32(48))
 }
 
-// writeInt writes the signed integer in RetReg(0) in decimal and a
-// newline to standard output, its digits built backwards in the frame's
-// 32 bytes below the frame register.
-func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32) {
+// writeInt writes the integer in RetReg(0), signed or not, in decimal
+// and, when newline, a newline to file fd, its digits built backwards in
+// the 32 bytes below the frame register.
+func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32, fd int, newline bool, signed bool) {
 	let x = r.rets[0]
 	let neg = r.tmps[0]
 	let p = r.tmps[1]
@@ -103,15 +185,20 @@ func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32) {
 	let digit = r.args[3]
 	let q = r.args[4]
 	e.MoveImm(neg, uint64(0))
-	e.CompareImm(x, 0)
-	let pos = e.Label()
-	e.JumpIf(objfmt.CondGe, pos)
-	e.MoveImm(neg, uint64(1))
-	e.Unary(objfmt.UnaryNeg, x)
-	e.Place(pos)
-	e.AddrOf(p, r.frame, -1)
-	e.MoveImm(digit, uint64(10))
-	e.Store(digit, p, 0, 1)
+	if signed {
+		e.CompareImm(x, 0)
+		let pos = e.Label()
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
+	e.AddrOf(p, r.frame, 0)
+	if newline {
+		e.ArithImm(objfmt.ArithSub, p, 1)
+		e.MoveImm(digit, uint64(10))
+		e.Store(digit, p, 0, 1)
+	}
 	e.MoveImm(ten, uint64(10))
 	let loop = e.Label()
 	e.Place(loop)
@@ -135,6 +222,136 @@ func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32) {
 	e.Move(r.args[2], r.frame)
 	e.Arith(objfmt.ArithSub, r.args[2], p)
 	e.Move(r.args[1], p)
-	e.MoveImm(r.args[0], uint64(1))
+	e.MoveImm(r.args[0], uint64(fd))
 	e.Call(write)
+}
+
+// failReport ends a func main that failed as runtime/v1's report does:
+// an os.Exit's Message (when not empty) and its Code as the status; any
+// other failure "error: Name{Label:value ...}" on standard error and
+// status 1. It falls through when the tag in RetReg(0) is 0. The payload
+// is in RetReg(1) or, for a buffer shape, at the stack register.
+func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32) fails NotEmitted {
+	let r = c.regs
+	let ok = e.Label()
+	e.CompareImm(r.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, ok)
+	e.Store(r.rets[0], r.frame, -40, 8)
+	let mut base = stackOf(*e)
+	let mut at = 0
+	if s.Regs {
+		e.Store(r.rets[1], r.frame, -48, 8)
+		base = r.frame
+		at = -48
+	}
+	let t = scratch(*c, 0)
+	for i, ft in f.Fails {
+		let ty = c.P.Types.Types[ft]
+		if ty.Kind != mir.KRecord {
+			return refuse(*c, "entry", "main fails with \(ty.Name), no record")
+		}
+		let next = e.Label()
+		e.Load(t, r.frame, -40, 8, false)
+		e.CompareImm(t, i+1)
+		e.JumpIf(objfmt.CondNe, next)
+		if ty.Key == "os.Exit" {
+			try exitReport(c, e, ty, base, at, write)
+		} else {
+			writeText(c, e, 2, "error: "+ty.Name+"{", write)
+			for j, fl in ty.Fields {
+				writeText(c, e, 2, (if j > 0 { " " } else { "" })+fl.Name+":", write)
+				try writeValue(c, e, fl.T, base, at+fl.Off, write)
+			}
+			writeText(c, e, 2, "}\n", write)
+			e.MoveImm(r.rets[0], uint64(1))
+		}
+		e.Leave(uint32(48))
+		e.Place(next)
+	}
+	e.Trap()
+	e.Place(ok)
+}
+
+// exitReport writes os.Exit's Message and a newline when it is not empty
+// and sets the status to its Code, or, for a Code outside 1..125 and
+// 129..192, writes why and sets 1.
+func exitReport[E objfmt.Emitter](c mut Ctx, e mut E, ty mir.Type, base uint8, at int, write uint32) fails NotEmitted {
+	let r = c.regs
+	let mut code = -1
+	let mut msg = -1
+	for fl in ty.Fields {
+		if fl.Name == "Code" {
+			code = fl.Off
+		} else if fl.Name == "Message" {
+			msg = fl.Off
+		}
+	}
+	if code < 0 || msg < 0 {
+		return refuse(*c, "entry", "os.Exit without Code and Message")
+	}
+	let quiet = e.Label()
+	e.Load(r.args[2], base, at+msg+8, 8, false)
+	e.CompareImm(r.args[2], 0)
+	e.JumpIf(objfmt.CondEq, quiet)
+	e.Load(r.args[1], base, at+msg, 8, false)
+	e.MoveImm(r.args[0], uint64(2))
+	e.Call(write)
+	writeText(c, e, 2, "\n", write)
+	e.Place(quiet)
+	let bad = e.Label()
+	let good = e.Label()
+	let x = r.rets[0]
+	e.Load(x, base, at+code, 8, true)
+	e.CompareImm(x, 1)
+	e.JumpIf(objfmt.CondLt, bad)
+	e.CompareImm(x, 125)
+	e.JumpIf(objfmt.CondLe, good)
+	e.CompareImm(x, 129)
+	e.JumpIf(objfmt.CondLt, bad)
+	e.CompareImm(x, 192)
+	e.JumpIf(objfmt.CondLe, good)
+	e.Place(bad)
+	writeText(c, e, 2, "error: os.Exit code ", write)
+	e.Load(x, base, at+code, 8, true)
+	writeInt(e, r, write, 2, false, true)
+	writeText(c, e, 2, " is outside 1..125 and 129..192\n", write)
+	e.MoveImm(x, uint64(1))
+	e.Place(good)
+}
+
+// writeText writes text to file fd.
+func writeText[E objfmt.Emitter](c mut Ctx, e mut E, fd int, text string, write uint32) {
+	e.AddrSym(c.regs.args[1], rodataText(c, text), uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(text.Len()))
+	e.MoveImm(c.regs.args[0], uint64(fd))
+	e.Call(write)
+}
+
+// writeValue writes the value of type ty at base+at to standard error as
+// Go's %v writes it: an integer in decimal, a bool, a string's bytes.
+func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int, write uint32) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let r = c.regs
+	if lt.Kind == mir.KInt || lt.Kind == mir.KUint {
+		e.Load(r.rets[0], base, at, lt.Size, lt.Kind == mir.KInt)
+		writeInt(e, r, write, 2, false, lt.Kind == mir.KInt)
+	} else if lt.Kind == mir.KString {
+		e.Load(r.args[1], base, at, 8, false)
+		e.Load(r.args[2], base, at+8, 8, false)
+		e.MoveImm(r.args[0], uint64(2))
+		e.Call(write)
+	} else if lt.Kind == mir.KBool {
+		let no = e.Label()
+		let done = e.Label()
+		e.Load(r.rets[0], base, at, 1, false)
+		e.CompareImm(r.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, no)
+		writeText(c, e, 2, "true", write)
+		e.Jump(done)
+		e.Place(no)
+		writeText(c, e, 2, "false", write)
+		e.Place(done)
+	} else {
+		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
+	}
 }

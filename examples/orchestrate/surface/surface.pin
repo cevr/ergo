@@ -181,6 +181,7 @@ cli session-report -agent string | input.Agent (json.Optional[string]) (optional
 cli session-report -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli session-report -ended string | input.Ended (json.Optional[string]) (optional)
 cli session-report -file string | input.File (json.Optional[string]) (optional)
+cli session-report -harness string | input.Harness (json.Optional[string]) (optional)
 cli session-report -head string | input.Head (json.Optional[string]) (optional)
 cli session-report -host string | input.Host (json.Optional[string]) (optional)
 cli session-report -model string | input.Model (json.Optional[string]) (optional)
@@ -436,6 +437,7 @@ mcp session-report agent {"type":"string"}
 mcp session-report commandID {"type":"string"} required
 mcp session-report ended {"type":"string"}
 mcp session-report file {"type":"string"}
+mcp session-report harness {"type":"string"}
 mcp session-report head {"type":"string"}
 mcp session-report host {"type":"string"}
 mcp session-report model {"type":"string"}

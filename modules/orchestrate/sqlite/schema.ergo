@@ -7,7 +7,7 @@ import sql
 import strconv
 
 // CurrentSchemaVersion is the SQLite schema version written and accepted by this package.
-let CurrentSchemaVersion = 7
+let CurrentSchemaVersion = 8
 
 func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	let uvRows = try queryTx("PRAGMA user_version", []sql.Value{})
@@ -146,7 +146,7 @@ func createTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
 	let ddl = "CREATE TABLE IF NOT EXISTS commands (command_id TEXT PRIMARY KEY, actor TEXT NOT NULL, at TEXT NOT NULL, payload_json TEXT NOT NULL, payload_digest TEXT NOT NULL);" +
 		"CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL, payload_digest TEXT NOT NULL, event_json TEXT NOT NULL);" +
 		"CREATE INDEX IF NOT EXISTS idx_events_command_id ON events (command_id);" +
-		"CREATE TABLE IF NOT EXISTS units (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, requires_json TEXT NOT NULL, lane TEXT, branch TEXT, status TEXT NOT NULL, head TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, owner TEXT NOT NULL DEFAULT 'unknown', law TEXT, round INTEGER NOT NULL DEFAULT 0, phase TEXT NOT NULL DEFAULT 'new', landed TEXT, PRIMARY KEY (repo, run, id));" +
+		"CREATE TABLE IF NOT EXISTS units (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, requires_json TEXT NOT NULL, lane TEXT, branch TEXT, status TEXT NOT NULL, head TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, owner TEXT NOT NULL DEFAULT 'unknown', law TEXT, round INTEGER NOT NULL DEFAULT 0, phase TEXT NOT NULL DEFAULT 'new', landed TEXT, kind TEXT NOT NULL DEFAULT 'work', result TEXT, PRIMARY KEY (repo, run, id));" +
 		"CREATE INDEX IF NOT EXISTS idx_units_repo_run_status ON units (repo, run, status, id);" +
 		"CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));" +
 		"CREATE INDEX IF NOT EXISTS idx_receipts_unit_head ON receipts (repo, run, unit_id, head, seq_order);" +
@@ -164,12 +164,13 @@ func createTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
 		"CREATE TABLE IF NOT EXISTS event_log (id INTEGER PRIMARY KEY, repo TEXT NOT NULL, run TEXT NOT NULL, kind TEXT NOT NULL, unit_id TEXT, summary TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL, source_key TEXT);" +
 		"CREATE INDEX IF NOT EXISTS idx_event_log_filter ON event_log (repo, run, kind, unit_id, id DESC);" +
 		"CREATE UNIQUE INDEX IF NOT EXISTS idx_event_log_source_key ON event_log (repo, run, source_key) WHERE source_key IS NOT NULL;" +
-		"CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, repo TEXT, run TEXT, unit_id TEXT, role TEXT, round INTEGER, parent TEXT, agent TEXT, model TEXT, host TEXT, started TEXT, ended TEXT, outcome TEXT, verdict TEXT, file TEXT, head TEXT, session_json TEXT NOT NULL);" +
+		"CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, repo TEXT, run TEXT, unit_id TEXT, role TEXT, round INTEGER, parent TEXT, agent TEXT, model TEXT, host TEXT, started TEXT, ended TEXT, outcome TEXT, verdict TEXT, file TEXT, head TEXT, session_json TEXT NOT NULL, harness TEXT, first_start TEXT);" +
 		"CREATE INDEX IF NOT EXISTS idx_sessions_unit ON sessions (repo, run, unit_id, id);" +
 		"CREATE INDEX IF NOT EXISTS idx_sessions_open ON sessions (host, id) WHERE ended IS NULL;" +
 		graphDDL +
 		"PRAGMA user_version = " + strconv.Itoa(CurrentSchemaVersion)
 	let _ = try execTx(ddl, []sql.Value{})
+	try graphColumnsTx()
 }
 
 func execTx(stmt string, args []sql.Value) sql.Result fails orchestrate.StoreFailed needs sql.Tx {

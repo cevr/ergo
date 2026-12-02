@@ -13,9 +13,6 @@ func opName(op uint8) string {
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
-	if f.Fails.Len() > 0 {
-		return refuse(*c, "func", "a function that fails returns a tagged union (the call ABI, E3)")
-	}
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
@@ -31,6 +28,8 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		let mut fam = mir.Family(ins.Op)
 		if ins.Op == mir.OStr {
 			fam = mir.FCore
+		} else if ins.Op == mir.OFail {
+			fam = mir.FCall
 		}
 		if ins.Op == mir.OBin && ins.A >= 0 {
 			let ak = typeOf(*c, ins.A).Kind
