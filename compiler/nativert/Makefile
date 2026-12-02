@@ -17,6 +17,9 @@ STD_SRCS = ergo_std.c
 # Type descriptors, maps and slices of any element type (NB2-RT), over std's
 # growth rule; their laws are ergo_map_test.c (make test-map).
 MAP_SRCS = ergo_desc.c ergo_map.c
+# sync.Ref's cell and the closure call it needs (NB2-EXTERN), over the
+# descriptors; its laws are ergo_ref_test.c (make test-ref).
+REF_SRCS = ergo_ref.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -48,7 +51,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-map-asan test-map-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -95,7 +98,19 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
-.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-ref test-ref-asan test-ref-freestanding
+
+test-ref: test-ref-asan test-ref-freestanding
+
+test-ref-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref_test.c -o ergo_ref_test_asan_bin
+	$(BOUND) ./ergo_ref_test_asan_bin
+	rm -f ergo_ref_test_asan_bin
+
+test-ref-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_ref_test.c -o ergo_ref_test_free_bin
+	./ergo_ref_test_free_bin
+	rm -f ergo_ref_test_free_bin
 
 test-map: test-map-asan test-map-freestanding
 

@@ -38,6 +38,7 @@ let framesC = embed.File[[]byte]("ergo_frames.c")
 let stdC = embed.File[[]byte]("ergo_std.c")
 let descC = embed.File[[]byte]("ergo_desc.c")
 let mapC = embed.File[[]byte]("ergo_map.c")
+let refC = embed.File[[]byte]("ergo_ref.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
@@ -65,7 +66,8 @@ func Headers() []Source {
 // and locks (ergo_thread.c), the allocator (thread-safe: a heap per
 // thread), the memory routines a C compiler may call, reference counting,
 // arenas, output and the defect report's frame walk, type descriptors,
-// maps and slices of any element type (ergo_desc.c, ergo_map.c), and std profile's
+// maps and slices of any element type (ergo_desc.c, ergo_map.c), sync.Ref's
+// cell and the closure call (ergo_ref.c), and std profile's
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls; a program that calls no
@@ -85,6 +87,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_std.c", Bytes: stdC},
 		Source{Name: "ergo_desc.c", Bytes: descC},
 		Source{Name: "ergo_map.c", Bytes: mapC},
+		Source{Name: "ergo_ref.c", Bytes: refC},
 		Source{Name: "ergo_profile.c", Bytes: profileC},
 		Source{Name: "ergo_sys_fs.c", Bytes: sysFsC},
 		Source{Name: "ergo_fs.c", Bytes: fsC},

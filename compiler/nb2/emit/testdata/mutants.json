@@ -536,9 +536,9 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "capLayout",
-      "from": "\tlet mut off = 16\n",
-      "to": "\tlet mut off = 8\n",
-      "rule": "A closure's captures start after its code and descriptor words (byte 16).",
+      "from": "\tlet mut off = 24\n",
+      "to": "\tlet mut off = 16\n",
+      "rule": "A closure's captures start after its code, boxed and descriptor words (byte 24).",
       "killers": [
         "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
       ]
@@ -577,6 +577,18 @@
       "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
       "killers": [
         "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-boxed-entry-missing",
+      "origin": "wf10 NB2-EXTERN CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "makeClosure",
+      "from": "\t\te.AddrSym(t, boxed, uint64(0))\n",
+      "to": "\t\te.MoveImm(t, uint64(0))\n",
+      "rule": "A closure of one argument that cannot fail names its boxed entry in word 1, which the runtime calls.",
+      "killers": [
+        "compiler/nb2/emit:TheRuntimeCallsClosures"
       ]
     },
     {

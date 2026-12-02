@@ -359,17 +359,18 @@ func takeResult[E objfmt.Emitter](c mut Ctx, e mut E, d int, off int, size int, 
 }
 
 // A closure is a cell of compiler/nativert's (ergo_rc_alloc): word 0 the
-// address of its function's thunk (thunkOf), word 1 the descriptor of
-// its captures (capDesc; 0 when none is counted), then from byte 16 its
-// captures laid out as their tuple. A function value (OFuncRef) is a
-// closure of none.
+// address of its function's thunk (thunkOf), word 1 its boxed entry
+// (boxedOf; 0 unless the closure takes one argument and cannot fail),
+// word 2 the descriptor of its captures (capDesc; 0 when none is
+// counted), then from byte 24 its captures laid out as their tuple. A
+// function value (OFuncRef) is a closure of none.
 
 // capLayout is the byte offset of each capture of types cs in a closure
-// cell, after the code and descriptor words, and the cell's payload
-// bytes.
+// cell, after the code, boxed and descriptor words, and the cell's
+// payload bytes.
 func capLayout(t mir.Table, cs []int) ([]int, int) {
 	let mut offs = []int{}
-	let mut off = 16
+	let mut off = 24
 	for x in cs {
 		let ct = t.Types[x]
 		off = roundTo(off, ct.Align)
@@ -380,7 +381,7 @@ func capLayout(t mir.Table, cs []int) ([]int, int) {
 }
 
 // capDesc is the descriptor symbol of the tuple of capture types cs, the
-// captures' value at byte 16 of a closure's cell, so the runtime can dup
+// captures' value at byte 24 of a closure's cell, so the runtime can dup
 // and drop them; 0 when no capture is counted, or when the descriptor is
 // refused (a captured function or capability: no descriptor ref kind
 // yet), and the captures are then never dropped.
@@ -404,7 +405,7 @@ func capDesc(c mut Ctx, cs []int) uint32 {
 
 // closureDropSym is the symbol of the local routine that drops a closure
 // cell's captures (ErgoDropFn, given the cell's payload): by the
-// descriptor in word 1, at byte 16, when word 1 is not 0. Emitted once per
+// descriptor in word 2, at byte 24, when word 2 is not 0. Emitted once per
 // object, the first time a drop asks for it.
 func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	let name = c.Obj.Names.Intern("nb2.closure.drop")
@@ -419,13 +420,13 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	let r = c.regs
 	objfmt.Open(&a, shape)
 	let done = a.Label()
-	a.Load(r.args[1], r.args[0], 8, 8, false)
+	a.Load(r.args[1], r.args[0], 16, 8, false)
 	a.CompareImm(r.args[1], 0)
 	a.JumpIf(objfmt.CondEq, done)
 	a.Move(scratch(*c, 0), r.args[0])
 	a.Move(r.args[0], r.args[1])
 	a.Move(r.args[1], scratch(*c, 0))
-	a.ArithImm(objfmt.ArithAdd, r.args[1], 16)
+	a.ArithImm(objfmt.ArithAdd, r.args[1], 24)
 	a.Call(rtSym(c, "ergo_desc_drop"))
 	a.Place(done)
 	objfmt.Close(&a, shape)
@@ -449,12 +450,20 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	loadTo(*c, e, p, ins.D, 0, 8, false)
 	e.AddrSym(t, thunk, uint64(0))
 	e.Store(t, p, 0, 8)
+	let at = 2*c.P.Funcs.Len() + ins.A
+	let boxed = if at < c.fnSyms.Len() { c.fnSyms[at] } else { uint32(0) }
+	if boxed == uint32(0) {
+		e.MoveImm(t, uint64(0))
+	} else {
+		e.AddrSym(t, boxed, uint64(0))
+	}
+	e.Store(t, p, 8, 8)
 	if desc == uint32(0) {
 		e.MoveImm(t, uint64(0))
 	} else {
 		e.AddrSym(t, desc, uint64(0))
 	}
-	e.Store(t, p, 8, 8)
+	e.Store(t, p, 16, 8)
 	for i, x in caps {
 		let size = typeOf(*c, x).Size
 		let mut off = 0
@@ -530,7 +539,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	if desc != uint32(0) {
 		e.AddrSym(c.regs.args[0], desc, uint64(0))
 		e.Load(c.regs.args[1], fr, -8, 8, false)
-		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], 16)
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], 24)
 		e.Call(rtSym(c, "ergo_desc_dup"))
 	}
 	let total = outArea + bufBytes(s)
@@ -573,6 +582,72 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 			let w = chunk(s.Size - off)
 			e.Load(t, sp, outArea+off, w, false)
 			e.Store(t, fr, 16+inArea+off, w)
+			off = off + w
+		}
+	}
+	if total > 0 {
+		e.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	objfmt.Close(e, shape)
+}
+// boxable is whether function f, closed over n captures, gets a boxed
+// entry: one own parameter and no failure, the shape the runtime calls
+// (ergo_call_closure1).
+func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n == 1 && f.Fails.Len() == 0 }
+
+// boxedOf writes the boxed entry of function fi (boxable), a C function
+// (clo, arg, out): it calls fi's thunk on the closure and the one value
+// of fi's last parameter's type at arg, and writes the result at out.
+// The runtime calls closures this way, knowing the values only by
+// address (ergo_call_closure1).
+func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
+	let f = c.P.Funcs[fi]
+	let tab = c.P.Types
+	let pt = f.Locals[f.Params-1]
+	let s = shapeOf(tab, f.Result, f.Fails)
+	let (slots, area) = planOf(tab, []int{pt}, 1, c.regs.args.Len())
+	let shape = objfmt.FrameShape{Bytes: uint32(32), Calls: true}
+	let fr = c.regs.frame
+	let sp = stackOf(*e)
+	let t = scratch(*c, 0)
+	let p = scratch(*c, 1)
+	objfmt.Open(e, shape)
+	e.Store(c.regs.args[0], fr, -8, 8)
+	e.Store(c.regs.args[1], fr, -16, 8)
+	e.Store(c.regs.args[2], fr, -24, 8)
+	let total = area + bufBytes(s)
+	if total > 0 {
+		e.ArithImm(objfmt.ArithSub, sp, total)
+	}
+	let size = tab.Types[pt].Size
+	e.Load(p, fr, -16, 8, false)
+	if slots[0].Reg >= 0 {
+		for w in 0..words(size) {
+			e.Load(c.regs.args[slots[0].Reg+w], p, 8*w, widthOf(size, w), false)
+		}
+	} else {
+		let mut off = 0
+		for off < size {
+			let w = chunk(size - off)
+			e.Load(t, p, off, w, false)
+			e.Store(t, sp, slots[0].Stack+off, w)
+			off = off + w
+		}
+	}
+	e.Load(c.regs.args[0], fr, -8, 8, false)
+	e.Call(c.fnSyms[c.P.Funcs.Len()+fi])
+	let rs = tab.Types[f.Result].Size
+	e.Load(p, fr, -24, 8, false)
+	if s.Regs {
+		for w in 0..words(rs) {
+			e.Store(c.regs.rets[w], p, 8*w, widthOf(rs, w))
+		}
+	} else {
+		let mut off = 0
+		for off < rs {
+			let w = chunk(rs - off)
+			e.Load(t, sp, area+off, w, false)
+			e.Store(t, p, off, w)
 			off = off + w
 		}
 	}

@@ -288,6 +288,26 @@ uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
 
+/* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
+   descriptor. T crosses by address: init and v are borrowed (the cell
+   dups what it keeps), Get's out is the caller's (dup'd). Update and
+   Modify call the closure f under the lock (ergo_call_closure1), giving
+   it the held value and keeping f's result; Modify's f gives a pair
+   (R, T), written at pair, T at byte t_off of it. A poisoned cell (a
+   defect in f) raises a defect on every operation. A handle's last drop
+   is ergo_rc_drop(ref, ergo_ref_drop_payload). */
+void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init);
+void ergo_ref_get(void *out, void *ref);
+void ergo_ref_set(void *ref, const void *v);
+void ergo_ref_update(void *ref, void *clo);
+void ergo_ref_modify(void *pair, void *ref, void *clo, uint64_t t_off);
+void ergo_ref_drop_payload(void *ref);
+
+/* Calls the Ergo closure clo (a cell compiler/nb2/emit makes) on the
+   one argument at arg, writing its result at out: through the cell's
+   boxed entry (word 1). The argument is taken over by the closure. */
+void ergo_call_closure1(void *clo, const void *arg, void *out);
+
 /* Drops one reference to the cell p whose payload holds values of type
    elem (elem NULL: plain bytes); the last one drops each value, then
    frees the cell. */
