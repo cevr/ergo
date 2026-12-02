@@ -66,7 +66,15 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		let size = c.P.Types.Types[c.P.Globals[ins.A]].Size
 		if op == mir.OGlobal {
 			EmitGlobalLoad(*c, e, ins.D, sym, size)
+			if c.rcMode {
+				// touched for NB2-RC-NATIVE: dup counted global value on borrow load.
+				try rcEmitDupAt(c, e, ins.D, c.P.Globals[ins.A], 0)
+			}
 		} else {
+			if c.rcMode {
+				// touched for NB2-RC-NATIVE: drop overwritten global value before store.
+				try rcEmitDropAtSym(c, e, sym, c.P.Globals[ins.A], 0)
+			}
 			EmitGlobalStore(*c, e, sym, ins.B, size)
 		}
 	} else {

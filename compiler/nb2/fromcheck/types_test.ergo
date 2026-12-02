@@ -1,4 +1,5 @@
 import compiler/check/modcheck
+import compiler/check/store
 import compiler/driver
 import fs
 import fstest
@@ -169,4 +170,84 @@ test CheckerStillOwesPatternBoundTypes {
 		}
 		assert Owed(pb) > 0
 	}
+}
+
+test MemberLawLowersAtItsProvider {
+	// self-laws-contract.md: a member law over x Self lowers once the law
+	// runner binds Self to a provider and each operation to its function.
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "type Sized {\n\tSize() int,\n\n\tlaw SizeIsNotNegative(x Self) { x.Size() >= 0 },\n}\n\ntype Box { N int } implements Sized\n\nfunc Size(b Box) int { if b.N < 0 { -b.N } else { b.N } }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let ctx = context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives }
+	with ctx {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let lawFn = fnOrLaw(&pb, at, "SizeIsNotNegative") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let size = fnOrLaw(&pb, at, "Size") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let bt = firstParamType(&pb, at, size) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		BindSelf(&pb, bt, Map[string, OpImpl]{"Size": OpImpl{Pkg: at, Fn: size, Targs: []int{}}})
+		let _ = Func(&pb, at, lawFn, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+	}
+}
+
+// fnOrLaw is the index of the function or law name of package at.
+func fnOrLaw(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if nameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("no \(name)")
+}
+
+// firstParamType is the mir type of function fn's first parameter.
+func firstParamType(pb mut Pb, at int, fn int) int fails Refused {
+	let d = try typedAt(pb, at)
+	try typeIn(pb, at, store.OperandsOf(d.S, d.K.Fns[fn].Sig)[0], []int{})
 }
