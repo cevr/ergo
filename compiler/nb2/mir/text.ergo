@@ -9,7 +9,23 @@ let opNames = Map[uint8, string]{
 	ORec: "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
 	OStr: "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub",
 	OCall: "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue",
+	OGlobal: "global", OSetGlobal: "setglobal",
+	OClosure: "closure", OCallClo: "callclo",
 	ODup: "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
+	OIfaceMake: "ifacemake", OIfaceIs: "ifaceis", OIfaceData: "ifacedata", OIfaceCall: "ifacecall",
+	OMapLit: "maplit", OMapHas: "maphas", OMapGet: "mapget", OMapPut: "mapput", OMapDelete: "mapdelete", OMapNext: "mapnext", OMapKeyAt: "mapkeyat", OMapValAt: "mapvalat",
+	OSliceRepeat: "slicerepeat", OSliceClone: "sliceclone", OSliceMake: "slicemake", OSliceTakeAt: "slicetakeat", OStringBytes: "stringbytes", OBytesText: "bytestext", OBytesAppendStr: "bytesappendstr", OBytesAppendFrom: "bytesappendfrom", OSliceGrow: "slicegrow",
+}
+
+// Named is whether op has a name in Text: Verify refuses an instruction
+// whose op has none, so a new op cannot run unnamed.
+func Named(op uint8) bool {
+	match opNames.Get(op) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
 }
 
 func opName(op uint8) string {
@@ -70,4 +86,14 @@ func Text(p Program) string {
 		b.WriteString("// \(i)\(if i == p.Entry { " entry" } else { "" })\n" + FuncText(p.Types, f))
 	}
 	b.String()
+}
+
+// UnnamedOpsAreRefused: Verify refuses an instruction whose op has no
+// name, and the ops added after the first table print by name.
+law UnnamedOpsAreRefused() {
+	let bad = plain(uint8(250), -1, -1)
+	let f = Func{..NewFunc("p.f", 0, []int{}, TUnit, []int{}, []Ins{bad, plain(ORet, -1, -1)}, 0), SSA: true, EdgeA: [][]int{[]int{}, []int{}}, EdgeB: [][]int{[]int{}, []int{}}, Outs: [][]int{[]int{}, []int{}}}
+	let p = Program{Types: NewTable(), Funcs: []Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let refused = strings.Contains(strings.Join(Verify(p, 0), "\n"), "has no name")
+	refused && opName(OGlobal) == "global" && opName(OSliceGrow) == "slicegrow" && opName(OIfaceCall) == "ifacecall"
 }
