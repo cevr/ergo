@@ -22,7 +22,7 @@ type Dep { Path string, S store.Store, K Pkg }
 func WithDeps(k Pkg, deps []Dep) Pkg {
 	let mut out = []Dep{}
 	for d in deps {
-		if d.K.Lets.Len() == 0 && hasLets(d.K) {
+		if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
 			let mut ds = d.S
 			let dk = WithLetTypes(&ds, d.K)
 			out = out.Append(Dep{Path: d.Path, S: ds, K: dk})
@@ -32,6 +32,10 @@ func WithDeps(k Pkg, deps []Dep) Pkg {
 	}
 	Pkg{..k, Deps: out}
 }
+
+// whole is whether k still holds its syntax and uses, as Load made it:
+// an Exported one (a streamed dep, whose Lets its art typed) does not.
+func whole(k Pkg) bool { k.Files.Len() > 0 && syntax.NumNodes(k.Files[0].Parsed.Tree) > 0 }
 
 // hasLets is whether k declares a package let.
 func hasLets(k Pkg) bool {
