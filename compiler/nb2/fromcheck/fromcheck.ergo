@@ -73,6 +73,22 @@ type Pb {
 	// owed counts the nodes handleCallType and localType typed (Types the
 	// checker owes).
 	owed    int,
+	// self is the provider type a member law runs at (BindSelf), -1 when
+	// none; ops are the provider's function for each operation name.
+	self    int,
+	ops     Map[string, OpImpl],
+}
+
+// OpImpl is the provider's function of one operation: function fn of
+// package pkg at type arguments targs (mir types).
+type OpImpl { Pkg int, Fn int, Targs []int }
+
+// BindSelf binds a member law's Self to the mir type self and its
+// operations to ops, for the Func calls that follow (self-laws-contract.md:
+// the law runner chooses the provider, CORE lowers at it).
+func BindSelf(pb mut Pb, self int, ops Map[string, OpImpl]) {
+	pb.self = self
+	pb.ops = ops
 }
 
 // Owed is how many calls lowering pb typed that the checker left untyped
@@ -158,7 +174,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or

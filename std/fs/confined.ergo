@@ -83,19 +83,6 @@ func confineOutcome(f func() string fails Denied) string {
 
 extern go github.com/cevr/ergo/runtime/v1.FSHostConfineLast func rawConfineLast(root string, path string) (string, bool)
 extern go github.com/cevr/ergo/runtime/v1.FSConfine func goConfine(root string, path string) string fails Denied
-
-// confineBody and confineLastBody are the native bodies of the Go
-// bindings goConfine and goConfineLast (std's native.externs), which
-// ConfineAgreesWithGo holds equal to Go's.
-func confineBody(root string, path string) string fails Denied {
-	let (p, ok) = rawConfine(root, path)
-	try confinedOf(path, p, ok)
-}
-
-func confineLastBody(root string, path string) string fails Denied {
-	let (p, ok) = rawConfineLast(root, path)
-	try confinedOf(path, p, ok)
-}
 extern go github.com/cevr/ergo/runtime/v1.FSConfineLast func goConfineLast(root string, path string) string fails Denied
 
 // TestRootFolder is the sealed directory of this case.

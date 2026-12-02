@@ -1026,10 +1026,12 @@ type (
 		Rhs    []Expr
 	}
 
-	// ReturnStmt is `return [results]`.
+	// ReturnStmt is `return [results]`, or `fail e` (Fail; q106) at
+	// the position Return of the word fail.
 	ReturnStmt struct {
 		Return  Pos
 		Results []Expr
+		Fail    bool
 	}
 
 	// BranchStmt is `break` or `continue`.

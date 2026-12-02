@@ -203,14 +203,6 @@ law EnvironAgreesWithGo() {
 	true
 }
 
-// environBody and getwdBody are the native bodies of the Go bindings
-// goEnviron and goGetwd (std's native.externs): the host provider's
-// bodies, which EnvironAgreesWithGo and GetwdAgreesWithGo hold equal to
-// Go's.
-func environBody() Map[string, string] { environOf(hostEnvEntries()) }
-
-func getwdBody() string fails NoWorkdir { try hostGetwd(Host{root: ""}) }
-
 func hostGetwd(_ Host) string fails NoWorkdir {
 	try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
 }

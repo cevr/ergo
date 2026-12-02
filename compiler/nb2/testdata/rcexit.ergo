@@ -1,0 +1,49 @@
+// rcexit: counted locals live at early returns, at failures and their
+// handlers, at break and continue: every path drops each exactly once.
+type Bad { why string, parts []string }
+
+func risky(k int, tag string) []string fails Bad {
+	let a = []string{tag, "a\(k)"}
+	let b = a.Append("b")
+	if k % 3 == 0 {
+		return Bad{why: tag + "-three", parts: b}
+	}
+	if k % 4 == 1 {
+		return a
+	}
+	b.Append(tag)
+}
+
+func first(xs []string, want string) string {
+	let copy = xs
+	for x in copy {
+		if x == want {
+			return x + "!"
+		}
+	}
+	"none"
+}
+
+func Main(argc int) string {
+	let mut out = []string{}
+	for k in 0..9 {
+		let label = "k" + "\(k)"
+		if k == 7 {
+			break
+		}
+		if k == 2 {
+			continue
+		}
+		let got = risky(k + argc, label) catch {
+		case Bad as b:
+			out = out.Append(b.why + "/" + "\(b.parts.Len())")
+			continue
+		}
+		out = out.Append(first(got, label) + "\(got.Len())")
+	}
+	let mut text = ""
+	for o in out {
+		text = text + o + " "
+	}
+	text + "\n"
+}
