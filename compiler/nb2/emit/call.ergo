@@ -458,9 +458,9 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let f = c.P.Funcs[ins.A]
 	let ft = c.P.Funcs[c.fn].Locals[ins.D]
-	if f.Fails.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
+	if f.Fails.Len() > 0 || c.P.Types.Types[ft].Variants.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
 		let (want, ok) = callsExpect(c.P, ft, f.Fails)
-		if !ok || !adapts(f.Fails, want) {
+		if !ok || !adapts(f.Fails, want) && calledThrough(c.P, ft) {
 			return refuse(*c, "closure", "function failset differs from the value's type")
 		}
 	}
@@ -706,11 +706,12 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 }
 // callsExpect is the failure set every call through a value of function
 // type ft expects: the handler union of each OCallClo of the whole
-// program through a local of type ft (a function type names only whether
-// it fails, mir.FuncOf, so the sites stand for the value's failure set),
-// or own when no site calls one; ok false when two sites differ.
+// program through a local of type ft, or else ft's own failset
+// (mir.FuncFails' Variants), or own when ft names none (mir.FuncOf's
+// fallible type); ok false when two sites differ.
 func callsExpect(p mir.Program, ft int, own []int) ([]int, bool) {
-	let mut want = own
+	let vs = p.Types.Types[ft].Variants
+	let mut want = if vs.Len() > 0 { vs } else { own }
 	let mut seen = false
 	for g in p.Funcs {
 		for ins in g.Code {
@@ -730,6 +731,21 @@ func callsExpect(p mir.Program, ft int, own []int) ([]int, bool) {
 // adapts is whether a function failing with own can answer a call that
 // expects want: each of its failures is one of want's (the thunk maps the
 // tags, failTags), and it fails at all only if want does.
+// calledThrough is whether any OCallClo of the program calls through a
+// local of function type ft: a value no call reads (one an interface's
+// table takes, OIfaceMake, which translates by its own thunk) needs no
+// adapter.
+func calledThrough(p mir.Program, ft int) bool {
+	for g in p.Funcs {
+		for ins in g.Code {
+			if ins.Op == mir.OCallClo && g.Locals[ins.A] == ft {
+				return true
+			}
+		}
+	}
+	false
+}
+
 func adapts(own []int, want []int) bool {
 	if own.Len() == 0 {
 		return want.Len() == 0
@@ -768,4 +784,15 @@ func thunkFails(p mir.Program, fi int) []int {
 		}
 	}
 	own
+}
+// moveKeepsFails is whether OMove ins keeps a function value's failure
+// convention: a value moved into a function type of another failset
+// (mir.FailsWithin, fromcheck's widening) would answer by its own set's
+// tags and shape where the new type's are expected, so until a wrapping
+// adapter is emitted there, such a move is refused (core.ergo's OMove,
+// touched for CALL).
+func moveKeepsFails(c Ctx, ins mir.Ins) bool {
+	let d = typeOf(c, ins.D)
+	let a = typeOf(c, ins.A)
+	d.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants
 }

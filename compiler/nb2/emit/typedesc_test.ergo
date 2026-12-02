@@ -1108,7 +1108,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		Locals: []int{mir.TString, mir.TString, redHandle, redRec, authErr},
 		Result: mir.TUnit,
 		Fails:  []int{authErr},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mkIns(mir.OStr, 0, 0, -1, -1),
 			mkIns(mir.OStr, 1, 1, -1, -1),
 			mkIns(mir.OZero, 2, -1, -1, -1),

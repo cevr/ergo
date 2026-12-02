@@ -34,6 +34,10 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 			off = off + w
 		}
 	} else if op == mir.OMove {
+		// A function value widened to another failset (touched for CALL).
+		if !moveKeepsFails(*c, ins) {
+			return refuse(*c, "closure", "function failset differs from the value's type")
+		}
 		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
 	} else if op == mir.OJump {
 		e.Jump(label(*c, ins.A))

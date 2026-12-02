@@ -351,7 +351,7 @@ func cloFailsOn(order []int, ks []int) mir.Program {
 	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
 	let other = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
 	let u = mkUnionType(&t, "MissBusy", []int{miss, busy})
-	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{miss, busy})
 	let mut fset = []int{}
 	for i in order {
 		fset = fset.Append(if i == 0 { miss } else if i == 1 { busy } else { other })
@@ -395,8 +395,24 @@ func cloFailsOn(order []int, ks []int) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
-func cloFailsWhy(order []int) string {
-	let _ = Object(cloFails(order), true) catch {
+// cloWiden binds g, failing with Busy, to a value of its own type and
+// moves it into one failing with Miss | Busy (fromcheck's widening).
+func cloWiden() mir.Program {
+	let mut t = mir.NewTable()
+	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}})
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let narrow = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{busy})
+	let wide = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{miss, busy})
+	let g = fn("g", 1, []int{mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)})
+	let main = fn("Main", 1, []int{mir.TInt, narrow, wide}, mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.OFuncRef, 1, 0, -1, -1), mkIns(mir.OMove, 2, 1, -1, -1), mkIns(mir.ORet, -1, 0, -1, -1)})
+	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func cloFailsWhy(order []int) string { whyNot(cloFails(order)) }
+
+// whyNot is why p is not emitted, "" when it is.
+func whyNot(p mir.Program) string {
+	let _ = Object(p, true) catch {
 	case NotEmitted as n:
 		return n.Why
 	}
@@ -408,10 +424,12 @@ func cloFailsWhy(order []int) string {
 // called through the value and each failure reaches the handler as the
 // failure it is, its payload widened into the caller's buffer
 // (cloorder.ergo's wrong answer): natively as by mir's interpreter. A
-// function failing with a type the value's set does not name is refused
-// by name.
+// function failing with a type the value's set does not name, and a
+// value moved into a function type of another failset (no wrapping
+// adapter yet), are refused by name.
 test ClosureFailuresReachTheirHandler {
 	assert cloFailsWhy([]int{2}) == "function failset differs from the value's type"
+	assert whyNot(cloWiden()) == "function failset differs from the value's type"
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
