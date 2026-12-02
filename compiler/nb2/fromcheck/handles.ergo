@@ -291,8 +291,9 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 }
 
 // handleCallType is the result type of n when n is a method call on a
-// handle (the checker leaves a call of a generic operation type's method
-// untyped), else -1.
+// runtime handle that the checker left untyped (checker ask 13; Types the
+// checker owes, fromcheck.ergo): the type the handle's own type fixes
+// exactly, else a refusal by name. -1 when n is no call on a handle.
 func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	let tr = fb.p.Tree
 	let ce = match syntax.ViewOf(tr, n) {
@@ -313,17 +314,41 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 	}
 	let ht = pb.tab.Types[rt]
 	let name = text(fb, se.Sel)
-	if name == "Get" || name == "Reveal" || name == "Pop" {
-		return ht.Elem
-	}
-	if name == "Len" || name == "Cap" {
-		return mir.TInt
-	}
-	if name == "Poll" || name == "Slide" {
+	let t = handleResult(ht.Name, name, ht.Elem)
+	if t == -2 {
+		pb.owed = pb.owed + 1
 		return try optionOfElem(pb, ht.Elem)
 	}
-	if name == "Set" || name == "Update" || name == "Push" || name == "Offer" || name == "End" {
-		return mir.TUnit
+	if t < 0 {
+		return refuse("untyped: the checker left \(ht.Name).\(name)(…) untyped (checker ask 13), and its handle type does not fix its result")
+	}
+	pb.owed = pb.owed + 1
+	t
+}
+
+// handleResult is the result of the method name of the handle type h with
+// element e, as its declaration in std fixes it: -2 for Option[e], -1 for
+// a method it does not know.
+func handleResult(h string, name string, e int) int {
+	if h == "sync.Ref" {
+		return if name == "Get" { e } else if name == "Set" || name == "Update" { mir.TUnit } else { -1 }
+	}
+	if h == "config.Redacted" {
+		return if name == "Reveal" { e } else { -1 }
+	}
+	if h == "queue.Queue" || h == "queue.OpenQueue" {
+		if name == "Pop" {
+			return e
+		}
+		if name == "Len" || name == "Cap" {
+			return mir.TInt
+		}
+		if name == "Poll" || name == "Slide" && h == "queue.Queue" {
+			return -2
+		}
+		if name == "Push" || name == "Offer" || name == "End" && h == "queue.Queue" {
+			return mir.TUnit
+		}
 	}
 	-1
 }
