@@ -9,6 +9,7 @@ let opNames = Map[uint8, string]{
 	ORec: "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
 	OStr: "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub",
 	OCall: "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue",
+	ODup: "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
 }
 
 func opName(op uint8) string {
