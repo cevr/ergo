@@ -1744,6 +1744,15 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		out
 	case syntax.SliceExpr as se:
 		sliced(s, k, t, se)
+	case syntax.StarExpr as st:
+		// *p reads the value a borrow points at (expr.go StarExpr).
+		match expr(s, k, t, st.X, Free) {
+		case option.Some[dense.ID[store.TKey]] as pt:
+			let u = infer.Unmarked(*s, pt.Value)
+			if store.KindOfType(*s, u) == store.KPointer { some(operand(*s, u, 0)) } else { option.None }
+		case option.None:
+			option.None
+		}
 	case syntax.FuncLit as fl:
 		funcLit(s, k, t, x, fl, w)
 	case syntax.BlockStmt:
@@ -1837,6 +1846,36 @@ law SlicesAreTyped(n int) {
 		}
 	}
 	kinds.Len() == 2 && kinds[0] == store.KSlice && kinds[1] == store.KBasic
+}
+
+// BorrowsReadTheirValue: *p, p a mut T, has the type T; a mut type
+// (one KStarExpr row too) has no expression type.
+law BorrowsReadTheirValue(n int) {
+	let src = "func f(out mut []int, c mut int) int {\n\t*out = (*out).Append(\(n))\n\t*c + (*out).Len()\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut stars = 0
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KStarExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at {
+					stars = stars + 1
+					if store.KindOfType(s, e.T) != store.KPointer {
+						typed = typed + 1
+					}
+				}
+			}
+		}
+	}
+	stars == 4 && typed == 4
 }
 
 // index types a slice's index: a constant takes int; a typed index is of

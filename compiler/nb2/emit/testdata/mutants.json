@@ -636,6 +636,30 @@
       "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
     },
     {
+      "name": "emit-floatbits-subnormal-shift",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
+      "to": "sign | uint64(scale2(a, e + bias + mbits))",
+      "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
+      ]
+    },
+    {
+      "name": "emit-floatbits-negzero-positive",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
+      "to": "let neg = x < 0.0",
+      "rule": "-0.0's constant keeps its sign bit.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
+      ]
+    },
+    {
       "name": "emit-ext-argmemwords-ignores-offs",
       "origin": "wf10 NB2-EMIT-AGG r2",
       "file": "compiler/nb2/emit/extern.ergo",
@@ -644,6 +668,110 @@
       "to": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, _ in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
       "rule": "ArgMemWords must load each stack word from m.Offs[i] (e.g. cap=len at [0,8,8]), never contiguous offsets 8*i.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-entry-inits-skipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\t\te.Call(c.fnSyms[fi])\n",
+      "to": "",
+      "rule": "The program's Inits run, in order, before the entry.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-entry-inits-argc-lost",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\te.Load(c.regs.args[0], c.regs.frame, -8, 8, false)\n",
+      "to": "",
+      "rule": "The entry gets C's argc after the Inits ran.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-ext-eightbyte-class-flipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "eightbytes",
+      "from": "let sse = floats[i] && !ints[i]",
+      "to": "let sse = ints[i] && !floats[i]",
+      "rule": "An eightbyte of only floats is SSE; one holding any integer is INTEGER.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-part-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "argsOf",
+      "from": "ArgFloat{V: v, Off: 8 * i, Double: w == 8}",
+      "to": "ArgFloat{V: v, Off: 0, Double: w == 8}",
+      "rule": "Eightbyte i of a record argument is read at byte 8*i.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-result-register",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "e.FloatToBits(t, uint8(si), w == 8)",
+      "to": "e.FloatToBits(t, uint8(0), w == 8)",
+      "rule": "A result's SSE eightbytes come from xmm0, xmm1 in order.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-call-mut-writeback-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "writeBack",
+      "from": "\t\t\t\tstoreFrom(c, e, x, off, t, w)\n",
+      "to": "",
+      "rule": "A call copies each mut parameter's final value back into the argument it passed.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-imm-home-kept",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "mutHomes",
+      "from": "out[x] = Stack{Off: k.Off}",
+      "to": "out[x] = Imm{K: k.K, Off: k.Off}",
+      "rule": "A constant passed to a mut parameter lives on the stack: the write-back stores it.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-area-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "retWith",
+      "from": "16+area+bufBytes(s)+o+off",
+      "to": "16+area+o+off",
+      "rule": "The write-back area lies above the result buffer.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-global-slot-wrong-size",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "newCtx",
+      "from": "Sec: GSecBss, Size: gt.Size,",
+      "to": "Sec: GSecBss, Size: 8,",
+      "rule": "Each mir global slot gets a .bss symbol of its type's size and alignment.",
+      "killers": [
+        "compiler/nb2/emit:GlobalSlotsHaveBssSymbols"
+      ]
+    },
+    {
+      "name": "emit-opname-not-from-mir",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "opName",
+      "from": "strings.Fields(lines[1])",
+      "to": "strings.Fields(lines[0])",
+      "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
+      "killers": [
+        "compiler/nb2/emit:OpNamesFollowMir"
+      ]
     }
   ]
 }

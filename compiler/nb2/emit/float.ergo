@@ -188,3 +188,52 @@ func clampTo[E objfmt.Emitter](c Ctx, e mut E, width int, signed bool) {
 	e.Move(x, t)
 	e.Place(okLo)
 }
+
+// floatBits is x's IEEE bits in a format of ebits exponent and mbits
+// mantissa bits (11 and 52 for binary64, 8 and 23 for binary32, x then
+// already a binary32 value), computed by exact scaling by two, so the
+// emitter needs no Go import: the sign (-0.0 too), the exponent, the
+// mantissa, subnormals, infinities, and a NaN as Go's math.NaN() and
+// float32(math.NaN()) give it.
+func floatBits(x float64, ebits int, mbits int) uint64 {
+	let top = uint64(1) << uint64(ebits+mbits)
+	let maxE = (1 << ebits) - 1
+	let bias = (1 << (ebits - 1)) - 1
+	if x != x {
+		return if mbits == 52 { uint64(0x7FF8000000000001) } else { uint64(0x7FC00000) }
+	}
+	let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)
+	let sign = if neg { top } else { uint64(0) }
+	let mut a = if x < 0.0 { 0.0 - x } else { x }
+	if a == 0.0 {
+		return sign
+	}
+	if a - a != 0.0 {
+		return sign | uint64(maxE) << uint64(mbits)
+	}
+	let mut e = 0
+	for a >= 2.0 {
+		a = a / 2.0
+		e = e + 1
+	}
+	for a < 1.0 {
+		a = a * 2.0
+		e = e - 1
+	}
+	if e + bias >= 1 {
+		return sign | uint64(e + bias) << uint64(mbits) | uint64(scale2(a - 1.0, mbits))
+	}
+	sign | uint64(scale2(a, e + bias - 1 + mbits))
+}
+
+// scale2 is x times two to the k, one exact doubling or halving at a time.
+func scale2(x float64, k int) float64 {
+	let mut v = x
+	for _ in 0..k {
+		v = v * 2.0
+	}
+	for _ in 0..(0 - k) {
+		v = v / 2.0
+	}
+	v
+}

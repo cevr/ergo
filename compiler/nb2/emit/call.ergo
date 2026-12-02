@@ -12,6 +12,11 @@ import compiler/objfmt
 // passed). A function that fails returns a tag in RetReg(0), 0 for its
 // value or i+1 for its failure i, and the value or failure in RetReg(1)
 // when every one of them fits one register word, else in the buffer.
+// A function with mut parameters writes each one's final value, at its
+// return and at its failure alike, into a write-back area the caller
+// makes right above the buffer (mutPlan); the caller copies it into the
+// arguments it passed: copy in and out is the place's exclusive access
+// (the plain form; mir.Func.Outs names the SSA form's new locals).
 
 // Slot is where one parameter travels: from argument register Reg on
 // (Reg >= 0), or at byte Stack of the stack area.
@@ -64,12 +69,29 @@ func bufBytes(s RetShape) int { if s.Regs { 0 } else { roundTo(s.Size, 16) } }
 
 func paramTypes(f mir.Func) []int { f.Locals[0:f.Params] }
 
+// mutPlan is the byte offset of each mut parameter of f in its write-back
+// area (-1: not mut) and the area's bytes (rounded to 16).
+func mutPlan(t mir.Table, f mir.Func) ([]int, int) {
+	let mut offs = []int{}
+	let mut off = 0
+	for q, p in paramTypes(f) {
+		if q < f.MutArgs.Len() && f.MutArgs[q] {
+			offs = offs.Append(off)
+			off = off + roundTo(t.Types[p].Size, 8)
+		} else {
+			offs = offs.Append(-1)
+		}
+	}
+	(offs, roundTo(off, 16))
+}
+
 // retNeedsCall is whether the function being emitted returns through
 // callRet: it fails, or its result does not fit the result registers.
 func retNeedsCall(c Ctx) bool {
 	let f = c.P.Funcs[c.fn]
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
-	s.Fails || !s.Regs
+	let (_, wb) = mutPlan(c.P.Types, f)
+	s.Fails || !s.Regs || wb > 0
 }
 
 // arriveParams stores the function's parameters, in their slots by
@@ -107,6 +129,25 @@ func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int) fails NotEmit
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
 	let (_, area) = planOf(c.P.Types, paramTypes(f), 0, c.regs.args.Len())
 	let first = if s.Fails { 1 } else { 0 }
+	let (moffs, wb) = mutPlan(c.P.Types, f)
+	if wb > 0 {
+		if f.SSA {
+			return refuse(*c, "call", "mut parameters in the SSA form")
+		}
+		let t = scratch(*c, 0)
+		for q, o in moffs {
+			if o >= 0 {
+				let size = typeOf(*c, q).Size
+				let mut off = 0
+				for off < size {
+					let w = chunk(size - off)
+					loadTo(*c, e, t, q, off, w, false)
+					e.Store(t, c.regs.frame, 16+area+bufBytes(s)+o+off, w)
+					off = off + w
+				}
+			}
+		}
+	}
 	if v >= 0 {
 		let lt = typeOf(*c, v)
 		if s.Regs {
@@ -162,7 +203,12 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	}
 	let sp = stackOf(*e)
 	let (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())
-	let total = area + bufBytes(s)
+	let (moffs, wb) = if clo { (noMuts(ps), 0) } else { mutPlan(c.P.Types, c.P.Funcs[ins.A]) }
+	if wb > 0 && c.P.Funcs[c.fn].SSA {
+		return refuse(*c, "call", "mut arguments in the SSA form")
+	}
+	let back = area + bufBytes(s)
+	let total = back + wb
 	if total > 0 {
 		e.ArithImm(objfmt.ArithSub, sp, total)
 	}
@@ -204,6 +250,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	if ins.D >= 0 {
 		try takeResult(c, e, ins.D, 0, typeOf(*c, ins.D).Size, s, first, area)
 	}
+	writeBack(*c, e, ins.Xs, moffs, back)
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
@@ -225,12 +272,64 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 				}
 			}
 			try takeResult(c, e, ins.C, u.PayloadOff, cap, s, first, area)
+			writeBack(*c, e, ins.Xs, moffs, back)
 			if total > 0 {
 				e.ArithImm(objfmt.ArithAdd, sp, total)
 			}
 			e.Jump(label(*c, ins.B))
 		}
 		e.Place(done)
+	}
+}
+
+// mutHomes is homes with each local f passes to a callee's mut parameter
+// on the stack: the call's write-back stores it, so a constant written
+// once (an Imm home) is not its only value.
+func mutHomes(p mir.Program, f mir.Func, homes []Home) []Home {
+	let mut out = homes
+	for ins in f.Code {
+		if ins.Op == mir.OCall {
+			let callee = p.Funcs[ins.A]
+			for i, x in ins.Xs {
+				if i < callee.MutArgs.Len() && callee.MutArgs[i] {
+					match out[x] {
+					case Imm as k:
+						out[x] = Stack{Off: k.Off}
+					case _:
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// noMuts is no write-back offset for each of ps.
+func noMuts(ps []int) []int {
+	let mut out = []int{}
+	for _ in ps {
+		out = out.Append(-1)
+	}
+	out
+}
+
+// writeBack copies each mut argument's final value from the callee's
+// write-back area (at byte back of the stack, offsets moffs) into the
+// argument local it was passed from.
+func writeBack[E objfmt.Emitter](c Ctx, e mut E, xs []int, moffs []int, back int) {
+	let t = scratch(c, 0)
+	let sp = stackOf(*e)
+	for i, x in xs {
+		if i < moffs.Len() && moffs[i] >= 0 {
+			let size = typeOf(c, x).Size
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				e.Load(t, sp, back+moffs[i]+off, w, false)
+				storeFrom(c, e, x, off, t, w)
+				off = off + w
+			}
+		}
 	}
 }
 
@@ -326,6 +425,10 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let all = paramTypes(f)
 	if n > all.Len() {
 		return refuse(*c, "closure", "\(n) captures for \(all.Len()) parameters")
+	}
+	let (_, fwb) = mutPlan(tab, f)
+	if fwb > 0 {
+		return refuse(*c, "closure", "a closure of a function with mut parameters")
 	}
 	let own = all[n:all.Len()]
 	let nregs = c.regs.args.Len()
