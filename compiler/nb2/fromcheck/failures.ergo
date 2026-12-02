@@ -113,6 +113,15 @@ func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, hand
 // tryExpr is try f(…): f's failure is the function's own, each widened to
 // the member of its fails row it is.
 func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, want int) int fails Refused {
+	match syntax.ViewOf(fb.p.Tree, unparen(fb, te.X)) {
+	case syntax.CallExpr:
+	case _:
+		// try over an expression that is no call (try f(x) << 5): each
+		// fallible call in it that no inner try or catch handles passes
+		// its failures on by itself (fallibleCall), which is what this
+		// try asks of them.
+		return try lowerExpr(pb, fb, te.X, want)
+	}
 	let (v, h) = try guarded(pb, fb, te.X, want)
 	if h.local < 0 {
 		return v
