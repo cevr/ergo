@@ -106,7 +106,7 @@ law HelpNamesEveryCommand(n int) {
 // naming no known command.
 func Group[C, E](name string, usage string, commands []Command[C, E]) Command[C, E] {
 	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C fails E | Help | Unknown | NeedsValue | Invalid | Missing | Extra | UnknownCommand {
-		return UnknownCommand{Name: "", Known: commandNames(commands), Group: []string{name}}
+		fail UnknownCommand{Name: "", Known: commandNames(commands), Group: []string{name}}
 	}, Commands: commands}
 }
 

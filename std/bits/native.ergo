@@ -99,10 +99,10 @@ type quotientOverflow {}
 // fails divByZero and y <= hi fails quotientOverflow, where Go's panics.
 func div64(hi uint64, lo uint64, y0 uint64) (uint64, uint64) fails divByZero | quotientOverflow {
 	if y0 == uint64(0) {
-		return divByZero
+		fail divByZero
 	}
 	if y0 <= hi {
-		return quotientOverflow
+		fail quotientOverflow
 	}
 	if hi == uint64(0) {
 		return (lo / y0, lo % y0)

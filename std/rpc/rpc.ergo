@@ -198,7 +198,7 @@ func Loopback(handle own func(tag string, payload string) string fails Failed) C
 		let answer = with context { http.Streaming: http.NewRecorder() } {
 			Answer(r, "/rpc", handle) catch {
 			case http.Started:
-				return Transport{Reason: "the loopback answered one request twice"}
+				fail Transport{Reason: "the loopback answered one request twice"}
 			}
 		}
 		let contentType = match http.Header(answer.Header, "Content-Type") {

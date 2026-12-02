@@ -334,7 +334,7 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 // its own "invalid base" or "invalid bit size" error.
 func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange {
 	if (base != 0 && (base < 2 || base > 36)) || bits0 < 0 || bits0 > 64 {
-		return Malformed{Text: s}
+		fail Malformed{Text: s}
 	}
 	let bits = if bits0 == 0 { 64 } else { bits0 }
 	if base == 10 {

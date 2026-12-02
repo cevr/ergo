@@ -727,7 +727,7 @@ func EncodeWith[T wire, U, E, R](c Codec[T], v T, use func(text []byte) U fails 
 	let u = use(t.bytes()) catch {
 	case err:
 		t.drop(hint)
-		return err
+		fail err
 	}
 	t.drop(hint)
 	u

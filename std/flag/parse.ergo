@@ -271,7 +271,7 @@ func isRequired(f Flag) bool {
 func validateFlags(flags []Flag) fails Invalid {
 	match doubled(flags) {
 	case option.Some[string] as d:
-		return Invalid{Name: d.Value, Text: "", Reason: "the flag spelling is declared twice in this set"}
+		fail Invalid{Name: d.Value, Text: "", Reason: "the flag spelling is declared twice in this set"}
 	case option.None:
 	}
 }

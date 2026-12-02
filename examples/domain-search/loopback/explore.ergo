@@ -101,7 +101,7 @@ func carryOverHttpServer(reg domains.Registry, req domainsapi.Request) domainsap
 		server.Answer(httpReq)
 	} catch {
 	case http.Started:
-		return testing.Refused{Why: "the server answered one request twice"}
+		fail testing.Refused{Why: "the server answered one request twice"}
 	}
 	if resp.Status != 200 {
 		return testing.Refused{Why: "http status \(resp.Status)"}

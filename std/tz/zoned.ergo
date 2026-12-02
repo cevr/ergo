@@ -215,7 +215,7 @@ func Load(_ lawZones, name string) Zone fails UnknownZone {
 	}
 	FromTZif(name, data) catch {
 	case BadData:
-		return UnknownZone{Name: name}
+		fail UnknownZone{Name: name}
 	}
 }
 

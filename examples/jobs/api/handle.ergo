@@ -14,7 +14,7 @@ type WrongMethod { Allow string }
 func Handle(r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
 	answer(r) catch {
 	case http.Started as s:
-		return s
+		fail s
 	case http.NotFound:
 		Refuse(404, "no route "+r.Method+" "+r.Path)
 	case WrongMethod as w:
