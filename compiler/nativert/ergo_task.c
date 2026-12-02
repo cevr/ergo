@@ -1,0 +1,231 @@
+/* ergo_task.c: std/tasks' Set and Transform on the single-task runtime
+   (NB2-TASKS). A task runs its block inline, to completion, where it is
+   started: one legal schedule of the Go route's (a task sees another's
+   progress only through queues, Refs and Wait), so a program whose result
+   does not depend on the schedule gives the Go route's result.
+
+   INTERIM LIMIT (not a difference from Go on purpose): one task runs, so
+   an operation that would park is a defect (ergo_queue.c), and a member's
+   defect ends the run at once with its own text, where the Go route
+   raises it at the owner's Wait. The scheduler that runs tasks in parallel
+   is owed after NB-7a.
+
+   A Set is a handle (mir KHandle) like sync.Ref's: a counted cell, shared
+   from its birth, its payload starting with its drop routine. Its policy
+   is FailFast: the first failure of a member closes admission (a later Go
+   is Closed) and every Wait gives that failure. The other policies
+   (LogFailures, Restart) differ only when members run at once or defect,
+   which they cannot here; they are refused at the Set's making. A failure
+   crosses by address, known by its descriptor. */
+
+#include "ergo_rt.h"
+#include "ergo_os.h"
+
+typedef struct ErgoSet {
+    ErgoDropFn drop;
+    const ErgoTypeDesc *fail;
+    uint32_t closed;
+    uint32_t failed;
+} ErgoSet;
+
+#define SET_FAIL ((sizeof(ErgoSet) + 15u) & ~(size_t)15u)
+
+static uint8_t *set_fail(ErgoSet *s) { return (uint8_t *)s + SET_FAIL; }
+
+static void task_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
+    for (uint64_t i = 0; i < n; i++) {
+        to[i] = from[i];
+    }
+}
+
+_Noreturn static void task_defect(const uint8_t *text, int64_t n) {
+    ergo_stdout_flush();
+    (void)ergo_write(2, text, n);
+    ergo_sys_exit(2);
+}
+
+#define TASK_DEFECT(lit) task_defect((const uint8_t *)(lit), (int64_t)(sizeof(lit) - 1u))
+
+/* A buffer a closure's value or failure of up to n bytes is written in. */
+static uint8_t *task_buf(uint64_t n) { return (uint8_t *)ergo_alloc((size_t)((n + 15u) & ~(uint64_t)15u) + 16u); }
+
+void ergo_set_drop_payload(void *h) {
+    ErgoSet *s = (ErgoSet *)h;
+    if (s->failed != 0u) {
+        ergo_desc_drop(s->fail, set_fail(s));
+    }
+}
+
+void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind) {
+    if (kind != 0) {
+        TASK_DEFECT("fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)\n");
+    }
+    ErgoSet *s = (ErgoSet *)ergo_rc_alloc((uint64_t)SET_FAIL + fail->size, 0u, ERGO_RC_FLAG_SHARED);
+    s->drop = ergo_set_drop_payload;
+    s->fail = fail;
+    s->closed = 0u;
+    s->failed = 0u;
+    return s;
+}
+
+int64_t ergo_set_go(void *h, void *body) {
+    ErgoSet *s = (ErgoSet *)h;
+    if (s->closed != 0u) {
+        return 1;
+    }
+    uint8_t *buf = task_buf(s->fail->size);
+    int64_t tag = ergo_call_closure(body, NULL, buf);
+    if (tag != 0) {
+        s->closed = 1u;
+        if (s->failed == 0u) {
+            task_copy(set_fail(s), buf, s->fail->size);
+            (void)ergo_desc_share(s->fail, set_fail(s));
+            s->failed = 1u;
+        } else {
+            ergo_desc_drop(s->fail, buf);
+        }
+    }
+    ergo_free(buf);
+    return 0;
+}
+
+void ergo_set_wait(void *out, void *h, uint64_t e_off) {
+    ErgoSet *s = (ErgoSet *)h;
+    uint8_t *o = (uint8_t *)out;
+    if (s->failed == 0u) {
+        *(int64_t *)o = 0;
+        return;
+    }
+    task_copy(o + e_off, set_fail(s), s->fail->size);
+    ergo_desc_dup(s->fail, o + e_off);
+    *(int64_t *)o = 1;
+}
+
+void ergo_set_stop(void *h) { ((ErgoSet *)h)->closed = 1u; }
+
+int64_t ergo_set_len(void *h) {
+    (void)h;
+    return 0;
+}
+
+/* A std/task Task (task.Go) runs its body inline at Go and keeps how it
+   ended: its tag (0 the value of descriptor t, i+1 failure i, written by
+   the body's boxed entry) and that value or failure. exitOf writes the
+   pair (int, E) at out: 0 (taskDone), or 1 and the failure at e_off (a
+   defect ended the run already, and nothing stops a task that has ended,
+   so Defected and Stopped cannot occur). value moves the value out, once;
+   the cell's drop drops what was not moved. */
+typedef struct ErgoTask {
+    ErgoDropFn drop;
+    const ErgoTypeDesc *t;
+    const ErgoTypeDesc *e;
+    int64_t tag;
+    uint32_t taken;
+    uint32_t pad;
+} ErgoTask;
+
+#define TASK_BUF ((sizeof(ErgoTask) + 15u) & ~(size_t)15u)
+
+static uint8_t *task_held(ErgoTask *k) { return (uint8_t *)k + TASK_BUF; }
+
+void ergo_task_drop_payload(void *h) {
+    ErgoTask *k = (ErgoTask *)h;
+    if (k->taken == 0u) {
+        ergo_desc_drop(k->tag == 0 ? k->t : k->e, task_held(k));
+    }
+}
+
+void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
+    uint64_t n = t->size > e->size ? t->size : e->size;
+    ErgoTask *k = (ErgoTask *)ergo_rc_alloc((uint64_t)TASK_BUF + n + 16u, 0u, ERGO_RC_FLAG_SHARED);
+    k->drop = ergo_task_drop_payload;
+    k->t = t;
+    k->e = e;
+    k->taken = 0u;
+    k->tag = ergo_call_closure(body, NULL, task_held(k));
+    return k;
+}
+
+void ergo_task_exit(void *out, void *h, uint64_t e_off) {
+    ErgoTask *k = (ErgoTask *)h;
+    uint8_t *o = (uint8_t *)out;
+    if (k->tag == 0) {
+        *(int64_t *)o = 0;
+        return;
+    }
+    task_copy(o + e_off, task_held(k), k->e->size);
+    ergo_desc_dup(k->e, o + e_off);
+    *(int64_t *)o = 1;
+}
+
+void ergo_task_value(void *out, void *h) {
+    ErgoTask *k = (ErgoTask *)h;
+    if (k->tag != 0 || k->taken != 0u) {
+        TASK_DEFECT("fatal error: nb2: task value of a task that did not end with one\n");
+    }
+    task_copy((uint8_t *)out, task_held(k), k->t->size);
+    k->taken = 1u;
+}
+
+/* tasks.Transform: f of each element of xs in order, inline. It writes
+   at out the triple (int, []B, E): the status at byte 0 (0, or f's
+   failure tag), the slice at s_off, the first failure (fail_size bytes) at
+   e_off, after which no call starts and the values made so far are
+   dropped. An element is f's to take over, so it is dup'd from xs. */
+void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size) {
+    if (limit < 1) {
+        uint8_t msg[96];
+        int64_t n = 0;
+        const char *p1 = "panic: tasks.Transform: limit ";
+        while (p1[n] != '\0') {
+            msg[n] = (uint8_t)p1[n];
+            n++;
+        }
+        uint8_t dig[24];
+        int64_t d = 0;
+        uint64_t v = limit < 0 ? (uint64_t)(-(limit + 1)) + 1u : (uint64_t)limit;
+        do {
+            dig[d++] = (uint8_t)('0' + v % 10u);
+            v /= 10u;
+        } while (v != 0u);
+        if (limit < 0) {
+            msg[n++] = '-';
+        }
+        while (d > 0) {
+            msg[n++] = dig[--d];
+        }
+        const char *p2 = " is less than 1\n";
+        for (int64_t i = 0; p2[i] != '\0'; i++) {
+            msg[n++] = (uint8_t)p2[i];
+        }
+        task_defect(msg, n);
+    }
+    ErgoSlice xs = *xsp;
+    uint64_t need = b->size > fail_size ? b->size : fail_size;
+    uint8_t *buf = task_buf(need);
+    uint8_t *arg = task_buf(a->size);
+    ErgoSlice acc;
+    acc.ptr = NULL;
+    acc.len = 0;
+    acc.cap = 0;
+    for (int64_t i = 0; i < xs.len; i++) {
+        task_copy(arg, (const uint8_t *)xs.ptr + (uint64_t)i * a->size, a->size);
+        ergo_desc_dup(a, arg);
+        int64_t tag = ergo_call_closure(f, arg, buf);
+        if (tag != 0) {
+            if (acc.ptr != NULL) {
+                ergo_rc_drop_elems(acc.ptr, b);
+            }
+            task_copy((uint8_t *)out + e_off, buf, fail_size);
+            *(int64_t *)out = tag;
+            ergo_free(arg);
+            ergo_free(buf);
+            return;
+        }
+        acc = ergo_slice_append(acc, b, buf, 1);
+    }
+    ergo_free(arg);
+    ergo_free(buf);
+    *(ErgoSlice *)((uint8_t *)out + s_off) = acc;
+    *(int64_t *)out = 0;
+}
