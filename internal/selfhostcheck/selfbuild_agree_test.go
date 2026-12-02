@@ -26,7 +26,9 @@ import (
 // only the Go-written IR route built (headKinds: it imports std) builds
 // and agrees with the corpus executable the same way, or is refused by
 // name and writes no file: the self-built build never reports a program
-// it did not build. The count that builds and agrees is at least
+// it did not build. A frontier kind (frontierKinds) is held the same way:
+// the CLI checks it with the prelude, so it may meet another refusal than
+// the corpus tool's. The count that builds and agrees is at least
 // selfBuiltFloor, which only rises, so a program that built cannot fall
 // back to a refusal unseen.
 //
@@ -56,7 +58,7 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 			t.Fatalf("%s: self-built build: %v", e.Name, err)
 		}
 		_, statErr := os.Stat(out)
-		if slices.Contains(headKinds, e.Kind) {
+		if slices.Contains(headKinds, e.Kind) || slices.Contains(frontierKinds, e.Kind) {
 			if bst == 0 && statErr == nil {
 				irBuilt++
 				selfBuiltAgrees(t, ctx, self, mod, env, corpus, e, out)

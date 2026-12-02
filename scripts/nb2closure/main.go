@@ -5,21 +5,31 @@
 // It is the self-host scoreboard's denominator (compiler/cmd/ergo) and the
 // lean command's guard (compiler/cmd/ergo-nb2, main_test.go).
 //
-// Use: go run ./scripts/nb2closure <cmd dir> [more roots...]
+// Use: go run ./scripts/nb2closure [-cut from=to]... <cmd dir> [more roots...]
+// (-cut leaves an import edge out: the closure once that edge is cut).
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"strings"
 )
 
+type cutFlags []string
+
+func (c *cutFlags) String() string     { return strings.Join(*c, ",") }
+func (c *cutFlags) Set(v string) error { *c = append(*c, v); return nil }
+
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "use: nb2closure <cmd dir> [more roots...]")
+	var cuts cutFlags
+	flag.Var(&cuts, "cut", "leave out the import edge from=to (repeatable)")
+	flag.Parse()
+	if flag.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "use: nb2closure [-cut from=to]... <cmd dir> [more roots...]")
 		os.Exit(2)
 	}
-	c, err := Of(".", os.Args[1:]...)
+	c, err := OfCut(".", cuts, flag.Args()...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nb2closure:", err)
 		os.Exit(1)
@@ -31,6 +41,9 @@ func main() {
 func Report(c Closure) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Build closure of %s\n\n", strings.Join(c.Roots, ", "))
+	if len(c.Cuts) > 0 {
+		fmt.Fprintf(&b, "Projection: with the import edges %s cut.\n\n", strings.Join(c.Cuts, ", "))
+	}
 	fmt.Fprintf(&b, "| group | packages | functions compiled |\n|---|---|---|\n")
 	for _, k := range []string{"compiler", "std", "module"} {
 		n, f := c.Count(k)

@@ -234,6 +234,14 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
 			}
+		} else if isSeqOp(op) {
+			let r = stepSeq(tab, f, ls, ins) catch {
+			case Defect as d:
+				return defect(d.Msg)
+			}
+			if ins.D >= 0 {
+				ls[ins.D] = r
+			}
 		} else {
 			return defect("nb2 interp: unknown op \(op)")
 		}

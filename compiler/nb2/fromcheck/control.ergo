@@ -263,6 +263,10 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let mark = fb.backs.Len()
 		let base = try placeRead(pb, fb, ie.X)
 		let bt = pb.tab.Types[fb.locals[base]]
+		if bt.Kind == mir.KMap && syntax.Len(ie.Indices) == 1 {
+			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op)
+			return
+		}
 		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
 			return refuse("assign: index of a \(bt.Name)")
 		}
@@ -467,6 +471,10 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 	if lo < 0 {
 		seq = try lowerExpr(pb, fb, rs.X, -1)
 		let st = pb.tab.Types[fb.locals[seq]]
+		if st.Kind == mir.KMap {
+			try mapRange(pb, fb, rs, seq, st)
+			return
+		}
 		if st.Kind != mir.KSlice {
 			return refuse("range: over a \(st.Name)")
 		}
