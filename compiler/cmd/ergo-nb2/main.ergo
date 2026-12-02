@@ -1,21 +1,25 @@
 // ergo-nb2 is the lean compiler the direct backend builds first: the
-// checker and the backend seam, and nothing of the full CLI's lint,
-// format, fix, eval, obs or machines (scripts/nb2closure guards its
-// closure; nb2closure_test.go and closure.allow).
+// checker and the direct backend (compiler/nb2/backend), and nothing of
+// the full CLI's lint, format, fix, eval, obs or machines
+// (scripts/nb2closure guards its closure; lean.allow).
 //
 //	ergo-nb2 check [paths...]
 //	ergo-nb2 build [-o OUT] [path]
 //	ergo-nb2 test [path]
+//	ergo-nb2 self [path]
 //
 // check type-checks the packages as ergo check does and prints each
-// finding as ergo check does. build and test check first, then hand the
-// checker's result to the backend (Backend); this binary links the
-// refusing one until compiler/nb2 provides it. Exit status: 0 done, 1 a
-// finding or a refusal, 2 usage or a read failure.
+// finding as ergo check does. build checks, lowers with fromcheck, emits
+// with emit, and writes the native executable; a construct nb2 refuses is
+// reported with its owning lane. self scores compiler/cmd/ergo-nb2 itself
+// through fromcheck and emit and prints "self: lowered L of N, emitted E
+// of N" plus the refusal table. Exit status: 0 done, 1 a finding or a
+// refusal, 2 usage or a read failure.
 
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
+import compiler/nb2/backend
 import core
 import filepath
 import fs
@@ -23,6 +27,8 @@ import io
 import os
 import strconv
 import strings
+
+let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
 func main() fails os.Exit needs os.Ambient {
 	let proc = os.NewHost()
@@ -35,7 +41,7 @@ func main() fails os.Exit needs os.Ambient {
 		fs.Writes:         fs.NewHost(),
 		io.Stdout:         io.NewHost(),
 		io.Stderr:         io.NewErrors(),
-		Backend:           Unlinked,
+		backend.Backend:   backend.Direct,
 		modcheck.Expander: modcheck.NoDerives,
 	} {
 		Run(args, workDir)
@@ -51,7 +57,7 @@ func main() fails os.Exit needs os.Ambient {
 }
 
 // Run is ergo-nb2 with args (the command first) in workDir: its exit status.
-func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | Backend | modcheck.Expander {
+func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	if args.Len() == 0 {
 		return usage()
 	}
@@ -63,19 +69,22 @@ func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdo
 		runBuild(rest, workDir)
 	case "test":
 		runTest(rest, workDir)
+	case "self":
+		runSelf(rest, workDir)
 	case _:
 		usage()
 	}
 }
 
 func usage() int needs io.Stderr {
-	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path]")
+	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [path]")
 	2
 }
 
 // checked is the check of targets in workDir: the report, the program the
-// checker loaded, and the import path of the first target's package.
-type checked { Report modcheck.Report, Program load.Program, Root string }
+// checker loaded, the import path of the first target's package, and the
+// std directory used.
+type checked { Report modcheck.Report, Program load.Program, Root string, StdDir string }
 
 // Unchecked is a check that could not run: what ergo check prints for it,
 // and the exit status.
@@ -105,14 +114,18 @@ func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.
 	case fs.Failed as e:
 		return Unchecked{Message: e.Path + ": " + e.Reason, Code: 2}
 	}
-	let first = filepath.Clean(filepath.Join([]string{workDir, if targets.Len() == 0 { "." } else { targets[0] }}))
+	let raw = filepath.AbsFrom(workDir, if targets.Len() == 0 { "." } else { targets[0] })
+	let first = filepath.Clean(if strings.HasSuffix(raw, ".ergo") { filepath.Dir(raw) } else { raw })
 	let mut root = ""
 	for id in 0..int(driver.PackageCount(st)) {
 		if filepath.Clean(driver.PackageDir(st, uint32(id))) == first {
 			root = driver.PackagePath(st, uint32(id))
 		}
 	}
-	checked{Report: r, Program: prog, Root: root}
+	if root == "" && driver.PackageCount(st) > uint32(0) {
+		root = driver.PackagePath(st, uint32(0))
+	}
+	checked{Report: r, Program: prog, Root: root, StdDir: stdDir}
 }
 
 // stdDirOf is the std folder ergo check reads: the first "std" folder at
@@ -163,7 +176,7 @@ func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | i
 	if reported(c) { 0 } else { 1 }
 }
 
-func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | Backend | modcheck.Expander {
+func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let mut out = ""
 	let mut targets = []string{}
 	let mut i = 0
@@ -191,13 +204,13 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 		reported(c)
 		return 1
 	}
-	let image = Backend.Build(c.Program, c.Root) catch {
-	case Refused as r:
+	let image = backend.Backend.Build(c.Program, c.Root) catch {
+	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 build: " + r.Why)
 		return 1
 	}
 	let path = if out != "" { out } else { filepath.Join([]string{workDir, filepath.Base(c.Root)}) }
-	fs.Writes.WriteFile(path, image) catch {
+	fs.Writes.WriteFileMode(path, image, exeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		io.Stderr.Eprintln("ergo-nb2 build: cannot write " + path)
 		return 2
@@ -205,7 +218,7 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	0
 }
 
-func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | Backend | modcheck.Expander {
+func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let c = checkOf(targets, workDir) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 test: " + u.Message)
@@ -215,11 +228,65 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 		reported(c)
 		return 1
 	}
-	let run = Backend.Test(c.Program, c.Root) catch {
-	case Refused as r:
+	let run = backend.Backend.Test(c.Program, c.Root) catch {
+	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 test: " + r.Why)
 		return 1
 	}
 	io.Stdout.Print(run.Output)
 	if run.Passed { 0 } else { 1 }
+}
+
+func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+	if args.Len() > 1 {
+		return usage()
+	}
+	if args.Len() == 1 && strings.HasPrefix(args[0], "-") {
+		return usage()
+	}
+	let target = if args.Len() == 1 { args[0] } else { selfTargetOf(workDir) }
+	let c = checkOf([]string{target}, workDir) catch {
+	case Unchecked as u:
+		io.Stderr.Eprintln("ergo-nb2 self: " + u.Message)
+		return u.Code
+	}
+	if !c.Report.Checked {
+		reported(c)
+		return 1
+	}
+	let externsText = if c.StdDir != "" {
+		fs.Files.ReadFile(filepath.Join([]string{c.StdDir, "native.externs"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+	} else {
+		""
+	}
+	let s = backend.SelfScore(c.Program, externsText)
+	io.Stdout.Println(backend.SummaryLine(s))
+	io.Stdout.Print(backend.FormatTable(s))
+	0
+}
+
+func selfTargetOf(workDir string) string needs fs.Files {
+	let mut cur = filepath.Clean(workDir)
+	for true {
+		for rel in []string{"compiler/cmd/ergo-nb2", "cmd/ergo-nb2"} {
+			let dir = filepath.Join([]string{cur, rel})
+			let probe = filepath.Join([]string{dir, "main.ergo"})
+			let st = fs.Files.Stat(probe) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+			}
+			if st.Name != "" && !st.Dir {
+				return dir
+			}
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	"compiler/cmd/ergo-nb2"
 }

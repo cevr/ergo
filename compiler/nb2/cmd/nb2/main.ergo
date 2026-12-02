@@ -32,6 +32,7 @@ import compiler/contentmap
 import compiler/driver
 import compiler/nativelower/agree
 import compiler/nb2
+import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
@@ -518,68 +519,6 @@ func readClosure(name string, path string) closure fails os.Exit needs fs.Files 
 	c
 }
 
-// laneOf is the lane that owns a refusal (mir.md's file layout): CORE,
-// POLY, SEQ, CHECKER (a node the checker left untyped), MIR (the driver).
-func laneOf(why string) string {
-	let fam = if strings.Index(why, ":") > 0 { why[0:strings.Index(why, ":")] } else { why }
-	if fam == "untyped" || why == "type: basic 0" {
-		return "CHECKER"
-	}
-	// A std function's call: std is read from summaries, not lowered.
-	if strings.HasPrefix(why, "call: unresolved selector") {
-		return "MIR"
-	}
-	if fam == "signature" && strings.Contains(why, "capability") {
-		return "POLY"
-	}
-	if fam == "call" || fam == "generic" || fam == "try" || fam == "catch" || fam == "fails" || fam == "extern" {
-		if strings.HasPrefix(why, "call: builtin") {
-			return "SEQ"
-		}
-		return "POLY"
-	}
-	if fam == "index" || fam == "slice" || strings.Contains(why, "Map") || why == "type: kind 5" || strings.Contains(why, "slice element") {
-		return "SEQ"
-	}
-	if why == "type: kind 13" || why == "type: kind 16" {
-		return "POLY"
-	}
-	if fam == "std" || fam == "package" {
-		return "MIR"
-	}
-	"CORE"
-}
-
-// causeKey is a refusal's family: its form without the names it
-// mentions, so counts group by form; a type kind keeps its number.
-func causeKey(why string) string {
-	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
-		return why
-	}
-	if strings.HasPrefix(why, "name: ") {
-		return if strings.Contains(why, "(global") { "name: a package-level value (global)" } else { "name: a name the checker typed as no local, function or value" }
-	}
-	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
-		return "type: a named type that is no record or union"
-	}
-	if strings.HasPrefix(why, "try: failure ") {
-		return "try: a failure not in the function's fails row"
-	}
-	let mut out = strings.NewBuilder()
-	for i in 0..why.Len() {
-		let c = why[i]
-		if c >= '0' && c <= '9' {
-			out.WriteString("N")
-			continue
-		}
-		out.WriteString(why[i : i+1])
-		if out.Len() > 60 {
-			break
-		}
-	}
-	out.String()
-}
-
 func bump(m Map[string, int], k string, n int) Map[string, int] {
 	m.Put(k, countOf(m, k)+n)
 }
@@ -644,43 +583,31 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		let d = r.Diagnostics[0]
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
-	let mut pb = fromcheck.NewPb(p, false)
 	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
-	let rows = fromcheck.Rows(fs.Files.ReadFile(rowsFile) catch {
+	let rowsText = fs.Files.ReadFile(rowsFile) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(rowsFile)"}
-	}) catch {
+	}
+	let _ = fromcheck.Rows(rowsText) catch {
 	case fromcheck.Refused as bad:
 		return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
 	}
-	fromcheck.SetRows(&pb, rows)
-	// Per package: lowered count and refusal reasons.
+	let s = backend.GapWithExterns(p, rowsText)
+	for err in s.PkgErrors {
+		io.Stdout.Println(err)
+	}
+	if verbose {
+		for rf in s.Refusals {
+			io.Stdout.Println(rf.Func + "\t" + rf.Why)
+		}
+	}
 	let mut low = Map[string, int]{}
-	let mut why = Map[string, []string]{}
+	let mut why = Map[string, []backend.Refusal]{}
 	let mut order = []string{}
-	for at in 0..p.Loaded.Len() {
-		let path = p.Loaded[at].Path
-		if path == "prelude" {
-			continue
-		}
-		if verbose {
-			io.Stdout.Println("lowering package \(path)")
-		}
-		let c = fromcheck.Package(&pb, at) catch {
-		case fromcheck.Refused as rf:
-			io.Stdout.Println("package \(path): \(rf.Why)")
-			continue
-		}
-		order = order.Append(path)
-		low = low.Put(path, c.Lowered)
-		let mut ws = []string{}
-		for line in c.Refusals {
-			if verbose {
-				io.Stdout.Println(line)
-			}
-			ws = ws.Append(line[strings.Index(line, "\t")+1 : line.Len()])
-		}
-		why = why.Put(path, ws)
+	for pkg in s.ByPkg {
+		order = order.Append(pkg.Path)
+		low = low.Put(pkg.Path, pkg.Lowered)
+		why = why.Put(pkg.Path, pkg.Refusals)
 	}
 	let all = closure{name: "loaded", paths: order, compiled: []int{}}
 	for cl in []closure{all}.Concat(lists) {
@@ -693,9 +620,9 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 			case option.Some as ws:
 				lowered = lowered + countOf(low, path)
 				total = total + countOf(low, path) + ws.Value.Len()
-				for w in ws.Value {
-					causes = bump(causes, laneOf(w)+"\t"+causeKey(w), 1)
-					lanes = bump(lanes, laneOf(w), 1)
+				for rf in ws.Value {
+					causes = bump(causes, rf.Lane+"\t"+backend.CauseKey(rf.Why), 1)
+					lanes = bump(lanes, rf.Lane, 1)
 				}
 			case option.None:
 				let n = if j < cl.compiled.Len() { cl.compiled[j] } else { 0 }
