@@ -70,6 +70,26 @@
       "to": "\t\tcase AssertFail:\n\t\t\tb.WriteString(\"ok \\(r.Name)\\n\")\n",
       "rule": "FormatAssertReport prints a failing assert in the Go route's \"FAIL NAME: MSG\" format, never \"ok NAME\".",
       "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
+    },
+    {
+      "name": "nb2-laws-refined-param-key-dropped",
+      "origin": "wf10 NB2-LAWS r3",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "refKeyOf",
+      "from": "\tif pr.Key != \"\" {\n\t\treturn pr.Key\n\t}\n",
+      "to": "\tif false && pr.Key != \"\" {\n\t\treturn pr.Key\n\t}\n",
+      "rule": "refKeyOf must prefer the checked ParamRef refinement key over the erased MIR type key so refined inputs draw only inside where.",
+      "killers": ["compiler/nb2/laws:law:RefinedDomainDrawsOnlyInsideWhere"]
+    },
+    {
+      "name": "nb2-laws-build-param-ref-erased",
+      "origin": "wf10 NB2-LAWS r3",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "buildParamRef",
+      "from": "\t\tlet mut su = d.S\n\t\tlet sub = match expr.Underlying(&su, d.K, t) {\n\t\tcase option.Some as u:\n\t\t\tbuildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)\n\t\tcase option.None:\n\t\t\temptyParamRef()\n\t\t}\n\t\tif refs.Get(key) != option.None {\n\t\t\treturn ParamRef{Key: key, Children: sub.Children}\n\t\t}\n",
+      "to": "\t\tlet mut su = d.S\n\t\tlet sub = match expr.Underlying(&su, d.K, t) {\n\t\tcase option.Some as u:\n\t\t\tbuildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)\n\t\tcase option.None:\n\t\t\temptyParamRef()\n\t\t}\n\t\tif false && refs.Get(key) != option.None {\n\t\t\treturn ParamRef{Key: key, Children: sub.Children}\n\t\t}\n",
+      "rule": "buildParamRef must attach the refined type's key from the checked type tree when MIR lowers it to its underlying base type.",
+      "killers": ["compiler/nb2/laws:law:RefinedParamExtractedFromCheckedType"]
     }
   ]
 }

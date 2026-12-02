@@ -274,10 +274,30 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitShareAt",
-      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
-      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "from": "\tif k == mir.KFunc {\n\t\tlet shareFn = try closureShareSym(c)\n",
+      "to": "\tif k == mir.KFunc && false {\n\t\tlet shareFn = try closureShareSym(c)\n",
       "rule": "OShare on a mir.KFunc closure cell must mark the cell shared via ergo_rc_share.",
       "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
+    },
+    {
+      "name": "emit-rc-share-closure-captures-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "closureShareSym",
+      "from": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], 16)\n\ta.Call(rtSym(c, \"ergo_desc_share\"))\n",
+      "to": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], 16)\n",
+      "rule": "OShare on a closure cell must mark its counted captures shared via ergo_desc_share using word 1's descriptor.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
+    },
+    {
+      "name": "emit-rc-drop-record-with-closure-leaks",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcNeedsInlineWalk",
+      "from": "\tif lt.Kind == mir.KUnion || lt.Kind == mir.KFunc {\n",
+      "to": "\tif lt.Kind == mir.KUnion {\n",
+      "rule": "Dropping a record holding a KFunc field must walk the field inline through closureDropSym so the closure's counted captures are freed.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
       "name": "emit-typedesc-weak-binding-dropped",
@@ -370,7 +390,7 @@
       "name": "emit-iface-call-methods-offset-wrong",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "EmitIfaceCall",
+      "decl": "emitIfaceCallWithFail",
       "from": "\te.Load(t0, t0, 48, 8, false)\n",
       "to": "\te.Load(t0, t0, 40, 8, false)\n",
       "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
@@ -670,6 +690,46 @@
       "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
       "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
       "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
+    },
+    {
+      "name": "emit-iface-call-fail-tag-not-decremented",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallWithFail",
+      "from": "\t\te.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)\n",
+      "to": "\t\te.ArithImm(objfmt.ArithSub, c.regs.rets[0], 0)\n",
+      "rule": "A fallible OIfaceCall must convert the callee's 1-based failure tag in rets[0] to a 0-based union variant tag.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
+    },
+    {
+      "name": "emit-iface-call-fail-branch-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallWithFail",
+      "from": "\t\te.CompareImm(c.regs.rets[0], 0)\n\t\te.JumpIf(objfmt.CondNe, failAt)\n",
+      "to": "\t\te.CompareImm(c.regs.rets[0], 0)\n",
+      "rule": "A fallible OIfaceCall must branch to the failure handler when rets[0] is non-zero.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
+    },
+    {
+      "name": "emit-typedesc-clone-refs-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCloneDescWithMethods",
+      "from": "\tfor fOff in []uint32{uint32(24), uint32(32), uint32(40)} {\n",
+      "to": "\tfor fOff in []uint32{uint32(32), uint32(40)} {\n",
+      "rule": "A cloned per-interface ErgoTypeDesc must preserve the refs relocation at offset 24 so dropping the second interface frees counted fields.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMultiInterfaceProviderRunsNatively"]
+    },
+    {
+      "name": "emit-iface-is-id-load-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "EmitIfaceIs",
+      "from": "\te.Load(t0, t0, 0, 8, false)\n\te.AddrSym(t1, descSym, uint64(0))\n\te.Load(t1, t1, 0, 8, false)\n",
+      "to": "\te.AddrSym(t1, descSym, uint64(0))\n",
+      "rule": "EmitIfaceIs must compare ErgoTypeDesc.id at offset 0 so cloned per-interface descriptors still match the concrete type.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMultiInterfaceProviderRunsNatively"]
     },
     {
       "name": "emit-floatbits-subnormal-shift",
