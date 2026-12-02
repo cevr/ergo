@@ -1,0 +1,307 @@
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/nativert
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Rows is the native.externs text's rows (nativert.ParseRows), refused by
+// the line of a malformed one.
+func Rows(text string) []nativert.Row fails Refused {
+	nativert.ParseRows(text) catch {
+	case nativert.MalformedRow as m:
+		return refuse("extern: native.externs line \(m.Line): \(m.Why)")
+	}
+}
+
+// SetRows makes rows the extern table pb resolves Go-bound calls by: an
+// extern's PATH.NAME to the Ergo function or runtime symbol that
+// implements it on the native route.
+func SetRows(pb mut Pb, rows []nativert.Row) {
+	for e in nativert.Externs() {
+		pb.rows = pb.rows.Put(e.Path+"."+e.Name, nativert.Row{Extern: e, Package: "", Function: ""})
+	}
+	for r in rows {
+		pb.rows = pb.rows.Put(r.Extern.Path+"."+r.Extern.Name, r)
+	}
+}
+
+// rowFor is the row of the extern target (PATH.NAME), refused by name
+// when no row holds it.
+func rowFor(pb Pb, target string) nativert.Row fails Refused {
+	match pb.rows.Get(target) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		refuse("extern: no native.externs row for \(target)")
+	}
+}
+
+// rowOf is the package and function of the extern target's Ergo row.
+func rowOf(pb Pb, row nativert.Row) (int, string) fails Refused {
+	(try pkgIndex(pb, row.Package), row.Function)
+}
+
+// irType is the mir type of a c row's type in the IR's spelling.
+func irType(pb mut Pb, t string) int fails Refused {
+	match t {
+	case "string":
+		mir.TString
+	case "int":
+		mir.TInt
+	case "bool":
+		mir.TBool
+	case "int64":
+		mir.Int(&pb.tab, 8, true)
+	case "int32":
+		mir.Int(&pb.tab, 4, true)
+	case "uint8":
+		mir.Int(&pb.tab, 1, false)
+	case "uint64":
+		mir.Int(&pb.tab, 8, false)
+	case "float64":
+		mir.Float(&pb.tab, 8)
+	case "uint32":
+		mir.Int(&pb.tab, 4, false)
+	case "float32":
+		mir.Float(&pb.tab, 4)
+	case "[]uint8":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+	case "[]string":
+		mir.SliceOf(&pb.tab, mir.TString)
+	case _:
+		refuse("extern: a c row's type \(t)")
+	}
+}
+
+// cResult is the mir result type of a c row: unit, its one result, or a
+// tuple of them.
+func cResult(pb mut Pb, row nativert.Row) int fails Refused {
+	let mut ts = []int{}
+	for t in row.Extern.Results {
+		ts = ts.Append(try irType(pb, t))
+	}
+	if ts.Len() == 1 {
+		return ts[0]
+	}
+	mir.TupleOf(&pb.tab, ts)
+}
+
+// fnNamed is the index of the function name in package at.
+func fnNamed(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if expr.IsOwn(f) && nameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("extern: no func \(name) in \(pb.paths[at])")
+}
+
+// externTarget is the Go function an extern declaration binds (PATH.NAME
+// of extern go PATH.NAME func ...), "" for a function with a body.
+func externTarget(d load.Typed, f expr.Fn) string {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Extern) {
+		case option.Some as ex:
+			let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+			let src = syntax.SourceOf(p)
+			src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// externFunc is the extern declaration fn of package pkg lowered: a body
+// that calls the Ergo function its native.externs row names with its
+// parameters and returns that call's result.
+func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let target = externTarget(d, f)
+	if target == "" {
+		return refuse("extern: no body")
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if target == "len" {
+		return try lenFunc(pb, pkg, f, ops, targs)
+	}
+	let row = try rowFor(*pb, target)
+	let n = ops.Len() - 3
+	let mut locals = []int{}
+	let mut args = []int{}
+	for i in 0..n {
+		locals = locals.Append(try typeIn(pb, pkg, ops[i], targs))
+		args = args.Append(i)
+	}
+	let result = try typeIn(pb, pkg, ops[n], targs)
+	let failset = try failsOf(pb, pkg, ops[n+1], targs)
+	let name0 = pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name)
+	let mut muts = []bool{}
+	for _ in 0..n {
+		muts = muts.Append(false)
+	}
+	if row.Package == "" {
+		if row.Extern.Params.Len() != n || !sameLayout(*pb, try cResult(pb, row), result) {
+			return refuse("extern: \(target)'s c row does not match its declaration")
+		}
+		locals = locals.Append(result)
+		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { n }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1)}
+		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+	}
+	let (at, name) = try rowOf(*pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
+	if ps.Len() != n {
+		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
+	}
+	if cfails.Len() > 0 {
+		return refuse("extern: \(pb.paths[at]).\(name) can fail")
+	}
+	if !sameLayout(*pb, rt, result) {
+		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
+	}
+	let r = try funcRef(pb, at, fi, []int{})
+	locals = locals.Append(result)
+	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
+	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
+	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+}
+
+// sameLayout is whether a value of a passes as one of b unchanged.
+func sameLayout(pb Pb, a int, b int) bool {
+	a == b || mir.LayoutKey(pb.tab, a) == mir.LayoutKey(pb.tab, b)
+}
+
+// signatureOf is the parameter, result and failure types of function fi
+// of package at (no type parameters).
+func signatureOf(pb mut Pb, at int, fi int) ([]int, int, []int) fails Refused {
+	let d = try typedAt(pb, at)
+	let f = d.K.Fns[fi]
+	if typeParamCount(d, f) > 0 {
+		return refuse("extern: \(pb.paths[at]).\(nameText(d.K.Parsed[f.File], f.Name)) is generic")
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("extern: callee has no signature")
+	}
+	let n = ops.Len() - 3
+	if !emptyRow(d.S, ops[n+2]) {
+		return refuse("call: callee needs capabilities")
+	}
+	let mut ps = []int{}
+	for i in 0..n {
+		ps = ps.Append(try typeIn(pb, at, ops[i], []int{}))
+	}
+	(ps, try typeIn(pb, at, ops[n], []int{}), try failsOf(pb, at, ops[n+1], []int{}))
+}
+
+// goImport is the Go package path the file binds to name by an import go,
+// "" when none does.
+func goImport(p syntax.Parsed, name string) string {
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.ImportDecl as id:
+			match syntax.ViewOf(p.Tree, id.Spec) {
+			case syntax.ImportSpec as is:
+				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+					let src = syntax.SourceOf(p)
+					let path = strings.TrimSuffix(strings.TrimPrefix(src[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
+					let bound = match dense.Unpack(is.Name) {
+					case option.Some as a:
+						let t = nameText(p, a.Value)
+						if t == "go" { path[strings.LastIndex(path, "/")+1 : path.Len()] } else { t }
+					case option.None:
+						path[strings.LastIndex(path, "/")+1 : path.Len()]
+					}
+					if bound == name {
+						return path
+					}
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	""
+}
+
+// goCall is a call of a function of a Go import (import go strings;
+// strings.HasPrefix(s, p)): a call of the Ergo function its native.externs
+// row names; "" when x names no Go import.
+func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr) option.Option[int] fails Refused {
+	match syntax.ViewOf(fb.p.Tree, se.X) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	let path = goImport(fb.p, text(*fb, se.X))
+	if path == "" {
+		return option.None
+	}
+	let target = path + "." + text(*fb, se.Sel)
+	let row = try rowFor(*pb, target)
+	let tr = fb.p.Tree
+	if row.Package == "" {
+		if row.Extern.Params.Len() != syntax.Len(ce.Args) {
+			return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, its c row takes \(row.Extern.Params.Len())")
+		}
+		let mut cargs = []int{}
+		for i, t in row.Extern.Params {
+			let pt = try irType(pb, t)
+			cargs = cargs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+		}
+		let rt = try cResult(pb, row)
+		let d = if rt == mir.TUnit { -1 } else { newLocal(fb, rt) }
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: cargs, S: row.Extern.Symbol})
+		return option.Some{Value: if d < 0 { unitLocal(fb) } else { d }}
+	}
+	let (at, name) = try rowOf(*pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
+	if ps.Len() != syntax.Len(ce.Args) {
+		return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, \(pb.paths[at]).\(name) takes \(ps.Len())")
+	}
+	let mut args = []int{}
+	for i, pt in ps {
+		let a = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, i), pt)
+		if !sameLayout(*pb, fb.locals[a], pt) {
+			args = args.Append(try coerce(pb, fb, a, pt))
+		} else {
+			args = args.Append(a)
+		}
+	}
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, rt)
+	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
+	if cfails.Len() > 0 {
+		let h = try handlerFor(pb, fb, n, cfails)
+		i = mir.Ins{..i, B: h.label, C: h.local}
+	}
+	emit(fb, i)
+	option.Some{Value: d}
+}
+
+// lenFunc is an extern of Go's len (extern go len func Len(xs []T) int):
+// the length of its one parameter.
+func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	if ops.Len() != 4 {
+		return refuse("extern: len of \(ops.Len() - 3) parameters")
+	}
+	let x = try typeIn(pb, pkg, ops[0], targs)
+	let k = pb.tab.Types[x].Kind
+	if k != mir.KSlice && k != mir.KString {
+		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
+	}
+	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}}
+}
