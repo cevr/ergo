@@ -50,6 +50,7 @@ padeq=compiler/nb2/emit/testdata/padeq.ergo
 queue=compiler/nb2/testdata/queue.ergo
 queuecells=compiler/nb2/testdata/queuecells.ergo
 patternbound=compiler/nb2/testdata/patternbound.ergo
+receq=compiler/nb2/testdata/receq.ergo
 recursion=compiler/nb2/emit/testdata/recursion.ergo
 redacted=compiler/nb2/testdata/redacted.ergo
 redactedcells=compiler/nb2/testdata/redactedcells.ergo

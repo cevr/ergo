@@ -1154,6 +1154,30 @@
       "killers": [
         "compiler/nb2/emit:EmitAggCyclicEqDoesNotOverflow"
       ]
+    },
+    {
+      "name": "emit-agg-rc-field-missing-dup",
+      "origin": "wf10 NB2-RC-NATIVE head 1 (borrow-read dup under rcMode)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDupAt(c, e, ins.D, f.T, 0)\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitField must dup counted outputs of borrow reads so dropping the container does not free the extracted field.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCGeneratedProgramsAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-agg-rc-setfield-missing-drop",
+      "origin": "wf10 NB2-RC-NATIVE head 1 (overwrite drop under rcMode)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitSetField",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDropAt(c, e, ins.D, f.T, f.Off)\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitSetField must drop the overwritten counted field before storing the new value so the old field does not leak.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCGeneratedProgramsAgreeAndLeakZero"
+      ]
     }
   ]
 }

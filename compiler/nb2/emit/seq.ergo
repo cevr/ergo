@@ -378,6 +378,9 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		storeFrom(*c, e, ins.D, off, t, w)
 		off = off + w
 	}
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, at.Elem, 0)
+	}
 }
 
 func emitCloneSlice[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, elemTy int) fails NotEmitted {
@@ -1025,6 +1028,9 @@ func emitMapGet[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 	e.CompareImm(c.regs.rets[0], 0)
 	e.JumpIf(objfmt.CondEq, missing)
 	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, at.Value, 0)
+	}
 	e.Jump(done)
 	e.Place(missing)
 	zeroRange(*c, e, ins.D, 0, dt.Size)
@@ -1086,6 +1092,9 @@ func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string)
 	e.Call(oobSym)
 	e.Place(ok)
 	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+	}
 }
 
 // SeqRefusesInvalidTargets: emitSeq refuses non-slice destinations on OSlice,

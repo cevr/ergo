@@ -1,0 +1,246 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import exec
+import fs
+import os
+import strings
+
+func runNativeRC(name string, p mir.Program, rtObjs [][]byte, checkLeak bool) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try LinkedRC(p, rtObjs, checkLeak)
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+	(r.Status, r.Stdout, r.Stderr)
+}
+
+func interpRunObs(p mir.Program) (interp.Result, string) {
+	let mut m = interp.New(p, 100000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if r.Kind == interp.RDefect {
+		let obs = if strings.HasPrefix(r.Msg, "panic: ") { "defect" } else { "other-defect: " + r.Msg }
+		return (r, obs)
+	}
+	if r.Kind != interp.RValue {
+		return (r, "fail")
+	}
+	let rt = p.Types.Types[p.Funcs[p.Entry].Result]
+	let obs = if rt.Kind == mir.KString { "str:" + r.V.S } else { "int:\(r.V.N)" }
+	(r, obs)
+}
+
+// genRCProgram builds a seeded MIR program exercising Head 1 RC sites with
+// heap-allocated strings: OField, OSetField, OPayload, OIfaceData, OGlobal,
+// OSetGlobal, plus counted return (even seeds) and counted global drop at exit.
+func genRCProgram(seed int) mir.Program {
+	let s = if seed < 0 { -seed } else { seed }
+	let retStr = s%2 == 0
+	let mut t = mir.NewTable()
+	let boxTy = mkRecType(&t, "RcBox", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Text", T: mir.TString, Off: 0},
+	})
+	let uTy = mkUnionType(&t, "RcUnion", []int{mir.TInt, boxTy})
+	let ifaceTy = mir.Intern(&t, mir.Type{
+		Kind:       mir.KCap,
+		Name:       "RcAny",
+		Size:       16,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "cap:rc.Any",
+	})
+	let strs = []string{
+		"g\(s % 7)-",
+		"init",
+		"a\(s % 5)-",
+		"b\((s / 2) % 5)",
+		"c\((s / 3) % 5)-",
+		"d\((s / 4) % 5)",
+		"XX",
+		"YY",
+		"upd-",
+	}
+	// Func 0: init global 0 with a heap-allocated string ("gX-" + "init").
+	let initF = mir.Func{
+		Name:   "rcInit",
+		Params: 0,
+		Locals: []int{mir.TString, mir.TString, mir.TString},
+		Result: mir.TUnit,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mkIns(mir.OStr, 0, 0, -1, -1),
+			mkIns(mir.OStr, 1, 1, -1, -1),
+			mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mkIns(mir.OSetGlobal, -1, 0, 2, -1),
+			mkIns(mir.ORet, -1, -1, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	// Func 1: Main(argc int) string (even seed) or int (odd seed).
+	// Locals:
+	//  0: argc (int)
+	//  1..8: string pieces / heap strings
+	//  9: tag (int)
+	// 10: box1 (RcBox)
+	// 11: f1 (string, OField borrow-read from box1)
+	// 12: box2 (RcBox, OSetField overwriting box1.Text -> drops old Text)
+	// 13: u (RcUnion wrapping box2)
+	// 14: up (RcBox, OPayload borrow-read from u)
+	// 15: f2 (string, OField borrow-read from up)
+	// 16: iface (RcAny boxing up)
+	// 17: unbox (RcBox, OIfaceData borrow-read from iface)
+	// 18: f3 (string, OField borrow-read from unbox)
+	// 19: g1 (string, OGlobal borrow-read of global 0)
+	// 20: gNew (string, heap string stored into global 0 -> drops old global 0)
+	// 21: g2 (string, OGlobal borrow-read of updated global 0)
+	// 22: noise (string, heap string reusing any prematurely freed slot)
+	// 23..26: concat / len temporaries
+	let mut code = []mir.Ins{
+		// Build heap strings s1 = strs[2]+strs[3], s2 = strs[4]+strs[5]
+		mkIns(mir.OStr, 1, 2, -1, -1),
+		mkIns(mir.OStr, 2, 3, -1, -1),
+		mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		mkIns(mir.OStr, 4, 4, -1, -1),
+		mkIns(mir.OStr, 5, 5, -1, -1),
+		mkIns(mir.OBin, 6, 4, 5, mir.BAdd),
+		mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: s % 13},
+		// box1 = RcBox{Tag: tag, Text: s1}; f1 = box1.Text (borrow read)
+		mir.Ins{..mkIns(mir.ORec, 10, -1, -1, -1), Xs: []int{9, 3}},
+		mkIns(mir.OField, 11, 10, 1, -1),
+		// box2 = setfield(box1, 1, s2) -> drops old s1 ref in box1 (f1 still owns s1!)
+		mkIns(mir.OSetField, 12, 6, 1, 10),
+		// u = RcUnion::1(box2); up = payload(u) (borrow read); f2 = up.Text (borrow read)
+		mkIns(mir.OVariant, 13, 12, 1, -1),
+		mkIns(mir.OPayload, 14, 13, -1, -1),
+		mkIns(mir.OField, 15, 14, 1, -1),
+		// iface = make(up); unbox = ifacedata(iface) (borrow read); f3 = unbox.Text
+		mkIns(mir.OIfaceMake, 16, 14, -1, -1),
+		mkIns(mir.OIfaceData, 17, 16, -1, -1),
+		mkIns(mir.OField, 18, 17, 1, -1),
+		// g1 = global[0] (borrow read); global[0] = "upd-" + f1 (drops old global[0]); g2 = global[0]
+		mkIns(mir.OGlobal, 19, 0, -1, -1),
+		mkIns(mir.OStr, 7, 8, -1, -1),
+		mkIns(mir.OBin, 20, 7, 11, mir.BAdd),
+		mkIns(mir.OSetGlobal, -1, 0, 20, -1),
+		mkIns(mir.OGlobal, 21, 0, -1, -1),
+		// Allocate noise string after box1/u/iface/old-global are dead to catch any UAF.
+		mkIns(mir.OStr, 8, 6, -1, -1),
+		mkIns(mir.OStr, 22, 7, -1, -1),
+		mkIns(mir.OBin, 23, 8, 22, mir.BAdd),
+		// Combine all borrowed strings: f1 + f2 + f3 + g1 + g2
+		mkIns(mir.OBin, 24, 11, 15, mir.BAdd),
+		mkIns(mir.OBin, 25, 24, 18, mir.BAdd),
+		mkIns(mir.OBin, 26, 25, 19, mir.BAdd),
+		mkIns(mir.OBin, 27, 26, 21, mir.BAdd),
+	}
+	let mut resTy = mir.TString
+	if retStr {
+		code = code.Append(mkIns(mir.ORet, -1, 27, -1, -1))
+	} else {
+		resTy = mir.TInt
+		code = code.Append(mkIns(mir.OLen, 28, 27, -1, -1))
+		code = code.Append(mkIns(mir.OLen, 29, 23, -1, -1))
+		code = code.Append(mkIns(mir.OBin, 30, 28, 29, mir.BAdd))
+		code = code.Append(mkIns(mir.OBin, 31, 30, 0, mir.BAdd))
+		code = code.Append(mkIns(mir.ORet, -1, 31, -1, -1))
+	}
+	let mainF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TInt, boxTy, mir.TString, boxTy, uTy, boxTy, mir.TString, ifaceTy, boxTy, mir.TString,
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		},
+		Result:      resTy,
+		Fails:       []int{},
+		Code:        code,
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{initF, mainF}, Strs: strs, Entry: 1, Globals: []int{mir.TString}, Inits: []int{0}}
+}
+
+// LinkedRCGeneratedBalancesAndEmits: every generated program balances under
+// interp.CheckRC and emits cleanly under rcMode + checkLeak.
+law LinkedRCGeneratedBalancesAndEmits(seed int) {
+	let p = genRCProgram(seed)
+	let (wantRes, _) = interpRunObs(p)
+	let rcp = rc.Insert(p)
+	let ok = objectWith(rcp, true, true, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == "" && ok.Len() > 0
+}
+
+test EmitLinkedRCGeneratedProgramsAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for seed in 0..16 {
+			let p = genRCProgram(seed)
+			let (wantRes, wantObs) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			let rcErr = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "")
+			assert rcErr == ""
+			let (st, out, err) = try runNativeRC("rc_linked_\(seed)", rcp, rt, true)
+			let isStr = p.Types.Types[p.Funcs[p.Entry].Result].Kind == mir.KString
+			assert nativeObs(st, out, err, isStr) == wantObs
+		}
+		// Negative check: a deliberate leak (no rc.Insert) must trip checkLeak.
+		let leakP = mir.Program{
+			Types: mir.NewTable(),
+			Funcs: []mir.Func{mir.Func{
+				Name:   "Main",
+				Params: 1,
+				Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt},
+				Result: mir.TInt,
+				Fails:  []int{},
+				Code:   []mir.Ins{
+					mkIns(mir.OStr, 1, 0, -1, -1),
+					mkIns(mir.OStr, 2, 1, -1, -1),
+					mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+					mkIns(mir.OLen, 4, 3, -1, -1),
+					mkIns(mir.ORet, -1, 4, -1, -1),
+				},
+				Labels:      0,
+				MutArgs:     []bool{false},
+				SSA:         false,
+				LabelParams: [][]int{},
+				EdgeA:       [][]int{},
+				EdgeB:       [][]int{},
+				Outs:        [][]int{},
+			}},
+			Strs:    []string{"leak-", "test"},
+			Entry:   0,
+			Globals: []int{},
+			Inits:   []int{},
+		}
+		let (lst, _, lerr) = try runNativeRC("rc_linked_leak", leakP, rt, true)
+		assert lst == 2
+		assert strings.Contains(lerr, "live blocks at exit")
+	}
+}
