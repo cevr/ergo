@@ -969,7 +969,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 	}
 
 	// 4. mir.FuncFails carries the operation's failset on KCap directly, so
-	// OIfaceMake refuses reordered/narrower methods even with zero OIfaceCall sites.
+	// OIfaceMake refuses a method whose failure type lies outside opTy.Variants.
 	let mkFuncFailsOnlyMake = func(methodFails []int) mir.Program {
 		let mut t = mir.NewTable()
 		let missT = mkRecType(&t, "Miss", []mir.Field{
@@ -977,12 +977,13 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 			mir.Field{Name: "Code", T: mir.TInt, Off: 0},
 		})
 		let busyT = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+		let otherT = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "X", T: mir.TInt, Off: 0}})
 		let opSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{missT, busyT})
 		let storeT = mkIfaceType(&t, "Store", []mir.Field{mir.Field{Name: "Get", T: opSig, Off: 0}})
 		let provT = mkRecType(&t, "Prov", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
 		let mut mFails = []int{}
 		for tag in methodFails {
-			mFails = mFails.Append(if tag == 0 { missT } else { busyT })
+			mFails = mFails.Append(if tag == 0 { missT } else if tag == 1 { busyT } else { otherT })
 		}
 		let fGet = mir.Func{
 			Name: "Get", Params: 2, Locals: []int{provT, mir.TInt}, Result: mir.TInt, Fails: mFails,
@@ -1003,7 +1004,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 	}
 	let mut ffOp = ""
 	let mut ffWhy = ""
-	let _ = Object(mkFuncFailsOnlyMake([]int{1, 0}), true) catch {
+	let _ = Object(mkFuncFailsOnlyMake([]int{2}), true) catch {
 	case NotEmitted as n:
 		ffOp = n.Op
 		ffWhy = n.Why
@@ -1011,4 +1012,256 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 	}
 	assert ffOp == "ifacemake"
 	assert ffWhy == "method failset differs from the operation's"
+}
+
+// EmitIfaceFailsetSubsetsLawAgreesWithInterp exhaustively exercises every
+// ordered non-empty subset (all 15 permutations of size 1, 2, 3) plus the
+// empty (infallible) subset of a mixed-width 3-type failset {ErrA(8B),
+// ErrB(24B), ErrC(1B)} under a wide fallible operation, plus reordered,
+// narrower, and infallible implementations under a register-shaped fallible
+// operation {ErrA(8B), ErrC(1B)}, proving native execution agrees with
+// interp.Run on every value and failure exit.
+test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u8Ty = mir.Int(&t, 1, false)
+	let errA = mkRecType(&t, "ErrA", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}})
+	let errB = mkRecType(&t, "ErrB", []mir.Field{
+		mir.Field{Name: "Key", T: mir.TString, Off: 0},
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+	})
+	let errC = mkRecType(&t, "ErrC", []mir.Field{mir.Field{Name: "Tag", T: u8Ty, Off: 0}})
+	let errTypes = []int{errA, errB, errC}
+
+	let wideOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errB, errC})
+	let wideIface = mkIfaceType(&t, "WideStore", []mir.Field{mir.Field{Name: "Op", T: wideOpSig, Off: 0}})
+	let wideFailU = mir.Intern(&t, mir.Type{
+		Kind: mir.KUnion, Name: "WideFailU", Size: 0, Align: 1, Width: 0,
+		Fields: []mir.Field{}, Variants: []int{errA, errB, errC}, PayloadOff: 0,
+		Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key: "t.WideFailU",
+	})
+
+	let regOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errC})
+	let regIface = mkIfaceType(&t, "RegStore", []mir.Field{mir.Field{Name: "Op", T: regOpSig, Off: 0}})
+	let regFailU = mir.Intern(&t, mir.Type{
+		Kind: mir.KUnion, Name: "RegFailU", Size: 0, Align: 1, Width: 0,
+		Fields: []mir.Field{}, Variants: []int{errA, errC}, PayloadOff: 0,
+		Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key: "t.RegFailU",
+	})
+
+	// All 15 ordered non-empty subsets of {0, 1, 2} plus infallible [].
+	let wideSubsets = [][]int{
+		[]int{},
+		[]int{0}, []int{1}, []int{2},
+		[]int{0, 1}, []int{0, 2}, []int{1, 0}, []int{1, 2}, []int{2, 0}, []int{2, 1},
+		[]int{0, 1, 2}, []int{0, 2, 1}, []int{1, 0, 2}, []int{1, 2, 0}, []int{2, 0, 1}, []int{2, 1, 0},
+	}
+	let regSubsets = [][]int{
+		[]int{}, []int{2}, []int{2, 0}, []int{0, 2},
+	}
+
+	let mut funcs = []mir.Func{}
+	let mut wideProvTys = []int{}
+	let mut wideFnIdxs = []int{}
+	let mut regProvTys = []int{}
+	let mut regFnIdxs = []int{}
+
+	// Helper to build a method for a given subset: k == 0 returns base + 17;
+	// k == 1..subset.Len() fails with subset[k-1] carrying a distinct payload.
+	let addImpl = func(prefix string, idx int, sub []int) (int, int) {
+		let pTy = mkRecType(&t, "\(prefix)P\(idx)", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
+		let mut mFails = []int{}
+		for e in sub {
+			mFails = mFails.Append(errTypes[e])
+		}
+		// Locals: 0: p, 1: k, 2: tmpInt, 3: tmpBool, 4: base, 5: tmpStr, 6: tmpU8, 7: recA, 8: recB, 9: recC
+		let mut code = []mir.Ins{}
+		let mut lbl = 0
+		for si, e in sub {
+			let lHit = lbl
+			let lNext = lbl + 1
+			lbl = lbl + 2
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: si + 1})
+			code = code.Append(mkIns(mir.OBin, 3, 1, 2, mir.BEq))
+			code = code.Append(mkIns(mir.OBranch, -1, 3, lHit, lNext))
+			code = code.Append(mkIns(mir.OLabel, -1, lHit, -1, -1))
+			code = code.Append(mkIns(mir.OField, 4, 0, 0, -1))
+			if e == 0 {
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 100 + si})
+				code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 7, -1, -1, -1), Xs: []int{2}})
+				code = code.Append(mkIns(mir.OFail, -1, 7, si, -1))
+			} else if e == 1 {
+				code = code.Append(mkIns(mir.OStr, 5, 0, -1, -1))
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 200 + si})
+				code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 8, -1, -1, -1), Xs: []int{5, 2}})
+				code = code.Append(mkIns(mir.OFail, -1, 8, si, -1))
+			} else {
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 50 + idx + si})
+				code = code.Append(mkIns(mir.OConv, 6, 2, -1, -1))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 9, -1, -1, -1), Xs: []int{6}})
+				code = code.Append(mkIns(mir.OFail, -1, 9, si, -1))
+			}
+			code = code.Append(mkIns(mir.OLabel, -1, lNext, -1, -1))
+		}
+		code = code.Append(mkIns(mir.OField, 4, 0, 0, -1))
+		code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 17})
+		code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+		code = code.Append(mkIns(mir.ORet, -1, 2, -1, -1))
+		let fIdx = funcs.Len()
+		funcs = funcs.Append(mir.Func{
+			Name: "t.\(prefix)Op\(idx)", Params: 2,
+			Locals: []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC},
+			Result: mir.TInt, Fails: mFails, Code: code, Labels: lbl,
+			MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		})
+		(pTy, fIdx)
+	}
+
+	for i, sub in wideSubsets {
+		let (pt, fi) = addImpl("W", i, sub)
+		wideProvTys = wideProvTys.Append(pt)
+		wideFnIdxs = wideFnIdxs.Append(fi)
+	}
+	for i, sub in regSubsets {
+		let (pt, fi) = addImpl("R", i, sub)
+		regProvTys = regProvTys.Append(pt)
+		regFnIdxs = regFnIdxs.Append(fi)
+	}
+
+	// Caller helper for WideStore: calls Op(k) and decodes tag + payload into one int.
+	// Locals: 0: iface, 1: k, 2: res, 3: failU, 4: tag, 5: tmp, 6: cmp, 7: rA, 8: rB, 9: rC, 10: s, 11: u8, 12: acc
+	let wideCallerIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		Name: "t.callWide", Params: 2,
+		Locals: []int{wideIface, mir.TInt, mir.TInt, wideFailU, mir.TInt, mir.TInt, mir.TBool, errA, errB, errC, mir.TString, u8Ty, mir.TInt},
+		Result: mir.TInt, Fails: []int{},
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 4, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OPayload, 7, 3, -1, -1),
+			mkIns(mir.OField, 12, 7, 0, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 3, 4),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			mkIns(mir.OPayload, 8, 3, -1, -1),
+			mkIns(mir.OField, 10, 8, 0, -1),
+			mkIns(mir.OLen, 5, 10, -1, -1),
+			mkIns(mir.OField, 12, 8, 1, -1),
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 2000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mkIns(mir.OPayload, 9, 3, -1, -1),
+			mkIns(mir.OField, 11, 9, 0, -1),
+			mkIns(mir.OConv, 12, 11, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 3000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		},
+		Labels: 5, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+	})
+
+	// Caller helper for RegStore: calls Op(k) and decodes tag + payload into one int.
+	let regCallerIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		Name: "t.callReg", Params: 2,
+		Locals: []int{regIface, mir.TInt, mir.TInt, regFailU, mir.TInt, mir.TInt, mir.TBool, errA, errC, u8Ty, mir.TInt},
+		Result: mir.TInt, Fails: []int{},
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 4, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OPayload, 7, 3, -1, -1),
+			mkIns(mir.OField, 10, 7, 0, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 4000},
+			mkIns(mir.OBin, 10, 10, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 10, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.OPayload, 8, 3, -1, -1),
+			mkIns(mir.OField, 9, 8, 0, -1),
+			mkIns(mir.OConv, 10, 9, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 5000},
+			mkIns(mir.OBin, 10, 10, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 10, -1, -1),
+		},
+		Labels: 3, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+	})
+
+	// Main(argc int) int: runs every provider across k = 0..sub.Len(), rolling acc = acc*31 + out.
+	let mut mLocals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, wideOpSig, wideIface, regOpSig, regIface}
+	let mut mCode = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},  // acc = 0
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 31}, // mul = 31
+	}
+	for i, sub in wideSubsets {
+		let pLoc = mLocals.Len()
+		mLocals = mLocals.Append(wideProvTys[i])
+		let fnLoc = mLocals.Len()
+		mLocals = mLocals.Append(wideOpSig)
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 10 + i})
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.ORec, pLoc, -1, -1, -1), Xs: []int{3}})
+		mCode = mCode.Append(mkIns(mir.OFuncRef, fnLoc, wideFnIdxs[i], -1, -1))
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OIfaceMake, 6, pLoc, -1, -1), Xs: []int{fnLoc}})
+		for k in 0..(sub.Len() + 1) {
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: k})
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OCall, 4, wideCallerIdx, -1, -1), Xs: []int{6, 3}})
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 2, mir.BMul))
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 4, mir.BAdd))
+		}
+	}
+	for i, sub in regSubsets {
+		let pLoc = mLocals.Len()
+		mLocals = mLocals.Append(regProvTys[i])
+		let fnLoc = mLocals.Len()
+		mLocals = mLocals.Append(regOpSig)
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 30 + i})
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.ORec, pLoc, -1, -1, -1), Xs: []int{3}})
+		mCode = mCode.Append(mkIns(mir.OFuncRef, fnLoc, regFnIdxs[i], -1, -1))
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OIfaceMake, 8, pLoc, -1, -1), Xs: []int{fnLoc}})
+		for k in 0..(sub.Len() + 1) {
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: k})
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OCall, 4, regCallerIdx, -1, -1), Xs: []int{8, 3}})
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 2, mir.BMul))
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 4, mir.BAdd))
+		}
+	}
+	mCode = mCode.Append(mkIns(mir.ORet, -1, 1, -1, -1))
+	let mainIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		Name: "t.Main", Params: 1, Locals: mLocals, Result: mir.TInt, Fails: []int{},
+		Code: mCode, Labels: 0, MutArgs: []bool{false}, SSA: false,
+		LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+	})
+	let prog = mir.Program{Types: t, Funcs: funcs, Strs: []string{"widekey"}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(prog)
+	assert strings.HasPrefix(want, "int:")
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("iface_failset_subsets_law", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
 }
