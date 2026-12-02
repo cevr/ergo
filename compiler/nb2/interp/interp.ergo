@@ -525,3 +525,20 @@ func enter(ls mut []V, ps []int, args []int) {
 		(*ls)[p] = vs[j]
 	}
 }
+
+// FloatsConvertToIntegersAsErgoDoes: a float converts to an integer type
+// toward zero, saturated at the type's bounds, NaN to 0, and a uint64 in
+// [2^63, 2^64) by its bits (compiler/nb2/emit/testdata fnarrow, fnan and
+// fuint64; runtime/v1 FloatToInt64 and the rest).
+law FloatsConvertToIntegersAsErgoDoes() {
+	let mut t = mir.NewTable()
+	let f64 = mir.Float(&t, 8)
+	let i8 = mir.Int(&t, 1, true)
+	let u8 = mir.Int(&t, 1, false)
+	let i16 = mir.Int(&t, 2, true)
+	let u64 = mir.Int(&t, 8, false)
+	let to = func(ty int, x float64) int { convert(t, f64, ty, V{..unit(), F: x}).N }
+	let z = 0.0
+	let nan = z / z
+	to(i8, 300.0) == 127 && to(i8, -300.0) == -128 && to(u8, 300.0) == 255 && to(u8, -300.0) == 0 && to(i16, 1e6) == 32767 && to(i8, -2.9) == -2 && to(i8, nan) == 0 && to(u8, nan) == 0 && to(u64, nan) == 0 && to(u64, 1e30) == -1 && to(u64, -1.0) == 0 && to(u64, 1.5e19) == -3446744073709551616
+}

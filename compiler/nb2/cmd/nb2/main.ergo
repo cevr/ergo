@@ -4,7 +4,7 @@
 //
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
 //	nb2 build -o OUT -std STD FILE.ergo
-//	nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH
+//	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH
 //	nb2 runtime -o DIR
 //
 // corpus writes, for each program of the oracle's corpus
@@ -226,6 +226,22 @@ func corpusEntries(extra []entry) []entry {
 				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
 			}
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
+		}
+	}
+	for kind in agree.Frontiers() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			let mut ps = []Source{}
+			for p in agree.FrontierProgram(kind, k) {
+				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
+			}
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
+		}
+	}
+	for kind in agree.Bytes() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: agree.BytesSource(k)}}})
 		}
 	}
 	for kind in agree.Mains() {
@@ -582,10 +598,14 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	let mut verbose = false
 	let mut lists = []closure{}
 	let mut rest = []string{}
+	let mut stdFlag = ""
 	let mut i = 0
 	for i < args.Len() {
 		if args[i] == "-v" {
 			verbose = true
+		} else if args[i] == "-std" && i+1 < args.Len() {
+			stdFlag = args[i+1]
+			i = i + 1
 		} else if args[i] == "-closure" && i+1 < args.Len() {
 			let eq = strings.Index(args[i+1], "=")
 			if eq <= 0 {
@@ -616,7 +636,9 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
-	let stdDir = if held != "" { rootStd } else { filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"}) }
+	// -std names std; else a workspace root holds it; else it sits beside
+	// the module.
+	let stdDir = if stdFlag != "" { stdFlag } else if held != "" { rootStd } else { filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"}) }
 	let (r, p) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError:
 		return os.Exit{Code: 1, Message: "nb2: import cycle"}
