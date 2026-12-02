@@ -121,7 +121,7 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 	for i in 0..np {
 		ps = ps.Append(try typeIn(pb, at, ops[i], []int{}))
 	}
-	mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), !emptyRow(d.S, ops[np+1]))
+	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), try failsOf(pb, at, ops[np+1], []int{}))
 }
 
 // capParams adds the capabilities of the needs row (of fb's package) as
