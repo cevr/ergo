@@ -338,6 +338,12 @@ void ergo_queue_poll(void *out, void *h, uint64_t t_off);
 void ergo_queue_slide(void *out, void *h, const void *v, uint64_t t_off);
 void ergo_queue_end(void *h);
 int64_t ergo_queue_cap(void *h);
+
+/* ergo_timeline.c: time.Manual's Timeline (touched for CORE: handles from
+   rows). new gives the handle; read writes the Reading {Sec, Nsec, Mono}
+   at out, three int64s. */
+void *ergo_timeline_new(int64_t sec, int64_t nsec);
+void ergo_timeline_read(int64_t *out, void *h);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);

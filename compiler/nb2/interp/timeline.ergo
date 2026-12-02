@@ -1,0 +1,68 @@
+import compiler/nb2/mir
+
+// A timeline (the t row kind timeline: time.Manual's Timeline) is a cell
+// holding its start and the time now, Unix nanoseconds, as ergo_timeline.c
+// does. The runtime operations are the native.externs c rows' symbols:
+//   ergo_timeline_new(sec, nsec) handle   ergo_timeline_read(h) Reading
+// Read gives the record {Sec, Nsec, Mono}: now split by floor division,
+// and the time passed since the start. Wait, Advance, Sleepers and Alarms
+// have no row yet (they wait on the task runtime's settle).
+
+// timelineStart is time.Unix(sec, nsec)'s UnixNano, wrapping as Go's int64
+// product does.
+func timelineStart(sec int, nsec int) int { sec*1000000000 + nsec }
+
+// timelineReading is the Reading of a timeline at now that started at
+// start: Sec, Nsec and Mono.
+func timelineReading(start int, now int) []int {
+	let mut sec = now / 1000000000
+	let mut nsec = now % 1000000000
+	if nsec < 0 {
+		sec = sec - 1
+		nsec = nsec + 1000000000
+	}
+	[]int{sec, nsec, now - start}
+}
+
+func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_timeline_new" {
+		let s = timelineStart(args[0].N, args[1].N)
+		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{IntV(s), IntV(s)}})
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+	}
+	if name == "ergo_timeline_read" {
+		let r = timelineReading(m.cells[c].Xs[0].N, m.cells[c].Xs[1].N)
+		return V{..unit(), Xs: []V{IntV(r[0]), IntV(r[1]), IntV(r[2])}}
+	}
+	Defect{Msg: "nb2 interp: no timeline operation \(name)"}
+}
+
+// rcKindTimeline is a timeline's cell: capTys [start, now].
+let rcKindTimeline = uint8(9)
+
+func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_timeline_new" {
+		let s = timelineStart(args[0].n, args[1].n)
+		let id = allocCell(h, rcCell{kind: rcKindTimeline, str: "", elems: []rv{}, capTys: []int{s, s}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTimeline {
+		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+	}
+	if name == "ergo_timeline_read" {
+		let r = timelineReading(h.cells[id].capTys[0], h.cells[id].capTys[1])
+		return rv{..rvZero(), xs: []rv{rvInt(r[0]), rvInt(r[1]), rvInt(r[2])}}
+	}
+	Defect{Msg: "nb2 interp: no timeline operation \(name)"}
+}
+
+law TimelineReadsItsStart(sec int32, nsec int32) {
+	let n = int(nsec) % 1000000000
+	let s = timelineStart(int(sec), if n < 0 { -n } else { n })
+	let r = timelineReading(s, s)
+	r[0] == int(sec) && r[1] == (if n < 0 { -n } else { n }) && r[2] == 0
+}
