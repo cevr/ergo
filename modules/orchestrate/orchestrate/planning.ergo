@@ -162,7 +162,7 @@ law PlanningStaysOutsideTheMachine(steps []int) {
 		if key == plan && act <= 3 {
 			match before {
 			case option.Some[Unit]:
-				if got != (decidedRefused{InvalidInput{Field: "unit", Why: "repo/run/p is a planning unit: it stays outside implement -> verify -> land, so it takes no \(planningAction(act)); record its result and close it"}}) {
+				if got != (decidedRefused{InvalidInput{Field: "unit", Why: "repo/run/p is a planning unit: it stays outside implement -> verify -> land, so it takes no \([]string{"receipt", "accept", "land", "land"}[act]); record its result and close it"}}) {
 					return false
 				}
 			case option.None:
@@ -212,15 +212,4 @@ law PlanningStaysOutsideTheMachine(steps []int) {
 		}
 	}
 	true
-}
-
-func planningAction(act int) string {
-	match act {
-	case 0:
-		"receipt"
-	case 1:
-		"accept"
-	case _:
-		"land"
-	}
 }
