@@ -508,6 +508,63 @@ law GenericReexportsAreTheirDeclaration(n int) {
 	r.Checked
 }
 
+// ImportedLetsAreTyped: an import's package let read in a package let
+// or a function (conf.Total * 2 + len(conf.Table)) is typed, and so is
+// each expression built on it.
+law ImportedLetsAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/conf", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/conf/conf.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"let Total = Base + 1\n\nlet Table = []int{1, 2}\n\nlet Base = \(n % 100) * 7\n",
+		"import sample/conf\n\nlet Offset = conf.Total * 2 + Local\n\nlet Local = conf.Base - 3 + len(conf.Table)\n\nfunc Main(argc int) int {\n\targc * conf.Total + Offset * 7 + Local\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut parts = 0
+	let mut typed = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KBinaryExpr || kd == syntax.KSelectorExpr {
+				parts = parts + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if found {
+					typed = typed + 1
+				}
+			}
+		}
+	}
+	r.Checked && parts == 12 && typed == parts
+}
+
 // PkgName is the name of the package at pkgPath: its last element, main
 // for a root.
 func PkgName(pkgPath string) string {
