@@ -1,0 +1,56 @@
+// failorder: implementations of a fallible operation whose failure sets
+// differ from the operation's: the reverse order (Rev), and a subset (Some)
+// (one that cannot fail is refused by the checker, S106). A failure must reach the handler as the failure it is,
+// whatever its index in the method's own set.
+type Miss { Key string, Code int }
+
+type Busy { N int }
+
+type Store {
+	Get(k int) int fails Miss | Busy,
+}
+
+type Rev { Base int } implements Store
+
+func Get(r Rev, k int) int fails Busy | Miss {
+	if k < 0 {
+		return Miss{Key: "rev", Code: k}
+	}
+	if k > 100 {
+		return Busy{N: k}
+	}
+	r.Base + k
+}
+
+type Some { Base int } implements Store
+
+func Get(s Some, k int) int fails Busy {
+	if k > 100 {
+		return Busy{N: k * 2}
+	}
+	s.Base - k
+}
+
+func look(k int) int needs Store {
+	let v = Store.Get(k) catch {
+	case Miss as m:
+		return 1000 + m.Code * 7 + m.Key.Len()
+	case Busy as b:
+		return 2000 + b.N
+	}
+	v
+}
+
+func run(argc int) int needs Store {
+	let mut acc = 0
+	for k in []int{3, -2, 200, argc} {
+		acc = acc * 31 + look(k)
+	}
+	acc
+}
+
+func Main(argc int) int {
+	let a = with context { Store: Rev{Base: 5} } { run(argc) }
+	let b = with context { Store: Some{Base: 9} } { run(argc) }
+	a * 7 + b * 3
+}

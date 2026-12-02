@@ -10,6 +10,7 @@
 // mut, a local's updates) ride on the function.
 
 import option
+import slices
 import strings
 
 // Kind is what a type is.
@@ -147,6 +148,12 @@ let OSetIndex = uint8(83)
 let OLen = uint8(84)
 let OAppend = uint8(85)
 let OSub = uint8(86)
+
+// OCap D A: D (int) is the capacity of slice A, nb2's one growth policy
+// (Grown): the same number in both interpreters and natively. Go leaves
+// append's capacity unspecified; its numbers are its allocator's size
+// classes, so cap differs from the Go route's on purpose (mir.md).
+let OCap = uint8(87)
 // ops: CORE in Seq (100..109, append only)
 // ops: POLY in Seq (110..119, append only)
 // ops: SEQ in Seq (120..159, append only): see the SEQ block below
@@ -483,6 +490,94 @@ func FuncOf(t mut Table, params []int, result int, fallible bool) int {
 	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + (if fallible { "!" } else { "" })})
 }
 
+// FuncFails is the function type of params to result failing with
+// failset (types, in the fails row's order): its Variants. An
+// interface operation's type carries its failset, so a method failing
+// with a failset of its own (another order, a subset) can be checked
+// (Verify) and its failure moved into the operation's union by type
+// (FailTag). An empty failset is FuncOf's infallible type.
+func FuncFails(t mut Table, params []int, result int, failset []int) int {
+	if failset.Len() == 0 {
+		return FuncOf(t, params, result, false)
+	}
+	let mut keys = []string{}
+	for p in params {
+		keys = keys.Append(t.Types[p].Key)
+	}
+	let mut fks = []string{}
+	for f in failset {
+		fks = fks.Append(t.Types[f].Key)
+	}
+	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Variants: failset, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + "!{" + strings.Join(fks, "|") + "}"})
+}
+
+// Grown is the capacity of a full slice of capacity cap grown to hold
+// need values: Go's nextslicecap (double below 256, then a quarter plus
+// 192 at a time), without its allocator's size classes; nativert's
+// ergo_std_grown is the same function.
+func Grown(cap int, need int) int {
+	let dbl = cap + cap
+	if need > dbl {
+		return need
+	}
+	if cap < 256 {
+		return dbl
+	}
+	let mut c = cap
+	for c < need {
+		c = c + (c+3*256)/4
+	}
+	c
+}
+
+// ShownNameTakesAnyEntry: a type of the entry's package shows bare and
+// any other qualified, and an entry with no package (a hand-built "main")
+// shows every package type qualified instead of failing.
+law ShownNameTakesAnyEntry() {
+	let miss = Type{Kind: KRecord, Name: "Miss", Size: 0, Align: 1, Width: 0, Fields: []Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "a/p.Miss"}
+	ShownName(miss, "a/p.main") == "Miss" && ShownName(miss, "b.main") == "p.Miss" && ShownName(miss, "main") == "p.Miss"
+}
+
+// FailsWithin is whether a function value of type from can be used as
+// one of type to: both function types of the same parameters and result,
+// every failure of from in to's failset (in any order). A call through
+// the value maps the failure by type (FailTag), so the value is moved as
+// it is.
+func FailsWithin(t Table, from int, to int) bool {
+	let a = t.Types[from]
+	let b = t.Types[to]
+	if a.Kind != KFunc || b.Kind != KFunc || a.Elem != b.Elem || a.Params.Len() != b.Params.Len() {
+		return false
+	}
+	for i, p in a.Params {
+		if p != b.Params[i] {
+			return false
+		}
+	}
+	for f in a.Variants {
+		if !slices.Contains(b.Variants, f) {
+			return false
+		}
+	}
+	true
+}
+
+// FailTag is the variant of the failure union u that holds a failure of
+// type ft, or -1 when none does. A callee tags its failure by its index in
+// its own failset; a call through a function value or an interface
+// operation reads a variant of its own union, so the tag maps by type.
+func FailTag(t Table, u int, ft int) int {
+	if u < 0 || u >= t.Types.Len() {
+		return -1
+	}
+	for i, v in t.Types[u].Variants {
+		if v == ft {
+			return i
+		}
+	}
+	-1
+}
+
 // LayoutKey is the layout of type i alone: two types of one layout (two
 // newtypes of uint32) have one layout key, so a generic instance keyed by
 // it is shared. Recursive types break cycles by relative depth so
@@ -532,4 +627,23 @@ law BytesAreOneByteApart() {
 	let s = SliceOf(&t, b)
 	let r = Intern(&t, Type{..scalar(KRecord, "R", 0, 1), Fields: []Field{Field{Name: "a", T: TBool, Off: 0}, Field{Name: "b", T: Int(&t, 2, false), Off: 0}, Field{Name: "c", T: Int(&t, 4, false), Off: 0}}, Key: "p.R"})
 	t.Types[t.Types[s].Elem].Size == 1 && t.Types[r].Size == 8 && t.Types[r].Fields[2].Off == 4
+}
+
+// ShownName (POLY) is the name a failure's text gives t, as the Go route's:
+// bare for a type of the package of the function entry (a Func's Name,
+// prog.main), else qualified by its package's name (fs.NotFound). An
+// entry with no package (a hand-built "main") has none of its own.
+func ShownName(t Type, entry string) string {
+	let dot = strings.LastIndex(entry, ".")
+	let root = if dot < 0 { "" } else { entry[0:dot] }
+	let at = strings.Index(t.Key, "[")
+	let key = if at < 0 { t.Key } else { t.Key[0:at] }
+	if !strings.HasSuffix(key, "." + t.Name) {
+		return t.Name
+	}
+	let path = key[0 : key.Len()-t.Name.Len()-1]
+	if path == root {
+		return t.Name
+	}
+	path[strings.LastIndex(path, "/")+1 : path.Len()] + "." + t.Name
 }

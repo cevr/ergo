@@ -1,0 +1,29 @@
+// A for over a slice whose body writes its elements sees those writes, as
+// Go's does; one whose body binds the variable anew keeps ranging over the
+// slice it started with. (A body that does both depends on whether an
+// append moved the array: not printed, see "Differs from Go on purpose" in
+// docs/specs/native-backend/direct-backend.md.)
+func Main(argc int) string {
+	let mut ys = []int{1, 2, 3, 4}
+	let mut out = ""
+	for i, y in ys {
+		if i == 0 {
+			ys[2] = 300 * argc
+		}
+		if i + 1 < ys.Len() {
+			ys[i + 1] = ys[i + 1] + 1
+		}
+		out = out + " \(y)"
+	}
+	let mut zs = []int{1, 2, 3}
+	for z in zs {
+		zs = []int{7, z}
+		out = out + " \(z)"
+	}
+	let mut s = "ab"
+	for i, c in s {
+		s = s + "x"
+		out = out + " \(i):\(int(c))"
+	}
+	"\(ys.Len()) \(zs.Len()) \(zs[1]) \(s)" + out
+}

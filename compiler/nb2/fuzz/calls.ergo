@@ -76,7 +76,7 @@ func buildCloFailFunc(tab mir.Table, ts typeset, r mut rng) mir.Func {
 
 func buildCallsClosuresProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, size int, allowDefect bool) mir.Program {
 	let cloPureTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
-	let cloFailTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let cloFailTy = mir.FuncFails(tab, []int{mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let (fLeaf, leafP1Ty) = buildScalarLeafFunc(*tab, ts, r, size)
 	let fCloPure = buildCloPureFunc(*tab, ts, r)
 	let fCloFail = buildCloFailFunc(*tab, ts, r)
@@ -258,11 +258,11 @@ func buildIfaceImplSCheck(tab mir.Table, ts typeset) mir.Func {
 
 func internStepperIface(tab mut mir.Table, ts typeset) (int, int, int, int, int) {
 	let opStepTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
-	let opCheckTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let opCheckTy = mir.FuncFails(tab, []int{mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let fnAStepTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, false)
-	let fnACheckTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, true)
+	let fnACheckTy = mir.FuncFails(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let fnSStepTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, false)
-	let fnSCheckTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, true)
+	let fnSCheckTy = mir.FuncFails(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let capTy = mir.Intern(tab, mir.Type{
 		Kind:       mir.KCap,
 		Name:       "Stepper",

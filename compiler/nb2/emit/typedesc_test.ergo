@@ -6,6 +6,7 @@ import embed
 import exec
 import fs
 import os
+import strings
 
 func tdEmitCheckLiveZero(a mut objfmt.Amd64Asm, o mut objfmt.Object, r Regs, statsOff int, frame uint32, failCode uint64) {
 	let ok = a.Label()
@@ -697,5 +698,439 @@ test EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero {
 		let rcp = rc.Insert(compiled)
 		let (st, out, err) = try runNativeRt("td_ov_union_e2e", rcp, rt)
 		assert nativeObs(st, out, err, false) == want
+	}
+}
+
+// EmitOTypeDescLoadsRuntimeAndWeakDescriptors proves MIR OTypeDesc (op 164)
+// emits the descriptor address for runtime primitives (string, int64) and
+// weak descriptors (record, slice, union, handle, map, func, tuple, iface,
+// unit, param) into an 8-byte word local, and that the loaded address
+// resolves to a valid ErgoTypeDesc with the expected id and size at runtime.
+test EmitOTypeDescLoadsRuntimeAndWeakDescriptors {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let recTy = mkRecType(&t, "ElemRec", []mir.Field{
+		mir.Field{Name: "A", T: mir.TString, Off: 0},
+		mir.Field{Name: "B", T: mir.TInt, Off: 0},
+	})
+	let slTy = mir.SliceOf(&t, recTy)
+	let mpTy = mir.MapOf(&t, mir.TString, mir.TInt)
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let tupTy = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+	let hTy = mir.Handle(&t, "sync.Ref", recTy)
+	let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "CapT", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:t.CapT"})
+	let emptyRec = mkRecType(&t, "NoneRec", []mir.Field{})
+	let uTy = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "OptRec", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{emptyRec, recTy}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.OptRec"})
+	let pTy = mir.Intern(&t, mir.Type{Kind: mir.KParam, Name: "P0", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "param:0"})
+
+	// Part 1: verify emitFunc dispatches OTypeDesc for every MIR type kind into an 8-byte word.
+	let allTys = []int{mir.TUnit, mir.TBool, mir.TInt, mir.TString, recTy, slTy, mpTy, fnTy, tupTy, hTy, capTy, uTy, pTy}
+	let mut code = []mir.Ins{}
+	for ty in allTys {
+		code = code.Append(mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: ty})
+	}
+	code = code.Append(mir.Ins{..mkIns(mir.OTypeDesc, 2, -1, -1, -1), K: mir.TString})
+	code = code.Append(mir.Ins{..mkIns(mir.OTypeDesc, 3, -1, -1, -1), K: recTy})
+	// Return non-zero check: (dStr != 0 && dRec != 0) -> 42.
+	code = code.Append(mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0})
+	code = code.Append(mkIns(mir.OBin, 5, 2, 4, mir.BNe))
+	code = code.Append(mkIns(mir.OBin, 6, 3, 4, mir.BNe))
+	code = code.Append(mkIns(mir.OBin, 7, 5, 6, mir.BAnd))
+	code = code.Append(mkIns(mir.OBranch, -1, 7, 0, 1))
+	code = code.Append(mkIns(mir.OLabel, -1, 0, -1, -1))
+	code = code.Append(mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 42})
+	code = code.Append(mkIns(mir.ORet, -1, 8, -1, -1))
+	code = code.Append(mkIns(mir.OLabel, -1, 1, -1, -1))
+	code = code.Append(mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 1})
+	code = code.Append(mkIns(mir.ORet, -1, 8, -1, -1))
+	let fMain = mir.Func{
+		Name:        "Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TBool, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        code,
+		Labels:      2,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	assert mir.Verify(mir.ProgramToSSA(p), 0) == []string{}
+
+	// Part 2: inspect loaded descriptor fields (id and size) directly at runtime.
+	let fCheck = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{mir.TInt, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fCheck}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fCheck)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	EmitTypeDesc(&c, &a, 0, mir.TString) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitTypeDesc(&c, &a, 1, recTy) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// ergo_desc_string: id == 5, size == 16.
+	loadTo(c, &a, r.tmps[0], 0, 0, 8, false)
+	a.Load(r.tmps[1], r.tmps[0], 0, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[1], 5, frame, uint64(10))
+	a.Load(r.tmps[1], r.tmps[0], 8, 4, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[1], 16, frame, uint64(11))
+	// recTy (A string, B int): size == 24, nrefs == 1.
+	loadTo(c, &a, r.tmps[0], 1, 0, 8, false)
+	a.Load(r.tmps[1], r.tmps[0], 8, 4, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[1], 24, frame, uint64(12))
+	a.Load(r.tmps[1], r.tmps[0], 16, 4, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[1], 1, frame, uint64(13))
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let objBytes = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("td_otypedesc_e2e", p, rt)
+		assert nativeObs(st, out, err, false) == "int:42"
+
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("td_otypedesc_abi", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/td_otypedesc_abi", []string{}))
+		assert res.Status == 0
+	}
+}
+
+// EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce proves a mir.KHandle
+// field inside a record, tuple, union, or slice (as well as a direct handle
+// local) shares and drops its stub RC cell exactly once via ErgoTypeDesc's
+// RefCell entries and rc.ergo, ending with live_blocks == 0 and allocs == frees.
+test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let hTy = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let recTy = mkRecType(&t, "Holder", []mir.Field{
+		mir.Field{Name: "H", T: hTy, Off: 0},
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+	})
+	let tupTy = mir.TupleOf(&t, []int{hTy, mir.TInt})
+	let heldV = mkRecType(&t, "HeldH", []mir.Field{mir.Field{Name: "H", T: hTy, Off: 0}})
+	let emptyV = mkRecType(&t, "EmptyH", []mir.Field{})
+	let uTy = mir.Intern(&t, mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "MaybeH",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{emptyV, heldV},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "t.MaybeH",
+	})
+	let slTy = mir.SliceOf(&t, hTy)
+	let statsT = mkRecType(&t, "StatsBufH", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// Locals: 0: h1, 1: rec, 2: tup, 3: u, 4: sl, 5: h2, 6: stats
+	let fMain = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{hTy, recTy, tupTy, uTy, slTy, hTy, statsT},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let statsOff = -slotOff(HomeOf(c, 6))
+	let statsSym = c.Obj.EnsureUndefSym("ergo_alloc_stats")
+	let allocSym = c.Obj.EnsureUndefSym("ergo_rc_alloc")
+	let flagsSym = c.Obj.EnsureUndefSym("ergo_rc_flags")
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+
+	// 1. Allocate stub cell (rc == 1), put in rec.H, share rec (cell gets SHARED), drop rec -> cell freed once (live == 0, allocs == 1, frees == 1).
+	a.MoveImm(r.args[0], uint64(16))
+	a.MoveImm(r.args[1], uint64(0))
+	// A handle's cell is shared from its birth (touched for CALL: ergo_ref.c).
+	a.MoveImm(r.args[2], uint64(1))
+	a.Call(allocSym)
+	storeFrom(c, &a, 0, 0, r.rets[0], 8)
+	storeFrom(c, &a, 1, 0, r.rets[0], 8)
+	a.MoveImm(r.tmps[0], uint64(7))
+	storeFrom(c, &a, 1, 8, r.tmps[0], 8)
+	EmitShare(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.args[0], 0, 0, 8, false)
+	a.Call(flagsSym)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(10))
+	EmitDrop(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(statsSym)
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 0, frame, uint64(11))
+	a.Load(r.tmps[0], r.frame, statsOff+16, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 1, frame, uint64(12))
+	a.Load(r.tmps[0], r.frame, statsOff+24, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 1, frame, uint64(13))
+
+	// 2. Allocate second stub cell (rc == 1), put into tuple, union, and slice (duping for each), plus direct local h2, then drop all -> live == 0, allocs == frees.
+	a.MoveImm(r.args[0], uint64(16))
+	a.MoveImm(r.args[1], uint64(0))
+	// A handle's cell is shared from its birth (touched for CALL: ergo_ref.c).
+	a.MoveImm(r.args[2], uint64(1))
+	a.Call(allocSym)
+	storeFrom(c, &a, 5, 0, r.rets[0], 8)
+	// tuple = (h2, 9); dup tuple
+	storeFrom(c, &a, 2, 0, r.rets[0], 8)
+	a.MoveImm(r.tmps[0], uint64(9))
+	storeFrom(c, &a, 2, 8, r.tmps[0], 8)
+	EmitDup(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// union = HeldH{h2}; dup union
+	let uPayOff = c.P.Types.Types[uTy].PayloadOff
+	a.MoveImm(r.tmps[0], uint64(1))
+	storeFrom(c, &a, 3, 0, r.tmps[0], 1)
+	loadTo(c, &a, r.tmps[0], 5, 0, 8, false)
+	storeFrom(c, &a, 3, uPayOff, r.tmps[0], 8)
+	EmitDup(&c, &a, 3) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// slice = [h2] (OSlice dups h2 into slice block)
+	emitSeq(&c, &a, mir.Ins{..mkIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{5}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// Drop direct handle h2, tuple, union, slice -> live_blocks == 0, allocs == 3 (2 cells + 1 slice), frees == 3.
+	EmitDrop(&c, &a, 5) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 3) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 4) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(statsSym)
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 0, frame, uint64(14))
+	a.Load(r.tmps[0], r.frame, statsOff+16, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 3, frame, uint64(15))
+	a.Load(r.tmps[0], r.frame, statsOff+24, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 3, frame, uint64(16))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let objBytes = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("td_handle_rc", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/td_handle_rc", []string{}))
+		assert res.Status == 0
+	}
+}
+
+// EmitRedactedDescFlagAndFormatterNeverRender proves config.Redacted sets
+// ERGO_DESC_FLAG_REDACTED (bit 0) in ErgoTypeDesc.flags while sync.Ref does
+// not, and that formatting a failure record holding a config.Redacted
+// through the runtime's descriptor formatter (ergo_desc_format) writes the
+// Go route's exact "<redacted>" placeholder bytes and never renders the
+// secret payload.
+test EmitRedactedDescFlagAndFormatterNeverRender {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let redHandle = mir.Handle(&t, "config.Redacted", mir.TString)
+	let refHandle = mir.Handle(&t, "sync.Ref", mir.TString)
+	let redRec = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "config.Redacted",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "V", T: mir.TString, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "config.Redacted[token]",
+	})
+	let authErr = mkRecType(&t, "AuthErr", []mir.Field{
+		mir.Field{Name: "User", T: mir.TString, Off: 0},
+		mir.Field{Name: "Secret", T: redHandle, Off: 0},
+		mir.Field{Name: "Token", T: redRec, Off: 0},
+	})
+	let dummy = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummy}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let redSym = TypeDescSym(&c, redHandle) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let refSym = TypeDescSym(&c, refHandle) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let redOff = int(c.Obj.SymValue[int(redSym)])
+	let refOff = int(c.Obj.SymValue[int(refSym)])
+	assert c.Obj.SymSec[int(redSym)] == objfmt.SecData
+	assert tdReadU32(c.Obj.Data, redOff+20) == DescFlagRedacted
+	assert tdReadU32(c.Obj.Data, refOff+20) == uint32(0)
+
+	// Build a full native program whose main() fails with AuthErr{User: "alice", Secret: redHandle}
+	// holding a non-null secret payload (stub string pointer in the handle slot).
+	// Locals: 0: user ("alice"), 1: rawSecret ("SUPER-SECRET-TOKEN"), 2: secretH (redHandle), 3: secretR (redRec), 4: err (AuthErr)
+	let fMain = mir.Func{
+		Name:   "t.main",
+		Params: 0,
+		Locals: []int{mir.TString, mir.TString, redHandle, redRec, authErr},
+		Result: mir.TUnit,
+		Fails:  []int{authErr},
+		Code:   []mir.Ins{
+			mkIns(mir.OStr, 0, 0, -1, -1),
+			mkIns(mir.OStr, 1, 1, -1, -1),
+			mkIns(mir.OZero, 2, -1, -1, -1),
+			mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{1}},
+			mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{0, 2, 3}},
+			mkIns(mir.OFail, -1, 4, 0, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let prog = mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{"alice", "SUPER-SECRET-TOKEN"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("td_redacted_report", prog, rt)
+		assert st == 1
+		assert out == ""
+		assert err == "error: AuthErr{User:alice Secret:<redacted> Token:<redacted>}\n"
+		assert !strings.Contains(err, "SUPER-SECRET-TOKEN")
 	}
 }

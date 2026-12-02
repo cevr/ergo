@@ -1,0 +1,41 @@
+import compiler/nb2/mir
+import os
+
+// failRec is a one-field record failure type keyed key (its package path,
+// a dot, its name), as fromcheck keys a declared type.
+func failRec(t mut mir.Table, name string, key string) int {
+	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: key})
+}
+
+// ambientMain is a program whose entry is prog.main(Ambient) unit fails
+// NotFound | Stop (NotFound declared in package lib/fs, Stop in prog),
+// failing with the failure at index which and Code 41.
+func ambientMain(which int) mir.Program {
+	let mut t = mir.NewTable()
+	let amb = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Ambient", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "ambient", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.Ambient"})
+	let nf = failRec(&t, "NotFound", "lib/fs.NotFound")
+	let stop = failRec(&t, "Stop", "prog.Stop")
+	let tys = []int{nf, stop}
+	let f = mir.NewFunc("prog.main", 1, []int{amb, mir.TInt, tys[which]}, mir.TUnit, tys, []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 41},
+		mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+		mkIns(mir.OFail, -1, 2, which, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// MainNeedingAmbientRunsNatively runs natively a func main() fails …
+// needs Ambient (the host's authority, the entry's one parameter): it is
+// emitted, not refused, and its unhandled failure's report names the type
+// as the Go route's %T does: a type of another package qualified by its
+// path's last element (fs.NotFound), main's own bare (Stop).
+test MainNeedingAmbientRunsNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		assert try runNativeInt("ambientnf", ambientMain(0)) == "exit 1: error: fs.NotFound{Code:41}\n"
+		assert try runNativeInt("ambientstop", ambientMain(1)) == "exit 1: error: Stop{Code:41}\n"
+	}
+}

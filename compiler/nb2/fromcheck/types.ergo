@@ -91,8 +91,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
 		}
-		let fallible = !emptyRow(s, ops[n+1]) && (try failsOf(pb, at, ops[n+1], subst)).Len() > 0
-		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
+		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
+		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)
 	}
 	if kind == store.KRow {
 		// A row as a type argument (of a row variable): rowArg of its members.
@@ -109,13 +109,16 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
-		let key = pb.paths[at] + "." + name + argKey(pb, subst)
+		// A named type is no instance: the subst of the function reading
+		// it keys only a record of type parameters (its body's own name).
+		let key = pb.paths[at] + "." + name
 		if vs.Len() > 0 {
-			return try unionOf(pb, at, key, name, vs, subst)
+			return try unionOf(pb, at, key, name, vs, []int{})
 		}
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
-				return try recordOf(pb, at, key, name, r.Fields, subst)
+				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
+				return try recordOf(pb, at, key + argKey(pb, sub), name, r.Fields, sub)
 			}
 			if r.Name == name && r.Op {
 				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
@@ -235,7 +238,7 @@ func sliceOfArray(pb mut Pb, t int) int {
 // isHandleType is whether the extern go type q (path.Name) lowers as a
 // mir handle: the runtime types of NB2-EXTERN whose operations nb2 maps
 // to runtime symbols (handles.ergo).
-func isHandleType(q string) bool { q == "sync.Ref" }
+func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" }
 
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when

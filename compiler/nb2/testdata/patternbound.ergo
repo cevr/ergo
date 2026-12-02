@@ -1,0 +1,62 @@
+// patternbound is an oracle program for method calls on locals the
+// checker records no type for at their uses: a local bound by a pattern
+// (case option.Some{Value: v}, case option.Some{v}, a record pattern) or by
+// a let of a match expression, and a field of one. fromcheck refused each
+// call as "call: unresolved selector Len" (the lean build's 21 rows,
+// stage-next.md) until it took the local's own type.
+
+import option
+
+type Rec { Xs []int, Name string }
+
+func some(n int) option.Option[[]int] {
+	if n > 0 { option.Some{Value: []int{n, n + 1}} } else { option.None }
+}
+
+func someRec(n int) option.Option[Rec] {
+	if n > 0 { option.Some{Value: Rec{Xs: []int{n}, Name: "rec"}} } else { option.None }
+}
+
+func matchBound(n int) int {
+	let parts = match some(n) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return 0
+	}
+	parts.Append(7).Len()
+}
+
+func patternField(n int) int {
+	match someRec(n) {
+	case option.Some{Value: r}:
+		r.Xs.Len() * 10 + r.Name.Len()
+	case option.None:
+		0
+	}
+}
+
+func shortPattern(n int) int {
+	match some(n) {
+	case option.Some{v}:
+		v.Len()
+	case option.None:
+		-1
+	}
+}
+
+func recordPattern(r Rec) int {
+	match r {
+	case Rec{Xs: xs, Name: name}:
+		xs.Append(1).Len() + name.Len()
+	}
+}
+
+// Main folds each case for argc and for 0.
+func Main(argc int) int {
+	let mut acc = 0
+	for n in []int{argc, 0} {
+		acc = acc * 31 + matchBound(n) * 1000 + patternField(n) * 100 + shortPattern(n) * 10 + recordPattern(Rec{Xs: []int{n}, Name: "ab"})
+	}
+	acc
+}

@@ -135,6 +135,9 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == "len" {
 		return try lenFunc(pb, pkg, f, ops, targs)
 	}
+	if target == "append" || target == "delete" {
+		return try builtinFunc(pb, pkg, f, target, ops, targs)
+	}
 	if isHandleFunc(target) {
 		let n0 = ops.Len() - 3
 		let mut hps = []int{}
@@ -144,7 +147,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		let hres = try typeIn(pb, pkg, ops[n0], targs)
 		let hcode = try handleFunc(pb, target, hps, hres)
 		let mut hlocals = hps
-		if target == "github.com/cevr/ergo/runtime/v1.NewRef" {
+		if handleFuncDesc(target) {
 			hlocals = hlocals.Append(mir.TInt)
 		}
 		hlocals = hlocals.Append(hres)
@@ -324,12 +327,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	}
 	let r = try funcRef(pb, at, fi, []int{})
 	let d = newLocal(fb, rt)
-	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
-	if cfails.Len() > 0 {
-		let h = try handlerFor(pb, fb, n, cfails)
-		i = mir.Ins{..i, B: h.label, C: h.local}
-	}
-	emit(fb, i)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
 	option.Some{Value: d}
 }
 
@@ -347,4 +345,37 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
 	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+}
+
+// builtinFunc is an extern declaration bound to Go's append or delete
+// (extern go append func appendElem[T](xs []T, x T) []T) lowered as the
+// op Go's builtin is: append of an element OAppend, of a slice the
+// runtime's concat, of a string to a byte slice OBytesAppendStr; delete
+// OMapDelete.
+func builtinFunc(pb mut Pb, pkg int, f expr.Fn, target string, ops []dense.ID[store.TKey], targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	if ops.Len() != 5 {
+		return refuse("extern: \(target) of \(ops.Len() - 3) parameters")
+	}
+	let a = try typeIn(pb, pkg, ops[0], targs)
+	let b = try typeIn(pb, pkg, ops[1], targs)
+	let r = try typeIn(pb, pkg, ops[2], targs)
+	let ak = pb.tab.Types[a].Kind
+	let mut body = ins(mir.OMapDelete, 2, 0, 1, -1)
+	if target == "append" {
+		if ak != mir.KSlice || !sameLayout(pb, a, r) {
+			return refuse("extern: append to a \(pb.tab.Types[a].Name)")
+		}
+		body = if sameLayout(pb, a, b) {
+			mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "concat"}
+		} else if b == mir.TString {
+			ins(mir.OBytesAppendStr, 2, 0, 1, -1)
+		} else {
+			ins(mir.OAppend, 2, 0, 1, -1)
+		}
+	} else if ak != mir.KMap {
+		return refuse("extern: delete from a \(pb.tab.Types[a].Name)")
+	}
+	let code = []mir.Ins{body, ins(mir.ORet, -1, 2, -1, -1)}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 2, Locals: []int{a, b, r}, Result: r, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }

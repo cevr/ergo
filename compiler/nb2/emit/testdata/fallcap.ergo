@@ -1,0 +1,83 @@
+// fallcap: a capability whose operation can fail, called through the
+// interface (OIfaceCall): the value exit, both failure exits, a failure
+// payload wider than 8 bytes (Miss) and one of a word (Busy), and a
+// result wider than 8 bytes (Pair); Small's method answers in registers,
+// which the thunk moves to the caller's buffer.
+type Miss { Key string, Code int }
+
+type Busy { N int }
+
+type Pair { A int, B int }
+
+type Store {
+	Get(k int) int fails Miss | Busy,
+	Both(k int) Pair fails Miss | Busy,
+	Small(k int) int fails Busy,
+}
+
+type Mem { Base int } implements Store
+
+func Get(m Mem, k int) int fails Miss | Busy {
+	if k < 0 {
+		return Miss{Key: "neg", Code: k}
+	}
+	if k > 100 {
+		return Busy{N: k}
+	}
+	m.Base + k
+}
+
+func Both(m Mem, k int) Pair fails Miss | Busy {
+	if k < 0 {
+		return Miss{Key: "negative", Code: k * 3}
+	}
+	if k > 100 {
+		return Busy{N: k + 1}
+	}
+	Pair{A: m.Base, B: k}
+}
+
+func Small(m Mem, k int) int fails Busy {
+	if k > 100 {
+		return Busy{N: k - m.Base}
+	}
+	k * m.Base
+}
+
+func small(k int) int needs Store {
+	let v = Store.Small(k) catch {
+	case Busy as b:
+		return b.N * 19
+	}
+	v
+}
+
+func look(k int) int needs Store {
+	let v = Store.Get(k) catch {
+	case Miss as m:
+		return m.Code * 7 + (if m.Key == "neg" { 1 } else { 2 })
+	case Busy as b:
+		return b.N * 11
+	}
+	v
+}
+
+func pair(k int) int needs Store {
+	let p = Store.Both(k) catch {
+	case Miss as m:
+		return m.Code * 13 + (if m.Key == "neg" { 1 } else { 2 })
+	case Busy as b:
+		return b.N * 17
+	}
+	p.A * 1000 + p.B
+}
+
+func Main(argc int) int {
+	with context { Store: Mem{Base: 5} } {
+		let mut acc = 0
+		for k in []int{3, -2, 200, argc, -argc, 150 + argc} {
+			acc = acc * 31 + look(k) + pair(k) + small(k)
+		}
+		acc
+	}
+}

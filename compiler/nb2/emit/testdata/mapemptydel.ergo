@@ -1,0 +1,18 @@
+// Adversarial oracle: delete on empty and emptied maps, followed by reuse.
+import option
+
+func Main(argc int) int {
+	let m1 = Map[int, int]{}.Delete(0).Delete(argc)
+	let m2 = Map[string, int]{}.Delete("").Delete("missing")
+	let mut m3 = Map[int, int]{1: 11}
+	m3 = m3.Delete(1).Delete(1).Delete(2)
+	let m4 = m1.Put(argc, 77).Delete(argc).Delete(argc)
+	let m5 = m2.Put("x", 5).Delete("y")
+	let xv = match m5.Get("x") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+	m1.Len()*1000 + m2.Len()*100 + m3.Len()*10 + m4.Len() + xv*10 + m5.Len()
+}

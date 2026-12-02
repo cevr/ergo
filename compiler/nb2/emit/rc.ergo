@@ -24,57 +24,7 @@ func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	false
 }
 
-func rcNeedsInlineWalk(t mir.Table, ty int, seen []int) bool {
-	if tdHasInt(seen, ty) {
-		return false
-	}
-	let lt = t.Types[ty]
-	if lt.Kind == mir.KUnion || lt.Kind == mir.KFunc {
-		return lt.Desc.Drop
-	}
-	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
-		let next = seen.Append(ty)
-		for f in lt.Fields {
-			if rcNeedsInlineWalk(t, f.T, next) {
-				return true
-			}
-		}
-	}
-	false
-}
 
-// closureShareSym is the symbol of the local routine that marks a closure
-// cell shared via ergo_rc_share and, when it transitions from unshared to
-// shared and holds a captures descriptor in word 1, marks its captures
-// at byte 16 shared via ergo_desc_share. Emitted once per object.
-func closureShareSym(c mut Ctx) uint32 fails NotEmitted {
-	let name = c.Obj.Names.Intern("nb2.closure.share")
-	for i in 0..c.Obj.SymNameID.Len() {
-		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
-			return uint32(i)
-		}
-	}
-	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.closure.share", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
-	let mut a = objfmt.NewAmd64Asm()
-	let r = c.regs
-	objfmt.Open(&a, shape)
-	let done = a.Label()
-	a.Store(r.args[0], r.frame, -8, 8)
-	a.Call(rtSym(c, "ergo_rc_share"))
-	a.CompareImm(r.rets[0], 0)
-	a.JumpIf(objfmt.CondEq, done)
-	a.Load(r.args[1], r.frame, -8, 8, false)
-	a.Load(r.args[0], r.args[1], 8, 8, false)
-	a.CompareImm(r.args[0], 0)
-	a.JumpIf(objfmt.CondEq, done)
-	a.ArithImm(objfmt.ArithAdd, r.args[1], 16)
-	a.Call(rtSym(c, "ergo_desc_share"))
-	a.Place(done)
-	objfmt.Close(&a, shape)
-	try place(c, &a, sym)
-	sym
-}
 
 func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) fails NotEmitted {
 	if baseOff == 0 {
@@ -93,7 +43,7 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {
 		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
@@ -139,12 +89,16 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	let k = lt.Kind
+	if k == mir.KHandle {
+		try callC(c, e, rtSym(c, "ergo_handle_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		return
+	}
 	if k == mir.KFunc {
 		let dropFn = try closureDropSym(c)
 		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: dropFn}}, NoResult)
 		return
 	}
-	if k == mir.KString {
+	if k == mir.KString || k == mir.KHandle {
 		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
 		return
 	}
@@ -173,7 +127,7 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
-		if !rcNeedsInlineWalk(c.P.Types, ty, []int{}) {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
 			try rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
 			return
@@ -210,12 +164,15 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KFunc {
-		let shareFn = try closureShareSym(c)
-		try callC(c, e, shareFn, []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+	if k == mir.KHandle {
+		// A handle's cell is shared from its birth (ergo_ref.c).
 		return
 	}
-	if k == mir.KString {
+	if k == mir.KFunc {
+		try callC(c, e, rtSym(c, "ergo_closure_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if k == mir.KString || k == mir.KHandle {
 		try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
@@ -239,7 +196,7 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
-		if !rcNeedsInlineWalk(c.P.Types, ty, []int{}) {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
 			try rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
 			return
@@ -306,7 +263,7 @@ func EmitIsUnique[E objfmt.Emitter](c mut Ctx, e mut E, dst int, v int) fails No
 	let ty = try rcCheckLocal(*c, "isunique", v)
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {
 		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}}, InRegs{D: dst})
 		return
 	}
@@ -362,7 +319,8 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
 	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})
 	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
-	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU, fnTy}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let hTy = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU, fnTy, hTy}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
@@ -382,7 +340,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	// Counted kinds all emit valid code.
 	let mut a = objfmt.NewAmd64Asm()
 	a.Enter(uint32(bytes))
-	for v in []int{2, 3, 4, 5, 6, 7} {
+	for v in []int{2, 3, 4, 5, 6, 7, 8} {
 		EmitDup(&c, &a, v) catch { case NotEmitted: return false }
 		EmitShare(&c, &a, v) catch { case NotEmitted: return false }
 		EmitIsUnique(&c, &a, 1, v) catch { case NotEmitted: return false }
@@ -395,7 +353,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	case objfmt.ObjError:
 		return false
 	}
-	let oob = if badLocal < 0 { badLocal } else { 8 + (badLocal % 100) }
+	let oob = if badLocal < 0 { badLocal } else { 9 + (badLocal % 100) }
 	let mut refused = false
 	EmitDrop(&c, &aScalar, oob) catch {
 	case NotEmitted:

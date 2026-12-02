@@ -1,5 +1,7 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import option
+import strings
 
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
 // p's entry: a func main() exits 0; a Main(argc int) int or string runs
@@ -50,6 +52,9 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	for i, n in caps {
 		syms = syms.Append(if n < 0 { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
 	}
+	for i, n in caps {
+		syms = syms.Append(if !boxable(p.Funcs[i], n) { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).boxed", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
+	}
 	c.fnSyms = syms
 	for fi in 0..p.Funcs.Len() {
 		let mut a = objfmt.NewAmd64Asm()
@@ -63,6 +68,12 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 			try thunkOf(&c, &a, fi, n)
 			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
 		}
+		if boxable(p.Funcs[fi], n) {
+			c.fn = fi
+			let mut b = objfmt.NewAmd64Asm()
+			try boxedOf(&c, &b, fi)
+			try place(&c, &b, c.fnSyms[2*p.Funcs.Len()+fi])
+		}
 	}
 	c.fn = p.Entry
 	let mut a = objfmt.NewAmd64Asm()
@@ -75,6 +86,54 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	}
 }
 
+// ProbeFuncs probes native emission for each function index in targets
+// against one shared Ctx (emitting each target once via emitFunc, never
+// emitting stubs, entryMain, or serializing ELF objects).
+func ProbeFuncs(p mir.Program, targets []int) []option.Option[NotEmitted] {
+	let mut c = initProbeCtx(p)
+	let mut out = []option.Option[NotEmitted]{}
+	for fi in targets {
+		out = out.Append(probeOneInCtx(&c, fi))
+	}
+	out
+}
+
+func initProbeCtx(p mir.Program) Ctx {
+	let mut c = newCtx(p)
+	c.probing = true
+	let codeOff = c.Obj.AppendText(defectCode)
+	let raw = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut da = objfmt.NewAmd64Asm()
+	flushThenDefect(&c, &da, raw)
+	place(&c, &da, c.defectAt) catch {
+	case NotEmitted:
+	}
+	let mut syms = []uint32{}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	c.fnSyms = syms
+	c
+}
+
+func probeOneInCtx(c mut Ctx, fi int) option.Option[NotEmitted] {
+	let mut a = objfmt.NewAmd64Asm()
+	emitFunc(c, &a, fi) catch {
+	case NotEmitted as n:
+		return option.Some{n}
+	}
+	let _ = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return option.Some{refuse(*c, "finish", "a jump to a label never placed")}
+	case objfmt.Unencodable as u:
+		return option.Some{refuse(*c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")}
+	}
+	option.None
+}
 
 // capturesOf is, for each function of p, how many captures its closures
 // take (an OFuncRef's none), or -1 when no closure is made of it; fnSyms
@@ -139,11 +198,15 @@ let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x
 func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
-	let isMain = f.Params == 0 && rt.Kind == mir.KUnit
+	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
 	let isInt = f.Params == 1 && rt.Kind == mir.KInt && rt.Size == 8
 	let isStr = f.Params == 1 && rt.Kind == mir.KString
 	if !isMain && !isInt && !isStr {
-		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string")
+		let mut ps = []string{}
+		for p in paramTypes(f) {
+			ps = ps.Append("\(c.P.Types.Types[p].Name) (kind \(c.P.Types.Types[p].Kind), \(c.P.Types.Types[p].Fields.Len()) operations)")
+		}
+		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string: \(f.Name)(\(strings.Join(ps, ", "))) \(rt.Name)")
 	}
 	if f.Fails.Len() > 0 && !isMain {
 		return refuse(*c, "entry", "a Main(argc) that fails")
@@ -153,6 +216,17 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
+	}
+	if isMain && f.Params > 0 {
+		let (slots, _) = planOf(c.P.Types, paramTypes(f), 0, c.regs.args.Len())
+		for i, p in paramTypes(f) {
+			if slots[i].Stack >= 0 {
+				return refuse(*c, "entry", "main needs \(f.Params) authorities, more than its argument registers hold")
+			}
+			for w in 0..words(c.P.Types.Types[p].Size) {
+				e.MoveImm(c.regs.args[slots[i].Reg+w], uint64(0))
+			}
+		}
 	}
 	e.Call(c.fnSyms[c.P.Entry])
 	if flush {
@@ -183,6 +257,21 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
 	e.Leave(uint32(48))
+}
+
+// authorities is whether every parameter of f is an authority: the
+// prelude's Ambient (needs Ambient; its one operation is unexported, so
+// no program calls it) or a capability of no operations, a token no
+// operation reads, which the entry passes as a zero interface value, as
+// the interpreter runs main with no arguments.
+func authorities(t mir.Table, f mir.Func) bool {
+	for p in paramTypes(f) {
+		let pt = t.Types[p]
+		if pt.Kind != mir.KCap || (pt.Fields.Len() > 0 && pt.Key != "cap:prelude.Ambient") {
+			return false
+		}
+	}
+	true
 }
 
 // callInits calls the program's Inits in order, each a function of no
@@ -286,7 +375,8 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 		if ty.Key == "os.Exit" {
 			try exitReport(c, e, ty, base, at, write)
 		} else {
-			writeText(c, e, 2, "error: "+ty.Name+"{", write)
+			// touched for POLY: named as the Go route names it.
+			writeText(c, e, 2, "error: "+mir.ShownName(ty, f.Name)+"{", write)
 			for j, fl in ty.Fields {
 				writeText(c, e, 2, (if j > 0 { " " } else { "" })+fl.Name+":", write)
 				try writeValue(c, e, fl.T, base, at+fl.Off, write)
@@ -380,6 +470,22 @@ func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int
 		e.Place(no)
 		writeText(c, e, 2, "false", write)
 		e.Place(done)
+	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
+		let dSym = try TypeDescSym(c, ty)
+		e.AddrSym(r.args[0], dSym, uint64(0))
+		e.AddrOf(r.args[1], base, at)
+		e.AddrOf(r.args[2], r.frame, -32)
+		e.MoveImm(r.args[3], uint64(32))
+		e.Call(rtSym(c, "ergo_desc_format"))
+		let okLen = e.Label()
+		e.CompareImm(r.rets[0], 32)
+		e.JumpIf(objfmt.CondLe, okLen)
+		e.MoveImm(r.rets[0], uint64(32))
+		e.Place(okLen)
+		e.Move(r.args[2], r.rets[0])
+		e.AddrOf(r.args[1], r.frame, -32)
+		e.MoveImm(r.args[0], uint64(2))
+		e.Call(write)
 	} else {
 		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
 	}

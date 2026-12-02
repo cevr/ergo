@@ -23,10 +23,11 @@ func (c *cutFlags) Set(v string) error { *c = append(*c, v); return nil }
 
 func main() {
 	var cuts cutFlags
+	funcs := flag.Bool("funcs", false, "print the tab-separated package and function closure table")
 	flag.Var(&cuts, "cut", "leave out the import edge from=to (repeatable)")
 	flag.Parse()
 	if flag.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "use: nb2closure [-cut from=to]... <cmd dir> [more roots...]")
+		fmt.Fprintln(os.Stderr, "use: nb2closure [-funcs] [-cut from=to]... <cmd dir> [more roots...]")
 		os.Exit(2)
 	}
 	c, err := OfCut(".", cuts, flag.Args()...)
@@ -34,7 +35,27 @@ func main() {
 		fmt.Fprintln(os.Stderr, "nb2closure:", err)
 		os.Exit(1)
 	}
+	if *funcs {
+		fmt.Print(FuncsTable(c))
+		return
+	}
 	fmt.Print(Report(c))
+}
+
+// FuncsTable is the closure's reached packages and functions in a flat
+// tab-separated format (for passing to ergo-nb2 self -closure).
+func FuncsTable(c Closure) string {
+	var b strings.Builder
+	pkgs, funcs := c.Count("")
+	fmt.Fprintf(&b, "# Build closure of %s\n", strings.Join(c.Roots, ", "))
+	fmt.Fprintf(&b, "# Packages: %d, Functions: %d\n", pkgs, funcs)
+	for _, p := range c.Pkgs {
+		fmt.Fprintf(&b, "pkg\t%s\t%s\t%d\n", p.Path, p.Kind, p.Funcs)
+		for _, fn := range p.FuncNames {
+			fmt.Fprintf(&b, "fn\t%s\t%s\n", p.Path, fn)
+		}
+	}
+	return b.String()
 }
 
 // Report is the closure as Markdown.

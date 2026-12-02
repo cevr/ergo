@@ -1,0 +1,13 @@
+// The prelude's Unreachable on a path that runs: the defect names the
+// call's position and its reason, built at run time.
+
+func pick(n int) int {
+	if n > 0 {
+		return n
+	}
+	Unreachable("pick: n is \(n)")
+}
+
+func Main(argc int) int {
+	pick(argc) + pick(argc - 5)
+}

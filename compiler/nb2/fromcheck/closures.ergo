@@ -125,7 +125,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}}
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}}
 		for j, o in outer {
 			let l = newLocal(&cfb, fb.locals[o])
 			cfb.vars = cfb.vars.Put(keys[j], l)
@@ -143,7 +143,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: result, Fails: failset, Code: cfb.code, Labels: cfb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 		i
 	}
-	let d = newLocal(fb, mir.FuncOf(&pb.tab, ps, result, failset.Len() > 0))
+	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))
 	emit(fb, mir.Ins{..ins(mir.OClosure, d, fi, -1, -1), Xs: outer})
 	d
 }
@@ -199,7 +199,7 @@ func notCaptured(fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
 		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, x)) {
 		case bind.Declared as dc:
 			if fb.vars.Get(dense.Index(dc.At)) != option.None {
-				return refuse("closure: writes the captured \(text(fb, x))")
+				return refuse("closure: captured local \(text(fb, x)) is written after its capture")
 			}
 		case _:
 		}
@@ -217,6 +217,179 @@ func notCaptured(fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
 		}
 	case _:
 	}
+}
+
+// touched for POLY (NB2-EMIT-CORE, the capture guard; found-closure.md):
+// a closure holds a copy of each local it captures, so a write to that
+// local after the capture would not reach it (Go captures the variable).
+// captureGuard refuses body by name when a function literal in it (or a
+// call's trailing block) captures a local of the function, and the
+// local is written (assigned, passed as &x or as a mut argument or mut
+// receiver) after the capture: in or after the literal, or before it in
+// a loop around both that does not declare the local.
+func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	let tr = fb.p.Tree
+	let mut lits = []dense.ID[syntax.Node]{}
+	let mut loops = []dense.ID[syntax.Node]{}
+	let mut wkeys = []int{}
+	let mut wends = []int{}
+	let mut wstarts = []int{}
+	let mut declAt = Map[int, int]{}
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		declAt = declAt.Put(pnodeIx(fb, x), syntax.NodePos(fb.p, x))
+		let mut roots = []int{}
+		match syntax.ViewOf(tr, x) {
+		case syntax.FuncLit:
+			lits = lits.Append(x)
+		case syntax.ForStmt:
+			loops = loops.Append(x)
+		case syntax.RangeStmt:
+			loops = loops.Append(x)
+		case syntax.AssignStmt as a:
+			roots = placeRoots(fb, a.Lhs)
+		case syntax.UnaryExpr as u:
+			if u.Op >= 0 && syntax.TokKind(fb.p, u.Op) == syntax.And {
+				roots = placeRoots(fb, u.X)
+			}
+		case syntax.CallExpr as ce:
+			roots = mutArgRoots(fb, x, ce)
+			if dense.SideOf(fb.callAt, pnode(fb, x)) > 0 {
+				match dense.Unpack(ce.Trailing) {
+				case option.Some as b:
+					lits = lits.Append(b.Value)
+				case option.None:
+				}
+			}
+		case _:
+		}
+		for k in roots {
+			wkeys = wkeys.Append(k)
+			wstarts = wstarts.Append(syntax.NodePos(fb.p, x))
+			wends = wends.Append(syntax.NodeEnd(fb.p, x))
+		}
+		for c in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+	for l in lits {
+		let ls = syntax.NodePos(fb.p, l)
+		let le = syntax.NodeEnd(fb.p, l)
+		let mut st = []dense.ID[syntax.Node]{l}
+		for st.Len() > 0 {
+			let x = st[st.Len()-1]
+			st = st[0 : st.Len()-1]
+			match syntax.ViewOf(tr, x) {
+			case syntax.Name:
+				match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, x)) {
+				case bind.Declared as dc:
+					let k = dense.Index(dc.At)
+					let at = match declAt.Get(k) {
+					case option.Some as p:
+						p.Value
+					case option.None:
+						if fb.vars.Get(k) == option.None { -2 } else { -1 }
+					}
+					if at != -2 && (at < ls || at >= le) {
+						for j, wk in wkeys {
+							if wk == k && (wends[j] > ls || loopAround(fb, loops, ls, wstarts[j], at)) {
+								return refuse("closure: captured local \(text(fb, x)) is written after its capture")
+							}
+						}
+					}
+				case _:
+				}
+			case _:
+			}
+			for c in syntax.Children(tr, x, []uint32{}) {
+				st = st.Append(syntax.NodeAt(tr, int(c)))
+			}
+		}
+	}
+}
+
+// loopAround is whether one of loops holds both the positions lit and
+// w but not decl (a local declared in the loop is new each iteration;
+// decl -1 is a parameter's).
+func loopAround(fb mut Fb, loops []dense.ID[syntax.Node], lit int, w int, decl int) bool {
+	for lp in loops {
+		let s = syntax.NodePos(fb.p, lp)
+		let e = syntax.NodeEnd(fb.p, lp)
+		if s <= lit && lit < e && s <= w && w < e && !(s <= decl && decl < e) {
+			return true
+		}
+	}
+	false
+}
+
+// placeRoots is the bindings (keys of fb.vars) the places x writes are
+// rooted at: a name, or a field, index, deref or & of one, or each item
+// of a tuple of places.
+func placeRoots(fb mut Fb, x dense.ID[syntax.Node]) []int {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, x)) {
+		case bind.Declared as dc:
+			[]int{dense.Index(dc.At)}
+		case _:
+			[]int{}
+		}
+	case syntax.SelectorExpr as se:
+		placeRoots(fb, se.X)
+	case syntax.IndexExpr as ie:
+		placeRoots(fb, ie.X)
+	case syntax.ParenExpr as pe:
+		placeRoots(fb, pe.X)
+	case syntax.StarExpr as sx:
+		placeRoots(fb, sx.X)
+	case syntax.UnaryExpr as u:
+		if u.Op >= 0 && syntax.TokKind(fb.p, u.Op) == syntax.And { placeRoots(fb, u.X) } else { []int{} }
+	case syntax.TupleExpr as te:
+		let mut out = []int{}
+		for i in 0..syntax.Len(te.Elts) {
+			out = out.Concat(placeRoots(fb, syntax.Item(tr, te.Elts, i)))
+		}
+		out
+	case _:
+		[]int{}
+	}
+}
+
+// mutArgRoots is the bindings the resolved call n passes to a mut
+// parameter (its receiver included), which the call writes back.
+func mutArgRoots(fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int {
+	let tr = fb.p.Tree
+	let ix = dense.SideOf(fb.callAt, pnode(fb, n))
+	if ix == 0 {
+		return []int{}
+	}
+	let to = fb.d.T.Calls[ix-1]
+	let s = fb.d.S
+	if store.KindOfType(s, to.Callee.Sig) != store.KSig {
+		return []int{}
+	}
+	let ops = store.OperandsOf(s, to.Callee.Sig)
+	let mut args = []dense.ID[syntax.Node]{}
+	if to.Recv {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			args = args.Append(se.X)
+		case _:
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		args = args.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut out = []int{}
+	for i, a in args {
+		if i + 3 <= ops.Len() - 1 && store.KindOfType(s, ops[i]) == store.KPointer {
+			out = out.Concat(placeRoots(fb, a))
+		}
+	}
+	out
 }
 
 // callValue calls the function value f (of the checker's type sig) with
@@ -249,12 +422,8 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	let rt = try typeIn(pb, at, ops[np], sub)
 	let failset = try failsOf(pb, at, ops[np+1], sub)
 	let d = newLocal(fb, rt)
-	let mut i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
-	if failset.Len() > 0 {
-		let h = try handlerFor(pb, fb, n, failset)
-		i = mir.Ins{..i, B: h.label, C: h.local}
-	}
-	emit(fb, i)
+	let i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
+	try fallibleCall(pb, fb, n, i, failset, fb.backs.Len())
 	d
 }
 

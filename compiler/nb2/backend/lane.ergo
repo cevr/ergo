@@ -39,9 +39,13 @@ func LaneOfLower(why string) string {
 }
 
 // LaneOfEmit is the owning lane for an emit refusal: E1 (frame and core),
-// E2 (aggregates and sequences), or E3 (calls, ABI, entry and link).
+// E2 (aggregates and sequences), E3 (calls, ABI, entry and link), or
+// E3b (DESC: type descriptors, RC ops, and interfaces).
 func LaneOfEmit(op string, why string) string {
-	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" || op == "typedesc" || op == "rc" || op == "iface" {
+	if strings.Contains(why, "E3b") || strings.HasPrefix(op, "iface") || strings.HasPrefix(op, "typedesc") || strings.HasPrefix(op, "rc") {
+		return "E3b"
+	}
+	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" {
 		return "E3"
 	}
 	if strings.Contains(why, "E2") || op == "rec" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" || op == "map" || op == "maplit" || op == "global" {
@@ -74,7 +78,7 @@ func isLowerLane(lane string) bool {
 }
 
 func isEmitLane(lane string) bool {
-	lane == "E1" || lane == "E2" || lane == "E3"
+	lane == "E1" || lane == "E2" || lane == "E3" || lane == "E3b"
 }
 
 // EveryRefusalNamesALane: every lower or emit refusal maps to a canonical
@@ -97,4 +101,19 @@ law LowerLaneMatchesPrefix(detail string) {
 // tag and op family.
 law EmitLaneMatchesOpAndWhy(detail string) {
 	LaneOfEmit("bin", "not emitted yet (E1: core) "+detail) == "E1" && LaneOfEmit("rec", "not emitted yet (E2: aggregates) "+detail) == "E2" && LaneOfEmit("call", "not emitted yet (E3: calls) "+detail) == "E3"
+}
+
+test DescEmitOpsRouteToE3b {
+	assert LaneOfEmit("iface", "not emitted yet") == "E3b"
+	assert LaneOfEmit("ifacemake", "fallible interface operation ReadFile (failset ABI)") == "E3b"
+	assert LaneOfEmit("ifaceis", "source is not a 16-byte KCap interface") == "E3b"
+	assert LaneOfEmit("ifacedata", "source is not a 16-byte KCap interface") == "E3b"
+	assert LaneOfEmit("ifacecall", "fallible OIfaceCall (failset ABI)") == "E3b"
+	assert LaneOfEmit("typedesc", "inline recursive type") == "E3b"
+	assert LaneOfEmit("rc", "not emitted yet") == "E3b"
+	assert LaneOfEmit("rcdup", "not emitted yet") == "E3b"
+	assert LaneOfEmit("rcdrop", "not emitted yet") == "E3b"
+	assert LaneOfEmit("rcshare", "not emitted yet") == "E3b"
+	assert LaneOfEmit("rcunique", "not emitted yet") == "E3b"
+	assert LaneOfEmit("op", "not emitted yet (E3b: iface)") == "E3b"
 }

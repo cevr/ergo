@@ -437,13 +437,22 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				// (decl.go aliasDirective): io.Console is Console.
 				for r in e.deps[imp.Value-1].Reexports {
 					if r.Name == sel {
-						// A generic one (machines.Decision[S, O], core.Seq)
-						// stays unresolved: its foreign form is not the
-						// declaration the prelude re-exports (prelude
-						// Decision, collections.Seq), so it would be a
-						// second identity of one type.
+						// It is one type with the declaration the prelude
+						// re-exports, as Port makes a dependency's: this
+						// package's own import of the declaring package when
+						// it has one (core.Seq[T] is collections.Seq[T]
+						// beside import collections), else its foreign entry
+						// (machines.Decision[S, O] is the prelude's).
 						let f = foreignIndex(e, "-", r.Target)
-						return if f >= 0 && e.foreign[f].Arity == 0 { HForeign{At: f, Text: r.Target} } else { HNone }
+						if f < 0 {
+							return HNone
+						}
+						match ImportRef(s, e.deps, e.foreign[f].Path, r.Target) {
+						case option.Some[store.XRef] as ref:
+							return HImport{Ref: ref.Value}
+						case option.None:
+						}
+						return HForeign{At: f, Text: r.Target}
 					}
 				}
 			}

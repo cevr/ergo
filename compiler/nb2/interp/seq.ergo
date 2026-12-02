@@ -142,7 +142,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
-		return V{..unit(), Xs: []V{}}
+		return V{..unit(), Xs: []V{}, Cap: n}
 	}
 	if op == mir.OSliceTakeAt {
 		let xs = ls[ins.A].Xs
@@ -278,6 +278,7 @@ type rcHeap {
 	inPlace int,
 	errors  []string,
 	globals []rv,
+	files   []HostFile,
 }
 
 type rcResult {
@@ -313,7 +314,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -694,7 +695,7 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	}
 	if k == mir.KSlice {
 		if v.cell == 0 || v.slen == 0 {
-			return V{..unit(), Xs: []V{}}
+			return V{..unit(), Xs: []V{}, Cap: v.n}
 		}
 		if !checkCellLive(h, v.cell, "fromRV:slice") {
 			return unit()
@@ -703,7 +704,7 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 		for i in 0..v.slen {
 			out = out.Append(fromRV(h, tt.Elem, h.cells[v.cell].elems[i]))
 		}
-		return V{..unit(), Xs: out}
+		return V{..unit(), Xs: out, Cap: v.n}
 	}
 	if k == mir.KMap {
 		if v.cell == 0 {
@@ -1026,6 +1027,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		}
 		return allocSlice(h, elemTy, out, false)
 	}
+	if name == "ergo_unreachable" {
+		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
+	}
 	if name == "ergo_assert_failed" {
 		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
@@ -1047,7 +1051,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		let lo = args[1].n
 		let hi = args[2].n
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
 		}
 		return allocStr(h, s[lo:hi])
 	}
@@ -1104,6 +1108,17 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if name == "ergo_std_rune_text" {
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
+	}
+	if name == "ergo_fs_read_file" || name == "ergo_fs_read_dir" {
+		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:" + name))
+		if name == "ergo_fs_read_dir" {
+			let mut ns = []rv{}
+			for s in a.Names {
+				ns = ns.Append(allocStr(h, s))
+			}
+			return rv{..rvZero(), xs: []rv{allocSlice(h, mir.TString, ns, false), rvInt(a.Errno)}}
+		}
+		return rv{..rvZero(), xs: []rv{allocStr(h, a.Text), rvInt(a.Errno)}}
 	}
 	let (modelled, pure) = try rcPure(name, args)
 	if modelled {
@@ -1746,6 +1761,13 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			ls[ins.D] = ns
 			continue
 		}
+		if op == mir.OCap {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "cap-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			ls[ins.D] = rvInt(capOf(ls[ins.A].n, ls[ins.A].slen))
+			continue
+		}
 		if op == mir.OLen {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "len-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
@@ -1793,7 +1815,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 			}
 			let elemTy = tab.Types[f.Locals[ins.D]].Elem
-			let res = sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx)
+			let res = rv{..sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx), n: grownCap(ls[ins.A].n, ls[ins.A].slen)}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1815,7 +1837,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, true))
 				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1829,7 +1851,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, false))
 				}
 				let mut res = rvZero()
 				if lo == hi {
@@ -1845,6 +1867,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 					res = allocSlice(h, elemTy, elems, false)
 				}
+				res = rv{..res, n: capOf(x.n, x.slen) - lo}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -2234,7 +2257,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocSlice(h, elemTy, []rv{}, n > 0)
+			ls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -2527,7 +2550,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] && lrefs[ins.C] > 0 {
 					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
 				}
-				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				let tag = failTag(h.p, f, ins, c.n, r.fail) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
@@ -2663,7 +2690,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				if counted[ins.C] && lrefs[ins.C] > 0 {
 					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
 				}
-				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				let tag = failTag(h.p, f, ins, fnIdx, r.fail) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 				if counted[ins.C] {
 					lrefs[ins.C] = 1
 				}
@@ -2703,7 +2734,14 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 // counting, tracking live heap cells and checking for leaks, double-drops
 // and use-after-drop.
 func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
+	CallCheckedHost(p, fi, args, steps, []HostFile{})
+}
+
+// CallCheckedHost is CallChecked with the host files a host entry read
+// (RunHost's Machine.Files).
+func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFile) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
+	h.files = files
 	let f = p.Funcs[fi]
 	for t in p.Globals {
 		h.globals = h.globals.Append(zeroRV(p.Types, t))
@@ -2770,7 +2808,12 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 // result and stdout equal (want, wantOut), no RC error occurred, and
 // non-defect runs end with 0 live heap cells.
 func CheckRC(p mir.Program, args []V, want Result, wantOut string) string {
-	let (got, gotOut, stats) = CallChecked(p, p.Entry, args, 100000000)
+	CheckRCHost(p, args, want, wantOut, []HostFile{})
+}
+
+// CheckRCHost is CheckRC with the host files a host entry read.
+func CheckRCHost(p mir.Program, args []V, want Result, wantOut string, files []HostFile) string {
+	let (got, gotOut, stats) = CallCheckedHost(p, p.Entry, args, 100000000, files)
 	if stats.Errors.Len() > 0 {
 		return "rc: " + strings.Join(stats.Errors, "; ")
 	}

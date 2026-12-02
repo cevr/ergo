@@ -122,13 +122,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	}
 	let r = try funcRef(pb, pkg, fi, targs)
 	let d = newLocal(fb, rt)
-	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
-	if failset.Len() > 0 {
-		let h = try handlerFor(pb, fb, n, failset)
-		i = mir.Ins{..i, B: h.label, C: h.local}
-	}
-	emit(fb, i)
-	afterCall(fb, mark)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	d
 }
 
@@ -190,7 +184,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -243,7 +237,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		let name = text(fb, ce.Fun)
 		if nargs == 1 && slices.Contains(basicNames, name) {
 			let to = try typeOf(pb, fb, n)
-			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			// The operand at its own type (int(b - '0') of a byte b is a
+			// byte subtraction), else at the conversion's (a constant).
+			let arg = syntax.Item(tr, ce.Args, 0)
+			let at = optType(pb, fb, arg)
+			let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
 			if fb.locals[x] == to {
 				return x
 			}
@@ -260,6 +258,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return try valueCall(pb, fb, n, ce)
 			}
 		case _:
+			if name == "Unreachable" && nargs == 1 {
+				return try unreachable(pb, fb, n, syntax.Item(tr, ce.Args, 0), want)
+			}
 		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
@@ -271,7 +272,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		let rt = optType(pb, fb, se.X)
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
-			return try handleMethod(pb, fb, ce, se, rt, name)
+			return try handleMethod(pb, fb, n, ce, se, rt, name)
 		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KCap {
 			return try ifaceCall(pb, fb, n, ce, se.X, rt, name)
@@ -286,6 +287,16 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.Some as d:
 			return d.Value
 		case option.None:
+		}
+		// A receiver with a checked type that does not lower: its refusal is
+		// the cause (optType drops it), not the selector.
+		match checkedType(fb, se.X) {
+		case option.Some as t:
+			let _ = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+			// A pattern-bound receiver whose method localType does not type
+			// (checker ask 10): its refusal names the method.
+			let _ = try localType(pb, fb, se.X)
 		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
@@ -497,4 +508,58 @@ func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
 		}
 	}
 	out
+}
+
+// unreachable is the prelude's Unreachable(reason) at the call n: the
+// defect "panic: unreachable at FILE:LINE:COL: REASON" the Go route's
+// UnreachableAt raises (runtime/v1 data.go; the file's base name). A
+// literal reason is the constant defect; any other builds the text at run
+// time and stops through the runtime's ergo_unreachable. The call's value
+// (the bottom type: want, or none) is a zero no path reaches.
+func unreachable(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], reason dense.ID[syntax.Node], want int) int fails Refused {
+	let src = syntax.SourceOf(fb.p)
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
+	let file = fb.d.K.Files[fb.file].Name
+	let at = file[strings.LastIndex(file, "/")+1:file.Len()] + ":\(pos.Line):\(pos.Column)"
+	let head = "panic: unreachable at " + at + ": "
+	match syntax.ViewOf(fb.p.Tree, reason) {
+	case syntax.BasicLit:
+		let r = try lowerExpr(pb, fb, reason, mir.TString)
+		match constText(pb, fb, r) {
+		case option.Some as s:
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, head+s.Value), -1, -1))
+		case option.None:
+			try dynamicUnreachable(pb, fb, r, at, head)
+		}
+	case _:
+		let r = try exprTo(pb, fb, reason, mir.TString)
+		try dynamicUnreachable(pb, fb, r, at, head)
+	}
+	label(fb, newLabel(fb))
+	let t = if want >= 0 { want } else { mir.TUnit }
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OZero, d, -1, -1, -1))
+	d
+}
+
+// constText is the text of the string local r when the instruction that
+// made it is a constant (OStr), None otherwise.
+func constText(pb mut Pb, fb mut Fb, r int) option.Option[string] {
+	let mut i = fb.code.Len() - 1
+	for i >= 0 {
+		let c = fb.code[i]
+		if c.D == r {
+			if c.Op == mir.OStr {
+				return option.Some{Value: pb.strs[c.A]}
+			}
+			return option.None
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+func dynamicUnreachable(pb mut Pb, fb mut Fb, r int, at string, head string) fails Refused {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{r, constStr(pb, fb, at)}, S: "ergo_unreachable"})
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 }

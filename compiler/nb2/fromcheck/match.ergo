@@ -79,6 +79,8 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return inner
 	case syntax.CompositeLit as cl:
 		return try fieldsTest(pb, fb, cl, s, no)
+	case syntax.TupleExpr as te:
+		return try tupleTest(pb, fb, te, s, no)
 	case _:
 	}
 	let name = patName(fb, p)
@@ -172,6 +174,42 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 		}
 	}
 	r
+}
+
+// tupleTest is the test of a tuple pattern ("Option", elem) on the tuple
+// s: each element's pattern on its field, in order; a name the checker
+// made a binder binds the field. It gives s.
+func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fails Refused {
+	let tr = fb.p.Tree
+	let tt = pb.tab.Types[fb.locals[s]]
+	if tt.Kind != mir.KTuple || tt.Fields.Len() != syntax.Len(te.Elts) {
+		return refuse("match: a tuple pattern of \(syntax.Len(te.Elts)) on a \(tt.Name)")
+	}
+	for i in 0..syntax.Len(te.Elts) {
+		let sub = syntax.Item(tr, te.Elts, i)
+		if text(fb, sub) == "_" {
+			continue
+		}
+		let fl = newLocal(fb, tt.Fields[i].T)
+		emit(fb, ins(mir.OField, fl, s, i, -1))
+		let binder = match syntax.ViewOf(tr, sub) {
+		case syntax.Name:
+			match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, sub)) {
+			case bind.NotUse:
+				true
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if binder {
+			fb.vars = fb.vars.Put(pnodeIx(fb, sub), fl)
+		} else {
+			let _ = try patTest(pb, fb, sub, fl, no)
+		}
+	}
+	s
 }
 
 // matchValue lowers a match: each case's patterns tested in order, the

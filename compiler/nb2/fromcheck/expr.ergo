@@ -45,6 +45,30 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	if wt.Kind == mir.KCap {
 		return try toIface(pb, fb, l, want)
 	}
+	if mir.FailsWithin(pb.tab, have, want) {
+		// A function value whose failset is within want's: the same value
+		// (a call maps its failure by type).
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OMove, d, l, -1, -1))
+		return d
+	}
+	// A failure of the function's fails row where a value is wanted (the
+	// tail of a body or arm, refuse(…) in an int function): the function
+	// fails with it; the value after it is never read.
+	for i, f in fb.failset {
+		if have == f {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			label(fb, newLabel(fb))
+			let d = newLocal(fb, want)
+			emit(fb, ins(mir.OZero, d, -1, -1, -1))
+			return d
+		}
+	}
+	// A value where nothing is wanted (the tail call of a unit body or
+	// arm, whose result the checker lets the statement drop): dropped.
+	if want == mir.TUnit {
+		return unitLocal(fb)
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 
@@ -448,6 +472,74 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
 			-1
 		}
 	case option.None:
+		let h = handleCallType(pb, fb, n) catch {
+		case Refused:
+			-1
+		}
+		if h >= 0 {
+			return h
+		}
+		localType(pb, fb, n) catch {
+		case Refused:
+			-1
+		}
+	}
+}
+
+// localType is n's type when the checker recorded none for it (checker
+// ask 10; Types the checker owes, fromcheck.ergo): a local a pattern or a
+// let of a match expression bound (its own mir type), a field of one, or
+// a call of a method whose declaration fixes its result as the receiver's
+// own type (a slice's Append, a slice's or string's Slice); a refusal by
+// name for any other method on such a receiver, -1 for any other node.
+// Each type it gives counts in Owed.
+func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+		case bind.Declared as dc:
+			match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				pb.owed = pb.owed + 1
+				fb.locals[l.Value]
+			case option.None:
+				-1
+			}
+		case _:
+			-1
+		}
+	case syntax.SelectorExpr as se:
+		let rt = optType(pb, fb, se.X)
+		if rt < 0 {
+			return -1
+		}
+		let name = text(fb, se.Sel)
+		for fl in pb.tab.Types[rt].Fields {
+			if fl.Name == name {
+				pb.owed = pb.owed + 1
+				return fl.T
+			}
+		}
+		-1
+	case syntax.CallExpr as ce:
+		let fs = match syntax.ViewOf(fb.p.Tree, ce.Fun) {
+		case syntax.SelectorExpr as s:
+			s
+		case _:
+			return -1
+		}
+		let rt = optType(pb, fb, fs.X)
+		if rt < 0 {
+			return -1
+		}
+		let k = pb.tab.Types[rt].Kind
+		let name = text(fb, fs.Sel)
+		if (k == mir.KSlice && name == "Append") || ((k == mir.KSlice || k == mir.KString) && name == "Slice") {
+			pb.owed = pb.owed + 1
+			return rt
+		}
+		refuse("untyped: the checker left \(name)(…) on a pattern-bound receiver untyped (checker ask 10), and its declaration does not fix its result")
+	case _:
 		-1
 	}
 }

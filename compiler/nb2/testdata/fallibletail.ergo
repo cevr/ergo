@@ -1,0 +1,46 @@
+// A fallible call no try or catch encloses, as a body's tail and as an
+// if branch's: it passes its failures on (rows.md rule 7).
+
+type Bad { Why string }
+
+type Worse { N int }
+
+func inner(n int) int fails Bad | Worse {
+	if n > 3 {
+		return Bad{Why: "big"}
+	}
+	if n < 0 {
+		return Worse{N: n}
+	}
+	n + 1
+}
+
+func tail(n int) int fails Bad | Worse {
+	inner(n)
+}
+
+func branch(n int) int fails Bad | Worse {
+	if n == 0 { 7 } else { inner(n) }
+}
+
+func Main(argc int) int {
+	let a = tail(argc) catch {
+	case Bad:
+		100
+	case Worse:
+		200
+	}
+	let b = tail(9) catch {
+	case Bad:
+		100
+	case Worse:
+		200
+	}
+	let c = branch(-5) catch {
+	case Bad:
+		1000
+	case Worse:
+		2000
+	}
+	a + b + c
+}

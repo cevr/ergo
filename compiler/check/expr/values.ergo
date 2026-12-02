@@ -237,6 +237,21 @@ func branches(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 	}
 }
 
+// blockValue types a block in value position whose context the typer
+// does not read (with … { body }): its last statement's value, as a
+// branch's, the join of its branches'.
+func blockValue(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	yieldBlock(s, k, t, b, &kk)
+	if kk.bad {
+		option.None
+	} else if kk.valued {
+		kk.join
+	} else {
+		some(infer.NoValue(s))
+	}
+}
+
 // yieldList types a statement list whose last statement yields to k.
 func yieldList(s mut store.Store, k Pkg, t mut Typer, l syntax.List, kk mut sink) {
 	let tr = tree(k, t.file)

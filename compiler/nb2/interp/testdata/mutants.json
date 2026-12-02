@@ -187,6 +187,78 @@
       "killers": [
         "compiler/nb2/interp:law:RedactedRevealsTheValue"
       ]
+    },
+    {
+      "name": "interp-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/poly.ergo",
+      "decl": "callInto",
+      "from": "\t\t(*ls)[ins.C] = V{..unit(), N: tag, Xs: []V{r.V}}\n",
+      "to": "\t\t(*ls)[ins.C] = V{..unit(), N: tag - tag + r.Fail, Xs: []V{r.V}}\n",
+      "rule": "A method's failure reaches the operation's handler as the operation's variant of its type, not by its index in the method's own failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-rc-iface-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "\t\t\t\tlet tag = failTag(h.p, f, ins, fnIdx, r.fail) catch {\n",
+      "to": "\t\t\t\tlet tag = r.fail\n\t\t\t\tlet _ = failTag(h.p, f, ins, fnIdx, r.fail) catch {\n",
+      "rule": "Under reference counting too, a method's failure maps into the operation's union by type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "interp-full-append-grows-to-len",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/cap.ergo",
+      "decl": "grownCap",
+      "from": "if n < cur { cur } else { mir.Grown(cur, n+1) }",
+      "to": "if n < cur { cur } else { mir.Grown(cur, n) }",
+      "rule": "Append to a full slice grows it to hold len+1 by mir.Grown.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "Call",
+      "from": "Cap: capOf(x.Cap, n) - lo}",
+      "to": "Cap: capOf(x.Cap, n)}",
+      "rule": "s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-rc-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "res = rv{..res, n: capOf(x.n, x.slen) - lo}",
+      "to": "res = rv{..res, n: capOf(x.n, x.slen)}",
+      "rule": "Under reference counting too, s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-rc-closure-failure-by-index",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "\t\t\t\tlet tag = failTag(h.p, f, ins, c.n, r.fail) catch {\n",
+      "to": "\t\t\t\tlet tag = r.fail\n\t\t\t\tlet _ = failTag(h.p, f, ins, c.n, r.fail) catch {\n",
+      "rule": "Under reference counting, a closure's failure maps into the handler's union by type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
     }
   ]
 }

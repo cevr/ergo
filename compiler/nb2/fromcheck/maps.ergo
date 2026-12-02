@@ -182,6 +182,11 @@ func mapAssignIndex(pb mut Pb, fb mut Fb, base int, bt mir.Type, ie syntax.Index
 	emit(fb, ins(mir.OMove, base, tmp, -1, -1))
 }
 
+// A for over a Map follows Go's rules (spec/types.md): it ranges over the
+// Map its operand held at the start, visits each entry of it at most once,
+// and, when the operand is a variable the body names, skips an entry the
+// body deleted before it was reached and binds the entry's current value;
+// an entry the body inserts is not visited.
 func mapRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int, st mir.Type) fails Refused {
 	let top = newLabel(fb)
 	let body = newLabel(fb)
@@ -198,17 +203,29 @@ func mapRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int, st mir.Type) f
 	emit(fb, ins(mir.OBin, c, idx, zero, mir.BGe))
 	emit(fb, ins(mir.OBranch, -1, c, body, end))
 	label(fb, body)
+	let live = liveVar(fb, rs)
+	let named = dense.Unpack(rs.Key) != option.None
 	let k = newLocal(fb, st.Elem)
-	emit(fb, ins(mir.OMapKeyAt, k, seq, idx, -1))
+	if named || live >= 0 {
+		emit(fb, ins(mir.OMapKeyAt, k, seq, idx, -1))
+	}
+	let v = newLocal(fb, st.Value)
+	if live >= 0 {
+		let has = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OMapHas, has, live, k, -1))
+		let got = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, has, got, cont))
+		label(fb, got)
+		emit(fb, ins(mir.OMapGet, v, live, k, -1))
+	} else {
+		emit(fb, ins(mir.OMapValAt, v, seq, idx, -1))
+	}
 	match dense.Unpack(rs.Key) {
 	case option.Some as kn:
 		try bindName(fb, kn.Value, k)
-		let v = newLocal(fb, st.Value)
-		emit(fb, ins(mir.OMapValAt, v, seq, idx, -1))
-		try bindName(fb, rs.Value, v)
 	case option.None:
-		try bindName(fb, rs.Value, k)
 	}
+	try bindName(fb, rs.Value, v)
 	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
 	try stmt(pb, fb, rs.Body)
 	fb.loops = fb.loops[0 : fb.loops.Len()-1]
@@ -247,4 +264,15 @@ func mapExtern(pb mut Pb, fb mut Fb, name string, args []int, rt int) int fails 
 		return d
 	}
 	refuse("extern: map builtin \(name)")
+}
+
+// liveVar is the local of the variable a for over a Map ranges when its
+// body names that variable, else -1: a loop that cannot change its Map
+// reads only the start value, with no lookup and no extra share.
+func liveVar(fb mut Fb, rs syntax.RangeStmt) int {
+	let (l, use) = varUse(fb, rs)
+	if use == useNone {
+		return -1
+	}
+	l
 }

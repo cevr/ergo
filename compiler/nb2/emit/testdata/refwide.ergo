@@ -1,0 +1,32 @@
+// refwide: refmix with Modify returning tuples wider than two registers
+// ((string, int, int) and (int, string, int, string)). Off the agree list:
+// the Go route lowers such a Modify only on its text fallback ("std call
+// with an adapted result"; ERGO_FALLBACK=on gives
+// 20 first-3 3 second-21! 5 w-got 41 -9 2 ww 77 w-got wwz).
+import sync
+
+type Rec { name string, n int }
+
+func keep(argc int) (sync.Ref[Rec], Rec) {
+	let r = sync.NewRef(Rec{name: "first-" + "\(argc)", n: argc})
+	let old = r.Get()
+	let c = r
+	r.Set(Rec{name: "second-" + "\(argc * 7)", n: 2})
+	(c, old)
+}
+
+func Main(argc int) string {
+	let cell = sync.NewRef(argc)
+	let inc = func(by int) { cell.Update(func(v int) int { v + by }) }
+	let dbl = func() { cell.Update(func(v int) int { v * 2 }) }
+	inc(3)
+	dbl()
+	inc(argc + 1)
+	dbl()
+	let (c, old) = keep(argc + 2)
+	c.Update(func(x Rec) Rec { Rec{name: x.name + "!", n: x.n + old.n} })
+	let wide = sync.NewRef("w")
+	let (s, a, b) = sync.Modify(wide, func(v string) ((string, int, int), string) { ((v + "-got", v.Len() + 40, -9), v + v) })
+	let (t0, t1, t2, t3) = sync.Modify(wide, func(v string) ((int, string, int, string), string) { ((v.Len(), v, 77, s), v + "z") })
+	"\(cell.Get()) \(old.name) \(old.n) \(c.Get().name) \(c.Get().n) \(s) \(a) \(b) \(t0) \(t1) \(t2) \(t3) \(wide.Get())\n"
+}
