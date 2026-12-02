@@ -379,6 +379,12 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 			}
 		}
 	}
+	if c.rcMode && st.Desc.Drop {
+		let recvDesc = try TypeDescSym(c, srcTy)
+		a.AddrSym(c.regs.args[0], recvDesc, uint64(0))
+		a.Load(c.regs.args[1], fr, -8, 8, false)
+		a.Call(rtSym(c, "ergo_desc_dup"))
+	}
 	let total = outArea + bufBytes(sCallee)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithSub, sp, total)
@@ -444,6 +450,11 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+	if c.rcMode {
+		for x in ins.Xs {
+			try rcEmitDropAt(c, e, x, f.Locals[x], 0)
+		}
+	}
 }
 
 func tdIntsEqual(a []int, b []int) bool {

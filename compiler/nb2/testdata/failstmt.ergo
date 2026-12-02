@@ -1,0 +1,50 @@
+// fail e (q106) in its three positions: a statement in a function whose
+// result is int, a catch arm, and a function whose result is the
+// failure's own type, where fail fails and the tail returns the value.
+
+type Missing { Key int }
+
+func lookup(k int) int fails Missing {
+	if k < 0 {
+		fail Missing{Key: k}
+	}
+	k * 2
+}
+
+func relay(k int) int fails Missing {
+	lookup(k) catch {
+	case Missing as m:
+		fail Missing{Key: m.Key - 1}
+	}
+}
+
+func build(k int) Missing fails Missing {
+	if k > 100 {
+		fail Missing{Key: k}
+	}
+	Missing{Key: k + 1}
+}
+
+func Main(argc int) int {
+	let a = lookup(-3) catch {
+	case Missing as m:
+		m.Key * 10
+	}
+	let b = relay(-4) catch {
+	case Missing as m:
+		m.Key
+	}
+	let c = build(200) catch {
+	case Missing as m:
+		Missing{Key: m.Key + 1000}
+	}
+	let d = build(argc) catch {
+	case Missing:
+		Missing{Key: 0}
+	}
+	let e = lookup(argc) catch {
+	case Missing:
+		0
+	}
+	a + b + c.Key + d.Key + e
+}

@@ -1141,7 +1141,16 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		let r = syntax.ReturnStmtOf(tr, x)
 		match dense.Unpack(r.Result) {
 		case option.Some[dense.ID[syntax.Node]] as v:
-			if isBodyLaw(k, *t) {
+			if r.Fail {
+				// fail e (q106; touched for FAIL-EXPLICIT): e is a failure whatever the result.
+				match expr(s, k, t, v.Value, Free) {
+				case option.Some[dense.ID[store.TKey]] as gt:
+					if !isErrorReturnType(s, k, gt.Value) && !failsReturnAllowed(s, k, *t, gt.Value) {
+						misfit(k, t, v.Value, v.Value, "fail takes a failure: a value of an error type, and this is \(typePrint(*s, k, *t, gt.Value)) (rows.md, Error rows 4)")
+					}
+				case option.None:
+				}
+			} else if isBodyLaw(k, *t) {
 				let gt = expr(s, k, t, v.Value, Free)
 				if !isErrorReturnOpt(s, k, gt) {
 					checkLawResult(s, k, t, v.Value, gt)
