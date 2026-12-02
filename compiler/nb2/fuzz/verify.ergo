@@ -532,6 +532,40 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		}
 		return
 	}
+	if op == mir.OFuncRef {
+		if dt.Kind != mir.KFunc || ins.A < 0 || ins.A >= p.Funcs.Len() {
+			addErr(errs, "\(where): OFuncRef invalid dest or callee \(ins.A)")
+			return
+		}
+		let callee = p.Funcs[ins.A]
+		if dt.Params.Len() != callee.Params || dt.Elem != callee.Result {
+			addErr(errs, "\(where): OFuncRef signature mismatch")
+			return
+		}
+		for i, pt in dt.Params {
+			if pt != callee.Locals[i] {
+				addErr(errs, "\(where): OFuncRef param \(i) mismatch")
+			}
+		}
+		return
+	}
+	if op == mir.OCallValue {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OCallValue invalid callee local")
+			return
+		}
+		let ft = tab.Types[f.Locals[ins.A]]
+		if ft.Kind != mir.KFunc || ins.Xs.Len() != ft.Params.Len() || dty != ft.Elem {
+			addErr(errs, "\(where): OCallValue signature mismatch")
+			return
+		}
+		for i, x in ins.Xs {
+			if !validLocal(f, x) || f.Locals[x] != ft.Params[i] {
+				addErr(errs, "\(where): OCallValue arg \(i) type mismatch")
+			}
+		}
+		return
+	}
 	addErr(errs, "\(where): unknown op \(op)")
 }
 

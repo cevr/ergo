@@ -1,0 +1,320 @@
+import cmp
+import json
+import option
+import slices
+
+// PhaseNew is a unit planned and not yet worked on.
+type PhaseNew {}
+
+// PhaseImplement is a unit an implementor session works on.
+type PhaseImplement {}
+
+// PhaseVerify is a unit whose implementor handed back ready, in verify until a verdict: accepted lands it, changes return it to implement.
+type PhaseVerify {}
+
+// PhaseWaiting is a unit whose last session ended without a ready hand-back, or that its owner set waiting.
+type PhaseWaiting {}
+
+// PhaseStuck is a unit handed back blocked twice at one round.
+type PhaseStuck {}
+
+// UnitPhase is where a unit's work stands beside its verdict status.
+type UnitPhase = PhaseNew | PhaseImplement | PhaseVerify | PhaseWaiting | PhaseStuck
+
+let unitPhaseWire = wireNames[UnitPhase]{
+	Values: []UnitPhase{PhaseNew, PhaseImplement, PhaseVerify, PhaseWaiting, PhaseStuck},
+	Names:  []string{"new", "implement", "verify", "waiting", "stuck"},
+}
+
+// UnitPhaseName is the canonical external name of a UnitPhase.
+func UnitPhaseName(p UnitPhase) string { wireName(unitPhaseWire, p) }
+
+// ParseUnitPhase parses a canonical external unit phase name.
+func ParseUnitPhase(text string) option.Option[UnitPhase] { parseWire(unitPhaseWire, text) }
+
+// wireNames pairs each variant of an enum this package declares with its wire name, by position; the type's NameRoundTrips law holds the pairing whole.
+type wireNames[T] { Values []T, Names []string }
+
+func wireName[T comparable](n wireNames[T], v T) string {
+	let i = slices.Index(n.Values, v)
+	if i < 0 { "" } else { n.Names[i] }
+}
+
+func parseWire[T comparable](n wireNames[T], text string) option.Option[T] {
+	let i = slices.Index(n.Names, text)
+	if i < 0 { option.None } else { option.Some[T]{n.Values[i]} }
+}
+
+// UnitPhaseNameRoundTrips verifies that every UnitPhase survives formatting and parsing.
+law UnitPhaseNameRoundTrips(p UnitPhase) {
+	ParseUnitPhase(UnitPhaseName(p)) == option.Some[UnitPhase]{p}
+}
+
+// PlanUnit sets a unit's Done law, round and phase; an absent field keeps its value.
+type PlanUnit { Unit UnitKey, Law option.Option[string], Round option.Option[int], Phase option.Option[UnitPhase] }
+
+// UnitPlanned records a unit's law, round and phase after a plan or a session report moved them.
+type UnitPlanned { Unit UnitKey, Law option.Option[string], Round int, Phase UnitPhase, At string }
+
+// SetRun records a run's goal and its plan text.
+type SetRun { Repo string, Run string, Goal string, Plan option.Option[string] }
+
+// RunWasSet records the goal and plan text a run was set to.
+type RunWasSet { Repo string, Run string, Goal string, Plan option.Option[string], At string }
+
+// UnitPlanInput sets the Done law, round or phase of the unit (repo, run, id); an absent field keeps its value.
+type UnitPlanInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	ID        string,
+	Law       json.Optional[string],
+	Round     json.Optional[int],
+	Phase     json.Optional[string],
+}
+
+// RunSetInput sets the goal and plan text of the run (repo, run).
+type RunSetInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	Goal      string,
+	Plan      json.Optional[string],
+}
+
+// RunPlanInput names the run whose plan to read.
+type RunPlanInput { Repo string, Run string }
+
+// PlanEntry is one unit of a run's plan: its law, round, phase, verdict status and the units it waits on (its unit edges, met or not, by ref).
+type PlanEntry {
+	ID     string,
+	Title  string,
+	Law    option.Option[string],
+	Round  int,
+	Phase  UnitPhase,
+	Status UnitStatus,
+	After  []string,
+}
+
+// RunPlanView is a run's plan read back from its rows: the goal and plan text of run_meta, and its units with their unit edges, sorted by id.
+type RunPlanView { Repo string, Run string, Goal option.Option[string], Plan option.Option[string], Units []PlanEntry }
+
+func decidePlanUnit(state State, c PlanUnit, actor string, at string) []Event fails Refusal {
+	try requireKey(c.Unit)
+	try requireOptionalText("law", c.Law)
+	match c.Round {
+	case option.Some[int] as n:
+		if n.Value < 0 {
+			return InvalidInput{Field: "round", Why: "must not be negative"}
+		}
+	case option.None:
+	}
+	let u = try existingUnit(state, c.Unit)
+	try requireOwner(u, actor)
+	if UnitFinal(u.Status) {
+		return InvalidTransition{Kind: "unit", ID: UnitKeyText(u.Key), From: UnitStatusName(u.Status), Action: "plan"}
+	}
+	let lawText = match c.Law {
+	case option.Some[string]:
+		c.Law
+	case option.None:
+		u.Law
+	}
+	let round = match c.Round {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		u.Round
+	}
+	let phase = match c.Phase {
+	case option.Some[UnitPhase] as p:
+		p.Value
+	case option.None:
+		u.Phase
+	}
+	[]Event{UnitPlanned{Unit: c.Unit, Law: lawText, Round: round, Phase: phase, At: at}}
+}
+
+func decideSetRun(c SetRun, at string) []Event fails InvalidInput {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("goal", c.Goal)
+	try requireOptionalText("plan", c.Plan)
+	[]Event{RunWasSet{Repo: c.Repo, Run: c.Run, Goal: c.Goal, Plan: c.Plan, At: at}}
+}
+
+func applyRunSet(state State, e RunWasSet) State {
+	let rk = RunKey{Repo: e.Repo, Run: e.Run}
+	let next = match state.RunMetas.Get(rk) {
+	case option.Some[RunMeta] as m:
+		RunMeta{..m.Value, Goal: option.Some[string]{e.Goal}, Plan: e.Plan, UpdatedAt: e.At}
+	case option.None:
+		RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.None, UpdatedAt: e.At, Goal: option.Some[string]{e.Goal}, Plan: e.Plan}
+	}
+	State{..state, RunMetas: state.RunMetas.Put(rk, next)}
+}
+
+// SessionUnit is the unit a session row names, when it names its repo, run and unit.
+func SessionUnit(s Session) option.Option[UnitKey] {
+	match (s.Repo, s.Run, s.Unit) {
+	case (option.Some[string] as repo, option.Some[string] as run, option.Some[string] as id):
+		option.Some{UnitKey{Repo: repo.Value, Run: run.Value, ID: id.Value}}
+	case _:
+		option.None
+	}
+}
+
+func phaseOnReport(state State, cur Session, merged Session, at string) []Event {
+	let key = match SessionUnit(merged) {
+	case option.Some[UnitKey] as k:
+		k.Value
+	case option.None:
+		return []Event{}
+	}
+	let u = match state.Units.Get(key) {
+	case option.Some[Unit] as found:
+		found.Value
+	case option.None:
+		return []Event{}
+	}
+	if UnitFinal(u.Status) {
+		return []Event{}
+	}
+	let reportRound = match merged.Round {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		u.Round
+	}
+	let round = if reportRound > u.Round { reportRound } else { u.Round }
+	let justEnded = cur.Ended == option.None && merged.Ended != option.None
+	let started = merged.Ended == option.None && (cur.Role != merged.Role || cur.Rev == 0)
+	let phase = if justEnded {
+		match merged.Verdict {
+		case option.Some[string] as v:
+			if v.Value == "ready" {
+				PhaseVerify
+			} else if v.Value == "changes" {
+				PhaseImplement
+			} else if v.Value == "blocked" && u.Phase == PhaseWaiting && u.Round == reportRound {
+				PhaseStuck
+			} else {
+				PhaseWaiting
+			}
+		case option.None:
+			PhaseWaiting
+		}
+	} else if started && merged.Role == (option.Some{"implementor"}) {
+		PhaseImplement
+	} else if started && merged.Role == (option.Some{"verifier"}) {
+		PhaseVerify
+	} else {
+		u.Phase
+	}
+	if phase == u.Phase && round == u.Round {
+		return []Event{}
+	}
+	[]Event{UnitPlanned{Unit: key, Law: u.Law, Round: round, Phase: phase, At: at}}
+}
+
+// QueryRunPlan reads a run's plan back from its rows.
+func QueryRunPlan(state State, repo string, run string) RunPlanView {
+	let (goal, plan) = match RunMetaOf(state, repo, run) {
+	case option.Some[RunMeta] as m:
+		(m.Value.Goal, m.Value.Plan)
+	case option.None:
+		(option.None, option.None)
+	}
+	let mut entries = []PlanEntry{}
+	for _, u in state.Units {
+		if u.Key.Repo == repo && u.Key.Run == run {
+			let mut after = []string{}
+			for _, e in state.Edges {
+				if e.Key.Repo == repo && e.Key.Run == run && e.Key.Subject == u.Key.ID && e.Key.On == "unit" && !slices.Contains(after, e.Key.Ref) {
+					after = after.Append(e.Key.Ref)
+				}
+			}
+			entries = entries.Append(PlanEntry{ID: u.Key.ID, Title: u.Title, Law: u.Law, Round: u.Round, Phase: u.Phase, Status: u.Status, After: slices.SortFunc(after, func(a string, b string) int { cmp.Compare(a, b) })})
+		}
+	}
+	RunPlanView{Repo: repo, Run: run, Goal: goal, Plan: plan, Units: slices.SortFunc(entries, func(a PlanEntry, b PlanEntry) int { cmp.Compare(a.ID, b.ID) })}
+}
+
+// QueryUnitSessions returns the session rows that name the unit, sorted by id.
+func QueryUnitSessions(state State, key UnitKey) []Session {
+	let mut out = []Session{}
+	for _, s in state.Sessions {
+		if SessionUnit(s) == (option.Some[UnitKey]{key}) {
+			out = out.Append(s)
+		}
+	}
+	slices.SortFunc(out, func(a Session, b Session) int { cmp.Compare(a.ID, b.ID) })
+}
+
+// RunPlanReadsBack verifies that a plan set through run-set, unit-open, unit-plan and edge-add reads back from the units and edges as it was set: the goal and plan text, each unit's law, round and phase, and the units each waits on.
+law RunPlanReadsBack(codes []int) {
+	let mut s = lawApply(EmptyState(), lawEnv("goal", "root", 0, SetRun{Repo: "repo", Run: "plan", Goal: "one ledger", Plan: option.Some{"edges, then reconcile"}}))
+	let mut want = []PlanEntry{}
+	for i, c in codes {
+		let a = ((c % 1000) + 1000) % 1000
+		let id = "p-\(i)"
+		let key = UnitKey{Repo: "repo", Run: "plan", ID: id}
+		s = lawApply(s, lawEnv("open-\(i)", "root", i, OpenUnit{Key: key, Title: "Part \(i)", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
+		let lawText = if a%2 == 0 { option.Some[string]{"law \(a)"} } else { option.None }
+		let phase = match ParseUnitPhase([]string{"new", "implement", "verify", "waiting", "stuck"}[a%5]) {
+		case option.Some[UnitPhase] as p:
+			p.Value
+		case option.None:
+			PhaseNew
+		}
+		s = lawApply(s, lawEnv("plan-\(i)", "root", i, PlanUnit{Unit: key, Law: lawText, Round: option.Some[int]{a % 4}, Phase: option.Some[UnitPhase]{phase}}))
+		let mut after = []string{}
+		for j in 0..i {
+			if (a/(j+1))%2 == 1 {
+				let ref = "p-\(j)"
+				s = lawApply(s, lawEnv("edge-\(i)-\(j)", "root", i, AddEdge{Repo: "repo", Run: "plan", Subject: id, On: "unit", Ref: ref, Until: option.None, Why: "needs \(ref)", Next: "start \(id)"}))
+				after = after.Append(ref)
+			}
+		}
+		want = want.Append(PlanEntry{ID: id, Title: "Part \(i)", Law: lawText, Round: a % 4, Phase: phase, Status: UnitOpen, After: slices.SortFunc(after, func(x string, y string) int { cmp.Compare(x, y) })})
+	}
+	let got = QueryRunPlan(s, "repo", "plan")
+	got.Goal == option.Some{"one ledger"} && got.Plan == option.Some{"edges, then reconcile"} && got.Units == slices.SortFunc(want, func(a PlanEntry, b PlanEntry) int { cmp.Compare(a.ID, b.ID) })
+}
+
+// UnitPlan executes PlanUnit and returns the unit with its law, round and phase.
+func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let phase = match json.OptionOf[string](req.Phase) {
+	case option.Some[string] as text:
+		match ParseUnitPhase(text.Value) {
+		case option.Some[UnitPhase] as p:
+			option.Some[UnitPhase]{p.Value}
+		case option.None:
+			return InvalidInput{Field: "phase", Why: "must be new, implement, verify, waiting or stuck"}
+		}
+	case option.None:
+		option.None
+	}
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	runUnitCommand(s, req.CommandID, req.Actor, key, PlanUnit{Unit: key, Law: json.OptionOf[string](req.Law), Round: json.OptionOf[int](req.Round), Phase: phase})
+}
+
+// RunSet executes SetRun and returns the run's RunMeta with its goal and plan text.
+func RunSet(s Service, req RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, SetRun{Repo: req.Repo, Run: req.Run, Goal: req.Goal, Plan: json.OptionOf[string](req.Plan)}))
+	match try s.store.RunMeta(req.Repo, req.Run) {
+	case option.Some[RunMeta] as m:
+		m.Value
+	case option.None:
+		StoreFailed{"run meta missing after execute"}
+	}
+}
+
+// RunPlan returns the run's plan read back from its units and edges.
+func RunPlan(s Service, req RunPlanInput) RunPlanView fails InvalidInput | StoreFailed {
+	try requireText("repo", req.Repo)
+	try requireText("run", req.Run)
+	try s.store.RunPlan(req.Repo, req.Run)
+}

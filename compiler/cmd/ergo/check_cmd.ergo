@@ -1,5 +1,6 @@
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/contentmap
 import compiler/driver
 import compiler/lint/copystore
 import filepath
@@ -263,7 +264,9 @@ func typeCheckOf(opts CheckOptions, workDir string, environ []string, run CheckR
 func executeCheckLoaded(opts CheckOptions, workDir string, environ []string) (CheckReport, load.Program) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = try driver.Discover(workDir, opts.Paths)
 	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
-	let (r, prog) = try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	let (r, prog) = with context { modcheck.Expander: contentmap.Expanding } {
+		try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	}
 	(checkReportOf(r), prog)
 }
 
