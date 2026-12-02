@@ -8,15 +8,17 @@ import strings
 // ArgSym (a symbol's address). MEMORY: ArgMem, Size bytes of local V
 // copied to the stack, or ArgMemWords, a value made on the stack of local
 // V's 8-byte words at Offs, in order (a slice passed with its length as
-// its capacity: Offs 0, 8, 8). SSE: ArgFloat, the float local V in the
-// next float register.
-type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Double bool}
+// its capacity: Offs 0, 8, 8). SSE: ArgFloat, the 8 (Double) or 4
+// bytes at byte Off of local V in the next float register.
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool}
 
 // CRes is where a C call's result goes: nowhere, into local D from the
 // result registers (INTEGER class, at most 16 bytes), into D from the
-// first float register (SSE class), or into D through a hidden result
+// first float register (SSE class), into D by eightbytes (InParts: each
+// from the next float register when Sse, else the next result register),
+// or into D through a hidden result
 // pointer (MEMORY class, over 16 bytes).
-type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | ThroughSret{D int}
+type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | InParts{D int, Sse []bool} | ThroughSret{D int}
 
 // floatRegs is how many float registers System V passes arguments in.
 let floatRegs = 8
@@ -110,7 +112,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	for i, a in floats {
 		match a {
 		case ArgFloat as f:
-			loadTo(*c, e, t, f.V, 0, if f.Double { 8 } else { 4 }, false)
+			loadTo(*c, e, t, f.V, f.Off, if f.Double { 8 } else { 4 }, false)
 			e.FloatFromBits(uint8(i), t, f.Double)
 		case _:
 		}
@@ -130,6 +132,24 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		let size = typeOf(*c, d.D).Size
 		e.FloatToBits(c.regs.rets[0], uint8(0), size == 8)
 		storeFrom(*c, e, d.D, 0, c.regs.rets[0], size)
+	case InParts as d:
+		let size = typeOf(*c, d.D).Size
+		let mut ri = 0
+		for i, sse in d.Sse {
+			if !sse {
+				try storeWord(c, e, d.D, 8*i, c.regs.rets[ri], partWidth(size, i))
+				ri = ri + 1
+			}
+		}
+		let mut si = 0
+		for i, sse in d.Sse {
+			if sse {
+				let w = partWidth(size, i)
+				e.FloatToBits(t, uint8(si), w == 8)
+				storeFrom(*c, e, d.D, 8*i, t, w)
+				si = si + 1
+			}
+		}
 	case _:
 	}
 }
@@ -280,18 +300,29 @@ func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, 
 // value; a slice as its three words (pointer, length, capacity), as the
 // runtime's entries take one (native.externs: "a string is two words");
 // else by its type's class, one or two INTEGER words up to 16 bytes,
-// MEMORY over 16; a float in the next float register (SSE). An aggregate
-// holding a float is refused.
+// MEMORY over 16; a float in the next float register (SSE); an aggregate
+// of at most 16 bytes holding a float by eightbytes, each SSE when it
+// holds only floats.
 func argsOf(c Ctx, v int) []CArg fails NotEmitted {
 	let lt = typeOf(c, v)
 	if lt.Kind == mir.KFloat {
-		return []CArg{ArgFloat{V: v, Double: lt.Size == 8}}
-	}
-	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
-		return refuse(c, "ext", "an aggregate argument holding a float (SSE class)")
+		return []CArg{ArgFloat{V: v, Off: 0, Double: lt.Size == 8}}
 	}
 	if lt.Size == 0 {
 		return []CArg{}
+	}
+	if lt.Size <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
+		let sse = try eightbytes(c, c.P.Funcs[c.fn].Locals[v])
+		let mut out = []CArg{}
+		for i, s in sse {
+			let w = partWidth(lt.Size, i)
+			if s {
+				out = out.Append(ArgFloat{V: v, Off: 8 * i, Double: w == 8})
+			} else {
+				out = out.Append(ArgWord{V: v, Off: 8 * i, Width: w, Signed: false})
+			}
+		}
+		return out
 	}
 	if lt.Kind == mir.KSlice {
 		return []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}, ArgWord{V: v, Off: 8, Width: 8, Signed: true}, ArgWord{V: v, Off: 16, Width: 8, Signed: true}}
@@ -319,8 +350,8 @@ func resOf(c Ctx, d int) CRes fails NotEmitted {
 	if lt.Kind == mir.KFloat {
 		return InFloat{D: d}
 	}
-	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
-		return refuse(c, "ext", "an aggregate result holding a float (SSE class)")
+	if lt.Size > 0 && lt.Size <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
+		return InParts{D: d, Sse: try eightbytes(c, c.P.Funcs[c.fn].Locals[d])}
 	}
 	if lt.Size == 0 {
 		NoResult
@@ -329,6 +360,57 @@ func resOf(c Ctx, d int) CRes fails NotEmitted {
 	} else {
 		InRegs{D: d}
 	}
+}
+
+// partWidth is the bytes of eightbyte i of a value of size bytes.
+func partWidth(size int, i int) int { if size-8*i >= 8 { 8 } else { size - 8*i } }
+
+// eightbytes classes each eightbyte of type ty (at most 16 bytes) as
+// System V does: SSE (true) when every scalar in it is a float, else
+// INTEGER. A union holding a float, or a part whose width is not 4 or 8
+// (SSE) or 1, 2, 4 or 8 (INTEGER), is refused.
+func eightbytes(c Ctx, ty int) []bool fails NotEmitted {
+	let size = c.P.Types.Types[ty].Size
+	let n = (size + 7) / 8
+	let mut ints = []bool{}
+	let mut floats = []bool{}
+	for _ in 0..n {
+		ints = ints.Append(false)
+		floats = floats.Append(false)
+	}
+	let mut stack = []int{ty}
+	let mut offs = []int{0}
+	for stack.Len() > 0 {
+		let ti = stack[stack.Len()-1]
+		let t = c.P.Types.Types[ti]
+		let at = offs[offs.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		offs = offs[0 : offs.Len()-1]
+		if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
+			for f in t.Fields {
+				stack = stack.Append(f.T)
+				offs = offs.Append(at + f.Off)
+			}
+		} else if t.Kind == mir.KUnion && hasFloat(c.P.Types, ti) {
+			return refuse(c, "ext", "a union holding a float through C")
+		} else if t.Kind == mir.KFloat {
+			floats[at/8] = true
+		} else if t.Size > 0 {
+			for b in at/8..(at+t.Size+7)/8 {
+				ints[b] = true
+			}
+		}
+	}
+	let mut out = []bool{}
+	for i in 0..n {
+		let sse = floats[i] && !ints[i]
+		let w = partWidth(size, i)
+		if sse && w != 4 && w != 8 || !sse && w != 1 && w != 2 && w != 4 && w != 8 {
+			return refuse(c, "ext", "an eightbyte of \(w) bytes through C")
+		}
+		out = out.Append(sse)
+	}
+	out
 }
 
 // hasFloat is whether type i holds a float anywhere.
@@ -364,10 +446,37 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
 	}
+	let res = try resOf(*c, ins.D)
+	let mut ints = match res {
+	case ThroughSret:
+		1
+	case _:
+		0
+	}
+	let mut sses = 0
 	let mut args = []CArg{}
 	for x in ins.Xs {
-		args = args.Concat(try argsOf(*c, x))
+		let parts = try argsOf(*c, x)
+		let mut ni = 0
+		let mut ns = 0
+		for p in parts {
+			match p {
+			case ArgFloat:
+				ns = ns + 1
+			case ArgMem | ArgMemWords:
+			case _:
+				ni = ni + 1
+			}
+		}
+		// An argument whose eightbytes do not all fit the registers left
+		// goes whole on the stack (System V).
+		if ints+ni > c.regs.args.Len() || sses+ns > floatRegs {
+			args = args.Append(ArgMem{V: x, Size: typeOf(*c, x).Size})
+		} else {
+			args = args.Concat(parts)
+			ints = ints + ni
+			sses = sses + ns
+		}
 	}
-	let res = try resOf(*c, ins.D)
 	try callC(c, e, rtSym(c, ins.S), args, res)
 }
