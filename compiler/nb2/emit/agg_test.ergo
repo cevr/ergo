@@ -112,12 +112,12 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 			mir.Ins{..mkIns(mir.OConst, 15, -1, -1, -1), K: -1},
 			mkIns(mir.ORet, -1, 15, -1, -1),
 		},
-		Labels:  3,
-		MutArgs: []bool{false},
-		SSA: false,
+		Labels:      3,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
@@ -204,12 +204,12 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 			mir.Ins{..mkIns(mir.OConst, 18, -1, -1, -1), K: -99},
 			mkIns(mir.ORet, -1, 18, -1, -1),
 		},
-		Labels:  10,
-		MutArgs: []bool{false},
-		SSA: false,
+		Labels:      10,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ok", "no"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
