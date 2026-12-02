@@ -1,0 +1,186 @@
+import compiler/check/load
+import compiler/nb2/fromcheck
+import option
+import slices
+import strings
+
+// CauseRow is one grouped refusal cause in a scoreboard: stage ("lower"
+// or "emit"), normalized cause key, owning lane, and how many functions
+// hit it.
+type CauseRow { Stage string, Cause string, Lane string, Count int }
+
+// Scoreboard is the per-function lowering and native emission count over
+// a checked program, plus every refusal and the grouped cause table.
+type Scoreboard {
+	Packages  int,
+	Total     int,
+	Lowered   int,
+	Emitted   int,
+	Refusals  []Refusal,
+	Causes    []CauseRow,
+	PkgErrors []string,
+}
+
+// CauseKey is a refusal's family: its characters with each digit replaced
+// by N, capped at 60 bytes so counts group by form rather than by id.
+func CauseKey(why string) string {
+	let mut out = strings.NewBuilder()
+	for i in 0..why.Len() {
+		let c = why[i]
+		if c >= '0' && c <= '9' {
+			out.WriteString("N")
+			continue
+		}
+		out.WriteString(why[i : i+1])
+		if out.Len() > 60 {
+			break
+		}
+	}
+	out.String()
+}
+
+// Gap lowers every function of every non-prelude package in p alone
+// through fromcheck and tallies lowered functions and refusal causes.
+func Gap(p load.Program) Scoreboard {
+	let mut pb = fromcheck.NewPb(p, false)
+	let mut total = 0
+	let mut lowered = 0
+	let mut refusals = []Refusal{}
+	let mut pkgErrs = []string{}
+	for at in 0..p.Loaded.Len() {
+		if p.Loaded[at].Path == "prelude" {
+			continue
+		}
+		let c = fromcheck.Package(&pb, at) catch {
+		case fromcheck.Refused as rf:
+			pkgErrs = pkgErrs.Append("package \(p.Loaded[at].Path): \(rf.Why)")
+			continue
+		}
+		total = total + c.Lowered + c.Refusals.Len()
+		lowered = lowered + c.Lowered
+		for line in c.Refusals {
+			let tab = strings.Index(line, "\t")
+			let fnName = if tab >= 0 { line[0:tab] } else { p.Loaded[at].Path }
+			let why = if tab >= 0 { line[tab+1 : line.Len()] } else { line }
+			refusals = refusals.Append(Refusal{
+				Func:  fnName,
+				Stage: "lower",
+				Node:  NodeOfLower(why),
+				Lane:  LaneOfLower(why),
+				Why:   why,
+			})
+		}
+	}
+	Scoreboard{
+		Packages:  p.Loaded.Len(),
+		Total:     total,
+		Lowered:   lowered,
+		Emitted:   0,
+		Refusals:  refusals,
+		Causes:    groupCauses(refusals),
+		PkgErrors: pkgErrs,
+	}
+}
+
+func groupCauses(refusals []Refusal) []CauseRow {
+	let mut counts = Map[string, int]{}
+	let mut metaStage = Map[string, string]{}
+	let mut metaCause = Map[string, string]{}
+	let mut metaLane = Map[string, string]{}
+	for r in refusals {
+		let cause = if r.Stage == "emit" { CauseKey(r.Node + ": " + r.Why) } else { CauseKey(r.Why) }
+		let k = r.Stage + "\t" + cause
+		let prev = match counts.Get(k) {
+		case option.Some as n:
+			n.Value
+		case option.None:
+			0
+		}
+		counts = counts.Put(k, prev+1)
+		if prev == 0 {
+			metaStage = metaStage.Put(k, r.Stage)
+			metaCause = metaCause.Put(k, cause)
+			metaLane = metaLane.Put(k, r.Lane)
+		}
+	}
+	let mut keys = []string{}
+	for k, _ in counts {
+		keys = keys.Append(k)
+	}
+	keys = slices.Sort(keys)
+	let mut rows = []CauseRow{}
+	for k in keys {
+		let cnt = match counts.Get(k) {
+		case option.Some as n:
+			n.Value
+		case option.None:
+			0
+		}
+		let st = getStr(metaStage, k)
+		let cs = getStr(metaCause, k)
+		let ln = getStr(metaLane, k)
+		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
+	}
+	rows
+}
+
+func getStr(m Map[string, string], k string) string {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+// SummaryLine is the stable single-line self-build scoreboard summary.
+func SummaryLine(s Scoreboard) string {
+	"self: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
+}
+
+// FormatTable renders a scoreboard's refusal table by stage, count,
+// owning lane, and normalized cause.
+func FormatTable(s Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	for e in s.PkgErrors {
+		out.WriteString(e + "\n")
+	}
+	for row in s.Causes {
+		out.WriteString("\(row.Stage)\t\(row.Count)\t\(row.Lane)\t\(row.Cause)\n")
+	}
+	out.String()
+}
+
+// FormatRefusalList renders a build's refusal diagnostics, one per
+// refused construct with its owning lane, followed by a count summary.
+func FormatRefusalList(extra []Refusal, s Scoreboard) string {
+	let mut lines = []string{}
+	let mut seen = Map[string, bool]{}
+	for r in extra {
+		let line = FormatRefusal(r)
+		if seen.Get(line) == option.None {
+			seen = seen.Put(line, true)
+			lines = lines.Append(line)
+		}
+	}
+	for r in s.Refusals {
+		let line = FormatRefusal(r)
+		if seen.Get(line) == option.None {
+			seen = seen.Put(line, true)
+			lines = lines.Append(line)
+		}
+	}
+	lines = lines.Append("nb2 refused \(lines.Len()) construct(s)")
+	strings.Join(lines, "\n")
+}
+
+// CauseKeyNormalizesDigits: CauseKey replaces decimal digits with N so
+// numeric ids group into one family.
+law CauseKeyNormalizesDigits(n int) {
+	let a = if n < 0 { -n } else { n }
+	let k = CauseKey("kind \(a) item")
+		!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") &&
+		!strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") &&
+		!strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") &&
+		!strings.Contains(k, "9") && strings.Contains(k, "N")
+}

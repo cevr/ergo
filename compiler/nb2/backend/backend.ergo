@@ -1,0 +1,167 @@
+// Package backend provides ergo-nb2's Backend contract backed by the
+// direct backend (compiler/nb2/fromcheck + compiler/nb2/emit), plus the
+// shared gap and self-build scoreboard counter.
+
+import compiler/check/expr
+import compiler/check/load
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import strings
+
+// Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
+// checker's result in, an executable or a test run out.
+type Backend {
+	// Build is the executable image of the program prog checked, whose
+	// main package has import path root.
+	Build(prog load.Program, root string) string fails Refused,
+	// Test runs the tests and laws of the package root of prog.
+	Test(prog load.Program, root string) Tested fails Refused,
+
+	// RefusesWithAReason: a refusal always says why.
+	law RefusesWithAReason(root string) {
+		Build(load.Program{Loaded: []expr.Dep{}, Units: []int{}}, root) catch {
+		case Refused as r:
+			return r.Why != ""
+		}
+		true
+	},
+}
+
+// Refused is a program the backend does not compile, and why.
+type Refused { Why string }
+
+// Tested is a test run: what it printed and whether every test passed.
+type Tested { Output string, Passed bool }
+
+// Direct is the backend provider backed by compiler/nb2/fromcheck and
+// compiler/nb2/emit. Every construct nb2 does not compile yet becomes a
+// Refused diagnostic naming the construct and its owning lane; it never
+// crashes and never falls back to Go.
+type Direct {} implements Backend
+
+// Build lowers prog from root's main (or Main) through fromcheck and
+// emits a native ELF64 executable through emit.
+func Build(d Direct, prog load.Program, root string) string fails Refused {
+	buildDirect(prog, root)
+}
+
+func buildDirect(prog load.Program, root string) string fails Refused {
+	let at = loadedIndex(prog, root)
+	if at < 0 {
+		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
+	}
+	let entry = entryFuncName(prog.Loaded[at])
+	if entry == "" {
+		let s = Gap(prog)
+		let missing = Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no func main or Main in \(root)"}
+		return Refused{FormatRefusalList([]Refusal{missing}, s)}
+	}
+	let mp = fromcheck.Program(prog, root, entry) catch {
+	case fromcheck.Refused as r:
+		let s = Gap(prog)
+		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+		return Refused{FormatRefusalList([]Refusal{top}, s)}
+	}
+	let image = emit.Executable(mp) catch {
+	case emit.NotEmitted as n:
+		let refs = collectEmitRefusals(mp, n)
+		let mut lines = []string{}
+		for rf in refs {
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	image.Text()
+}
+
+// Test refuses until nb2's native test runner is wired.
+func Test(d Direct, prog load.Program, root string) Tested fails Refused {
+	Refused{FormatRefusal(Refusal{Func: root, Stage: "emit", Node: "test", Lane: "E3", Why: "native test runner not linked yet"})}
+}
+
+// Unlinked is the refusing backend provider kept for testing the seam
+// without lowering or emitting.
+type Unlinked {} implements Backend
+
+// Build refuses: nb2 is not linked.
+func Build(u Unlinked, prog load.Program, root string) string fails Refused {
+	Refused{notLinked}
+}
+
+// Test refuses: nb2 is not linked.
+func Test(u Unlinked, prog load.Program, root string) Tested fails Refused {
+	Refused{notLinked}
+}
+
+let notLinked = "nb2 not linked: this ergo-nb2 has no direct backend (compiler/nb2) yet"
+
+func loadedIndex(prog load.Program, root string) int {
+	for i, d in prog.Loaded {
+		if d.Path == root {
+			return i
+		}
+	}
+	-1
+}
+
+func entryFuncName(d expr.Dep) string {
+	let mut hasMain = false
+	for f in d.K.Fns {
+		let name = declName(d.K.Parsed[f.File], f.Name)
+		if name == "main" {
+			return "main"
+		}
+		if name == "Main" {
+			hasMain = true
+		}
+	}
+	if hasMain { "Main" } else { "" }
+}
+
+func declName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, n) {
+	case syntax.Name as nm:
+		syntax.TokText(p, nm.Tok)
+	case _:
+		""
+	}
+}
+
+func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
+	let mut out = []Refusal{}
+	let dummy = mir.Func{
+		Name:    "nb2.probe.main",
+		Params:  0,
+		Locals:  []int{},
+		Result:  mir.TUnit,
+		Fails:   []int{},
+		Code:    []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:  0,
+		MutArgs: []bool{},
+	}
+	for fi, f in mp.Funcs {
+		let mut fs = []mir.Func{}
+		for j in 0..mp.Funcs.Len() {
+			if j == fi {
+				fs = fs.Append(f)
+			} else {
+				fs = fs.Append(dummy)
+			}
+		}
+		fs = fs.Append(dummy)
+		let probe = mir.Program{Types: mp.Types, Funcs: fs, Strs: mp.Strs, Entry: mp.Funcs.Len()}
+		let _ = emit.Executable(probe) catch {
+		case emit.NotEmitted as n:
+			out = out.Append(Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why})
+			continue
+		}
+	}
+	if out.Len() == 0 {
+		out = out.Append(Refusal{Func: first.Func, Stage: "emit", Node: first.Op, Lane: LaneOfEmit(first.Op, first.Why), Why: first.Why})
+	}
+	out
+}

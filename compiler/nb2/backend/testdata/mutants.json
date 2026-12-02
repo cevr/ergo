@@ -1,0 +1,65 @@
+{
+  "about": "compiler/nb2/backend: direct Backend provider (fromcheck + emit), owning-lane refusal classification, and shared gap/self scoreboard counter (unit NB2-LINK).",
+  "mutants": [
+    {
+      "name": "nb2-backend-lane-lower-untyped",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif strings.HasPrefix(why, \"untyped:\") {\n\t\treturn \"CHECK\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"untyped:\") {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Untyped checker expressions route to the CHECK lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-lower-caps",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif strings.HasPrefix(why, \"signature: capability row\") {\n\t\treturn \"POLY\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"signature: capability row\") {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Capability-row signature refusals route to the POLY lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-e2",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" {\n\t\treturn \"E2\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Aggregate and sequence emitter refusals route to the E2 lane.",
+      "killers": ["compiler/nb2/backend:law:EmitLaneMatchesOpAndWhy"]
+    },
+    {
+      "name": "nb2-backend-format-omits-lane",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "FormatRefusal",
+      "from": "\t\"\\(loc)\\(r.Why) [lane \\(r.Lane)]\"\n",
+      "to": "\t\"\\(loc)\\(r.Why)\"\n",
+      "rule": "Formatted refusal diagnostics always name the owning lane.",
+      "killers": ["compiler/nb2/backend:law:EveryRefusalNamesALane"]
+    },
+    {
+      "name": "nb2-backend-cause-key-keeps-digits",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "CauseKey",
+      "from": "\t\tif c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "CauseKey normalizes decimal digits to N so refusal families group across numeric ids.",
+      "killers": ["compiler/nb2/backend:law:CauseKeyNormalizesDigits"]
+    },
+    {
+      "name": "nb2-backend-build-empty-refusal",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "buildDirect",
+      "from": "\tif at < 0 {\n\t\treturn Refused{FormatRefusal(Refusal{Func: root, Stage: \"lower\", Node: \"package\", Lane: \"CORE\", Why: \"package \\(root) is not loaded\"})}\n\t}\n",
+      "to": "\tif at < 0 {\n\t\treturn Refused{\"\"}\n\t}\n",
+      "rule": "Direct.Build always attaches a non-empty refusal diagnostic naming the owning lane.",
+      "killers": ["compiler/nb2/backend:law:Backend.RefusesWithAReason"]
+    }
+  ]
+}

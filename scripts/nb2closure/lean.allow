@@ -39,9 +39,8 @@ std time
 std tz
 std utf8
 
-# held by compiler/check/diag (checker lane: checker-edges.md, edge 2)
-go compiler/check/diag/unused.ergo: import go unicode
-go compiler/check/diag/unused.ergo: import go unicode/utf8
+# held by compiler/nb2/emit (direct backend float bit-casts)
+go compiler/nb2/emit/core.ergo: import go math
 # held by compiler/check/modcheck -> compiler/contentmap -> compiler/eval (checker lane: edge 1)
 go compiler/eval/cases.ergo: import go strconv
 go compiler/eval/law_runner.ergo: import go strconv

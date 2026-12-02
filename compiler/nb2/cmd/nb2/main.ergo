@@ -24,6 +24,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
 import compiler/nativelower/agree
+import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
@@ -31,7 +32,6 @@ import compiler/nb2/mir
 import filepath
 import fs
 import io
-import option
 import os
 import slices
 import strings
@@ -400,71 +400,19 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 		let d = r.Diagnostics[0]
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
-	let mut pb = fromcheck.NewPb(p, false)
-	let mut total = 0
-	let mut lowered = 0
-	let mut causes = Map[string, int]{}
-	for at in 0..p.Loaded.Len() {
-		if p.Loaded[at].Path == "prelude" {
-			continue
-		}
-		let c = fromcheck.Package(&pb, at) catch {
-		case fromcheck.Refused as rf:
-			io.Stdout.Println("package \(p.Loaded[at].Path): \(rf.Why)")
-			continue
-		}
-		total = total + c.Lowered + c.Refusals.Len()
-		lowered = lowered + c.Lowered
-		for line in c.Refusals {
-			if verbose {
-				io.Stdout.Println(line)
-			}
-			let why = line[strings.Index(line, "\t")+1 : line.Len()]
-			let key = causeKey(why)
-			causes = causes.Put(key, match causes.Get(key) {
-			case option.Some as n:
-				n.Value + 1
-			case option.None:
-				1
-			})
+	let s = backend.Gap(p)
+	for err in s.PkgErrors {
+		io.Stdout.Println(err)
+	}
+	if verbose {
+		for rf in s.Refusals {
+			io.Stdout.Println(rf.Func + "\t" + rf.Why)
 		}
 	}
-	let mut keys = []string{}
-	for k, _ in causes {
-		keys = keys.Append(k)
+	for row in s.Causes {
+		io.Stdout.Println("cause\t\(row.Count)\t\(row.Cause)")
 	}
-	keys = slices.Sort(keys)
-	for k in keys {
-		io.Stdout.Println("cause\t\(countOf(causes, k))\t\(k)")
-	}
-	io.Stdout.Println("packages \(p.Loaded.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
-}
-
-func countOf(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as n:
-		n.Value
-	case option.None:
-		0
-	}
-}
-
-// causeKey is a refusal's family: its words up to the first digit or
-// quote, so counts group by form, not by name.
-func causeKey(why string) string {
-	let mut out = strings.NewBuilder()
-	for i in 0..why.Len() {
-		let c = why[i]
-		if c >= '0' && c <= '9' {
-			out.WriteString("N")
-			continue
-		}
-		out.WriteString(why[i : i+1])
-		if out.Len() > 60 {
-			break
-		}
-	}
-	out.String()
+	io.Stdout.Println("packages \(s.Packages) functions \(s.Total) lowered \(s.Lowered) refused \(s.Total - s.Lowered)")
 }
 
 func main() fails os.Exit needs os.Ambient {
