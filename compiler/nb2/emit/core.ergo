@@ -2,7 +2,7 @@ import compiler/nb2/mir
 import compiler/objfmt
 import go math
 
-// emitCore emits a core op: constants, moves, labels, jumps, branches,
+// emitCore emits a core op: constants, zero values, moves, labels, jumps, branches,
 // returns and defects.
 func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
@@ -23,6 +23,16 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		storeFrom(*c, e, ins.D, 0, t, 8)
 		e.MoveImm(t, uint64(c.P.Strs[ins.A].Len()))
 		storeFrom(*c, e, ins.D, 8, t, 8)
+	} else if op == mir.OZero {
+		let t = scratch(*c, 0)
+		let n = typeOf(*c, ins.D).Size
+		e.MoveImm(t, uint64(0))
+		let mut off = 0
+		for off < n {
+			let w = chunk(n - off)
+			storeFrom(*c, e, ins.D, off, t, w)
+			off = off + w
+		}
 	} else if op == mir.OMove {
 		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
 	} else if op == mir.OJump {

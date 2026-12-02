@@ -2,30 +2,11 @@ import compiler/nb2/mir
 import compiler/objfmt
 import go math
 
-// The op families: which file's emitter takes an op.
-let famCore = 0
-let famAgg = 1
-let famSeq = 2
-let famCall = 3
-
-// family is op's family. It stands in for mir.Family until mir has it.
-func family(op uint8) int {
-	if op == mir.ORec || op == mir.OField || op == mir.OSetField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload {
-		return famAgg
-	}
-	if op >= mir.OMapLit && op <= mir.OSliceGrow || op == mir.OSlice || op == mir.OIndex || op == mir.OSetIndex || op == mir.OLen || op == mir.OAppend || op == mir.OSub {
-		return famSeq
-	}
-	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail || op == mir.OClosure || op == mir.OCallClo {
-		return famCall
-	}
-	famCore
+// opName is op's family and number, for refusals.
+func opName(op uint8) string {
+	let names = []string{"core", "agg", "seq", "call", "rc", "iface"}
+	"\(names[int(mir.Family(op))]) op \(op)"
 }
-
-let opNames = []string{"?", "const", "str", "move", "bin", "un", "conv", "call", "ext", "rec", "field", "setfield", "variant", "tag", "payload", "slice", "index", "setindex", "len", "append", "sub", "jump", "branch", "label", "ret", "fail", "defect", "funcref", "callvalue", "isfail"}
-
-// opName is op's name, for refusals.
-func opName(op uint8) string { if int(op) < opNames.Len() { opNames[int(op)] } else { "op \(op)" } }
 
 // emitFunc writes function fi through e: its frame, its parameters'
 // arrival, then each instruction by its family's emitter.
@@ -47,25 +28,28 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	probe(*c, e)
 	try arrive(c, e, f)
 	for ins in f.Code {
-		let mut fam = family(ins.Op)
+		let mut fam = mir.Family(ins.Op)
+		if ins.Op == mir.OStr {
+			fam = mir.FCore
+		}
 		if ins.Op == mir.OBin && ins.A >= 0 {
 			let ak = typeOf(*c, ins.A).Kind
 			if ak == mir.KRecord || ak == mir.KTuple || ak == mir.KUnion {
-				fam = famAgg
+				fam = mir.FAgg
 			} else if ak == mir.KString {
-				fam = famSeq
+				fam = mir.FSeq
 			}
-		} else if ins.Op == mir.OExt && ins.S == "concat" {
-			fam = famSeq
 		}
-		if fam == famAgg {
+		if fam == mir.FAgg {
 			try emitAgg(c, e, ins)
-		} else if fam == famSeq {
+		} else if fam == mir.FSeq {
 			try emitSeq(c, e, ins)
-		} else if fam == famCall {
+		} else if fam == mir.FCall {
 			try emitCall(c, e, ins)
-		} else {
+		} else if fam == mir.FCore {
 			try emitCore(c, e, ins)
+		} else {
+			return refuse(*c, opName(ins.Op), "not emitted yet (E3: rc and iface)")
 		}
 	}
 	objfmt.Close(e, c.shape)
@@ -147,8 +131,8 @@ func keyed(codes []int, first bool) mir.Program {
 	}
 	code = code.Append(mir.Ins{Op: mir.OCall, D: 0, A: pre + 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-	let f0 = mir.Func{Name: "f0", Params: 0, Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.Int(&t, 1, true)}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}}
-	let f1 = mir.Func{Name: "f1", Params: 1, Locals: []int{mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, Labels: 0, MutArgs: []bool{}}
+	let f0 = mir.Func{Name: "f0", Params: 0, Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.Int(&t, 1, true)}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let f1 = mir.Func{Name: "f1", Params: 1, Locals: []int{mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let other = mir.Func{..f1, Name: "other"}
 	let fs = if first { []mir.Func{other, f0, f1} } else { []mir.Func{f0, f1} }
 	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: pre}

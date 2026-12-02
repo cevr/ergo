@@ -61,7 +61,7 @@ law FrameKeepsValuesApart(codes []int) {
 		}
 	}
 	let params = if codes.Len() == 0 { 0 } else { (codes[0]%(codes.Len()+1) + codes.Len() + 1) % (codes.Len() + 1) }
-	let f = mir.Func{Name: "drawn", Params: params, Locals: locals, Result: mir.TUnit, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}}
+	let f = mir.Func{Name: "drawn", Params: params, Locals: locals, Result: mir.TUnit, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let (homes, bytes) = frameOf(t, f)
 	let mut owner = []int{-1}.Repeat(bytes)
 	let mut ok = bytes%16 == 0 && homes.Len() == locals.Len()
