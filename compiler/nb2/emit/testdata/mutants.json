@@ -196,8 +196,8 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitSub",
-      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
-      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "from": "\t\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "to": "\t\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
       "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
@@ -947,6 +947,54 @@
       "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
       "killers": [
         "compiler/nb2/emit:OpNamesFollowMir"
+      ]
+    },
+    {
+      "name": "emit-seq-mapat-null-check-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (fuzz seeds 78/462/542)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapAt",
+      "from": "\te.CompareImm(c.regs.rets[0], 0)\n\te.JumpIf(objfmt.CondNe, ok)\n",
+      "to": "\te.CompareImm(c.regs.rets[0], 0)\n\te.Jump(ok)\n",
+      "rule": "OMapKeyAt and OMapValAt must check the runtime pointer for NULL and raise Go's index-out-of-range defect rather than dereferencing NULL.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqMapAtBoundsDefectsAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-slice-eq-len-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "ensureEqFn",
+      "from": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\ta.JumpIf(objfmt.CondNe, retFalse)\n\t\tif et.Size == 0 {",
+      "to": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\tif et.Size == 0 {",
+      "rule": "Slice equality must reject slices of differing lengths before comparing elements.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggSliceEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-slice-eq-elem-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "ensureEqFn",
+      "from": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n\t\t\t\ta.JumpIf(objfmt.CondEq, retFalse)\n",
+      "to": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n",
+      "rule": "Compound slice equality must return false when any element pair compares unequal.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggSliceEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-seq-conv-rune-width-wrong",
+      "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals int-to-string)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitConvToStr",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_std_rune_text\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: ft.Size, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_std_rune_text\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 1, Signed: ft.Kind == mir.KInt}}, InRegs{D: ins.D})",
+      "rule": "Integer-to-string rune conversion must load the source operand's full width, not truncate to 1 byte.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqRuneConvAgreeWithInterp"
       ]
     }
   ]

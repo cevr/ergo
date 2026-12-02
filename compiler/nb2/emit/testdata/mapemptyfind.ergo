@@ -1,0 +1,55 @@
+// Adversarial oracle: find (Get/Take) on empty and emptied maps.
+import option
+
+func Main(argc int) int {
+	let m1 = Map[int, int]{}
+	let m2 = Map[string, int]{}
+	let mut m3 = Map[int, int]{10: 99}
+	m3 = m3.Delete(10)
+	let mut acc = argc
+	match m1.Get(0) {
+	case option.Some as v:
+		acc = acc + v.Value + 100
+	case option.None:
+		acc = acc + 1
+	}
+	match m1.Get(42) {
+	case option.Some as v:
+		acc = acc + v.Value + 110
+	case option.None:
+		acc = acc + 2
+	}
+	match m2.Get("") {
+	case option.Some as v:
+		acc = acc + v.Value + 200
+	case option.None:
+		acc = acc + 4
+	}
+	match m2.Get("missing") {
+	case option.Some as v:
+		acc = acc + v.Value + 210
+	case option.None:
+		acc = acc + 8
+	}
+	match m3.Get(10) {
+	case option.Some as v:
+		acc = acc + v.Value + 300
+	case option.None:
+		acc = acc + 16
+	}
+	let (t1, r1) = m1.Take(0)
+	let (t3, r3) = m3.Take(10)
+	match t1 {
+	case option.Some as v:
+		acc = acc + v.Value + 400
+	case option.None:
+		acc = acc + r1.Len() + 32
+	}
+	match t3 {
+	case option.Some as v:
+		acc = acc + v.Value + 500
+	case option.None:
+		acc = acc + r3.Len() + 64
+	}
+	acc
+}
