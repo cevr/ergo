@@ -25,6 +25,36 @@ func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, fb.subst)
 }
 
+// bundledLit is the function literal n passed for a parameter of type
+// sig (its type parameters standing for sub) whose needs row has a row
+// variable bound to concrete capabilities: the literal lowers against sig,
+// taking the bundle and reading its capabilities from it (closureCaps).
+// -1 when n is no literal or sig binds no such row.
+func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let fl = match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.FuncLit as x:
+		x
+	case _:
+		return -1
+	}
+	let s = fb.d.S
+	if store.KindOfType(s, sig) != store.KSig {
+		return -1
+	}
+	let ops = store.OperandsOf(s, sig)
+	let row = ops[ops.Len()-1]
+	let mut bound = false
+	for t in capMembers(s, row) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			bound = true
+		}
+	}
+	if !bound {
+		return -1
+	}
+	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, sub)
+}
+
 // paramNames is the parameter name nodes of the function type ft, in
 // order.
 func paramNames(fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
@@ -104,7 +134,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 			let l = newLocal(&cfb, ps[j])
 			cfb.vars = cfb.vars.Put(pnodeIx(fb, nm), l)
 		}
-		try capParams(pb, &cfb, ops[np+2])
+		try closureCaps(pb, &cfb, ops[np+2], sub)
 		try lowerBody(pb, &cfb, body)
 		let mut muts = []bool{}
 		for _ in 0..cfb.params {

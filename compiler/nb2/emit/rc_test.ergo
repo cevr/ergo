@@ -58,7 +58,7 @@ test EmitRcOpsLifecycleAndLeakZero {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
@@ -122,7 +122,11 @@ test EmitRcOpsLifecycleAndLeakZero {
 		assert false
 		return
 	}
-	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 0, Off: 0, Width: 8, Signed: false}})
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 0, Off: 0, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
 	a.MoveImm(r.tmps[0], uint64(1))
 	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
 	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(13))
@@ -272,7 +276,11 @@ test EmitRcOpsLifecycleAndLeakZero {
 		assert false
 		return
 	}
-	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 7, Off: 8, Width: 8, Signed: false}})
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 7, Off: 8, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
 	a.MoveImm(r.tmps[0], uint64(1))
 	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
 	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(41))
@@ -417,12 +425,295 @@ test EmitRcMirOpsDispatchThroughFunc {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		let (st, out, err) = try runNativeRt("rc_mir_ops", p, rt)
 		assert nativeObs(st, out, err, false) == "int:7"
+	}
+}
+
+test EmitRcClosureCellLifecycleAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let slFn = mir.SliceOf(&t, fnTy)
+	let statsBuf = mkRecType(&t, "CloStats", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// f0: capFn(k int, x int) int { return k }
+	let f0 = mir.Func{
+		Name:        "capFn",
+		Params:      2,
+		Locals:      []int{mir.TInt, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)},
+		Labels:      0,
+		MutArgs:     []bool{false, false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	// f1: refFn(x int) int { return x }
+	let f1 = mir.Func{
+		Name:        "refFn",
+		Params:      1,
+		Locals:      []int{mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	// Part 1: allocate closure cell (OClosure) and func-ref cell (OFuncRef), exercise
+	// OIsUnique, ODup, OCallClo, OShare (check SHARED flag), ODrop, plus []func(int) int
+	// slice drop via TypeDescSym(KFunc) -> assert ergo_alloc_stats().live_blocks == 0.
+	// Locals: 0: k (int), 1: clo (fnTy), 2: fref (fnTy), 3: uniq (bool),
+	// 4: res (int), 5: fns ([]fnTy), 6: statsBuf
+	let fMain = mir.Func{
+		Name:        "main",
+		Params:      0,
+		Locals:      []int{mir.TInt, fnTy, fnTy, mir.TBool, mir.TInt, slFn, statsBuf},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f0, f1, fMain}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	let s0 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.capFn", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let s1 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.refFn", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let s2 = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let th0 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.capFn.clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let th1 = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.refFn.clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{s0, s1, s2, th0, th1, uint32(0)}
+
+	let mut af0 = objfmt.NewAmd64Asm()
+	emitFunc(&c, &af0, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &af0, s0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let mut af1 = objfmt.NewAmd64Asm()
+	emitFunc(&c, &af1, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &af1, s1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	c.fn = 0
+	let mut ath0 = objfmt.NewAmd64Asm()
+	thunkOf(&c, &ath0, 0, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &ath0, th0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	c.fn = 1
+	let mut ath1 = objfmt.NewAmd64Asm()
+	thunkOf(&c, &ath1, 1, 0) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	place(&c, &ath1, th1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	c.fn = 2
+	let (homes, bytes) = frameOf(c.P.Types, fMain)
+	c.homes = homes
+	let frame = uint32(bytes)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let statsOff = rcLocalOff(c, 6)
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+
+	// k = 42; clo = OClosure(f0, [k]); fref = OFuncRef(f1)
+	a.MoveImm(r.tmps[0], uint64(42))
+	storeFrom(c, &a, 0, 0, r.tmps[0], 8)
+	makeClosure(&c, &a, mir.Ins{..mkIns(mir.OClosure, 1, 0, -1, -1), Xs: []int{0}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	makeClosure(&c, &a, mkIns(mir.OFuncRef, 2, 1, -1, -1)) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// clo: unique(1) -> dup -> unique(0) -> call(clo, 9)==42 -> share -> flags&1==1 -> drop -> unique(1)
+	EmitIsUnique(&c, &a, 3, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 3, 1, frame, uint64(10))
+	EmitDup(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 3, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 3, 0, frame, uint64(11))
+	callClosure(&c, &a, mir.Ins{..mkIns(mir.OCallClo, 4, 1, -1, -1), Xs: []int{0}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 4, 0, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 42, frame, uint64(12))
+	EmitShare(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 1, Off: 0, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(13))
+	EmitDrop(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIsUnique(&c, &a, 3, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 3, 1, frame, uint64(14))
+
+	// Put clo and fref into []func(int) int via OSlice (dups both cells into slice), then drop locals and slice -> 0 live blocks!
+	emitSeq(&c, &a, mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{1, 2}}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 1) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 5) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, statsOff, frame, uint64(15))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	place(&c, &a, s2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+
+	// Part 2: full emit.Linked MIR program with OClosure + OCallClo + ODup + OShare + ODrop.
+	let f2 = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, fnTy, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 42},
+			mir.Ins{..mkIns(mir.OClosure, 2, 0, -1, -1), Xs: []int{1}},
+			mkIns(mir.ODup, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OCallClo, 3, 2, -1, -1), Xs: []int{0}},
+			mkIns(mir.OShare, -1, 2, -1, -1),
+			mkIns(mir.ODrop, -1, 2, -1, -1),
+			mkIns(mir.ODrop, -1, 2, -1, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p2 = mir.Program{Types: t, Funcs: []mir.Func{f0, f2}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("rc_closure_lifecycle", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/rc_closure_lifecycle", []string{}))
+		assert res.Status == 0
+
+		let (st, out, err) = try runNativeRt("rc_closure_e2e", p2, rt)
+		assert nativeObs(st, out, err, false) == "int:42"
 	}
 }
