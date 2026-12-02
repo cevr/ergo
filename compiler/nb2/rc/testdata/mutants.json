@@ -63,6 +63,8 @@
       "to": "\t\tif false && c == 0 && !inFree {\n\t\t\tops = ops.Append(mkDrop(u))\n",
       "rule": "Counted locals live before an SSA terminator that are not passed as edge arguments or live free in the target must be dropped on that edge.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesBranchLoopAndMap", "compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
-    }
+    },
+    {"name":"rc-contract-op-unclassified","origin":"wf10 NB2-SPIKE r12 (RC contract)","file":"compiler/nb2/rc/contract.ergo","decl":"opClasses","from":", mir.OCap: \"borrow\",","to":",","rule":"Every op mir names has a class in the RC contract; an op without one is refused by name.","killers":["compiler/nb2/rc:law:EveryOpHasAnRCRule"]},
+    {"name":"rc-field-read-consumes","origin":"wf10 NB2-SPIKE r12 (RC contract)","file":"compiler/nb2/rc/liveness.ergo","decl":"insConsumes","from":"if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt","to":"if op == mir.OMove || op == mir.OField || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt","rule":"A field read borrows its record: liveness moves no operand into a borrow op.","killers":["compiler/nb2/rc:law:EveryOpHasAnRCRule"]}
   ]
 }
