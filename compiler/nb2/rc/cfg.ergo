@@ -26,6 +26,10 @@ func isTerm(op uint8) bool {
 	op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
 }
 
+func isFailCall(ins mir.Ins) bool {
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo) && ins.B >= 0
+}
+
 func buildCFG(f mir.Func) cfg {
 	let n = f.Code.Len()
 	let mut starts = []bool{}
@@ -39,7 +43,7 @@ func buildCFG(f mir.Func) cfg {
 		if ins.Op == mir.OLabel {
 			starts[i] = true
 		}
-		if isTerm(ins.Op) || (ins.Op == mir.OCall && ins.B >= 0) {
+		if isTerm(ins.Op) || isFailCall(ins) {
 			if i+1 < n {
 				starts[i+1] = true
 			}
@@ -63,7 +67,7 @@ func buildCFG(f mir.Func) cfg {
 			lblBlock[lbl] = bid
 		}
 		let last = f.Code[i-1]
-		let fc = last.Op == mir.OCall && last.B >= 0
+		let fc = isFailCall(last)
 		blocks = blocks.Append(block{id: bid, label: lbl, start: st, end: i, succs: []int{}, failCall: fc, normSucc: -1, failSucc: -1})
 	}
 	for bi in 0..blocks.Len() {
@@ -87,7 +91,7 @@ func buildCFG(f mir.Func) cfg {
 				ss = ss.Append(lblBlock[last.C])
 			}
 		} else if last.Op == mir.ORet || last.Op == mir.OFail || last.Op == mir.ODefect {
-		} else if last.Op == mir.OCall && last.B >= 0 {
+		} else if isFailCall(last) {
 			if bi+1 < blocks.Len() {
 				ns = bi + 1
 				ss = ss.Append(ns)

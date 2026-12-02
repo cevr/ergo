@@ -105,10 +105,10 @@ func insUses(ins mir.Ins) []int {
 	if op == mir.OSetIndex {
 		return addLoc(addLoc(addLoc([]int{}, ins.D), ins.A), ins.B)
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		return ins.Xs
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo {
 		let mut out = addLoc([]int{}, ins.A)
 		for x in ins.Xs {
 			out = addLoc(out, x)
@@ -129,7 +129,7 @@ func insConsumes(ins mir.Ins) []int {
 	if op == mir.OMapPut {
 		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
 	}
-	if op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OCallValue {
+	if op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OCallValue || op == mir.OClosure || op == mir.OCallClo {
 		return ins.Xs
 	}
 	[]int{}
@@ -149,10 +149,10 @@ func insBorrows(ins mir.Ins) []int {
 	if op == mir.OBytesAppendFrom {
 		return addLoc(addLoc([]int{}, ins.B), ins.C)
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo {
 		return addLoc([]int{}, ins.A)
 	}
-	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall {
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure {
 		return []int{}
 	}
 	insUses(ins)

@@ -224,6 +224,7 @@ let rcKindNone = uint8(0)
 let rcKindStr = uint8(1)
 let rcKindSlice = uint8(2)
 let rcKindMap = uint8(3)
+let rcKindClosure = uint8(4)
 
 type rv {
 	n    int,
@@ -243,6 +244,7 @@ type rcCell {
 	kind    uint8,
 	str     string,
 	elems   []rv,
+	capTys  []int,
 	entries []rcMapEntry,
 	elemTy  int,
 	keyTy   int,
@@ -299,7 +301,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		}
 		labels = labels.Append(at)
 	}
-	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
+	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
 	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}}
 }
 
@@ -317,7 +319,7 @@ func allocStr(h mut rcHeap, s string) rv {
 	if s == "" {
 		return rvZero()
 	}
-	let id = allocCell(h, rcCell{kind: rcKindStr, str: s, elems: []rv{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	let id = allocCell(h, rcCell{kind: rcKindStr, str: s, elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
 	rv{..rvZero(), cell: id}
 }
 
@@ -325,13 +327,21 @@ func allocSlice(h mut rcHeap, elemTy int, elems []rv, force bool) rv {
 	if elems.Len() == 0 && !force {
 		return rvZero()
 	}
-	let id = allocCell(h, rcCell{kind: rcKindSlice, str: "", elems: elems, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	let id = allocCell(h, rcCell{kind: rcKindSlice, str: "", elems: elems, capTys: []int{}, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
 	rv{..rvZero(), cell: id, slen: elems.Len()}
 }
 
 func allocMap(h mut rcHeap, keyTy int, valTy int, entries []rcMapEntry) rv {
-	let id = allocCell(h, rcCell{kind: rcKindMap, str: "", elems: []rv{}, entries: entries, elemTy: -1, keyTy: keyTy, valTy: valTy, rc: 1, shared: false, freed: false})
+	let id = allocCell(h, rcCell{kind: rcKindMap, str: "", elems: []rv{}, capTys: []int{}, entries: entries, elemTy: -1, keyTy: keyTy, valTy: valTy, rc: 1, shared: false, freed: false})
 	rv{..rvZero(), cell: id}
+}
+
+func allocClosure(h mut rcHeap, fnIdx int, capTys []int, caps []rv) rv {
+	if caps.Len() == 0 {
+		return rvInt(fnIdx)
+	}
+	let id = allocCell(h, rcCell{kind: rcKindClosure, str: "", elems: caps, capTys: capTys, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), n: fnIdx, cell: id}
 }
 
 func checkCellLive(h mut rcHeap, id int, ctx string) bool {
@@ -359,7 +369,7 @@ func checkValLive(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
 		let _ = checkCellLive(h, v.cell, ctx)
 		return
 	}
@@ -398,7 +408,7 @@ func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
 		return v
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
 		dupCell(h, v.cell, ctx)
 		return v
 	}
@@ -450,6 +460,10 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 				dropVal(h, c.valTy, e.v, ctx)
 			}
 		}
+	} else if c.kind == rcKindClosure {
+		for i, e in c.elems {
+			dropVal(h, c.capTys[i], e, ctx)
+		}
 	}
 }
 
@@ -462,7 +476,7 @@ func dropVal(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
 		dropCell(h, v.cell, ctx)
 		return
 	}
@@ -504,6 +518,10 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 				shareVal(h, c.valTy, e.v, ctx)
 			}
 		}
+	} else if c.kind == rcKindClosure {
+		for i, e in c.elems {
+			shareVal(h, c.capTys[i], e, ctx)
+		}
 	}
 }
 
@@ -516,7 +534,7 @@ func shareVal(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
 		shareCell(h, v.cell, ctx)
 		return
 	}
@@ -982,7 +1000,83 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		}
 		return allocSlice(h, elemTy, out, false)
 	}
-	Defect{Msg: "nb2 interp: no extern " + name}
+	if name == "ergo_io_print" {
+		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
+		return rvZero()
+	}
+	if name == "ergo_io_is_terminal" {
+		return rvInt(0)
+	}
+	if name == "ergo_std_find_substring" {
+		return rvInt(strings.Index(strOfRC(h, args[0], "ext:find"), strOfRC(h, args[1], "ext:find")))
+	}
+	if name == "ergo_std_count_substring" {
+		return rvInt(strings.Count(strOfRC(h, args[0], "ext:count"), strOfRC(h, args[1], "ext:count")))
+	}
+	if name == "ergo_std_str_slice" {
+		let s = strOfRC(h, args[0], "ext:str_slice")
+		let lo = args[1].n
+		let hi = args[2].n
+		if lo < 0 || hi > s.Len() || lo > hi {
+			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+		}
+		return allocStr(h, s[lo:hi])
+	}
+	if name == "ergo_std_str_bytes" {
+		let s = strOfRC(h, args[0], "ext:str_bytes")
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		for i in 0..s.Len() {
+			out = out.Append(rvInt(int(s[i])))
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_append_str" {
+		let a = args[0]
+		let s = strOfRC(h, args[1], "ext:append_str")
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		if a.cell != 0 && checkCellLive(h, a.cell, "ext:append_str") {
+			for i in 0..a.slen {
+				out = out.Append(h.cells[a.cell].elems[i])
+			}
+		}
+		for i in 0..s.Len() {
+			out = out.Append(rvInt(int(s[i])))
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_append_bytes" {
+		let a = args[0]
+		let b = args[1]
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		if a.cell != 0 && checkCellLive(h, a.cell, "ext:append_bytes:a") {
+			for i in 0..a.slen {
+				out = out.Append(h.cells[a.cell].elems[i])
+			}
+		}
+		if b.cell != 0 && checkCellLive(h, b.cell, "ext:append_bytes:b") {
+			for i in 0..b.slen {
+				out = out.Append(h.cells[b.cell].elems[i])
+			}
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_bytes_text" {
+		let bs = args[0]
+		let mut b = strings.NewBuilder()
+		if bs.cell != 0 && checkCellLive(h, bs.cell, "ext:bytes_text") {
+			for i in 0..bs.slen {
+				b.WriteByte(byte(h.cells[bs.cell].elems[i].n))
+			}
+		}
+		return allocStr(h, b.String())
+	}
+	if name == "ergo_std_rune_text" {
+		return allocStr(h, utf8.RuneText(rune(args[0].n)))
+	}
+	Defect{Msg: "nb2 interp: the runtime's " + name + " is not modelled"}
 }
 
 func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
@@ -2145,6 +2239,88 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			ls[ins.D] = val
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OClosure {
+			let mut caps = []rv{}
+			let mut capTys = []int{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "closure-cap-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				caps = caps.Append(ls[x])
+				capTys = capTys.Append(f.Locals[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocClosure(h, ins.A, capTys, caps)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OCallClo {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "callclo-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let c = ls[ins.A]
+			let mut vs = []rv{}
+			if c.cell != 0 && checkCellLive(h, c.cell, ctx) {
+				let cc = h.cells[c.cell]
+				for i, e in cc.elems {
+					vs = vs.Append(dupVal(h, cc.capTys[i], e, ctx))
+				}
+			}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "callclo-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, c.n, vs)
+			if r.kind == RDefect {
+				return r
+			}
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
 			}
 			continue
 		}
