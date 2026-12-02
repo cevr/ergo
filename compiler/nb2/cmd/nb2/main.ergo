@@ -340,7 +340,13 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(dir)"}
 	}
-	let stdDir = filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"})
+	// A workspace root (ergo.work) holds std itself; a module's sits beside it.
+	let rootStd = filepath.Join([]string{filepath.Clean(st.Root), "std"})
+	let held = fs.Files.ReadFile(filepath.Join([]string{rootStd, "builtin.ergo"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let stdDir = if held != "" { rootStd } else { filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"}) }
 	let (r, p) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError:
 		return os.Exit{Code: 1, Message: "nb2: import cycle"}
