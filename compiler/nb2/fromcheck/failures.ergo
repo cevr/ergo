@@ -145,6 +145,10 @@ func passOn(pb mut Pb, fb mut Fb, h handler) fails Refused {
 				j = k
 			}
 		}
+		if j < 0 && fb.open {
+			fb.failset = fb.failset.Append(ft)
+			j = fb.failset.Len() - 1
+		}
 		if j < 0 {
 			return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
 		}

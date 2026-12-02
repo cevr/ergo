@@ -61,21 +61,24 @@ type loop { brk int, cont int }
 
 // Fb is one function's lowering.
 type Fb {
-	pkg      int,
-	d        load.Typed,
-	file     int,
-	p        syntax.Parsed,
-	types    dense.Side[store.PNode, dense.Opt[store.TKey]],
-	callAt   dense.Side[store.PNode, int],
-	instAt   dense.Side[store.PNode, int],
-	subst    []int,
-	code     []mir.Ins,
-	locals   []int,
-	labels   int,
-	vars     Map[int, int],
-	loops    []loop,
-	result   int,
-	failset  []int,
+	pkg     int,
+	d       load.Typed,
+	file    int,
+	p       syntax.Parsed,
+	types   dense.Side[store.PNode, dense.Opt[store.TKey]],
+	callAt  dense.Side[store.PNode, int],
+	instAt  dense.Side[store.PNode, int],
+	subst   []int,
+	code    []mir.Ins,
+	locals  []int,
+	labels  int,
+	vars    Map[int, int],
+	loops   []loop,
+	result  int,
+	failset []int,
+	// open is whether failset is unbounded (a law's, types.md Laws 7): a
+	// failure that escapes the body joins it and refutes the law.
+	open     bool,
 	params   int,
 	handlers []handler,
 	backs    []back,
@@ -216,6 +219,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	try capParams(pb, &fb, ops[n+2])
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
 	let body = match dense.Unpack(f.Body) {
 	case option.Some as b:
 		b.Value
@@ -274,7 +278,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
 }
 
 func newLocal(fb mut Fb, t int) int {
