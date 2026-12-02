@@ -834,6 +834,56 @@ func directUnderlying(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[stor
 	option.None
 }
 
+// Underlying is the type a newtype or refined type t stands for, as Go's
+// types.Type.Underlying: its declared type, the type arguments of an
+// instance substituted, followed through each newtype it names, for a
+// type of this package, of an import or of a foreign entry. It is none
+// for a type with no declared type: a record, a union, an operation type
+// or a type that is no named type at all.
+func Underlying(s mut store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let u = infer.Unmarked(*s, t)
+	let under = underType(s, k, k.facts, u)
+	if under == u || isInvalidT(*s, under) { option.None } else { option.Some{Value: under} }
+}
+
+// NewtypesHaveTheirUnderlyingType: a newtype, a refined type and a
+// generic newtype's instance answer their declared type; a record, a
+// union and a basic type answer none.
+law NewtypesHaveTheirUnderlyingType(n int) {
+	let src = "type Id string\n\ntype Small int where it < \(n)\n\ntype Ids Id\n\ntype Box[T] []T\n\ntype Rec { A int }\n\ntype U = Rec | Id\n\nfunc f(a Id, b Small, c Ids, d Box[bool], e Rec, g U, h int) int {\n\tlet a1 = a\n\tlet b1 = b\n\tlet c1 = c\n\tlet d1 = d\n\tlet e1 = e\n\tlet g1 = g\n\tlet h1 = h\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut got = []string{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KIdent {
+			continue
+		}
+		let name = types.NameText(files[0].Parsed, x)
+		if name.Len() != 1 {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, x)
+		for e in t.Entries {
+			if e.At == at {
+				got = got.Append(match Underlying(&s, k, e.T) {
+				case option.Some[dense.ID[store.TKey]] as ut:
+					"\(name):\(store.KindOfType(s, ut.Value))"
+				case option.None:
+					"\(name):none"
+				})
+			}
+		}
+	}
+	let want = []string{"a:\(store.KBasic)", "b:\(store.KBasic)", "c:\(store.KBasic)", "d:\(store.KSlice)", "e:none", "g:none", "h:none"}
+	got == want
+}
+
 func hasName(s store.Store, t dense.ID[store.TKey]) bool {
 	let u = infer.Unmarked(s, t)
 	let kind = store.KindOfType(s, u)
