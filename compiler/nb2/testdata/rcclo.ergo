@@ -41,8 +41,13 @@ func Main(argc int) string {
 		"ok"
 	}, argc + 1)
 	let mut acc = ""
-	for k, f in m {
-		acc = acc + k + "=" + f(1) + ";"
+	for k in []string{"x", "y"} {
+		match m.Get(k) {
+		case Some as f:
+			acc = acc + k + "=" + f.Value(1) + ";"
+		case None:
+			acc = acc + k + "?;"
+		}
 	}
 	fs = []func(int) string{}
 	"\(acc) \(t.f(1)) \(t.name) \(w) \(gone) \(fs.Len())\n"
