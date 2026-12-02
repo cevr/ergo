@@ -13,8 +13,8 @@
 // (fails rows, try, catch, return), handles.ergo (runtime handles:
 // sync.Ref, config.Redacted, queue.Queue and queue.OpenQueue).
 //
-// Types the checker owes. fromcheck never infers a type; one named interim
-// does, so the self-build is not held:
+// Types the checker owes. fromcheck never infers a type; two named
+// interims do, so the self-build is not held:
 //
 //   - checker ask 13: the checker leaves a call of a generic operation
 //     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
@@ -22,6 +22,15 @@
 //     handle type fixes exactly, and refuses by name any other method. Each
 //     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
 //     day the checker types the node, and then handleCallType is deleted.
+//   - checker ask 10: the checker records no type at the uses of a local
+//     bound by a pattern (case option.Some{Value: v}, case Rec{Xs: xs}) or
+//     by a let of a match expression. localType (expr.ergo) gives such a
+//     use the local's own mir type, a field of it its declared type, and a
+//     method call on it the receiver's own type only where the method's
+//     declaration fixes it (a slice's Append, a slice's or string's Slice);
+//     any other method is refused by name. Each use counts in Owed; the
+//     test CheckerStillOwesPatternBoundTypes fails the day the checker
+//     types the use, and then localType is deleted.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -61,7 +70,8 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
-	// owed counts the calls handleCallType typed (Types the checker owes).
+	// owed counts the nodes handleCallType and localType typed (Types the
+	// checker owes).
 	owed    int,
 }
 

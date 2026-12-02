@@ -43,6 +43,7 @@ mutcall=compiler/nb2/testdata/mutcall.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 queue=compiler/nb2/testdata/queue.ergo
+patternbound=compiler/nb2/testdata/patternbound.ergo
 recursion=compiler/nb2/emit/testdata/recursion.ergo
 redacted=compiler/nb2/testdata/redacted.ergo
 ref=compiler/nb2/testdata/ref.ergo
