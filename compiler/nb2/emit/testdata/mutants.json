@@ -430,6 +430,56 @@
       "to": "\tlet (slots, area) = planOf(c.P.Types, ps, 0, c.regs.args.Len())\n",
       "rule": "A closure call keeps the first argument register for the closure; its arguments start at the second.",
       "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-entry-inits-skipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\t\te.Call(c.fnSyms[fi])\n",
+      "to": "",
+      "rule": "The program's Inits run, in order, before the entry.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-entry-inits-argc-lost",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\te.Load(c.regs.args[0], c.regs.frame, -8, 8, false)\n",
+      "to": "",
+      "rule": "The entry gets C's argc after the Inits ran.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-ext-eightbyte-class-flipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "eightbytes",
+      "from": "let sse = floats[i] && !ints[i]",
+      "to": "let sse = ints[i] && !floats[i]",
+      "rule": "An eightbyte of only floats is SSE; one holding any integer is INTEGER.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-part-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "argsOf",
+      "from": "ArgFloat{V: v, Off: 8 * i, Double: w == 8}",
+      "to": "ArgFloat{V: v, Off: 0, Double: w == 8}",
+      "rule": "Eightbyte i of a record argument is read at byte 8*i.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-result-register",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "e.FloatToBits(t, uint8(si), w == 8)",
+      "to": "e.FloatToBits(t, uint8(0), w == 8)",
+      "rule": "A result's SSE eightbytes come from xmm0, xmm1 in order.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
     }
   ]
 }
