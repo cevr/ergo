@@ -70,6 +70,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		return mir.TupleOf(&pb.tab, ts)
 	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		return arrayOf(pb, store.ArrayLen(s, t), try typeIn(pb, at, ops[ops.Len()-1], subst))
+	}
 	if kind == store.KSlice {
 		return mir.SliceOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, t)[0], subst))
 	}
@@ -114,6 +118,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, at, key, name, r.Fields, subst)
 			}
 			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
+					try hostType(pb, at, name)
+				}
 				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
 			}
 		}
@@ -140,6 +147,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:" + path + "." + name)) {
+					try hostType(pb, dep, name)
+				}
 				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
 			}
 		}
@@ -168,10 +178,53 @@ func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name stri
 	try typeIn(pb, at, u, subst)
 }
 
+func isNone(o option.Option[int]) bool {
+	match o {
+	case option.Some:
+		false
+	case option.None:
+		true
+	}
+}
+
+// arrayOf is the mir type of [n]e: a slice of e whose values hold n
+// elements (orchestrator ruling, wf10 q14: no array kind before the
+// self-build). Its own key keeps the length, for a zero value and a
+// literal's padding; every other operation is the slice's: len is n,
+// indexing checks bounds as a slice does, == compares the elements and a
+// copy is the slice's copy-on-write.
+func arrayOf(pb mut Pb, n int, e int) int {
+	let st = pb.tab.Types[mir.SliceOf(&pb.tab, e)]
+	mir.Intern(&pb.tab, mir.Type{..st, Name: "[\(n)]" + pb.tab.Types[e].Name, Key: "[\(n)]" + pb.tab.Types[e].Key})
+}
+
+// arrayLen is the length of the array type t (arrayOf), -1 when t is no
+// array.
+func arrayLen(tab mir.Table, t int) int {
+	let tt = tab.Types[t]
+	if tt.Kind != mir.KSlice || tt.Key.Len() < 3 || tt.Key[0] != '[' || tt.Key[1] == ']' {
+		return -1
+	}
+	let mut n = 0
+	let mut i = 1
+	for i < tt.Key.Len() && tt.Key[i] != ']' {
+		n = n*10 + int(tt.Key[i]-'0')
+		i = i + 1
+	}
+	n
+}
+
+// sliceOfArray is the slice type a slice expression of x's type t gives:
+// [n]e's is []e, any other's is t.
+func sliceOfArray(pb mut Pb, t int) int {
+	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
+}
+
 // hostType refuses the type name of package at when its values are no
-// Ergo data nb2 lowers: an extern go type (a host value) or a generic
-// operation type used as a value (the checker lists only non-generic
-// ones among its records).
+// Ergo data nb2 lowers: an extern go type of methods (a host value, whose
+// methods the host gives) or a generic operation type used as a value
+// (the checker lists only non-generic ones among its records). An extern
+// type over a data spec (a record of fields, int, string) is that data.
 func hostType(pb mut Pb, at int, name string) fails Refused {
 	let d = try typedAt(pb, at)
 	for p in d.K.Parsed {
@@ -186,6 +239,15 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 					if types.NameText(p, td.Name) != name {
 						continue
 					}
+					let methods = match dense.Unpack(td.Spec) {
+					case option.Some as sp:
+						syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType
+					case option.None:
+						false
+					}
+					if !methods {
+						return
+					}
 					match dense.Unpack(td.Extern) {
 					case option.Some as ex:
 						let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
@@ -194,11 +256,9 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
 					case option.None:
 					}
-					match dense.Unpack(td.Spec) {
-					case option.Some as sp:
-						if syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType {
-							return refuse("type: a generic operation type as a value: \(pb.paths[at]).\(name)")
-						}
+					match dense.Unpack(td.TypeParams) {
+					case option.Some:
+						return refuse("type: a generic operation type as a value: \(pb.paths[at]).\(name)")
 					case option.None:
 					}
 				case _:
