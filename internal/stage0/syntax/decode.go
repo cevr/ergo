@@ -660,7 +660,7 @@ func (d *rowDecoder) node(r uint32) Node {
 	case kAssignStmt:
 		return &AssignStmt{Lhs: []Expr{one[Expr](d, a)}, TokPos: d.pos(t), Tok: d.toks[t].tok, Rhs: []Expr{one[Expr](d, b)}}
 	case kReturnStmt:
-		x := &ReturnStmt{Return: d.pos(t)}
+		x := &ReturnStmt{Return: d.pos(t), Fail: b == 1}
 		if v := opt[Expr](d, a); v != nil {
 			x.Results = []Expr{v}
 		}
