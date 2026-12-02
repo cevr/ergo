@@ -17,12 +17,12 @@ func IsTerm(i Ins) bool {
 }
 
 // twoExit is whether i is a call that can fail (OCall, or POLY's
-// OCallClo): it ends its block, to K on success and B on failure.
-func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo) && i.B >= 0 }
+// OCallClo or OIfaceCall): it ends its block, to K on success and B on failure.
+func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo || i.Op == OIfaceCall) && i.B >= 0 }
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
@@ -34,7 +34,7 @@ func readsB(op uint8) bool {
 func readsC(op uint8) bool { op == OSub || op == OMapPut || op == OBytesAppendFrom }
 
 // readsXs is whether op's Xs are locals it reads.
-func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo }
+func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo || op == OIfaceMake || op == OIfaceCall }
 
 // updates is whether op updates a record or slice in place (pre-SSA: D
 // itself; SSA: the local C names).

@@ -98,7 +98,7 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	for i, ft in h.failset {
 		let mut j = -1
 		for k, own in fb.failset {
-			if own == ft || variantIndexOf(*pb, own, ft) >= 0 {
+			if own == ft || variantIndexOf(pb, own, ft) >= 0 {
 				j = k
 			}
 		}
@@ -123,7 +123,7 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	v
 }
 
-func variantIndexOf(pb Pb, u int, v int) int {
+func variantIndexOf(pb mut Pb, u int, v int) int {
 	if pb.tab.Types[u].Kind != mir.KUnion {
 		return -1
 	}
@@ -192,7 +192,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 	let tr = fb.p.Tree
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
-		let i = try failIndex(*pb, *fb, h, patName(*fb, ap.X))
+		let i = try failIndex(pb, *fb, h, patName(*fb, ap.X))
 		try tagIs(fb, tag, i, no)
 		if text(*fb, ap.Name) != "_" {
 			let b = newLocal(fb, h.failset[i])
@@ -216,12 +216,12 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		if name == "_" {
 			return
 		}
-		let i = try failIndex(*pb, *fb, h, name)
+		let i = try failIndex(pb, *fb, h, name)
 		try tagIs(fb, tag, i, no)
 	}
 }
 
-func failIndex(pb Pb, fb Fb, h handler, name string) int fails Refused {
+func failIndex(pb mut Pb, fb Fb, h handler, name string) int fails Refused {
 	for i, f in h.failset {
 		if pb.tab.Types[f].Name == name {
 			return i
