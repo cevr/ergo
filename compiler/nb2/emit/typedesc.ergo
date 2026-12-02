@@ -93,7 +93,8 @@ func tdRefNeedsElem(kind uint32) bool {
 func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KFunc {
+	if k == mir.KString || k == mir.KFunc || k == mir.KHandle {
+		// A handle (mir.KHandle) is one word, a shared counted cell.
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}
 	}
 	if k == mir.KSlice {
