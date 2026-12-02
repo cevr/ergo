@@ -17,6 +17,17 @@ let basicNames = []string{"bool", "string", "int", "int8", "int16", "int32", "in
 // with the type arguments it inferred.
 func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
 	let tr = fb.p.Tree
+	if dense.SideOf(fb.narrowAt, pnode(fb, n)) == int(expr.ProofBits)+1 && syntax.Len(ce.Args) == 1 {
+		// A call of a "// ergo:builtin intbits" function: the unchecked
+		// conversion its body means (types.md, Conversions 6).
+		let to = try typeOf(pb, fb, n)
+		let arg = syntax.Item(tr, ce.Args, 0)
+		let at = optType(pb, fb, arg)
+		let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
+		let d = newLocal(fb, to)
+		emit(fb, ins(mir.OConv, d, x, -1, -1))
+		return d
+	}
 	let trailing = dense.Unpack(ce.Trailing)
 	if trailing != option.None && ce.TrailingFunc {
 		return refuse("call: a trailing func literal")
@@ -203,7 +214,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -265,7 +276,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return x
 			}
 			let d = newLocal(fb, to)
-			emit(fb, ins(mir.OConv, d, x, -1, -1))
+			emit(fb, convIns(pb, fb, n, ce.Fun, d, x))
 			return d
 		}
 		if name == "len" && nargs == 1 {
@@ -558,6 +569,32 @@ func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
 		}
 	}
 	out
+}
+
+// convIns is the conversion of x into d at the call n of fun: checked when
+// the checker left it unproven (its Narrows; types.md, Conversions 5), so
+// a value outside the target is the defect "panic: conversion at
+// FILE:LINE:COL: VALUE does not fit T", T as fun is written: B 1, S the
+// text before the value and K the index of the text after it. Any other
+// conversion is plain, B -1.
+func convIns(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], fun dense.ID[syntax.Node], d int, x int) mir.Ins {
+	if dense.SideOf(fb.narrowAt, pnode(fb, n)) != int(expr.ProofNone)+1 {
+		return ins(mir.OConv, d, x, -1, -1)
+	}
+	let file = fb.d.K.Files[fb.file].Name
+	let lines = match pb.lines.Get(file) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		let l = syntax.LinesOf(syntax.SourceOf(fb.p))
+		pb.lines = pb.lines.Put(file, l)
+		l
+	}
+	let pos = syntax.PositionOf(lines, syntax.NodePos(fb.p, n))
+	let src = syntax.SourceOf(fb.p)
+	let typ = src[syntax.NodePos(fb.p, fun):syntax.NodeEnd(fb.p, fun)]
+	let at = file[strings.LastIndex(file, "/")+1:file.Len()] + ":\(pos.Line):\(pos.Column)"
+	mir.Ins{..ins(mir.OConv, d, x, 1, -1), S: "panic: conversion at " + at + ": ", K: strIndex(pb, " does not fit "+typ)}
 }
 
 // unreachable is the prelude's Unreachable(reason) at the call n: the

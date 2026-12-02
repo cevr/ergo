@@ -235,6 +235,13 @@ func emitBufAppendLit[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff
 }
 
 func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+	emitBufAppendNum(c, e, fp, dstSlotOff, valSlotOff, true)
+}
+
+// emitBufAppendNum appends the decimal of the integer at valSlotOff, read
+// as signed or unsigned, to the buffer whose end is at dstSlotOff. Its
+// digits go below fp-161 first.
+func emitBufAppendNum[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int, signed bool) {
 	let x = c.regs.rets[0]
 	let neg = c.regs.tmps[0]
 	let p = c.regs.tmps[1]
@@ -243,12 +250,14 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let q = c.regs.args[4]
 	e.Load(x, fp, valSlotOff, 8, true)
 	e.MoveImm(neg, uint64(0))
-	e.CompareImm(x, 0)
-	let pos = e.Label()
-	e.JumpIf(objfmt.CondGe, pos)
-	e.MoveImm(neg, uint64(1))
-	e.Unary(objfmt.UnaryNeg, x)
-	e.Place(pos)
+	if signed {
+		e.CompareImm(x, 0)
+		let pos = e.Label()
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
 	e.AddrOf(p, fp, -161)
 	e.MoveImm(ten, uint64(10))
 	let loop = e.Label()

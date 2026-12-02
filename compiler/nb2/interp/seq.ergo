@@ -1610,6 +1610,11 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
+			match convDefect(tab, h.p.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].n) {
+			case option.Some as msg:
+				return rcDefect(msg.Value)
+			case option.None:
+			}
 			let res = narrowRC(tab, f.Locals[ins.D], convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A]))
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")

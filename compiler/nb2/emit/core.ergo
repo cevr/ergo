@@ -332,6 +332,9 @@ func emitConv[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	if fi && ti {
 		let x = c.regs.rets[0]
 		loadTo(*c, e, x, ins.A, 0, ft.Size, ft.Kind == mir.KInt)
+		if ins.B == 1 && convChecks(ft, tt) {
+			try emitConvCheck(c, e, ins, x, ft, tt)
+		}
 		storeFrom(*c, e, ins.D, 0, x, tt.Size)
 		return
 	}

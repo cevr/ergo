@@ -1,0 +1,113 @@
+// Checked integer conversions (types.md, Conversions 5): an OConv the
+// checker left unproven (B 1) compares its value with the target's range
+// and, outside it, calls a cold helper that writes "S VALUE TAIL" and
+// stops as Go's panic does. A conversion whose target holds every value
+// of its operand's type emits no compare.
+
+import compiler/nb2/mir
+import compiler/objfmt
+
+// convChecks is whether the conversion of an integer of type ft to the
+// integer type tt can meet a value outside tt.
+func convChecks(ft mir.Type, tt mir.Type) bool {
+	let fs = ft.Kind == mir.KInt
+	let ts = tt.Kind == mir.KInt
+	if fs == ts {
+		tt.Size < ft.Size
+	} else if !fs {
+		tt.Size <= ft.Size
+	} else {
+		true
+	}
+}
+
+// emitConvCheck faults unless x, the operand extended to 64 bits as its
+// type is signed, is a value of tt; the fault names ins.S, the value and
+// the text ins.K.
+func emitConvCheck[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, x uint8, ft mir.Type, tt mir.Type) fails NotEmitted {
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	let ok = e.Label()
+	let fs = ft.Kind == mir.KInt
+	if tt.Size == 8 {
+		// one sign flip at one width: the value fits when its top bit is 0
+		e.CompareImm(x, 0)
+		e.JumpIf(objfmt.CondGe, ok)
+	} else if tt.Kind == mir.KUint || !fs {
+		// unsigned: a negative operand reads as a huge one
+		let max = if tt.Kind == mir.KUint { (1 << (tt.Size * 8)) - 1 } else { (1 << (tt.Size*8 - 1)) - 1 }
+		e.MoveImm(t0, uint64(max))
+		e.Compare(x, t0)
+		e.JumpIf(objfmt.CondLs, ok)
+	} else {
+		// signed to narrower signed: x + 2^(w-1) in 0..2^w-1, unsigned
+		let half = 1 << (tt.Size*8 - 1)
+		e.MoveImm(t0, uint64(half))
+		e.Arith(objfmt.ArithAdd, t0, x)
+		e.MoveImm(t1, uint64(2*half-1))
+		e.Compare(t0, t1)
+		e.JumpIf(objfmt.CondLs, ok)
+	}
+	let tail = c.P.Strs[ins.K]
+	let sym = try ensureConvFaultSym(c, fs)
+	let hs = rodataText(c, ins.S)
+	let ts = rodataText(c, tail)
+	if x != c.regs.args[0] {
+		e.Move(c.regs.args[0], x)
+	}
+	e.AddrSym(c.regs.args[1], hs, uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(ins.S.Len()))
+	e.AddrSym(c.regs.args[3], ts, uint64(0))
+	e.MoveImm(c.regs.args[4], uint64(tail.Len()))
+	e.Call(sym)
+	e.Place(ok)
+}
+
+// ensureConvFaultSym emits (once per object and signedness) the cold
+// helper .L.nb2.conv_fault(value, head, headLen, tail, tailLen), which
+// writes head, the value's decimal (signed or unsigned) and tail, then
+// stops the program as Go's panic does.
+func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
+	let name = if signed { ".L.nb2.conv_fault" } else { ".L.nb2.conv_fault_u" }
+	let prev = tdLookup(*c, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	a.Enter(uint32(512))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	a.Store(c.regs.args[1], fp, -32, 8)
+	a.Store(c.regs.args[2], fp, -40, 8)
+	a.Store(c.regs.args[3], fp, -48, 8)
+	a.Store(c.regs.args[4], fp, -56, 8)
+	let t = scratch(*c, 0)
+	a.AddrOf(t, fp, -480)
+	a.Store(t, fp, -24, 8)
+	appendMem(*c, &a, fp, -24, -32, -40)
+	emitBufAppendNum(*c, &a, fp, -24, -8, signed)
+	appendMem(*c, &a, fp, -24, -48, -56)
+	emitBufAppendLit(c, &a, fp, -24, "\n")
+	a.AddrOf(c.regs.args[0], fp, -480)
+	a.Load(c.regs.args[1], fp, -24, 8, false)
+	a.Arith(objfmt.ArithSub, c.regs.args[1], c.regs.args[0])
+	a.Call(c.defectAt)
+	a.Leave(uint32(512))
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
+	try place(c, &a, sym)
+	sym
+}
+
+// appendMem appends the bytes at the pointer in slot ptrOff, as many as
+// slot lenOff holds, to the buffer whose end is at dstSlotOff.
+func appendMem[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, ptrOff int, lenOff int) {
+	let pDst = c.regs.args[0]
+	let pSrc = c.regs.args[1]
+	let rem = c.regs.args[2]
+	e.Load(pDst, fp, dstSlotOff, 8, false)
+	e.Load(pSrc, fp, ptrOff, 8, false)
+	e.Load(rem, fp, lenOff, 8, false)
+	emitByteCopyLoop(e, pDst, pSrc, rem, scratch(c, 0))
+	e.Store(pDst, fp, dstSlotOff, 8)
+}

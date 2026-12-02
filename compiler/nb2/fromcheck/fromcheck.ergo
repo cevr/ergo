@@ -93,6 +93,9 @@ type Pb {
 	// wired is the failures wired[A] stands for, by A's type key
 	// (recordWired).
 	wired Map[string, []int],
+	// lines is each source file's line table, by file name, for the
+	// positions of the defects a checked conversion names.
+	lines Map[string, syntax.Lines],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -163,6 +166,7 @@ type Fb {
 	// its slot, read back into the parameter at each exit (shareParam).
 	muts     Map[int, bool],
 	mutSlots Map[int, int],
+	narrowAt dense.Side[store.PNode, int],
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -210,7 +214,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -427,6 +431,9 @@ type sides {
 	callAt dense.Side[store.PNode, int],
 	instAt dense.Side[store.PNode, int],
 	capAt  dense.Side[store.PNode, int],
+	// narrowAt is, at each integer conversion that narrows, its proof
+	// plus one (the checker's Narrows; types.md, Conversions 5).
+	narrowAt dense.Side[store.PNode, int],
 }
 
 // sidesOf is the sides of the loaded package at, built once.
@@ -453,7 +460,11 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for i, c in d.T.Caps {
 		dense.SideSet(&capAt, c.Call, i+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt}
+	let mut narrowAt = dense.NewSide[store.PNode, int](0)
+	for c in d.T.Narrows {
+		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
+	}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt}
 	pb.sides[at] = option.Some[sides]{Value: sd}
 	sd
 }
@@ -463,7 +474,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, narrowAt: sd.narrowAt}
 }
 
 func newLocal(fb mut Fb, t int) int {

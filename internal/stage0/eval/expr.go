@@ -1066,7 +1066,14 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 		if ab != nil {
 			return nil, ab
 		}
-		return in.convert(fr, x, v, fr.rtypeOf(x.Args[0]), fr.rt(c.Type))
+		from, to := fr.rtypeOf(x.Args[0]), fr.rt(c.Type)
+		if !c.Bits {
+			if text, fits := intFits(v, to.basic()); !fits {
+				s := in.site(fr.pkg, fr.decl, x.Pos())
+				return nil, fr.defect(x, "conversion at %s:%d:%d: %s does not fit %s", s.File, s.Line, s.Column, text, funText(x.Fun))
+			}
+		}
+		return in.convert(fr, x, v, from, to)
 	case check.CallPattern:
 		// A refinement's pattern (types.md, Refinements 11).
 		v, ab := in.expr(fr, x.Args[0])
