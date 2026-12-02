@@ -227,6 +227,20 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return some(store.TBasic(s, bUint64))
 		}
 	}
+	// MakeSlice[T](n) is an empty []T with room for n elements
+	// (builtin.ergo): its instance is func(capacity int) []T.
+	if isBuiltin(k, *t, fun, "MakeSlice") && indexed && written.Len() == 1 && c.Trailing == dense.NoID[syntax.Node]() {
+		let et = types.Resolve(s, envOf(*s, k, *t), written[0])
+		if !isInvalidT(*s, et) {
+			let params = []dense.ID[store.TKey]{store.TBasic(s, bInt)}
+			let rt = store.TSlice(s, et)
+			let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
+			note(k, t, c.Fun, store.TSig(s, params, rt, emptyRow, emptyRow))
+			arity(k, t, x, n, 1)
+			args(s, k, t, c, params)
+			return some(rt)
+		}
+	}
 	// The callee: a function of the package, or of an import (pkg.F).
 	let callee = if syntax.KindOf(tr, fun) == syntax.KIdent {
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
@@ -1660,4 +1674,29 @@ law WithBodiesHaveTheirValue(n int) {
 		}
 	}
 	calls == 5
+}
+
+// MakeSliceIsItsSlice: MakeSlice[T](n) is a []T (its instance func(int)
+// []T), so the let it binds is typed, as the Go checker types it.
+law MakeSliceIsItsSlice(n int) {
+	let src = "func f(p int) int {\n\tlet b = MakeSlice[byte](p + \(n % 5))\n\tlet _ = b\n\tp\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut slices = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, x) && store.KindOfType(s, e.T) == store.KSlice {
+					slices = slices + 1
+				}
+			}
+		}
+	}
+	slices == 1
 }
