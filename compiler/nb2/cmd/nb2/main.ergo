@@ -5,6 +5,7 @@
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] DIR PATH
+//	nb2 runtime -o DIR
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/nativelower/agree, the 337 of TestNativeAgreesWithGoRoute),
@@ -18,6 +19,10 @@
 // FILE, or OUT.why with emit's refusal. gap checks the program rooted at the package PATH in the module at DIR, as
 // ergo check does, lowers every function of every package it loads, one
 // at a time, and prints how many lower and why the others are refused.
+// runtime compiles compiler/nativert's freestanding runtime with cc into
+// DIR/*.o (corpus into DIR/rt, build into OUT.rt), each object compiled
+// again only when its source or a header changed: the objects
+// emit.Linked links a program with.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
 
 import compiler/check/load
@@ -28,6 +33,8 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nativert
+import exec
 import filepath
 import fs
 import io
@@ -37,7 +44,7 @@ import slices
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] DIR PATH"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] DIR PATH | nb2 runtime -o DIR"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -277,7 +284,7 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/main.ergo", main)
 }
 
-func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
+func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -310,6 +317,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	case fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot make \(dir)"}
 	}
+	let rt = try runtimeObjects(dir + "/rt")
 	let es = corpusEntries(extra)
 	let mut manifest = strings.NewBuilder()
 	for e in es {
@@ -326,19 +334,67 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			continue
 		}
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
-		let _ = try native(dir+"/"+e.name+".native", prog)
+		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	try write(dir+"/manifest.txt", manifest.String())
 	try goRoute(dir+"/goroute", es)
 }
 
+// runtimeObjects is compiler/nativert's freestanding runtime compiled with
+// cc into dir, an object compiled again only when its source or a header
+// changed.
+func runtimeObjects(dir string) [][]byte fails os.Exit needs exec.Runner | fs.Files | fs.Writes {
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot make \(dir)"}
+	}
+	let mut stale = false
+	for h in nativert.Headers() {
+		stale = try fresh(dir+"/"+h.Name, h.Bytes.Text()) || stale
+	}
+	let mut objs = [][]byte{}
+	for s in nativert.Freestanding() {
+		let src = dir + "/" + s.Name
+		let obj = strings.TrimSuffix(src, ".c") + ".o"
+		let changed = try fresh(src, s.Bytes.Text())
+		let have = fs.Files.ReadFile(obj) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+		if have != "" && !changed && !stale {
+			objs = objs.Append(have.Bytes())
+			continue
+		}
+		let res = exec.Runner.Run(exec.New("cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", obj, src})).WithDir(dir)) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			return os.Exit{Code: 1, Message: "nb2: the runtime is compiled by cc, and cc did not run"}
+		}
+		if res.Status != 0 {
+			return os.Exit{Code: 1, Message: "nb2: cc \(s.Name): " + strings.TrimSpace(res.Stderr)}
+		}
+		let built = fs.Files.ReadFile(obj) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "nb2: cc wrote no \(obj)"}
+		}
+		objs = objs.Append(built.Bytes())
+	}
+	objs
+}
+
+// fresh writes text to path unless it holds it already; whether it wrote.
+func fresh(path string, text string) bool fails os.Exit needs fs.Files | fs.Writes {
+	let have = fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+	if have == text {
+		return false
+	}
+	try write(path, text)
+	true
+}
+
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
 // native writes prog's executable (compiler/nb2/emit) to out, or why emit
 // refuses it to out.why; whether it wrote the executable.
-func native(out string, prog mir.Program) bool fails os.Exit needs fs.Writes {
-	let image = emit.Executable(prog) catch {
+func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
+	let image = emit.Linked(prog, rt) catch {
 	case emit.NotEmitted as n:
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
 		return false
@@ -353,7 +409,7 @@ func native(out string, prog mir.Program) bool fails os.Exit needs fs.Writes {
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
 // main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes {
+func build(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner {
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -367,7 +423,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try native(out, prog) {
+	if !try native(out, prog, try runtimeObjects(out+".rt")) {
 		return os.Exit{Code: 1, Message: "nb2: emit refused it: see \(out).why"}
 	}
 }
@@ -468,7 +524,7 @@ func causeKey(why string) string {
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()
@@ -479,6 +535,8 @@ func main() fails os.Exit needs os.Ambient {
 			try build(args[1:args.Len()])
 		} else if args[0] == "gap" {
 			try gap(args[1:args.Len()])
+		} else if args[0] == "runtime" && args.Len() == 3 && args[1] == "-o" {
+			let _ = try runtimeObjects(args[2])
 		} else {
 			return usage()
 		}
