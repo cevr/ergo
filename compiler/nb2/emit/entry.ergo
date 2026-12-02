@@ -233,7 +233,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 		return refuse(*c, "entry", "a Main(argc) that fails")
 	}
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
-	let frame = if checkLeak || c.rcMode { uint32(112) } else { uint32(48) }
+	let frame = if checkLeak { uint32(96) } else { uint32(48) }
 	e.Enter(frame)
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
@@ -262,7 +262,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	}
 	let write = c.Obj.EnsureUndefSym("write")
 	if f.Fails.Len() > 0 {
-		try failReport(c, e, f, s, write, frame, checkLeak)
+		try failReport(c, e, f, s, write, frame, checkLeak) // touched for DESC
 	}
 	if isStr {
 		e.Move(c.regs.args[2], c.regs.rets[1])
@@ -286,22 +286,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 			e.MoveImm(c.regs.args[1], uint64(0))
 			e.Call(rtSym(c, "ergo_rc_drop"))
 		}
-		for gi, gTy in c.P.Globals {
-			if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
-				try rcEmitDropAtSym(c, e, c.GlobalSyms[gi], gTy, 0)
-			}
-		}
-		if checkLeak {
-			e.AddrOf(c.regs.args[0], c.regs.frame, -112)
-			e.Call(rtSym(c, "ergo_alloc_stats"))
-			let t = scratch(*c, 0)
-			e.Load(t, c.regs.frame, -112, 8, false)
-			let ok = e.Label()
-			e.CompareImm(t, 0)
-			e.JumpIf(objfmt.CondEq, ok)
-			defect(c, e, "fatal error: rc: live blocks at exit")
-			e.Place(ok)
-		}
+		try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
 	e.Leave(frame)
@@ -397,7 +382,7 @@ func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32, fd int, newline b
 // other failure "error: Name{Label:value ...}" on standard error and
 // status 1. It falls through when the tag in RetReg(0) is 0. The payload
 // is in RetReg(1) or, for a buffer shape, at the stack register.
-func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32, checkLeak bool) fails NotEmitted {
+func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32, checkLeak bool) fails NotEmitted { // touched for DESC
 	let r = c.regs
 	let ok = e.Label()
 	e.CompareImm(r.rets[0], 0)
@@ -416,9 +401,6 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 		if ty.Kind != mir.KRecord {
 			return refuse(*c, "entry", "main fails with \(ty.Name), no record")
 		}
-		if c.rcMode && ty.Desc.Drop {
-			return refuse(*c, "entry", "unhandled counted failure payload \(ty.Name) is not RC-counted yet (DESCRIPTOR)")
-		}
 		let next = e.Label()
 		e.Load(t, r.frame, -40, 8, false)
 		e.CompareImm(t, i+1)
@@ -436,23 +418,11 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 			e.MoveImm(r.rets[0], uint64(1))
 		}
 		if c.rcMode {
-			e.Store(r.rets[0], r.frame, -56, 8)
-			for gi, gTy in c.P.Globals {
-				if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
-					try rcEmitDropAtSym(c, e, c.GlobalSyms[gi], gTy, 0)
-				}
-			}
-			if checkLeak {
-				e.AddrOf(r.args[0], r.frame, -112)
-				e.Call(rtSym(c, "ergo_alloc_stats"))
-				e.Load(t, r.frame, -112, 8, false)
-				let clean = e.Label()
-				e.CompareImm(t, 0)
-				e.JumpIf(objfmt.CondEq, clean)
-				defect(c, e, "fatal error: rc: live blocks at exit")
-				e.Place(clean)
-			}
-			e.Load(r.rets[0], r.frame, -56, 8, false)
+			// touched for DESC: drop main's failure payload and counted globals, then check live_blocks == 0.
+			e.Store(r.rets[0], r.frame, -40, 8)
+			try rcEmitDropAtBase(c, e, ft, base, at)
+			try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
+			e.Load(r.rets[0], r.frame, -40, 8, false)
 		}
 		e.Leave(frame)
 		e.Place(next)

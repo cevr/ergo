@@ -1,0 +1,61 @@
+// Two records that hold each other by value through a slice, no union and
+// no cycle in the values (Tree { kids []Node }, Node { t Tree }): built
+// five deep, copied, compared by walking, matched five deep, and kept in a
+// slice and a Map; a copy keeps its shape when the original is rebuilt.
+type Tree { name string, kids []Node }
+
+type Node { weight int, t Tree }
+
+func grow(n int, k int) Tree {
+	if n == 0 {
+		Tree{name: "leaf", kids: []Node{}}
+	} else {
+		Tree{name: "t\(n)", kids: []Node{Node{weight: n * k, t: grow(n - 1, k)}, Node{weight: 1, t: Tree{name: "x\(n)", kids: []Node{}}}}}
+	}
+}
+
+func weight(t Tree) int {
+	let mut s = 0
+	for c in t.kids {
+		s = s + c.weight + weight(c.t)
+	}
+	s
+}
+
+func names(t Tree) string {
+	let mut s = t.name
+	for c in t.kids {
+		s = s + "(" + names(c.t) + ")"
+	}
+	s
+}
+
+func fifth(t Tree) string {
+	let mut cur = t
+	for i in 0..5 {
+		if cur.kids.Len() == 0 {
+			return "short at \(i)"
+		}
+		cur = cur.kids[0].t
+	}
+	cur.name
+}
+
+func Main(argc int) string {
+	let a = grow(6, argc)
+	let copy = a
+	let mut b = a
+	b = Tree{name: "b", kids: b.kids.Append(Node{weight: 100, t: grow(1, 1)})}
+	let ts = []Tree{a, b, grow(2, 3)}
+	let mut m = Map[string, Tree]{}
+	m = m.Put("a", a).Put("b", b)
+	let mut total = 0
+	for t in ts {
+		total = total + weight(t)
+	}
+	let mut fromMap = 0
+	for _, t in m {
+		fromMap = fromMap + weight(t)
+	}
+	"\(weight(copy)) \(names(copy) == names(a)) \(copy.kids.Len()) \(b.kids.Len()) \(total) \(fromMap) \(fifth(a)) \(fifth(ts[2]))\n"
+}

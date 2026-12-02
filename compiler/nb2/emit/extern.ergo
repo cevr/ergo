@@ -671,12 +671,16 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		return refuse(*c, "ext", "\(s) with no destination")
 	}
 	let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+	let tyOf = func(v int) mir.Type { c.P.Types.Types[c.P.Funcs[c.fn].Locals[v]] }
 	if s == "ergo_set_new" {
-		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, InRegs{D: ins.D})
+		let (_, poff) = try taskTags(*c, []int{}, dt.Elem)
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1]), ArgK{K: poff}}, InRegs{D: ins.D})
 	} else if s == "ergo_set_go" {
-		try callC(c, e, sym, []CArg{w(x[0]), w(x[1])}, InRegs{D: ins.D})
+		let (tags, _) = try taskTags(*c, tyOf(x[1]).Variants, tyOf(x[0]).Elem)
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgK{K: tags}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_go" {
-		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2])}, InRegs{D: ins.D})
+		let (tags, poff) = try taskTags(*c, tyOf(x[0]).Variants, try descType(*c, x[2]))
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2]), ArgK{K: tags}, ArgK{K: poff}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_value" {
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
 	} else if s == "ergo_set_len" {
@@ -691,6 +695,46 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 			return refuse(*c, "ext", "\(s) gives no (int, []B, E) triple")
 		}
 		let es = c.P.Types.Types[dt.Fields[2].T].Size
-		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}}, NoResult)
+		let (tags, poff) = try taskTags(*c, tyOf(x[4]).Variants, dt.Fields[2].T)
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}}, NoResult)
 	}
+}
+
+// taskTags is how the task runtime keeps a closure's failure as the
+// failure type et (ergo_task.c's task_fail_as): for a union et, the word
+// whose byte i is the index among et's variants of have[i], the type of
+// the closure's failure i (which the closure's boxed entry answers by
+// its own order), and et's payload offset; for any other et, 0 and -1,
+// the closure failing with et alone (have empty: only the offset asked).
+func taskTags(c Ctx, have []int, et int) (int, int) fails NotEmitted {
+	let ut = c.P.Types.Types[et]
+	if ut.Kind != mir.KUnion {
+		if have.Len() > 1 || (have.Len() == 1 && have[0] != et) {
+			return refuse(c, "ext", "a task failing \(have.Len()) ways kept as the one failure \(ut.Name)")
+		}
+		return (0, -1)
+	}
+	if have.Len() > 8 {
+		return refuse(c, "ext", "a task closure of \(have.Len()) failures (at most 8)")
+	}
+	let mut tags = 0
+	for i, x in have {
+		let j = indexOf(ut.Variants, x)
+		if j < 0 || j > 127 {
+			return refuse(c, "ext", "a task closure's failure \(c.P.Types.Types[x].Name) is not one of \(ut.Name)")
+		}
+		tags = tags + (j << (8 * i))
+	}
+	(tags, ut.PayloadOff)
+}
+
+// descType is the type whose descriptor local v holds: the K of the
+// OTypeDesc that defines v in this function.
+func descType(c Ctx, v int) int fails NotEmitted {
+	for x in c.P.Funcs[c.fn].Code {
+		if x.Op == mir.OTypeDesc && x.D == v {
+			return x.K
+		}
+	}
+	refuse(c, "ext", "a descriptor local \(v) no OTypeDesc defines")
 }

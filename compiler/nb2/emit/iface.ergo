@@ -124,9 +124,6 @@ func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 }
 
 func emitIfaceCallWithFail[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int, failLabel int, failLocal int) fails NotEmitted {
-	if c.rcMode {
-		return refuse(*c, "ifacecall", "interface calls are not RC-counted yet (DESCRIPTOR)")
-	}
 	let iTy = try rcCheckLocal(*c, "ifacecall", ifaceLocal)
 	let it = c.P.Types.Types[iTy]
 	if it.Kind != mir.KCap || it.Size != 16 {
@@ -382,6 +379,12 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 			}
 		}
 	}
+	if c.rcMode && st.Desc.Drop {
+		let recvDesc = try TypeDescSym(c, srcTy)
+		a.AddrSym(c.regs.args[0], recvDesc, uint64(0))
+		a.Load(c.regs.args[1], fr, -8, 8, false)
+		a.Call(rtSym(c, "ergo_desc_dup"))
+	}
 	let total = outArea + bufBytes(sCallee)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithSub, sp, total)
@@ -429,9 +432,6 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 }
 
 func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
-	if c.rcMode && ins.Xs.Len() > 0 {
-		return refuse(*c, "ifacemake", "interface values with methods are not RC-counted yet (DESCRIPTOR)")
-	}
 	let dstTy = try rcCheckLocal(*c, "ifacemake", ins.D)
 	let srcTy = try rcCheckLocal(*c, "ifacemake", ins.A)
 	let dt = c.P.Types.Types[dstTy]
@@ -450,6 +450,11 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+	if c.rcMode {
+		for x in ins.Xs {
+			try rcEmitDropAt(c, e, x, f.Locals[x], 0)
+		}
+	}
 }
 
 func tdIntsEqual(a []int, b []int) bool {

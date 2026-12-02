@@ -45,14 +45,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(trees) == 0 {
 		trees = []string{"std", "compiler", "modules", "examples"}
 	}
+	// Every tree is classified before any file is written: a package
+	// checked later reads its imports as the trees hold them.
 	cache := stage0front.NewCheckCache()
+	writes := map[string]string{}
 	for _, tree := range trees {
-		c, err := rewriteTree(cache, tree, *dry, stderr)
+		c, err := rewriteTree(cache, tree, writes, stderr)
 		if err != nil {
 			fmt.Fprintln(stderr, "failexplicit:", err)
 			return 2
 		}
 		fmt.Fprintf(stdout, "%s: %d sites (%d return, %d tail) in %d files; %d packages kept (do not check)\n", tree, c.returns+c.tails, c.returns, c.tails, c.files, c.kept)
+	}
+	if *dry {
+		return 0
+	}
+	for path, text := range writes {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			fmt.Fprintln(stderr, "failexplicit:", err)
+			return 2
+		}
 	}
 	return 0
 }
@@ -67,7 +79,9 @@ type edit struct {
 	tail bool
 }
 
-func rewriteTree(cache *stage0front.CheckCache, tree string, dry bool, stderr io.Writer) (count, error) {
+// rewriteTree classifies the packages of tree and adds the text of each
+// file with a site to writes, by path.
+func rewriteTree(cache *stage0front.CheckCache, tree string, writes map[string]string, stderr io.Writer) (count, error) {
 	var c count
 	mods, err := modules(tree)
 	if err != nil {
@@ -109,13 +123,7 @@ func rewriteTree(cache *stage0front.CheckCache, tree string, dry bool, stderr io
 						c.returns++
 					}
 				}
-				if dry {
-					continue
-				}
-				path := filepath.Join(dir, filepath.FromSlash(f.Name))
-				if err := os.WriteFile(path, []byte(apply(f.Src, edits)), 0o644); err != nil {
-					return c, err
-				}
+				writes[filepath.Join(dir, filepath.FromSlash(f.Name))] = apply(f.Src, edits)
 			}
 		}
 	}
@@ -147,10 +155,27 @@ func modules(tree string) ([]string, error) {
 // them, in source order.
 func sites(info *check.Info, f *syntax.File) []edit {
 	returns := map[syntax.Expr]*syntax.ReturnStmt{}
+	tails := map[syntax.Expr]bool{}
 	var out []edit
 	syntax.Inspect(f, func(n syntax.Node) bool {
-		if r, ok := n.(*syntax.ReturnStmt); ok && len(r.Results) == 1 {
-			returns[r.Results[0]] = r
+		switch n := n.(type) {
+		case *syntax.FuncDecl:
+			// A function the parser or the checker derived (a refined
+			// type's ParseX) is not in the text: its name is not
+			// written at its position.
+			if n.Derived != nil || n.Name == nil || !strings.HasPrefix(f.Src[max(int(n.Name.Pos()), 0):], n.Name.Name) {
+				return false
+			}
+		case *syntax.ReturnStmt:
+			if len(n.Results) == 1 {
+				returns[n.Results[0]] = n
+			}
+		case *syntax.BlockStmt:
+			lastExpr(tails, n.List)
+		case *syntax.CaseClause:
+			lastExpr(tails, n.Body)
+		case *syntax.CatchArm:
+			lastExpr(tails, n.Body)
 		}
 		x, ok := n.(syntax.Expr)
 		if !ok {
@@ -166,13 +191,27 @@ func sites(info *check.Info, f *syntax.File) []edit {
 			}
 			return true
 		}
-		if p := int(x.Pos()); p >= 0 && p < len(f.Src) {
+		// A tail is the last expression statement of a list of the
+		// file; a node the checker made (a refined type's parse body)
+		// has a position and no statement.
+		if p := int(x.Pos()); tails[x] && p >= 0 && p < len(f.Src) {
 			out = append(out, edit{pos: p, tail: true})
 		}
 		return true
 	})
 	slices.SortFunc(out, func(a, b edit) int { return a.pos - b.pos })
 	return slices.CompactFunc(out, func(a, b edit) bool { return a.pos == b.pos })
+}
+
+// lastExpr marks the expression of list's last statement when it is an
+// expression statement.
+func lastExpr(tails map[syntax.Expr]bool, list []syntax.Stmt) {
+	if len(list) == 0 {
+		return
+	}
+	if es, ok := list[len(list)-1].(*syntax.ExprStmt); ok {
+		tails[es.X] = true
+	}
 }
 
 // apply writes each edit into src.
