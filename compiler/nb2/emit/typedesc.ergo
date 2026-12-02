@@ -247,13 +247,36 @@ func tdRuntimeSym(lt mir.Type) string {
 	""
 }
 
-func tdHasRelocAt(o objfmt.Object, sec uint32, off uint32) bool {
+func tdFindRelocAt(o objfmt.Object, sec uint32, off uint32) int {
 	for i in 0..o.RelocSec.Len() {
 		if o.RelocSec[i] == sec && o.RelocOff[i] == off {
-			return true
+			return i
 		}
 	}
-	false
+	-1
+}
+
+func tdHasRelocAt(o objfmt.Object, sec uint32, off uint32) bool {
+	tdFindRelocAt(o, sec, off) >= 0
+}
+
+func tdMethodsMatch(o objfmt.Object, descOff uint32, methods []uint32) bool {
+	let rIdx = tdFindRelocAt(o, objfmt.SecData, descOff+uint32(48))
+	if rIdx < 0 {
+		return false
+	}
+	let mSym = int(o.RelocSym[rIdx])
+	if o.SymSec[mSym] != objfmt.SecData || o.SymSize[mSym] != uint64(8*methods.Len()) {
+		return false
+	}
+	let mOff = uint32(o.SymValue[mSym])
+	for i, fnSym in methods {
+		let slotRel = tdFindRelocAt(o, objfmt.SecData, mOff+uint32(8*i))
+		if slotRel < 0 || o.RelocSym[slotRel] != fnSym {
+			return false
+		}
+	}
+	true
 }
 
 func tdEmitMethodsTable(c mut Ctx, methods []uint32) uint32 {
@@ -480,6 +503,8 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 			if !tdHasRelocAt(c.Obj, objfmt.SecData, curOff+uint32(48)) {
 				let mSym = tdEmitMethodsTable(c, methods)
 				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: curOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: mSym, Addend: uint64(0)})
+			} else if !tdMethodsMatch(c.Obj, curOff, methods) {
+				return refuse(*c, "typedesc", "concrete type \(lt.Name) boxed into multiple interfaces with distinct method tables")
 			}
 		}
 		return sym

@@ -121,7 +121,11 @@ test EmitRcOpsLifecycleAndLeakZero {
 		assert false
 		return
 	}
-	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 0, Off: 0, Width: 8, Signed: false}})
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 0, Off: 0, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
 	a.MoveImm(r.tmps[0], uint64(1))
 	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
 	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(13))
@@ -271,7 +275,11 @@ test EmitRcOpsLifecycleAndLeakZero {
 		assert false
 		return
 	}
-	callRt(&c, &a, "ergo_rc_flags", []rtArg{RtLocal{Local: 7, Off: 8, Width: 8, Signed: false}})
+	callC(&c, &a, rtSym(&c, "ergo_rc_flags"), []CArg{ArgWord{V: 7, Off: 8, Width: 8, Signed: false}}, NoResult) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
 	a.MoveImm(r.tmps[0], uint64(1))
 	a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
 	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(41))

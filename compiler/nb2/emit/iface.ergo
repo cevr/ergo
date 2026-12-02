@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import strings
 
 let ifaceNilMsg = "panic: runtime error: invalid memory address or nil pointer dereference"
 
@@ -9,37 +10,6 @@ func ifaceCheckNonNil[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8) {
 	e.JumpIf(objfmt.CondNe, ok)
 	defect(c, e, ifaceNilMsg)
 	e.Place(ok)
-}
-
-func ifaceLoadArgs[E objfmt.Emitter](c mut Ctx, e mut E, args []int, startReg int) fails NotEmitted {
-	let mut r = startReg
-	for a in args {
-		let _ = try rcCheckLocal(*c, "ifacecall", a)
-		let at = typeOf(*c, a)
-		let n = words(at.Size)
-		if n < 0 || r+n > c.regs.args.Len() {
-			return refuse(*c, "ifacecall", "argument of \(at.Size) bytes past the registers (the call ABI, E3)")
-		}
-		for w in 0..n {
-			loadTo(*c, e, c.regs.args[r], a, 8*w, widthOf(at.Size, w), at.Kind == mir.KInt)
-			r = r + 1
-		}
-	}
-}
-
-func ifaceStoreResult[E objfmt.Emitter](c mut Ctx, e mut E, dst int) fails NotEmitted {
-	if dst < 0 {
-		return
-	}
-	let _ = try rcCheckLocal(*c, "ifacecall", dst)
-	let dt = typeOf(*c, dst)
-	let n = words(dt.Size)
-	if n < 0 {
-		return refuse(*c, "ifacecall", "result of \(dt.Size) bytes (the call ABI, E3)")
-	}
-	for w in 0..n {
-		storeFrom(*c, e, dst, 8*w, c.regs.rets[w], widthOf(dt.Size, w))
-	}
 }
 
 // EmitIfaceMake boxes local src into 16-byte interface local dst:
@@ -63,7 +33,7 @@ func EmitIfaceMake[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, metho
 	}
 	let descSym = try TypeDescSymWithMethods(c, srcTy, methods)
 	if st.Size > 0 {
-		callRt(c, e, "ergo_rc_alloc", []rtArg{RtImm{uint64(st.Size)}, RtImm{uint64(0)}, RtImm{uint64(0)}})
+		try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: st.Size}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
 		emitOomCheck(c, e, c.regs.rets[0])
 		let box = c.regs.args[0]
 		e.Move(box, c.regs.rets[0])
@@ -134,8 +104,10 @@ func EmitIfaceData[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 
 // EmitIfaceCall calls method methodIdx on interface local ifaceLocal
 // through ErgoTypeDesc.methods (offset +48 of word 0), passing word 1
-// (the box pointer) in args[0] followed by args. A nil interface, nil
-// method table, or nil method slot raises Go's nil-deref defect.
+// (the box pointer) in args[0] followed by args under call.ergo's
+// internal call convention (register and stack slots, result registers
+// or buffer). A nil interface, nil method table, or nil method slot
+// raises Go's nil-deref defect.
 func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int) fails NotEmitted {
 	let iTy = try rcCheckLocal(*c, "ifacecall", ifaceLocal)
 	let it = c.P.Types.Types[iTy]
@@ -145,6 +117,13 @@ func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 	if methodIdx < 0 {
 		return refuse(*c, "ifacecall", "negative method index \(methodIdx)")
 	}
+	let mut ps = []int{}
+	for x in args {
+		ps = ps.Append(try rcCheckLocal(*c, "ifacecall", x))
+	}
+	let resTy = if dst >= 0 { try rcCheckLocal(*c, "ifacecall", dst) } else { mir.TUnit }
+	let s = shapeOf(c.P.Types, resTy, []int{})
+	let (slots, area) = planOf(c.P.Types, ps, 1, c.regs.args.Len())
 	let t0 = scratch(*c, 0)
 	let fnReg = scratch(*c, 1)
 	loadTo(*c, e, t0, ifaceLocal, 0, 8, false)
@@ -153,10 +132,39 @@ func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 	ifaceCheckNonNil(c, e, t0)
 	e.Load(fnReg, t0, 8*methodIdx, 8, false)
 	ifaceCheckNonNil(c, e, fnReg)
+	let sp = stackOf(*e)
+	let total = area + bufBytes(s)
+	if total > 0 {
+		e.ArithImm(objfmt.ArithSub, sp, total)
+	}
+	for i, x in args {
+		if slots[i].Stack >= 0 {
+			let size = typeOf(*c, x).Size
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				loadTo(*c, e, t0, x, off, w, false)
+				e.Store(t0, sp, slots[i].Stack+off, w)
+				off = off + w
+			}
+		}
+	}
+	for i, x in args {
+		if slots[i].Reg >= 0 {
+			let lt = typeOf(*c, x)
+			for w in 0..words(lt.Size) {
+				loadTo(*c, e, c.regs.args[slots[i].Reg+w], x, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+			}
+		}
+	}
 	loadTo(*c, e, c.regs.args[0], ifaceLocal, 8, 8, false)
-	try ifaceLoadArgs(c, e, args, 1)
 	e.CallReg(fnReg)
-	try ifaceStoreResult(c, e, dst)
+	if dst >= 0 {
+		try takeResult(c, e, dst, 0, typeOf(*c, dst).Size, s, 0, area)
+	}
+	if total > 0 {
+		e.ArithImm(objfmt.ArithAdd, sp, total)
+	}
 }
 
 func ifaceResolveFuncRef(f mir.Func, local int) int {
@@ -173,73 +181,122 @@ func ifaceResolveFuncRef(f mir.Func, local int) int {
 	found
 }
 
-// ifaceMethodThunk emits (once per object) a small wrapper taking
-// (box*, extraArgs...) as OIfaceCall passes, unboxing the concrete value
-// of type srcTy from box* into its value registers, shifting extraArgs,
-// and calling c.P.Funcs[fi].
+// ifaceMethodThunk emits (once per object) a wrapper taking (box*, own...)
+// under call.ergo's internal call convention, unboxing the concrete
+// receiver of type srcTy from box+0 into its register or stack slot,
+// forwarding own parameters (register or stack), calling c.P.Funcs[fi],
+// and forwarding any stack result buffer back to the caller.
 func ifaceMethodThunk(c mut Ctx, srcTy int, fi int) uint32 fails NotEmitted {
 	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
 		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
 	}
 	let callee = c.P.Funcs[fi]
 	if callee.Fails.Len() > 0 {
-		return refuse(*c, "ifacemake", "fallible interface method \(callee.Name) (the call ABI, E3)")
+		return refuse(*c, "ifacemake", "fallible interface method \(callee.Name) (failset ABI)")
 	}
 	if callee.Params < 1 {
 		return refuse(*c, "ifacemake", "interface method \(callee.Name) has no receiver parameter")
 	}
-	let st = c.P.Types.Types[srcTy]
+	let tab = c.P.Types
+	let st = tab.Types[srcTy]
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash))"
 	let prev = tdFindSym(c.Obj, name)
 	if prev >= 0 {
 		return uint32(prev)
 	}
-	let nRecv = words(st.Size)
-	if nRecv < 0 {
-		return refuse(*c, "ifacemake", "boxed receiver of \(st.Size) bytes (the call ABI, E3)")
-	}
-	let mut nExtra = 0
-	for p in 1..callee.Params {
-		let pt = c.P.Types.Types[callee.Locals[p]]
-		let w = words(pt.Size)
-		if w < 0 {
-			return refuse(*c, "ifacemake", "method parameter of \(pt.Size) bytes (the call ABI, E3)")
+	let all = paramTypes(callee)
+	let own = all[1:all.Len()]
+	let nregs = c.regs.args.Len()
+	let (inSlots, inArea) = planOf(tab, own, 1, nregs)
+	let (outSlots, outArea) = planOf(tab, all, 0, nregs)
+	let s = shapeOf(tab, callee.Result, callee.Fails)
+	let mut spill = []int{}
+	let mut fb = 8
+	for i, p in own {
+		if inSlots[i].Reg >= 0 {
+			fb = fb + roundTo(tab.Types[p].Size, 8)
 		}
-		nExtra = nExtra + w
+		spill = spill.Append(fb)
 	}
-	if 1+nExtra > c.regs.args.Len() || nRecv+nExtra > c.regs.args.Len() {
-		return refuse(*c, "ifacemake", "method \(callee.Name) arguments past the registers (the call ABI, E3)")
-	}
+	let frame = roundTo(fb, 16)
+	let shape = objfmt.FrameShape{Bytes: uint32(frame), Calls: true}
+	let fr = c.regs.frame
 	let mut a = objfmt.NewAmd64Asm()
-	a.Enter(uint32(0))
-	let box = scratch(*c, 0)
-	a.Move(box, c.regs.args[0])
-	if nRecv == 0 {
-		for i in 0..nExtra {
-			a.Move(c.regs.args[i], c.regs.args[i+1])
-		}
-	} else if nRecv == 2 {
-		let mut i = nExtra - 1
-		for i >= 0 {
-			a.Move(c.regs.args[i+2], c.regs.args[i+1])
-			i = i - 1
+	let sp = stackOf(a)
+	let t = scratch(*c, 0)
+	let q = scratch(*c, 1)
+	objfmt.Open(&a, shape)
+	a.Store(c.regs.args[0], fr, -8, 8)
+	for i, p in own {
+		if inSlots[i].Reg >= 0 {
+			for w in 0..words(tab.Types[p].Size) {
+				a.Store(c.regs.args[inSlots[i].Reg+w], fr, -spill[i]+8*w, 8)
+			}
 		}
 	}
-	for w in 0..nRecv {
-		a.Load(c.regs.args[w], box, 8*w, widthOf(st.Size, w), st.Kind == mir.KInt)
+	let total = outArea + bufBytes(s)
+	if total > 0 {
+		a.ArithImm(objfmt.ArithSub, sp, total)
+	}
+	for j, p in all {
+		let size = tab.Types[p].Size
+		if size == 0 {
+			continue
+		}
+		let mut base = fr
+		let mut at = 0
+		if j == 0 {
+			a.Load(q, fr, -8, 8, false)
+			base = q
+			at = 0
+		} else if inSlots[j-1].Reg >= 0 {
+			at = -spill[j-1]
+		} else {
+			at = 16 + inSlots[j-1].Stack
+		}
+		if outSlots[j].Reg >= 0 {
+			for w in 0..words(size) {
+				a.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)
+			}
+		} else {
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				a.Load(t, base, at+off, w, false)
+				a.Store(t, sp, outSlots[j].Stack+off, w)
+				off = off + w
+			}
+		}
 	}
 	a.Call(c.fnSyms[fi])
-	a.Leave(uint32(0))
+	if !s.Regs {
+		let mut off = 0
+		for off < s.Size {
+			let w = chunk(s.Size - off)
+			a.Load(t, sp, outArea+off, w, false)
+			a.Store(t, fr, 16+inArea+off, w)
+			off = off + w
+		}
+	}
+	if total > 0 {
+		a.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	objfmt.Close(&a, shape)
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	try place(c, &a, sym)
 	sym
 }
 
 func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dstTy = try rcCheckLocal(*c, "ifacemake", ins.D)
 	let srcTy = try rcCheckLocal(*c, "ifacemake", ins.A)
+	let dt = c.P.Types.Types[dstTy]
 	let f = c.P.Funcs[c.fn]
 	let mut meths = []uint32{}
-	for x in ins.Xs {
+	for k, x in ins.Xs {
+		if k < dt.Fields.Len() && strings.HasSuffix(c.P.Types.Types[dt.Fields[k].T].Key, "!") {
+			return refuse(*c, "ifacemake", "fallible interface operation \(dt.Fields[k].Name) (failset ABI)")
+		}
 		let fi = ifaceResolveFuncRef(f, x)
 		if fi < 0 {
 			return refuse(*c, "ifacemake", "method local \(x) is not a static OFuncRef")
@@ -251,7 +308,7 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 
 func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	if ins.B >= 0 {
-		return refuse(*c, "ifacecall", "fallible OIfaceCall returns a tagged union (the call ABI, E3)")
+		return refuse(*c, "ifacecall", "fallible OIfaceCall (failset ABI)")
 	}
 	let iTy = try rcCheckLocal(*c, "ifacecall", ins.A)
 	let it = c.P.Types.Types[iTy]
@@ -266,6 +323,9 @@ func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	}
 	if idx < 0 {
 		return refuse(*c, "ifacecall", "interface \(it.Name) has no operation \(ins.S)")
+	}
+	if strings.HasSuffix(c.P.Types.Types[it.Fields[idx].T].Key, "!") {
+		return refuse(*c, "ifacecall", "fallible OIfaceCall \(ins.S) (failset ABI)")
 	}
 	try EmitIfaceCall[E](c, e, ins.D, ins.A, idx, ins.Xs)
 }

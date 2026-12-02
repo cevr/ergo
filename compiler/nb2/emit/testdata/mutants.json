@@ -196,8 +196,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitDropAt",
-      "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\tcallRt(c, e, \"ergo_rc_drop_elems\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})\n",
-      "to": "\t\tcallRt(c, e, \"ergo_rc_drop\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})\n",
+      "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop_elems\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: elemDesc}}, NoResult)\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
       "rule": "ODrop on a slice of counted elements must call ergo_rc_drop_elems so element references are dropped.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
     },
@@ -206,8 +206,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitShareAt",
-      "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\trcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
-      "to": "\t\tcallRt(c, e, \"ergo_rc_share\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})\n",
+      "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\ttry rcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
       "rule": "OShare on a slice of counted elements must walk elements through ergo_desc_share.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
     },
@@ -226,9 +226,9 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "EmitIsUnique",
-      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap {\n",
-      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap) {\n",
-      "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices and maps.",
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc) {\n",
+      "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices, maps and closures.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     },
     {
@@ -436,9 +436,9 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/iface.ergo",
       "decl": "ifaceMethodThunk",
-      "from": "\tfor w in 0..nRecv {\n\t\ta.Load(c.regs.args[w], box, 8*w, widthOf(st.Size, w), st.Kind == mir.KInt)\n\t}\n",
-      "to": "\tfor w in 0..nRecv {\n\t\ta.Load(c.regs.args[w], box, 0, widthOf(st.Size, w), st.Kind == mir.KInt)\n\t}\n",
-      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from box+8*w.",
+      "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
       "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
     },
     {

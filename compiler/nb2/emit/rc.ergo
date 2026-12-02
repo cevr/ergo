@@ -24,15 +24,15 @@ func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	false
 }
 
-func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) {
+func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) fails NotEmitted {
 	if baseOff == 0 {
-		callRt(c, e, sym, []rtArg{RtSym{descSym}, RtAddr{v}})
+		try callC(c, e, rtSym(c, sym), []CArg{ArgSym{Sym: descSym}, ArgAddr{V: v}}, NoResult)
 		return
 	}
 	e.AddrSym(c.regs.args[0], descSym, uint64(0))
 	addrTo(*c, e, c.regs.args[1], v)
 	e.ArithImm(objfmt.ArithAdd, c.regs.args[1], baseOff)
-	e.Call(c.Obj.EnsureUndefSym(sym))
+	e.Call(rtSym(c, sym))
 }
 
 func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
@@ -41,18 +41,18 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 		return
 	}
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
-		callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
 	if tdIsIface(lt) {
-		callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: v, Off: baseOff + 8, Width: 8, Signed: false}})
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + 8, Width: 8, Signed: false}}, NoResult)
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if !rcContainsUnion(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
-			rcCallDescAt(c, e, "ergo_desc_dup", dSym, v, baseOff)
+			try rcCallDescAt(c, e, "ergo_desc_dup", dSym, v, baseOff)
 			return
 		}
 		for f in lt.Fields {
@@ -88,21 +88,21 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 	}
 	let k = lt.Kind
 	if k == mir.KString {
-		callRt(c, e, "ergo_rc_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})
+		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
 		return
 	}
 	if k == mir.KSlice {
 		let et = c.P.Types.Types[lt.Elem]
 		if !et.Desc.Drop {
-			callRt(c, e, "ergo_rc_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})
+			try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
 			return
 		}
 		let elemDesc = try TypeDescSym(c, lt.Elem)
-		callRt(c, e, "ergo_rc_drop_elems", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})
+		try callC(c, e, rtSym(c, "ergo_rc_drop_elems"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: elemDesc}}, NoResult)
 		return
 	}
 	if k == mir.KMap {
-		callRt(c, e, "ergo_map_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		try callC(c, e, rtSym(c, "ergo_map_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
 	if tdIsIface(lt) {
@@ -111,14 +111,14 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		loadTo(*c, e, t0, v, baseOff, 8, false)
 		e.CompareImm(t0, 0)
 		e.JumpIf(objfmt.CondEq, skip)
-		callRt(c, e, "ergo_rc_drop_elems", []rtArg{RtLocal{Local: v, Off: baseOff + 8, Width: 8, Signed: false}, RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		try callC(c, e, rtSym(c, "ergo_rc_drop_elems"), []CArg{ArgWord{V: v, Off: baseOff + 8, Width: 8, Signed: false}, ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		e.Place(skip)
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if !rcContainsUnion(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
-			rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
+			try rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
 			return
 		}
 		for f in lt.Fields {
@@ -154,32 +154,32 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 	}
 	let k = lt.Kind
 	if k == mir.KString {
-		callRt(c, e, "ergo_rc_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
 	if k == mir.KSlice {
 		let et = c.P.Types.Types[lt.Elem]
 		if !et.Desc.Drop {
-			callRt(c, e, "ergo_rc_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+			try callC(c, e, rtSym(c, "ergo_rc_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 			return
 		}
 		let sDesc = try TypeDescSym(c, ty)
-		rcCallDescAt(c, e, "ergo_desc_share", sDesc, v, baseOff)
+		try rcCallDescAt(c, e, "ergo_desc_share", sDesc, v, baseOff)
 		return
 	}
 	if k == mir.KMap {
-		callRt(c, e, "ergo_map_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		try callC(c, e, rtSym(c, "ergo_map_share"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
 		return
 	}
 	if tdIsIface(lt) {
 		let iDesc = try TypeDescSym(c, ty)
-		rcCallDescAt(c, e, "ergo_desc_share", iDesc, v, baseOff)
+		try rcCallDescAt(c, e, "ergo_desc_share", iDesc, v, baseOff)
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if !rcContainsUnion(c.P.Types, ty, []int{}) {
 			let dSym = try TypeDescSym(c, ty)
-			rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
+			try rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
 			return
 		}
 		for f in lt.Fields {
@@ -244,14 +244,12 @@ func EmitIsUnique[E objfmt.Emitter](c mut Ctx, e mut E, dst int, v int) fails No
 	let ty = try rcCheckLocal(*c, "isunique", v)
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
-		callRt(c, e, "ergo_rc_is_unique", []rtArg{RtLocal{Local: v, Off: 0, Width: 8, Signed: false}})
-		storeFrom(*c, e, dst, 0, c.regs.rets[0], 1)
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {
+		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}}, InRegs{D: dst})
 		return
 	}
 	if tdIsIface(lt) {
-		callRt(c, e, "ergo_rc_is_unique", []rtArg{RtLocal{Local: v, Off: 8, Width: 8, Signed: false}})
-		storeFrom(*c, e, dst, 0, c.regs.rets[0], 1)
+		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: v, Off: 8, Width: 8, Signed: false}}, InRegs{D: dst})
 		return
 	}
 	let t0 = scratch(*c, 0)
