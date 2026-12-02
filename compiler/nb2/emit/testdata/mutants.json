@@ -1298,6 +1298,54 @@
       "killers": [
         "compiler/nb2/emit:EmitFaultEdgeMainFailReportDropsAndLeaksZero"
       ]
+    },
+    {
+      "name": "emit-rc-ifacemake-funcref-leaked",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 2 (found-rc-1: emitIfaceMakeOp drops consumed OFuncRef cells under rcMode)",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceMakeOp",
+      "from": "\tif c.rcMode {\n\t\tfor x in ins.Xs {\n\t\t\ttry rcEmitDropAt(c, e, x, f.Locals[x], 0)\n\t\t}\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitIfaceMakeOp must drop each consumed OFuncRef closure cell in ins.Xs after resolving its static method thunk so OIfaceMake does not leak closure cells.",
+      "killers": [
+        "compiler/nb2/emit:EmitFoundRC1IfaceMakeOFuncRefLeakZero"
+      ]
+    },
+    {
+      "name": "emit-rc-iface-thunk-receiver-not-duped",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 2 (found-rc-2: ifaceMethodThunk dups boxed counted receiver under rcMode)",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\tif c.rcMode && st.Desc.Drop {\n\t\tlet recvDesc = try TypeDescSym(c, srcTy)\n\t\ta.AddrSym(c.regs.args[0], recvDesc, uint64(0))\n\t\ta.Load(c.regs.args[1], fr, -8, 8, false)\n\t\ta.Call(rtSym(c, \"ergo_desc_dup\"))\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, ifaceMethodThunk must dup counted boxed receiver fields via ergo_desc_dup before calling the method so the callee's parameter drop does not free the interface box's fields.",
+      "killers": [
+        "compiler/nb2/emit:EmitFoundRC2IfaceThunkReceiverDupNoUAF"
+      ]
+    },
+    {
+      "name": "emit-rc-coerce-infallible-refused",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 2 (coerceClosure allows widening infallible closures to fallible failsets)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "coerceClosure",
+      "from": "\tif fromFails.Len() > 0 && !adapts(fromFails, c.P.Types.Types[to].Variants) {\n",
+      "to": "\tif !adapts(fromFails, c.P.Types.Types[to].Variants) {\n",
+      "rule": "coerceClosure must allow widening an infallible closure (fromFails empty) into a fallible function type via emitAdaptReturn.",
+      "killers": [
+        "compiler/nb2/emit:EmitFaultEdgeClosedFailsetIfaceAndClosureLeakZero"
+      ]
+    },
+    {
+      "name": "emit-rc-makeclosure-clobbers-self-cap",
+      "origin": "wf10 NB2-EMIT-DESC r9 head 2 (makeClosure preserves ins.D while copying self-captures)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "makeClosure",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_alloc\"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, NoResult) // touched for DESC\n",
+      "to": "\ttry callC(c, e, rtSym(c, \"ergo_rc_alloc\"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, InRegs{D: ins.D}) // touched for DESC\n",
+      "rule": "makeClosure must not overwrite ins.D before copying captures so a self-wrapping closure (l = OClosure wrap [l]) captures its previous value instead of forming a self-cycle.",
+      "killers": [
+        "compiler/nb2/emit:EmitIfaceAndClosureRCValueOpsLeakZero"
+      ]
     }
   ]
 }

@@ -471,11 +471,11 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	}
 	let (offs, bytes) = capLayout(c.P.Types, cts)
 	let desc = capDesc(c, cts)
-	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, InRegs{D: ins.D})
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, NoResult) // touched for DESC
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
 	let thunk = c.fnSyms[c.P.Funcs.Len()+ins.A]
-	loadTo(*c, e, p, ins.D, 0, 8, false)
+	e.Move(p, c.regs.rets[0]) // touched for DESC: preserve ins.D while reading self-captures
 	e.AddrSym(t, thunk, uint64(0))
 	e.Store(t, p, 0, 8)
 	let at = 2*c.P.Funcs.Len() + ins.A
@@ -502,6 +502,7 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 			off = off + w
 		}
 	}
+	storeFrom(*c, e, ins.D, 0, p, 8) // touched for DESC
 }
 
 // callClosure calls the closure in ins.A on ins.Xs: its parameters' types
@@ -799,7 +800,8 @@ func moveKeepsFails(c Ctx, ins mir.Ins) bool {
 func coerceClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let from = c.P.Funcs[c.fn].Locals[ins.A]
 	let to = c.P.Funcs[c.fn].Locals[ins.D]
-	if !adapts(c.P.Types.Types[from].Variants, c.P.Types.Types[to].Variants) {
+	let fromFails = c.P.Types.Types[from].Variants // touched for DESC: allow widening infallible closures
+	if fromFails.Len() > 0 && !adapts(fromFails, c.P.Types.Types[to].Variants) {
 		return refuse(*c, "closure", "function failset differs from the value's type")
 	}
 	let thunk = try coerceThunk(c, from, to)
