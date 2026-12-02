@@ -1,0 +1,129 @@
+import compiler/objfmt/debug
+import compiler/objfmt/wasm
+
+func wasmCustom(w mut wasm.Buf, name string, payload []byte) {
+	let mut p = wasm.BufWithCap(uint32(payload.Len() + name.Len() + 8))
+	wasm.WriteName(&p, name)
+	wasm.RawBytes(&p, payload)
+	wasm.WriteSection(w, byte(0), wasm.BufBytes(p))
+}
+
+// WasmTables is module with its tables appended as custom sections: the
+// name section (function index i named names[i]) and ergo_obs (obs as
+// debug.EncodeObs writes it). Custom sections may follow every other
+// section, so the module stays valid and runs as before.
+func WasmTables(module []byte, names []string, obs debug.Obs) []byte {
+	let mut w = wasm.BufWithCap(uint32(module.Len() + 64))
+	wasm.RawBytes(&w, module)
+	let mut fn = wasm.NewBuf()
+	wasm.ULEB32(&fn, uint32(names.Len()))
+	for i, n in names {
+		wasm.ULEB32(&fn, uint32(i))
+		wasm.WriteName(&fn, n)
+	}
+	let mut ns = wasm.NewBuf()
+	wasm.U8(&ns, byte(1))
+	wasm.ULEB32(&ns, wasm.BufLen(fn))
+	wasm.RawBytes(&ns, wasm.BufBytes(fn))
+	wasmCustom(&w, "name", wasm.BufBytes(ns))
+	wasmCustom(&w, "ergo_obs", debug.EncodeObs(obs))
+	wasm.BufBytes(w)
+}
+
+func wasmPayload(bs []byte, s wasm.SectionSpan) wasm.Reader fails wasm.WasmError {
+	let mut r = wasm.NewReader(bs[int(s.PayloadOff):int(s.PayloadOff+s.PayloadLen)])
+	let n = try wasm.ReadULEB32(&r)
+	let _ = try wasm.ReadBytes(&r, n)
+	r
+}
+
+// ReadWasmTables reads back the function names and the .ergo_obs tables of
+// a module WasmTables wrote, after wasm.Decode validates it.
+func ReadWasmTables(bs []byte) ([]string, debug.Obs) fails debug.BadTable | wasm.WasmError {
+	let d = try wasm.Decode(bs)
+	let mut names = []string{}
+	let mut obs = debug.NewObs()
+	for s in d.Sections {
+		if s.ID != uint8(0) {
+			continue
+		}
+		let mut r = try wasmPayload(bs, s)
+		if s.CustomName == "ergo_obs" {
+			obs = try debug.DecodeObs(r.Bytes[int(r.At):])
+		} else if s.CustomName == "name" {
+			for int(r.At) < r.Bytes.Len() {
+				let sub = try wasm.ReadByte(&r)
+				let size = try wasm.ReadULEB32(&r)
+				let payload = try wasm.ReadBytes(&r, size)
+				if sub == byte(1) {
+					let mut sr = wasm.NewReader(payload)
+					let n = int(try wasm.ReadULEB32(&sr))
+					for _ in 0..n {
+						let idx = int(try wasm.ReadULEB32(&sr))
+						let ln = try wasm.ReadULEB32(&sr)
+						let name = (try wasm.ReadBytes(&sr, ln)).Text()
+						for names.Len() <= idx {
+							names = names.Append("")
+						}
+						names[idx] = name
+					}
+				}
+			}
+		}
+	}
+	(names, obs)
+}
+
+func nextRand(s mut uint64, n int) int {
+	*s = *s ^ (*s << uint64(13))
+	*s = *s ^ (*s >> uint64(7))
+	*s = *s ^ (*s << uint64(17))
+	if n <= 0 {
+		return 0
+	}
+	int(*s % uint64(n))
+}
+
+let golden uint64 = 0x9E3779B97F4A7C15
+
+func seededObs(seed uint32) debug.Obs {
+	let mut s = (uint64(seed) * golden) | uint64(1)
+	let mut o = debug.NewObs()
+	let nd = 1 + nextRand(&s, 4)
+	for i in 0..nd {
+		let line = uint32(1 + nextRand(&s, 200))
+		let _ = o.AddDef(debug.Def{Sym: "ergo_w_f\(i)", Id: "w/pkg.F\(i)", Hash: "h\(nextRand(&s, 1000))", Rev: "revw", File: "w/pkg/f.ergo", Line: line, Col: uint32(1 + nextRand(&s, 9)), EndLine: line + uint32(nextRand(&s, 40)), EndCol: uint32(1 + nextRand(&s, 80))})
+	}
+	for _ in 0..nextRand(&s, 5) {
+		o.AddSite(debug.Site{Def: uint32(nextRand(&s, nd)), Pc: uint32(nextRand(&s, 400)), Op: uint8(1 + nextRand(&s, 3)), Name: "op\(nextRand(&s, 9))", Line: uint32(nextRand(&s, 300)), Col: uint32(nextRand(&s, 60))})
+	}
+	for _ in 0..nextRand(&s, 3) {
+		o.AddArm("Mw", "S\(nextRand(&s, 4))", "E\(nextRand(&s, 4))", "S\(nextRand(&s, 4))")
+	}
+	for t in 0..nextRand(&s, 3) {
+		let mut fs = []debug.Field{}
+		for k in 0..nextRand(&s, 4) {
+			fs = fs.Append(debug.Field{Name: "f\(k)", Offset: uint32(8 * k), Type: uint32(nextRand(&s, 9))})
+		}
+		o.AddLayout(uint32(t), "T\(t)", uint32(8*fs.Len()), fs)
+	}
+	for k in 0..nextRand(&s, 2) {
+		o.AddRoot("root\(k)", "ergo_root_\(k)", uint32(k))
+	}
+	o
+}
+
+// WasmCarriesTheTables: a module with its name section and ergo_obs custom
+// section appended still decodes as a valid module, and its names and
+// seeded tables read back equal.
+law WasmCarriesTheTables(seed uint32) {
+	let obs = seededObs(seed)
+	let m = wasm.BuildAddModule() catch { case wasm.WasmError: return false }
+	let raw = wasm.Emit(m) catch { case wasm.WasmError: return false }
+	let names = []string{"w/pkg.Add\(seed)"}
+	let (gotNames, gotObs) = ReadWasmTables(WasmTables(raw, names, obs)) catch {
+	case debug.BadTable, wasm.WasmError:
+		return false
+	}
+	gotNames == names && gotObs == obs
+}

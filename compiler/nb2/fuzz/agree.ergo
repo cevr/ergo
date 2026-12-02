@@ -1,0 +1,115 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import strings
+
+// DefaultSize is the default size parameter used by Agree.
+let DefaultSize = 6
+
+// Report is the result of comparing two routes on one generated seed. When Ok
+// is false, Message holds the formatted MIR text, both route outcomes, and
+// the replay command.
+type Report {
+	Ok      bool,
+	Seed    int,
+	Size    int,
+	A       Outcome,
+	B       Outcome,
+	Mir     string,
+	Replay  string,
+	Message string,
+}
+
+// ReplayCommand returns the replay command for a failing seed and size.
+func ReplayCommand(seed int, size int) string {
+	"bin/ergo test --fresh ./nb2/fuzz # replay: fuzz.Gen(\(seed), \(size))"
+}
+
+// Agree runs routeA and routeB on Gen(seed, DefaultSize) and compares their
+// outcomes. A native backend plugs in as one func(mir.Program) Outcome.
+func Agree(seed int, routeA func(mir.Program) Outcome, routeB func(mir.Program) Outcome) Report {
+	AgreeAt(seed, DefaultSize, routeA, routeB)
+}
+
+// AgreeAt runs routeA and routeB on Gen(seed, size) and compares their
+// outcomes. When they disagree, Report.Message includes the MIR text, both
+// outcomes, and the replay command.
+func AgreeAt(seed int, size int, routeA func(mir.Program) Outcome, routeB func(mir.Program) Outcome) Report {
+	let p = Gen(seed, size)
+	let a = routeA(p)
+	let b = routeB(p)
+	let replay = ReplayCommand(seed, size)
+	if SameOutcome(a, b) {
+		return Report{Ok: true, Seed: seed, Size: size, A: a, B: b, Mir: "", Replay: replay, Message: ""}
+	}
+	let mirText = Format(p)
+	let msg = "seed=\(seed) size=\(size) disagree\nrouteA: \(FormatOutcome(a))\nrouteB: \(FormatOutcome(b))\nreplay: \(replay)\n--- mir ---\n\(mirText)"
+	Report{Ok: false, Seed: seed, Size: size, A: a, B: b, Mir: mirText, Replay: replay, Message: msg}
+}
+
+// AgreeShrunk runs AgreeAt and, on disagreement, shrinks the failing program
+// by op removal before formatting the report.
+func AgreeShrunk(seed int, size int, routeA func(mir.Program) Outcome, routeB func(mir.Program) Outcome) Report {
+	let p = Gen(seed, size)
+	let a = routeA(p)
+	let b = routeB(p)
+	let replay = ReplayCommand(seed, size)
+	if SameOutcome(a, b) {
+		return Report{Ok: true, Seed: seed, Size: size, A: a, B: b, Mir: "", Replay: replay, Message: ""}
+	}
+	let shrunk = Shrink(p, func(cand mir.Program) bool { !SameOutcome(routeA(cand), routeB(cand)) })
+	let sa = routeA(shrunk)
+	let sb = routeB(shrunk)
+	let mirText = Format(shrunk)
+	let msg = "seed=\(seed) size=\(size) disagree (shrunk \(CountOps(p)) -> \(CountOps(shrunk)) ops)\nrouteA: \(FormatOutcome(sa))\nrouteB: \(FormatOutcome(sb))\nreplay: \(replay)\n--- mir ---\n\(mirText)"
+	Report{Ok: false, Seed: seed, Size: size, A: sa, B: sb, Mir: mirText, Replay: replay, Message: msg}
+}
+
+// GeneratedProgramsVerifyAndRunDeterministically: across 1,000 seeds, every
+// generated program passes Verify, satisfies CLIR's three liveness rules
+// (zero dead locals, bounded def-use chain depth, values live across calls
+// whenever calls exist), and ends on the interpreter with a value or a named
+// defect, identical twice.
+law GeneratedProgramsVerifyAndRunDeterministically() {
+	let mut values = 0
+	let mut defects = 0
+	let mut withLiveAcross = 0
+	for seed in 0..1000 {
+		let size = 4 + (seed % 7)
+		let p = Gen(seed, size)
+		let errs = Verify(p)
+		if errs.Len() > 0 {
+			Unreachable("seed \(seed) failed Verify: \(errs[0])\n\(Format(p))")
+		}
+		let live = LivenessStats(p)
+		if live.DeadLocals != 0 || live.MaxDefUseDepth < 4 || (p.Funcs.Len() > 1 && live.LiveAcrossCalls < 2) {
+			Unreachable("seed \(seed) violated CLIR liveness: dead=\(live.DeadLocals) depth=\(live.MaxDefUseDepth) acrossCalls=\(live.LiveAcrossCalls)\n\(Format(p))")
+		}
+		if live.LiveAcrossCalls >= 2 {
+			withLiveAcross = withLiveAcross + 1
+		}
+		let rep = AgreeAt(seed, size, RunInterp, RunInterp)
+		if !rep.Ok {
+			Unreachable(rep.Message)
+		}
+		if rep.A.Kind == interp.RValue {
+			values = values + 1
+		} else if rep.A.Kind == interp.RDefect && IsNamedDefect(rep.A.Msg) {
+			defects = defects + 1
+		} else {
+			Unreachable("seed \(seed) ended with unexpected outcome: \(FormatOutcome(rep.A))\n\(Format(p))")
+		}
+	}
+	values > 0 && defects > 0 && withLiveAcross > 0
+}
+
+// AgreeReportsDisagreementWithMirAndReplay: when two routes disagree on a
+// seed, Agree reports Ok == false with the MIR text, both outcomes, and the
+// replay command.
+law AgreeReportsDisagreementWithMirAndReplay() {
+	let bogus = func(p mir.Program) Outcome {
+		let o = RunInterp(p)
+		Outcome{..o, Value: o.Value + "!"}
+	}
+	let rep = Agree(3, RunInterp, bogus)
+	!rep.Ok && strings.Contains(rep.Message, "func[") && strings.Contains(rep.Message, "routeA:") && strings.Contains(rep.Message, "routeB:") && strings.Contains(rep.Message, rep.Replay)
+}
