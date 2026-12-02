@@ -36,8 +36,16 @@ func Check(root string, std string, targets []string) load.Program fails fromche
 }
 
 // Compile is the mir program of the package rootPath's function entry
-// (and everything it calls), checked from root as Check does.
+// (and everything it calls), checked from root as Check does, its
+// externs bound by std's native.externs.
 func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files {
 	let p = try Check(root, std, targets)
-	try fromcheck.Program(p, rootPath, entry)
+	// The extern table: std's native.externs (none without std).
+	let text = if std == "" { "" } else {
+		fs.Files.ReadFile(std + "/native.externs") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
+		}
+	}
+	try fromcheck.Program(p, rootPath, entry, try fromcheck.Rows(text))
 }

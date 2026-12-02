@@ -1,0 +1,19 @@
+import exec
+import fs
+import os
+
+let onNativeHost = context needs os.TestAmbient {
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// NativeEmitAgreesWithInterpOn1000Seeds: runs compiler/nb2/interp against
+// compiler/nb2/emit.Executable on 1,000 generated seeds (no Go binary built;
+// emit.Executable writes the ELF64 image in process and each judged binary
+// runs under prlimit --as=268435456). Refusals count as not judged, never
+// agreement; every judged seed must agree.
+test NativeEmitAgreesWithInterpOn1000Seeds {
+	let sum = with onNativeHost { CompareNative(1000) }
+	assert sum.Total == 1000 && sum.Judged > 0 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Judged+sum.Refused == sum.Total && sum.Disagreed == 0
+}

@@ -13,12 +13,16 @@
 
 // IsTerm is whether i ends a block.
 func IsTerm(i Ins) bool {
-	i.Op == OJump || i.Op == OBranch || i.Op == ORet || i.Op == OFail || i.Op == ODefect || i.Op == OCall && i.B >= 0
+	i.Op == OJump || i.Op == OBranch || i.Op == ORet || i.Op == OFail || i.Op == ODefect || twoExit(i)
 }
+
+// twoExit is whether i is a call that can fail (OCall, or POLY's
+// OCallClo): it ends its block, to K on success and B on failure.
+func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo) && i.B >= 0 }
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
@@ -30,7 +34,7 @@ func readsB(op uint8) bool {
 func readsC(op uint8) bool { op == OSub || op == OMapPut || op == OBytesAppendFrom }
 
 // readsXs is whether op's Xs are locals it reads.
-func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit }
+func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo }
 
 // updates is whether op updates a record or slice in place (pre-SSA: D
 // itself; SSA: the local C names).
@@ -64,7 +68,7 @@ func Defs(i Ins) []int {
 		return []int{}
 	}
 	let mut d = if i.D >= 0 { []int{i.D} } else { []int{} }
-	if i.Op == OCall && i.B >= 0 && i.C >= 0 {
+	if twoExit(i) && i.C >= 0 {
 		d = d.Append(i.C)
 	}
 	d
@@ -78,7 +82,7 @@ func Succs(i Ins) []int {
 	if i.Op == OBranch {
 		return []int{i.B, i.C}
 	}
-	if i.Op == OCall && i.B >= 0 {
+	if twoExit(i) {
 		return []int{i.K, i.B}
 	}
 	[]int{}
@@ -103,7 +107,7 @@ func normalize(f Func) Func {
 			open = true
 		} else if !open {
 			continue
-		} else if x.Op == OCall && x.B >= 0 {
+		} else if twoExit(x) {
 			if i+1 < f.Code.Len() && f.Code[i+1].Op == OLabel {
 				code = code.Append(Ins{..x, K: f.Code[i+1].A})
 				open = false
@@ -179,7 +183,7 @@ func liveIns(f Func, bs []Block, at []int) [][]bool {
 				let into = if l >= 0 && l < at.Len() && at[l] >= 0 { live[at[l]] } else { boolsOf(n) }
 				for x in 0..n {
 					if into[x] {
-						let killed = t.Op == OCall && (k == 0 && x == t.D || k == 1 && x == t.C)
+						let killed = twoExit(t) && (k == 0 && x == t.D || k == 1 && x == t.C)
 						if !killed {
 							s[x] = true
 						}
@@ -189,7 +193,7 @@ func liveIns(f Func, bs []Block, at []int) [][]bool {
 			let mut i = blk.End - 1
 			for i >= blk.Start {
 				let ins = f.Code[i]
-				if !(ins.Op == OCall && ins.B >= 0) {
+				if !(twoExit(ins)) {
 					for d in Defs(ins) {
 						s[d] = false
 					}
@@ -314,7 +318,7 @@ func ToSSA(f Func) Func {
 			let mut r = renameUses(x, cur)
 			let mut a = []int{}
 			let mut e2 = []int{}
-			if x.Op == OCall && x.B >= 0 {
+			if twoExit(x) {
 				let d = if x.D >= 0 { locals.Len() } else { -1 }
 				if x.D >= 0 {
 					locals = locals.Append(g.Locals[x.D])

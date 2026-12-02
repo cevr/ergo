@@ -982,10 +982,150 @@ func buildMidFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int) 
 	}
 }
 
+func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allowDefect bool, wantStr bool) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	if wantStr {
+		let s0 = emitStr(&fg, nextN(r, 6))
+		let s1 = emitStr(&fg, nextN(r, 6))
+		let bImm = emitConst(&fg, mir.TBool, nextN(r, 2))
+		let bStack = addLocal(&fg, mir.TBool)
+		let b0 = emitConst(&fg, mir.TBool, nextN(r, 2))
+		let b1 = emitConst(&fg, mir.TBool, nextN(r, 2))
+		emitMoveTo(&fg, bStack, b0)
+		emitMoveTo(&fg, bStack, b1)
+
+		let mid = addLocal(&fg, mir.TString)
+		let lA = newLbl(&fg)
+		let lB = newLbl(&fg)
+		let lJ1 = newLbl(&fg)
+		emitBranch(&fg, bImm, lA, lB)
+		emitLabel(&fg, lA)
+		emitMoveTo(&fg, mid, s0)
+		emitJump(&fg, lJ1)
+		emitLabel(&fg, lB)
+		emitMoveTo(&fg, mid, s1)
+		emitLabel(&fg, lJ1)
+
+		let out = addLocal(&fg, mir.TString)
+		let lC = newLbl(&fg)
+		let lD = newLbl(&fg)
+		let lJ2 = newLbl(&fg)
+		emitBranch(&fg, bStack, lC, lD)
+		emitLabel(&fg, lC)
+		if allowDefect {
+			emitIns(&fg, insOf(mir.ODefect, -1, 6, -1, -1))
+		} else {
+			let s2 = emitStr(&fg, nextN(r, 6))
+			emitMoveTo(&fg, out, s2)
+			emitJump(&fg, lJ2)
+		}
+		emitLabel(&fg, lD)
+		emitMoveTo(&fg, out, mid)
+		emitLabel(&fg, lJ2)
+
+		let mut cur = out
+		let hops = if size/2 < 3 { 3 } else { size / 2 }
+		for _ in 0..hops {
+			let nxt = addLocal(&fg, mir.TString)
+			emitMoveTo(&fg, nxt, cur)
+			cur = nxt
+		}
+		markUse(&fg, cur)
+		emitIns(&fg, insOf(mir.ORet, -1, cur, -1, -1))
+		return mir.Func{
+			Name:    "fuzz.main",
+			Params:  1,
+			Locals:  fg.locals,
+			Result:  mir.TString,
+			Fails:   []int{},
+			Code:    fg.code,
+			Labels:  fg.labels,
+			MutArgs: []bool{false},
+			SSA: false,
+			LabelParams: [][]int{},
+			EdgeA: [][]int{},
+			EdgeB: [][]int{},
+		}
+	}
+
+	let edges = []int{0, 1, -1, 7, -42, 255, -128, 32767, -32768, 1000000007, -1000000009, 9223372036854775807, -9223372036854775807 - 1}
+	let v1 = if nextN(r, 3) == 0 {
+		emitConst(&fg, mir.TInt, edges[nextN(r, edges.Len())])
+	} else {
+		emitConst(&fg, mir.TInt, nextSigned(r, 500000000))
+	}
+	let bImm = emitConst(&fg, mir.TBool, nextN(r, 2))
+	let bStack = addLocal(&fg, mir.TBool)
+	let b0 = emitConst(&fg, mir.TBool, nextN(r, 2))
+	let b1 = emitConst(&fg, mir.TBool, nextN(r, 2))
+	emitMoveTo(&fg, bStack, b0)
+	emitMoveTo(&fg, bStack, b1)
+
+	let mid = addLocal(&fg, mir.TInt)
+	let lA = newLbl(&fg)
+	let lB = newLbl(&fg)
+	let lJ1 = newLbl(&fg)
+	emitBranch(&fg, bImm, lA, lB)
+	emitLabel(&fg, lA)
+	emitMoveTo(&fg, mid, argc)
+	emitJump(&fg, lJ1)
+	emitLabel(&fg, lB)
+	emitMoveTo(&fg, mid, v1)
+	emitLabel(&fg, lJ1)
+
+	let out = addLocal(&fg, mir.TInt)
+	let lC = newLbl(&fg)
+	let lD = newLbl(&fg)
+	let lJ2 = newLbl(&fg)
+	emitBranch(&fg, bStack, lC, lD)
+	emitLabel(&fg, lC)
+	if allowDefect {
+		emitIns(&fg, insOf(mir.ODefect, -1, 6, -1, -1))
+	} else {
+		let v2 = if nextN(r, 3) == 0 {
+			emitConst(&fg, mir.TInt, edges[nextN(r, edges.Len())])
+		} else {
+			emitConst(&fg, mir.TInt, nextSigned(r, 500000000))
+		}
+		emitMoveTo(&fg, out, v2)
+		emitJump(&fg, lJ2)
+	}
+	emitLabel(&fg, lD)
+	emitMoveTo(&fg, out, mid)
+	emitLabel(&fg, lJ2)
+
+	let mut cur = out
+	let hops = if size/2 < 3 { 3 } else { size / 2 }
+	for _ in 0..hops {
+		let nxt = addLocal(&fg, mir.TInt)
+		emitMoveTo(&fg, nxt, cur)
+		cur = nxt
+	}
+	markUse(&fg, cur)
+	emitIns(&fg, insOf(mir.ORet, -1, cur, -1, -1))
+	mir.Func{
+		Name:    "fuzz.main",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+	}
+}
+
 func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allowDefect bool) mir.Func {
 	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
 	let widths = allIntWidths(ts)
-	let seedA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let kA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let seedA = emitBin(&fg, mir.BAdd, kA, argc)
 	let seedB = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
 	let wIdx0 = nextN(r, widths.Len())
 	let wIdx1 = (wIdx0 + 1 + nextN(r, widths.Len()-1)) % widths.Len()
@@ -1014,13 +1154,13 @@ func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
 		Name:    "fuzz.main",
-		Params:  0,
+		Params:  1,
 		Locals:  fg.locals,
 		Result:  mir.TInt,
 		Fails:   []int{},
 		Code:    fg.code,
 		Labels:  fg.labels,
-		MutArgs: []bool{},
+		MutArgs: []bool{false},
 		SSA: false,
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
@@ -1030,8 +1170,10 @@ func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 
 func buildCoreCallsMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int, allowDefect bool) mir.Func {
 	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
 	let widths = allIntWidths(ts)
-	let seedA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let kA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let seedA = emitBin(&fg, mir.BAdd, kA, argc)
 	let seedB = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
 	let wIdx0 = nextN(r, widths.Len())
 	let chain0 = emitWidthChain(&fg, r, widths[wIdx0], seedA, size/2+2)
@@ -1055,13 +1197,13 @@ func buildCoreCallsMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leaf
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
 		Name:    "fuzz.main",
-		Params:  0,
+		Params:  1,
 		Locals:  fg.locals,
 		Result:  mir.TInt,
 		Fails:   []int{},
 		Code:    fg.code,
 		Labels:  fg.labels,
-		MutArgs: []bool{},
+		MutArgs: []bool{false},
 		SSA: false,
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
@@ -1071,8 +1213,10 @@ func buildCoreCallsMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leaf
 
 func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int, tier int, allowDefect bool) mir.Func {
 	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
 	let widths = allIntWidths(ts)
-	let seedA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let kA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let seedA = emitBin(&fg, mir.BAdd, kA, argc)
 	let seedB = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
 
 	let wIdx0 = nextN(r, widths.Len())
@@ -1122,10 +1266,10 @@ func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int,
 	let cross2 = emitBin(&fg, mir.BAdd, cross1, liveBefore2)
 	let looped = emitBoundedLoop(&fg, r, cross2, rLeaf, 5)
 	let mut sink = looped
-	if tier == 3 {
+	if tier == 4 {
 		let seqMap = emitSeqAndMap(&fg, r, looped, cross2)
 		sink = emitBin(&fg, mir.BSub, seqMap, looped)
-	} else if tier == 4 {
+	} else if tier == 5 {
 		let flt = emitFloatSection(&fg, r, looped)
 		let seqMap = emitSeqAndMap(&fg, r, looped, flt)
 		sink = emitBin(&fg, mir.BSub, seqMap, flt)
@@ -1139,13 +1283,13 @@ func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int,
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
 		Name:    "fuzz.main",
-		Params:  0,
+		Params:  1,
 		Locals:  fg.locals,
 		Result:  mir.TInt,
 		Fails:   []int{},
 		Code:    fg.code,
 		Labels:  fg.labels,
-		MutArgs: []bool{},
+		MutArgs: []bool{false},
 		SSA: false,
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
@@ -1189,22 +1333,27 @@ func buildScalarLeafFunc(tab mir.Table, ts typeset, r mut rng, size int) (mir.Fu
 // exercising scalar arithmetic at every width, compares, branches, bounded
 // loops, multi-function calls (including fallible calls), records, unions,
 // slices, strings/bytes, maps, and controlled runtime defects under CLIR's
-// three liveness rules. Seeds rotate across five feature tiers so emitters
-// bringing up core ops first can judge a slice of the corpus honestly while
-// refusing unimplemented families.
+// three liveness rules. Seeds rotate across six feature tiers (starting from
+// emit's core const/str/move/branch/defect subset through full maps/floats)
+// with entry signature Main(argc int) int|string matching compiler/nb2/emit.
 func Gen(seed int, size int) mir.Program {
 	let sz = if size < 2 { 2 } else if size > 24 { 24 } else { size }
 	let mut r = newRng(seed)
 	let mut tab = mir.NewTable()
 	let ts = buildTypes(&tab)
 	let allowDefect = nextN(&r, 8) == 0
-	let tier = ((seed % 5) + 5) % 5
-	let strs = []string{"alpha", "beta", "gamma", "", "ab", "fuzz"}
+	let tier = ((seed % 6) + 6) % 6
+	let strs = []string{"alpha", "beta", "gamma", "", "ab", "fuzz", "panic: runtime error: fuzz defect"}
 	if tier == 0 {
-		let f0 = buildCoreOnlyMainFunc(tab, ts, &r, sz, allowDefect)
+		let wantStr = (((seed/6)%2)+2)%2 == 1
+		let f0 = buildEmitCoreMainFunc(tab, ts, &r, sz, allowDefect, wantStr)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
 	if tier == 1 {
+		let f0 = buildCoreOnlyMainFunc(tab, ts, &r, sz, allowDefect)
+		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
+	}
+	if tier == 2 {
 		let (f0, leafP1Ty) = buildScalarLeafFunc(tab, ts, &r, sz)
 		let f1 = buildCoreCallsMainFunc(tab, ts, &r, sz, leafP1Ty, allowDefect)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0, f1}, Strs: strs, Entry: 1}

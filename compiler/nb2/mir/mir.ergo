@@ -146,7 +146,17 @@ let OExt = uint8(161)
 let OFuncRef = uint8(162)
 let OCallValue = uint8(163)
 // ops: CORE in Call (175..181, append only)
-// ops: POLY in Call (182..193, append only)
+// ops: POLY (Call family, 182..193, append only)
+
+// OClosure D A Xs: a closure of function A over the locals Xs (its
+// captures, which A takes ahead of its own parameters).
+let OClosure = uint8(182)
+
+// OCallClo D A Xs: a call of the function value A (a closure, or an
+// OFuncRef's function) with Xs after its captures; on a failure, its
+// index into the callee's set and value land in local C as the failure
+// union and control goes to label B (B < 0: the failure is unhandled).
+let OCallClo = uint8(183)
 // ops: SEQ in Call (194..199, append only)
 
 // Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
@@ -183,6 +193,8 @@ let OBytesText = uint8(133)
 let OBytesAppendStr = uint8(134)
 let OBytesAppendFrom = uint8(135)
 let OSliceGrow = uint8(136)
+
+
 
 // Binary operators (OBin's C).
 let BAdd = 1

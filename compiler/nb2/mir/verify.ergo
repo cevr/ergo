@@ -123,7 +123,7 @@ func Verify(p Program, fi int) []string {
 		for i in blk.Start..blk.End {
 			let x = f.Code[i]
 			let used = Uses(x)
-			let call = x.Op == OCall && x.B >= 0
+			let call = twoExit(x)
 			let ea = f.EdgeA[i]
 			let eb = f.EdgeB[i]
 			for u in used.Concat(ea).Concat(eb) {
