@@ -84,6 +84,18 @@
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
+    },
+    {
+      "name": "mir-shownname-assumes-a-package",
+      "origin": "wf10 NB2-SPIKE r11 (Landing 371 defect)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "ShownName",
+      "from": "\tlet root = if dot < 0 { \"\" } else { entry[0:dot] }\n",
+      "to": "\tlet root = entry[0:dot]\n",
+      "rule": "ShownName takes an entry with no package (a hand-built main) as having none, instead of slicing at -1.",
+      "killers": [
+        "compiler/nb2/mir:law:ShownNameTakesAnyEntry"
+      ]
     }
   ]
 }

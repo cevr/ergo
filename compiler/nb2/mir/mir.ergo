@@ -530,6 +530,14 @@ func Grown(cap int, need int) int {
 	c
 }
 
+// ShownNameTakesAnyEntry: a type of the entry's package shows bare and
+// any other qualified, and an entry with no package (a hand-built "main")
+// shows every package type qualified instead of failing.
+law ShownNameTakesAnyEntry() {
+	let miss = Type{Kind: KRecord, Name: "Miss", Size: 0, Align: 1, Width: 0, Fields: []Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "a/p.Miss"}
+	ShownName(miss, "a/p.main") == "Miss" && ShownName(miss, "b.main") == "p.Miss" && ShownName(miss, "main") == "p.Miss"
+}
+
 // FailsWithin is whether a function value of type from can be used as
 // one of type to: both function types of the same parameters and result,
 // every failure of from in to's failset (in any order). A call through
@@ -623,9 +631,11 @@ law BytesAreOneByteApart() {
 
 // ShownName (POLY) is the name a failure's text gives t, as the Go route's:
 // bare for a type of the package of the function entry (a Func's Name,
-// prog.main), else qualified by its package's name (fs.NotFound).
+// prog.main), else qualified by its package's name (fs.NotFound). An
+// entry with no package (a hand-built "main") has none of its own.
 func ShownName(t Type, entry string) string {
-	let root = entry[0:strings.LastIndex(entry, ".")]
+	let dot = strings.LastIndex(entry, ".")
+	let root = if dot < 0 { "" } else { entry[0:dot] }
 	let at = strings.Index(t.Key, "[")
 	let key = if at < 0 { t.Key } else { t.Key[0:at] }
 	if !strings.HasSuffix(key, "." + t.Name) {
