@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import compiler/nb2/rc
 import os
 
 // tAsm is a function body being built: its code and its locals' types.
@@ -200,5 +201,24 @@ test TransformLimitBelowOneIsGosDefect {
 		assert (s5, e5) == (2, "panic: tasks.Transform: limit -5 is less than 1\n")
 		let (s2, o2, e2) = try runNativeRt("tlimit2", limitProg(1), rt)
 		assert nativeObs(s2, o2, e2, false) == "int:2"
+	}
+}
+
+// TaskProgramsLeakNothingCounted runs taskEdges (closure members with
+// captures, Transform failing after the values it made) and taskUnion
+// counted (rc.Insert, LinkedRC with the leak check): each gives the plain
+// run's value and leaves no live block, so the runtime drops what a
+// failing Transform made and a capture is freed once.
+test TaskProgramsLeakNothingCounted {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (s1, o1, e1) = try runNativeRC("rc_taskedges", rc.Insert(taskEdges()), rt, true)
+		assert nativeObs(s1, o1, e1, false) == "int:2030321155006001"
+		let (s2, o2, e2) = try runNativeRC("rc_taskunion", rc.Insert(taskUnion()), rt, true)
+		assert nativeObs(s2, o2, e2, false) == "int:207207"
 	}
 }
