@@ -17,14 +17,16 @@ import strings
 // checker's result in, an executable or a test run out.
 type Backend {
 	// Build is the executable image of the program prog checked, whose
-	// main package has import path root.
-	Build(prog load.Program, root string) string fails Refused,
+	// main package has import path root, lowered with externs (std's
+	// native.externs text; empty when no std externs are present) and
+	// linked with compiler/nativert's prebuilt freestanding runtime.
+	Build(prog load.Program, root string, externs string) string fails Refused,
 	// Test runs the tests and laws of the package root of prog.
 	Test(prog load.Program, root string) Tested fails Refused,
 
 	// RefusesWithAReason: a refusal always says why.
 	law RefusesWithAReason(root string) {
-		Build(load.Program{Loaded: []expr.Dep{}, Units: []int{}}, root) catch {
+		Build(load.Program{Loaded: []expr.Dep{}, Units: []int{}}, root, "") catch {
 		case Refused as r:
 			return r.Why != ""
 		}
@@ -44,30 +46,41 @@ type Tested { Output string, Passed bool }
 // crashes and never falls back to Go.
 type Direct {} implements Backend
 
-// Build lowers prog from root's main (or Main) through fromcheck and
-// emits a native ELF64 executable through emit.
-func Build(d Direct, prog load.Program, root string) string fails Refused {
-	buildDirect(prog, root)
+// Build lowers prog from root's main (or Main) through fromcheck with
+// externs (std/native.externs text) and emits + links a native ELF64
+// executable with compiler/nativert's prebuilt freestanding runtime.
+func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
+	buildDirect(prog, root, externs)
 }
 
-func buildDirect(prog load.Program, root string) string fails Refused {
+func buildDirect(prog load.Program, root string, externs string) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
 	}
 	let entry = entryFuncName(prog.Loaded[at])
 	if entry == "" {
-		let s = Gap(prog)
+		let s = GapWithExterns(prog, externs)
 		let missing = Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no func main or Main in \(root)"}
 		return Refused{FormatRefusalList([]Refusal{missing}, s)}
 	}
-	let mp = fromcheck.Program(prog, root, entry, []nativert.Row{}) catch {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			let s = Gap(prog)
+			let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+			return Refused{FormatRefusalList([]Refusal{top}, s)}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mp = fromcheck.Program(prog, root, entry, rows) catch {
 	case fromcheck.Refused as r:
-		let s = Gap(prog)
+		let s = GapWithExterns(prog, externs)
 		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
 		return Refused{FormatRefusalList([]Refusal{top}, s)}
 	}
-	let image = emit.Executable(mp) catch {
+	let image = emit.Linked(mp, nativert.PrebuiltLinuxAmd64()) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}
@@ -90,7 +103,7 @@ func Test(d Direct, prog load.Program, root string) Tested fails Refused {
 type Unlinked {} implements Backend
 
 // Build refuses: nb2 is not linked.
-func Build(u Unlinked, prog load.Program, root string) string fails Refused {
+func Build(u Unlinked, prog load.Program, root string, externs string) string fails Refused {
 	Refused{notLinked}
 }
 
