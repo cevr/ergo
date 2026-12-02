@@ -257,7 +257,7 @@ func buildEmitLinkedCallsProgram(tab mut mir.Table, ts typeset, strs []string, r
 	markUse(&fg, finalOut)
 	emitIns(&fg, insOf(mir.ORet, -1, finalOut, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fSeventh, fMakeBig, fFall, fClo, fMain}, Strs: strs, Entry: 4}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fSeventh, fMakeBig, fFall, fClo, fMain}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
 }
 
 func buildEmitLinkedSeqMapsProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, allowDefect bool, wantStr bool) mir.Program {
@@ -543,7 +543,7 @@ func buildEmitLinkedSeqMapsProgram(tab mut mir.Table, ts typeset, strs []string,
 		markUse(&fg, outS)
 		emitIns(&fg, insOf(mir.ORet, -1, outS, -1, -1))
 		let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TString, []int{}, fg.code, fg.labels, []bool{false})
-		return mir.Program{Types: *tab, Funcs: []mir.Func{fMain}, Strs: strs, Entry: 0}
+		return mir.Program{Types: *tab, Funcs: []mir.Func{fMain}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 	}
 
 	let r0 = emitSelect(&fg, eqPk01, m0Get, m2Val, mir.TInt)
@@ -554,5 +554,5 @@ func buildEmitLinkedSeqMapsProgram(tab mut mir.Table, ts typeset, strs []string,
 	markUse(&fg, out)
 	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fMain}, Strs: strs, Entry: 0}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fMain}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
