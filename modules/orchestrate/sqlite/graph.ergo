@@ -64,6 +64,16 @@ func meetUnitEdgesTx(key orchestrate.UnitKey, status orchestrate.UnitStatus, at 
 
 func applyGraphEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs sql.Tx {
 	match ev {
+	case orchestrate.PlanningOpened as e:
+		let _ = try execTx(
+			"INSERT INTO units (repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at, kind) VALUES (?, ?, ?, ?, '[]', NULL, NULL, 'open', NULL, ?, ?, 'planning')",
+			[]sql.Value{sql.Text{e.Key.Repo}, sql.Text{e.Key.Run}, sql.Text{e.Key.ID}, sql.Text{e.Title}, sql.Text{e.At}, sql.Text{e.At}},
+		)
+	case orchestrate.ResultRecorded as e:
+		let _ = try execTx(
+			"UPDATE units SET result = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
+			[]sql.Value{sql.Text{e.Result}, sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
+		)
 	case orchestrate.UnitPlanned as e:
 		let _ = try execTx(
 			"UPDATE units SET law = ?, round = ?, phase = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",

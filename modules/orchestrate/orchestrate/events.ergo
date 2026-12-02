@@ -118,7 +118,7 @@ type RecordLedgerEvent {
 type IngestPlan { Repo string, Run string, Text string }
 
 // Command is the closed union of all pure orchestrate state-changing commands.
-type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand
+type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult
 
 // Envelope carries a Command together with all explicit caller context required for zero-I/O decisions.
 type Envelope { ID CommandID, Actor string, At string, Command Command }
@@ -203,7 +203,7 @@ type LandingRecorded { Landing Landing }
 type LedgerEventAppended { Event LedgerEvent }
 
 // Event is the closed union of all immutable domain events persisted by orchestrate.
-type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved
+type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded
 
 // Apply evolves State purely by one Event.
 func Apply(state State, ev Event) State {
@@ -226,6 +226,8 @@ func Apply(state State, ev Event) State {
 			Round:     0,
 			Phase:     PhaseNew,
 			Landed:    option.None,
+			Kind:      KindWork,
+			Result:    option.None,
 		}
 		State{..state, Units: state.Units.Put(e.Key, u)}
 	case ReceiptRecorded as e:
@@ -388,6 +390,10 @@ func Apply(state State, ev Event) State {
 		})
 	case SessionReported as e:
 		State{..state, Sessions: state.Sessions.Put(e.Session.ID, e.Session)}
+	case PlanningOpened as e:
+		applyPlanningOpened(state, e)
+	case ResultRecorded as e:
+		applyResultRecorded(state, e)
 	case UnitPlanned as e:
 		match state.Units.Get(e.Unit) {
 		case option.Some[Unit] as cur:
@@ -490,7 +496,7 @@ law ReplayMatchesIncremental(steps []int) {
 }
 
 func generatedEnvelope(index int, code int) Envelope {
-	let kind = ((code % 29) + 29) % 29
+	let kind = ((code % 31) + 31) % 31
 	let slot = (((code / 29) % 3) + 3) % 3
 	let id = CommandID("gen-\(index)")
 	let at = time.Format(time.Unix(int64(1795478400+index*30), 0), time.RFC3339)
@@ -568,6 +574,10 @@ func generatedEnvelope(index int, code int) Envelope {
 		MeetDueEdges{Repo: "repo", Run: runName}
 	case 27:
 		ObserveLand{Unit: key, Head: head, Commit: "m-\(slot)"}
+	case 28:
+		OpenPlanning{Key: key, Title: "Plan \(slot)"}
+	case 29:
+		RecordResult{Unit: key, Result: "docs/plan-\(slot).md"}
 	case _:
 		TransferUnit{Unit: key, To: "actor-\((slot + 1) % 3)"}
 	}

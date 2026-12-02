@@ -124,6 +124,12 @@ cli landing-record -repo string | input.Repo (string) (required)
 cli landing-record -run string | input.Run (string) (required)
 cli landing-record -summary string | input.Summary (string) (required)
 cli landing-record -tips string | input.Tips ([]string) (repeated)
+cli planning-open -actor string | input.Actor (string) (required)
+cli planning-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli planning-open -id string | input.ID (string) (required)
+cli planning-open -repo string | input.Repo (string) (required)
+cli planning-open -run string | input.Run (string) (required)
+cli planning-open -title string | input.Title (string) (required)
 cli query -limit int | input.Limit (json.Optional[int]) (optional)
 cli query -sql string | input.SQL (string) (required)
 cli question-answer -actor string | input.Actor (string) (required)
@@ -242,6 +248,12 @@ cli unit-plan -phase string | input.Phase (json.Optional[string]) (optional)
 cli unit-plan -repo string | input.Repo (string) (required)
 cli unit-plan -round int | input.Round (json.Optional[int]) (optional)
 cli unit-plan -run string | input.Run (string) (required)
+cli unit-result -actor string | input.Actor (string) (required)
+cli unit-result -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-result -id string | input.ID (string) (required)
+cli unit-result -repo string | input.Repo (string) (required)
+cli unit-result -result string | input.Result (string) (required)
+cli unit-result -run string | input.Run (string) (required)
 cli unit-state -id string | input.ID (string) (required)
 cli unit-state -repo string | input.Repo (string) (required)
 cli unit-state -run string | input.Run (string) (required)
@@ -380,6 +392,12 @@ mcp landing-record repo {"type":"string"} required
 mcp landing-record run {"type":"string"} required
 mcp landing-record summary {"type":"string"} required
 mcp landing-record tips {"type":"array","items":{"type":"string"}} required
+mcp planning-open actor {"type":"string"} required
+mcp planning-open commandID {"type":"string"} required
+mcp planning-open id {"type":"string"} required
+mcp planning-open repo {"type":"string"} required
+mcp planning-open run {"type":"string"} required
+mcp planning-open title {"type":"string"} required
 mcp query limit {"type":"integer"}
 mcp query sql {"type":"string"} required
 mcp question-answer actor {"type":"string"} required
@@ -498,6 +516,12 @@ mcp unit-plan phase {"type":"string"}
 mcp unit-plan repo {"type":"string"} required
 mcp unit-plan round {"type":"integer"}
 mcp unit-plan run {"type":"string"} required
+mcp unit-result actor {"type":"string"} required
+mcp unit-result commandID {"type":"string"} required
+mcp unit-result id {"type":"string"} required
+mcp unit-result repo {"type":"string"} required
+mcp unit-result result {"type":"string"} required
+mcp unit-result run {"type":"string"} required
 mcp unit-state id {"type":"string"} required
 mcp unit-state repo {"type":"string"} required
 mcp unit-state run {"type":"string"} required
@@ -755,6 +779,12 @@ out session-report $.ended.value string
 out session-report $.file object
 out session-report $.file._tag string
 out session-report $.file.value string
+out session-report $.firstStart object
+out session-report $.firstStart._tag string
+out session-report $.firstStart.value string
+out session-report $.harness object
+out session-report $.harness._tag string
+out session-report $.harnessRev number
 out session-report $.head object
 out session-report $.head._tag string
 out session-report $.head.value string
@@ -821,6 +851,8 @@ out unit-accept $.key object
 out unit-accept $.key.id string
 out unit-accept $.key.repo string
 out unit-accept $.key.run string
+out unit-accept $.kind object
+out unit-accept $.kind._tag string
 out unit-accept $.landed object
 out unit-accept $.landed._tag string
 out unit-accept $.lane object
@@ -833,6 +865,8 @@ out unit-accept $.phase object
 out unit-accept $.phase._tag string
 out unit-accept $.requires array
 out unit-accept $.requires[] string
+out unit-accept $.result object
+out unit-accept $.result._tag string
 out unit-accept $.round number
 out unit-accept $.status object
 out unit-accept $.status._tag string
@@ -850,6 +884,8 @@ out unit-land $.key object
 out unit-land $.key.id string
 out unit-land $.key.repo string
 out unit-land $.key.run string
+out unit-land $.kind object
+out unit-land $.kind._tag string
 out unit-land $.landed object
 out unit-land $.landed._tag string
 out unit-land $.lane object
@@ -862,6 +898,8 @@ out unit-land $.phase object
 out unit-land $.phase._tag string
 out unit-land $.requires array
 out unit-land $.requires[] string
+out unit-land $.result object
+out unit-land $.result._tag string
 out unit-land $.round number
 out unit-land $.status object
 out unit-land $.status._tag string
@@ -878,6 +916,8 @@ out unit-landed-observed $.key object
 out unit-landed-observed $.key.id string
 out unit-landed-observed $.key.repo string
 out unit-landed-observed $.key.run string
+out unit-landed-observed $.kind object
+out unit-landed-observed $.kind._tag string
 out unit-landed-observed $.landed object
 out unit-landed-observed $.landed._tag string
 out unit-landed-observed $.landed.value string
@@ -891,6 +931,8 @@ out unit-landed-observed $.phase object
 out unit-landed-observed $.phase._tag string
 out unit-landed-observed $.requires array
 out unit-landed-observed $.requires[] string
+out unit-landed-observed $.result object
+out unit-landed-observed $.result._tag string
 out unit-landed-observed $.round number
 out unit-landed-observed $.status object
 out unit-landed-observed $.status._tag string
@@ -907,6 +949,8 @@ out unit-open $.key object
 out unit-open $.key.id string
 out unit-open $.key.repo string
 out unit-open $.key.run string
+out unit-open $.kind object
+out unit-open $.kind._tag string
 out unit-open $.landed object
 out unit-open $.landed._tag string
 out unit-open $.lane object
@@ -919,6 +963,8 @@ out unit-open $.phase object
 out unit-open $.phase._tag string
 out unit-open $.requires array
 out unit-open $.requires[] string
+out unit-open $.result object
+out unit-open $.result._tag string
 out unit-open $.round number
 out unit-open $.status object
 out unit-open $.status._tag string
@@ -934,6 +980,8 @@ out unit-plan $.key object
 out unit-plan $.key.id string
 out unit-plan $.key.repo string
 out unit-plan $.key.run string
+out unit-plan $.kind object
+out unit-plan $.kind._tag string
 out unit-plan $.landed object
 out unit-plan $.landed._tag string
 out unit-plan $.lane object
@@ -946,6 +994,8 @@ out unit-plan $.phase object
 out unit-plan $.phase._tag string
 out unit-plan $.requires array
 out unit-plan $.requires[] string
+out unit-plan $.result object
+out unit-plan $.result._tag string
 out unit-plan $.round number
 out unit-plan $.status object
 out unit-plan $.status._tag string

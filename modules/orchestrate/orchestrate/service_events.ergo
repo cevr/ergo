@@ -321,6 +321,10 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 			"global"
 		}
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, repo, run, "session-reported", s.Unit, "session \(s.ID) reported at rev \(s.Rev)", "ledger", "")}
+	case PlanningOpened as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Key.Repo, e.Key.Run, "planning-opened", option.Some[string]{e.Key.ID}, "planning unit \(e.Key.ID) opened: \(e.Title)", "ledger", e.At)}
+	case ResultRecorded as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "result-recorded", option.Some[string]{e.Unit.ID}, "result \(e.Result)", "ledger", e.At)}
 	case UnitPlanned as e:
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "unit-planned", option.Some[string]{e.Unit.ID}, "round \(e.Round), phase \(UnitPhaseName(e.Phase))", "ledger", e.At)}
 	case RunWasSet as e:

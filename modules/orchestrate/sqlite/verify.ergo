@@ -233,7 +233,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		}
 	case option.None:
 	}
-	let kind = ((code % 21) + 21) % 21
+	let kind = ((code % 23) + 23) % 23
 	let slot = (((code / 21) % 3) + 3) % 3
 	let id = orchestrate.CommandID("agree-\(index)")
 	let at = time.Unix(int64(1795482000+index*20), 0).Format(time.RFC3339)
@@ -291,6 +291,10 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 19:
 		let planText = "- 2026-11-26T10:00:0\(slot)Z RULED (Rule \(slot)): keep clean.\nMAIN MOVED 2026-11-26T10:01:0\(slot)Z: main = 1234ab\(slot)0 (Landing \(slot + 10), group g\(slot)). Tips: U-\(slot)\n- 2026-11-26T10:02:0\(slot)Z DISPATCHED (Worker) U-\(slot): run\n"
 		orchestrate.IngestPlan{Repo: "repo", Run: "agree", Text: planText}
+	case 20:
+		orchestrate.OpenPlanning{Key: key, Title: "Plan \(slot)"}
+	case 21:
+		orchestrate.RecordResult{Unit: key, Result: "docs/plan-\(slot).md"}
 	case _:
 		orchestrate.RecordReceipt{Unit: key, Kind: "gate", Command: "go vet", Head: head, ExitCode: 0, ExitLines: "ok"}
 	}
