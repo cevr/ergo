@@ -83,8 +83,12 @@ BEGIN {
 	kfound = 0
 	kf_interp = 0
 	kf_native = 0
+	kf_rc_leak = 0
+	kf_rc_crash = 0
 	disagree = 0
 	ndisagree = 0
+	rc_leak = 0
+	rc_crash = 0
 	stale = 0
 }
 /^FOUND / {
@@ -97,6 +101,10 @@ BEGIN {
 		kfound++
 		if (route == "interp") kf_interp++
 		else if (route == "native") kf_native++
+		else if (route == "rc-native") {
+			if (index($0, "rc native leak:") > 0) kf_rc_leak++
+			else kf_rc_crash++
+		}
 		printf "KNOWN FOUND %s %s (%s)\n", name, route, kf[key]
 		next
 	}
@@ -117,6 +125,16 @@ BEGIN {
 	printf "native laws holds %s refused %s disagree %d of %s\n", $4, $6, nd, $10
 	next
 }
+/^rc native laws holds / {
+	rl = $7 - kf_rc_leak
+	if (rl < 0) rl = 0
+	rc_leak = rl
+	rcr = $9 - kf_rc_crash
+	if (rcr < 0) rcr = 0
+	rc_crash = rcr
+	printf "rc native laws holds %s leak %s crash %s refused %s of %s\n", $5, $7, $9, $11, $13
+	next
+}
 { print }
 END {
 	for (i = 1; i <= nkeys; i++) {
@@ -132,6 +150,6 @@ END {
 		}
 	}
 	printf "known found %d stale rows %d\n", kfound, stale
-	if (disagree > 0 || ndisagree > 0 || stale > 0) exit 1
+	if (disagree > 0 || ndisagree > 0 || rc_leak > 0 || rc_crash > 0 || stale > 0) exit 1
 }
 ' "$log"

@@ -748,8 +748,8 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 	}
 	let sum = laws.RunLoaded(loaded, opts)
 	io.Stdout.Print(if byCause { laws.FormatByCause(sum) } else { laws.FormatReport(sum) })
-	if sum.Disagree > 0 || sum.NativeDisagree > 0 {
-		return os.Exit{Code: 1, Message: ""}
+	if sum.Disagree > 0 || sum.NativeDisagree > 0 || sum.RCLeak > 0 || sum.RCCrash > 0 {
+		fail os.Exit{Code: 1, Message: ""}
 	}
 }
 
