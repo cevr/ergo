@@ -1,0 +1,223 @@
+// nb2run is nb2's interpreter as a route of the native oracle
+// (internal/selfhostcheck/testdata/native_routes.txt):
+//
+//	nb2run DIR [ARGS...]
+//
+// runs the program whose module is DIR (ergo.mod "module prog", the root
+// package's prog.ergo, each other package in its folder) as its executable
+// would, given ARGS: the checker's result lowered to mir
+// (compiler/nb2/fromcheck), put in SSA form and verified (mir.ToSSA,
+// mir.Verify), and run by mir's interpreter in both forms. An entry
+// Main(argc int) runs on argc = 1 + len(ARGS): an int result is the exit
+// status (its low byte), a string result is printed. A func main runs as
+// written: its output, a failure's report on standard error (os.Exit's
+// message and code, else "error: " and the failure's text, status 1), a
+// defect's "panic: " line with status 2. What nb2 cannot lower it refuses:
+// status 1 and "refused: WHY" on standard error. When the SSA form does
+// not verify or does not run as the plain form does, it says so on
+// standard error with status 3 (a fault of nb2, never a refusal).
+// std is the folder "std" in DIR or a folder above it, else above the
+// working folder.
+
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import filepath
+import fs
+import io
+import os
+import strings
+import go goos os
+
+func refuse(why string) needs io.Stderr | go.Foreign {
+	io.Stderr.Eprint("refused: " + why + "\n")
+	goos.Exit(1)
+}
+
+func fault(why string) needs io.Stderr | go.Foreign {
+	io.Stderr.Eprint("nb2: " + why + "\n")
+	goos.Exit(3)
+}
+
+// stdAbove is the folder std in from or a folder above it ("": none).
+func stdAbove(from string) string needs fs.Files {
+	let mut cur = filepath.Clean(from)
+	for true {
+		let cand = filepath.Join([]string{cur, "std"})
+		let st = fs.Files.Stat(cand) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		if st.Dir {
+			return cand
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+	""
+}
+
+// packages is "." and each folder under dir that holds a prog.ergo,
+// relative to dir.
+func packages(dir string, rel string) []string needs fs.Files {
+	let mut out = []string{}
+	let here = if rel == "." { dir } else { filepath.Join([]string{dir, rel}) }
+	let names = fs.Files.ReadDir(here) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	if names.Len() > 0 && rel == "." || fileIn(here, "prog.ergo") {
+		out = out.Append(rel)
+	}
+	for n in names {
+		let st = fs.Files.Stat(filepath.Join([]string{here, n})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		if st.Dir {
+			let sub = if rel == "." { "./" + n } else { rel + "/" + n }
+			for p in packages(dir, sub) {
+				if p != "." {
+					out = out.Append(p)
+				}
+			}
+		}
+	}
+	out
+}
+
+func fileIn(dir string, name string) bool needs fs.Files {
+	let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!st.Dir
+}
+
+// outcome is one run's result and output.
+type outcome { r interp.Result, out string }
+
+func run(p mir.Program, args []interp.V) outcome {
+	let mut m = interp.New(p, 100000000)
+	let r = interp.Call(&m, p.Entry, args)
+	outcome{r: r, out: m.Out.String()}
+}
+
+func same(a outcome, b outcome) bool {
+	a.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && a.r.V.N == b.r.V.N && a.r.V.S == b.r.V.S
+}
+
+// failureText is a failure's text as the Go route's report writes it.
+func failureText(t mir.Table, ty int, v interp.V) string {
+	let tt = t.Types[ty]
+	if tt.Kind == mir.KString {
+		return v.S
+	}
+	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
+		return "\(v.N)"
+	}
+	if tt.Kind == mir.KBool {
+		return if v.N != 0 { "true" } else { "false" }
+	}
+	if tt.Kind == mir.KRecord {
+		let mut parts = []string{}
+		for i, f in tt.Fields {
+			parts = parts.Append(f.Name + ":" + failureText(t, f.T, v.Xs[i]))
+		}
+		return tt.Name + "{" + strings.Join(parts, " ") + "}"
+	}
+	"?"
+}
+
+func main() needs os.Ambient | go.Foreign {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		let args = os.Process.Args()
+		if args.Len() == 0 {
+			refuse("usage: nb2run DIR [ARGS...]")
+			return
+		}
+		let dir = args[0]
+		let mut std = stdAbove(dir)
+		if std == "" {
+			let wd = os.Process.Getwd() catch {
+			case os.NoWorkdir:
+				""
+			}
+			std = stdAbove(wd)
+		}
+		let src = fs.Files.ReadFile(filepath.Join([]string{dir, "prog.ergo"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			refuse("cannot read \(dir)/prog.ergo")
+			return
+		}
+		let isMain = strings.HasPrefix(src, "func main()") || strings.Contains(src, "\nfunc main()")
+		let prog = nb2.Compile(dir, std, packages(dir, "."), "prog", if isMain { "main" } else { "Main" }) catch {
+		case fromcheck.Refused as r:
+			refuse(r.Why)
+			return
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				fault("ssa invalid: " + errs[0])
+				return
+			}
+		}
+		let entryArgs = if isMain { []interp.V{} } else { []interp.V{interp.IntV(args.Len())} }
+		let pre = run(prog, entryArgs)
+		let post = run(ssa, entryArgs)
+		if !same(pre, post) {
+			fault("ssa differs from the plain form")
+			return
+		}
+		let r = post.r
+		if r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") {
+			refuse(r.Msg)
+			return
+		}
+		io.Stdout.Print(post.out)
+		if r.Kind == interp.RDefect {
+			io.Stderr.Eprint(r.Msg + "\n")
+			goos.Exit(2)
+			return
+		}
+		if !isMain {
+			if r.Kind == interp.RFail {
+				refuse("a failing Main")
+				return
+			}
+			if prog.Funcs[prog.Entry].Result == mir.TString {
+				io.Stdout.Print(r.V.S)
+				return
+			}
+			goos.Exit(r.V.N & 255)
+			return
+		}
+		if r.Kind == interp.RValue {
+			return
+		}
+		let f = prog.Funcs[prog.Entry]
+		let ft = prog.Types.Types[f.Fails[r.Fail]]
+		if ft.Key == "os.Exit" {
+			let code = r.V.Xs[0].N
+			let msg = r.V.Xs[1].S
+			if code >= 1 && code <= 125 || code >= 129 && code <= 192 {
+				if msg != "" {
+					io.Stderr.Eprint(msg + "\n")
+				}
+				goos.Exit(code)
+				return
+			}
+			io.Stderr.Eprint((if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "\n")
+			goos.Exit(1)
+			return
+		}
+		io.Stderr.Eprint("error: " + failureText(prog.Types, f.Fails[r.Fail], r.V) + "\n")
+		goos.Exit(1)
+	}
+}
