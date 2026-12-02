@@ -259,12 +259,34 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		label(fb, hit)
 	case _:
 		let name = patName(fb, p)
-		if name == "_" {
+		if name == "_" || (goError(fb, p) && !holdsFailure(pb, h, name)) {
+			// go.Error over a call bound to Go whose native row fails
+			// with its own failures: each of them is the Go error.
 			return
 		}
 		let i = try failIndex(pb, fb, h, name)
 		try tagIs(fb, tag, i, no)
 	}
+}
+
+// goError is whether the pattern p is go.Error, the error of a call
+// bound to Go.
+func goError(fb mut Fb, p dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(fb.p.Tree, p) {
+	case syntax.SelectorExpr as se:
+		text(fb, se.X) == "go" && text(fb, se.Sel) == "Error"
+	case _:
+		false
+	}
+}
+
+func holdsFailure(pb mut Pb, h handler, name string) bool {
+	for f in h.failset {
+		if pb.tab.Types[f].Name == name {
+			return true
+		}
+	}
+	false
 }
 
 func failIndex(pb mut Pb, fb mut Fb, h handler, name string) int fails Refused {
