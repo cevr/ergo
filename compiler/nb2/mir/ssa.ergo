@@ -250,9 +250,9 @@ func renameUses(i Ins, cur []int) Ins {
 
 // ToSSA is f in SSA form. Each block's parameters are the locals live
 // into it (pruned, not minimal: a later pass may drop the ones every
-// edge passes unchanged). It knows no callee: a call of a function with
-// a mut parameter needs ProgramToSSA, which gives the argument a new name
-// after the call.
+// edge passes unchanged). It knows no callee: for a call of a function
+// with a mut parameter use ProgramToSSA, which gives the argument a new
+// name after the call.
 func ToSSA(f Func) Func { toSSA([]Func{}, f) }
 
 // mutLocals is the locals the call x passes to its callee's mut
