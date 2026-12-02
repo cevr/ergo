@@ -1,0 +1,109 @@
+// readyset: the shape of compiler/check/task.Ready on std/tasks and
+// std/queue: jobs started as members of a FailFast Set, each pushing its
+// result to a queue the owner pops; a failing job closes the Set, so a
+// later Go is Closed and Wait gives the failure; Transform maps in order;
+// std/task's Task gives its value or its failure at Wait.
+import queue
+import task
+import tasks
+
+type ended { At int, V int }
+
+type Odd { N int }
+
+func job(results queue.Queue[ended], at int, x int) fails queue.Closed {
+	try results.Push(ended{At: at, V: x*x + at})
+}
+
+func ready(xs []int) int {
+	let results = queue.New[ended](xs.Len())
+	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
+	for i, x in xs {
+		let at = i
+		tasks.Go(crew) { try job(results, at, x) } catch {
+		case tasks.Closed:
+			return -1
+		}
+	}
+	let mut sum = 0
+	for _ in 0..xs.Len() {
+		let e = results.Pop() catch {
+		case queue.Closed:
+			return -2
+		}
+		sum = sum*31 + e.V + e.At
+	}
+	crew.Wait() catch {
+	case queue.Closed:
+		return -3
+	}
+	sum
+}
+
+func failing(xs []int) int {
+	let crew = tasks.NewSet[Odd](tasks.FailFast)
+	let mut started = 0
+	for x in xs {
+		tasks.Go(crew) { try evenOnly(x) } catch {
+		case tasks.Closed:
+			return started*1000 + 7
+		}
+		started = started + 1
+	}
+	crew.Wait() catch {
+	case Odd as o:
+		return started*1000 + o.N
+	}
+	started
+}
+
+func evenOnly(x int) fails Odd {
+	if x%2 == 1 {
+		fail Odd{N: x}
+	}
+}
+
+func small(k int) int fails Odd {
+	if k > 2 {
+		fail Odd{N: k}
+	}
+	k
+}
+
+func halve(x int) int fails Odd {
+	if x%2 == 1 {
+		fail Odd{N: x}
+	}
+	x / 2
+}
+
+func mapped(xs []int) int {
+	let ys = tasks.Transform(xs, 2, func(x int) int fails Odd { try halve(x) }) catch {
+	case Odd as o:
+		return -o.N
+	}
+	let mut s = 0
+	for y in ys {
+		s = s*10 + y
+	}
+	s
+}
+
+func single(k int) int {
+	let t = task.Go() { k * 3 }
+	let u = task.Go() { try small(k) }
+	let a = t.Wait()
+	let b = u.Wait() catch {
+	case Odd as o:
+		o.N * 100
+	}
+	a + b
+}
+
+func Main(argc int) int {
+	let xs = []int{argc + 1, 4, 6, argc + 8}
+	let r = ready(xs)
+	let f = failing([]int{2, 4, argc + 4, 8, 10})
+	let m = mapped([]int{2, 4, 6}) + mapped([]int{2, 3, 4})
+	((r%100000)*7+f)*13 + m + single(argc) + single(argc+5)
+}

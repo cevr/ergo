@@ -10,7 +10,8 @@ import strings
 // lowerBody lowers a function's body: its statements, and its tail as the
 // result unless the result is unit.
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
-	// touched for POLY: the capture guard (closures.ergo).
+	// touched for POLY: the capture guard and the slots it pins
+	// (closures.ergo).
 	try captureGuard(fb, body)
 	if fb.result == mir.TUnit {
 		try stmt(pb, fb, body)
@@ -507,7 +508,7 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		}
 		let l = newLocal(fb, if want >= 0 { want } else { fb.locals[v] })
 		emit(fb, ins(mir.OMove, l, v, -1, -1))
-		fb.vars = fb.vars.Put(pnodeIx(fb, nm), l)
+		bindVar(pb, fb, pnodeIx(fb, nm), l)
 		return
 	}
 	let v = try lowerExpr(pb, fb, value, -1)
@@ -522,8 +523,25 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		}
 		let l = newLocal(fb, tt.Fields[i].T)
 		emit(fb, ins(mir.OField, l, v, i, -1))
-		fb.vars = fb.vars.Put(pnodeIx(fb, nm), l)
+		bindVar(pb, fb, pnodeIx(fb, nm), l)
 	}
+}
+
+// bindVar binds the let name of key k to the value l: in a slot of its
+// own when this frame pins k (OLocalRef, the value stored through the
+// ref), else to l itself.
+func bindVar(pb mut Pb, fb mut Fb, k int, l int) {
+	if fb.pins.Get(k) == option.None {
+		fb.vars = fb.vars.Put(k, l)
+		return
+	}
+	let t = fb.locals[l]
+	let slot = newLocal(fb, t)
+	let r = newLocal(fb, mir.RefOf(&pb.tab, t))
+	emit(fb, ins(mir.OLocalRef, r, slot, -1, -1))
+	emit(fb, ins(mir.ORefStore, -1, r, l, -1))
+	fb.vars = fb.vars.Put(k, r)
+	fb.refs = fb.refs.Put(k, t)
 }
 
 // bindPattern binds the names of the let pattern p (a name, _, or a
@@ -556,13 +574,23 @@ func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Ref
 	}
 }
 
-// varOf is the local a name assigns.
+// varOf is the local a name assigns. A name in a slot (fb.refs) is read
+// into a new local, and the back that stores it through its ref is pushed
+// on fb.backs.
 func varOf(fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
-			return l.Value
+			let t = match fb.refs.Get(dense.Index(dc.At)) {
+			case option.Some as e:
+				newLocal(fb, e.Value)
+			case option.None:
+				return l.Value
+			}
+			emit(fb, ins(mir.ORefLoad, t, l.Value, -1, -1))
+			fb.backs = fb.backs.Append(back{into: l.Value, from: t, field: -1, index: refBack})
+			return t
 		case option.None:
 		}
 	case _:
@@ -580,7 +608,9 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
 			return
 		}
+		let mark = fb.backs.Len()
 		try assignLocal(pb, fb, try varOf(fb, a.Lhs), a.Rhs, op)
+		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
 		try assignLocal(pb, fb, try placeRead(pb, fb, a.Lhs), a.Rhs, op)
@@ -664,6 +694,9 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 	case syntax.StarExpr as st:
 		try localPlace(pb, fb, st.X)
 	case syntax.Name:
+		if isRef(fb, n) {
+			fail refuse("mut: &\(text(fb, n)) of a shared slot outside a mut argument")
+		}
 		try varOf(fb, n)
 	case _:
 		refuse("mut: a nested place outside a mut argument")
@@ -671,8 +704,21 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 }
 
 // back stores a place's local into its container after the local
-// changed: into.field := from, or into[index] := from when field < 0.
+// changed: into.field := from, or into[index] := from when field < 0, or
+// through the ref into when index is refBack.
 type back { into int, from int, field int, index int }
+
+let refBack = -2
+
+// isRef is whether the name n is bound in a slot (fb.refs).
+func isRef(fb mut Fb, n dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+	case bind.Declared as dc:
+		fb.refs.Get(dense.Index(dc.At)) != option.None
+	case _:
+		false
+	}
+}
 
 // placeRead is a local holding the place n's value: a local variable or a
 // mut parameter is itself; a field of a place, or an element of a slice
@@ -740,6 +786,8 @@ func emitBacks(fb mut Fb, bs []back) {
 		let b = bs[bs.Len()-1-j]
 		if b.field >= 0 {
 			emit(fb, ins(mir.OSetField, b.into, b.from, b.field, -1))
+		} else if b.index == refBack {
+			emit(fb, ins(mir.ORefStore, -1, b.into, b.from, -1))
 		} else {
 			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
 		}

@@ -620,6 +620,14 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 			}
 		}
 	}
+	// touched for MIR (POLY, captured frame slots): a ref addresses a slot
+	// of its elem type; the pinned local is no value operand elsewhere.
+	if op == OLocalRef && !(x.A >= 0 && x.A < f.Locals.Len() && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KRef && tys[tyOf(f, x.D)].Elem == f.Locals[x.A]) {
+		errs = errs.Append("\(f.Name): localref of local \(x.A) into local \(x.D) at \(i) (want a ref of its type)")
+	}
+	if (op == ORefLoad || op == ORefStore) && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KRef && tys[tyOf(f, x.A)].Elem == tyOf(f, if op == ORefLoad { x.D } else { x.B })) {
+		errs = errs.Append("\(f.Name): \(opName(op)) through local \(x.A) at \(i) (want a ref of the value's type)")
+	}
 	// A handle is opaque: only runtime operations (OExt) see into it.
 	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {
 		errs = errs.Append("\(f.Name): op \(opName(op)) into the handle \(x.A) at \(i)")

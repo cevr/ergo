@@ -99,8 +99,8 @@ func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Ref
 // type parameters standing for sub), and whose last are the capabilities
 // sig's needs row lists (the caller's, as for any function that needs
 // them); the value is a closure of it over
-// those locals. A body that writes a captured local is refused: a closure
-// holds a copy.
+// those locals: a copy of each, or the ref of one in a slot (fb.refs)
+// when the literal stays (captureGuard).
 func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let s = fb.d.S
 	let sg = try sigOf(s, sig)
@@ -109,7 +109,25 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	if np != names.Len() {
 		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
 	}
-	let (keys, outer) = try capturesOf(fb, body)
+	let (keys, held) = capturesOf(fb, body)
+	// A slot (fb.refs) is shared by its ref with a literal that stays; one
+	// that escapes holds a copy of what the slot holds now.
+	let stays = fb.stays.Get(pnodeIx(fb, at)) != option.None
+	let mut outer = []int{}
+	for j, o in held {
+		outer = outer.Append(match fb.refs.Get(keys[j]) {
+		case option.Some as e:
+			if stays {
+				o
+			} else {
+				let v = newLocal(fb, e.Value)
+				emit(fb, ins(mir.ORefLoad, v, o, -1, -1))
+				v
+			}
+		case option.None:
+			o
+		})
+	}
 	let mut ps = []int{}
 	for i in 0..np {
 		ps = ps.Append(try typeIn(pb, fb.pkg, ops[i], sub))
@@ -125,10 +143,17 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}}
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}}
 		for j, o in outer {
 			let l = newLocal(&cfb, fb.locals[o])
 			cfb.vars = cfb.vars.Put(keys[j], l)
+			match fb.refs.Get(keys[j]) {
+			case option.Some as e:
+				if stays {
+					cfb.refs = cfb.refs.Put(keys[j], e.Value)
+				}
+			case option.None:
+			}
 		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
@@ -150,9 +175,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 
 // capturesOf is the enclosing locals body reads: each one's binding (the
 // key of fb.vars) and its local, in the order the body first names them.
-// A write to one (an assignment to it or to a part of it, or a &) is
-// refused.
-func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused {
+func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) {
 	let tr = fb.p.Tree
 	let mut keys = []int{}
 	let mut outer = []int{}
@@ -175,12 +198,6 @@ func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refu
 				}
 			case _:
 			}
-		case syntax.AssignStmt as a:
-			try notCaptured(fb, a.Lhs)
-		case syntax.UnaryExpr as u:
-			if u.Op >= 0 && syntax.TokKind(fb.p, u.Op) == syntax.And {
-				try notCaptured(fb, u.X)
-			}
 		case _:
 		}
 		for c in syntax.Children(tr, x, []uint32{}) {
@@ -190,46 +207,20 @@ func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refu
 	(keys, outer)
 }
 
-// notCaptured refuses a place x (a name, or a field, index or deref of
-// one) rooted at an enclosing local.
-func notCaptured(fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
-	let tr = fb.p.Tree
-	match syntax.ViewOf(tr, x) {
-	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, x)) {
-		case bind.Declared as dc:
-			if fb.vars.Get(dense.Index(dc.At)) != option.None {
-				return refuse("closure: captured local \(text(fb, x)) is written after its capture")
-			}
-		case _:
-		}
-	case syntax.SelectorExpr as se:
-		try notCaptured(fb, se.X)
-	case syntax.IndexExpr as ie:
-		try notCaptured(fb, ie.X)
-	case syntax.ParenExpr as pe:
-		try notCaptured(fb, pe.X)
-	case syntax.StarExpr as st:
-		try notCaptured(fb, st.X)
-	case syntax.TupleExpr as te:
-		for i in 0..syntax.Len(te.Elts) {
-			try notCaptured(fb, syntax.Item(tr, te.Elts, i))
-		}
-	case _:
-	}
-}
-
 // touched for POLY (NB2-EMIT-CORE, the capture guard; found-closure.md):
-// a closure holds a copy of each local it captures, so a write to that
-// local after the capture would not reach it (Go captures the variable).
-// captureGuard refuses body by name when a function literal in it (or a
-// call's trailing block) captures a local of the function, and the
-// local is written (assigned, passed as &x or as a mut argument or mut
+// Go's closure captures the variable, so a write to a captured local
+// after the capture must reach the closure. captureGuard finds each
+// local a function literal in body (or a call's trailing block) captures
+// and that is written (assigned, passed as &x or as a mut argument or mut
 // receiver) after the capture: in or after the literal, or before it in
-// a loop around both that does not declare the local.
+// a loop around both that does not declare the local. Such a local is
+// shared through its slot (fb.pins: bindVar, mir.OLocalRef) when it is a
+// let mut name of body and every literal between it and the capture stays
+// (litStays); it is shared already when it is a captured ref (fb.refs).
+// Any other is refused by name. fb.stays gets each literal that stays.
 func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	let tr = fb.p.Tree
-	let mut lits = []dense.ID[syntax.Node]{}
+	let mut g = guard{lits: []dense.ID[syntax.Node]{}, up: Map[int, dense.ID[syntax.Node]]{}, trail: Map[int, dense.ID[syntax.Node]]{}, frames: Map[int, int]{}, uses: Map[int, []dense.ID[syntax.Node]]{}, muts: Map[int, bool]{}}
 	let mut loops = []dense.ID[syntax.Node]{}
 	let mut wkeys = []int{}
 	let mut wends = []int{}
@@ -243,11 +234,26 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 		let mut roots = []int{}
 		match syntax.ViewOf(tr, x) {
 		case syntax.FuncLit:
-			lits = lits.Append(x)
+			g.lits = g.lits.Append(x)
 		case syntax.ForStmt:
 			loops = loops.Append(x)
 		case syntax.RangeStmt:
 			loops = loops.Append(x)
+		case syntax.VarDecl as vd:
+			noteLet(fb, &g, vd)
+		case syntax.Name:
+			match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, x)) {
+			case bind.Declared as dc:
+				let k = dense.Index(dc.At)
+				let us = match g.uses.Get(k) {
+				case option.Some as u:
+					u.Value
+				case option.None:
+					[]dense.ID[syntax.Node]{}
+				}
+				g.uses = g.uses.Put(k, us.Append(x))
+			case _:
+			}
 		case syntax.AssignStmt as a:
 			roots = placeRoots(fb, a.Lhs)
 		case syntax.UnaryExpr as u:
@@ -259,7 +265,8 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 			if dense.SideOf(fb.callAt, pnode(fb, x)) > 0 {
 				match dense.Unpack(ce.Trailing) {
 				case option.Some as b:
-					lits = lits.Append(b.Value)
+					g.lits = g.lits.Append(b.Value)
+					g.trail = g.trail.Put(pnodeIx(fb, b.Value), x)
 				case option.None:
 				}
 			}
@@ -271,10 +278,17 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 			wends = wends.Append(syntax.NodeEnd(fb.p, x))
 		}
 		for c in syntax.Children(tr, x, []uint32{}) {
-			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+			let cn = syntax.NodeAt(tr, int(c))
+			g.up = g.up.Put(pnodeIx(fb, cn), x)
+			stack = stack.Append(cn)
 		}
 	}
-	for l in lits {
+	for l in g.lits {
+		if litStays(fb, g, l) {
+			fb.stays = fb.stays.Put(pnodeIx(fb, l), true)
+		}
+	}
+	for l in g.lits {
 		let ls = syntax.NodePos(fb.p, l)
 		let le = syntax.NodeEnd(fb.p, l)
 		let mut st = []dense.ID[syntax.Node]{l}
@@ -295,7 +309,7 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 					if at != -2 && (at < ls || at >= le) {
 						for j, wk in wkeys {
 							if wk == k && (wends[j] > ls || loopAround(fb, loops, ls, wstarts[j], at)) {
-								return refuse("closure: captured local \(text(fb, x)) is written after its capture")
+								try shareSlot(fb, g, l, x, k, at)
 							}
 						}
 					}
@@ -308,6 +322,179 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 			}
 		}
 	}
+}
+
+// guard is what captureGuard's walk of a body found: its literals and
+// trailing blocks (trail: the call of each block), each node's parent,
+// the literals an immutable single-name let binds (frames: the literal
+// to the name's key), each binding's uses by name, and the let mut names.
+type guard {
+	lits   []dense.ID[syntax.Node],
+	up     Map[int, dense.ID[syntax.Node]],
+	trail  Map[int, dense.ID[syntax.Node]],
+	frames Map[int, int],
+	uses   Map[int, []dense.ID[syntax.Node]],
+	muts   Map[int, bool],
+}
+
+// noteLet records the let vd in g: its names when it is a let mut, its
+// literal when it binds one name to one, without mut.
+func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
+	let tr = fb.p.Tree
+	let vs = match syntax.ViewOf(tr, vd.Spec) {
+	case syntax.VarSpec as v:
+		v
+	case _:
+		return
+	}
+	if vd.Mut >= 0 {
+		for i in 0..syntax.Len(vs.Names) {
+			g.muts = g.muts.Put(pnodeIx(fb, syntax.Item(tr, vs.Names, i)), true)
+		}
+		return
+	}
+	if syntax.Len(vs.Names) != 1 {
+		return
+	}
+	match dense.Unpack(vs.Value) {
+	case option.Some as v:
+		let lit = unparen(fb, v.Value)
+		if syntax.KindOf(tr, lit) == syntax.KFuncLit {
+			g.frames = g.frames.Put(pnodeIx(fb, lit), pnodeIx(fb, syntax.Item(tr, vs.Names, 0)))
+		}
+	case option.None:
+	}
+}
+
+// shareSlot admits the capture of the binding k (declared at the position
+// at, -1 for the enclosing frame's) by the literal l, the name x, which a
+// write follows: k is shared through its slot, or the body is refused.
+func shareSlot(fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int, at int) fails Refused {
+	for o in g.lits {
+		let os = syntax.NodePos(fb.p, o)
+		let oe = syntax.NodeEnd(fb.p, o)
+		if os <= syntax.NodePos(fb.p, l) && syntax.NodeEnd(fb.p, l) <= oe && !(os <= at && at < oe) && fb.stays.Get(pnodeIx(fb, o)) == option.None {
+			fail refuse("closure: a frame nb2 cannot prove non-escaping captures \(text(fb, x)), written after the capture (types.md, Function values 3)")
+		}
+	}
+	if at == -1 && fb.refs.Get(k) != option.None {
+		return
+	}
+	if at >= 0 && g.muts.Get(k) != option.None {
+		fb.pins = fb.pins.Put(k, true)
+		return
+	}
+	fail refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name has a slot to share")
+}
+
+// litStays is whether the literal l (or trailing block) cannot outlive
+// the frame (types.md, Function values 2): it is called where it stands,
+// passed for a parameter of a function type that is not own, or bound by
+// a let whose every use is one of those, in no literal that escapes.
+func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
+	match g.trail.Get(pnodeIx(fb, l)) {
+	case option.Some as c:
+		let ix = dense.SideOf(fb.callAt, pnode(fb, c.Value))
+		let sg = fb.d.T.Calls[ix-1].Callee.Sig
+		let s = fb.d.S
+		if store.KindOfType(s, sg) != store.KSig {
+			return false
+		}
+		let ops = store.OperandsOf(s, sg)
+		return ops.Len() >= 4 && store.KindOfType(s, ops[ops.Len()-4]) == store.KSig
+	case option.None:
+	}
+	match g.frames.Get(pnodeIx(fb, l)) {
+	case option.Some as k:
+		let us = match g.uses.Get(k.Value) {
+		case option.Some as u:
+			u.Value
+		case option.None:
+			[]dense.ID[syntax.Node]{}
+		}
+		for u in us {
+			if !useStays(fb, g, u) {
+				return false
+			}
+			for o in g.lits {
+				if o != l && within(fb, u, o) && !within(fb, l, o) && !litStays(fb, g, o) {
+					return false
+				}
+			}
+		}
+		return true
+	case option.None:
+	}
+	useStays(fb, g, l)
+}
+
+// within is whether the node x lies inside the node o.
+func within(fb mut Fb, x dense.ID[syntax.Node], o dense.ID[syntax.Node]) bool {
+	syntax.NodePos(fb.p, o) <= syntax.NodePos(fb.p, x) && syntax.NodeEnd(fb.p, x) <= syntax.NodeEnd(fb.p, o)
+}
+
+// useStays is whether the value at x is called where it stands or passed
+// for a parameter of a function type that is not own.
+func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
+	let tr = fb.p.Tree
+	let mut at = x
+	let mut p = match g.up.Get(pnodeIx(fb, at)) {
+	case option.Some as u:
+		u.Value
+	case option.None:
+		return false
+	}
+	for syntax.KindOf(tr, p) == syntax.KParenExpr {
+		at = p
+		p = match g.up.Get(pnodeIx(fb, p)) {
+		case option.Some as u:
+			u.Value
+		case option.None:
+			return false
+		}
+	}
+	let ce = match syntax.ViewOf(tr, p) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return false
+	}
+	if ce.Fun == at {
+		return true
+	}
+	let mut i = -1
+	for j in 0..syntax.Len(ce.Args) {
+		if syntax.Item(tr, ce.Args, j) == at {
+			i = j
+		}
+	}
+	if i < 0 {
+		return false
+	}
+	let s = fb.d.S
+	let ix = dense.SideOf(fb.callAt, pnode(fb, p))
+	let sg = if ix > 0 {
+		let to = fb.d.T.Calls[ix-1]
+		if to.Recv {
+			i = i + 1
+		}
+		to.Callee.Sig
+	} else {
+		match checkedType(fb, ce.Fun) {
+		case option.Some as t:
+			sigOf(s, t.Value) catch {
+			case Refused:
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	if store.KindOfType(s, sg) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sg)
+	i < ops.Len()-3 && store.KindOfType(s, ops[i]) == store.KSig
 }
 
 // loopAround is whether one of loops holds both the positions lit and
@@ -385,7 +572,7 @@ func mutArgRoots(fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int {
 	}
 	let mut out = []int{}
 	for i, a in args {
-		if i + 3 <= ops.Len() - 1 && store.KindOfType(s, ops[i]) == store.KPointer {
+		if i+3 <= ops.Len()-1 && store.KindOfType(s, ops[i]) == store.KPointer {
 			out = out.Concat(placeRoots(fb, a))
 		}
 	}
@@ -422,6 +609,9 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	let rt = try typeIn(pb, at, ops[np], sub)
 	let failset = try failsOf(pb, at, ops[np+1], sub)
 	let d = newLocal(fb, rt)
+	if op != "" {
+		try callOp(pb, pb.tab.Types[fb.locals[f]].Key+"\t"+op)
+	}
 	let i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
 	try fallibleCall(pb, fb, n, i, failset, fb.backs.Len())
 	d
