@@ -172,9 +172,9 @@ test EmitSeqByteAndInt16StrideAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -239,9 +239,9 @@ test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -340,9 +340,9 @@ test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -393,9 +393,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
-			Outs: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -425,12 +425,12 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		}},
-		Strs:  []string{},
-		Entry: 0,
+		Strs:    []string{},
+		Entry:   0,
 		Globals: []int{},
-		Inits: []int{},
+		Inits:   []int{},
 	}
 	// Case 1c: OIndex with idx == 4 on string "ab" (len 2) -> "panic: runtime error: index out of range [4] with length 2"
 	let pStrHiIdx = mir.Program{
@@ -453,12 +453,12 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
-			Outs: [][]int{},
+			Outs:        [][]int{},
 		}},
-		Strs:  []string{"ab"},
-		Entry: 0,
+		Strs:    []string{"ab"},
+		Entry:   0,
 		Globals: []int{},
-		Inits: []int{},
+		Inits:   []int{},
 	}
 	// Case 2: OSub with hi > len (even when cap > hi after MakeSlice(8) + Append x1!)
 	let pBadSub = mir.Program{
@@ -484,9 +484,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
-			Outs: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -512,9 +512,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
-			Outs: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
+			Outs:        [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -652,7 +652,7 @@ test EmitSeqMapsAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -823,7 +823,7 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -1038,9 +1038,9 @@ test EmitSeqRuneConvAgreeWithInterp {
 		Name:   "Main",
 		Params: 1,
 		Locals: []int{
-			mir.TInt,    // 0: argc
+			mir.TInt,                          // 0: argc
 			i32, i32, i32, i32, i32, i32, i32, // 1..7: 'A', 0xE9, 0x20AC, 0x1F600, -1, 0xD800, 0x110000
-			u8,          // 8: 'Z' (90)
+			u8,                                // 8: 'Z' (90)
 			mir.TString, mir.TString, mir.TString, mir.TString, // 9..12
 			mir.TString, mir.TString, mir.TString, mir.TString, // 13..16
 			mir.TString, // 17: acc
@@ -1108,9 +1108,9 @@ func buildCapSeriesProg(start int, seed int, steps int) mir.Program {
 		mkIns(mir.OBin, 4, 4, 3, mir.BAdd),
 	}
 	let mut n = 0
-	let mut state = seed * 1103515245 + 12345
+	let mut state = seed*1103515245 + 12345
 	for i in 0..steps {
-		state = (state * 1103515245 + 12345) & 0x7fffffff
+		state = (state*1103515245 + 12345) & 0x7fffffff
 		let kind = state % 5
 		if kind == 3 && n > 0 {
 			// s[1:] -> cap - 1
@@ -1315,15 +1315,11 @@ test EmitSeqCapGrowthNative {
 			let r = interp.Call(&m, 0, []interp.V{interp.IntV(1)})
 			assert r.Kind == interp.RValue
 			// below == 0, moved == 0, changes <= 16 (exact count matches mir.Grown)
-			assert r.V.N / 1000000 == 0
-			assert (r.V.N / 1000) % 1000 == 0
-			assert r.V.N % 1000 <= 16
-			let (code, out, err) = try runNativeRt("seq_capgrowth_" + name, p, rt)
+			assert r.V.N/1000000 == 0
+			assert (r.V.N/1000)%1000 == 0
+			assert r.V.N%1000 <= 16
+			let (code, out, err) = try runNativeRt("seq_capgrowth_"+name, p, rt)
 			assert nativeObs(code, out, err, false) == "int:\(r.V.N)"
 		}
 	}
 }
-
-
-
-
