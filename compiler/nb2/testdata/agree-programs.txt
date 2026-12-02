@@ -20,6 +20,7 @@ divzero=compiler/nb2/emit/testdata/divzero.ergo
 emptyseq=compiler/nb2/testdata/emptyseq.ergo
 failorder=compiler/nb2/emit/testdata/failorder.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
+failstmt=compiler/nb2/testdata/failstmt.ergo
 fallcap=compiler/nb2/emit/testdata/fallcap.ergo
 fallibletail=compiler/nb2/testdata/fallibletail.ergo
 filepaths=compiler/nb2/testdata/filepaths.ergo

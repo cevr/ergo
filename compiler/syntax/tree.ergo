@@ -58,6 +58,8 @@ let KInterpolatedString = uint8(51)
 let KDeclStmt = uint8(52)
 let KExprStmt = uint8(53)
 let KAssignStmt = uint8(54)
+// KReturnStmt is return e or fail e: tok is the word, a the result + 1
+// (0: none), b 1 for fail (q106) and 0 for return.
 let KReturnStmt = uint8(55)
 let KBranchStmt = uint8(56)
 let KBlockStmt = uint8(57)
