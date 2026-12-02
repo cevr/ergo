@@ -301,11 +301,56 @@ static void law_desc_drop(void) {
     }
 }
 
+/* An overlapping counted union: tag 0 holds int64 at +8 (non-pointer),
+   tag 1 holds ErgoStr at +8. */
+static const ErgoTypeRef union_refs[1] = {{0u, ERGO_REF_UNION | (1u << 8) | (8u << 16), &ergo_desc_string}};
+static const ErgoTypeDesc union_desc = {101u, 24u, 8u, 1u, 0u, union_refs, NULL, NULL, NULL};
+
+static void law_desc_union(void) {
+    for (int c = 0; c < 30; c++) {
+        ErgoSlice s = {NULL, 0, 0};
+        ErgoMap *m = NULL;
+        for (int i = 0; i < 6; i++) {
+            uint8_t u[24];
+            __builtin_memset(u, 0, sizeof(u));
+            if (i % 2 == 0) {
+                u[0] = 0u;
+                uint64_t poison = 0xdeadbeefcafebabeull ^ (uint64_t)(c * 13 + i);
+                __builtin_memcpy(u + 8, &poison, 8u);
+            } else {
+                u[0] = 1u;
+                ErgoStr sv = str_of((uint64_t)(c * 17 + i), 'u');
+                __builtin_memcpy(u + 8, &sv, 16u);
+            }
+            ergo_desc_dup(&union_desc, u);
+            s = ergo_slice_append(s, &union_desc, u, 1);
+            uint64_t key = (uint64_t)i;
+            m = ergo_map_put(m, &ergo_desc_int64, &union_desc, &key, u);
+        }
+        ErgoSlice sub = ergo_slice_sub(s, &union_desc, 1, s.len);
+        if (c % 2 == 0) {
+            LAW("DescriptorsWalkOverlappingUnions (share)", c, ergo_map_share(m) == 1u);
+            uint64_t k1 = 1u;
+            const uint8_t *got = (const uint8_t *)ergo_map_find(m, &k1);
+            LAW("DescriptorsWalkOverlappingUnions (find)", c, got != NULL && got[0] == 1u);
+            if (got != NULL) {
+                ErgoStr sv;
+                __builtin_memcpy(&sv, got + 8, 16u);
+                LAW("DescriptorsWalkOverlappingUnions (shared flag)", c, (ergo_rc_flags(sv.ptr) & ERGO_RC_FLAG_SHARED) != 0u);
+            }
+        }
+        ergo_map_drop(m);
+        ergo_rc_drop_elems(s.ptr, &union_desc);
+        ergo_rc_drop_elems(sub.ptr, &union_desc);
+    }
+}
+
 int main(void) {
     law_map_model();
     law_map_numbers();
     law_slices();
     law_desc_drop();
+    law_desc_union();
     ErgoAllocStats st = ergo_alloc_stats();
     if (st.live_blocks != 0u) {
         OUT_LIT("FAIL ergo_map_test: blocks left live: ");
