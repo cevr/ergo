@@ -26,6 +26,19 @@ let ErgoTypeDescSize uint64 = uint64(56)
 // ErgoTypeRefSize is sizeof(ErgoTypeRef) in compiler/nativert/ergo_rt.h.
 let ErgoTypeRefSize uint32 = uint32(16)
 
+// DescFlagRedacted is ERGO_DESC_FLAG_REDACTED in compiler/nativert/ergo_rt.h:
+// marks config.Redacted descriptors so no descriptor-driven formatter renders
+// the underlying secret payload.
+let DescFlagRedacted uint32 = uint32(1)
+
+func tdIsRedacted(lt mir.Type) bool {
+	lt.Name == "config.Redacted" || lt.Key == "config.Redacted" || strings.HasPrefix(lt.Key, "config.Redacted[")
+}
+
+func tdFlagsOf(lt mir.Type) uint32 {
+	if tdIsRedacted(lt) { DescFlagRedacted } else { uint32(0) }
+}
+
 // TypeRef is one counted word inside a value of a MIR type: its byte
 // offset, its ErgoTypeRef kind (RefCell..RefMap), and for RefElems the
 // element's MIR type index (-1 otherwise).
@@ -511,6 +524,20 @@ func TypeDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
 	try TypeDescSymWithMethods(c, ty, []uint32{})
 }
 
+// EmitTypeDesc loads the address of Types[ty]'s ErgoTypeDesc into the
+// 8-byte integer local dst (MIR OTypeDesc, op 164).
+func EmitTypeDesc[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ty int) fails NotEmitted {
+	let dstTy = try rcCheckLocal(*c, "typedesc", dst)
+	let dt = c.P.Types.Types[dstTy]
+	if !(dt.Kind == mir.KInt || dt.Kind == mir.KUint) || dt.Size != 8 {
+		return refuse(*c, "typedesc", "destination \(dt.Name) is not an 8-byte word")
+	}
+	let sym = try TypeDescSym(c, ty)
+	let t = scratch(*c, 0)
+	e.AddrSym(t, sym, uint64(0))
+	storeFrom(*c, e, dst, 0, t, 8)
+}
+
 // TypeDescSymWithMethods emits (or upgrades) the weak ErgoTypeDesc for
 // MIR type ty with an optional interface method table (methods[i] is the
 // function symbol for method slot i).
@@ -574,7 +601,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	body = tdPutU32(body, uint32(lt.Size))
 	body = tdPutU32(body, uint32(lt.Align))
 	body = tdPutU32(body, uint32(refs.Len()))
-	body = tdPutU32(body, uint32(0))
+	body = tdPutU32(body, tdFlagsOf(lt))
 	body = tdPutU64(body, uint64(0))
 	body = tdPutU64(body, uint64(0))
 	body = tdPutU64(body, uint64(0))
