@@ -26,8 +26,11 @@ func substLoc(x int, oldL int, newL int) int {
 
 func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	let op = ins.Op
-	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
+	if op == mir.OConst || op == mir.OStr || op == mir.OGlobal || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return ins
+	}
+	if op == mir.OSetGlobal {
+		return mir.Ins{..ins, B: substLoc(ins.B, oldL, newL)}
 	}
 	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return mir.Ins{..ins, A: substLoc(ins.A, oldL, newL)}
@@ -158,7 +161,7 @@ func stripUnreachableAndDead(f mir.Func) mir.Func {
 				changed = true
 				continue
 			}
-			let isPureDef = op != mir.OLabel && !isTerminator(op) && !isCallOp(op) && op != mir.OExt && op != mir.ODup && op != mir.ODrop && op != mir.OShare
+			let isPureDef = op != mir.OLabel && !isTerminator(op) && !isCallOp(op) && op != mir.OExt && op != mir.OSetGlobal && op != mir.ODup && op != mir.ODrop && op != mir.OShare
 			if isPureDef && ins.D >= 0 && ins.D < nLoc && readCount[ins.D] == 0 {
 				changed = true
 				continue
