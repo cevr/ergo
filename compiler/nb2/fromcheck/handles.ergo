@@ -1,0 +1,57 @@
+import compiler/nb2/mir
+import compiler/syntax
+
+// Handles (NB2-EXTERN, units/NB2-EXTERN/mir-announce.md): a sealed
+// runtime type (sync.Ref) is a mir handle, one word naming a runtime cell
+// every copy shares. Its operations are runtime symbols called with OExt;
+// a generic T reaches the runtime as its type descriptor (OTypeDesc).
+
+// handleMethod is the call x.name(args) on a value x of the handle type
+// rt: its runtime operation, refused by name when nb2 maps none.
+func handleMethod(pb mut Pb, fb mut Fb, ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
+	let tr = fb.p.Tree
+	let ht = pb.tab.Types[rt]
+	let e = ht.Elem
+	let nargs = syntax.Len(ce.Args)
+	let h = try exprTo(pb, fb, se.X, rt)
+	if ht.Name == "sync.Ref" {
+		if name == "Get" && nargs == 0 {
+			let d = newLocal(fb, e)
+			emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
+			return d
+		}
+		if name == "Set" && nargs == 1 {
+			let v = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), e)
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h, v}, S: "ergo_ref_set"})
+			return unitLocal(fb)
+		}
+		if name == "Update" && nargs == 1 {
+			let f = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.FuncOf(&pb.tab, []int{e}, e, false))
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h, f}, S: "ergo_ref_update"})
+			return unitLocal(fb)
+		}
+	}
+	refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
+}
+
+// handleFunc is the body of the extern function target (a constructor
+// or operation of a handle type) taking the parameters ps and giving
+// result, none when target is no handle's.
+func handleFunc(pb mut Pb, target string, ps []int, result int) []mir.Ins fails Refused {
+	let v1 = "github.com/cevr/ergo/runtime/v1."
+	if target == v1 + "NewRef" && ps.Len() == 1 {
+		let n = ps.Len()
+		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, n, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, n + 1, -1, -1, -1), Xs: []int{n, 0}, S: "ergo_ref_new"}, ins(mir.ORet, -1, n + 1, -1, -1)}
+	}
+	if target == v1 + "RefModify" && ps.Len() == 2 {
+		return []mir.Ins{mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_ref_modify"}, ins(mir.ORet, -1, 2, -1, -1)}
+	}
+	refuse("handle: extern \(target) has no runtime operation in nb2")
+}
+
+// isHandleFunc is whether the extern target is a handle type's function
+// (handleFunc).
+func isHandleFunc(target string) bool {
+	let v1 = "github.com/cevr/ergo/runtime/v1."
+	target == v1 + "NewRef" || target == v1 + "RefModify"
+}
