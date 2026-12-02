@@ -541,18 +541,28 @@ var afterCreate func(tmp string)
 // it is written; otherwise it is created with 0666 less the umask and
 // takes the mode of the file at path, if one is there.
 func writeFile(path string, text string, perm fs.FileMode, exact bool) error {
+	if err := writeFileErr(path, text, perm, exact); err != nil {
+		return fsErr(path, err)
+	}
+	return nil
+}
+
+// writeFileErr is writeFile's host error, unwrapped: a directory at the
+// followed path is EISDIR (fsErr's Failed "is a directory"), so
+// FSHostWriteFile answers its errno.
+func writeFileErr(path string, text string, perm fs.FileMode, exact bool) error {
 	dest, err := followLink(path)
 	if err != nil {
-		return fsErr(path, err)
+		return err
 	}
 	mode, keep := perm, exact
 	switch fi, err := os.Stat(dest); {
 	case err == nil && fi.IsDir():
-		return Failed{Path: path, Reason: "is a directory"}
+		return syscall.EISDIR
 	case err == nil && !exact:
 		mode, keep = fi.Mode().Perm(), true
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return fsErr(path, err)
+		return err
 	}
 	create := fs.FileMode(0o666)
 	if exact {
@@ -560,7 +570,7 @@ func writeFile(path string, text string, perm fs.FileMode, exact bool) error {
 	}
 	f, err := createSibling(dest, create)
 	if err != nil {
-		return fsErr(path, err)
+		return err
 	}
 	tmp := f.Name()
 	if afterCreate != nil {
@@ -583,7 +593,7 @@ func writeFile(path string, text string, perm fs.FileMode, exact bool) error {
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
-		return fsErr(path, err)
+		return err
 	}
 	return nil
 }
@@ -717,18 +727,23 @@ func mkdirAllExact(path string, perm fs.FileMode) error {
 //ergo:host
 //ergo:wait none
 func FSAppendFile(path string, text string) error {
+	if err := appendFile(path, text); err != nil {
+		return fsErr(path, err)
+	}
+	return nil
+}
+
+// appendFile is FSAppendFile's host error, unwrapped.
+func appendFile(path string, text string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
-		return fsErr(path, err)
+		return err
 	}
 	_, err = f.WriteString(text)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err != nil {
-		return fsErr(path, err)
-	}
-	return nil
+	return err
 }
 
 // FSChmod is the body of fs.Host's Chmod: os.Chmod with the permission
@@ -1556,6 +1571,49 @@ func FSHostConfineLast(root string, path string) (string, bool) {
 //ergo:host
 //ergo:wait none
 func OSEnvEntries() []string { return os.Environ() }
+
+// FSHostMkdir is os.Mkdir(path, perm)'s errno: std fs's Mkdir body
+// makes Exists of EEXIST and gives the directory exactly perm after
+// (FSHostChmod), as FSMkdir does.
+//
+//ergo:host
+//ergo:wait none
+func FSHostMkdir(path string, perm int) int {
+	return hostErrno(os.Mkdir(path, fs.FileMode(perm)&fs.ModePerm))
+}
+
+// FSHostChmod is os.Chmod(path, perm)'s errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostChmod(path string, perm int) int {
+	return hostErrno(os.Chmod(path, fs.FileMode(perm)&fs.ModePerm))
+}
+
+// FSHostRemove is os.Remove(path)'s errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostRemove(path string) int { return hostErrno(os.Remove(path)) }
+
+// FSHostRename is os.Rename(from, to)'s errno (a folder at to is EEXIST
+// before the call, as os.Rename checks on Unix).
+//
+//ergo:host
+//ergo:wait none
+func FSHostRename(from string, to string) int { return hostErrno(os.Rename(from, to)) }
+
+// FSHostWriteFile is the errno of FSWriteFile's write (how 0),
+// FSWriteFileMode's with perm (how 1) or FSAppendFile's (how 2).
+//
+//ergo:host
+//ergo:wait none
+func FSHostWriteFile(path string, text string, perm int, how int) int {
+	if how == 2 {
+		return hostErrno(appendFile(path, text))
+	}
+	return hostErrno(writeFileErr(path, text, fs.FileMode(perm)&fs.ModePerm, how == 1))
+}
 
 // OSHostGetwd is os.Getwd after its $PWD step (std os's Getwd asks $PWD
 // first itself): the folder, or the operation its error names ("getwd",
