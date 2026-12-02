@@ -959,7 +959,7 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 		return rv{..rvZero(), f: float64(v.n)}
 	}
 	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
-		return rvInt(wrap(t, to, int(v.f)))
+		return rvInt(floatToInt(t, to, v.f))
 	}
 	if tk == mir.KString && (fk == mir.KInt || fk == mir.KUint) {
 		return allocStr(h, utf8.RuneText(rune(v.n)))

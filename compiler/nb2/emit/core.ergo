@@ -90,6 +90,22 @@ func strSym(c mut Ctx, i int) uint32 {
 	sym
 }
 
+test LiteralsAreStaticBlocks {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{"", "lit"}, Entry: 0}
+	let mut c = newCtx(p)
+	let sym = strSym(&c, 1)
+	let at = int(c.Obj.SymValue[int(sym)])
+	let b = c.Obj.Rodata[at : at+19]
+	let mut words = []int{}
+	for w in 0..4 {
+		words = words.Append(int(b[4*w]) | int(b[4*w+1])<<8 | int(b[4*w+2])<<16 | int(b[4*w+3])<<24)
+	}
+	assert words == []int{1, 2, 3, 0}
+	assert b[16:19].Text() == "lit"
+	assert at%16 == 0
+	assert strSym(&c, 1) == sym
+}
+
 // staticFlag is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).
 let staticFlag = 2
 
@@ -246,8 +262,9 @@ func shift[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, left bool, signed 
 	e.Place(done)
 }
 
-// emitUn emits !b, -x and ^x at the value's width; a float's negation
-// flips its sign bit.
+// emitUn emits !b, -x and ^x at the value's width. A float's -x is
+// 0 - x, as the Go route computes it: the negation of +0.0 is +0.0, not
+// IEEE's -0.0.
 func emitUn[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let dt = typeOf(*c, ins.D)
 	let k = dt.Kind

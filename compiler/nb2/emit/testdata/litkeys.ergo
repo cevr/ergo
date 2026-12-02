@@ -1,0 +1,17 @@
+// Literal strings as map keys and slice elements, shared and dropped: a
+// literal is a static block, so the runtime's dup and drop leave it be.
+func Main(argc int) int {
+	let mut m = Map[string, int]{}
+	m = m.Put("alpha", 1)
+	m = m.Put("beta", argc)
+	m = m.Put("alpha", 3)
+	m = m.Put("", 7)
+	let xs = []string{"alpha", "", "gamma"}
+	let ys = xs
+	let zs = ys.Append("delta")
+	let mut acc = m.Len() + zs.Len() + xs[0].Len() + ys[2].Len()
+	for k, v in m {
+		acc = acc + k.Len()*v
+	}
+	acc
+}

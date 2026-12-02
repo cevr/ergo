@@ -57,7 +57,9 @@
       "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)\n",
       "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, ft.Size)\n",
       "rule": "OField reads the field from its layout byte offset f.Off, never offset 0.",
-      "killers": ["compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-agg-field-bounds-dropped",
@@ -67,7 +69,9 @@
       "from": "\tif ins.B < 0 || ins.B >= at.Fields.Len() {\n",
       "to": "\tif false && (ins.B < 0 || ins.B >= at.Fields.Len()) {\n",
       "rule": "OField refuses an out-of-range field index with NotEmitted.",
-      "killers": ["compiler/nb2/emit:law:AggRefusesInvalidIndices"]
+      "killers": [
+        "compiler/nb2/emit:law:AggRefusesInvalidIndices"
+      ]
     },
     {
       "name": "emit-agg-setfield-ssa-copy-dropped",
@@ -77,7 +81,9 @@
       "from": "\tif ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
       "to": "\tif false && ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
       "rule": "SSA OSetField copies source record C into D before overwriting field B.",
-      "killers": ["compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-agg-payload-wrong-offset",
@@ -87,7 +93,9 @@
       "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)\n",
       "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, dt.Size)\n",
       "rule": "OPayload reads the variant payload from the union's PayloadOff, not offset 0.",
-      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-agg-eq-union-tag-skipped",
@@ -97,7 +105,9 @@
       "from": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
       "to": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n",
       "rule": "Union equality rejects two variants with different tags even when payload bytes match.",
-      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-agg-eq-string-bytes-skipped",
@@ -107,7 +117,9 @@
       "from": "\t\te.Compare(b0, b1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
       "to": "\t\te.Compare(b0, b1)\n",
       "rule": "String equality inside an aggregate compares each byte, not only lengths.",
-      "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-bounds-check-dropped",
@@ -117,7 +129,9 @@
       "from": "\te.JumpIf(objfmt.CondLo, ok)\n\tif idxReg != c.regs.args[0] {\n",
       "to": "\te.Jump(ok)\n\tif idxReg != c.regs.args[0] {\n",
       "rule": "OIndex and OSetIndex must reject negative or >= len indices with Go's index defect.",
-      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-bounds-oob-len-dropped",
@@ -127,7 +141,9 @@
       "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
       "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
       "rule": "Non-negative out-of-range indices must report [i] with length n, and negative indices must report [i] without length.",
-      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-index-wrong-stride",
@@ -137,7 +153,9 @@
       "from": "\tif stride > 1 {\n\t\te.MoveImm(t, uint64(stride))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
       "to": "\tif stride > 0 {\n\t\te.MoveImm(t, uint64(8))\n\t\te.Arith(objfmt.ArithMul, idx, t)\n\t}\n",
       "rule": "OIndex strides by the element layout size (1 for []byte, 2 for []int16), never a fixed 8 bytes.",
-      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-index-wrong-width",
@@ -147,7 +165,9 @@
       "from": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, et.Kind == mir.KInt)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
       "to": "\tif scalar && (stride == 1 || stride == 2 || stride == 4 || stride == 8) {\n\t\te.Load(t, ptr, 0, stride, false)\n\t\tstoreFrom(*c, e, ins.D, 0, t, stride)\n\t\treturn\n\t}\n",
       "rule": "OIndex sign-extends signed narrow slice elements (int8/int16/int32) on narrowing load.",
-      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-setindex-cow-dropped",
@@ -157,7 +177,9 @@
       "from": "\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n",
       "to": "\tif false {\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t}\n",
       "rule": "OSetIndex must preserve Ergo value semantics so writing a copy never mutates an aliased slice.",
-      "killers": ["compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-append-cow-dup-dropped",
@@ -167,7 +189,9 @@
       "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
       "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
-      "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-sub-cap-as-len-dropped",
@@ -177,7 +201,9 @@
       "from": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
       "to": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
       "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
-      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-slicemake-neg-check-dropped",
@@ -187,7 +213,9 @@
       "from": "\te.JumpIf(objfmt.CondGe, ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
       "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
       "rule": "OSliceMake rejects negative capacity with Go's makeslice defect.",
-      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-typedesc-ref-offset-zeroed",
@@ -197,7 +225,10 @@
       "from": "\t\t\tlet sub = try tdCollectRefs(c, f.T, baseOff+uint32(f.Off), nextSeen)\n",
       "to": "\t\t\tlet sub = try tdCollectRefs(c, f.T, baseOff, nextSeen)\n",
       "rule": "ErgoTypeRef offsets for record fields must include each field's layout byte offset f.Off.",
-      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+      "killers": [
+        "compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero",
+        "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"
+      ]
     },
     {
       "name": "emit-typedesc-elems-reloc-dropped",
@@ -207,7 +238,9 @@
       "from": "\t\t\tif r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
       "to": "\t\t\tif false && r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
       "rule": "RefElems entries must relocate their elem descriptor pointer so ergo_rc_drop_elems walks slice elements.",
-      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero"]
+      "killers": [
+        "compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero"
+      ]
     },
     {
       "name": "emit-typedesc-hash-eq-skipped",
@@ -217,7 +250,10 @@
       "from": "\tif tdIsComparable(c.P.Types, ty, []int{}) && tdNeedsHashEq(c.P.Types, ty, []int{}) {\n",
       "to": "\tif false && tdIsComparable(c.P.Types, ty, []int{}) && tdNeedsHashEq(c.P.Types, ty, []int{}) {\n",
       "rule": "Comparable types with strings, floats, unions or padding must emit hash and equal functions.",
-      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+      "killers": [
+        "compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero",
+        "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"
+      ]
     },
     {
       "name": "emit-typedesc-union-overlap-accepted",
@@ -227,7 +263,9 @@
       "from": "\t\t\t\tif vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
       "to": "\t\t\t\tif false && vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
       "rule": "Counted unions with non-ref variant payloads overlapping a ref offset must be refused with NotEmitted.",
-      "killers": ["compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+      "killers": [
+        "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"
+      ]
     },
     {
       "name": "emit-typedesc-weak-binding-dropped",
@@ -237,7 +275,10 @@
       "from": "\tlet sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})\n",
       "to": "\tlet sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindGlobal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})\n",
       "rule": "Type descriptors must be emitted with BindWeak so two objects link to one address (OneDescriptorPerType).",
-      "killers": ["compiler/nb2/emit:EmitTypeDescOneDescriptorPerTypeLinksToOneAddress", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+      "killers": [
+        "compiler/nb2/emit:EmitTypeDescOneDescriptorPerTypeLinksToOneAddress",
+        "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"
+      ]
     },
     {
       "name": "emit-rc-slice-drop-elems-skipped",
@@ -247,7 +288,9 @@
       "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\tcallRt(c, e, \"ergo_rc_drop_elems\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})\n",
       "to": "\t\tcallRt(c, e, \"ergo_rc_drop\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})\n",
       "rule": "ODrop on a slice of counted elements must call ergo_rc_drop_elems so element references are dropped.",
-      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+      "killers": [
+        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"
+      ]
     },
     {
       "name": "emit-rc-slice-share-elems-skipped",
@@ -257,7 +300,9 @@
       "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\trcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
       "to": "\t\tcallRt(c, e, \"ergo_rc_share\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})\n",
       "rule": "OShare on a slice of counted elements must walk elements through ergo_desc_share.",
-      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+      "killers": [
+        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"
+      ]
     },
     {
       "name": "emit-rc-union-tag-check-dropped",
@@ -267,7 +312,9 @@
       "from": "\t\t\tloadTo(*c, e, t0, v, baseOff, 1, false)\n\t\t\te.CompareImm(t0, vi)\n\t\t\te.JumpIf(objfmt.CondNe, nextV)\n",
       "to": "\t\t\tloadTo(*c, e, t0, v, baseOff, 1, false)\n\t\t\te.CompareImm(t0, vi)\n",
       "rule": "ODrop on a counted union must dispatch on the 1-byte tag so uncounted variants are never dropped as pointers.",
-      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
+      "killers": [
+        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"
+      ]
     },
     {
       "name": "emit-rc-isunique-always-false",
@@ -277,7 +324,10 @@
       "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap {\n",
       "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap) {\n",
       "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices and maps.",
-      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
+      "killers": [
+        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero",
+        "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"
+      ]
     },
     {
       "name": "emit-iface-make-desc-word-zeroed",
@@ -287,7 +337,10 @@
       "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
-      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
+      "killers": [
+        "compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero",
+        "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"
+      ]
     },
     {
       "name": "emit-iface-is-inverted",
@@ -297,7 +350,9 @@
       "from": "\te.SetIf(objfmt.CondEq, t0)\n",
       "to": "\te.SetIf(objfmt.CondNe, t0)\n",
       "rule": "IfaceIs must set true iff word 0 equals the concrete type's descriptor address.",
-      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero"]
+      "killers": [
+        "compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero"
+      ]
     },
     {
       "name": "emit-iface-call-nil-check-dropped",
@@ -307,7 +362,9 @@
       "from": "\te.JumpIf(objfmt.CondNe, ok)\n\tdefect(c, e, ifaceNilMsg)\n",
       "to": "\te.Jump(ok)\n\tdefect(c, e, ifaceNilMsg)\n",
       "rule": "Calling a method on a nil interface must raise Go's nil-pointer defect.",
-      "killers": ["compiler/nb2/emit:EmitIfaceNilCallDefects"]
+      "killers": [
+        "compiler/nb2/emit:EmitIfaceNilCallDefects"
+      ]
     },
     {
       "name": "emit-iface-call-methods-offset-wrong",
@@ -317,7 +374,9 @@
       "from": "\te.Load(t0, t0, 48, 8, false)\n",
       "to": "\te.Load(t0, t0, 40, 8, false)\n",
       "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
-      "killers": ["compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
+      "killers": [
+        "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"
+      ]
     },
     {
       "name": "emit-seq-mapget-missing-zero-skipped",
@@ -327,7 +386,9 @@
       "from": "\te.Place(missing)\n\tzeroRange(*c, e, ins.D, 0, dt.Size)\n",
       "to": "\te.Place(missing)\n",
       "rule": "OMapGet zeroes the destination when ergo_map_find returns NULL.",
-      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-mapput-cow-dup-dropped",
@@ -337,7 +398,9 @@
       "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
       "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
-      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-seq-maphas-cond-inverted",
@@ -347,7 +410,9 @@
       "from": "\te.SetIf(objfmt.CondNe, t)\n",
       "to": "\te.SetIf(objfmt.CondEq, t)\n",
       "rule": "OMapHas returns true iff ergo_map_find returns non-NULL.",
-      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-globals-init-order-deps-ignored",
@@ -357,7 +422,10 @@
       "from": "\t\t\tindeg[i] = indeg[i] + 1\n\t\t\trev[d] = rev[d].Append(i)\n",
       "to": "\t\t\trev[d] = rev[d].Append(i)\n",
       "rule": "GlobalInitOrder runs every dependency before its dependent.",
-      "killers": ["compiler/nb2/emit:law:GlobalInitOrderRespectsDeps", "compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"]
+      "killers": [
+        "compiler/nb2/emit:law:GlobalInitOrderRespectsDeps",
+        "compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"
+      ]
     },
     {
       "name": "emit-globals-bss-wrong-section",
@@ -367,7 +435,9 @@
       "from": "\t\t\tlet sym = o.AddSym(objfmt.SymSpec{Name: g.Name, Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecBss, Value: off, Size: uint64(g.Size)})\n",
       "to": "\t\t\tlet sym = o.AddSym(objfmt.SymSpec{Name: g.Name, Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: off, Size: uint64(g.Size)})\n",
       "rule": "GSecBss globals must be placed in SecBss, not SecData.",
-      "killers": ["compiler/nb2/emit:law:PlaceGlobalsUsesMatchingSections"]
+      "killers": [
+        "compiler/nb2/emit:law:PlaceGlobalsUsesMatchingSections"
+      ]
     },
     {
       "name": "emit-globals-load-offset-zero",
@@ -377,7 +447,9 @@
       "from": "\t\te.Load(t, addr, off, w, false)\n\t\tstoreFrom(c, e, dst, off, t, w)\n",
       "to": "\t\te.Load(t, addr, 0, w, false)\n\t\tstoreFrom(c, e, dst, off, t, w)\n",
       "rule": "EmitGlobalLoad reads multi-word globals at each chunk offset, not offset 0.",
-      "killers": ["compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"]
+      "killers": [
+        "compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"
+      ]
     },
     {
       "name": "emit-seq-map-noncomparable-key-accepted",
@@ -387,7 +459,9 @@
       "from": "\tif !tdIsComparable(c.P.Types, ty, []int{}) {\n\t\treturn refuse(*c, \"map\", \"map key type \\(lt.Name) is not comparable\")\n\t}\n",
       "to": "\tif false && !tdIsComparable(c.P.Types, ty, []int{}) {\n\t\treturn refuse(*c, \"map\", \"map key type \\(lt.Name) is not comparable\")\n\t}\n",
       "rule": "mapKeyDescSym refuses non-comparable map key types instead of emitting a descriptor without hash/equal.",
-      "killers": ["compiler/nb2/emit:law:SeqRefusesInvalidTargets"]
+      "killers": [
+        "compiler/nb2/emit:law:SeqRefusesInvalidTargets"
+      ]
     },
     {
       "name": "emit-ext-sret-pointer-dropped",
@@ -397,7 +471,9 @@
       "from": "\t\taddrTo(*c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
       "to": "\t\tr = 0\n",
       "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
-      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+      "killers": [
+        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
+      ]
     },
     {
       "name": "emit-ext-result-width-narrowed",
@@ -407,7 +483,9 @@
       "from": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 8 { 8 } else { size })\n",
       "to": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 4 { 4 } else { size })\n",
       "rule": "A C result's first word is stored at its destination's full width (up to 8 bytes): a pointer result is never truncated.",
-      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+      "killers": [
+        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
+      ]
     },
     {
       "name": "emit-call-stack-param-offset",
@@ -417,7 +495,9 @@
       "from": "\t\t\t\te.Load(t, c.regs.frame, 16+s.Stack+off, w, false)\n",
       "to": "\t\t\t\te.Load(t, c.regs.frame, 8+s.Stack+off, w, false)\n",
       "rule": "A parameter passed on the stack is read from frame register + 16 (past the saved frame register and return address) + its slot.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-result-buffer-dropped",
@@ -427,7 +507,9 @@
       "from": "else { roundTo(s.Size, 16) }",
       "to": "else { 0 }",
       "rule": "A result that does not fit the result registers gets a caller-made buffer above the stack arguments.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-fail-tag-off-by-one",
@@ -437,7 +519,9 @@
       "from": "\t\ttry retWith(c, e, ins.A, ins.B+1)\n",
       "to": "\t\ttry retWith(c, e, ins.A, ins.B)\n",
       "rule": "Failure i returns tag i+1; tag 0 is the value.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-fail-payload-width",
@@ -447,7 +531,9 @@
       "from": "\tRetShape{Fails: true, Size: size, Regs: one}\n",
       "to": "\tRetShape{Fails: true, Size: size, Regs: true}\n",
       "rule": "A failing function's payload rides in RetReg(1) only when every member fits one word; else in the buffer.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-thunk-capture-offset",
@@ -457,7 +543,9 @@
       "from": "\tlet mut off = 8\n",
       "to": "\tlet mut off = 0\n",
       "rule": "A closure's captures start after its code word (byte 8).",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-thunk-own-stack-param",
@@ -467,7 +555,9 @@
       "from": "\t\t\tat = 16 + inSlots[j-n].Stack\n",
       "to": "\t\t\tat = inSlots[j-n].Stack\n",
       "rule": "The thunk reads its own stack parameters from frame register + 16 + slot.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-call-closure-env-hidden-arg",
@@ -477,7 +567,9 @@
       "from": "\tlet (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())\n",
       "to": "\tlet (slots, area) = planOf(c.P.Types, ps, 0, c.regs.args.Len())\n",
       "rule": "A closure call keeps the first argument register for the closure; its arguments start at the second.",
-      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+      "killers": [
+        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+      ]
     },
     {
       "name": "emit-funckey-callee-by-index",
@@ -501,6 +593,30 @@
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
+      ]
+    },
+    {
+      "name": "emit-literal-not-static",
+      "origin": "wf10 NB2-EMIT-CORE r1",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "strSym",
+      "from": "\tfor w in []int{1, staticFlag, s.Len(), 0} {",
+      "to": "\tfor w in []int{1, 0, s.Len(), 0} {",
+      "rule": "A literal's block carries ERGO_RC_FLAG_STATIC, so the runtime's dup and drop never write its count in .rodata.",
+      "killers": [
+        "compiler/nb2/emit:test:LiteralsAreStaticBlocks"
+      ]
+    },
+    {
+      "name": "emit-literal-no-header",
+      "origin": "wf10 NB2-EMIT-CORE r1",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "strSym",
+      "from": "\tfor w in []int{1, staticFlag, s.Len(), 0} {",
+      "to": "\tfor w in []int{} {",
+      "rule": "A literal sits behind the runtime's 16-byte header: its pointer is the block plus 16, and the bytes before it are the header.",
+      "killers": [
+        "compiler/nb2/emit:test:LiteralsAreStaticBlocks"
       ]
     }
   ]
