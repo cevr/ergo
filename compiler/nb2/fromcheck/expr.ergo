@@ -391,6 +391,13 @@ func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, wa
 		}
 	}
 	let x = try lowerExpr(pb, fb, u.X, t)
+	// A negated float literal is a constant, negated exactly as Go's
+	// constants are: -0.0 is zero, never negative zero.
+	let k = fb.code.Len()
+	if tk == syntax.Sub && syntax.KindOf(fb.p.Tree, u.X) == syntax.KBasicLit && pb.tab.Types[fb.locals[x]].Kind == mir.KFloat && k > 0 && fb.code[k-1].Op == mir.OConst && fb.code[k-1].D == x {
+		fb.code[k-1] = mir.Ins{..fb.code[k-1], F: 0.0 - fb.code[k-1].F}
+		return x
+	}
 	let rt = if t >= 0 { t } else { fb.locals[x] }
 	let op = if tk == syntax.Sub { mir.UNeg } else if tk == syntax.Not { mir.UNot } else if tk == syntax.Xor { mir.UCompl } else if tk == syntax.Add { 0 } else { -1 }
 	if op == 0 {
