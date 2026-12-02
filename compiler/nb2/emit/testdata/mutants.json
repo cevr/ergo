@@ -130,6 +130,56 @@
       "to": "\te.Jump(ok)\n\tdefect(c, e, \"panic: runtime error: makeslice: cap out of range\")\n",
       "rule": "OSliceMake rejects negative capacity with Go's makeslice defect.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-typedesc-ref-offset-zeroed",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\t\t\tlet sub = try tdCollectRefs(c, f.T, baseOff+uint32(f.Off), nextSeen)\n",
+      "to": "\t\t\tlet sub = try tdCollectRefs(c, f.T, baseOff, nextSeen)\n",
+      "rule": "ErgoTypeRef offsets for record fields must include each field's layout byte offset f.Off.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-typedesc-elems-reloc-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\t\t\tif r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "to": "\t\t\tif false && r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "rule": "RefElems entries must relocate their elem descriptor pointer so ergo_rc_drop_elems walks slice elements.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero"]
+    },
+    {
+      "name": "emit-typedesc-hash-eq-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\tif tdIsComparable(c.P.Types, ty, []int{}) && tdNeedsHashEq(c.P.Types, ty, []int{}) {\n",
+      "to": "\tif false && tdIsComparable(c.P.Types, ty, []int{}) && tdNeedsHashEq(c.P.Types, ty, []int{}) {\n",
+      "rule": "Comparable types with strings, floats, unions or padding must emit hash and equal functions.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-typedesc-union-overlap-accepted",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\t\t\t\tif vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
+      "rule": "Counted unions with non-ref variant payloads overlapping a ref offset must be refused with NotEmitted.",
+      "killers": ["compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-typedesc-weak-binding-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\tlet sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})\n",
+      "to": "\tlet sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindGlobal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})\n",
+      "rule": "Type descriptors must be emitted with BindWeak so two objects link to one address (OneDescriptorPerType).",
+      "killers": ["compiler/nb2/emit:EmitTypeDescOneDescriptorPerTypeLinksToOneAddress", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
     }
   ]
 }
