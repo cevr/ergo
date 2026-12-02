@@ -199,7 +199,7 @@ func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.I
 // callSig is callValue with sig in the pool of package at, its type
 // parameters standing for sub.
 func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
-	let s = (try typedAt(pb, at)).S
+	let s = if at == fb.pkg { fb.d.S } else { (try typedAt(pb, at)).S }
 	let sg = try sigOf(s, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
