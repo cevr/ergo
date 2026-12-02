@@ -200,7 +200,7 @@ func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, s
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let funcs = p.Funcs.Append(mainFn)
 	(mir.Program{Types: wb.tab, Funcs: funcs, Strs: wb.strs, Entry: funcs.Len() - 1, Globals: p.Globals, Inits: p.Inits}, "")
@@ -293,7 +293,7 @@ law WrapForNativeMatchesInterpAndVerifies() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let base = mir.Program{Types: tab, Funcs: []mir.Func{lawFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (wPass, e1) = WrapForNative(base, 0, [][]interp.V{[]interp.V{interp.IntV(0)}, []interp.V{interp.IntV(7)}})
