@@ -31,6 +31,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import filepath
 import fs
 import io
@@ -129,6 +130,21 @@ func run(prog mir.Program, result string) string {
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	let r = interp.Run(&m, args)
 	let out = m.Out.String()
+	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
+		let rcp = rc.Insert(prog)
+		if prog.Funcs.Len() > 0 && prog.Funcs[0].SSA {
+			for fi in 0..rcp.Funcs.Len() {
+				let errs = mir.Verify(rcp, fi)
+				if errs.Len() > 0 {
+					return "rc-ssa invalid: " + errs[0]
+				}
+			}
+		}
+		let rcErr = interp.CheckRC(rcp, args, r, out)
+		if rcErr != "" {
+			return "rc-error " + rcErr
+		}
+	}
 	if result != "main" {
 		if r.Kind == interp.RDefect {
 			return if strings.HasPrefix(r.Msg, "panic: ") { "defect" } else { "refused " + r.Msg }
