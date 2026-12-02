@@ -57,6 +57,7 @@ recursion=compiler/nb2/emit/testdata/recursion.ergo
 redacted=compiler/nb2/testdata/redacted.ergo
 redactedcells=compiler/nb2/testdata/redactedcells.ergo
 ref=compiler/nb2/testdata/ref.ergo
+refinedparse=compiler/nb2/testdata/refinedparse.ergo
 refpoison=compiler/nb2/testdata/refpoison.ergo
 retconst=compiler/nb2/emit/testdata/const.ergo
 runetext=compiler/nb2/emit/testdata/runetext.ergo

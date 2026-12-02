@@ -64,6 +64,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
+	// A refined type's parse function has no body: parse.ergo makes one.
+	let parsed = try parseCall(pb, fb, n, to.Callee, argNodes)
+	if parsed >= 0 {
+		return parsed
+	}
 	let (pkg, fi) = try calleeOf(pb, fb, to.Callee)
 	let cd = try typedAt(pb, pkg)
 	let cf = cd.K.Fns[fi]
