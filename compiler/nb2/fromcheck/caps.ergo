@@ -88,11 +88,14 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 		return i.Value
 	case option.None:
 	}
+	// Reserved first: an operation may name its own type.
+	let i = mir.Reserve(&pb.tab, key)
 	let mut fs = []mir.Field{}
 	for op in try capOps(pb, c) {
 		fs = fs.Append(mir.Field{Name: op.Name, T: try opType(pb, c.at, op.T), Off: 0})
 	}
-	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KCap, Name: c.name, Fields: fs, Key: key})
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KCap, Name: c.name, Fields: fs, Key: key})
+	i
 }
 
 // opType is the function type of an operation's signature t (of package
@@ -128,7 +131,7 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	}
 }
 
-// bundleType is, for a row variable t (needs R) whose argument in subst
+// bundleType is, for a row variable t whose argument in subst
 // is a row of concrete capabilities (rowArg), the type of the bundle an
 // instance takes for it: a tuple of those capabilities, in rowArg's
 // order. -1 for any other member, and for a row variable of no argument

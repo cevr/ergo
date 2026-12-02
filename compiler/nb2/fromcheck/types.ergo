@@ -86,7 +86,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
 	}
 	if kind == store.KRow {
-		// A row as a type argument (needs R, fails E): rowArg of its members.
+		// A row as a type argument (of a row variable): rowArg of its members.
 		let mut ts = []int{}
 		for o in capMembers(s, t) {
 			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
