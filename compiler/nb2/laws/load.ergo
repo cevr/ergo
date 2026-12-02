@@ -127,31 +127,38 @@ func canonicalPath(dir string, stdDir string) string needs fs.Files {
 	}
 }
 
+func readSourceFile(fp string) modcheck.Source fails LoadError needs fs.Files {
+	let text = fs.Files.ReadFile(fp) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return LoadError{Why: "cannot read \(fp)"}
+	}
+	let parsed = syntax.Parse(text)
+	if parsed.Failed {
+		return LoadError{Why: "parse error in \(fp): \(parsed.Line):\(parsed.Column) \(parsed.Message)"}
+	}
+	modcheck.Source{Path: fp, Text: text, Parsed: parsed}
+}
+
 func readPkg(dir string, path string) modcheck.Pkg fails LoadError needs fs.Files {
 	let files = driver.SourcesOf(dir)
 	let mut srcs = []modcheck.Source{}
 	for fp in files {
-		let text = fs.Files.ReadFile(fp) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return LoadError{Why: "cannot read \(fp)"}
-		}
-		let parsed = syntax.Parse(text)
-		if parsed.Failed {
-			return LoadError{Why: "parse error in \(fp): \(parsed.Line):\(parsed.Column) \(parsed.Message)"}
-		}
-		srcs = srcs.Append(modcheck.Source{Path: fp, Text: text, Parsed: parsed})
+		srcs = srcs.Append(try readSourceFile(fp))
 	}
 	modcheck.Pkg{Path: path, Dir: dir, Files: srcs}
 }
 
 // LoadPackages discovers and loads targets relative to workDir, resolving std
 // packages from stdDir (or auto-discovered when stdDir is empty), and parses
-// std/native.externs when present.
+// std/native.externs when present. Targets may be package directories, "..."
+// subtrees, or standalone .ergo files.
 func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails LoadError needs fs.Files | modcheck.Expander {
 	let cleanWD = filepath.Clean(workDir)
 	let stdDir = ResolveStdDir(stdDir0, cleanWD)
 	let mut dirs = []string{}
+	let mut singleFiles = []string{}
 	let mut seenDir = Map[string, bool]{}
+	let mut seenFile = Map[string, bool]{}
 	for raw in targets {
 		if raw == "..." || raw == "./..." || strings.HasSuffix(raw, "/...") {
 			let baseRel = if raw == "..." || raw == "./..." { "." } else { strings.TrimSuffix(raw, "/...") }
@@ -167,15 +174,21 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 			}
 		} else {
 			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
-			if !existsDir(abs) {
+			if existsFile(abs) && strings.HasSuffix(abs, ".ergo") {
+				if seenFile.Get(abs) == option.None {
+					seenFile = seenFile.Put(abs, true)
+					singleFiles = singleFiles.Append(abs)
+				}
+			} else if existsDir(abs) {
+				if !driver.HasErgoFiles(abs) {
+					return LoadError{Why: "no .ergo files in target: \(raw)"}
+				}
+				if seenDir.Get(abs) == option.None {
+					seenDir = seenDir.Put(abs, true)
+					dirs = dirs.Append(abs)
+				}
+			} else {
 				return LoadError{Why: "target does not exist: \(raw)"}
-			}
-			if !driver.HasErgoFiles(abs) {
-				return LoadError{Why: "no .ergo files in target: \(raw)"}
-			}
-			if seenDir.Get(abs) == option.None {
-				seenDir = seenDir.Put(abs, true)
-				dirs = dirs.Append(abs)
 			}
 		}
 	}
@@ -193,6 +206,17 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 			continue
 		}
 		pkgs = pkgs.Append(try readPkg(d, p))
+	}
+	for fp in singleFiles {
+		let base = strings.TrimSuffix(filepath.Base(fp), ".ergo")
+		let p = if base != "" { base } else { "file" }
+		if seenPath.Get(p) != option.None {
+			continue
+		}
+		seenPath = seenPath.Put(p, true)
+		targetPaths = targetPaths.Append(p)
+		let src = try readSourceFile(fp)
+		pkgs = pkgs.Append(modcheck.Pkg{Path: p, Dir: filepath.Dir(fp), Files: []modcheck.Source{src}})
 	}
 	targetPaths = slices.Sort(targetPaths)
 	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())

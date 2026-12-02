@@ -50,6 +50,26 @@
       "to": "\t\tif k >= 1 && k <= cases.Len() {\n\t\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t\t}\n",
       "rule": "RunNative reports NativeDisagree with FailCase = k - 1 when the native binary prints a 1-based failing case index.",
       "killers": ["compiler/nb2/laws:NativeRouteExecutesAndCatchesFalse"]
+    },
+    {
+      "name": "nb2-asserts-defect-counted-as-pass",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "runOneAssert",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: preR.Msg}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: preR.Msg}\n",
+      "rule": "A failing assert defect from interp.Run must be reported as AssertFail, never as AssertPass.",
+      "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
+    },
+    {
+      "name": "nb2-asserts-fail-prints-ok",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "FormatAssertReport",
+      "from": "\t\tcase AssertFail:\n\t\t\tb.WriteString(\"FAIL \\(r.Name): \\(r.Msg)\\n\")\n",
+      "to": "\t\tcase AssertFail:\n\t\t\tb.WriteString(\"ok \\(r.Name)\\n\")\n",
+      "rule": "FormatAssertReport prints a failing assert in the Go route's \"FAIL NAME: MSG\" format, never \"ok NAME\".",
+      "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
     }
   ]
 }
