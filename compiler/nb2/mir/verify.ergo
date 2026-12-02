@@ -162,6 +162,12 @@ func Verify(p Program, fi int) []string {
 			}
 		}
 	}
+	// Every op has a name (text.ergo opNames).
+	for i, x in f.Code {
+		if !Named(x.Op) {
+			errs = errs.Append("\(f.Name): op \(x.Op) at \(i) has no name in mir's opNames")
+		}
+	}
 	// A return or failure reads each mut parameter's last name.
 	let mut nmut = 0
 	for q, m in f.MutArgs {
