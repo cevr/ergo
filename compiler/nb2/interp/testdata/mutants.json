@@ -1,0 +1,8 @@
+{
+  "about": "Mutants of compiler/nb2/interp, nb2's reference interpreter of mir. The interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh, the corpus programs named as killers) is the program-level oracle.",
+  "commands": {"nb2agree":["sh","-c","cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"]},
+  "mutants": [
+    {"name":"interp-mut-writeback-skipped-on-failure","origin":"wf10 NB2-FRONT-CORE r2","file":"compiler/nb2/interp/core.ergo","decl":"writeBack","from":"\tif r.Muts.Len() == 0 {\n\t\treturn\n\t}\n","to":"\tif r.Muts.Len() == 0 || r.Kind == RFail {\n\t\treturn\n\t}\n","rule":"A mut parameter is exclusive access to the caller's place: the callee's writes reach the caller on the failure exit as on the value exit (copy-in/copy-out at both OCall exits). No corpus program writes a mut argument and then fails (the probe /tmp/opencode/nb2p/mut.ergo, outside the repo, does): a corpus kind is owed.","killers":[],"gap":"no-corpus-kind"},
+    {"name":"interp-float32-not-narrowed","origin":"wf10 NB2-FRONT-CORE r2","file":"compiler/nb2/interp/core.ergo","decl":"narrow","from":"\tif tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n","to":"","rule":"Every float32 result holds its float rounded to single precision, as Go computes it.","killers":["command:nb2agree"],"gap":"not-run-crunch"}
+  ]
+}
