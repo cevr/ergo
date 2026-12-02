@@ -138,7 +138,7 @@ func keyed(codes []int, first bool) mir.Program {
 	let f1 = mir.Func{Name: "f1", Params: 1, Locals: []int{mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	let other = mir.Func{..f1, Name: "other"}
 	let fs = if first { []mir.Func{other, f0, f1} } else { []mir.Func{f0, f1} }
-	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: pre}
+	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: pre, Globals: []int{}, Inits: []int{}}
 }
 
 // FuncKeyIsByMeaning: a function's key is the same when an unrelated

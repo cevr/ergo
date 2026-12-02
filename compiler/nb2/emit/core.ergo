@@ -91,7 +91,7 @@ func strSym(c mut Ctx, i int) uint32 {
 }
 
 test LiteralsAreStaticBlocks {
-	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{"", "lit"}, Entry: 0}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{"", "lit"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
 	let sym = strSym(&c, 1)
 	let at = int(c.Obj.SymValue[int(sym)])
