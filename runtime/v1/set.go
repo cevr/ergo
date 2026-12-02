@@ -121,7 +121,7 @@ func (TasksClosed) Error() string { return "tasks.Closed" }
 
 // TasksNewSet creates a Set with a simple per-member restart limit for Go
 // callers and tests; Ergo's tasks.NewSet calls TasksNewSetPolicy with a
-// decider built over tasks.Decide.
+// decider built over supervise.Decide.
 //
 //ergo:wait none
 func TasksNewSet(s *Scope, kind, limit int) *Set {
@@ -164,15 +164,15 @@ func TasksNewSetPolicy(s *Scope, kind, limit int, decide func(*rt.Task, int) tim
 	return &Set{owner: s.t, kind: kind, decide: decide}
 }
 
-// TasksNewSupervisedSet is the body of tasks.NewSupervisedSet: a restart Set
-// whose crash decisions come from decide (tasks.Decide) and whose positive
+// TasksNewSupervisedSet is the body of supervise.NewSupervisedSet: a restart Set
+// whose crash decisions come from decide (supervise.Decide) and whose positive
 // backoff delays sleep on sl.
 //
 //ergo:wait none
 func TasksNewSupervisedSet(s *Scope, sl Sleeper, decide func(*rt.Task, int) time.Duration) *Set {
 	s = s.current()
 	if s.ended {
-		panic("tasks.NewSupervisedSet: the frame that would own this set has returned (law R9)")
+		panic("supervise.NewSupervisedSet: the frame that would own this set has returned (law R9)")
 	}
 	return &Set{owner: s.t, kind: setRestart, sleeper: sl, decide: decide}
 }
@@ -243,7 +243,7 @@ func tasksGo(span Site, t *rt.Task, set *Set, prepare func(*rt.Task) *Scope, bod
 
 // restarts reports whether the exit of a member's run starts it again:
 // a defect under supervision while the Set is open and the member is not
-// stopped, answered by decide (tasks.Decide), sleeping any positive delay
+// stopped, answered by decide (supervise.Decide), sleeping any positive delay
 // on the Set's sleeper.
 func (set *Set) restarts(ct *rt.Task, m *member, exit error) bool {
 	if set.kind != setRestart || set.decide == nil || exit == nil || ct.StopRequested() || !hasDefect(exit) {

@@ -1,7 +1,7 @@
 import machines
 import option
+import supervise
 import sync
-import tasks
 import time
 
 // RestartMode determines when a supervised child is restarted upon exit.
@@ -57,7 +57,7 @@ type supEntry[R] {
 }
 
 type supState[R] {
-	policy    tasks.Supervision,
+	policy    supervise.Supervision,
 	origin    time.Time,
 	past      sync.Ref[[]duration],
 	nextSeq   int64,
@@ -70,7 +70,7 @@ type supState[R] {
 }
 
 type supMsg[R] =
-	| supAddChild[R]{Spec ChildSpec[R], Reply Reply[ChildID, tasks.GaveUp]}
+	| supAddChild[R]{Spec ChildSpec[R], Reply Reply[ChildID, supervise.GaveUp]}
 	| supStopChild{ID ChildID, Ack sync.Deferred[bool]}
 	| supChildExited{Seq int64, Gen int64, Abnormal bool}
 	| supRestartTick{}
@@ -82,17 +82,17 @@ type supMsg[R] =
 // ergo:was ScopedSupervisor
 type DynamicSupervisor[R] {
 	p   peer,
-	raw Actor[supState[R], supMsg[R], machines.Decision[supState[R], bool], tasks.GaveUp],
+	raw Actor[supState[R], supMsg[R], machines.Decision[supState[R], bool], supervise.GaveUp],
 } implements Target
 
 func asPeer[R](sup DynamicSupervisor[R]) peer { sup.p }
 
 // StartDynamicSupervisor launches an empty DynamicSupervisor governed by policy.
-func StartDynamicSupervisor[R](policy tasks.Supervision) DynamicSupervisor[R] needs R | time.Scheduler | time.Clock {
+func StartDynamicSupervisor[R](policy supervise.Supervision) DynamicSupervisor[R] needs R | time.Scheduler | time.Clock {
 	startSupervisor(policy, func() needs R {})
 }
 
-func startSupervisor[R](policy tasks.Supervision, _ func() needs R) DynamicSupervisor[R] needs R | time.Scheduler | time.Clock {
+func startSupervisor[R](policy supervise.Supervision, _ func() needs R) DynamicSupervisor[R] needs R | time.Scheduler | time.Clock {
 	let initial = supState[R]{
 		policy:    policy,
 		origin:    time.Clock.Now(),
@@ -105,9 +105,9 @@ func startSupervisor[R](policy tasks.Supervision, _ func() needs R) DynamicSuper
 		selfSend:  sync.NewRef[option.Option[func(m supMsg[R])]](option.None),
 		selfFeed:  sync.NewRef[option.Option[func(fn own func())]](option.None),
 	}
-	let spec = LiveMachine[supState[R], supMsg[R], bool, tasks.GaveUp, R | time.Scheduler | time.Clock]{
+	let spec = LiveMachine[supState[R], supMsg[R], bool, supervise.GaveUp, R | time.Scheduler | time.Clock]{
 		Initial: initial,
-		Step:    func(s supState[R], msg supMsg[R]) machines.Decision[supState[R], bool] fails tasks.GaveUp needs R | time.Scheduler | time.Clock defects {
+		Step:    func(s supState[R], msg supMsg[R]) machines.Decision[supState[R], bool] fails supervise.GaveUp needs R | time.Scheduler | time.Clock defects {
 			supStep(s, msg)
 		},
 		After: func(s supState[R]) option.Option[Timeout[supMsg[R]]] {
@@ -150,7 +150,7 @@ func startSupervisor[R](policy tasks.Supervision, _ func() needs R) DynamicSuper
 
 // SuperviseSet starts an ordered set of sibling children described by specs under policy; startup order matches specs and shutdown order reverses it.
 // ergo:was StartScopedSupervisor
-func SuperviseSet[R](specs []ChildSpec[R], policy tasks.Supervision) DynamicSupervisor[R] fails Stopped | tasks.GaveUp needs R | time.Scheduler | time.Clock {
+func SuperviseSet[R](specs []ChildSpec[R], policy supervise.Supervision) DynamicSupervisor[R] fails Stopped | supervise.GaveUp needs R | time.Scheduler | time.Clock {
 	let sup = startSupervisor(policy, func() needs R {})
 	for spec in specs {
 		let _ = AddChild(sup, spec) catch {
@@ -164,30 +164,30 @@ func SuperviseSet[R](specs []ChildSpec[R], policy tasks.Supervision) DynamicSupe
 
 func shutdownQuiet[R](sup DynamicSupervisor[R]) {
 	Shutdown(sup) catch {
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		let _ = 0
 	}
 }
 
 // AddChild starts spec on sup in its dynamic child order and returns its assigned ChildID.
 // ergo:was AddScopedChild
-func AddChild[R](sup DynamicSupervisor[R], spec ChildSpec[R]) ChildID fails Stopped | tasks.GaveUp needs time.Scheduler {
-	let r = Reply[ChildID, tasks.GaveUp]{
-		slot:     sync.NewDeferred[replyOutcome[ChildID, tasks.GaveUp]](),
+func AddChild[R](sup DynamicSupervisor[R], spec ChildSpec[R]) ChildID fails Stopped | supervise.GaveUp needs time.Scheduler {
+	let r = Reply[ChildID, supervise.GaveUp]{
+		slot:     sync.NewDeferred[replyOutcome[ChildID, supervise.GaveUp]](),
 		deferred: sync.NewRef(false),
 	}
 	let _ = sup.raw.Ask(supAddChild[R]{Spec: spec, Reply: r}) catch {
 	case Stopped:
 		return Stopped
-	case tasks.GaveUp as g:
+	case supervise.GaveUp as g:
 		return g
 	}
 	match sync.Peek(r.slot) {
-	case option.Some[replyOutcome[ChildID, tasks.GaveUp]] as got:
+	case option.Some[replyOutcome[ChildID, supervise.GaveUp]] as got:
 		match got.Value {
 		case replyOk[ChildID] as ok:
 			ok.Val
-		case replyFail[tasks.GaveUp] as fl:
+		case replyFail[supervise.GaveUp] as fl:
 			fl.Err
 		case replyClosed:
 			Stopped
@@ -204,7 +204,7 @@ func StopChild[R](sup DynamicSupervisor[R], id ChildID) fails Stopped {
 	let _ = sup.raw.Ask(supStopChild{ID: id, Ack: ack}) catch {
 	case Stopped:
 		return Stopped
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		return Stopped
 	}
 	let _ = sync.Wait(ack)
@@ -217,7 +217,7 @@ func Children[R](sup DynamicSupervisor[R]) []ChildID {
 	let _ = sup.raw.Ask(supChildren{Reply: reply}) catch {
 	case Stopped:
 		return []ChildID{}
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		return []ChildID{}
 	}
 	sync.Wait(reply)
@@ -235,7 +235,7 @@ func RestartsOf[R](sup DynamicSupervisor[R], id ChildID) int {
 	let _ = sup.raw.Ask(supRestartsOf{ID: id, Reply: reply}) catch {
 	case Stopped:
 		return 0
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		return 0
 	}
 	sync.Wait(reply)
@@ -243,7 +243,7 @@ func RestartsOf[R](sup DynamicSupervisor[R], id ChildID) int {
 
 // Shutdown cleanly stops all children of sup in reverse startup order and terminates sup.
 // ergo:was ShutdownScoped
-func Shutdown[R](sup DynamicSupervisor[R]) fails tasks.GaveUp {
+func Shutdown[R](sup DynamicSupervisor[R]) fails supervise.GaveUp {
 	if !sup.p.ended() {
 		let ack = sync.NewDeferred[bool]()
 		let sent = sendShutdownAsk(sup, ack)
@@ -258,13 +258,13 @@ func sendShutdownAsk[R](sup DynamicSupervisor[R], ack sync.Deferred[bool]) bool 
 	let _ = sup.raw.Ask(supShutdown{Ack: ack}) catch {
 	case Stopped:
 		return false
-	case tasks.GaveUp:
+	case supervise.GaveUp:
 		return false
 	}
 	true
 }
 
-func supStep[R](s supState[R], msg supMsg[R]) machines.Decision[supState[R], bool] fails tasks.GaveUp needs R | time.Scheduler | time.Clock {
+func supStep[R](s supState[R], msg supMsg[R]) machines.Decision[supState[R], bool] fails supervise.GaveUp needs R | time.Scheduler | time.Clock {
 	match msg {
 	case supAddChild[R] as add:
 		let seq = s.nextSeq + 1
@@ -333,7 +333,7 @@ func supStep[R](s supState[R], msg supMsg[R]) machines.Decision[supState[R], boo
 	}
 }
 
-func supHandleExit[R](s supState[R], exited supChildExited) machines.Decision[supState[R], bool] fails tasks.GaveUp needs R | time.Scheduler | time.Clock {
+func supHandleExit[R](s supState[R], exited supChildExited) machines.Decision[supState[R], bool] fails supervise.GaveUp needs R | time.Scheduler | time.Clock {
 	match findEntryIdx(s.entries, exited.Seq) {
 	case option.None:
 		machines.Stay[supState[R]]{Next: s}
@@ -356,12 +356,12 @@ func supHandleExit[R](s supState[R], exited supChildExited) machines.Decision[su
 			return rearmState(supState[R]{..s, entries: entries})
 		}
 		let elapsed = time.Clock.Now().Sub(s.origin)
-		match tasks.NextRestart(s.policy, s.past, elapsed) {
-		case tasks.GiveUp:
+		match supervise.NextRestart(s.policy, s.past, elapsed) {
+		case supervise.GiveUp:
 			let entries = markExited(s.entries, idx, s.nextGen+1)
 			stopOthersReverse(entries, idx)
-			return tasks.GaveUp{Member: idx + 1, Reason: "restart intensity exceeded"}
-		case tasks.RestartAfter as verdict:
+			return supervise.GaveUp{Member: idx + 1, Reason: "restart intensity exceeded"}
+		case supervise.RestartAfter as verdict:
 			let due = elapsed + verdict.Wait
 			let (entries, nextGen) = prepareStrategyRestart(s, idx, due)
 			if verdict.Wait <= 0s {
@@ -406,11 +406,11 @@ func executeRestarts[R](s supState[R], elapsed duration) machines.Decision[supSt
 
 func prepareStrategyRestart[R](s supState[R], idx int, due duration) ([]supEntry[R], int64) {
 	let (startIdx, endIdx) = match s.policy.Strategy {
-	case tasks.OneForOne:
+	case supervise.OneForOne:
 		(idx, idx + 1)
-	case tasks.RestForOne:
+	case supervise.RestForOne:
 		(idx, s.entries.Len())
-	case tasks.AllForOne:
+	case supervise.AllForOne:
 		(0, s.entries.Len())
 	}
 	let mut entries = s.entries

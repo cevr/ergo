@@ -1,0 +1,178 @@
+import option
+import sync
+import testing
+import time
+
+// Retry runs block until it gives a value or s stops (Effect retry): after
+// the n-th run fails, s decides by n and, if timed, the time since the
+// first run began on the context's time.Clock. Continue sleeps its delay
+// on the context's Scheduler and runs block again; Stop fails with that
+// run's failure. A defect or a stop of the task ends Retry at once. s does not
+// read the failure: a failure that must not be retried is caught in block
+// and given as a value of block's result.
+func Retry[T, E, R](s Schedule, block func() T fails E needs R) T fails E needs R | time.Scheduler | time.Clock {
+	let start = startOf(s)
+	let mut runs = 0
+	for {
+		runs = runs + 1
+		let v = block() catch {
+		case err:
+			match Decide(s, runs, since(start)) {
+			case Continue as c:
+				time.Scheduler.Sleep(c.After)
+				continue
+			case Stop:
+				return err
+			}
+		}
+		return v
+	}
+}
+
+// Repeat runs block, and again while s continues (Effect repeat): after
+// the n-th run gives a value, s decides by n and, if timed, the time since
+// the first run began. Continue sleeps its delay; Stop gives the last
+// value. A failure of block is Repeat's at once.
+func Repeat[T, E, R](s Schedule, block func() T fails E needs R) T fails E needs R | time.Scheduler | time.Clock {
+	let start = startOf(s)
+	let mut runs = 0
+	for {
+		runs = runs + 1
+		let v = try block()
+		match Decide(s, runs, since(start)) {
+		case Continue as c:
+			time.Scheduler.Sleep(c.After)
+		case Stop:
+			return v
+		}
+	}
+}
+
+// startOf reads the clock before the first run only if s uses elapsed time.
+func startOf(s Schedule) option.Option[time.Time] needs time.Clock {
+	if Timed(s) {
+		option.Some[time.Time]{Value: time.Clock.Now()}
+	} else {
+		option.None
+	}
+}
+
+// since reads elapsed time only when startOf captured a start.
+func since(start option.Option[time.Time]) duration needs time.Clock {
+	match start {
+	case option.Some[time.Time] as t:
+		time.Since(t.Value)
+	case option.None:
+		0s
+	}
+}
+
+// lawFailed is the failure of the retry laws' block: the run that failed.
+type lawFailed { Run int }
+
+// lawSchedule draws a bounded backoff, with an elapsed limit only when timed.
+func lawSchedule(k int, limit int, timed bool) Schedule {
+	let retries = Recurs(1 + (k%6+6)%6)
+	let s = Exponential(10ms, 2.0, 1s).And(retries)
+	if timed {
+		let l = duration(int64(1+(limit%500+500)%500) * 1000000)
+		return s.UpTo(l)
+	}
+	s
+}
+
+// lawClock counts clock reads, but not sleeps or the law's own readings.
+type lawClock { clock testing.VirtualClock, reads sync.Ref[int] } implements time.Clock
+
+func newLawClock() lawClock {
+	lawClock{clock: testing.NewVirtualClock(0), reads: sync.NewRef[int](0)}
+}
+
+func Now(c lawClock) time.Time {
+	c.reads.Update(func(n int) int { n + 1 })
+	c.clock.Now()
+}
+
+func Elapsed(c lawClock, start time.Time) duration { c.Now().Sub(start) }
+
+// RetryFollowsDecide: on a VirtualClock, Retry runs block as often as
+// Decide says, sleeps the delays it gives, and ends with the run the fold
+// of Decide ends with: the first run that does not fail, or the failure
+// of the run after which Decide stops. Only a timed schedule reads the
+// clock, once at the start and once per decision.
+law RetryFollowsDecide(failing int, work int, k int, limit int, timed bool) {
+	let s = lawSchedule(k, limit, timed)
+	let w = duration(int64(1+(work%300+300)%300) * 1000000)
+	let n = (failing%10 + 10) % 10
+	let mut runs = 0
+	let mut decisions = 0
+	let mut at = 0s
+	let mut want = 0
+	for want == 0 {
+		runs = runs + 1
+		at = at + w
+		if runs > n {
+			want = runs
+		} else {
+			decisions = decisions + 1
+			match Decide(s, runs, at) {
+			case Continue as c:
+				at = at + c.After
+			case Stop:
+				want = 0 - runs
+			}
+		}
+	}
+	let p = newLawClock()
+	let c = p.clock
+	let calls = sync.NewRef[int](0)
+	let start = c.Now()
+	with context { time.Scheduler: c, time.Clock: p } {
+		let got = Retry(s, func() int fails lawFailed needs time.Scheduler {
+			time.Scheduler.Sleep(w)
+			let i = sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) })
+			if i <= n {
+				return lawFailed{Run: i}
+			}
+			i
+		}) catch {
+		case lawFailed as f:
+			0 - f.Run
+		}
+		let wantReads = if timed { decisions + 1 } else { 0 }
+		got == want && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads
+	}
+}
+
+// RepeatFollowsDecide: on a VirtualClock, Repeat runs block until Decide
+// stops, sleeps the delays it gives, and gives the last run's value. Only
+// a timed schedule reads the clock, once at the start and once per decision.
+law RepeatFollowsDecide(work int, k int, limit int, timed bool) {
+	let s = lawSchedule(k, limit, timed)
+	let w = duration(int64(1+(work%300+300)%300) * 1000000)
+	let mut runs = 0
+	let mut at = 0s
+	let mut more = true
+	for more {
+		runs = runs + 1
+		at = at + w
+		match Decide(s, runs, at) {
+		case Continue as c:
+			at = at + c.After
+		case Stop:
+			more = false
+		}
+	}
+	let p = newLawClock()
+	let c = p.clock
+	let calls = sync.NewRef[int](0)
+	let start = c.Now()
+	with context { time.Scheduler: c, time.Clock: p } {
+		let got = Repeat(s, func() int needs time.Scheduler {
+			time.Scheduler.Sleep(w)
+			sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) })
+		})
+		let wantReads = if timed { runs + 1 } else { 0 }
+		got == runs && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads
+	}
+}

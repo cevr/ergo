@@ -2,8 +2,8 @@ import actor
 import machines
 import option
 import sql
+import supervise
 import sync
-import tasks
 import time
 import github.com/cevr/ergo/modules/sqlite/sqlite
 
@@ -262,7 +262,7 @@ func StartSQLiteActor[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m acto
 }
 
 // SuperviseSQLiteActorWith runs a supervised durable actor backed by SQLite atomic state-plus-outbox commits, lease fencing, and persistent deadline preservation across crashes and DB reopens.
-func SuperviseSQLiteActorWith[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m actor.LiveMachine[S, E, O, F, R, W], codec Codec[S, O, CF], capacity int, policy tasks.Supervision, sink own func(o O) needs R | go.Foreign | time.Clock) actor.Actor[S, E, machines.Decision[S, O], F] fails CF | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs R | W | time.Scheduler | time.Clock | go.Foreign {
+func SuperviseSQLiteActorWith[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m actor.LiveMachine[S, E, O, F, R, W], codec Codec[S, O, CF], capacity int, policy supervise.Supervision, sink own func(o O) needs R | go.Foreign | time.Clock) actor.Actor[S, E, machines.Decision[S, O], F] fails CF | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs R | W | time.Scheduler | time.Clock | go.Foreign {
 	try InitSchema(db)
 	let hooks = prepareSQLiteHooks(db, actorID, m, codec)
 	try actor.SuperviseDurableOutboxLiveWith[S, E, O, F, R | go.Foreign | time.Clock, W, CF | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other](

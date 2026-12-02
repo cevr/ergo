@@ -39,7 +39,7 @@ import strings
 //
 // Supervision (rule 16). ergo_actor_supervise spawns an actor whose
 // defect, while admission is open and no stop was requested, asks the
-// spec's decide (tasks.Decide): give up (the end, Defected), or wait and
+// spec's decide (supervise.Decide): give up (the end, Defected), or wait and
 // restart: the crashed incarnation's work stops, its queued Asks are
 // answered Stopped, its queued State reads get its last state, its
 // queued sources start, its other signals are dropped, the epoch moves
@@ -206,12 +206,12 @@ let SupPermanent = uint32(0)
 let SupTransient = uint32(1)
 let SupTemporary = uint32(2)
 
-// A supervisor's strategy (tasks.Strategy).
+// A supervisor's strategy (supervise.Strategy).
 let SupOneForOne = uint32(0)
 let SupAllForOne = uint32(1)
 let SupRestForOne = uint32(2)
 
-// SupGaveUp is a supervisor's typed failure (tasks.GaveUp).
+// SupGaveUp is a supervisor's typed failure (supervise.GaveUp).
 let SupGaveUp = uint32(5)
 
 // A call of the ABI: its C symbol and signature, and whether it may park
