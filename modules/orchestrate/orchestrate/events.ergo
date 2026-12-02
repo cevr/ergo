@@ -546,7 +546,7 @@ func generatedEnvelope(index int, code int) Envelope {
 		EndLanding{Repo: "repo", Run: runName, NewHead: "head-\(index % 2)"}
 	case 21:
 		let ended = if (code/69)%2 == 0 { option.Some[string]{at} } else { option.None }
-		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some{"repo"}, Run: option.Some[string]{runName}, Unit: option.Some[string]{key.ID}, Role: option.Some{"implementor"}, Round: option.Some[int]{slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some{"ready"} } else { option.None }, File: option.None, Head: option.Some[string]{head}}
+		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some{"repo"}, Run: option.Some[string]{runName}, Unit: option.Some[string]{key.ID}, Role: option.Some{"implementor"}, Round: option.Some[int]{slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some{"ready"} } else { option.None }, File: option.None, Head: option.Some[string]{head}, Harness: if slot == 1 { option.Some{"agy-pane"} } else { option.None }}
 	case 22:
 		PlanUnit{Unit: key, Law: option.Some[string]{"law \(slot)"}, Round: option.Some[int]{slot}, Phase: option.Some[UnitPhase]{if slot == 0 { PhaseImplement } else { PhaseVerify }}}
 	case 23:

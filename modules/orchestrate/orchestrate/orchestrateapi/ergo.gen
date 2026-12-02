@@ -1,5 +1,5 @@
 kind api
 generator ergo gen api
 subject github.com/cevr/ergo/modules/orchestrate/orchestrate.Api
-contract sha256:829741b5ff197f9b3d39eaa19d8e251e5b31be4ef5a0266bc151035943ba62eb
-digest sha256:eaaeb4d5246ff420b30a82089044aff144a853fcb045deed63a80b53c34270e0
+contract sha256:19706773de7217e2f12eef57d1466080e69aa1859fcdbb7515b3b448f2df6bd4
+digest sha256:47b02de569a0395d8801e75e2c7d5812c52c9c64371eaebb30fe33d39b7539d7

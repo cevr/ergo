@@ -1027,6 +1027,38 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-first-start-moves",
+      "file": "modules/orchestrate/orchestrate/session.ergo",
+      "from": "\t\tFirstStart: earliest(cur.FirstStart, r.Started),\n",
+      "to": "\t\tFirstStart: if r.Started != option.None { r.Started } else { cur.FirstStart },\n",
+      "rule": "A session's first start is the earliest start any report carried; a later start never moves it: FirstStartIsWriteOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:FirstStartIsWriteOnce"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-v7-session-no-first-start",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "from": "\t\t\tFirstStart: old.Started,\n",
+      "to": "\t\t\tFirstStart: option.None,\n",
+      "rule": "A session written at schema 7 reads with its start as first start: MigrationV7ToV8PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV7ToV8PreservesExistingData"
+      ]
     }
   ]
 }
