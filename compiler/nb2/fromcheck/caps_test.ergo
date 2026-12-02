@@ -1,0 +1,62 @@
+import compiler/check/modcheck
+import compiler/driver
+import fs
+import fstest
+
+test RefusedCapTypeLeavesNoReservation {
+	// The bug DESC's self run found (6 functions "ifacecall: receiver
+	// cap:exec.Runner is not a 16-byte KCap interface"): capType reserved
+	// its key, an operation's type refused, and the next function needing
+	// the capability found the unfilled reservation and lowered with it.
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "type Gen[T] {\n\tGet() T,\n}\n\ntype Outer {\n\tRun() Gen[int],\n}\n\nfunc a(n int) int needs Outer { n }\n\nfunc b(n int) int needs Outer { n + 1 }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		assert r.Checked
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let d = typedAt(&pb, at) catch {
+		case Refused:
+			assert false
+			return
+		}
+		let mut refused = 0
+		for fi, f in d.K.Fns {
+			let name = nameText(d.K.Parsed[f.File], f.Name)
+			if name == "a" || name == "b" {
+				let _ = Func(&pb, at, fi, []int{}) catch {
+				case Refused:
+					refused = refused + 1
+					continue
+				}
+			}
+		}
+		assert refused == 2
+	}
+}

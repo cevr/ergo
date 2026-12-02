@@ -109,15 +109,16 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
-		// A non-generic type is one type whatever function it is read in:
-		// the enclosing instance's arguments are no part of its key.
-		let key = pb.paths[at] + "." + name + (if slices.Contains(d.K.Kinds.Names, name) { argKey(pb, subst) } else { "" })
+		// A named type is no instance: the subst of the function reading
+		// it keys only a record of type parameters (its body's own name).
+		let key = pb.paths[at] + "." + name
 		if vs.Len() > 0 {
-			return try unionOf(pb, at, key, name, vs, subst)
+			return try unionOf(pb, at, key, name, vs, []int{})
 		}
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
-				return try recordOf(pb, at, key, name, r.Fields, subst)
+				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
+				return try recordOf(pb, at, key + argKey(pb, sub), name, r.Fields, sub)
 			}
 			if r.Name == name && r.Op {
 				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
