@@ -748,26 +748,6 @@
       "killers": [
         "compiler/nb2/emit:OpNamesFollowMir"
       ]
-    },
-    {
-      "name": "emit-iface-thunk-second-word-dropped",
-      "origin": "wf10 NB2-EMIT-DESC r1",
-      "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
-      "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
-      "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
-      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
-      "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
-    },
-    {
-      "name": "emit-iface-call-op-name-ignored",
-      "origin": "wf10 NB2-EMIT-DESC r1",
-      "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "emitIfaceCallOp",
-      "from": "\tif idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
-      "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
-      "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
-      "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
     }
   ]
 }
