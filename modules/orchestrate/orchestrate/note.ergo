@@ -1,0 +1,93 @@
+import json
+import option
+import time
+import utf8
+
+// NoteCategory is the decision category of a pinned note: an owner rule or a proven gotcha, scoped to a host or a project.
+let NoteCategory = "note"
+
+// MaxNoteRunes is the longest body a note may carry, in characters.
+let MaxNoteRunes = 400
+
+// ReviewDays is how long after it is recorded a thing is next looked at when no review time is given.
+let ReviewDays = 7
+
+// requireNote holds a note to its shape: scope host or project, and a body of at most MaxNoteRunes characters. Other categories pass.
+func requireNote(c RecordDecision) fails InvalidInput {
+	if c.Category != NoteCategory {
+		return
+	}
+	if c.Scope != "host" && c.Scope != "project" {
+		return InvalidInput{Field: "scope", Why: "a note's scope is host or project"}
+	}
+	if utf8.RuneCount(c.Body) > MaxNoteRunes {
+		return InvalidInput{Field: "body", Why: "a note's body is at most \(MaxNoteRunes) characters; keep the rule and put the rest behind its refs"}
+	}
+}
+
+// reviewByOr is the given review time, checked, or ReviewDays after at.
+func reviewByOr(given json.Optional[string], at string) string fails InvalidInput {
+	match given {
+	case json.Present[string] as g:
+		let _ = unixAt(g.Value) catch { case InvalidInput: return InvalidInput{Field: "reviewBy", Why: "must be an RFC 3339 time"} }
+		g.Value
+	case json.Absent:
+		time.Format(time.Unix((try unixAt(at))+int64(ReviewDays*86400), 0), time.RFC3339)
+	}
+}
+
+func optionalOr(v json.Optional[string], fallback string) string {
+	match v {
+	case json.Present[string] as p:
+		p.Value
+	case json.Absent:
+		fallback
+	}
+}
+
+func refList(v json.Optional[[]string]) []string {
+	match v {
+	case json.Present[[]string] as p:
+		p.Value
+	case json.Absent:
+		[]string{}
+	}
+}
+
+// NoteChecks verifies that a decision of category note is refused unless its scope is host or project and its body is at most 400 characters, that a note within both is recorded with its references unread, its recorder as owner and a review seven days on, and that another category keeps any scope and length.
+law NoteChecks(scope int, extra int, note bool) {
+	let scopes = []string{"host", "project", "run", "unit"}
+	let sc = scopes[(if scope < 0 { -scope } else { scope })%4]
+	let n = (if extra < 0 { -extra } else { extra }) % 3
+	let body = noteBody(MaxNoteRunes - 1 + n)
+	let refs = []string{"box:ses_a1/msg_b2"}
+	let cmd = RecordDecision{Repo: "repo", Run: "run", ID: "n1", Category: if note { NoteCategory } else { "ruling" }, Scope: sc, UnitID: option.None, Title: "Rule", Body: body, Status: DecisionOpen, Supersedes: option.None, CreatedAt: option.None, Refs: json.Present[[]string]{refs}, Owner: json.Absent, ReviewBy: json.Absent}
+	let env = lawEnv("n1", "owner", 0, cmd)
+	let fits = !note || ((sc == "host" || sc == "project") && n <= 1)
+	match decideOutcome(EmptyState(), env) {
+	case decidedEvents as d:
+		let mut kept = false
+		for ev in d.Events {
+			match ev {
+			case DecisionRecorded as r:
+				kept = r.Decision.Refs == json.Present[[]string]{refs} && r.Decision.Owner == json.Present[string]{"owner"} && r.Decision.ReviewBy == json.Present[string]{lawReviewBy(env.At)}
+			case _:
+			}
+		}
+		fits && kept
+	case decidedRefused as r:
+		!fits && (r.Refusal == InvalidInput{Field: "scope", Why: "a note's scope is host or project"} || r.Refusal == InvalidInput{Field: "body", Why: "a note's body is at most \(MaxNoteRunes) characters; keep the rule and put the rest behind its refs"})
+	}
+}
+
+func noteBody(runes int) string {
+	let mut s = ""
+	for i in 0..runes {
+		s = s + (if i%2 == 0 { "é" } else { "a" })
+	}
+	s
+}
+
+func lawReviewBy(at string) string {
+	reviewByOr(json.Absent, at) catch { case InvalidInput: "" }
+}

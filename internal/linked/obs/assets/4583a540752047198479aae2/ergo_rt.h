@@ -614,6 +614,11 @@ int64_t ergo_io_is_terminal(void);
 /* std io's Stdin IsTerminal (runtime/v1 IOStdinIsTerminal), as ergo_io_is_terminal for standard input. Not in Externs: a row names it (the oracle's hostRows). */
 int64_t ergo_io_stdin_is_terminal(void);
 
+/* std io's Errors: Eprint (runtime/v1 IOEprint) writes text on standard
+   error after flushing standard output; IsTerminal (IOStderrIsTerminal). */
+void ergo_io_eprint(const uint8_t *p, int64_t n);
+int64_t ergo_io_stderr_is_terminal(void);
+
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096
 

@@ -737,6 +737,32 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	IntV(v.n)
 }
 
+// liveCount is how many entries of es are live.
+func liveCount(es []rcMapEntry) int {
+	let mut n = 0
+	for e in es {
+		if e.live {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// liveSlot is the slot of es's live entry of ordinal i (insertion order),
+// -1 when there is none.
+func liveSlot(es []rcMapEntry, i int) int {
+	let mut seen = 0
+	for j, e in es {
+		if e.live {
+			if seen == i {
+				return j
+			}
+			seen = seen + 1
+		}
+	}
+	-1
+}
+
 func mapUniqueRC(h mut rcHeap, m rv, keyTy int, valTy int, ctx string) int {
 	if m.cell == 0 {
 		return allocMap(h, keyTy, valTy, []rcMapEntry{}).cell
@@ -2147,19 +2173,10 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			let m = ls[ins.A]
 			let i = ls[ins.B].n
 			let start = if i < 0 { 0 } else { i }
-			let mut found = -1
-			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
-				let es = h.cells[m.cell].entries
-				let mut j = start
-				for j < es.Len() {
-					if es[j].live {
-						found = j
-						break
-					}
-					j = j + 1
-				}
-			}
-			ls[ins.D] = rvInt(found)
+			// A cursor is the ordinal of a live entry (insertion order), as the
+			// plain interpreter's: tombstones are not observable.
+			let live = if m.cell != 0 && checkCellLive(h, m.cell, ctx) { liveCount(h.cells[m.cell].entries) } else { 0 }
+			ls[ins.D] = rvInt(if start < live { start } else { -1 })
 			continue
 		}
 		if op == mir.OMapKeyAt {
@@ -2168,10 +2185,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let m = ls[ins.A]
 			let i = ls[ins.B].n
-			if m.cell == 0 || !checkCellLive(h, m.cell, ctx) || i < 0 || i >= h.cells[m.cell].entries.Len() || !h.cells[m.cell].entries[i].live {
-				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { h.cells[m.cell].entries.Len() }))
+			let slot = if m.cell == 0 || !checkCellLive(h, m.cell, ctx) { -1 } else { liveSlot(h.cells[m.cell].entries, i) }
+			if slot < 0 {
+				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { liveCount(h.cells[m.cell].entries) }))
 			}
-			let kv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[i].k, ctx)
+			let kv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[slot].k, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -2187,10 +2205,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let m = ls[ins.A]
 			let i = ls[ins.B].n
-			if m.cell == 0 || !checkCellLive(h, m.cell, ctx) || i < 0 || i >= h.cells[m.cell].entries.Len() || !h.cells[m.cell].entries[i].live {
-				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { h.cells[m.cell].entries.Len() }))
+			let slot = if m.cell == 0 || !checkCellLive(h, m.cell, ctx) { -1 } else { liveSlot(h.cells[m.cell].entries, i) }
+			if slot < 0 {
+				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { liveCount(h.cells[m.cell].entries) }))
 			}
-			let vv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[i].v, ctx)
+			let vv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[slot].v, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
