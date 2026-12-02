@@ -40,6 +40,58 @@ func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
 	(homes, roundTo(off, 16))
 }
 
+// FrameKeepsValuesApart: for a drawn function (locals of every scalar
+// width, floats, bools, strings and units; some parameters; constants
+// written once or twice), every local's bytes lie inside the frame at its
+// alignment, no two locals share a byte, the frame is a multiple of 16,
+// and a local is Imm only when it is no parameter and its one write is
+// the OConst of its constant.
+law FrameKeepsValuesApart(codes []int) {
+	let mut t = mir.NewTable()
+	let kinds = []int{mir.TBool, mir.TInt, mir.TString, mir.TUnit, mir.Int(&t, 1, true), mir.Int(&t, 2, false), mir.Int(&t, 4, true), mir.Int(&t, 8, false), mir.Float(&t, 4), mir.Float(&t, 8)}
+	let mut locals = []int{}
+	let mut code = []mir.Ins{}
+	for i, k in codes {
+		let v = locals.Len()
+		let n = (k%40 + 40) % 40
+		locals = locals.Append(kinds[n%kinds.Len()])
+		let w = n / kinds.Len()
+		for j in 0..w {
+			code = code.Append(mir.Ins{Op: if j == 0 { mir.OConst } else { mir.OMove }, D: v, A: if j == 0 { -1 } else { v }, B: -1, C: -1, K: i + j, F: 0.0, Xs: []int{}, S: ""})
+		}
+	}
+	let params = if codes.Len() == 0 { 0 } else { (codes[0]%(codes.Len()+1) + codes.Len() + 1) % (codes.Len() + 1) }
+	let f = mir.Func{Name: "drawn", Params: params, Locals: locals, Result: mir.TUnit, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}}
+	let (homes, bytes) = frameOf(t, f)
+	let mut owner = []int{-1}.Repeat(bytes)
+	let mut ok = bytes%16 == 0 && homes.Len() == locals.Len()
+	for v, h in homes {
+		let lt = t.Types[locals[v]]
+		let off = slotOff(h)
+		ok = ok && off <= bytes && off-lt.Size >= 0 && (lt.Align <= 1 || off%lt.Align == 0)
+		for b in off-lt.Size..off {
+			if ok {
+				ok = owner[b] < 0
+				owner[b] = v
+			}
+		}
+		match h {
+		case Imm as k:
+			let mut writes = 0
+			let mut konst = false
+			for ins in code {
+				if ins.D == v {
+					writes = writes + 1
+					konst = ins.Op == mir.OConst && ins.K == k.K
+				}
+			}
+			ok = ok && v >= params && writes == 1 && konst
+		case Stack:
+		}
+	}
+	ok
+}
+
 func roundTo(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
 
 // words is how a value of size bytes travels in integer registers: one

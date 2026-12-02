@@ -1,0 +1,4 @@
+func Main(argc int) int {
+	let z = argc - 1
+	10 / z
+}
