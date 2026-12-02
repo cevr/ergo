@@ -115,6 +115,10 @@ func lowered(root string, std string, pkgs []Source, result string) mir.Program 
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same.
 func observe(prog mir.Program, result string) string needs fs.Files {
+	let bad = mir.ProgramLayoutErrs(prog)
+	if bad.Len() > 0 {
+		return "refused layout: " + bad[0]
+	}
 	let pre = run(prog, result)
 	if strings.HasPrefix(pre, "refused ") {
 		return pre

@@ -177,6 +177,16 @@ law LayoutRefusesSelfHoldingTypes(seed int) {
 	(LayoutErrs(t, roots).Len() == 0) == (!cyclic(g) && stable(t))
 }
 
+// ProgramLayoutErrs is LayoutErrs over every type a function or global of
+// p reaches: a tier refuses such a program before it runs any of it.
+func ProgramLayoutErrs(p Program) []string {
+	let mut roots = p.Globals
+	for f in p.Funcs {
+		roots = roots.Concat(f.Locals).Append(f.Result).Concat(f.Fails)
+	}
+	LayoutErrs(p.Types, roots)
+}
+
 func Verify(p Program, fi int) []string {
 	let f = p.Funcs[fi]
 	let mut errs = []string{}
