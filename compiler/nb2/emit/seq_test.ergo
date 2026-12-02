@@ -599,7 +599,7 @@ test EmitSeqMapsAgreeWithInterp {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
