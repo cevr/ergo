@@ -41,7 +41,7 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		if targs.Len() > 0 {
 			return refuse("capability: generic \(path).\(name)")
 		}
-		return capRef{key: path + "." + name, at: try pkgIndex(*pb, path), name: name}
+		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name}
 	}
 	refuse("capability: a type of kind \(k)")
 }
