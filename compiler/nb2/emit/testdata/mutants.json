@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/emit: nb2's direct emitter (frame and core, E1). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
+  "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
       "name": "emit-frame-slots-overlap",
@@ -47,6 +47,78 @@
       "rule": "A parameter is never Imm: its value arrives in a register and is stored to its slot.",
       "killers": [
         "compiler/nb2/emit:law:FrameKeepsValuesApart"
+      ]
+    },
+    {
+      "name": "emit-agg-field-wrong-offset",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)\n",
+      "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, ft.Size)\n",
+      "rule": "OField reads the field from its layout byte offset f.Off, never offset 0.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-field-bounds-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tif ins.B < 0 || ins.B >= at.Fields.Len() {\n",
+      "to": "\tif false && (ins.B < 0 || ins.B >= at.Fields.Len()) {\n",
+      "rule": "OField refuses an out-of-range field index with NotEmitted.",
+      "killers": [
+        "compiler/nb2/emit:law:AggRefusesInvalidIndices"
+      ]
+    },
+    {
+      "name": "emit-agg-setfield-ssa-copy-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitSetField",
+      "from": "\tif ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
+      "to": "\tif false && ins.C >= 0 && ins.C != ins.D {\n\t\tcopyBytes(*c, e, ins.D, ins.C, dt.Size)\n\t}\n",
+      "rule": "SSA OSetField copies source record C into D before overwriting field B.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggRecordsAndWideAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-payload-wrong-offset",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitPayload",
+      "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)\n",
+      "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, 0, dt.Size)\n",
+      "rule": "OPayload reads the variant payload from the union's PayloadOff, not offset 0.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-eq-union-tag-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitEqAt",
+      "from": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
+      "to": "\t\tloadTo(*c, e, t0, a, offA, 1, false)\n\t\tloadTo(*c, e, t1, b, offB, 1, false)\n\t\te.Compare(t0, t1)\n",
+      "rule": "Union equality rejects two variants with different tags even when payload bytes match.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
+      ]
+    },
+    {
+      "name": "emit-agg-eq-string-bytes-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitEqAt",
+      "from": "\t\te.Compare(b0, b1)\n\t\te.JumpIf(objfmt.CondNe, ne)\n",
+      "to": "\t\te.Compare(b0, b1)\n",
+      "rule": "String equality inside an aggregate compares each byte, not only lengths.",
+      "killers": [
+        "compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"
       ]
     }
   ]

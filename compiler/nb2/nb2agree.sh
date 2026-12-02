@@ -5,8 +5,9 @@
 # the interpreter's (OUT/corpus/NAME.nb2) and with the native executable's
 # (OUT/corpus/NAME.native, compiler/nb2/emit's, run under a 1 GiB memory
 # bound). Prints one line per program that does not agree, then "agree A
-# refused R disagree D of N" for the interpreter and "native agree A refused R
-# disagree D of N"; exit 1 when either disagrees, 0 otherwise (a refusal is
+# refused R disagree D of N (oracle GOVERSION GOEXPERIMENT=X)" for the
+# interpreter and "native agree A refused R disagree D of N (oracle ...)",
+# naming the Go the oracle ran on; exit 1 when either disagrees, 0 otherwise (a refusal is
 # never agreement).
 # Run from the repository root.
 set -e
@@ -65,6 +66,7 @@ while read -r name kind seed result; do
 		nrefused=$((nrefused+1))
 	fi
 done <"$out/corpus/manifest.txt"
-echo "agree $agree refused $refused disagree $disagree of $n"
-echo "native agree $nagree refused $nrefused disagree $ndisagree of $n"
+oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
+echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
+echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
 [ "$disagree" = 0 ] && [ "$ndisagree" = 0 ]

@@ -239,6 +239,14 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r
 			}
+		} else if op >= mir.OClosure && op <= mir.OCallClo {
+			let s = polyStep(m, ins, &ls)
+			if s.Ret {
+				return s.R
+			}
+			if s.Jump >= 0 {
+				pc = m.labels[fi][s.Jump]
+			}
 		} else {
 			return defect("nb2 interp: unknown op \(op)")
 		}
@@ -438,6 +446,9 @@ func convert(t mir.Table, from int, to int, v V) V {
 
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
+	if strings.HasPrefix(name, "ergo_") {
+		return try runtimeExtern(m, name, args)
+	}
 	if name == "print" {
 		m.Out.WriteString(args[0].S)
 		return unit()
