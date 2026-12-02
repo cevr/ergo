@@ -1890,6 +1890,38 @@ law BorrowsReadTheirValue(n int) {
 	stars == 4 && typed == 4
 }
 
+// FuncSlicesAreTyped: a slice literal of a func type, an element
+// indexed and called (fs[1](1), no generic instance) are typed
+// (nb2 closures).
+law FuncSlicesAreTyped(n int) {
+	let src = "func triple(x int) int { x * 3 }\n\nfunc inc(x int) int { x + \(n) }\n\nfunc Main(argc int) int {\n\tlet fs = []func(int) int{triple, inc}\n\tlet mut acc = argc\n\tfor f in fs {\n\t\tacc = acc * 31 + f(acc % 1000)\n\t}\n\tacc + fs[1](1)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want = 0
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KCompositeLit || kd == syntax.KCallExpr || kd == syntax.KIndexExpr || kd == syntax.KFuncLit {
+			want = want + 1
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Entries {
+				found = found || e.At == at
+			}
+			if found {
+				typed = typed + 1
+			}
+		}
+	}
+	want == 4 && typed == want
+}
+
 // index types a slice's index: a constant takes int; a typed index is of
 // any integer type, and one of another basic type is a diagnostic.
 func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {

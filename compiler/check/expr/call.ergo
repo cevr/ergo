@@ -110,6 +110,21 @@ func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []den
 	}
 }
 
+// namesValue is whether the name x is a local or a package let: fs in
+// fs[0](1) is a slice of functions indexed, not a generic function
+// instantiated.
+func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(tree(k, t.file), x) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
+	case bind.Declared as d:
+		isSome(dense.Unpack(dense.Of(t.defs, d.At))) || isSome(t.letAt.Get(dense.Index(d.At)))
+	case _:
+		false
+	}
+}
+
 // call types a call: to a function of the package by name (a generic one
 // through inference), or to a value of a function type.
 func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[dense.ID[store.TKey]] {
@@ -121,7 +136,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
 		let ix = syntax.IndexExprOf(tr, fun)
 		let base = unparen(tr, ix.X)
-		if syntax.KindOf(tr, base) == syntax.KIdent || syntax.KindOf(tr, base) == syntax.KSelectorExpr {
+		if (syntax.KindOf(tr, base) == syntax.KIdent || syntax.KindOf(tr, base) == syntax.KSelectorExpr) && !namesValue(k, *t, base) {
 			fun = unparen(tr, ix.X)
 			indexed = true
 			for j in 0..syntax.Len(ix.Indices) {
