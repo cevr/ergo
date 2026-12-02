@@ -203,6 +203,22 @@ func waited(q mut ready) {
 // ended is a job's result, by the job's index.
 type ended[T] { At int, V T }
 
+// job pushes work's result for at onto results. A job that ends without
+// it (a defect, or a stop after one) ends the queue, so Ready's Pop
+// cannot wait for it and crew.Wait raises the defect with its own text.
+// Its own function, not the job's block: stage 0 lowers an exit action of
+// a named function, not of a function literal's frame.
+func job[T](results queue.Queue[ended[T]], at int, ins []option.Option[T], work func(i int, ins []option.Option[T]) T) fails queue.Closed {
+	let mut pushed = false
+	scope.OnExit() {
+		if !pushed {
+			results.End()
+		}
+	}
+	try results.Push(ended[T]{At: at, V: work(at, ins)})
+	pushed = true
+}
+
 // Ready runs work(i, ins) for each job i as a task, once every job that
 // inputs[i] names has ended, at most threads at once; of the ready jobs
 // the one with the heaviest chain of weights above it starts first. ins[k]
@@ -235,19 +251,7 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 				insOf(inputs[i], done)
 			}
 			let at = i
-			// A job that ends without its result (a defect, or a stop
-			// after one) ends the queue, so the Pop below cannot wait for
-			// it and crew.Wait raises the defect with its own text.
-			tasks.Go(crew) {
-				let mut pushed = false
-				scope.OnExit() {
-					if !pushed {
-						results.End()
-					}
-				}
-				try results.Push(ended[T]{At: at, V: work(at, ins)})
-				pushed = true
-			} catch {
+			tasks.Go(crew) { try job(results, at, ins, work) } catch {
 			case tasks.Closed:
 				// A job's defect closed the Set (at once where Go runs
 				// the job inline): Wait raises it with its own text.

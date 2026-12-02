@@ -13,6 +13,18 @@
         "std/strings:law:CutOrAllRejoins"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "join-drops-sep",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/strings/native.ergo",
+      "decl": "join",
+      "from": "\t\t\tb = b.AppendString(sep)\n",
+      "to": "\t\t\tb = b\n",
+      "rule": "join puts sep between each pair of parts, as Go's Join.",
+      "killers": [
+        "std/strings:law:SplitAgreesWithGo"
+      ]
     }
   ]
 }
