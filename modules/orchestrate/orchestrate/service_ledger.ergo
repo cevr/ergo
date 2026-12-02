@@ -61,6 +61,10 @@ type DecisionRecordInput {
 	Status     json.Optional[string],
 	Supersedes json.Optional[string],
 	CreatedAt  json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs     json.Optional[[]string],
+	Owner    json.Optional[string],
+	ReviewBy json.Optional[string],
 }
 
 // DecisionListInput filters and paginates Decision records.
@@ -307,6 +311,9 @@ func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound 
 		Status:     status,
 		Supersedes: json.OptionOf[string](req.Supersedes),
 		CreatedAt:  json.OptionOf[string](req.CreatedAt),
+		Refs:       req.Refs,
+		Owner:      req.Owner,
+		ReviewBy:   req.ReviewBy,
 	}
 	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Decision(req.Repo, req.Run, req.ID) {

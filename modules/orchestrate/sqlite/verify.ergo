@@ -66,7 +66,7 @@ type PersistenceChecks {
 		CheckMigrationV7ToV8()
 	},
 
-	// MigrationV8ToV9PreservesExistingData verifies that opening a populated schema 8 store under schema 9 rewrites no row: every row of every column of every table stays as it was (receipts copied row for row into a table whose unit id may be NULL), the new columns and tables start empty, both version marks move to 9, and the schema 9 writes land: a unit's spec, a run receipt with no unit and its tree and duration, a queue entry's session, a commitment's run, a commitment edge met by its landing, an open verification, an unrouted hand-back and a held start.
+	// MigrationV8ToV9PreservesExistingData verifies that opening a populated schema 8 store under schema 9 rewrites no row: every row of every column of every table stays as it was (receipts copied row for row into a table whose unit id may be NULL), the new columns and tables start empty, both version marks move to 9, and the schema 9 writes land: a unit's spec, a run receipt with no unit and its tree and duration, a queue entry's session, a commitment's run, a commitment edge met by its landing, an open verification, an unrouted hand-back, a held start, and a host note with its owner, review time and references.
 	law MigrationV8ToV9PreservesExistingData() {
 		CheckMigrationV8ToV9()
 	},
@@ -266,7 +266,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 6:
 		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.None}
 	case 7:
-		orchestrate.AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}
+		orchestrate.AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}
 	case 8:
 		orchestrate.AssignCommitment{ID: commitID, Owner: "owner-\(slot)", Lane: "lane-\(slot)"}
 	case 9:
@@ -274,11 +274,11 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 10:
 		orchestrate.DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2}
 	case 11:
-		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}, Session: json.Absent, Meta: json.Absent}
+		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}, Session: json.Absent, Meta: json.Absent, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_q/msg_1"}} } else { json.Absent }}
 	case 12:
 		orchestrate.RemoveQueueItem{queueKey}
 	case 13:
-		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: json.Absent, Target: json.Absent, Meta: json.Absent}
+		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
 	case 14:
 		orchestrate.AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2}
 	case 15:
@@ -292,7 +292,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		}
 	case 16:
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
-		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_d/msg_1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: json.Absent}
 	case 17:
 		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}
 	case 18:
@@ -649,6 +649,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 					Tags:     []string{"wal"},
 					Session:  json.Absent,
 					Meta:     json.Absent,
+					Refs:     json.Absent,
 				},
 			}) catch {
 			case _:

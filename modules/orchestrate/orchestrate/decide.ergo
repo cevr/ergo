@@ -186,10 +186,11 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireOptionalWire("repo", c.Repo)
 		try requireOptionalWire("run", c.Run)
 		try requireMeta("meta", c.Meta)
+		try requireRefs("refs", c.Refs)
 		if state.Commitments.Get(c.ID) != option.None {
 			return AlreadyExists{Kind: "commitment", ID: c.ID}
 		}
-		[]Event{CommitmentAdded{ID: c.ID, Title: c.Title, Kind: c.Kind, At: env.At, Repo: c.Repo, Run: c.Run, Meta: c.Meta}}
+		[]Event{CommitmentAdded{ID: c.ID, Title: c.Title, Kind: c.Kind, At: env.At, Repo: c.Repo, Run: c.Run, Meta: c.Meta, Refs: c.Refs}}
 	case AssignCommitment as c:
 		try requireText("id", c.ID)
 		try requireText("owner", c.Owner)
@@ -222,6 +223,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		}
 		try requireOptionalWire("session", c.Session)
 		try requireMeta("meta", c.Meta)
+		try requireRefs("refs", c.Refs)
 		[]Event{QueueUpserted{
 			QueueItem{
 				Key:       c.Key,
@@ -233,6 +235,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				UpdatedAt: env.At,
 				Session:   c.Session,
 				Meta:      c.Meta,
+				Refs:      c.Refs,
 			},
 		}}
 	case RemoveQueueItem as c:
@@ -248,6 +251,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireOptionalWire("session", c.Session)
 		try requireOptionalWire("target", c.Target)
 		try requireMeta("meta", c.Meta)
+		try requireRefs("refs", c.Refs)
 		let id = match c.ID {
 		case option.Some[int] as explicit:
 			if explicit.Value < state.NextQuestionID {
@@ -273,6 +277,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Session:        c.Session,
 				Target:         c.Target,
 				Meta:           c.Meta,
+				Refs:           c.Refs,
 			},
 		}}
 	case AnswerQuestion as c:
@@ -307,6 +312,10 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		if c.Supersedes == (option.Some[string]{c.ID}) {
 			return InvalidInput{Field: "supersedes", Why: "cannot supersede self"}
 		}
+		try requireNote(c)
+		try requireRefs("refs", c.Refs)
+		try requireOptionalWire("owner", c.Owner)
+		let reviewBy = try reviewByOr(c.ReviewBy, env.At)
 		let createdAt = match c.CreatedAt {
 		case option.Some[string] as ts:
 			ts.Value
@@ -327,6 +336,9 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Supersedes: c.Supersedes,
 				Actor:      env.Actor,
 				CreatedAt:  createdAt,
+				Refs:       c.Refs,
+				Owner:      json.Present[string]{optionalOr(c.Owner, env.Actor)},
+				ReviewBy:   json.Present[string]{reviewBy},
 			},
 		}}
 	case RecordLanding as c:
@@ -1103,7 +1115,7 @@ law ReceiptRecordedReadable(tag int, exitCode int) {
 // CommitmentLandedMonotone verifies that once a commitment lands, neither assign, land, nor decide can mutate its landed status or SHA.
 law CommitmentLandedMonotone(tag int) {
 	let cid = "cm-\(tag)"
-	let mut s = lawStep(EmptyState(), "ca", AddCommitment{ID: cid, Title: "Ship ORCH-2", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}) catch {
+	let mut s = lawStep(EmptyState(), "ca", AddCommitment{ID: cid, Title: "Ship ORCH-2", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 	case _:
 		return false
 	}
@@ -1131,7 +1143,7 @@ law CommitmentLandedMonotone(tag int) {
 // QueueUpsertRemoveRoundTrip verifies that upserting a queue item makes it listable with exact fields and removing it deletes it cleanly.
 law QueueUpsertRemoveRoundTrip(tag int, priority int) {
 	let key = "qk-\(tag)"
-	let s1 = lawStep(EmptyState(), "qu", UpsertQueueItem{Key: key, Priority: priority, Title: "Item \(tag)", Body: "details", Status: "open", Tags: []string{"orch", "v1"}, Session: json.Absent, Meta: json.Absent}) catch {
+	let s1 = lawStep(EmptyState(), "qu", UpsertQueueItem{Key: key, Priority: priority, Title: "Item \(tag)", Body: "details", Status: "open", Tags: []string{"orch", "v1"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 	case _:
 		return false
 	}
@@ -1144,11 +1156,11 @@ law QueueUpsertRemoveRoundTrip(tag int, priority int) {
 
 // QuestionAnsweredOnce verifies that questions receive monotonic IDs and can be answered or withdrawn at most once.
 law QuestionAnsweredOnce(tag int, withdraw bool) {
-	let mut s = lawStep(EmptyState(), "qa1-\(tag)", AskQuestion{ID: option.None, Prompt: "Ship now?", Assumption: "wait for gate", ConcreteAction: "reply yes or no", Session: json.Absent, Target: json.Absent, Meta: json.Absent}) catch {
+	let mut s = lawStep(EmptyState(), "qa1-\(tag)", AskQuestion{ID: option.None, Prompt: "Ship now?", Assumption: "wait for gate", ConcreteAction: "reply yes or no", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 	case _:
 		return false
 	}
-	s = lawStep(s, "qa2-\(tag)", AskQuestion{ID: option.None, Prompt: "Second?", Assumption: "default", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent}) catch {
+	s = lawStep(s, "qa2-\(tag)", AskQuestion{ID: option.None, Prompt: "Second?", Assumption: "default", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 	case _:
 		return false
 	}
@@ -1188,6 +1200,9 @@ law DecisionSupersedesMarksTargetSuperseded(tag int) {
 		Status:     DecisionOpen,
 		Supersedes: option.None,
 		CreatedAt:  option.None,
+		Refs:       json.Absent,
+		Owner:      json.Absent,
+		ReviewBy:   json.Absent,
 	}) catch { case _: return false }
 	s = lawStep(s, "d2-\(tag)", RecordDecision{
 		Repo:       "repo",
@@ -1201,6 +1216,9 @@ law DecisionSupersedesMarksTargetSuperseded(tag int) {
 		Status:     DecisionOpen,
 		Supersedes: option.Some{"d-old"},
 		CreatedAt:  option.None,
+		Refs:       json.Absent,
+		Owner:      json.Absent,
+		ReviewBy:   json.Absent,
 	}) catch { case _: return false }
 	let oldOk = match DecisionByKey(s, DecisionKey{Repo: "repo", Run: "run", ID: "d-old"}) {
 	case option.Some[Decision] as d:

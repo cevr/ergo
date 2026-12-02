@@ -3,6 +3,7 @@ cli commitment-add -command-id string | input.CommandID (orchestrate.CommandID) 
 cli commitment-add -id string | input.ID (string) (required)
 cli commitment-add -kind string | input.Kind (string) (required)
 cli commitment-add -meta string | input.Meta (json.Optional[string]) (optional)
+cli commitment-add -refs-json string | input.Refs ([]string, as JSON) (optional)
 cli commitment-add -repo string | input.Repo (json.Optional[string]) (optional)
 cli commitment-add -run string | input.Run (json.Optional[string]) (optional)
 cli commitment-add -title string | input.Title (string) (required)
@@ -36,7 +37,10 @@ cli decision-record -category string | input.Category (string) (required)
 cli decision-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli decision-record -created-at string | input.CreatedAt (json.Optional[string]) (optional)
 cli decision-record -id string | input.ID (string) (required)
+cli decision-record -owner string | input.Owner (json.Optional[string]) (optional)
+cli decision-record -refs-json string | input.Refs ([]string, as JSON) (optional)
 cli decision-record -repo string | input.Repo (string) (required)
+cli decision-record -review-by string | input.ReviewBy (json.Optional[string]) (optional)
 cli decision-record -run string | input.Run (string) (required)
 cli decision-record -scope string | input.Scope (string) (required)
 cli decision-record -status string | input.Status (json.Optional[string]) (optional)
@@ -90,6 +94,7 @@ cli hand-back-record -actor string | input.Actor (string) (required)
 cli hand-back-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli hand-back-record -document string | input.Document (string) (required)
 cli hand-back-record -head string | input.Head (json.Optional[string]) (optional)
+cli hand-back-record -refs-json string | input.Refs ([]string, as JSON) (optional)
 cli hand-back-record -repo string | input.Repo (string) (required)
 cli hand-back-record -role string | input.Role (string) (required)
 cli hand-back-record -round int | input.Round (int) (required)
@@ -171,6 +176,7 @@ cli question-ask -concrete-action string | input.ConcreteAction (string) (requir
 cli question-ask -id int | input.ID (json.Optional[int]) (optional)
 cli question-ask -meta string | input.Meta (json.Optional[string]) (optional)
 cli question-ask -prompt string | input.Prompt (string) (required)
+cli question-ask -refs-json string | input.Refs ([]string, as JSON) (optional)
 cli question-ask -session string | input.Session (json.Optional[string]) (optional)
 cli question-ask -target string | input.Target (json.Optional[string]) (optional)
 cli question-list -open-only | input.OpenOnly (bool)
@@ -185,6 +191,7 @@ cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (r
 cli queue-upsert -key string | input.Key (string) (required)
 cli queue-upsert -meta string | input.Meta (json.Optional[string]) (optional)
 cli queue-upsert -priority int | input.Priority (int) (required)
+cli queue-upsert -refs-json string | input.Refs ([]string, as JSON) (optional)
 cli queue-upsert -session string | input.Session (json.Optional[string]) (optional)
 cli queue-upsert -status string | input.Status (string) (required)
 cli queue-upsert -tags string | input.Tags ([]string) (repeated)
@@ -336,6 +343,7 @@ mcp commitment-add commandID {"type":"string"} required
 mcp commitment-add id {"type":"string"} required
 mcp commitment-add kind {"type":"string"} required
 mcp commitment-add meta {"type":"string"}
+mcp commitment-add refs {"type":"array","items":{"type":"string"}}
 mcp commitment-add repo {"type":"string"}
 mcp commitment-add run {"type":"string"}
 mcp commitment-add title {"type":"string"} required
@@ -369,7 +377,10 @@ mcp decision-record category {"type":"string"} required
 mcp decision-record commandID {"type":"string"} required
 mcp decision-record createdAt {"type":"string"}
 mcp decision-record id {"type":"string"} required
+mcp decision-record owner {"type":"string"}
+mcp decision-record refs {"type":"array","items":{"type":"string"}}
 mcp decision-record repo {"type":"string"} required
+mcp decision-record reviewBy {"type":"string"}
 mcp decision-record run {"type":"string"} required
 mcp decision-record scope {"type":"string"} required
 mcp decision-record status {"type":"string"}
@@ -426,6 +437,7 @@ mcp hand-back-record actor {"type":"string"} required
 mcp hand-back-record commandID {"type":"string"} required
 mcp hand-back-record document {"type":"string"} required
 mcp hand-back-record head {"type":"string"}
+mcp hand-back-record refs {"type":"array","items":{"type":"string"}}
 mcp hand-back-record repo {"type":"string"} required
 mcp hand-back-record role {"type":"string"} required
 mcp hand-back-record round {"type":"integer"} required
@@ -507,6 +519,7 @@ mcp question-ask concreteAction {"type":"string"} required
 mcp question-ask id {"type":"integer"}
 mcp question-ask meta {"type":"string"}
 mcp question-ask prompt {"type":"string"} required
+mcp question-ask refs {"type":"array","items":{"type":"string"}}
 mcp question-ask session {"type":"string"}
 mcp question-ask target {"type":"string"}
 mcp question-list openOnly {"type":"boolean"} required
@@ -521,6 +534,7 @@ mcp queue-upsert commandID {"type":"string"} required
 mcp queue-upsert key {"type":"string"} required
 mcp queue-upsert meta {"type":"string"}
 mcp queue-upsert priority {"type":"integer"} required
+mcp queue-upsert refs {"type":"array","items":{"type":"string"}}
 mcp queue-upsert session {"type":"string"}
 mcp queue-upsert status {"type":"string"} required
 mcp queue-upsert tags {"type":"array","items":{"type":"string"}} required
@@ -682,6 +696,8 @@ out commitment-add $.meta._tag string
 out commitment-add $.meta.value string
 out commitment-add $.owner object
 out commitment-add $.owner._tag string
+out commitment-add $.refs array
+out commitment-add $.refs[] string
 out commitment-add $.repo object
 out commitment-add $.repo._tag string
 out commitment-add $.repo.value string
@@ -708,6 +724,7 @@ out commitment-assign $.meta._tag string
 out commitment-assign $.owner object
 out commitment-assign $.owner._tag string
 out commitment-assign $.owner.value string
+out commitment-assign $.refs array
 out commitment-assign $.repo object
 out commitment-assign $.repo._tag string
 out commitment-assign $.run object
@@ -731,6 +748,7 @@ out commitment-decide $.meta object
 out commitment-decide $.meta._tag string
 out commitment-decide $.owner object
 out commitment-decide $.owner._tag string
+out commitment-decide $.refs array
 out commitment-decide $.repo object
 out commitment-decide $.repo._tag string
 out commitment-decide $.run object
@@ -756,6 +774,7 @@ out commitment-land $.meta._tag string
 out commitment-land $.owner object
 out commitment-land $.owner._tag string
 out commitment-land $.owner.value string
+out commitment-land $.refs array
 out commitment-land $.repo object
 out commitment-land $.repo._tag string
 out commitment-land $.run object
@@ -784,6 +803,8 @@ out commitment-list $[].meta.value string
 out commitment-list $[].owner object
 out commitment-list $[].owner._tag string
 out commitment-list $[].owner.value string
+out commitment-list $[].refs array
+out commitment-list $[].refs[] string
 out commitment-list $[].repo object
 out commitment-list $[].repo._tag string
 out commitment-list $[].repo.value string
@@ -794,6 +815,52 @@ out commitment-list $[].status object
 out commitment-list $[].status._tag string
 out commitment-list $[].title string
 out commitment-list $[].updatedAt string
+out decision-list $ object
+out decision-list $.hasMore boolean
+out decision-list $.items array
+out decision-list $.items[] object
+out decision-list $.items[].actor string
+out decision-list $.items[].body string
+out decision-list $.items[].category string
+out decision-list $.items[].createdAt string
+out decision-list $.items[].id string
+out decision-list $.items[].owner string
+out decision-list $.items[].refs array
+out decision-list $.items[].refs[] string
+out decision-list $.items[].repo string
+out decision-list $.items[].reviewBy string
+out decision-list $.items[].run string
+out decision-list $.items[].scope string
+out decision-list $.items[].status object
+out decision-list $.items[].status._tag string
+out decision-list $.items[].supersedes object
+out decision-list $.items[].supersedes._tag string
+out decision-list $.items[].title string
+out decision-list $.items[].unitID object
+out decision-list $.items[].unitID._tag string
+out decision-list $.limit number
+out decision-list $.offset number
+out decision-list $.total number
+out decision-record $ object
+out decision-record $.actor string
+out decision-record $.body string
+out decision-record $.category string
+out decision-record $.createdAt string
+out decision-record $.id string
+out decision-record $.owner string
+out decision-record $.refs array
+out decision-record $.refs[] string
+out decision-record $.repo string
+out decision-record $.reviewBy string
+out decision-record $.run string
+out decision-record $.scope string
+out decision-record $.status object
+out decision-record $.status._tag string
+out decision-record $.supersedes object
+out decision-record $.supersedes._tag string
+out decision-record $.title string
+out decision-record $.unitID object
+out decision-record $.unitID._tag string
 out edge-add $ object
 out edge-add $.key object
 out edge-add $.key.on string
@@ -843,6 +910,8 @@ out hand-back-record $.key.run string
 out hand-back-record $.key.unit string
 out hand-back-record $.recordedAt string
 out hand-back-record $.recordedBy string
+out hand-back-record $.refs array
+out hand-back-record $.refs[] string
 out hand-back-record $.routedAt object
 out hand-back-record $.routedAt._tag string
 out hand-back-record $.routedBy object
@@ -868,6 +937,7 @@ out hand-back-route $.key.run string
 out hand-back-route $.key.unit string
 out hand-back-route $.recordedAt string
 out hand-back-route $.recordedBy string
+out hand-back-route $.refs array
 out hand-back-route $.routedAt object
 out hand-back-route $.routedAt._tag string
 out hand-back-route $.routedAt.value string
@@ -939,6 +1009,8 @@ out question-ask $.concreteAction string
 out question-ask $.id number
 out question-ask $.meta string
 out question-ask $.prompt string
+out question-ask $.refs array
+out question-ask $.refs[] string
 out question-ask $.session string
 out question-ask $.status object
 out question-ask $.status._tag string
@@ -958,6 +1030,8 @@ out question-list $[].concreteAction string
 out question-list $[].id number
 out question-list $[].meta string
 out question-list $[].prompt string
+out question-list $[].refs array
+out question-list $[].refs[] string
 out question-list $[].session string
 out question-list $[].status object
 out question-list $[].status._tag string
@@ -968,6 +1042,8 @@ out queue-list $[].body string
 out queue-list $[].key string
 out queue-list $[].meta string
 out queue-list $[].priority number
+out queue-list $[].refs array
+out queue-list $[].refs[] string
 out queue-list $[].session string
 out queue-list $[].status string
 out queue-list $[].tags array
@@ -980,6 +1056,8 @@ out queue-upsert $.body string
 out queue-upsert $.key string
 out queue-upsert $.meta string
 out queue-upsert $.priority number
+out queue-upsert $.refs array
+out queue-upsert $.refs[] string
 out queue-upsert $.session string
 out queue-upsert $.status string
 out queue-upsert $.tags array

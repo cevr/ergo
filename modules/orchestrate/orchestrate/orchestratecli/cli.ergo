@@ -206,8 +206,9 @@ func commandHandBackRecord() flag.Command[Request] {
 	let f8 = flag.RequiredString("document", "input.Document (string)")
 	let f9 = flag.OptionalString("session", "input.Session (json.Optional[string])")
 	let f11 = flag.OptionalString("head", "input.Head (json.Optional[string])")
+	let f14 = flag.OptionalString("refs-json", "input.Refs ([]string, as JSON)")
 	let usage = orchestrateapi.Doc(orchestrateapi.HandBackRecordOp)
-	flag.Command[Request]{Name: "hand-back-record", Usage: usage, Set: flag.Set{Name: "hand-back-record", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f11}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "hand-back-record", Usage: usage, Set: flag.Set{Name: "hand-back-record", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f11, f14}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u10 = match f9.Get(v) {
 		case option.Some[string] as s:
 			json.Present[string]{Value: s.Value}
@@ -220,7 +221,16 @@ func commandHandBackRecord() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.HandBackRecordRequest{Input: orchestrate.HandBackInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), Unit: f4.Get(v), Role: f5.Get(v), Round: f6.Get(v), Verdict: f7.Get(v), Document: f8.Get(v), Session: u10, Head: u12}}
+		let u15 = match f14.Get(v) {
+		case option.Some[string] as s:
+			json.Present[[]string]{Value: json.Decode(json.Codec[[]string]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "refs-json", Text: s.Value, Reason: "not the JSON of a []string"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.HandBackRecordRequest{Input: orchestrate.HandBackInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), Unit: f4.Get(v), Role: f5.Get(v), Round: f6.Get(v), Verdict: f7.Get(v), Document: f8.Get(v), Session: u10, Head: u12, Refs: u15}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -346,8 +356,9 @@ func commandCommitmentAdd() flag.Command[Request] {
 	let f5 = flag.OptionalString("repo", "input.Repo (json.Optional[string])")
 	let f7 = flag.OptionalString("run", "input.Run (json.Optional[string])")
 	let f9 = flag.OptionalString("meta", "input.Meta (json.Optional[string])")
+	let f12 = flag.OptionalString("refs-json", "input.Refs ([]string, as JSON)")
 	let usage = orchestrateapi.Doc(orchestrateapi.CommitmentAddOp)
-	flag.Command[Request]{Name: "commitment-add", Usage: usage, Set: flag.Set{Name: "commitment-add", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f7, f9}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "commitment-add", Usage: usage, Set: flag.Set{Name: "commitment-add", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f7, f9, f12}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u6 = match f5.Get(v) {
 		case option.Some[string] as s:
 			json.Present[string]{Value: s.Value}
@@ -366,7 +377,16 @@ func commandCommitmentAdd() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.CommitmentAddRequest{Input: orchestrate.CommitmentAddInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Title: f3.Get(v), Kind: f4.Get(v), Repo: u6, Run: u8, Meta: u10}}
+		let u13 = match f12.Get(v) {
+		case option.Some[string] as s:
+			json.Present[[]string]{Value: json.Decode(json.Codec[[]string]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "refs-json", Text: s.Value, Reason: "not the JSON of a []string"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.CommitmentAddRequest{Input: orchestrate.CommitmentAddInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Title: f3.Get(v), Kind: f4.Get(v), Repo: u6, Run: u8, Meta: u10, Refs: u13}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -437,8 +457,9 @@ func commandQueueUpsert() flag.Command[Request] {
 	let f7 = flag.String("tags", "", "input.Tags ([]string)").Repeated()
 	let f8 = flag.OptionalString("session", "input.Session (json.Optional[string])")
 	let f10 = flag.OptionalString("meta", "input.Meta (json.Optional[string])")
+	let f13 = flag.OptionalString("refs-json", "input.Refs ([]string, as JSON)")
 	let usage = orchestrateapi.Doc(orchestrateapi.QueueUpsertOp)
-	flag.Command[Request]{Name: "queue-upsert", Usage: usage, Set: flag.Set{Name: "queue-upsert", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f10}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "queue-upsert", Usage: usage, Set: flag.Set{Name: "queue-upsert", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f10, f13}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u9 = match f8.Get(v) {
 		case option.Some[string] as s:
 			json.Present[string]{Value: s.Value}
@@ -451,7 +472,16 @@ func commandQueueUpsert() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.QueueUpsertRequest{Input: orchestrate.QueueUpsertInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Key: f2.Get(v), Priority: f3.Get(v), Title: f4.Get(v), Body: f5.Get(v), Status: f6.Get(v), Tags: f7.Get(v), Session: u9, Meta: u11}}
+		let u14 = match f13.Get(v) {
+		case option.Some[string] as s:
+			json.Present[[]string]{Value: json.Decode(json.Codec[[]string]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "refs-json", Text: s.Value, Reason: "not the JSON of a []string"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.QueueUpsertRequest{Input: orchestrate.QueueUpsertInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Key: f2.Get(v), Priority: f3.Get(v), Title: f4.Get(v), Body: f5.Get(v), Status: f6.Get(v), Tags: f7.Get(v), Session: u9, Meta: u11, Refs: u14}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -496,8 +526,9 @@ func commandQuestionAsk() flag.Command[Request] {
 	let f7 = flag.OptionalString("session", "input.Session (json.Optional[string])")
 	let f9 = flag.OptionalString("target", "input.Target (json.Optional[string])")
 	let f11 = flag.OptionalString("meta", "input.Meta (json.Optional[string])")
+	let f14 = flag.OptionalString("refs-json", "input.Refs ([]string, as JSON)")
 	let usage = orchestrateapi.Doc(orchestrateapi.QuestionAskOp)
-	flag.Command[Request]{Name: "question-ask", Usage: usage, Set: flag.Set{Name: "question-ask", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f4, f5, f6, f7, f9, f11}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "question-ask", Usage: usage, Set: flag.Set{Name: "question-ask", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f4, f5, f6, f7, f9, f11, f14}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u3 = match f2.Get(v) {
 		case option.Some[int] as s:
 			json.Present[int]{Value: s.Value}
@@ -522,7 +553,16 @@ func commandQuestionAsk() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.QuestionAskRequest{Input: orchestrate.QuestionAskInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: u3, Prompt: f4.Get(v), Assumption: f5.Get(v), ConcreteAction: f6.Get(v), Session: u8, Target: u10, Meta: u12}}
+		let u15 = match f14.Get(v) {
+		case option.Some[string] as s:
+			json.Present[[]string]{Value: json.Decode(json.Codec[[]string]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "refs-json", Text: s.Value, Reason: "not the JSON of a []string"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.QuestionAskRequest{Input: orchestrate.QuestionAskInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: u3, Prompt: f4.Get(v), Assumption: f5.Get(v), ConcreteAction: f6.Get(v), Session: u8, Target: u10, Meta: u12, Refs: u15}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -656,8 +696,11 @@ func commandDecisionRecord() flag.Command[Request] {
 	let f11 = flag.OptionalString("status", "input.Status (json.Optional[string])")
 	let f13 = flag.OptionalString("supersedes", "input.Supersedes (json.Optional[string])")
 	let f15 = flag.OptionalString("created-at", "input.CreatedAt (json.Optional[string])")
+	let f18 = flag.OptionalString("refs-json", "input.Refs ([]string, as JSON)")
+	let f20 = flag.OptionalString("owner", "input.Owner (json.Optional[string])")
+	let f22 = flag.OptionalString("review-by", "input.ReviewBy (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.DecisionRecordOp)
-	flag.Command[Request]{Name: "decision-record", Usage: usage, Set: flag.Set{Name: "decision-record", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f9, f10, f11, f13, f15}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Request]{Name: "decision-record", Usage: usage, Set: flag.Set{Name: "decision-record", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f9, f10, f11, f13, f15, f18, f20, f22}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let u8 = match f7.Get(v) {
 		case option.Some[string] as s:
 			json.Present[string]{Value: s.Value}
@@ -682,7 +725,28 @@ func commandDecisionRecord() flag.Command[Request] {
 		case option.None:
 			json.Absent
 		}
-		orchestrateapi.DecisionRecordRequest{Input: orchestrate.DecisionRecordInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Category: f5.Get(v), Scope: f6.Get(v), UnitID: u8, Title: f9.Get(v), Body: f10.Get(v), Status: u12, Supersedes: u14, CreatedAt: u16}}
+		let u19 = match f18.Get(v) {
+		case option.Some[string] as s:
+			json.Present[[]string]{Value: json.Decode(json.Codec[[]string]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "refs-json", Text: s.Value, Reason: "not the JSON of a []string"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		let u21 = match f20.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u23 = match f22.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.DecisionRecordRequest{Input: orchestrate.DecisionRecordInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Category: f5.Get(v), Scope: f6.Get(v), UnitID: u8, Title: f9.Get(v), Body: f10.Get(v), Status: u12, Supersedes: u14, CreatedAt: u16, Refs: u19, Owner: u21, ReviewBy: u23}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -1754,6 +1818,11 @@ func Print(r Request) []string {
 			out = out.Append("-head=\(s.Value)")
 		case json.Absent:
 		}
+		match x.Input.Refs {
+		case json.Present[[]string] as s:
+			out = out.Append("-refs-json=" + json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.HandBackRouteRequest as x:
 		let mut out = []string{"hand-back-route"}
@@ -1858,6 +1927,11 @@ func Print(r Request) []string {
 			out = out.Append("-meta=\(s.Value)")
 		case json.Absent:
 		}
+		match x.Input.Refs {
+		case json.Present[[]string] as s:
+			out = out.Append("-refs-json=" + json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.CommitmentAssignRequest as x:
 		let mut out = []string{"commitment-assign"}
@@ -1917,6 +1991,11 @@ func Print(r Request) []string {
 			out = out.Append("-meta=\(s.Value)")
 		case json.Absent:
 		}
+		match x.Input.Refs {
+		case json.Present[[]string] as s:
+			out = out.Append("-refs-json=" + json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.QueueRemoveRequest as x:
 		let mut out = []string{"queue-remove"}
@@ -1962,6 +2041,11 @@ func Print(r Request) []string {
 		match x.Input.Meta {
 		case json.Present[string] as s:
 			out = out.Append("-meta=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Refs {
+		case json.Present[[]string] as s:
+			out = out.Append("-refs-json=" + json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, s.Value))
 		case json.Absent:
 		}
 		out
@@ -2070,6 +2154,21 @@ func Print(r Request) []string {
 		match x.Input.CreatedAt {
 		case json.Present[string] as s:
 			out = out.Append("-created-at=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Refs {
+		case json.Present[[]string] as s:
+			out = out.Append("-refs-json=" + json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+		case json.Absent:
+		}
+		match x.Input.Owner {
+		case json.Present[string] as s:
+			out = out.Append("-owner=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.ReviewBy {
+		case json.Present[string] as s:
+			out = out.Append("-review-by=\(s.Value)")
 		case json.Absent:
 		}
 		out

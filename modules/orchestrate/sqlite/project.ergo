@@ -67,7 +67,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyGraphEventSQL(ev)
 	case orchestrate.CommitmentAdded as e:
 		let _ = try execTx(
-			"INSERT INTO commitments (id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json) VALUES (?, ?, ?, 'open', NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?)",
+			"INSERT INTO commitments (id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json) VALUES (?, ?, ?, 'open', NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
 				sql.Text{e.ID},
 				sql.Text{e.Title},
@@ -77,6 +77,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				optionalTextVal(e.Repo),
 				optionalTextVal(e.Run),
 				optionalTextVal(e.Meta),
+				refsVal(e.Refs),
 			},
 		)
 	case orchestrate.CommitmentWasAssigned as e:
@@ -122,7 +123,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 	case orchestrate.QueueUpserted as e:
 		let item = e.Item
 		let _ = try execTx(
-			"INSERT INTO queue (key, priority, title, body, status, tags_json, updated_at, session_id, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET priority = excluded.priority, title = excluded.title, body = excluded.body, status = excluded.status, tags_json = excluded.tags_json, updated_at = excluded.updated_at, session_id = excluded.session_id, meta_json = excluded.meta_json",
+			"INSERT INTO queue (key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET refs_json = excluded.refs_json, priority = excluded.priority, title = excluded.title, body = excluded.body, status = excluded.status, tags_json = excluded.tags_json, updated_at = excluded.updated_at, session_id = excluded.session_id, meta_json = excluded.meta_json",
 			[]sql.Value{
 				sql.Text{item.Key},
 				sql.Int{int64(item.Priority)},
@@ -133,6 +134,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				sql.Text{item.UpdatedAt},
 				optionalTextVal(item.Session),
 				optionalTextVal(item.Meta),
+				refsVal(item.Refs),
 			},
 		)
 	case orchestrate.QueueRemoved as e:
@@ -140,7 +142,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 	case orchestrate.QuestionAsked as e:
 		let q = e.Question
 		let _ = try execTx(
-			"INSERT INTO questions (id, command_id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json) VALUES (?, ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, NULL, ?, ?, ?)",
+			"INSERT INTO questions (id, command_id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json, refs_json) VALUES (?, ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, NULL, ?, ?, ?, ?)",
 			[]sql.Value{
 				sql.Int{int64(q.ID)},
 				sql.Text{string(e.CommandID)},
@@ -152,6 +154,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				optionalTextVal(q.Session),
 				optionalTextVal(q.Target),
 				optionalTextVal(q.Meta),
+				refsVal(q.Refs),
 			},
 		)
 		let _ = try execTx(
@@ -215,7 +218,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		)
 		let effectiveStatus = if childRows.Len() > 0 { "superseded" } else { orchestrate.DecisionStatusName(d.Status) }
 		let _ = try execTx(
-			"INSERT INTO decisions (repo, run, id, category, scope, unit_id, title, body, status, supersedes, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, id) DO UPDATE SET category = excluded.category, scope = excluded.scope, unit_id = excluded.unit_id, title = excluded.title, body = excluded.body, status = CASE WHEN decisions.status = 'superseded' THEN 'superseded' ELSE excluded.status END, supersedes = excluded.supersedes, actor = excluded.actor",
+			"INSERT INTO decisions (repo, run, id, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, id) DO UPDATE SET refs_json = excluded.refs_json, owner = excluded.owner, review_by = excluded.review_by, category = excluded.category, scope = excluded.scope, unit_id = excluded.unit_id, title = excluded.title, body = excluded.body, status = CASE WHEN decisions.status = 'superseded' THEN 'superseded' ELSE excluded.status END, supersedes = excluded.supersedes, actor = excluded.actor",
 			[]sql.Value{
 				sql.Text{d.Repo},
 				sql.Text{d.Run},
@@ -229,6 +232,9 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				optTextVal(d.Supersedes),
 				sql.Text{d.Actor},
 				sql.Text{d.CreatedAt},
+				refsVal(d.Refs),
+				optionalTextVal(d.Owner),
+				optionalTextVal(d.ReviewBy),
 			},
 		)
 		match d.Supersedes {
@@ -325,7 +331,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 	let mut questions = Map[int, orchestrate.Question]{}
 	let mut questionByCommand = Map[orchestrate.CommandID, int]{}
 	let qRows = try queryTx(
-		"SELECT id, command_id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json FROM questions ORDER BY id ASC",
+		"SELECT id, command_id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json, refs_json FROM questions ORDER BY id ASC",
 		[]sql.Value{},
 	)
 	for row in qRows {
@@ -340,7 +346,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		runMetas = runMetas.Put(orchestrate.RunKey{Repo: m.Repo, Run: m.Run}, m)
 	}
 	let mut decisions = Map[orchestrate.DecisionKey, orchestrate.Decision]{}
-	for row in try queryTx("SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at FROM decisions", []sql.Value{}) {
+	for row in try queryTx("SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by FROM decisions", []sql.Value{}) {
 		let d = try scanDecision(row)
 		decisions = decisions.Put(orchestrate.DecisionKey{Repo: d.Repo, Run: d.Run, ID: d.ID}, d)
 	}
@@ -454,7 +460,7 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 	case orchestrate.UpsertQueueItem:
 		out
 	case orchestrate.RemoveQueueItem as c:
-		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json FROM queue WHERE key = ?", []sql.Value{sql.Text{c.Key}})
+		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json FROM queue WHERE key = ?", []sql.Value{sql.Text{c.Key}})
 		if rows.Len() == 0 {
 			return out
 		}
@@ -630,7 +636,7 @@ func queryReceiptsTx(key orchestrate.UnitKey, head option.Option[string]) []orch
 
 func queryCommitmentTx(id string) option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
-		"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json FROM commitments WHERE id = ?",
+		"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json FROM commitments WHERE id = ?",
 		[]sql.Value{sql.Text{id}},
 	)
 	if rows.Len() == 0 {
@@ -643,22 +649,22 @@ func queryCommitmentsTx(status option.Option[orchestrate.CommitmentStatus], owne
 	let rows = match (status, owner) {
 	case (option.Some[orchestrate.CommitmentStatus] as st, option.Some[string] as ow):
 		try queryTx(
-			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json FROM commitments WHERE status = ? AND owner = ? ORDER BY id ASC",
+			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json FROM commitments WHERE status = ? AND owner = ? ORDER BY id ASC",
 			[]sql.Value{sql.Text{orchestrate.CommitmentStatusName(st.Value)}, sql.Text{ow.Value}},
 		)
 	case (option.Some[orchestrate.CommitmentStatus] as st, option.None):
 		try queryTx(
-			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json FROM commitments WHERE status = ? ORDER BY id ASC",
+			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json FROM commitments WHERE status = ? ORDER BY id ASC",
 			[]sql.Value{sql.Text{orchestrate.CommitmentStatusName(st.Value)}},
 		)
 	case (option.None, option.Some[string] as ow):
 		try queryTx(
-			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json FROM commitments WHERE owner = ? ORDER BY id ASC",
+			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json FROM commitments WHERE owner = ? ORDER BY id ASC",
 			[]sql.Value{sql.Text{ow.Value}},
 		)
 	case (option.None, option.None):
 		try queryTx(
-			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json FROM commitments ORDER BY id ASC",
+			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at, repo, run, meta_json, refs_json FROM commitments ORDER BY id ASC",
 			[]sql.Value{},
 		)
 	}
@@ -673,12 +679,12 @@ func queryQueueTx(status option.Option[string]) []orchestrate.QueueItem fails or
 	let rows = match status {
 	case option.Some[string] as st:
 		try queryTx(
-			"SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json FROM queue WHERE status = ? ORDER BY priority ASC, key ASC",
+			"SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json FROM queue WHERE status = ? ORDER BY priority ASC, key ASC",
 			[]sql.Value{sql.Text{st.Value}},
 		)
 	case option.None:
 		try queryTx(
-			"SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json FROM queue ORDER BY priority ASC, key ASC",
+			"SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json FROM queue ORDER BY priority ASC, key ASC",
 			[]sql.Value{},
 		)
 	}
@@ -691,7 +697,7 @@ func queryQueueTx(status option.Option[string]) []orchestrate.QueueItem fails or
 
 func queryQuestionTx(id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
-		"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json FROM questions WHERE id = ?",
+		"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json, refs_json FROM questions WHERE id = ?",
 		[]sql.Value{sql.Int{int64(id)}},
 	)
 	if rows.Len() == 0 {
@@ -703,12 +709,12 @@ func queryQuestionTx(id int) option.Option[orchestrate.Question] fails orchestra
 func queryQuestionsTx(openOnly bool) []orchestrate.Question fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = if openOnly {
 		try queryTx(
-			"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json FROM questions WHERE status = 'open' ORDER BY id ASC",
+			"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json, refs_json FROM questions WHERE status = 'open' ORDER BY id ASC",
 			[]sql.Value{},
 		)
 	} else {
 		try queryTx(
-			"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json FROM questions ORDER BY id ASC",
+			"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at, session_id, target_session, meta_json, refs_json FROM questions ORDER BY id ASC",
 			[]sql.Value{},
 		)
 	}
@@ -800,6 +806,7 @@ func scanCommitment(row sql.Row) orchestrate.Commitment fails orchestrate.StoreF
 		Repo:         try optTextAt(row, 10, "repo"),
 		Run:          try optTextAt(row, 11, "run"),
 		Meta:         try optTextAt(row, 12, "meta_json"),
+		Refs:         try refListAt(row, 13),
 	}
 }
 
@@ -814,6 +821,7 @@ func scanQueueItem(row sql.Row) orchestrate.QueueItem fails orchestrate.StoreFai
 		UpdatedAt: try textAt(row, 6, "updated_at"),
 		Session:   try optionalTextAt(row, 7, "session_id"),
 		Meta:      try optionalTextAt(row, 8, "meta_json"),
+		Refs:      try refsAt(row, 9),
 	}
 }
 
@@ -839,6 +847,7 @@ func scanQuestion(row sql.Row) orchestrate.Question fails orchestrate.StoreFaile
 		Session:        try optionalTextAt(row, 10, "session_id"),
 		Target:         try optionalTextAt(row, 11, "target_session"),
 		Meta:           try optionalTextAt(row, 12, "meta_json"),
+		Refs:           try refsAt(row, 13),
 	}
 }
 
@@ -864,5 +873,6 @@ func scanQuestionWithCmd(row sql.Row) orchestrate.Question fails orchestrate.Sto
 		Session:        try optionalTextAt(row, 11, "session_id"),
 		Target:         try optionalTextAt(row, 12, "target_session"),
 		Meta:           try optionalTextAt(row, 13, "meta_json"),
+		Refs:           try refsAt(row, 14),
 	}
 }

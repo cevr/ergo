@@ -479,6 +479,9 @@ func parseDecisionLine(repo string, run string, defaultActor string, ts string, 
 		Supersedes: option.None,
 		Actor:      actor,
 		CreatedAt:  ts,
+		Refs:       json.Absent,
+		Owner:      json.Absent,
+		ReviewBy:   json.Absent,
 	}
 }
 

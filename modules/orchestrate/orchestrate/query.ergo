@@ -126,6 +126,7 @@ law ListQueueOrdersByPriorityThenKey(priorities []int) {
 				Tags:     []string{},
 				Session:  json.Absent,
 				Meta:     json.Absent,
+				Refs:     json.Absent,
 			},
 		}) catch {
 		case _:

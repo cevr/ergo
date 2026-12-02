@@ -67,6 +67,8 @@ type CommitmentAddInput {
 	Repo      json.Optional[string],
 	Run       json.Optional[string],
 	Meta      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // CommitmentAssignInput assigns an open or assigned commitment to an owner and lane.
@@ -113,6 +115,8 @@ type QueueUpsertInput {
 	Tags      []string,
 	Session   json.Optional[string],
 	Meta      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QueueRemoveInput deletes an existing queue entry by key.
@@ -139,6 +143,8 @@ type QuestionAskInput {
 	Session        json.Optional[string],
 	Target         json.Optional[string],
 	Meta           json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QuestionAnswerInput answers or withdraws an open async question.
@@ -384,15 +390,15 @@ type Api {
 		let idLand = "c-api-a-\(tag)"
 		let idDecide = "c-api-b-\(tag)"
 		let idWithdraw = "c-api-c-\(tag)"
-		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}) catch {
+		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}) catch {
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}) catch {
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -443,10 +449,10 @@ type Api {
 	law ApiQueueRoundTrips(tag int) {
 		let kHigh = "q-api-h-\(tag)"
 		let kLow = "q-api-l-\(tag)"
-		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent}
+		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}
 		let first = QueueUpsert(reqHigh) catch { case _: return false }
 		let replayed = QueueUpsert(reqHigh) catch { case _: return false }
-		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent}) catch {
+		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -474,15 +480,15 @@ type Api {
 
 	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
 	law ApiQuestionRoundTrips(tag int) {
-		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent}
+		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
 		let q1 = QuestionAsk(ask1) catch { case _: return false }
 		let q1Replay = QuestionAsk(ask1) catch { case _: return false }
-		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent}) catch {
+		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case _:
 			return false
 		}
 		let mut nonMonotonic = false
-		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None", Session: json.Absent, Target: json.Absent, Meta: json.Absent}) catch {
+		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
 		case InvalidInput as inv:
 			nonMonotonic = inv.Field == "id"
 			q1
@@ -566,11 +572,11 @@ type Api {
 		case _:
 			return false
 		}
-		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}}) catch {
+		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}}) catch {
+		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -958,7 +964,7 @@ func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExist
 
 // CommitmentAdd executes AddCommitment and returns the added Commitment.
 func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind, Repo: req.Repo, Run: req.Run, Meta: req.Meta})
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind, Repo: req.Repo, Run: req.Run, Meta: req.Meta, Refs: req.Refs})
 }
 
 // CommitmentAssign executes AssignCommitment and returns the updated Commitment.
@@ -986,7 +992,7 @@ func CommitmentList(s Service, req CommitmentListInput) []Commitment fails Inval
 
 // QueueUpsert executes UpsertQueueItem and returns the recorded QueueItem.
 func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags, Session: req.Session, Meta: req.Meta}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags, Session: req.Session, Meta: req.Meta, Refs: req.Refs}))
 	for ev in done.Events {
 		match ev {
 		case QueueUpserted as e:
@@ -1039,7 +1045,7 @@ func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | S
 
 // QuestionAsk executes AskQuestion and returns the opened Question.
 func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction, Session: req.Session, Target: req.Target, Meta: req.Meta}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction, Session: req.Session, Target: req.Target, Meta: req.Meta, Refs: req.Refs}))
 	for ev in done.Events {
 		match ev {
 		case QuestionAsked as e:

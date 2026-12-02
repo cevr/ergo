@@ -217,6 +217,7 @@ type Commitment {
 	Repo         option.Option[string],
 	Run          option.Option[string],
 	Meta         option.Option[string],
+	Refs         []string,
 }
 
 // QueueItem is one prioritized entry in the shared orchestrator queue.
@@ -232,6 +233,8 @@ type QueueItem {
 	Session json.Optional[string],
 	// Meta is the entry's JSON object document (the host's own fields); absent in entries written before schema 9.
 	Meta json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // QuestionOpen is an unanswered question currently proceeding on its default assumption.
@@ -297,6 +300,8 @@ type Question {
 	Target json.Optional[string],
 	// Meta is the question's JSON object document (header, options); absent in questions written before schema 9.
 	Meta json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // State is the complete pure projection folded from the orchestrate event log.

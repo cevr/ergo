@@ -1,0 +1,92 @@
+import json
+import option
+import strings
+
+// Ref is a reference to one turn of an agent session on a host: <host>:ses_<id>/msg_<id>. The ledger stores it and never reads what it names; it keeps no transcript.
+type Ref { Host string, Session string, Message string }
+
+// RefText is the reference as its one text form.
+func RefText(r Ref) string { r.Host + ":ses_" + r.Session + "/msg_" + r.Message }
+
+// ParseRef reads <host>:ses_<id>/msg_<id>: a host of letters, digits, '.', '-' and '_', and ids of letters and digits.
+func ParseRef(text string) option.Option[Ref] {
+	let colon = strings.Index(text, ":ses_")
+	if colon <= 0 {
+		return option.None
+	}
+	let host = text[:colon]
+	let rest = text[colon+5:]
+	let slash = strings.Index(rest, "/msg_")
+	if slash <= 0 {
+		return option.None
+	}
+	let r = Ref{Host: host, Session: rest[:slash], Message: rest[slash+5:]}
+	if !refToken(r.Host, true) || !refToken(r.Session, false) || !refToken(r.Message, false) {
+		return option.None
+	}
+	option.Some[Ref]{r}
+}
+
+func refToken(s string, host bool) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !alnum && !(host && (c == '.' || c == '-' || c == '_')) {
+			return false
+		}
+	}
+	true
+}
+
+// MaxRefs is the most references one record carries.
+let MaxRefs = 32
+
+func requireRefList(field string, refs []string) fails InvalidInput {
+	if refs.Len() > MaxRefs {
+		return InvalidInput{Field: field, Why: "at most \(MaxRefs) references"}
+	}
+	for r in refs {
+		if ParseRef(r) == option.None {
+			return InvalidInput{Field: field, Why: "\(r) is not a reference <host>:ses_<id>/msg_<id>"}
+		}
+	}
+}
+
+func requireRefs(field string, refs json.Optional[[]string]) fails InvalidInput {
+	match refs {
+	case json.Present[[]string] as r:
+		try requireRefList(field, r.Value)
+	case json.Absent:
+	}
+}
+
+// RefRoundTripsUnread verifies that a reference of valid parts reads back as the same parts from its text, that a text with a part out of shape is refused, and that a queue entry keeps its references as given, unread.
+law RefRoundTripsUnread(host string, ses string, msg string) {
+	let text = host + ":ses_" + ses + "/msg_" + msg
+	let valid = refToken(host, true) && refToken(ses, false) && refToken(msg, false)
+	let parsed = ParseRef(text)
+	let shape = if valid { parsed == option.Some[Ref]{Ref{Host: host, Session: ses, Message: msg}} && RefText(Ref{Host: host, Session: ses, Message: msg}) == text } else { parsed == option.None }
+	let refs = []string{"box:ses_a1/msg_b2", text}
+	let entry = UpsertQueueItem{Key: "k", Priority: 1, Title: "T", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Present[[]string]{refs}}
+	let kept = match decideOutcome(EmptyState(), lawEnv("q", "root", 0, entry)) {
+	case decidedEvents as d:
+		valid && d.Events.Len() > 0 && queueRefsIn(d.Events) == json.Present[[]string]{refs}
+	case decidedRefused as r:
+		!valid && r.Refusal == (InvalidInput{Field: "refs", Why: "\(text) is not a reference <host>:ses_<id>/msg_<id>"})
+	}
+	shape && kept
+}
+
+func queueRefsIn(evs []Event) json.Optional[[]string] {
+	for ev in evs {
+		match ev {
+		case QueueUpserted as e:
+			return e.Item.Refs
+		case _:
+		}
+	}
+	json.Absent
+}

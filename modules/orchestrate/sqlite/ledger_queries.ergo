@@ -151,7 +151,7 @@ func queryUnitsTx(filter orchestrate.UnitFilter) orchestrate.UnitPage fails orch
 
 func queryDecisionTx(repo string, run string, id string) option.Option[orchestrate.Decision] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
-		"SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at FROM decisions WHERE repo = ? AND run = ? AND id = ?",
+		"SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by FROM decisions WHERE repo = ? AND run = ? AND id = ?",
 		[]sql.Value{sql.Text{repo}, sql.Text{run}, sql.Text{id}},
 	)
 	if rows.Len() == 0 {
@@ -183,7 +183,7 @@ func queryDecisionsTx(filter orchestrate.DecisionFilter) orchestrate.DecisionPag
 	}
 	let queryArgs = args.Append(sql.Int{int64(filter.Limit)}).Append(sql.Int{int64(filter.Offset)})
 	let rows = try queryTx(
-			"SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at FROM decisions"+
+			"SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by FROM decisions"+
 			where+" ORDER BY created_at DESC, repo ASC, run ASC, id ASC LIMIT ? OFFSET ?",
 		queryArgs,
 	)
@@ -351,6 +351,9 @@ func scanDecision(row sql.Row) orchestrate.Decision fails orchestrate.StoreFaile
 		Supersedes: try optTextAt(row, 9, "supersedes"),
 		Actor:      try textAt(row, 10, "actor"),
 		CreatedAt:  try textAt(row, 11, "created_at"),
+		Refs:       try refsAt(row, 12),
+		Owner:      try optionalTextAt(row, 13, "owner"),
+		ReviewBy:   try optionalTextAt(row, 14, "review_by"),
 	}
 }
 

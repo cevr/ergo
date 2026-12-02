@@ -483,7 +483,7 @@ func edgeGraph(codes []int) ([]Command, []Command) {
 		if (a/4)%2 == 0 {
 			targets = targets.Append(RecordLanding{Repo: "repo", Run: "g", LandingNumber: i + 1, GroupID: "g", Head: "h", Tips: []string{}, Summary: "s", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent})
 		}
-		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent})
+		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent})
 		if (a/8)%2 == 0 {
 			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0})
 		}

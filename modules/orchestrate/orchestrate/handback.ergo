@@ -1,5 +1,6 @@
 import json
 import option
+import slices
 
 // HandBackUnrouted is a hand-back no orchestrator has acted on yet: it is a leftover until routed or rejected.
 type HandBackUnrouted {}
@@ -45,6 +46,7 @@ type HandBack {
 	Why        option.Option[string],
 	RecordedBy string,
 	RecordedAt string,
+	Refs       []string,
 }
 
 // RecordHandBack records a hand-back, unrouted; one per unit, role and round.
@@ -54,6 +56,7 @@ type RecordHandBack {
 	Document string,
 	Session  option.Option[string],
 	Head     option.Option[string],
+	Refs     []string,
 }
 
 // HandBackRecorded records a hand-back as it arrived.
@@ -78,6 +81,8 @@ type HandBackInput {
 	Document  string,
 	Session   json.Optional[string],
 	Head      json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // HandBackRouteInput routes the hand-back of role at round for the unit (repo, run, unit), or rejects it with why.
@@ -111,6 +116,7 @@ func decideRecordHandBack(state State, c RecordHandBack, actor string, at string
 	try requireText("document", c.Document)
 	try requireOptionalText("session", c.Session)
 	try requireOptionalText("head", c.Head)
+	try requireRefList("refs", c.Refs)
 	if state.HandBacks.Get(c.Key) != option.None {
 		return AlreadyExists{Kind: "hand-back", ID: handBackText(c.Key)}
 	}
@@ -126,6 +132,7 @@ func decideRecordHandBack(state State, c RecordHandBack, actor string, at string
 		Why:        option.None,
 		RecordedBy: actor,
 		RecordedAt: at,
+		Refs:       slices.Clone(c.Refs),
 	}}}
 }
 
@@ -150,7 +157,7 @@ func decideRouteHandBack(state State, c RouteHandBack, actor string, at string) 
 // HandBackRecord executes RecordHandBack and returns the hand-back, unrouted.
 func HandBackRecord(s Service, req HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
 	let key = HandBackKey{Repo: req.Repo, Run: req.Run, Unit: req.Unit, Role: req.Role, Round: req.Round}
-	let cmd = RecordHandBack{Key: key, Verdict: req.Verdict, Document: req.Document, Session: json.OptionOf(req.Session), Head: json.OptionOf(req.Head)}
+	let cmd = RecordHandBack{Key: key, Verdict: req.Verdict, Document: req.Document, Session: json.OptionOf(req.Session), Head: json.OptionOf(req.Head), Refs: refList(req.Refs)}
 	handBackAfter(s, key, try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd)))
 }
 
@@ -189,7 +196,7 @@ law HandBackRoutesOnce(codes []int) {
 		let c = ((code % 4) + 4) % 4
 		let cmd Command = match c {
 		case 0:
-			RecordHandBack{Key: key, Verdict: "ready", Document: "r\(i).md", Session: option.None, Head: option.Some[string]{"h"}}
+			RecordHandBack{Key: key, Verdict: "ready", Document: "r\(i).md", Session: option.None, Head: option.Some[string]{"h"}, Refs: []string{}}
 		case 1:
 			RouteHandBack{Key: key, Reject: false, Why: option.None}
 		case 2:

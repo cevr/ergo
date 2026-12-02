@@ -41,6 +41,8 @@ type AddCommitment {
 	Repo  json.Optional[string],
 	Run   json.Optional[string],
 	Meta  json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // AssignCommitment assigns an open or assigned commitment to an owner and lane.
@@ -62,6 +64,8 @@ type UpsertQueueItem {
 	Tags     []string,
 	Session  json.Optional[string],
 	Meta     json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // RemoveQueueItem deletes an existing queue entry by key.
@@ -76,6 +80,8 @@ type AskQuestion {
 	Session        json.Optional[string],
 	Target         json.Optional[string],
 	Meta           json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // AnswerQuestion answers or withdraws an open async question.
@@ -103,6 +109,12 @@ type RecordDecision {
 	Status     DecisionStatus,
 	Supersedes option.Option[string],
 	CreatedAt  option.Option[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+	// Owner answers for the decision; absent, the recording actor.
+	Owner json.Optional[string],
+	// ReviewBy is when the decision is next looked at (RFC 3339); absent, seven days after it is recorded.
+	ReviewBy json.Optional[string],
 }
 
 // RecordLanding creates or updates a structured integration landing record.
@@ -174,6 +186,8 @@ type CommitmentAdded {
 	Repo  json.Optional[string],
 	Run   json.Optional[string],
 	Meta  json.Optional[string],
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
 }
 
 // CommitmentWasAssigned records that a commitment was assigned.
@@ -291,6 +305,7 @@ func Apply(state State, ev Event) State {
 			Repo:         json.OptionOf(e.Repo),
 			Run:          json.OptionOf(e.Run),
 			Meta:         json.OptionOf(e.Meta),
+			Refs:         refList(e.Refs),
 		}
 		State{..state, Commitments: state.Commitments.Put(e.ID, c)}
 	case CommitmentWasAssigned as e:
@@ -558,7 +573,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 5:
 		CloseUnit{key}
 	case 6:
-		AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part", Repo: if slot == 1 { json.Present[string]{"repo"} } else { json.Absent }, Run: if slot == 1 { json.Present[string]{runName} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"rank\":\"B\"}"} } else { json.Absent }}
+		AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part", Repo: if slot == 1 { json.Present[string]{"repo"} } else { json.Absent }, Run: if slot == 1 { json.Present[string]{runName} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"rank\":\"B\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 7:
 		AssignCommitment{ID: commitID, Owner: "owner-\(slot)", Lane: "lane-\(slot)"}
 	case 8:
@@ -566,18 +581,18 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 9:
 		DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2}
 	case 10:
-		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}, Session: if slot == 1 { json.Present[string]{"ses-\(slot)"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"owner\":\"mine\"}"} } else { json.Absent }}
+		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}, Session: if slot == 1 { json.Present[string]{"ses-\(slot)"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"owner\":\"mine\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 11:
 		RemoveQueueItem{queueKey}
 	case 12:
-		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: if slot == 1 { json.Present[string]{"ses-sub"} } else { json.Absent }, Target: if slot == 1 { json.Present[string]{"ses-root"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"header\":\"Storage\"}"} } else { json.Absent }}
+		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: if slot == 1 { json.Present[string]{"ses-sub"} } else { json.Absent }, Target: if slot == 1 { json.Present[string]{"ses-root"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"header\":\"Storage\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
 	case 13:
 		AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2}
 	case 14:
 		BeginLanding{Repo: "repo", Run: runName, ExpectedHead: head, LifetimeSeconds: 60}
 	case 15:
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
-		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: if slot == 1 { NoteCategory } else { "ruling" }, Scope: if slot == 1 { "host" } else { "run" }, UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: if slot == 2 { json.Present[string]{"2027-01-01T00:00:00Z"} } else { json.Absent }}
 	case 16:
 		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present[string]{"{\"u-1\":\"held\"}"} } else { json.Absent }}
 	case 17:
@@ -620,7 +635,7 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 30:
 		RecordVerification{Key: VerificationKey{Repo: "repo", Run: runName, ID: "b-\(slot)"}, Heads: []string{head}, Units: []string{key.ID}, Round: slot, Verdict: if slot == 0 { option.None } else { option.Some[BatchVerdict]{if slot == 1 { VerdictAccepted } else { VerdictChanges }} }, Findings: option.Some{"findings.md"}}
 	case 31:
-		RecordHandBack{Key: HandBackKey{Repo: "repo", Run: runName, Unit: key.ID, Role: "implementor", Round: 1}, Verdict: "ready", Document: "r1.md", Session: option.Some{"ses-\(slot)"}, Head: option.Some[string]{head}}
+		RecordHandBack{Key: HandBackKey{Repo: "repo", Run: runName, Unit: key.ID, Role: "implementor", Round: 1}, Verdict: "ready", Document: "r1.md", Session: option.Some{"ses-\(slot)"}, Head: option.Some[string]{head}, Refs: if slot == 1 { []string{"box:ses_a1/msg_b1"} } else { []string{} }}
 	case 32:
 		RouteHandBack{Key: HandBackKey{Repo: "repo", Run: runName, Unit: key.ID, Role: "implementor", Round: 1}, Reject: slot == 2, Why: option.Some{"stale"}}
 	case 33:

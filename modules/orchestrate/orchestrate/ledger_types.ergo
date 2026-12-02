@@ -117,6 +117,12 @@ type Decision {
 	Supersedes option.Option[string],
 	Actor      string,
 	CreatedAt  string,
+	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
+	Refs json.Optional[[]string],
+	// Owner answers for the decision; absent in decisions written before schema 9.
+	Owner json.Optional[string],
+	// ReviewBy is when the decision is next looked at; absent in decisions written before schema 9.
+	ReviewBy json.Optional[string],
 }
 
 // DecisionPage is a paginated slice of Decision records.

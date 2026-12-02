@@ -1347,6 +1347,102 @@
       "killers": [
         "modules/orchestrate/sqlite:law:orchestrate.Store.StoreReplayMatchesSnapshot"
       ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-note-any-scope",
+      "file": "modules/orchestrate/orchestrate/note.ergo",
+      "from": "\tif c.Scope != \"host\" && c.Scope != \"project\" {",
+      "to": "\tif false {",
+      "rule": "A note's scope is host or project: NoteChecks.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NoteChecks"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-note-long-body",
+      "file": "modules/orchestrate/orchestrate/note.ergo",
+      "from": "\tif utf8.RuneCount(c.Body) > MaxNoteRunes {",
+      "to": "\tif c.Body.Len() > MaxNoteRunes * 4 {",
+      "rule": "A note's body is at most 400 characters, counted as characters: NoteChecks.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NoteChecks"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-decision-no-default-review",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\tReviewBy:   json.Present[string]{reviewBy},",
+      "to": "\t\t\t\tReviewBy:   json.Absent,",
+      "rule": "A decision recorded without a review time is looked at seven days on: NoteChecks.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:NoteChecks"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-ref-host-any-char",
+      "file": "modules/orchestrate/orchestrate/ref.ergo",
+      "from": "\t\tif !alnum && !(host && (c == '.' || c == '-' || c == '_')) {",
+      "to": "\t\tif !alnum && !host {",
+      "rule": "A reference's host is letters, digits, '.', '-' and '_': RefRoundTripsUnread.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RefRoundTripsUnread"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-queue-drops-refs",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\tRefs:      c.Refs,",
+      "to": "\t\t\t\tRefs:      json.Absent,",
+      "rule": "A queue entry keeps its references as given: RefRoundTripsUnread.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RefRoundTripsUnread"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-decision-refs-not-projected",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\t\t\trefsVal(d.Refs),\n",
+      "to": "\t\t\t\tsql.Null,\n",
+      "rule": "The SQL projection keeps a decision's references as Fold does: PersistenceChecks.SqliteAgreesWithMemory and MigrationV8ToV9PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV8ToV9PreservesExistingData"
+      ]
     }
   ]
 }
