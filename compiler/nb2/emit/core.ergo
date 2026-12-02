@@ -278,8 +278,12 @@ func emitUn[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted 
 		e.MoveImm(y, uint64(1))
 		e.Arith(objfmt.ArithXor, x, y)
 	} else if k == mir.KFloat {
-		e.MoveImm(y, uint64(1)<<uint64(8*dt.Size-1))
-		e.Arith(objfmt.ArithXor, x, y)
+		let d = dt.Size == 8
+		e.FloatFromBits(uint8(1), x, d)
+		e.MoveImm(y, uint64(0))
+		e.FloatFromBits(uint8(0), y, d)
+		e.FloatArith(objfmt.ArithSub, uint8(0), uint8(1), d)
+		e.FloatToBits(x, uint8(0), d)
 	} else if ins.C == mir.UNeg {
 		e.Unary(objfmt.UnaryNeg, x)
 	} else {
