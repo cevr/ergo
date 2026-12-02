@@ -1,6 +1,7 @@
 {
   "about": "The mutant ledger of internal/selfhostcheck and the self-hosting pilot it tests (testdata/selfhost): edits of the Go adapter and of the Ergo tree decoder that TestSelfhostBridgeAgrees, or the adapter's TestFamiliesCoverSyntax, must kill. scripts/mutants judges only check and lower today, and the pilot is a nested Go module; until it has a suite, a unit that changes these files applies each edit by hand and runs the killer (wf10 SH0).",
   "mutants": [
+    {"name":"r10-deadline-kill-unnamed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 12 Landing 401 kill at 540 s","file":"internal/selfhostcheck/types_test.go","from":"\tif err != nil && ctx.Err() != nil {\n","to":"\tif false {\n","rule":"A child run the test's own deadline kills fails naming the deadline (go test -timeout, ERGO_AGREE_ONLY), not as a bare signal: killed.","killers":[],"anchor":{"tests":[]},"gap":"not-run-crunch"},
     {"name":"r10-prelude-reexports-listed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 10 printer","file":"internal/selfhostcheck/types_test.go","from":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"prelude\")","to":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"-\")","rule":"The prelude's FOREIGN table lists the types it re-exports (Option, Seq), so its Get returns a typed Option on the Ergo side.","killers":["internal/selfhostcheck:TestCompilerExprAgreesWithChecker"],"gap":"not-run-crunch"},
     {
       "name": "lower-agree-replace-production-oracle",
