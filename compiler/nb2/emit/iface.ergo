@@ -372,19 +372,22 @@ func tdIntsEqual(a []int, b []int) bool {
 	true
 }
 
+func ifaceOpIsFallible(opTy mir.Type) bool {
+	opTy.Variants.Len() > 0 || strings.HasSuffix(opTy.Key, "!")
+}
+
 // ifaceCheckMethodFailset guards OIfaceMake against a method whose failure
 // set differs (in length, member types, or order) from the interface
-// operation's union seen at any fallible OIfaceCall in c.P.Funcs. Until
-// MIR's KCap op type carries the operation's failset directly, this rejects
-// reordered or narrower method failsets whenever a call site is present in
-// the program (as well as fallibility mismatches when none is).
+// operation's failset (opTy.Variants from mir.FuncFails, and any fallible
+// OIfaceCall's ins.C union in c.P.Funcs for legacy FuncOf(..., true)).
 func ifaceCheckMethodFailset(c Ctx, dstTy int, opIdx int, callee mir.Func) fails NotEmitted {
 	let dt = c.P.Types.Types[dstTy]
 	if opIdx < 0 || opIdx >= dt.Fields.Len() {
 		return
 	}
 	let op = dt.Fields[opIdx]
-	let opFails = strings.HasSuffix(c.P.Types.Types[op.T].Key, "!")
+	let opTy = c.P.Types.Types[op.T]
+	let opFails = ifaceOpIsFallible(opTy)
 	if !opFails && callee.Fails.Len() > 0 {
 		return refuse(c, "ifacemake", "method failset differs from the operation's")
 	}
@@ -393,6 +396,9 @@ func ifaceCheckMethodFailset(c Ctx, dstTy int, opIdx int, callee mir.Func) fails
 	}
 	if !opFails {
 		return
+	}
+	if opTy.Variants.Len() > 0 && !tdIntsEqual(callee.Fails, opTy.Variants) {
+		return refuse(c, "ifacemake", "method failset differs from the operation's")
 	}
 	for g in c.P.Funcs {
 		for ci in g.Code {
@@ -428,7 +434,7 @@ func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	if idx < 0 {
 		return refuse(*c, "ifacecall", "interface \(it.Name) has no operation \(ins.S)")
 	}
-	if ins.B < 0 && strings.HasSuffix(c.P.Types.Types[it.Fields[idx].T].Key, "!") {
+	if ins.B < 0 && ifaceOpIsFallible(c.P.Types.Types[it.Fields[idx].T]) {
 		return refuse(*c, "ifacecall", "fallible OIfaceCall \(ins.S) without failure handler")
 	}
 	try emitIfaceCallWithFail[E](c, e, ins.D, ins.A, idx, ins.Xs, ins.B, ins.C)

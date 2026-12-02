@@ -762,6 +762,16 @@
       "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
     },
     {
+      "name": "emit-iface-make-op-variants-guard-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r5",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceCheckMethodFailset",
+      "from": "\tif opTy.Variants.Len() > 0 && !tdIntsEqual(callee.Fails, opTy.Variants) {\n",
+      "to": "\tif false && opTy.Variants.Len() > 0 && !tdIntsEqual(callee.Fails, opTy.Variants) {\n",
+      "rule": "OIfaceMake must compare callee.Fails directly against mir.FuncFails opTy.Variants even when no OIfaceCall appears in the same object.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
+    },
+    {
       "name": "emit-typedesc-clone-refs-dropped",
       "origin": "wf10 NB2-EMIT-DESC r3",
       "file": "compiler/nb2/emit/typedesc.ergo",

@@ -967,4 +967,48 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 		let (st, out, err) = try runNativeRt("iface_failset_equal", eqProg, rt)
 		assert nativeObs(st, out, err, false) == want
 	}
+
+	// 4. mir.FuncFails carries the operation's failset on KCap directly, so
+	// OIfaceMake refuses reordered/narrower methods even with zero OIfaceCall sites.
+	let mkFuncFailsOnlyMake = func(methodFails []int) mir.Program {
+		let mut t = mir.NewTable()
+		let missT = mkRecType(&t, "Miss", []mir.Field{
+			mir.Field{Name: "Key", T: mir.TString, Off: 0},
+			mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		})
+		let busyT = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+		let opSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{missT, busyT})
+		let storeT = mkIfaceType(&t, "Store", []mir.Field{mir.Field{Name: "Get", T: opSig, Off: 0}})
+		let provT = mkRecType(&t, "Prov", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
+		let mut mFails = []int{}
+		for tag in methodFails {
+			mFails = mFails.Append(if tag == 0 { missT } else { busyT })
+		}
+		let fGet = mir.Func{
+			Name: "Get", Params: 2, Locals: []int{provT, mir.TInt}, Result: mir.TInt, Fails: mFails,
+			Code: []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, Labels: 0, MutArgs: []bool{false, false},
+			SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		}
+		let fMain = mir.Func{
+			Name: "Main", Params: 1, Locals: []int{mir.TInt, provT, opSig, storeT}, Result: mir.TInt, Fails: []int{},
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.ORec, 1, -1, -1, -1), Xs: []int{0}},
+				mkIns(mir.OFuncRef, 2, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OIfaceMake, 3, 1, -1, -1), Xs: []int{2}},
+				mkIns(mir.ORet, -1, 0, -1, -1),
+			},
+			Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		}
+		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	}
+	let mut ffOp = ""
+	let mut ffWhy = ""
+	let _ = Object(mkFuncFailsOnlyMake([]int{1, 0}), true) catch {
+	case NotEmitted as n:
+		ffOp = n.Op
+		ffWhy = n.Why
+		[]byte{}
+	}
+	assert ffOp == "ifacemake"
+	assert ffWhy == "method failset differs from the operation's"
 }
