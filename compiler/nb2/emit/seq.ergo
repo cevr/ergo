@@ -31,6 +31,8 @@ func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	let op = ins.Op
 	if op == mir.OLen {
 		try emitLen(c, e, ins)
+	} else if op == mir.OCap {
+		try emitCap(c, e, ins)
 	} else if op == mir.OSlice {
 		try emitSliceLit(c, e, ins)
 	} else if op == mir.OIndex {
@@ -165,6 +167,16 @@ func emitLen[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		return
 	}
 	refuse(*c, "len", "len of \(at.Name) (kind \(at.Kind))")
+}
+
+func emitCap[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KSlice {
+		return refuse(*c, "cap", "cap of \(at.Name) (kind \(at.Kind))")
+	}
+	let t = scratch(*c, 0)
+	loadTo(*c, e, t, ins.A, 16, 8, false)
+	storeFrom(*c, e, ins.D, 0, t, 8)
 }
 
 func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
