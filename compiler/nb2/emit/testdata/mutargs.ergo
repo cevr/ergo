@@ -1,0 +1,14 @@
+type Acc { N int, B int8 }
+
+func bump(a mut Acc, k int) {
+	a.N = a.N + k
+	a.B = a.B + int8(1)
+}
+
+func Main(argc int) int {
+	let mut a = Acc{N: 0, B: int8(120)}
+	for i in 0..20 {
+		bump(&a, i * argc)
+	}
+	a.N + int(a.B)
+}

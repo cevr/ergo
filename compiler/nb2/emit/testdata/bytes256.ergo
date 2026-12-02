@@ -1,0 +1,15 @@
+func Main(argc int) int {
+	let mut bs = []byte{}
+	for i in 0..256 {
+		bs = bs.Append(byte((i + argc - 1) % 256))
+	}
+	let mut acc = 0
+	for i in 0..256 {
+		if int(bs[i]) != i {
+			acc = acc + 1000
+		}
+		acc = acc + int(bs[i]) * (i % 5)
+	}
+	let cp = bs[10:200]
+	acc + int(cp[0]) + int(cp[189]) + cp.Len()
+}

@@ -1,0 +1,30 @@
+type R16 { A int, B int }
+
+type R24 { A int, B int8, C int }
+
+func Main(argc int) int {
+	let mut b = []uint8{}
+	let mut h = []int16{}
+	let mut w = []int32{}
+	let mut q = []int{}
+	let mut r = []R16{}
+	let mut s = []R24{}
+	for i in 0..40 {
+		b = b.Append(uint8(i * 7 * argc))
+		h = h.Append(int16(i * -1000 * argc))
+		w = w.Append(int32(i * 100000007 * argc))
+		q = q.Append(i * argc * 1000000007)
+		r = r.Append(R16{A: i, B: -i * argc})
+		s = s.Append(R24{A: i * 3, B: int8(i * 9), C: i - 20})
+	}
+	b[3] = uint8(250)
+	h[5] = int16(-32768)
+	w[7] = int32(-7)
+	r[9] = R16{A: 99, B: 98}
+	s[11] = R24{A: 1, B: int8(-128), C: 2}
+	let mut acc = 0
+	for i in 0..40 {
+		acc = acc*7 + int(b[i]) + int(h[i]) + int(w[i]) + q[i]%1000 + r[i].A - r[i].B + s[i].A + int(s[i].B) + s[i].C
+	}
+	acc + b.Len() + s.Len()
+}

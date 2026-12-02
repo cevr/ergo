@@ -1,0 +1,37 @@
+type U =
+	| A8{X int8}
+	| A16{X int16}
+	| A32{X int32}
+	| A64{X int}
+	| AS{S string}
+	| AR{X int8, Y int, Z int16}
+	| AN{}
+
+func Main(argc int) int {
+	let mut us = []U{}
+	for i in 0..14 {
+		let k = (i + argc) % 7
+		let u = if k == 0 { A8{X: int8(-i)} } else if k == 1 { A16{X: int16(-300 * i)} } else if k == 2 { A32{X: int32(-70000 * i)} } else if k == 3 { A64{X: -5000000000 * i} } else if k == 4 { AS{S: "s"} } else if k == 5 { AR{X: int8(i), Y: i * 11, Z: int16(-i)} } else { AN }
+		us = us.Append(u)
+	}
+	let mut acc = 0
+	for u in us {
+		acc = acc * 3 + match u {
+		case A8 as a:
+			int(a.X)
+		case A16 as a:
+			int(a.X)
+		case A32 as a:
+			int(a.X)
+		case A64 as a:
+			a.X % 1000003
+		case AS as a:
+			a.S.Len() * 17
+		case AR as a:
+			int(a.X) + a.Y + int(a.Z)
+		case AN:
+			5
+		}
+	}
+	acc
+}

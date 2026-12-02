@@ -368,8 +368,11 @@ func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) 
 	// prelude's entry above, and the Ergo store declares no such name, so
 	// the table lists it as the prelude's, as an importer's lists it: else
 	// time.Manual's claim "implements Scheduler" reads as no type.
+	// The prelude's own scope holds the types it re-exports (option's
+	// Option, Some and None, collections' Seq: check.go installPrelude),
+	// which its declarations name as every package does.
 	for name, o := range own {
-		if tn, ok := o.(*check.TypeName); ok && tn.Pkg != nil && tn.Pkg != pkg && tn.Pkg.Path == "prelude" {
+		if tn, ok := o.(*check.TypeName); ok && tn.Pkg != nil && tn.Pkg != pkg && (tn.Pkg.Path == "prelude" || pkg.Path == "prelude") {
 			f("-", name, tn)
 		}
 	}

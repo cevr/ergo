@@ -30,6 +30,9 @@ func insUsesIn(f mir.Func, ins mir.Ins) []int {
 	let op = ins.Op
 	if op == mir.ORet || op == mir.OFail {
 		let mut out = addLoc([]int{}, ins.A)
+		if ins.Xs.Len() > 0 {
+			return out.Concat(ins.Xs)
+		}
 		for p in 0..f.Params {
 			if isMutParam(f, p) {
 				out = out.Append(p)
@@ -44,6 +47,9 @@ func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 	let op = ins.Op
 	if op == mir.ORet || op == mir.OFail {
 		let mut out = addLoc([]int{}, ins.A)
+		if ins.Xs.Len() > 0 {
+			return out.Concat(ins.Xs)
+		}
 		for p in 0..f.Params {
 			if isMutParam(f, p) {
 				out = out.Append(p)
