@@ -455,6 +455,54 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
 			-1
 		}
 	case option.None:
+		localType(pb, fb, n)
+	}
+}
+
+// localType is n's type when the checker recorded none for it: a local a
+// pattern or a match expression bound (its own mir type), or a field of
+// one; -1 otherwise.
+func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+		case bind.Declared as dc:
+			match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				fb.locals[l.Value]
+			case option.None:
+				-1
+			}
+		case _:
+			-1
+		}
+	case syntax.SelectorExpr as se:
+		let rt = optType(pb, fb, se.X)
+		if rt < 0 {
+			return -1
+		}
+		let name = text(fb, se.Sel)
+		for fl in pb.tab.Types[rt].Fields {
+			if fl.Name == name {
+				return fl.T
+			}
+		}
+		-1
+	case syntax.CallExpr as ce:
+		// A slice or string method of the receiver's own type (xs.Append(x),
+		// xs.Slice(i, j)) on such a receiver.
+		match syntax.ViewOf(fb.p.Tree, ce.Fun) {
+		case syntax.SelectorExpr as fs:
+			let rt = optType(pb, fb, fs.X)
+			let name = text(fb, fs.Sel)
+			if rt >= 0 && (pb.tab.Types[rt].Kind == mir.KSlice || pb.tab.Types[rt].Kind == mir.KString) && (name == "Append" || name == "Slice") {
+				return rt
+			}
+			-1
+		case _:
+			-1
+		}
+	case _:
 		-1
 	}
 }

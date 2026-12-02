@@ -30,6 +30,7 @@ mutargs=compiler/nb2/emit/testdata/mutargs.ergo
 mutcall=compiler/nb2/testdata/mutcall.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
+patternbound=compiler/nb2/testdata/patternbound.ergo
 recursion=compiler/nb2/emit/testdata/recursion.ergo
 ref=compiler/nb2/testdata/ref.ergo
 refpoison=compiler/nb2/testdata/refpoison.ergo

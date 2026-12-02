@@ -287,6 +287,13 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return d.Value
 		case option.None:
 		}
+		// A receiver with a checked type that does not lower: its refusal is
+		// the cause (optType drops it), not the selector.
+		match checkedType(fb, se.X) {
+		case option.Some as t:
+			let _ = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+		}
 		return refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(fb, ix.X) == "MakeSlice" {
