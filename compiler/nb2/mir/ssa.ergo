@@ -1,0 +1,371 @@
+// The SSA form of mir: the same structs (Func, Ins), with Func.SSA set.
+// Every local is defined once: by a parameter, a block parameter (the
+// locals Func.LabelParams[l] names, set on entry to label l) or one
+// instruction. A block is a label (or the entry) and the code up to its
+// terminator: OJump, OBranch, ORet, OFail, ODefect, or a call that can
+// fail (two exits: to K on success, to B on failure). The edges carry
+// block arguments, never phis: EdgeA[at] for the first successor (OJump's
+// A, OBranch's B, a call's K), EdgeB[at] for the second (OBranch's C, a
+// call's B), positionally the target's LabelParams. OSetField and
+// OSetIndex read the record or slice they update from C and define D. A
+// local read before any assignment reads OZero's value (the interpreter's
+// zero: unit).
+
+// IsTerm is whether i ends a block.
+func IsTerm(i Ins) bool {
+	i.Op == OJump || i.Op == OBranch || i.Op == ORet || i.Op == OFail || i.Op == ODefect || twoExit(i)
+}
+
+// twoExit is whether i is a call that can fail (OCall, or POLY's
+// OCallClo): it ends its block, to K on success and B on failure.
+func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo) && i.B >= 0 }
+
+// readsA is whether op's A is a local it reads.
+func readsA(op uint8) bool {
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit
+}
+
+// readsB is whether op's B is a local it reads (OSub's B when present).
+func readsB(op uint8) bool {
+	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OSetGlobal || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
+}
+
+// readsC is whether op's C is a local it reads (OSub's C when present).
+func readsC(op uint8) bool { op == OSub || op == OMapPut || op == OBytesAppendFrom }
+
+// readsXs is whether op's Xs are locals it reads.
+func readsXs(op uint8) bool { op == OCall || op == OExt || op == ORec || op == OSlice || op == OCallValue || op == OMapLit || op == OClosure || op == OCallClo }
+
+// updates is whether op updates a record or slice in place (pre-SSA: D
+// itself; SSA: the local C names).
+func updates(op uint8) bool { op == OSetField || op == OSetIndex }
+
+// Uses is the locals i reads, edge arguments aside.
+func Uses(i Ins) []int {
+	let mut u = []int{}
+	if readsA(i.Op) && i.A >= 0 {
+		u = u.Append(i.A)
+	}
+	if readsB(i.Op) && i.B >= 0 {
+		u = u.Append(i.B)
+	}
+	if readsC(i.Op) && i.C >= 0 {
+		u = u.Append(i.C)
+	}
+	if updates(i.Op) {
+		u = u.Append(if i.C >= 0 { i.C } else { i.D })
+	}
+	if readsXs(i.Op) {
+		u = u.Concat(i.Xs)
+	}
+	u
+}
+
+// Defs is the locals i defines: D, and a fallible call's failure local C
+// (defined on its failure edge only).
+func Defs(i Ins) []int {
+	if i.Op == OJump || i.Op == OBranch || i.Op == OLabel || i.Op == ORet || i.Op == OFail || i.Op == ODefect {
+		return []int{}
+	}
+	let mut d = if i.D >= 0 { []int{i.D} } else { []int{} }
+	if twoExit(i) && i.C >= 0 {
+		d = d.Append(i.C)
+	}
+	d
+}
+
+// Succs is the labels the terminator i goes to, first successor first.
+func Succs(i Ins) []int {
+	if i.Op == OJump {
+		return []int{i.A}
+	}
+	if i.Op == OBranch {
+		return []int{i.B, i.C}
+	}
+	if twoExit(i) {
+		return []int{i.K, i.B}
+	}
+	[]int{}
+}
+
+func plain(op uint8, d int, a int) Ins { Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+
+// normalize makes every block end in a terminator: a jump into a label
+// code falls into, a label after a fallible call (its K), a return at the
+// end; code after a terminator and before a label is unreachable and
+// dropped.
+func normalize(f Func) Func {
+	let mut code = []Ins{}
+	let mut labels = f.Labels
+	let mut open = true
+	for i, x in f.Code {
+		if x.Op == OLabel {
+			if open {
+				code = code.Append(plain(OJump, -1, x.A))
+			}
+			code = code.Append(x)
+			open = true
+		} else if !open {
+			continue
+		} else if twoExit(x) {
+			if i+1 < f.Code.Len() && f.Code[i+1].Op == OLabel {
+				code = code.Append(Ins{..x, K: f.Code[i+1].A})
+				open = false
+			} else {
+				code = code.Append(Ins{..x, K: labels})
+				code = code.Append(plain(OLabel, -1, labels))
+				labels = labels + 1
+			}
+		} else {
+			code = code.Append(x)
+			if IsTerm(x) {
+				open = false
+			}
+		}
+	}
+	if open {
+		code = code.Append(plain(ORet, -1, -1))
+	}
+	Func{..f, Code: code, Labels: labels}
+}
+
+// Block is a block of a function in a block-ended code: its label (-1:
+// the entry) and its code's span [Start, End), the terminator at End-1.
+type Block { Label int, Start int, End int }
+
+// Blocks splits block-ended code (normalize's, or SSA code) into blocks;
+// the entry first. At gives the block of each label (-1: none).
+func Blocks(f Func) ([]Block, []int) {
+	let mut bs = []Block{}
+	let mut at = []int{}
+	for _ in 0..f.Labels {
+		at = at.Append(-1)
+	}
+	let mut start = 0
+	let mut lab = -1
+	for i, x in f.Code {
+		if x.Op == OLabel {
+			if i > start {
+				bs = bs.Append(Block{Label: lab, Start: start, End: i})
+			}
+			start = i
+			lab = x.A
+			if x.A >= 0 && x.A < at.Len() {
+				at[x.A] = bs.Len()
+			}
+		}
+	}
+	if f.Code.Len() > start {
+		bs = bs.Append(Block{Label: lab, Start: start, End: f.Code.Len()})
+	}
+	(bs, at)
+}
+
+// liveIns is, per block, the locals read before any write in it or a
+// block after it (a fallible call's D is written on its success edge
+// only, its C on its failure edge only).
+func liveIns(f Func, bs []Block, at []int) [][]bool {
+	let n = f.Locals.Len()
+	let mut live = [][]bool{}
+	for _ in bs {
+		live = live.Append(boolsOf(n))
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut b = bs.Len() - 1
+		for b >= 0 {
+			let blk = bs[b]
+			let t = f.Code[blk.End-1]
+			let mut s = boolsOf(n)
+			let ss = Succs(t)
+			for k, l in ss {
+				let into = if l >= 0 && l < at.Len() && at[l] >= 0 { live[at[l]] } else { boolsOf(n) }
+				for x in 0..n {
+					if into[x] {
+						let killed = twoExit(t) && (k == 0 && x == t.D || k == 1 && x == t.C)
+						if !killed {
+							s[x] = true
+						}
+					}
+				}
+			}
+			let mut i = blk.End - 1
+			for i >= blk.Start {
+				let ins = f.Code[i]
+				if !(twoExit(ins)) {
+					for d in Defs(ins) {
+						s[d] = false
+					}
+				}
+				for u in Uses(ins) {
+					s[u] = true
+				}
+				i = i - 1
+			}
+			for x in 0..n {
+				if s[x] && !live[b][x] {
+					changed = true
+				}
+			}
+			live[b] = s
+			b = b - 1
+		}
+	}
+	live
+}
+
+func boolsOf(n int) []bool {
+	let mut out = []bool{}
+	for _ in 0..n {
+		out = out.Append(false)
+	}
+	out
+}
+
+// renameUses gives i's reads the locals cur maps them to.
+func renameUses(i Ins, cur []int) Ins {
+	let mut r = i
+	if readsA(i.Op) && i.A >= 0 {
+		r.A = cur[i.A]
+	}
+	if readsB(i.Op) && i.B >= 0 {
+		r.B = cur[i.B]
+	}
+	if readsC(i.Op) && i.C >= 0 {
+		r.C = cur[i.C]
+	}
+	if updates(i.Op) {
+		r.C = cur[if i.C >= 0 { i.C } else { i.D }]
+	}
+	if readsXs(i.Op) {
+		let mut xs = []int{}
+		for x in i.Xs {
+			xs = xs.Append(cur[x])
+		}
+		r.Xs = xs
+	}
+	r
+}
+
+// ToSSA is f in SSA form. Each block's parameters are the locals live
+// into it (pruned, not minimal: a later pass may drop the ones every
+// edge passes unchanged).
+func ToSSA(f Func) Func {
+	let g = normalize(f)
+	let (bs, at) = Blocks(g)
+	let live = liveIns(g, bs, at)
+	let n = g.Locals.Len()
+	let mut locals = []int{}
+	for i in 0..g.Params {
+		locals = locals.Append(g.Locals[i])
+	}
+	// The original locals live into each label, in order: the block's
+	// parameters before renaming.
+	let mut before = [][]int{}
+	let mut params = [][]int{}
+	for _ in 0..g.Labels {
+		before = before.Append([]int{})
+		params = params.Append([]int{})
+	}
+	for b, blk in bs {
+		if blk.Label >= 0 {
+			let mut ps = []int{}
+			let mut news = []int{}
+			for x in 0..n {
+				if live[b][x] {
+					ps = ps.Append(x)
+					news = news.Append(locals.Len())
+					locals = locals.Append(g.Locals[x])
+				}
+			}
+			before[blk.Label] = ps
+			params[blk.Label] = news
+		}
+	}
+	let mut code = []Ins{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	for b, blk in bs {
+		let mut cur = []int{}
+		for _ in 0..n {
+			cur = cur.Append(-1)
+		}
+		let mut i = blk.Start
+		if blk.Label >= 0 {
+			for j, x in before[blk.Label] {
+				cur[x] = params[blk.Label][j]
+			}
+			code = code.Append(g.Code[i])
+			ea = ea.Append([]int{})
+			eb = eb.Append([]int{})
+			i = i + 1
+		} else {
+			for x in 0..n {
+				if x < g.Params {
+					cur[x] = x
+				} else if live[b][x] {
+					cur[x] = locals.Len()
+					locals = locals.Append(g.Locals[x])
+					code = code.Append(plain(OZero, cur[x], -1))
+					ea = ea.Append([]int{})
+					eb = eb.Append([]int{})
+				}
+			}
+		}
+		for i < blk.End {
+			let x = g.Code[i]
+			let mut r = renameUses(x, cur)
+			let mut a = []int{}
+			let mut e2 = []int{}
+			if twoExit(x) {
+				let d = if x.D >= 0 { locals.Len() } else { -1 }
+				if x.D >= 0 {
+					locals = locals.Append(g.Locals[x.D])
+				}
+				let c = locals.Len()
+				locals = locals.Append(g.Locals[x.C])
+				r.D = d
+				r.C = c
+				for p in before[x.K] {
+					a = a.Append(if p == x.D { d } else { cur[p] })
+				}
+				for p in before[x.B] {
+					e2 = e2.Append(if p == x.C { c } else { cur[p] })
+				}
+			} else {
+				if x.D >= 0 && Defs(x).Len() > 0 {
+					let d = locals.Len()
+					locals = locals.Append(g.Locals[x.D])
+					cur[x.D] = d
+					r.D = d
+				}
+				let ss = Succs(x)
+				if ss.Len() > 0 {
+					for p in before[ss[0]] {
+						a = a.Append(cur[p])
+					}
+				}
+				if ss.Len() > 1 {
+					for p in before[ss[1]] {
+						e2 = e2.Append(cur[p])
+					}
+				}
+			}
+			code = code.Append(r)
+			ea = ea.Append(a)
+			eb = eb.Append(e2)
+			i = i + 1
+		}
+	}
+	Func{..g, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb}
+}
+
+// ProgramToSSA is p with every function in SSA form.
+func ProgramToSSA(p Program) Program {
+	let mut fs = []Func{}
+	for f in p.Funcs {
+		fs = fs.Append(ToSSA(f))
+	}
+	Program{..p, Funcs: fs}
+}
