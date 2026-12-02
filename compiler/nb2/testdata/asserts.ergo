@@ -1,0 +1,49 @@
+// asserts is the oracle input for failed asserts (wf10 NB2-FRONT-CORE r2):
+// each test fails, and nb2 running a test body must report it as the Go
+// route's harness does ("assert failed at FILE:LINE:COL: SOURCE", and
+// ": left L, right R" for a comparison whose operands are not both
+// constants). The laws lane's runner compares the two (nb2asserts.sh).
+
+type Point { X int, Y int }
+
+type Named { Name string, Ok bool, N uint8 }
+
+func twice(n int) int { n * 2 }
+
+func greet(s string) string { "hi " + s }
+
+test IntCompare {
+	assert twice(3) == 7
+}
+
+test IntOrder {
+	let n = twice(2)
+	assert n > 10
+}
+
+test StringCompare {
+	assert greet("bo") == "hi ann"
+}
+
+test StringQuotes {
+	let s = "tab\tquote\"end"
+	assert s == "plain"
+}
+
+test RecordCompare {
+	assert Point{X: 1, Y: twice(1)} == Point{X: 1, Y: 3}
+}
+
+test NestedRecord {
+	let a = Named{Name: "x", Ok: true, N: uint8(7)}
+	assert a == Named{Name: "x", Ok: false, N: uint8(7)}
+}
+
+test BoolPlain {
+	let ok = twice(1) == 3
+	assert ok
+}
+
+test ConstantsOnly {
+	assert 1 + 1 == 3
+}
