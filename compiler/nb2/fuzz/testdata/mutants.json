@@ -150,6 +150,26 @@
       "to": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{false, false})\n",
       "rule": "GenMutCall marks parameter 0 in MutArgs so copy-in/copy-out mutates the caller's record on both normal return and OFail exit.",
       "killers": ["compiler/nb2/fuzz:law:MutCallPreSSARCBalances"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-setglobal-init-check",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "checkInsTypes",
+      "from": "\t\tif !slices.Contains(p.Inits, fi) {\n",
+      "to": "\t\tif false && !slices.Contains(p.Inits, fi) {\n",
+      "rule": "Verify rejects OSetGlobal instructions outside functions listed in Program.Inits.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenGlobals"]
+    },
+    {
+      "name": "nb2-fuzz-globals-reverses-inits",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/globals.ergo",
+      "decl": "buildLinkedGlobalsProgram",
+      "from": "\tmir.Program{Types: tab, Funcs: []mir.Func{fInit0, fInit1, fHelper, fMain}, Strs: strs, Entry: 3, Globals: globals, Inits: []int{0, 1}}\n",
+      "to": "\tmir.Program{Types: tab, Funcs: []mir.Func{fInit0, fInit1, fHelper, fMain}, Strs: strs, Entry: 3, Globals: globals, Inits: []int{1, 0}}\n",
+      "rule": "GenGlobals executes Program.Inits in dependency order [0, 1] so init1 reads values written by init0.",
+      "killers": ["compiler/nb2/fuzz:law:GlobalsVerifyAndPreserveToSSA"]
     }
   ]
 }
