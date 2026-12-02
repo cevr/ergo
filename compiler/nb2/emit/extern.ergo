@@ -6,9 +6,11 @@ import strings
 // ArgWord (Width bytes at byte Off of local V, extended to 64 bits, by
 // sign when Signed), ArgK (a constant), ArgAddr (local V's address),
 // ArgSym (a symbol's address). MEMORY: ArgMem, Size bytes of local V
-// copied to the stack. SSE: ArgFloat, the float local V in the next float
-// register.
-type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgFloat{V int, Double bool}
+// copied to the stack, or ArgMemWords, a value made on the stack of local
+// V's 8-byte words at Offs, in order (a slice passed with its length as
+// its capacity: Offs 0, 8, 8). SSE: ArgFloat, the float local V in the
+// next float register.
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Double bool}
 
 // CRes is where a C call's result goes: nowhere, into local D from the
 // result registers (INTEGER class, at most 16 bytes), into D from the
@@ -51,7 +53,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		case _:
 		}
 		let onStack = match a {
-		case ArgMem:
+		case ArgMem | ArgMemWords:
 			true
 		case _:
 			used >= c.regs.args.Len()
@@ -82,6 +84,11 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 				loadTo(*c, e, t, m.V, off, w, false)
 				e.Store(t, sp, at+off, w)
 				off = off + w
+			}
+		case ArgMemWords as m:
+			for i, o in m.Offs {
+				loadTo(*c, e, t, m.V, o, 8, false)
+				e.Store(t, sp, at+8*i, 8)
 			}
 		case _:
 			try argTo(c, e, t, a)
@@ -236,6 +243,8 @@ func stackBytes(a CArg) int {
 	match a {
 	case ArgMem as m:
 		roundTo(m.Size, 8)
+	case ArgMemWords as m:
+		8 * m.Offs.Len()
 	case _:
 		8
 	}
@@ -252,7 +261,7 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 		addrTo(*c, e, reg, d.V)
 	case ArgSym as s:
 		e.AddrSym(reg, s.Sym, uint64(0))
-	case ArgMem:
+	case ArgMem | ArgMemWords:
 		return refuse(*c, "ext", "a MEMORY argument in a register")
 	case ArgFloat:
 		return refuse(*c, "ext", "a float argument in an integer register")

@@ -376,8 +376,8 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "bufBytes",
-      "from": "func bufBytes(s RetShape) int { if s.Regs { 0 } else { roundTo(s.Size, 16) } }\n",
-      "to": "func bufBytes(s RetShape) int { 0 }\n",
+      "from": "else { roundTo(s.Size, 16) }",
+      "to": "else { 0 }",
       "rule": "A result that does not fit the result registers gets a caller-made buffer above the stack arguments.",
       "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
     },
