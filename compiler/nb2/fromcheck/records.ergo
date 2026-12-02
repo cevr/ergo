@@ -42,6 +42,18 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 		return g.Value
 	case option.None:
 	}
+	// A package name bind does not record as an import (a std package
+	// whose types alias the prelude's, such as codec.WireObject): the
+	// member is the value the checker typed the selector as.
+	match syntax.ViewOf(fb.p.Tree, se.X) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.X)) {
+		case bind.Declared:
+		case _:
+			return try unitValue(pb, fb, n, name)
+		}
+	case _:
+	}
 	let x = try lowerExpr(pb, fb, se.X, -1)
 	let xt = pb.tab.Types[fb.locals[x]]
 	if xt.Kind != mir.KRecord && xt.Kind != mir.KTuple {
