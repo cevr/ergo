@@ -40,10 +40,20 @@ func stepCore(m mut Machine, ls mut []V, ins mir.Ins) {
 
 // mutsOut is the parameters of f as they ended (ls its locals) when f has
 // a mut parameter, none when it has none: what a call writes back.
-func mutsOut(f mir.Func, ls []V) []V {
+// In SSA the return's Xs name the mut parameters' last values
+// (mir.ToSSA).
+func mutsOut(f mir.Func, ls []V, fin []int) []V {
 	for m in f.MutArgs {
 		if m {
-			return ls[0:f.Params]
+			let mut out = ls[0:f.Params]
+			let mut n = 0
+			for q, mq in f.MutArgs {
+				if mq && q < f.Params && n < fin.Len() {
+					out[q] = ls[fin[n]]
+					n = n + 1
+				}
+			}
+			return out
 		}
 	}
 	[]V{}
@@ -54,13 +64,18 @@ func mutsOut(f mir.Func, ls []V) []V {
 // call's value exit and after its failure exit alike: a mut parameter is
 // exclusive access to the caller's place, so copying in and out is the
 // same as passing the place's address.
-func writeBack(ls mut []V, xs []int, callee mir.Func, r Result) {
+// In SSA the call names its mut arguments anew (dst, mir.OutsAt) and
+// writes those.
+func writeBack(ls mut []V, xs []int, dst []int, callee mir.Func, r Result) {
 	if r.Muts.Len() == 0 {
 		return
 	}
+	let mut n = 0
 	for i, m in callee.MutArgs {
 		if m && i < xs.Len() {
-			(*ls)[xs[i]] = r.Muts[i]
+			let to = if n < dst.Len() { dst[n] } else { xs[i] }
+			n = n + 1
+			(*ls)[to] = r.Muts[i]
 		}
 	}
 }

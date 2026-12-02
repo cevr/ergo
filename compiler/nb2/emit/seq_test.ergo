@@ -171,8 +171,9 @@ test EmitSeqByteAndInt16StrideAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -237,8 +238,9 @@ test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -337,8 +339,9 @@ test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -389,8 +392,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA:       [][]int{},
-			EdgeB:       [][]int{},
+			EdgeA: [][]int{},
+			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -420,6 +424,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:  []string{},
 		Entry: 0,
@@ -447,6 +452,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA:       [][]int{},
 			EdgeB:       [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:  []string{"ab"},
 		Entry: 0,
@@ -477,8 +483,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA:       [][]int{},
-			EdgeB:       [][]int{},
+			EdgeA: [][]int{},
+			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -504,8 +511,9 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			MutArgs:     []bool{false},
 			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA:       [][]int{},
-			EdgeB:       [][]int{},
+			EdgeA: [][]int{},
+			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:    []string{},
 		Entry:   0,
@@ -643,6 +651,7 @@ test EmitSeqMapsAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
@@ -813,6 +822,7 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
