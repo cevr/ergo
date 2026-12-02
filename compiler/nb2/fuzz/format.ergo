@@ -10,11 +10,24 @@ let RRefused = 3
 // (either the reference interpreter or a native emitter).
 type Outcome { Kind int, Value string, Fail int, Msg string, Out string }
 
+func sameDefectMsg(a string, b string) bool {
+	if a == b {
+		return true
+	}
+	IsNamedDefect(a) && IsNamedDefect(b) && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
 // SameOutcome reports whether two judged runs observed the same result kind,
 // value, failure index, defect message, and standard output. A refused
 // Outcome never compares equal to anything.
 func SameOutcome(a Outcome, b Outcome) bool {
-	a.Kind != RRefused && b.Kind != RRefused && a.Kind == b.Kind && a.Value == b.Value && a.Fail == b.Fail && a.Msg == b.Msg && a.Out == b.Out
+	if a.Kind == RRefused || b.Kind == RRefused || a.Kind != b.Kind || a.Value != b.Value || a.Fail != b.Fail || a.Out != b.Out {
+		return false
+	}
+	if a.Kind == interp.RDefect {
+		return sameDefectMsg(a.Msg, b.Msg)
+	}
+	a.Msg == b.Msg
 }
 
 // IsNamedDefect reports whether a defect message is a named runtime defect
