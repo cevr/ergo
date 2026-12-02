@@ -39,6 +39,8 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			} else if ak == mir.KString {
 				fam = mir.FSeq
 			}
+		} else if ins.Op == mir.OExt && ins.S == "concat" {
+			fam = mir.FSeq
 		}
 		if fam == mir.FAgg {
 			try emitAgg(c, e, ins)
