@@ -1107,6 +1107,102 @@
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
       ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-accepted-reads-implement",
+      "file": "modules/orchestrate/orchestrate/stage.ergo",
+      "from": "\tcase UnitAccepted:\n\t\toption.Some[WorkStage]{StageVerify}\n",
+      "to": "\tcase UnitAccepted:\n\t\toption.Some[WorkStage]{StageImplement}\n",
+      "rule": "An accepted unit is in verify, so a land moves verify -> land, never implement -> land: StageFollowsTheMachine.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:StageFollowsTheMachine"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-merge-from-implement",
+      "file": "modules/orchestrate/orchestrate/stage.ergo",
+      "from": "\tcase (StageImplement, ActChanges | ActMerge):\n\t\tmachines.Reject\n",
+      "to": "\tcase (StageImplement, ActChanges):\n\t\tmachines.Reject\n\tcase (StageImplement, ActMerge):\n\t\tmachines.Enter[WorkStage]{Next: StageLand}\n",
+      "rule": "Only a unit in verify lands: MergeOnlyFromVerify.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:MergeOnlyFromVerify"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-dock-orders-by-activity",
+      "file": "modules/orchestrate/orchestrate/dock.ergo",
+      "from": "\tmatch s.FirstStart {\n",
+      "to": "\tmatch s.Started {\n",
+      "rule": "The dock orders by first start, never by later activity: DockKeepsItsOrder.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:DockKeepsItsOrder"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-dock-hides-waits",
+      "file": "modules/orchestrate/orchestrate/dock.ergo",
+      "from": "\t\tif waits.Len() > 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A running session whose unit waits shows what it waits on in the status column: DockStatusAlwaysKnown.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:DockStatusAlwaysKnown"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-dock-shell-as-job",
+      "file": "modules/orchestrate/orchestrate/dock.ergo",
+      "from": "if blank(s.Harness) == \"shell\" { \"shell\" }",
+      "to": "if false { \"shell\" }",
+      "rule": "A shell reads kind shell in the one dock projection: DockStatusAlwaysKnown.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:DockStatusAlwaysKnown"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-changes-stays-in-verify",
+      "file": "modules/orchestrate/orchestrate/plan.ergo",
+      "from": "\t\t\t} else if v.Value == \"changes\" {\n\t\t\t\tPhaseImplement\n",
+      "to": "\t\t\t} else if v.Value == \"changes\" {\n\t\t\t\tPhaseVerify\n",
+      "rule": "A changes verdict returns its unit to implement: HandBackMovesTheStage.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HandBackMovesTheStage"
+      ]
     }
   ]
 }

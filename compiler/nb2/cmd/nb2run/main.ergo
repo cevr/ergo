@@ -114,7 +114,7 @@ func same(a outcome, b outcome) bool {
 }
 
 // failureText is a failure's text as the Go route's report writes it.
-func failureText(t mir.Table, ty int, v interp.V) string {
+func failureText(t mir.Table, ty int, v interp.V, entry string) string {
 	let tt = t.Types[ty]
 	if tt.Kind == mir.KString {
 		return v.S
@@ -128,9 +128,10 @@ func failureText(t mir.Table, ty int, v interp.V) string {
 	if tt.Kind == mir.KRecord {
 		let mut parts = []string{}
 		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + failureText(t, f.T, v.Xs[i]))
+			parts = parts.Append(f.Name + ":" + failureText(t, f.T, v.Xs[i], entry))
 		}
-		return tt.Name + "{" + strings.Join(parts, " ") + "}"
+		// touched for POLY: named as the Go route names it.
+		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
 	}
 	"?"
 }
@@ -219,7 +220,7 @@ func main() needs os.Ambient | go.Foreign {
 			goos.Exit(1)
 			return
 		}
-		io.Stderr.Eprint("error: " + failureText(prog.Types, f.Fails[r.Fail], r.V) + "\n")
+		io.Stderr.Eprint("error: " + failureText(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "\n")
 		goos.Exit(1)
 	}
 }
