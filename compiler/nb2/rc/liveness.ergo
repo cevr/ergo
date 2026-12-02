@@ -99,7 +99,7 @@ func insUses(ins mir.Ins) []int {
 	if op == mir.OSetGlobal {
 		return addLoc([]int{}, ins.B)
 	}
-	if op == mir.OFail || op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
+	if op == mir.OFail || op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return addLoc([]int{}, ins.A)
 	}
 	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {

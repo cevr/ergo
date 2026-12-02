@@ -11,7 +11,7 @@ import strconv
 import strings
 
 // V is one value.
-type V { N int, F float64, S string, Xs []V }
+type V { N int, F float64, S string, Xs []V, Cap int }
 
 // Result is how a run ended: a value, a failure (Fail the index into the
 // function's failure set, V its value) or a defect (Msg its report line);
@@ -27,10 +27,10 @@ let RDefect = 2
 // standard output so far and the step budget left.
 type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int }
 
-func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
+func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
 
 // IntV is the integer n as a value.
-func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}} }
+func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
 
 // New is a machine for p with a budget of steps instructions.
 func New(p mir.Program, steps int) Machine {
@@ -212,7 +212,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 			let x = ls[ins.A]
 			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() })
 		} else if op == mir.OAppend {
-			ls[ins.D] = V{..unit(), Xs: ls[ins.A].Xs.Append(ls[ins.B])}
+			ls[ins.D] = V{..unit(), Xs: ls[ins.A].Xs.Append(ls[ins.B]), Cap: grownCap(ls[ins.A].Cap, ls[ins.A].Xs.Len())}
+		} else if op == mir.OCap {
+			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, ls[ins.A].Xs.Len()))
 		} else if op == mir.OSub {
 			let x = ls[ins.A]
 			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
@@ -222,7 +224,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if lo < 0 || hi > n || lo > hi {
 				return defect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
 			}
-			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi]} }
+			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi], Cap: capOf(x.Cap, n) - lo} }
 		} else if op == mir.OJump {
 			if f.SSA {
 				enter(&ls, f.LabelParams[ins.A], f.EdgeA[at])

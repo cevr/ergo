@@ -211,6 +211,42 @@
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
+    },
+    {
+      "name": "interp-full-append-grows-to-len",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/cap.ergo",
+      "decl": "grownCap",
+      "from": "if n < cur { cur } else { mir.Grown(cur, n+1) }",
+      "to": "if n < cur { cur } else { mir.Grown(cur, n) }",
+      "rule": "Append to a full slice grows it to hold len+1 by mir.Grown.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "Call",
+      "from": "Cap: capOf(x.Cap, n) - lo}",
+      "to": "Cap: capOf(x.Cap, n)}",
+      "rule": "s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "interp-rc-sub-keeps-cap",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "res = rv{..res, n: capOf(x.n, x.slen) - lo}",
+      "to": "res = rv{..res, n: capOf(x.n, x.slen)}",
+      "rule": "Under reference counting too, s[lo:hi] has capacity cap - lo.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
     }
   ]
 }

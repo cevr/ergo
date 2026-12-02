@@ -55,7 +55,7 @@ func nextIntn(r mut rng, n int) int {
 }
 
 func unitV() interp.V {
-	interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{}}
+	interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{}, Cap: 0}
 }
 
 func boolVal(b bool) interp.V {

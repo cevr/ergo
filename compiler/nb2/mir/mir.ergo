@@ -147,6 +147,12 @@ let OSetIndex = uint8(83)
 let OLen = uint8(84)
 let OAppend = uint8(85)
 let OSub = uint8(86)
+
+// OCap D A: D (int) is the capacity of slice A, nb2's one growth policy
+// (Grown): the same number in both interpreters and natively. Go leaves
+// append's capacity unspecified; its numbers are its allocator's size
+// classes, so cap differs from the Go route's on purpose (mir.md).
+let OCap = uint8(87)
 // ops: CORE in Seq (100..109, append only)
 // ops: POLY in Seq (110..119, append only)
 // ops: SEQ in Seq (120..159, append only): see the SEQ block below
@@ -502,6 +508,25 @@ func FuncFails(t mut Table, params []int, result int, failset []int) int {
 		fks = fks.Append(t.Types[f].Key)
 	}
 	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Variants: failset, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + "!{" + strings.Join(fks, "|") + "}"})
+}
+
+// Grown is the capacity of a full slice of capacity cap grown to hold
+// need values: Go's nextslicecap (double below 256, then a quarter plus
+// 192 at a time), without its allocator's size classes; nativert's
+// ergo_std_grown is the same function.
+func Grown(cap int, need int) int {
+	let dbl = cap + cap
+	if need > dbl {
+		return need
+	}
+	if cap < 256 {
+		return dbl
+	}
+	let mut c = cap
+	for c < need {
+		c = c + (c+3*256)/4
+	}
+	c
 }
 
 // FailTag is the variant of the failure union u that holds a failure of

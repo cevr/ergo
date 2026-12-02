@@ -255,6 +255,9 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 		errs = errs.Append("\(f.Name): comparison into type \(tyOf(f, x.D)) at \(i)")
 	}
 	let tys = p.Types.Types
+	if op == OCap && (tyOf(f, x.A) < 0 || tys[tyOf(f, x.A)].Kind != KSlice || tyOf(f, x.D) != TInt) {
+		errs = errs.Append("\(f.Name): cap of local \(x.A) (type \(tyOf(f, x.A))) into local \(x.D) at \(i) (want a slice, into int)")
+	}
 	if op == OTypeDesc {
 		let dk = if tyOf(f, x.D) >= 0 { tys[tyOf(f, x.D)].Kind } else { KUnit }
 		if x.K < 0 || x.K >= tys.Len() || x.D < 0 || !(dk == KInt || dk == KUint) || tys[tyOf(f, x.D)].Size != 8 {
