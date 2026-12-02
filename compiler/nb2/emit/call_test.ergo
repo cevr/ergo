@@ -11,7 +11,7 @@ func fn(name string, params int, locals []int, result int, failset []int, labels
 	for _ in 0..params {
 		muts = muts.Append(false)
 	}
-	mir.Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }
 
 func kIns(d int, k int) mir.Ins { mir.Ins{..mkIns(mir.OConst, d, -1, -1, -1), K: k} }

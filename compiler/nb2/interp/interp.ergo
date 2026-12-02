@@ -65,7 +65,7 @@ func wrap(t mir.Table, ty int, n int) int {
 	let bitsN = tt.Width * 8
 	let mask = (1 << bitsN) - 1
 	let v = n & mask
-	if tt.Kind == mir.KInt && v >= (1 << (bitsN - 1)) {
+	if tt.Kind == mir.KInt && v >= (1<<(bitsN-1)) {
 		return v - (1 << bitsN)
 	}
 	v
@@ -119,9 +119,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 			} else if tab.Types[ty].Kind == mir.KFloat {
 				V{..unit(), F: -x.F}
 			} else if ins.C == mir.UNeg {
-				IntV(wrap(tab, ty, 0 - x.N))
+				IntV(wrap(tab, ty, 0-x.N))
 			} else {
-				IntV(wrap(tab, ty, x.N ^ -1))
+				IntV(wrap(tab, ty, x.N^-1))
 			}
 		} else if op == mir.OConv {
 			ls[ins.D] = convert(tab, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
@@ -134,7 +134,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if r.Kind == RDefect {
 				return r
 			}
-			writeBack(&ls, ins.Xs, m.P.Funcs[ins.A], r)
+			writeBack(&ls, ins.Xs, mir.OutsAt(f, at), m.P.Funcs[ins.A], r)
 			if r.Kind == RFail {
 				if ins.B < 0 {
 					return defect("nb2 interp: unhandled failure")
@@ -236,9 +236,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
 		} else if op == mir.ORet {
-			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls)}
+			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
 		} else if op == mir.OFail {
-			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls)}
+			return Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
 		} else if op == mir.ODefect {
 			return defect(m.P.Strs[ins.A])
 		} else if op == mir.OFuncRef {
@@ -283,7 +283,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			return defect("nb2 interp: unknown op \(op)")
 		}
 	}
-	Result{Kind: RValue, V: unit(), Fail: -1, Msg: "", Muts: mutsOut(f, ls)}
+	Result{Kind: RValue, V: unit(), Fail: -1, Msg: "", Muts: mutsOut(f, ls, []int{})}
 }
 
 // Defect is a run's defect raised inside an operation.
@@ -421,6 +421,37 @@ func deepEq(a V, b V) bool {
 	true
 }
 
+// floatToInt is Ergo's conversion of f to the integer type to (runtime/v1
+// FloatToInt64 and the rest, which compiler/nb2/emit's float.ergo
+// emits): toward zero, saturated at the type's bounds, NaN 0; a uint64
+// in (-1, 2^64) as Go converts it.
+func floatToInt(t mir.Table, to int, f float64) int {
+	let tt = t.Types[to]
+	if f != f {
+		return 0
+	}
+	if tt.Kind == mir.KUint && tt.Width >= 8 {
+		if f <= -1.0 {
+			return 0
+		}
+		if f >= 18446744073709551616.0 {
+			return -1
+		}
+		if f >= 9223372036854775808.0 {
+			return int(f-9223372036854775808.0) ^ (-9223372036854775807 - 1)
+		}
+		return int(f)
+	}
+	let n = int(f)
+	if tt.Width >= 8 {
+		return n
+	}
+	let b = tt.Width * 8
+	let lo = if tt.Kind == mir.KInt { 0 - (1 << (b - 1)) } else { 0 }
+	let hi = if tt.Kind == mir.KInt { (1 << (b - 1)) - 1 } else { (1 << b) - 1 }
+	if n < lo { lo } else if n > hi { hi } else { n }
+}
+
 func convert(t mir.Table, from int, to int, v V) V {
 	let fk = t.Types[from].Kind
 	let tk = t.Types[to].Kind
@@ -434,7 +465,7 @@ func convert(t mir.Table, from int, to int, v V) V {
 		return narrow(t, to, V{..unit(), F: float64(v.N)})
 	}
 	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
-		return IntV(wrap(t, to, int(v.F)))
+		return IntV(floatToInt(t, to, v.F))
 	}
 	if tk == mir.KString && (fk == mir.KInt || fk == mir.KUint) {
 		return V{..unit(), S: utf8.RuneText(rune(v.N))}

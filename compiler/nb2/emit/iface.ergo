@@ -206,7 +206,7 @@ law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
 	let mut t = mir.NewTable()
 	let ifaceT = mir.Intern(&t, mir.Type{Kind: kindIface, Name: "Op", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.Op"})
 	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Add", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Add"})
-	let f = mir.Func{Name: "F", Params: 0, Locals: []int{recT, ifaceT, mir.TBool, recT, mir.TInt, mir.TInt}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let f = mir.Func{Name: "F", Params: 0, Locals: []int{recT, ifaceT, mir.TBool, recT, mir.TInt, mir.TInt}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes

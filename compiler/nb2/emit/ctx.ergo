@@ -42,9 +42,9 @@ func newCtx(p mir.Program) Ctx {
 }
 
 // Regs is the target's registers the emitter names, read once from its
-// Emitter's ABI operations: the frame register, the argument, result and
-// scratch registers.
-type Regs { frame uint8, args []uint8, rets []uint8, tmps []uint8 }
+// Emitter's ABI operations: the frame register, the shift count register,
+// the argument, result and scratch registers.
+type Regs { frame uint8, shift uint8, args []uint8, rets []uint8, tmps []uint8 }
 
 func regsOf[E objfmt.Emitter](e E) Regs {
 	let mut args = []uint8{}
@@ -55,7 +55,7 @@ func regsOf[E objfmt.Emitter](e E) Regs {
 	for i in 0..e.TmpCount() {
 		tmps = tmps.Append(e.TmpReg(i))
 	}
-	Regs{frame: e.FrameReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps}
+	Regs{frame: e.FrameReg(), shift: e.ShiftCountReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps}
 }
 
 // HomeOf is local v's home in the function being emitted.

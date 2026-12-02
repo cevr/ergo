@@ -1,0 +1,5 @@
+func Main(argc int) int {
+	let x = 300.0 * float64(argc)
+	let y = -300.0 * float64(argc)
+	int(int8(x)) + int(int8(y))*1000 + int(uint8(x))*1000000 + int(uint8(y))*1000000000 + int(int16(1e6*float64(argc)))
+}
