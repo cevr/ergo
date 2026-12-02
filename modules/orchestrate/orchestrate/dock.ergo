@@ -130,7 +130,7 @@ law DockKeepsItsOrder(codes []int) {
 	let mut before = []string{}
 	for i, c in codes {
 		let a = ((c % 1000) + 1000) % 1000
-		let r = ReportSession{..lawReports([]int{a})[0], Session: "s-\(a % 3)", Started: option.Some[string]{lawAt((i + (a / 3) % 2) * 60)}}
+		let r = ReportSession{..lawReports([]int{a})[0], Session: "s-\(a % 3)", Started: option.Some[string]{lawAt((i + (a/3)%2) * 60)}}
 		state = lawApply(state, lawEnv("d-\(i)", "host", i, r))
 		let rows = DockRows(state, option.None, option.None)
 		let mut ids = []string{}

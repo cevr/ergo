@@ -80,6 +80,16 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
 		return Refused{FormatRefusalList([]Refusal{top}, s)}
 	}
+	let layoutErrs = mir.ProgramLayoutErrs(mp)
+	if layoutErrs.Len() > 0 {
+		let mut lines = []string{}
+		for err in layoutErrs {
+			let rf = Refusal{Func: root + "." + entry, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", err), Why: err}
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(layoutErrs.Len()) construct(s)")
+		fail Refused{strings.Join(lines, "\n")}
+	}
 	let image = emit.Linked(mp, nativert.PrebuiltLinuxAmd64()) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
