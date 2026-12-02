@@ -186,24 +186,20 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitAppend",
-      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
-      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-sub-cap-as-len-dropped",
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitSub",
-      "from": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
-      "to": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
       "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-slicemake-neg-check-dropped",
@@ -395,12 +391,10 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitMapPut",
-      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
-      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-maphas-cond-inverted",
@@ -618,6 +612,16 @@
       "killers": [
         "compiler/nb2/emit:LiteralsAreStaticBlocks"
       ]
+    },
+    {
+      "name": "emit-ext-argmemwords-ignores-offs",
+      "origin": "wf10 NB2-EMIT-AGG r2",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, o in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "to": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, _ in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "rule": "ArgMemWords must load each stack word from m.Offs[i] (e.g. cap=len at [0,8,8]), never contiguous offsets 8*i.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
     {
       "name": "emit-global-slot-wrong-size",
