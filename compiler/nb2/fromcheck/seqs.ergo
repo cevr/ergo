@@ -276,7 +276,7 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 	if xt.Kind == mir.KMap {
 		return try mapIndex(pb, fb, x, xt, syntax.Item(tr, ie.Indices, 0))
 	}
-	let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+	let i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))
 	if xt.Kind == mir.KSlice {
 		let d = newLocal(fb, xt.Elem)
 		emit(fb, ins(mir.OIndex, d, x, i, -1))
@@ -301,13 +301,13 @@ func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExp
 	}
 	let lo = match dense.Unpack(se.Low) {
 	case option.Some as l:
-		try exprTo(pb, fb, l.Value, mir.TInt)
+		try indexTo(pb, fb, l.Value)
 	case option.None:
 		-1
 	}
 	let hi = match dense.Unpack(se.High) {
 	case option.Some as h:
-		try exprTo(pb, fb, h.Value, mir.TInt)
+		try indexTo(pb, fb, h.Value)
 	case option.None:
 		-1
 	}
