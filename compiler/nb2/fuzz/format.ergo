@@ -342,6 +342,9 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	if op == mir.OSliceGrow {
 		return "\(lhs)slicegrow v\(ins.A), v\(ins.B)"
 	}
+	if op == mir.OZero {
+		return "\(lhs)zero"
+	}
 	if op == mir.OFuncRef {
 		let callee = if ins.A >= 0 && ins.A < p.Funcs.Len() { p.Funcs[ins.A].Name } else { "f\(ins.A)" }
 		return "\(lhs)funcref \(callee)"
@@ -352,9 +355,15 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	"\(lhs)op\(op) \(ins.A), \(ins.B), \(ins.C)"
 }
 
-// Format prints p as human-readable MIR text (functions, signatures, labels,
-// and typed instructions) for failure reports and replay debugging.
+// Format prints p as human-readable MIR text (delegating to compiler/nb2/mir.Text
+// when p carries SSA functions with block parameters and edge arguments, and
+// formatting typed register instructions for pre-SSA programs).
 func Format(p mir.Program) string {
+	for f in p.Funcs {
+		if f.SSA {
+			return mir.Text(p)
+		}
+	}
 	let mut b = strings.NewBuilder()
 	b.WriteString("entry: \(p.Entry)\n")
 	for fi, f in p.Funcs {

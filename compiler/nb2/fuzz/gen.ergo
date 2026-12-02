@@ -944,18 +944,18 @@ func buildLeafFunc(tab mir.Table, ts typeset, r mut rng, size int) (mir.Func, in
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	(
 		mir.Func{
-			Name:    "fuzz.leaf",
-			Params:  2,
-			Locals:  fg.locals,
-			Result:  mir.TInt,
-			Fails:   []int{},
-			Code:    fg.code,
-			Labels:  fg.labels,
-			MutArgs: []bool{false, false},
-			SSA: false,
+			Name:        "fuzz.leaf",
+			Params:      2,
+			Locals:      fg.locals,
+			Result:      mir.TInt,
+			Fails:       []int{},
+			Code:        fg.code,
+			Labels:      fg.labels,
+			MutArgs:     []bool{false, false},
+			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
 		},
 		p1Ty,
 	)
@@ -998,18 +998,18 @@ func buildMidFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int) 
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
-		Name:    "fuzz.mid",
-		Params:  2,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{ts.recErr},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false, false},
-		SSA: false,
+		Name:        "fuzz.mid",
+		Params:      2,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{ts.recErr},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false, false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1065,18 +1065,18 @@ func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 		markUse(&fg, cur)
 		emitIns(&fg, insOf(mir.ORet, -1, cur, -1, -1))
 		return mir.Func{
-			Name:    "fuzz.main",
-			Params:  1,
-			Locals:  fg.locals,
-			Result:  mir.TString,
-			Fails:   []int{},
-			Code:    fg.code,
-			Labels:  fg.labels,
-			MutArgs: []bool{false},
-			SSA: false,
+			Name:        "fuzz.main",
+			Params:      1,
+			Locals:      fg.locals,
+			Result:      mir.TString,
+			Fails:       []int{},
+			Code:        fg.code,
+			Labels:      fg.labels,
+			MutArgs:     []bool{false},
+			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
 		}
 	}
 
@@ -1136,18 +1136,18 @@ func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 	markUse(&fg, cur)
 	emitIns(&fg, insOf(mir.ORet, -1, cur, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
-		SSA: false,
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1348,14 +1348,18 @@ func buildEmitAggMainFunc(tab mir.Table, ts typeset, r mut rng, allowDefect bool
 	markUse(&fg, out)
 	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1509,14 +1513,18 @@ func buildEmitSeqMainFunc(tab mir.Table, ts typeset, strs []string, r mut rng, a
 		markUse(&fg, out)
 		emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 		return mir.Func{
-			Name:    "fuzz.main",
-			Params:  1,
-			Locals:  fg.locals,
-			Result:  mir.TString,
-			Fails:   []int{},
-			Code:    fg.code,
-			Labels:  fg.labels,
-			MutArgs: []bool{false},
+			Name:        "fuzz.main",
+			Params:      1,
+			Locals:      fg.locals,
+			Result:      mir.TString,
+			Fails:       []int{},
+			Code:        fg.code,
+			Labels:      fg.labels,
+			MutArgs:     []bool{false},
+			SSA:         false,
+			LabelParams: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
 		}
 	}
 
@@ -1534,14 +1542,18 @@ func buildEmitSeqMainFunc(tab mir.Table, ts typeset, strs []string, r mut rng, a
 	markUse(&fg, out)
 	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1578,18 +1590,18 @@ func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
-		SSA: false,
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1621,18 +1633,18 @@ func buildCoreCallsMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leaf
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
-		SSA: false,
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1707,18 +1719,18 @@ func buildMainFunc(tab mir.Table, ts typeset, r mut rng, size int, leafP1Ty int,
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	mir.Func{
-		Name:    "fuzz.main",
-		Params:  1,
-		Locals:  fg.locals,
-		Result:  mir.TInt,
-		Fails:   []int{},
-		Code:    fg.code,
-		Labels:  fg.labels,
-		MutArgs: []bool{false},
-		SSA: false,
+		Name:        "fuzz.main",
+		Params:      1,
+		Locals:      fg.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        fg.code,
+		Labels:      fg.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 }
 
@@ -1737,18 +1749,18 @@ func buildScalarLeafFunc(tab mir.Table, ts typeset, r mut rng, size int) (mir.Fu
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	(
 		mir.Func{
-			Name:    "fuzz.leaf",
-			Params:  2,
-			Locals:  fg.locals,
-			Result:  mir.TInt,
-			Fails:   []int{},
-			Code:    fg.code,
-			Labels:  fg.labels,
-			MutArgs: []bool{false, false},
-			SSA: false,
+			Name:        "fuzz.leaf",
+			Params:      2,
+			Locals:      fg.locals,
+			Result:      mir.TInt,
+			Fails:       []int{},
+			Code:        fg.code,
+			Labels:      fg.labels,
+			MutArgs:     []bool{false, false},
+			SSA:         false,
 			LabelParams: [][]int{},
-			EdgeA: [][]int{},
-			EdgeB: [][]int{},
+			EdgeA:       [][]int{},
+			EdgeB:       [][]int{},
 		},
 		p1Ty,
 	)
