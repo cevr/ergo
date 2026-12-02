@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import go math
 
 // The op families: which file's emitter takes an op.
 let famCore = 0
@@ -43,6 +44,7 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	}
 	c.labels = ls
 	objfmt.Open(e, c.shape)
+	probe(*c, e)
 	try arrive(c, e, f)
 	for ins in f.Code {
 		let mut fam = family(ins.Op)
@@ -65,4 +67,103 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		}
 	}
 	objfmt.Close(e, c.shape)
+}
+
+// FuncKey is function fi's cache key: an FNV-1a hash of what its code
+// reads, by meaning, so that two programs whose function fi reads the
+// same give it one key: its name, its parameters, each local's type and
+// layout, its result and failures, its labels, and each instruction, with
+// a callee's name and signature in place of its index and a text in place
+// of its string index.
+func FuncKey(p mir.Program, fi int) uint64 {
+	let f = p.Funcs[fi]
+	let basis uint64 = 14695981039346656037
+	let mut h = keyText(basis, f.Name)
+	h = keyInt(keyInt(h, f.Params), f.Labels)
+	for v in f.Locals {
+		h = keyType(p.Types, h, v)
+	}
+	h = keyType(p.Types, h, f.Result)
+	for x in f.Fails {
+		h = keyType(p.Types, h, x)
+	}
+	for ins in f.Code {
+		h = keyInt(keyInt(keyInt(h, int(ins.Op)), ins.D), ins.B)
+		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))
+		h = keyText(h, ins.S)
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
+			let g = p.Funcs[ins.A]
+			h = keyText(h, g.Name)
+			for v in g.Locals[0:g.Params] {
+				h = keyType(p.Types, h, v)
+			}
+			h = keyType(p.Types, h, g.Result)
+		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 {
+			h = keyText(h, p.Strs[ins.A])
+		} else {
+			h = keyInt(h, ins.A)
+		}
+		h = keyInt(h, ins.Xs.Len())
+		for x in ins.Xs {
+			h = keyInt(h, x)
+		}
+	}
+	h
+}
+
+func keyInt(h uint64, n int) uint64 {
+	let mut x = h
+	for b in 0..8 {
+		x = (x ^ (uint64(n>>(8*b)) & uint64(0xFF))) * uint64(1099511628211)
+	}
+	x
+}
+
+func keyText(h uint64, s string) uint64 {
+	let mut x = keyInt(h, s.Len())
+	for i in 0..s.Len() {
+		x = (x ^ uint64(s[i])) * uint64(1099511628211)
+	}
+	x
+}
+
+// keyType mixes type ty's key and layout into h.
+func keyType(t mir.Table, h uint64, ty int) uint64 {
+	let tt = t.Types[ty]
+	keyInt(keyInt(keyText(h, tt.Key), tt.Size), tt.Align)
+}
+
+// keyed is a two-function program: f0 runs codes as constants into its
+// locals and calls f1, which returns its argument; first puts an
+// unrelated function ahead of them, shifting their indexes.
+func keyed(codes []int, first bool) mir.Program {
+	let mut t = mir.NewTable()
+	let pre = if first { 1 } else { 0 }
+	let mut code = []mir.Ins{}
+	for i, k in codes {
+		code = code.Append(mir.Ins{Op: mir.OConst, D: 1 + i%3, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.OCall, D: 0, A: pre + 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f0 = mir.Func{Name: "f0", Params: 0, Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.Int(&t, 1, true)}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}}
+	let f1 = mir.Func{Name: "f1", Params: 1, Locals: []int{mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, Labels: 0, MutArgs: []bool{}}
+	let other = mir.Func{..f1, Name: "other"}
+	let fs = if first { []mir.Func{other, f0, f1} } else { []mir.Func{f0, f1} }
+	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: pre}
+}
+
+// FuncKeyIsByMeaning: a function's key is the same when an unrelated
+// function shifts its callee's index, and changes when any one of its
+// constants does.
+law FuncKeyIsByMeaning(codes []int, at int) {
+	let p = keyed(codes, false)
+	let q = keyed(codes, true)
+	let same = FuncKey(p, 0) == FuncKey(q, 1)
+	if codes.Len() == 0 {
+		return same
+	}
+	let mut changed = codes
+	let i = (at%codes.Len() + codes.Len()) % codes.Len()
+	changed[i] = changed[i] + 1
+	same && FuncKey(keyed(changed, false), 0) != FuncKey(p, 0)
 }

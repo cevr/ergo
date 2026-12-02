@@ -126,3 +126,14 @@ func arrive[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmitted {
 		}
 	}
 }
+
+// probe loads a byte of each 4 KiB page of a frame over 4 KiB, from the
+// top down, so a stack's guard page traps at its first page and a large
+// frame never steps over it.
+func probe[E objfmt.Emitter](c Ctx, e mut E) {
+	let mut k = 4096
+	for k <= int(c.shape.Bytes) {
+		e.Load(scratch(c, 0), c.regs.frame, -k, 1, false)
+		k = k + 4096
+	}
+}
