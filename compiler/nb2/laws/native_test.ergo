@@ -30,7 +30,7 @@ test NativeRouteExecutesAndCatchesFalse {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0}
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (rPass, rFail) = with onNativeHost {
 		let dir = os.Self.HomeDir() catch {
 		case os.NoDir:

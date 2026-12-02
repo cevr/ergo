@@ -300,7 +300,7 @@ func causeKey(why string) string {
 
 func callInterp(prog mir.Program, args []interp.V, steps int) interp.Result {
 	let mut m = interp.New(prog, steps)
-	interp.Call(&m, prog.Entry, args)
+	interp.Run(&m, args)
 }
 
 func isInterpRefusal(r interp.Result) bool {
