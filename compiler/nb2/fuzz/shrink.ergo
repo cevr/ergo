@@ -198,7 +198,7 @@ func zeroConstIns(tab mir.Table, ty int, d int) (mir.Ins, bool) {
 	(insOf(mir.OConst, d, -1, -1, -1), false)
 }
 
-func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Program, bool) {
+func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R) (mir.Program, bool) needs R {
 	let f = p.Funcs[fi]
 	let n = f.Code.Len()
 
@@ -219,6 +219,64 @@ func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Prog
 				}
 			}
 		}
+	}
+
+	// Pass 1b: if the function ends with ORet, try returning an earlier same-typed local
+	// defined in the first half so stripUnreachableAndDead drops the whole trailing suffix.
+	if n > 6 && f.Code[n-1].Op == mir.ORet && f.Code[n-1].A >= 0 {
+		let retTy = f.Locals[f.Code[n-1].A]
+		let mut probe = n / 2
+		for probe >= 1 {
+			let ins = f.Code[probe]
+			if ins.D >= 0 && ins.D != f.Code[n-1].A && f.Locals[ins.D] == retTy {
+				let cut = f.Code[0 : probe+1].Append(insOf(mir.ORet, -1, ins.D, -1, -1))
+				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+				if candF.Code.Len() < n {
+					let cand = replaceFunc(p, fi, candF)
+					if Verify(cand).Len() == 0 && pred(cand) {
+						return (cand, true)
+					}
+				}
+				break
+			}
+			probe = probe - 1
+		}
+		// Also try just after the second half midpoint (3n/4) if the failure is late.
+		let mut probe2 = (n * 3) / 4
+		for probe2 > n/2 {
+			let ins = f.Code[probe2]
+			if ins.D >= 0 && ins.D != f.Code[n-1].A && f.Locals[ins.D] == retTy {
+				let cut = f.Code[0 : probe2+1].Append(insOf(mir.ORet, -1, ins.D, -1, -1))
+				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+				if candF.Code.Len() < n {
+					let cand = replaceFunc(p, fi, candF)
+					if Verify(cand).Len() == 0 && pred(cand) {
+						return (cand, true)
+					}
+				}
+				break
+			}
+			probe2 = probe2 - 1
+		}
+	}
+
+	// Pass 1c: coarse chunk deletion (delta-debugging halves/quarters) for fast shrinking.
+	let mut chunkSz = n / 2
+	for chunkSz >= 4 {
+		let mut start = 0
+		for start < n {
+			let end = if start+chunkSz > n { n } else { start + chunkSz }
+			let cut = f.Code[0:start].Concat(f.Code[end:n])
+			let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+			if candF.Code.Len() < n {
+				let cand = replaceFunc(p, fi, candF)
+				if Verify(cand).Len() == 0 && pred(cand) {
+					return (cand, true)
+				}
+			}
+			start = start + chunkSz
+		}
+		chunkSz = chunkSz / 2
 	}
 
 	// Pass 2: remove an op directly, or bypass single-def ops with a same-typed operand,
@@ -280,7 +338,7 @@ func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Prog
 // Shrink reduces a failing mir.Program by op removal, branch collapse, and
 // dead-code stripping while preserving both Verify(cand) == empty and
 // pred(cand) == true at every step.
-func Shrink(p mir.Program, pred func(mir.Program) bool) mir.Program {
+func Shrink[R](p mir.Program, pred func(mir.Program) bool needs R) mir.Program needs R {
 	if Verify(p).Len() > 0 || !pred(p) {
 		return p
 	}
