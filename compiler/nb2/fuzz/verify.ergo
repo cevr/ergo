@@ -39,8 +39,11 @@ func isByteSliceType(tab mir.Table, ty int) bool {
 
 func insReads(ins mir.Ins) []int {
 	let op = ins.Op
-	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
+	if op == mir.OConst || op == mir.OStr || op == mir.OGlobal || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return []int{}
+	}
+	if op == mir.OSetGlobal {
+		return []int{ins.B}
 	}
 	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return []int{ins.A}
@@ -175,6 +178,17 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		}
 		return
 	}
+	if op == mir.OSetGlobal {
+		if !slices.Contains(p.Inits, fi) {
+			addErr(errs, "\(where): OSetGlobal outside Program.Inits")
+		}
+		if ins.A < 0 || ins.A >= p.Globals.Len() {
+			addErr(errs, "\(where): OSetGlobal slot \(ins.A) out of range")
+		} else if !validLocal(f, ins.B) || f.Locals[ins.B] != p.Globals[ins.A] {
+			addErr(errs, "\(where): OSetGlobal value type mismatch")
+		}
+		return
+	}
 	if op == mir.OCall {
 		if ins.A < 0 || ins.A >= p.Funcs.Len() {
 			addErr(errs, "\(where): OCall callee \(ins.A) out of range")
@@ -246,6 +260,14 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	}
 	let dty = f.Locals[ins.D]
 	let dt = tab.Types[dty]
+	if op == mir.OGlobal {
+		if ins.A < 0 || ins.A >= p.Globals.Len() {
+			addErr(errs, "\(where): OGlobal slot \(ins.A) out of range")
+		} else if dty != p.Globals[ins.A] {
+			addErr(errs, "\(where): OGlobal dest type mismatch")
+		}
+		return
+	}
 	if op == mir.OZero {
 		return
 	}
@@ -903,6 +925,24 @@ func Verify(p mir.Program) []string {
 			errs = errs.Append("type \(i) map invalid key/value")
 		}
 	}
+	for gi, gt in p.Globals {
+		if !validType(p.Types, gt) {
+			errs = errs.Append("global \(gi) invalid type \(gt)")
+		}
+	}
+	for ii, fi in p.Inits {
+		if fi < 0 || fi >= p.Funcs.Len() {
+			errs = errs.Append("init \(ii) func \(fi) out of range")
+		} else {
+			let inf = p.Funcs[fi]
+			if inf.Params != 0 {
+				errs = errs.Append("init \(inf.Name) must take 0 params")
+			}
+			if inf.Result != mir.TUnit {
+				errs = errs.Append("init \(inf.Name) must return unit")
+			}
+		}
+	}
 	if errs.Len() > 0 {
 		return errs
 	}
@@ -991,6 +1031,8 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 			reachesSink[ins.A] = true
 		} else if op == mir.OBranch && ins.A >= 0 {
 			reachesSink[ins.A] = true
+		} else if op == mir.OSetGlobal && ins.B >= 0 && ins.B < nLoc {
+			reachesSink[ins.B] = true
 		} else if op == mir.OExt && (ins.S == "print" || ins.S == "println") {
 			for x in ins.Xs {
 				if x >= 0 && x < nLoc {
@@ -1038,7 +1080,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		}
 		let ins = f.Code[pc]
 		let op = ins.Op
-		if op == mir.OConst || op == mir.OStr {
+		if op == mir.OConst || op == mir.OStr || op == mir.OGlobal {
 			if depth[ins.D] < 1 {
 				depth[ins.D] = 1
 			}
