@@ -57,6 +57,11 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 			return d
 		}
 	}
+	// A value where nothing is wanted (the tail call of a unit body or
+	// arm, whose result the checker lets the statement drop): dropped.
+	if want == mir.TUnit {
+		return unitLocal(fb)
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 
