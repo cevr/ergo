@@ -123,6 +123,18 @@
         "std/strconv:law:ParseFloatAgreesWithGo"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "formatfloat32-b-exponent",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/strconv/ftoa.ergo",
+      "decl": "formatFloatGo",
+      "from": "mant, exp-23))",
+      "to": "mant, exp-22))",
+      "rule": "'b' of a float32 writes its own exponent less 23, as Go's FormatFloat(f, 'b', -1, 32).",
+      "killers": [
+        "std/strconv:law:FormatFloat32AgreesWithGo"
+      ]
     }
   ]
 }

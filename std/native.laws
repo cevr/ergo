@@ -19,6 +19,8 @@ github.com/cevr/ergo/runtime/v1.StrconvParseInt	strconv.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv.QuoteAgreesWithGo
 strconv.Quote	strconv.QuoteAgreesWithGo
 strconv.QuoteRune	strconv.QuoteAgreesWithGo
+strconv.FormatFloat	strconv.FormatFloat32AgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv.ParseFloatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8.DecodeAgreesWithGo
 unicode/utf8.DecodeRuneInString	utf8.DecodePairAgreesWithGo
 unicode/utf8.RuneCountInString	utf8.DecodeAgreesWithGo
