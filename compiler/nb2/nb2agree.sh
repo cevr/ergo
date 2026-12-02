@@ -15,7 +15,7 @@ out=${1:?usage: nb2agree.sh OUT}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
-"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -pkg hello=examples/native-hello/hello/hello.ergo -pkg retconst=compiler/nb2/emit/testdata/const.ergo -pkg mutcall=compiler/nb2/testdata/mutcall.ergo
+"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -pkg hello=examples/native-hello/hello/hello.ergo -pkg retconst=compiler/nb2/emit/testdata/const.ergo -pkg arith=compiler/nb2/emit/testdata/arith.ergo -pkg divzero=compiler/nb2/emit/testdata/divzero.ergo -pkg minint=compiler/nb2/emit/testdata/minint.ergo -pkg shifts=compiler/nb2/emit/testdata/shifts.ergo -pkg negshift=compiler/nb2/emit/testdata/negshift.ergo -pkg floats=compiler/nb2/emit/testdata/floats.ergo -pkg strret=compiler/nb2/emit/testdata/strret.ergo -pkg strslice=compiler/nb2/emit/testdata/strslice.ergo -pkg fnarrow=compiler/nb2/emit/testdata/fnarrow.ergo -pkg fuint64=compiler/nb2/emit/testdata/fuint64.ergo -pkg fnan=compiler/nb2/emit/testdata/fnan.ergo -pkg bigframe=compiler/nb2/emit/testdata/bigframe.ergo -pkg strides=compiler/nb2/emit/testdata/strides.ergo -pkg padeq=compiler/nb2/emit/testdata/padeq.ergo -pkg unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo -pkg bytes256=compiler/nb2/emit/testdata/bytes256.ergo -pkg aliasing=compiler/nb2/emit/testdata/aliasing.ergo -pkg maporder=compiler/nb2/emit/testdata/maporder.ergo -pkg globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo -pkg manyargs=compiler/nb2/emit/testdata/manyargs.ergo -pkg recursion=compiler/nb2/emit/testdata/recursion.ergo -pkg failures=compiler/nb2/emit/testdata/failures.ergo -pkg closures=compiler/nb2/emit/testdata/closures.ergo -pkg mutargs=compiler/nb2/emit/testdata/mutargs.ergo -pkg litkeys=compiler/nb2/emit/testdata/litkeys.ergo -pkg fneg=compiler/nb2/emit/testdata/fneg.ergo -pkg fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo -pkg mutcall=compiler/nb2/testdata/mutcall.ergo
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
 observation() {
@@ -29,11 +29,24 @@ observation() {
 		echo "value $stdout"
 	fi
 }
+# Two lists name programs whose disagreement is known, one line each, "NAME
+# reason": compiler/nb2/testdata/oracle-wrong.txt (the Go route is wrong,
+# not Go) and known-found.txt (a finding its owner lane is fixing). A listed
+# program that disagrees prints ORACLE WRONG or KNOWN FOUND and counts apart;
+# one that disagrees nowhere but agrees somewhere fails the run, so the
+# fixing head deletes its row.
+listed() {
+	sed -n "s/^$2 //p" "$root/compiler/nb2/testdata/$1" | head -n 1
+}
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
+owrong=0; kfound=0; stale=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
+	ow=$(listed oracle-wrong.txt "$name")
+	kf=$(listed known-found.txt "$name")
+	da=$disagree; dn=$ndisagree; ag=$((agree+nagree))
 	set +e
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
 	status=$?
@@ -65,8 +78,21 @@ while read -r name kind seed result; do
 	else
 		nrefused=$((nrefused+1))
 	fi
+	if [ -n "$ow$kf" ]; then
+		if [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ]; then
+			disagree=$da; ndisagree=$dn
+			if [ -n "$ow" ]; then
+				owrong=$((owrong+1)); echo "ORACLE WRONG $name: $ow"
+			else
+				kfound=$((kfound+1)); echo "KNOWN FOUND $name ($kf)"
+			fi
+		elif [ "$((agree+nagree))" != "$ag" ]; then
+			stale=$((stale+1)); echo "STALE ROW $name: listed but agrees; delete its row"
+		fi
+	fi
 done <"$out/corpus/manifest.txt"
 oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
 echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
 echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ]
+echo "oracle wrong $owrong known found $kfound stale rows $stale"
+[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$stale" = 0 ]
