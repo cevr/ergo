@@ -13,8 +13,8 @@ func main() fails Stop needs Ambient {
 		io.Stderr.Eprintln("to stderr \(io.Stderr.IsTerminal())")
 		io.Stdout.Print("after\n")
 		if io.Stderr.IsTerminal() {
-			return Stop{Code: 3}
+			fail Stop{Code: 3}
 		}
-		return Stop{Code: 4}
+		fail Stop{Code: 4}
 	}
 }

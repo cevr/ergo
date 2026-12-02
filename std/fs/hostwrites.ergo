@@ -41,7 +41,7 @@ func hostWriteVia(_ Host, path string, text string, perm int, how int) fails Not
 func hostMkdir(_ Host, path string, perm int) fails NotFound | Denied | Failed | Exists {
 	let e = rawMkdir(path, perm)
 	if e == 17 {
-		return Exists{Path: path}
+		fail Exists{Path: path}
 	}
 	try errnoFails(path, e)
 	try errnoFails(path, rawChmod(path, perm))
@@ -61,14 +61,14 @@ func hostRemove(_ Host, path string) fails NotFound | Denied | Failed {
 func hostRename(_ Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {
 	let e = rawRename(from, to)
 	if e == 18 {
-		return CrossDevice{From: from, To: to}
+		fail CrossDevice{From: from, To: to}
 	}
 	if e == 2 {
 		let (_, _, _, _, le) = rawLstat(from)
 		if le == 0 {
-			return NotFound{Path: to}
+			fail NotFound{Path: to}
 		}
-		return NotFound{Path: from}
+		fail NotFound{Path: from}
 	}
 	try errnoFails(from, e)
 }
@@ -123,10 +123,10 @@ func isDirMode(mode int) bool { mode&61440 == 16384 }
 // with the host's reason (its row has no NotFound).
 func allFails(path string, e int) fails Denied | Failed {
 	if e == 1 || e == 13 {
-		return Denied{Path: path}
+		fail Denied{Path: path}
 	}
 	if e != 0 {
-		return Failed{Path: path, Reason: os.ErrnoText(e)}
+		fail Failed{Path: path, Reason: os.ErrnoText(e)}
 	}
 }
 
