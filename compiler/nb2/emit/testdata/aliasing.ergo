@@ -1,0 +1,19 @@
+func Main(argc int) int {
+	let mut xs = []int{1, 2, 3, 4}
+	xs = xs.Append(5)
+	let ys = xs[0:2]
+	let zs = ys.Append(90 + argc)
+	let ws = xs[1:3].Append(70)
+	xs[0] = 100
+	let mut acc = 0
+	for x in xs {
+		acc = acc * 10 + x
+	}
+	for z in zs {
+		acc = acc * 7 + z
+	}
+	for w in ws {
+		acc = acc * 5 + w
+	}
+	acc + ys[0] + ys.Len() + zs.Len() + ws.Len()
+}

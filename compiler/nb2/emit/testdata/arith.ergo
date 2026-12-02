@@ -1,0 +1,20 @@
+func Main(argc int) int {
+	let mut a int8 = int8(argc)
+	let mut b uint16 = uint16(argc)
+	let mut c int32 = int32(argc)
+	let mut d uint64 = uint64(argc)
+	let mut acc = 0
+	let k uint64 = 0x9E3779B97F4A7C15
+	for i in 0..300 {
+		a = a*int8(3) + int8(i)
+		b = b*uint16(7) - uint16(i)
+		c = c*int32(-5) ^ int32(i)
+		d = d*k + uint64(i)
+		acc = acc*31 + int(a) + int(b) + int(c) + int(d%uint64(1000)) + int(a)/int(int8(i%7)+int8(1))
+		acc = acc + int(b%uint16(13)) - int(c&^int32(0xF0)) + int(d>>uint64(i%70))
+		if a < int8(0) && b > uint16(100) || c >= int32(7) {
+			acc = acc - 1
+		}
+	}
+	acc
+}
