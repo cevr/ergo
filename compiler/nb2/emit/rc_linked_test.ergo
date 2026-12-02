@@ -1,6 +1,7 @@
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
+import compiler/objfmt
 import exec
 import fs
 import os
@@ -242,5 +243,446 @@ test EmitLinkedRCGeneratedProgramsAgreeAndLeakZero {
 		let (lst, _, lerr) = try runNativeRC("rc_linked_leak", leakP, rt, true)
 		assert lst == 2
 		assert strings.Contains(lerr, "live blocks at exit")
+	}
+}
+
+// EmitLinkedRCSeqAndMapAgreeAndLeakZero exercises Head 2 sequence and map ops
+// under rc.Insert + LinkedRC(..., true): OSlice, OIndex, OAppend, OSetIndex
+// (unique and shared), OExt concat (empty and non-empty b), OMapLit/Put/Delete/
+// Get/KeyAt/ValAt, OBytesAppendStr, and OSliceTakeAt with heap-allocated strings.
+test EmitLinkedRCSeqAndMapAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let u8 = mir.Int(&t, 1, false)
+	let slByte = mir.SliceOf(&t, u8)
+	let mapSS = mir.MapOf(&t, mir.TString, mir.TString)
+	let takeTup = mir.Intern(&t, mir.Type{
+		Kind:       mir.KTuple,
+		Name:       "TakeStr",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "0", T: mir.TString, Off: 0}, mir.Field{Name: "1", T: slStr, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "t.TakeStr",
+	})
+	let strs = []string{"a", "1", "b", "2", "c", "3", "d", "4", "k", "v", "Z"}
+	// Locals:
+	//  0: argc (int)
+	//  1..11: string literals (OStr)
+	// 12..17: heap strings s0..s5
+	// 18: zero (int), 19: one (int)
+	// 20: xs0 ([]string = [s0, s1])
+	// 21: xs1 ([]string = append(xs0, s2) — unique)
+	// 22: xsAlias ([]string = xs1 — makes xs1 shared)
+	// 23: xs2 ([]string = setindex(xs1, 0, s3) — shared clone!)
+	// 24: xs3 ([]string = setindex(xs2, 1, s4) — unique in-place overwrite, drops s1!)
+	// 25: emptySl ([]string = [])
+	// 26: catEmpty ([]string = concat(xs3, emptySl) — emptyB dup!)
+	// 27: catBoth ([]string = concat(catEmpty, xsAlias))
+	// 28: idx0 (string = catBoth[0]), 29: idx3 (string = catBoth[3])
+	// 30: taken (TakeStr = takeat(catBoth, 1))
+	// 31: takenElem (string = taken.0)
+	// 32: m0 (Map[string,string] = {s0: s1, s2: s3})
+	// 33: m1 (Map = put(m0, s0, s4) — overwrite existing key!)
+	// 34: mAlias (Map = m1 — makes m1 shared)
+	// 35: m2 (Map = put(m1, s5, s2) — shared COW put!)
+	// 36: m3 (Map = delete(m2, s2) — unique delete!)
+	// 37: mg0 (string = mapget(m3, s0))
+	// 38: mg1 (string = mapget(mAlias, s2))
+	// 39: mn0 (int = mapnext(m3, 0))
+	// 40: mk0 (string = mapkeyat(m3, mn0))
+	// 41: mv0 (string = mapvalat(m3, mn0))
+	// 42: bs0 ([]byte = strbytes(s0))
+	// 43: bs1 ([]byte = bytesappendstr(bs0, s5))
+	// 44: bsTxt (string = bytestext(bs1))
+	// 45..52: concat results
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt,
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TInt, mir.TInt,
+			slStr, slStr, slStr, slStr, slStr, slStr, slStr, slStr,
+			mir.TString, mir.TString, takeTup, mir.TString,
+			mapSS, mapSS, mapSS, mapSS, mapSS, mir.TString, mir.TString, mir.TInt, mir.TString, mir.TString,
+			slByte, slByte, mir.TString,
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+		},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStr, 2, 1, -1, -1),
+			mkIns(mir.OStr, 3, 2, -1, -1),
+			mkIns(mir.OStr, 4, 3, -1, -1),
+			mkIns(mir.OStr, 5, 4, -1, -1),
+			mkIns(mir.OStr, 6, 5, -1, -1),
+			mkIns(mir.OStr, 7, 6, -1, -1),
+			mkIns(mir.OStr, 8, 7, -1, -1),
+			mkIns(mir.OStr, 9, 8, -1, -1),
+			mkIns(mir.OStr, 10, 9, -1, -1),
+			mkIns(mir.OStr, 11, 10, -1, -1),
+			// Heap strings s0..s5
+			mkIns(mir.OBin, 12, 1, 2, mir.BAdd),
+			mkIns(mir.OBin, 13, 3, 4, mir.BAdd),
+			mkIns(mir.OBin, 14, 5, 6, mir.BAdd),
+			mkIns(mir.OBin, 15, 7, 8, mir.BAdd),
+			mkIns(mir.OBin, 16, 9, 10, mir.BAdd),
+			mkIns(mir.OBin, 17, 11, 2, mir.BAdd),
+			mir.Ins{..mkIns(mir.OConst, 18, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 19, -1, -1, -1), K: 1},
+			// Slice ops
+			mir.Ins{..mkIns(mir.OSlice, 20, -1, -1, -1), Xs: []int{12, 13}},
+			mkIns(mir.OAppend, 21, 20, 14, -1),
+			mkIns(mir.OMove, 22, 21, -1, -1),
+			mkIns(mir.OSetIndex, 23, 15, 18, 21),
+			mkIns(mir.OSetIndex, 24, 16, 19, 23),
+			mir.Ins{..mkIns(mir.OSlice, 25, -1, -1, -1), Xs: []int{}},
+			mir.Ins{..mkIns(mir.OExt, 26, -1, -1, -1), S: "concat", Xs: []int{24, 25}},
+			mir.Ins{..mkIns(mir.OExt, 27, -1, -1, -1), S: "concat", Xs: []int{26, 22}},
+			mkIns(mir.OIndex, 28, 27, 18, -1),
+			mir.Ins{..mkIns(mir.OConst, 39, -1, -1, -1), K: 3},
+			mkIns(mir.OIndex, 29, 27, 39, -1),
+			mkIns(mir.OSliceTakeAt, 30, 27, 19, -1),
+			mkIns(mir.OField, 31, 30, 0, -1),
+			// Map ops
+			mir.Ins{..mkIns(mir.OMapLit, 32, -1, -1, -1), Xs: []int{12, 13, 14, 15}},
+			mkIns(mir.OMapPut, 33, 32, 12, 16),
+			mkIns(mir.OMove, 34, 33, -1, -1),
+			mkIns(mir.OMapPut, 35, 33, 17, 14),
+			mkIns(mir.OMapDelete, 36, 35, 14, -1),
+			mkIns(mir.OMapGet, 37, 36, 12, -1),
+			mkIns(mir.OMapGet, 38, 34, 14, -1),
+			mkIns(mir.OMapNext, 39, 36, 18, -1),
+			mkIns(mir.OMapKeyAt, 40, 36, 39, -1),
+			mkIns(mir.OMapValAt, 41, 36, 39, -1),
+			// Bytes ops
+			mkIns(mir.OStringBytes, 42, 12, -1, -1),
+			mkIns(mir.OBytesAppendStr, 43, 42, 17, -1),
+			mkIns(mir.OBytesText, 44, 43, -1, -1),
+			// Combine all outputs
+			mkIns(mir.OBin, 45, 28, 29, mir.BAdd),
+			mkIns(mir.OBin, 46, 45, 31, mir.BAdd),
+			mkIns(mir.OBin, 47, 46, 37, mir.BAdd),
+			mkIns(mir.OBin, 48, 47, 38, mir.BAdd),
+			mkIns(mir.OBin, 49, 48, 40, mir.BAdd),
+			mkIns(mir.OBin, 50, 49, 41, mir.BAdd),
+			mkIns(mir.OBin, 51, 50, 44, mir.BAdd),
+			mkIns(mir.ORet, -1, 51, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (wantRes, wantObs) = interpRunObs(p)
+	let rcp = rc.Insert(p)
+	let rcErr = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "")
+	assert rcErr == ""
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRC("rc_seq_map_all", rcp, rt, true)
+		assert nativeObs(st, out, err, true) == wantObs
+	}
+}
+
+// EmitSeqSetIndexUniqueWritesZeroCopies is Head 2's counted work-counter test:
+// 64 OSetIndex writes in a loop on a unique slice perform 0 block copies
+// (ergo_alloc_stats().allocs increases by 0 during the loop), whereas 1 write
+// while shared + 63 writes once unique performs exactly 1 copy, and both end
+// with live_blocks == 0.
+test EmitSeqSetIndexUniqueWritesZeroCopies {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	// Func 0: writeLoop(xs []int, n int) int — writes xs[i%4] = i*3 for i in 0..n
+	// using OSetIndex in a loop on a unique slice, then returns xs[0]+xs[1]+xs[2]+xs[3].
+	let loopF = mir.Func{
+		Name:   "writeLoop",
+		Params: 2,
+		Locals: []int{
+			slInt, mir.TInt, // 0: xs, 1: n
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, // 2:i, 3:idx, 4:val, 5:four, 6:three, 7:one, 8:cond
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt,  // 9..15: readback & sum
+		},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 4},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 1},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 8, 2, 1, mir.BLt),
+			mkIns(mir.OBranch, -1, 8, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OBin, 3, 2, 5, mir.BRem),
+			mkIns(mir.OBin, 4, 2, 6, mir.BMul),
+			mkIns(mir.OSetIndex, 0, 4, 3, -1),
+			mkIns(mir.OBin, 2, 2, 7, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 0},
+			mkIns(mir.OIndex, 10, 0, 9, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mkIns(mir.OIndex, 11, 0, 9, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 2},
+			mkIns(mir.OIndex, 12, 0, 9, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 3},
+			mkIns(mir.OIndex, 13, 0, 9, -1),
+			mkIns(mir.OBin, 14, 10, 11, mir.BAdd),
+			mkIns(mir.OBin, 15, 12, 13, mir.BAdd),
+			mkIns(mir.OBin, 14, 14, 15, mir.BAdd),
+			mkIns(mir.ORet, -1, 14, -1, -1),
+		},
+		Labels:      3,
+		MutArgs:     []bool{false, false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	// Func 1: mkSlice() []int — allocates a fresh 4-element []int{10, 20, 30, 40}.
+	let mkF = mir.Func{
+		Name:   "mkSlice",
+		Params: 0,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, slInt},
+		Result: slInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 0, -1, -1, -1), K: 10},
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 20},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 30},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 40},
+			mir.Ins{..mkIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{0, 1, 2, 3}},
+			mkIns(mir.ORet, -1, 4, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let rawP = mir.Program{Types: t, Funcs: []mir.Func{loopF, mkF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = rc.Insert(rawP)
+	// Emit rcp's two functions under rcMode = true, plus a custom C main that
+	// reads ergo_alloc_stats().allocs BEFORE and AFTER calling writeLoop(s, 64)
+	// on a unique slice (must copy 0 times) and on a shared slice (must copy
+	// exactly 1 time, leaving the alias untouched with sum 100), ending with
+	// live_blocks == 0.
+	let mut c = newCtx(rcp)
+	c.rcMode = true
+	let codeOff = c.Obj.AppendText(defectCode)
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	let sLoop = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.writeLoop", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let sMk = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.mkSlice", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{sLoop, sMk}
+	let mut a0 = objfmt.NewAmd64Asm()
+	try emitFunc(&c, &a0, 0)
+	try place(&c, &a0, sLoop)
+	let mut a1 = objfmt.NewAmd64Asm()
+	try emitFunc(&c, &a1, 1)
+	try place(&c, &a1, sMk)
+
+	// Custom main:
+	// Frame 192 bytes:
+	//  -48..-8:   statsBefore (40 B; allocs at -32)
+	//  -96..-56:  statsAfter  (40 B; live_blocks at -96, allocs at -80)
+	// -128..-104: slice header s (24 B)
+	// -160..-136: saved alias ptr (8 B at -144)
+	let mut am = objfmt.NewAmd64Asm()
+	let r = c.regs
+	let frame = uint32(192)
+	am.Enter(frame)
+	// 1) Allocate 4-elem unique slice via mkSlice -> s at [fp-128..fp-104] (through sret? No, 24B return uses stack buffer!)
+	let mkShape = shapeOf(c.P.Types, slInt, []int{})
+	let mkBuf = bufBytes(mkShape)
+	am.ArithImm(objfmt.ArithSub, stackOf(am), mkBuf)
+	am.Call(sMk)
+	am.Load(r.tmps[0], stackOf(am), 0, 8, false)
+	am.Store(r.tmps[0], r.frame, -128, 8)
+	am.Load(r.tmps[0], stackOf(am), 8, 8, false)
+	am.Store(r.tmps[0], r.frame, -120, 8)
+	am.Load(r.tmps[0], stackOf(am), 16, 8, false)
+	am.Store(r.tmps[0], r.frame, -112, 8)
+	am.ArithImm(objfmt.ArithAdd, stackOf(am), mkBuf)
+	// Record statsBefore AFTER initial slice allocation.
+	am.AddrOf(r.args[0], r.frame, -48)
+	am.Call(rtSym(&c, "ergo_alloc_stats"))
+	// Call writeLoop(s, 64) — 24B slice on stack [sp+0..+24] (32B area), n in args[0].
+	am.ArithImm(objfmt.ArithSub, stackOf(am), 32)
+	am.Load(r.tmps[0], r.frame, -128, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 0, 8)
+	am.Load(r.tmps[0], r.frame, -120, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 8, 8)
+	am.Load(r.tmps[0], r.frame, -112, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 16, 8)
+	am.MoveImm(r.args[0], uint64(64))
+	am.Call(sLoop)
+	am.ArithImm(objfmt.ArithAdd, stackOf(am), 32)
+	// Expected sum for i=60,61,62,63: (60+61+62+63)*3 = 246*3 = 738
+	tdEmitAssertEqImm(&am, r, r.rets[0], 738, frame, uint64(11))
+	// Record statsAfter: live_blocks must be 0, and allocs delta must be 0!
+	am.AddrOf(r.args[0], r.frame, -96)
+	am.Call(rtSym(&c, "ergo_alloc_stats"))
+	am.Load(r.tmps[0], r.frame, -96, 8, false)
+	tdEmitAssertEqImm(&am, r, r.tmps[0], 0, frame, uint64(12))
+	am.Load(r.tmps[0], r.frame, -80, 8, false)
+	am.Load(r.tmps[1], r.frame, -32, 8, false)
+	am.Arith(objfmt.ArithSub, r.tmps[0], r.tmps[1])
+	tdEmitAssertEqImm(&am, r, r.tmps[0], 0, frame, uint64(13))
+
+	// 2) Shared slice case: mkSlice -> dup ptr (making rc=2) -> writeLoop(s, 64)
+	//    must clone ONCE on write 0 (allocs delta == 1), then write in place 63
+	//    times, while alias ptr still holds original [10, 20, 30, 40]!
+	am.ArithImm(objfmt.ArithSub, stackOf(am), mkBuf)
+	am.Call(sMk)
+	am.Load(r.tmps[0], stackOf(am), 0, 8, false)
+	am.Store(r.tmps[0], r.frame, -128, 8)
+	am.Store(r.tmps[0], r.frame, -144, 8)
+	am.Load(r.tmps[0], stackOf(am), 8, 8, false)
+	am.Store(r.tmps[0], r.frame, -120, 8)
+	am.Load(r.tmps[0], stackOf(am), 16, 8, false)
+	am.Store(r.tmps[0], r.frame, -112, 8)
+	am.ArithImm(objfmt.ArithAdd, stackOf(am), mkBuf)
+	// Dup so alias holds a second ref (rc=2).
+	am.Load(r.args[0], r.frame, -144, 8, false)
+	am.Call(rtSym(&c, "ergo_rc_dup"))
+	// Record statsBefore.
+	am.AddrOf(r.args[0], r.frame, -48)
+	am.Call(rtSym(&c, "ergo_alloc_stats"))
+	// Call writeLoop(s, 64) — first write clones (1 alloc), remaining 63 write in place!
+	am.ArithImm(objfmt.ArithSub, stackOf(am), 32)
+	am.Load(r.tmps[0], r.frame, -128, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 0, 8)
+	am.Load(r.tmps[0], r.frame, -120, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 8, 8)
+	am.Load(r.tmps[0], r.frame, -112, 8, false)
+	am.Store(r.tmps[0], stackOf(am), 16, 8)
+	am.MoveImm(r.args[0], uint64(64))
+	am.Call(sLoop)
+	am.ArithImm(objfmt.ArithAdd, stackOf(am), 32)
+	tdEmitAssertEqImm(&am, r, r.rets[0], 738, frame, uint64(21))
+	// Verify alias element 0 is still 10 (untouched!) and drop alias.
+	am.Load(r.tmps[0], r.frame, -144, 8, false)
+	am.Load(r.tmps[1], r.tmps[0], 0, 8, false)
+	tdEmitAssertEqImm(&am, r, r.tmps[1], 10, frame, uint64(22))
+	am.Load(r.args[0], r.frame, -144, 8, false)
+	am.MoveImm(r.args[1], uint64(0))
+	am.Call(rtSym(&c, "ergo_rc_drop"))
+	// Check statsAfter: live_blocks == 0 AND allocs delta == 1!
+	am.AddrOf(r.args[0], r.frame, -96)
+	am.Call(rtSym(&c, "ergo_alloc_stats"))
+	am.Load(r.tmps[0], r.frame, -96, 8, false)
+	tdEmitAssertEqImm(&am, r, r.tmps[0], 0, frame, uint64(23))
+	am.Load(r.tmps[0], r.frame, -80, 8, false)
+	am.Load(r.tmps[1], r.frame, -32, 8, false)
+	am.Arith(objfmt.ArithSub, r.tmps[0], r.tmps[1])
+	tdEmitAssertEqImm(&am, r, r.tmps[0], 1, frame, uint64(24))
+
+	am.MoveImm(r.rets[0], uint64(0))
+	am.Leave(frame)
+	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(&c, &am, sMain)
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("rc_setindex_64_zero_copy", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/rc_setindex_64_zero_copy", []string{}))
+		assert res.Status == 0
+	}
+}
+
+// EmitLinkedRCSeed23MapDeleteTombstone verifies NB2-FUZZ/found-1.md seed 23
+// under LinkedRC: shrunk seed 23 has no emitMapPut at all; native LinkedRC
+// agrees with RC interp (both leave a tombstone at slot 0 -> [0] with length 1)
+// while plain interp compacts (-> [1] with length 1).
+test EmitLinkedRCSeed23MapDeleteTombstone {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let mapII = mir.MapOf(&t, mir.TInt, mir.TInt)
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mapII, mapII, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 11},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 23},
+			mir.Ins{..mkIns(mir.OMapLit, 4, -1, -1, -1), Xs: []int{2, 1, 3, 1}},
+			mkIns(mir.OMapDelete, 5, 4, 2, -1),
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 1},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OMapValAt, 9, 5, 6, -1),
+			mkIns(mir.OBin, 10, 7, 9, mir.BAdd),
+			mkIns(mir.OMove, 7, 10, -1, -1),
+			mkIns(mir.OMove, 6, 8, -1, -1),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+		},
+		Labels:      1,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = rc.Insert(p)
+	let (plainRes, _) = interpRunObs(p)
+	let (rcRes, _, _) = interp.CallCheckedHost(rcp, 0, []interp.V{interp.IntV(1)}, 100000, []interp.HostFile{})
+	assert plainRes.Kind == interp.RDefect
+	assert rcRes.Kind == interp.RDefect
+	assert strings.Contains(plainRes.Msg, "[1] with length 1")
+	assert strings.Contains(rcRes.Msg, "[0] with length 2")
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, _, err) = try runNativeRC("rc_seed23", rcp, rt, true)
+		assert st == 2
+		assert strings.Contains(err, "[0] with length 1")
 	}
 }
