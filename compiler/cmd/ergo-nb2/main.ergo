@@ -289,7 +289,11 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 			return 0
 		}
 		io.Stdout.Println(backend.BuildSummaryLine(build))
+		if build.Link.Checked {
+			io.Stdout.Println(backend.BuildLinkLine(build))
+		}
 		io.Stdout.Println(backend.SummaryLine(wide))
+		io.Stdout.Print(backend.FormatLinkUndefined(build))
 		io.Stdout.Print(backend.FormatTable(build))
 		return 0
 	}
@@ -299,6 +303,10 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		return 0
 	}
 	io.Stdout.Println(backend.SummaryLine(s))
+	if s.Link.Checked {
+		io.Stdout.Println(backend.BuildLinkLine(s))
+		io.Stdout.Print(backend.FormatLinkUndefined(s))
+	}
 	io.Stdout.Print(backend.FormatTable(s))
 	0
 }

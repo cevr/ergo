@@ -24,8 +24,6 @@ func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	false
 }
 
-
-
 func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) fails NotEmitted {
 	if baseOff == 0 {
 		try callC(c, e, rtSym(c, sym), []CArg{ArgSym{Sym: descSym}, ArgAddr{V: v}}, NoResult)
@@ -156,6 +154,101 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		return
 	}
 	refuse(*c, "drop", "drop of \(lt.Name) (kind \(k))")
+}
+
+// rcEmitDropAtSym drops a counted value of type ty stored at global symbol sym + baseOff.
+func rcEmitDropAtSym[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, ty int, baseOff int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let k = lt.Kind
+	if k == mir.KHandle {
+		e.AddrSym(c.regs.args[0], sym, uint64(baseOff))
+		e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+		e.Call(rtSym(c, "ergo_handle_drop"))
+		return
+	}
+	if k == mir.KFunc {
+		let dropFn = try closureDropSym(c)
+		e.AddrSym(c.regs.args[0], sym, uint64(baseOff))
+		e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+		e.AddrSym(c.regs.args[1], dropFn, uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+		return
+	}
+	if k == mir.KString {
+		e.AddrSym(c.regs.args[0], sym, uint64(baseOff))
+		e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+		e.MoveImm(c.regs.args[1], uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+		return
+	}
+	if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		e.AddrSym(c.regs.args[0], sym, uint64(baseOff))
+		e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+		if !et.Desc.Drop {
+			e.MoveImm(c.regs.args[1], uint64(0))
+			e.Call(rtSym(c, "ergo_rc_drop"))
+			return
+		}
+		let elemDesc = try TypeDescSym(c, lt.Elem)
+		e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop_elems"))
+		return
+	}
+	if k == mir.KMap {
+		e.AddrSym(c.regs.args[0], sym, uint64(baseOff))
+		e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+		e.Call(rtSym(c, "ergo_map_drop"))
+		return
+	}
+	if tdIsIface(lt) {
+		let skip = e.Label()
+		let t0 = scratch(*c, 0)
+		e.AddrSym(t0, sym, uint64(baseOff))
+		e.Load(c.regs.args[1], t0, 0, 8, false)
+		e.CompareImm(c.regs.args[1], 0)
+		e.JumpIf(objfmt.CondEq, skip)
+		e.Load(c.regs.args[0], t0, 8, 8, false)
+		e.Call(rtSym(c, "ergo_rc_drop_elems"))
+		e.Place(skip)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+			let dSym = try TypeDescSym(c, ty)
+			e.AddrSym(c.regs.args[0], dSym, uint64(0))
+			e.AddrSym(c.regs.args[1], sym, uint64(baseOff))
+			e.Call(rtSym(c, "ergo_desc_drop"))
+			return
+		}
+		for f in lt.Fields {
+			try rcEmitDropAtSym[E](c, e, sym, f.T, baseOff+f.Off)
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let done = e.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			if !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = e.Label()
+			e.AddrSym(t0, sym, uint64(baseOff))
+			e.Load(t0, t0, 0, 1, false)
+			e.CompareImm(t0, vi)
+			e.JumpIf(objfmt.CondNe, nextV)
+			try rcEmitDropAtSym[E](c, e, sym, vTy, baseOff+lt.PayloadOff)
+			e.Jump(done)
+			e.Place(nextV)
+		}
+		e.Place(done)
+		return
+	}
+	refuse(*c, "drop", "drop of global \(lt.Name) (kind \(k))")
 }
 
 func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {

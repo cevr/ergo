@@ -1,0 +1,101 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strings
+
+test LaneOfSymbolRoutesByOwner {
+	assert LaneOfSymbol("main") == "E1"
+	assert LaneOfSymbol("_start") == "E1"
+	assert LaneOfSymbol("ergo_rc_alloc") == "E3b"
+	assert LaneOfSymbol("ergo_desc_drop") == "E3b"
+	assert LaneOfSymbol("ergo_closure_share") == "E3b"
+	assert LaneOfSymbol("ergo_handle_drop") == "E3b"
+	assert LaneOfSymbol("ergo_map_put") == "E2"
+	assert LaneOfSymbol("ergo_slice_append") == "E2"
+	assert LaneOfSymbol("ergo_str_sub") == "E2"
+	assert LaneOfSymbol("ergo_std_find_substring") == "E2"
+	assert LaneOfSymbol("concat") == "E2"
+	assert LaneOfSymbol("ergo_ref_new") == "E3"
+	assert LaneOfSymbol("ergo_queue_push") == "E3"
+	assert LaneOfSymbol("ergo_task_spawn") == "E3"
+	assert LaneOfSymbol("ergo_fs_read_file") == "RT"
+	assert LaneOfSymbol("ergo_os_args") == "RT"
+	assert LaneOfSymbol("ergo_io_print") == "RT"
+	assert LaneOfSymbol("ergo_rt_init") == "RT"
+	assert LaneOfSymbol("custom_c_sym") == "E3"
+}
+
+test SelfScoreLinksYesWhenClosureLinksCleanly {
+	let src = strings.Join([]string{
+		"extern go test/rt.Find func findSub(s string, sub string) int",
+		"func Main(argc int) int { findSub(\"ab=cd\", \"=\") + argc }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let rows = "test/rt.Find\tc\tergo_std_find_substring\tstring,string\tint\n"
+	let (build, wide) = SelfScorePair(prog, rows, cl)
+	assert build.Total == 1 && build.Lowered == 1 && build.Emitted == 1
+	assert build.Link.Checked
+	assert build.Link.Links
+	assert build.Link.Undefined.Len() == 0
+	assert BuildLinkLine(build) == "self build: links yes, undefined symbols 0"
+	let md = FormatByCausePair(build, wide)
+	let iSum = strings.Index(md, "self build: lowered 1 of 1, emitted 1 of 1")
+	let iLink = strings.Index(md, "self build: links yes, undefined symbols 0")
+	let iWide = strings.Index(md, "\nself: lowered ")
+	assert iSum >= 0 && iLink > iSum && iWide > iLink
+}
+
+test SelfScoreReportsUndefinedSymbolsByOwnerLane {
+	let src = strings.Join([]string{
+		"extern go test/rt.MissSeq func missSeq(x int) int",
+		"extern go test/rt.MissRT func missRT(x int) int",
+		"func Main(argc int) int { missSeq(argc) + missRT(argc) }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let rows = strings.Join([]string{
+		"test/rt.MissSeq\tc\tergo_std_missing_seq\tint\tint",
+		"test/rt.MissRT\tc\tergo_fs_missing_rt\tint\tint",
+	}, "\n") + "\n"
+	let (build, wide) = SelfScorePair(prog, rows, cl)
+	assert build.Total == 1 && build.Lowered == 1 && build.Emitted == 1
+	assert build.Link.Checked
+	assert !build.Link.Links
+	assert build.Link.Undefined.Len() == 2
+	assert build.Link.Undefined[0].Lane == "E2" && build.Link.Undefined[0].Symbol == "ergo_std_missing_seq"
+	assert build.Link.Undefined[1].Lane == "RT" && build.Link.Undefined[1].Symbol == "ergo_fs_missing_rt"
+	assert BuildLinkLine(build) == "self build: links no, undefined symbols 2"
+	let md = FormatByCausePair(build, wide)
+	assert strings.Contains(md, "self build: links no, undefined symbols 2")
+	assert strings.Contains(md, "## Build-closure undefined symbols (2 symbols)")
+	assert strings.Contains(md, "| E2 | ergo_std_missing_seq |")
+	assert strings.Contains(md, "| RT | ergo_fs_missing_rt |")
+	let plain = FormatLinkUndefined(build)
+	assert strings.Contains(plain, "undef\tE2\tergo_std_missing_seq\n")
+	assert strings.Contains(plain, "undef\tRT\tergo_fs_missing_rt\n")
+}
+
+test SelfScorePartialClosureReportsUndefinedSymbols {
+	let src = strings.Join([]string{
+		"extern go test/rt.MissDesc func missDesc(x int) int",
+		"func Broken(m Map[string, int]) bool { m == m }",
+		"func Main(argc int) int { missDesc(argc) }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let rows = "test/rt.MissDesc\tc\tergo_rc_missing_desc\tint\tint\n"
+	let (build, _) = SelfScorePair(prog, rows, cl)
+	assert build.Total == 2
+	assert build.Emitted == 1
+	assert build.Link.Checked
+	assert !build.Link.Links
+	assert build.Refusals.Len() == 1 && build.Refusals[0].Func == "p.Broken"
+	assert build.Link.Undefined.Len() == 1
+	assert build.Link.Undefined[0].Lane == "E3b" && build.Link.Undefined[0].Symbol == "ergo_rc_missing_desc"
+	assert BuildLinkLine(build) == "self build: links no, undefined symbols 1"
+}

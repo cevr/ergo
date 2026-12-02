@@ -61,14 +61,6 @@ github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath	join
 github.com/cevr/ergo/runtime/v1.FilepathExt	filepath	ext
 github.com/cevr/ergo/runtime/v1.FilepathRel	filepath	rel
 path/filepath.Match	filepath	matchName
-github.com/cevr/ergo/runtime/v1.FSReadFile	fs	readFileBody
-github.com/cevr/ergo/runtime/v1.FSReadDir	fs	readDirBody
-github.com/cevr/ergo/runtime/v1.FSStat	fs	statBody
-github.com/cevr/ergo/runtime/v1.FSLstat	fs	lstatBody
-github.com/cevr/ergo/runtime/v1.FSConfine	fs	confineBody
-github.com/cevr/ergo/runtime/v1.FSConfineLast	fs	confineLastBody
-github.com/cevr/ergo/runtime/v1.OSEnviron	os	environBody
-github.com/cevr/ergo/runtime/v1.OSGetwd	os	getwdBody
 crypto/sha256.Sum256	sha256	sum256
 strings.SplitN	strings	splitN
 strings.Fields	strings	fields
