@@ -35,6 +35,7 @@ globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo
 hello=examples/native-hello/hello/hello.ergo
 litkeys=compiler/nb2/emit/testdata/litkeys.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
+manualclock=compiler/nb2/testdata/manualclock.ergo
 manyargs=compiler/nb2/emit/testdata/manyargs.ergo
 mapemptydel=compiler/nb2/emit/testdata/mapemptydel.ergo
 mapemptyfind=compiler/nb2/emit/testdata/mapemptyfind.ergo
