@@ -51,7 +51,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -714,6 +714,39 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 	}
 }
 
+func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | io.Stdout | modcheck.Expander {
+	let mut stdDir = ""
+	let mut targets = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-std" && i+1 < args.Len() {
+			stdDir = args[i+1]
+			i = i + 2
+		} else if strings.HasPrefix(args[i], "-") {
+			return usage()
+		} else {
+			targets = targets.Append(args[i])
+			i = i + 1
+		}
+	}
+	if targets.Len() == 0 {
+		return usage()
+	}
+	let workDir = os.Process.Getwd() catch {
+	case os.NoWorkdir:
+		"."
+	}
+	let loaded = laws.LoadPackages(workDir, stdDir, targets) catch {
+	case laws.LoadError as e:
+		return os.Exit{Code: 1, Message: "nb2 asserts: " + e.Why}
+	}
+	let sum = laws.RunAsserts(loaded, laws.DefaultOptions(""))
+	io.Stdout.Print(laws.FormatAssertReport(sum))
+	if sum.Disagree > 0 {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
@@ -730,6 +763,8 @@ func main() fails os.Exit needs os.Ambient {
 			let _ = try runtimeObjects(args[2])
 		} else if args[0] == "laws" {
 			try runLaws(args[1:args.Len()])
+		} else if args[0] == "asserts" {
+			try runAsserts(args[1:args.Len()])
 		} else {
 			return usage()
 		}
