@@ -25,7 +25,8 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V }
+// Files are the host files a host entry read for the program (host.ergo).
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, Files []HostFile }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
 
@@ -47,7 +48,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, Files: []HostFile{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
