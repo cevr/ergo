@@ -614,22 +614,27 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	objfmt.Close(e, shape)
 }
 // boxable is whether function f, closed over n captures, gets a boxed
-// entry: one own parameter and no failure, the shape the runtime calls
-// (ergo_call_closure1).
-func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n == 1 && f.Fails.Len() == 0 }
+// entry: at most one own parameter, the shapes the runtime calls
+// (ergo_call_closure: Ref's Update and Modify, a Set's member,
+// Transform's f).
+func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n <= 1 }
 
-// boxedOf writes the boxed entry of function fi (boxable), a C function
-// (clo, arg, out): it calls fi's thunk on the closure and the one value
-// of fi's last parameter's type at arg, and writes the result at out.
-// The runtime calls closures this way, knowing the values only by
-// address (ergo_call_closure1).
-func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
+// boxedOf writes the boxed entry of function fi (boxable) closed over n
+// captures, a C function
+// (clo, arg, out) -> tag: it calls fi's thunk on the closure and, when fi
+// takes an own parameter, the value of its type at arg; writes the value
+// or the failure at out (a failure's payload of one word whole, so out
+// holds at least a word then) and returns the thunk's failure tag, 0 for
+// the value. The runtime calls closures this way, knowing the values
+// only by address (ergo_call_closure).
+func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	let tab = c.P.Types
-	let pt = f.Locals[f.Params-1]
-	let s = shapeOf(tab, f.Result, f.Fails)
-	let (slots, area) = planOf(tab, []int{pt}, 1, c.regs.args.Len())
-	let shape = objfmt.FrameShape{Bytes: uint32(32), Calls: true}
+	let own = f.Params-n == 1
+	let pts = if own { []int{f.Locals[f.Params-1]} } else { []int{} }
+	let s = shapeOf(tab, f.Result, thunkFails(c.P, fi))
+	let (slots, area) = planOf(tab, pts, 1, c.regs.args.Len())
+	let shape = objfmt.FrameShape{Bytes: uint32(48), Calls: true}
 	let fr = c.regs.frame
 	let sp = stackOf(*e)
 	let t = scratch(*c, 0)
@@ -642,43 +647,58 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	if total > 0 {
 		e.ArithImm(objfmt.ArithSub, sp, total)
 	}
-	let size = tab.Types[pt].Size
-	e.Load(p, fr, -16, 8, false)
-	if slots[0].Reg >= 0 {
-		for w in 0..words(size) {
-			e.Load(c.regs.args[slots[0].Reg+w], p, 8*w, widthOf(size, w), false)
-		}
-	} else {
-		let mut off = 0
-		for off < size {
-			let w = chunk(size - off)
-			e.Load(t, p, off, w, false)
-			e.Store(t, sp, slots[0].Stack+off, w)
-			off = off + w
+	if own {
+		let size = tab.Types[pts[0]].Size
+		e.Load(p, fr, -16, 8, false)
+		if slots[0].Reg >= 0 {
+			for w in 0..words(size) {
+				e.Load(c.regs.args[slots[0].Reg+w], p, 8*w, widthOf(size, w), false)
+			}
+		} else {
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				e.Load(t, p, off, w, false)
+				e.Store(t, sp, slots[0].Stack+off, w)
+				off = off + w
+			}
 		}
 	}
 	e.Load(c.regs.args[0], fr, -8, 8, false)
 	e.Call(c.fnSyms[c.P.Funcs.Len()+fi])
-	let rs = tab.Types[f.Result].Size
+	if s.Fails {
+		e.Store(c.regs.rets[0], fr, -32, 8)
+	}
 	e.Load(p, fr, -24, 8, false)
-	if s.Regs {
+	if s.Fails && s.Regs {
+		if s.Size > 0 {
+			e.Store(c.regs.rets[1], p, 0, 8)
+		}
+	} else if s.Regs {
+		let rs = s.Size
 		for w in 0..words(rs) {
 			e.Store(c.regs.rets[w], p, 8*w, widthOf(rs, w))
 		}
 	} else {
 		let mut off = 0
-		for off < rs {
-			let w = chunk(rs - off)
+		for off < s.Size {
+			let w = chunk(s.Size - off)
 			e.Load(t, sp, area+off, w, false)
 			e.Store(t, p, off, w)
 			off = off + w
 		}
+	}
+	if s.Fails {
+		e.Load(c.regs.rets[0], fr, -32, 8, false)
+	} else {
+		e.MoveImm(c.regs.rets[0], uint64(0))
 	}
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
 	objfmt.Close(e, shape)
 }
+
 // callsExpect is the failure set every call through a value of function
 // type ft expects: the handler union of each OCallClo of the whole
 // program through a local of type ft, or else ft's own failset

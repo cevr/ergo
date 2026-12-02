@@ -962,16 +962,16 @@ law AdmittedLawsHoldUnderInterp() {
 			let p = GenLaw(seed, name)
 			let errs = Verify(p)
 			if errs.Len() > 0 {
-				Unreachable("law \(name) seed \(seed) failed Verify: \(errs[0])\n\(Format(p))")
+				return false
 			}
 			let live = LivenessStats(p)
 			if live.DeadLocals != 0 {
-				Unreachable("law \(name) seed \(seed) has dead locals: \(live.DeadLocals)\n\(Format(p))")
+				return false
 			}
 			let a = RunInterp(p)
 			let b = RunInterp(p)
 			if a.Kind != interp.RValue || !SameOutcome(a, b) {
-				Unreachable("law \(name) seed \(seed) violated or nondeterministic: \(FormatOutcome(a)) vs \(FormatOutcome(b))\n\(Format(p))")
+				return false
 			}
 		}
 	}
