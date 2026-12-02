@@ -1,0 +1,1033 @@
+import compiler/nb2/mir
+import slices
+
+// LivenessInfo summarizes CLIR's three liveness properties for a mir.Program:
+// DeadLocals is the number of defined locals that never reach a sink;
+// MaxDefUseDepth is the longest def-use chain feeding a sink; LiveAcrossCalls
+// is the count of values live across an OCall instruction.
+type LivenessInfo { DeadLocals int, MaxDefUseDepth int, LiveAcrossCalls int }
+
+type errBag { items []string }
+
+func addErr(e mut errBag, msg string) {
+	e.items = e.items.Append(msg)
+}
+
+func validType(tab mir.Table, ty int) bool {
+	ty >= 0 && ty < tab.Types.Len()
+}
+
+func validLocal(f mir.Func, l int) bool {
+	l >= 0 && l < f.Locals.Len()
+}
+
+func isIntKind(k uint8) bool {
+	k == mir.KInt || k == mir.KUint
+}
+
+func isByteSliceType(tab mir.Table, ty int) bool {
+	if !validType(tab, ty) {
+		return false
+	}
+	let tt = tab.Types[ty]
+	if tt.Kind != mir.KSlice || !validType(tab, tt.Elem) {
+		return false
+	}
+	let et = tab.Types[tt.Elem]
+	et.Kind == mir.KUint && et.Width == 1
+}
+
+func insReads(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OConst || op == mir.OStr || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
+		return []int{}
+	}
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+		return []int{ins.A}
+	}
+	if op == mir.ORet {
+		return if ins.A >= 0 { []int{ins.A} } else { []int{} }
+	}
+	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		return []int{ins.A, ins.B}
+	}
+	if op == mir.OSetField {
+		return []int{ins.D, ins.A}
+	}
+	if op == mir.OSetIndex {
+		return []int{ins.D, ins.A, ins.B}
+	}
+	if op == mir.OSub {
+		let mut out = []int{ins.A}
+		if ins.B >= 0 {
+			out = out.Append(ins.B)
+		}
+		if ins.C >= 0 {
+			out = out.Append(ins.C)
+		}
+		return out
+	}
+	if op == mir.OMapPut || op == mir.OBytesAppendFrom {
+		return []int{ins.A, ins.B, ins.C}
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+		return ins.Xs
+	}
+	if op == mir.OCallValue {
+		let out = []int{ins.A}
+		return out.Concat(ins.Xs)
+	}
+	[]int{}
+}
+
+func isTerminator(op uint8) bool {
+	op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
+func labelTable(f mir.Func) ([]int, []string) {
+	let mut errs = []string{}
+	let mut at = []int{}
+	if f.Labels < 0 {
+		errs = errs.Append("\(f.Name): negative label count \(f.Labels)")
+		return (at, errs)
+	}
+	for _ in 0..f.Labels {
+		at = at.Append(-1)
+	}
+	for pc, ins in f.Code {
+		if ins.Op == mir.OLabel {
+			if ins.A < 0 || ins.A >= f.Labels {
+				errs = errs.Append("\(f.Name)@\(pc): label \(ins.A) out of range 0..\(f.Labels)")
+			} else if at[ins.A] >= 0 {
+				errs = errs.Append("\(f.Name)@\(pc): duplicate label \(ins.A)")
+			} else {
+				at[ins.A] = pc
+			}
+		}
+	}
+	(at, errs)
+}
+
+func checkLabelRef(name string, pc int, lbl int, at []int, errs mut errBag) {
+	if lbl < 0 || lbl >= at.Len() || at[lbl] < 0 {
+		addErr(errs, "\(name)@\(pc): undefined label \(lbl)")
+	}
+}
+
+func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
+	let f = p.Funcs[fi]
+	let tab = p.Types
+	let ins = f.Code[pc]
+	let op = ins.Op
+	let where = "\(f.Name)@\(pc)"
+	if op == mir.OLabel {
+		return
+	}
+	if op == mir.OJump {
+		checkLabelRef(f.Name, pc, ins.A, at, errs)
+		return
+	}
+	if op == mir.OBranch {
+		if !validLocal(f, ins.A) || f.Locals[ins.A] != mir.TBool {
+			addErr(errs, "\(where): OBranch cond must be bool local")
+		}
+		checkLabelRef(f.Name, pc, ins.B, at, errs)
+		checkLabelRef(f.Name, pc, ins.C, at, errs)
+		return
+	}
+	if op == mir.ORet {
+		if f.Result == mir.TUnit {
+			if ins.A >= 0 && (!validLocal(f, ins.A) || f.Locals[ins.A] != mir.TUnit) {
+				addErr(errs, "\(where): ORet value mismatch for unit func")
+			}
+		} else if !validLocal(f, ins.A) || f.Locals[ins.A] != f.Result {
+			addErr(errs, "\(where): ORet value type mismatch")
+		}
+		return
+	}
+	if op == mir.OFail {
+		if ins.B < 0 || ins.B >= f.Fails.Len() {
+			addErr(errs, "\(where): OFail index \(ins.B) out of range")
+		} else if !validLocal(f, ins.A) || f.Locals[ins.A] != f.Fails[ins.B] {
+			addErr(errs, "\(where): OFail payload type mismatch")
+		}
+		return
+	}
+	if op == mir.ODefect {
+		if ins.A < 0 || ins.A >= p.Strs.Len() {
+			addErr(errs, "\(where): ODefect string \(ins.A) out of range")
+		}
+		return
+	}
+	if op == mir.OCall {
+		if ins.A < 0 || ins.A >= p.Funcs.Len() {
+			addErr(errs, "\(where): OCall callee \(ins.A) out of range")
+			return
+		}
+		let callee = p.Funcs[ins.A]
+		if ins.Xs.Len() != callee.Params {
+			addErr(errs, "\(where): OCall arg count \(ins.Xs.Len()) != \(callee.Params)")
+		} else {
+			for i, x in ins.Xs {
+				if !validLocal(f, x) || f.Locals[x] != callee.Locals[i] {
+					addErr(errs, "\(where): OCall arg \(i) type mismatch")
+				}
+			}
+		}
+		if ins.D >= 0 {
+			if !validLocal(f, ins.D) || f.Locals[ins.D] != callee.Result {
+				addErr(errs, "\(where): OCall dest type mismatch")
+			}
+		}
+		if callee.Fails.Len() > 0 {
+			if ins.B < 0 {
+				addErr(errs, "\(where): fallible OCall missing failure label")
+			} else {
+				checkLabelRef(f.Name, pc, ins.B, at, errs)
+				if !validLocal(f, ins.C) {
+					addErr(errs, "\(where): fallible OCall invalid failure local")
+				} else {
+					let ct = tab.Types[f.Locals[ins.C]]
+					if ct.Kind != mir.KUnion || ct.Variants.Len() != callee.Fails.Len() {
+						addErr(errs, "\(where): fallible OCall failure local is not matching union")
+					}
+				}
+			}
+		} else if ins.B >= 0 {
+			addErr(errs, "\(where): infallible OCall has failure label")
+		}
+		return
+	}
+	if op == mir.OExt {
+		for x in ins.Xs {
+			if !validLocal(f, x) {
+				addErr(errs, "\(where): OExt invalid arg local")
+			}
+		}
+		if ins.D >= 0 && !validLocal(f, ins.D) {
+			addErr(errs, "\(where): OExt invalid dest local")
+		}
+		if ins.S == "concat" {
+			if ins.Xs.Len() != 2 || !validLocal(f, ins.D) || tab.Types[f.Locals[ins.D]].Kind != mir.KSlice || f.Locals[ins.Xs[0]] != f.Locals[ins.D] || f.Locals[ins.Xs[1]] != f.Locals[ins.D] {
+				addErr(errs, "\(where): OExt concat type mismatch")
+			}
+		} else if ins.S == "itoa" || ins.S == "utoa" || ins.S == "btoa" {
+			if ins.Xs.Len() != 1 || !validLocal(f, ins.D) || f.Locals[ins.D] != mir.TString {
+				addErr(errs, "\(where): OExt \(ins.S) type mismatch")
+			}
+		} else if ins.S == "print" || ins.S == "println" {
+			if ins.Xs.Len() != 1 || f.Locals[ins.Xs[0]] != mir.TString {
+				addErr(errs, "\(where): OExt \(ins.S) expects string")
+			}
+		} else {
+			addErr(errs, "\(where): unknown OExt \(ins.S)")
+		}
+		return
+	}
+	if !validLocal(f, ins.D) {
+		addErr(errs, "\(where): op \(op) invalid dest local \(ins.D)")
+		return
+	}
+	let dty = f.Locals[ins.D]
+	let dt = tab.Types[dty]
+	if op == mir.OConst {
+		if dt.Kind != mir.KBool && !isIntKind(dt.Kind) && dt.Kind != mir.KFloat {
+			addErr(errs, "\(where): OConst dest is not scalar")
+		} else if dt.Kind != mir.KFloat && wrapForType(tab, dty, ins.K) != ins.K {
+			addErr(errs, "\(where): OConst value \(ins.K) out of range for \(dt.Name)")
+		}
+		return
+	}
+	if op == mir.OStr {
+		if dty != mir.TString || ins.A < 0 || ins.A >= p.Strs.Len() {
+			addErr(errs, "\(where): OStr invalid dest or string index")
+		}
+		return
+	}
+	if op == mir.OMove {
+		if !validLocal(f, ins.A) || f.Locals[ins.A] != dty {
+			addErr(errs, "\(where): OMove type mismatch")
+		}
+		return
+	}
+	if op == mir.OBin {
+		if !validLocal(f, ins.A) || !validLocal(f, ins.B) || f.Locals[ins.A] != f.Locals[ins.B] {
+			addErr(errs, "\(where): OBin operand type mismatch")
+			return
+		}
+		if ins.C < mir.BAdd || ins.C > mir.BGe {
+			addErr(errs, "\(where): OBin unknown op \(ins.C)")
+			return
+		}
+		let aty = f.Locals[ins.A]
+		let ak = tab.Types[aty].Kind
+		let isCmp = ins.C >= mir.BEq && ins.C <= mir.BGe
+		if isCmp {
+			if dty != mir.TBool {
+				addErr(errs, "\(where): OBin compare dest must be bool")
+			}
+			if (ak == mir.KRecord || ak == mir.KTuple || ak == mir.KUnion) && ins.C != mir.BEq && ins.C != mir.BNe {
+				addErr(errs, "\(where): OBin ordered compare on aggregate")
+			}
+		} else {
+			if dty != aty {
+				addErr(errs, "\(where): OBin arithmetic dest type mismatch")
+			}
+			if ak == mir.KString && ins.C != mir.BAdd {
+				addErr(errs, "\(where): OBin invalid string op \(ins.C)")
+			}
+			if ak == mir.KFloat && ins.C > mir.BDiv {
+				addErr(errs, "\(where): OBin invalid float op \(ins.C)")
+			}
+		}
+		return
+	}
+	if op == mir.OUn {
+		if !validLocal(f, ins.A) || f.Locals[ins.A] != dty {
+			addErr(errs, "\(where): OUn operand type mismatch")
+			return
+		}
+		if ins.C == mir.UNot && dt.Kind != mir.KBool {
+			addErr(errs, "\(where): UNot requires bool")
+		} else if ins.C == mir.UNeg && !isIntKind(dt.Kind) && dt.Kind != mir.KFloat {
+			addErr(errs, "\(where): UNeg requires numeric type")
+		} else if ins.C == mir.UCompl && !isIntKind(dt.Kind) {
+			addErr(errs, "\(where): UCompl requires integer type")
+		} else if ins.C < mir.UNeg || ins.C > mir.UCompl {
+			addErr(errs, "\(where): OUn unknown op \(ins.C)")
+		}
+		return
+	}
+	if op == mir.OConv {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OConv invalid operand")
+			return
+		}
+		let fk = tab.Types[f.Locals[ins.A]].Kind
+		let ok = (isIntKind(fk) && (isIntKind(dt.Kind) || dt.Kind == mir.KFloat || dt.Kind == mir.KString)) || (fk == mir.KFloat && (dt.Kind == mir.KFloat || isIntKind(dt.Kind))) || (fk == mir.KBool && isIntKind(dt.Kind))
+		if !ok {
+			addErr(errs, "\(where): OConv unsupported conversion")
+		}
+		return
+	}
+	if op == mir.ORec {
+		if (dt.Kind != mir.KRecord && dt.Kind != mir.KTuple) || ins.Xs.Len() != dt.Fields.Len() {
+			addErr(errs, "\(where): ORec field count or dest kind mismatch")
+			return
+		}
+		for i, x in ins.Xs {
+			if !validLocal(f, x) || f.Locals[x] != dt.Fields[i].T {
+				addErr(errs, "\(where): ORec field \(i) type mismatch")
+			}
+		}
+		return
+	}
+	if op == mir.OField {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OField invalid record")
+			return
+		}
+		let rt = tab.Types[f.Locals[ins.A]]
+		if (rt.Kind != mir.KRecord && rt.Kind != mir.KTuple) || ins.B < 0 || ins.B >= rt.Fields.Len() || rt.Fields[ins.B].T != dty {
+			addErr(errs, "\(where): OField index or type mismatch")
+		}
+		return
+	}
+	if op == mir.OSetField {
+		if (dt.Kind != mir.KRecord && dt.Kind != mir.KTuple) || ins.B < 0 || ins.B >= dt.Fields.Len() || !validLocal(f, ins.A) || f.Locals[ins.A] != dt.Fields[ins.B].T {
+			addErr(errs, "\(where): OSetField mismatch")
+		}
+		return
+	}
+	if op == mir.OVariant {
+		if dt.Kind != mir.KUnion || ins.B < 0 || ins.B >= dt.Variants.Len() || !validLocal(f, ins.A) || f.Locals[ins.A] != dt.Variants[ins.B] {
+			addErr(errs, "\(where): OVariant mismatch")
+		}
+		return
+	}
+	if op == mir.OTag {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KUnion || dty != mir.TInt {
+			addErr(errs, "\(where): OTag mismatch")
+		}
+		return
+	}
+	if op == mir.OPayload {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KUnion || !slices.Contains(tab.Types[f.Locals[ins.A]].Variants, dty) {
+			addErr(errs, "\(where): OPayload mismatch")
+		}
+		return
+	}
+	if op == mir.OSlice {
+		if dt.Kind != mir.KSlice {
+			addErr(errs, "\(where): OSlice dest must be slice")
+			return
+		}
+		for x in ins.Xs {
+			if !validLocal(f, x) || f.Locals[x] != dt.Elem {
+				addErr(errs, "\(where): OSlice element type mismatch")
+			}
+		}
+		return
+	}
+	if op == mir.OIndex {
+		if !validLocal(f, ins.A) || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
+			addErr(errs, "\(where): OIndex invalid operand")
+			return
+		}
+		let seqTy = tab.Types[f.Locals[ins.A]]
+		if seqTy.Kind == mir.KSlice {
+			if dty != seqTy.Elem {
+				addErr(errs, "\(where): OIndex slice element mismatch")
+			}
+		} else if seqTy.Kind == mir.KString {
+			if dt.Kind != mir.KUint || dt.Width != 1 {
+				addErr(errs, "\(where): OIndex string dest must be uint8")
+			}
+		} else {
+			addErr(errs, "\(where): OIndex on non-sequence")
+		}
+		return
+	}
+	if op == mir.OSetIndex {
+		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != dt.Elem || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
+			addErr(errs, "\(where): OSetIndex mismatch")
+		}
+		return
+	}
+	if op == mir.OLen {
+		if !validLocal(f, ins.A) || dty != mir.TInt {
+			addErr(errs, "\(where): OLen mismatch")
+			return
+		}
+		let ak = tab.Types[f.Locals[ins.A]].Kind
+		if ak != mir.KSlice && ak != mir.KString && ak != mir.KMap {
+			addErr(errs, "\(where): OLen on unsupported kind")
+		}
+		return
+	}
+	if op == mir.OAppend {
+		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != dt.Elem {
+			addErr(errs, "\(where): OAppend mismatch")
+		}
+		return
+	}
+	if op == mir.OSub {
+		if !validLocal(f, ins.A) || f.Locals[ins.A] != dty || (dt.Kind != mir.KSlice && dt.Kind != mir.KString) {
+			addErr(errs, "\(where): OSub target mismatch")
+		}
+		if ins.B >= 0 && (!validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt) {
+			addErr(errs, "\(where): OSub lo must be int")
+		}
+		if ins.C >= 0 && (!validLocal(f, ins.C) || f.Locals[ins.C] != mir.TInt) {
+			addErr(errs, "\(where): OSub hi must be int")
+		}
+		return
+	}
+	if op == mir.OMapLit {
+		if dt.Kind != mir.KMap || ins.Xs.Len()%2 != 0 {
+			addErr(errs, "\(where): OMapLit mismatch")
+			return
+		}
+		let mut i = 0
+		for i+1 < ins.Xs.Len() {
+			if !validLocal(f, ins.Xs[i]) || f.Locals[ins.Xs[i]] != dt.Elem || !validLocal(f, ins.Xs[i+1]) || f.Locals[ins.Xs[i+1]] != dt.Value {
+				addErr(errs, "\(where): OMapLit pair type mismatch")
+			}
+			i = i + 2
+		}
+		return
+	}
+	if op == mir.OMapHas {
+		if dty != mir.TBool || !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KMap || !validLocal(f, ins.B) || f.Locals[ins.B] != tab.Types[f.Locals[ins.A]].Elem {
+			addErr(errs, "\(where): OMapHas mismatch")
+		}
+		return
+	}
+	if op == mir.OMapGet {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KMap || !validLocal(f, ins.B) || f.Locals[ins.B] != tab.Types[f.Locals[ins.A]].Elem || dty != tab.Types[f.Locals[ins.A]].Value {
+			addErr(errs, "\(where): OMapGet mismatch")
+		}
+		return
+	}
+	if op == mir.OMapPut {
+		if dt.Kind != mir.KMap || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != dt.Elem || !validLocal(f, ins.C) || f.Locals[ins.C] != dt.Value {
+			addErr(errs, "\(where): OMapPut mismatch")
+		}
+		return
+	}
+	if op == mir.OMapDelete {
+		if dt.Kind != mir.KMap || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != dt.Elem {
+			addErr(errs, "\(where): OMapDelete mismatch")
+		}
+		return
+	}
+	if op == mir.OMapNext {
+		if dty != mir.TInt || !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KMap || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
+			addErr(errs, "\(where): OMapNext mismatch")
+		}
+		return
+	}
+	if op == mir.OMapKeyAt {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KMap || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt || dty != tab.Types[f.Locals[ins.A]].Elem {
+			addErr(errs, "\(where): OMapKeyAt mismatch")
+		}
+		return
+	}
+	if op == mir.OMapValAt {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KMap || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt || dty != tab.Types[f.Locals[ins.A]].Value {
+			addErr(errs, "\(where): OMapValAt mismatch")
+		}
+		return
+	}
+	if op == mir.OSliceRepeat || op == mir.OSliceGrow {
+		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
+			addErr(errs, "\(where): slice repeat/grow mismatch")
+		}
+		return
+	}
+	if op == mir.OSliceClone {
+		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != dty {
+			addErr(errs, "\(where): OSliceClone mismatch")
+		}
+		return
+	}
+	if op == mir.OSliceMake {
+		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != mir.TInt {
+			addErr(errs, "\(where): OSliceMake mismatch")
+		}
+		return
+	}
+	if op == mir.OSliceTakeAt {
+		if dt.Kind != mir.KTuple || dt.Fields.Len() != 2 || !validLocal(f, ins.A) || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
+			addErr(errs, "\(where): OSliceTakeAt mismatch")
+			return
+		}
+		let st = tab.Types[f.Locals[ins.A]]
+		if st.Kind != mir.KSlice || dt.Fields[0].T != st.Elem || dt.Fields[1].T != f.Locals[ins.A] {
+			addErr(errs, "\(where): OSliceTakeAt tuple mismatch")
+		}
+		return
+	}
+	if op == mir.OStringBytes {
+		if !isByteSliceType(tab, dty) || !validLocal(f, ins.A) || f.Locals[ins.A] != mir.TString {
+			addErr(errs, "\(where): OStringBytes mismatch")
+		}
+		return
+	}
+	if op == mir.OBytesText {
+		if dty != mir.TString || !validLocal(f, ins.A) || !isByteSliceType(tab, f.Locals[ins.A]) {
+			addErr(errs, "\(where): OBytesText mismatch")
+		}
+		return
+	}
+	if op == mir.OBytesAppendStr {
+		if !isByteSliceType(tab, dty) || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TString {
+			addErr(errs, "\(where): OBytesAppendStr mismatch")
+		}
+		return
+	}
+	if op == mir.OBytesAppendFrom {
+		if !isByteSliceType(tab, dty) || !validLocal(f, ins.A) || f.Locals[ins.A] != dty || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt || !validLocal(f, ins.C) || f.Locals[ins.C] != mir.TInt {
+			addErr(errs, "\(where): OBytesAppendFrom mismatch")
+		}
+		return
+	}
+	addErr(errs, "\(where): unknown op \(op)")
+}
+
+func bitsWords(n int) int {
+	(n + 63) / 64
+}
+
+func bitGet(bs []uint64, i int) bool {
+	(bs[i/64] & (uint64(1) << uint64(i%64))) != uint64(0)
+}
+
+func bitSet(bs []uint64, i int) []uint64 {
+	let mut out = slices.Clone(bs)
+	out[i/64] = out[i/64] | (uint64(1) << uint64(i%64))
+	out
+}
+
+func bitClear(bs []uint64, i int) []uint64 {
+	let mut out = slices.Clone(bs)
+	out[i/64] = out[i/64] &^ (uint64(1) << uint64(i%64))
+	out
+}
+
+func bitOr(a []uint64, b []uint64) []uint64 {
+	let mut out = slices.Clone(a)
+	for i in 0..a.Len() {
+		out[i] = out[i] | b[i]
+	}
+	out
+}
+
+func bitEq(a []uint64, b []uint64) bool {
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+type initState { seen []bool, sets [][]uint64 }
+
+func mergeInitBits(st mut initState, tgt int, src []uint64) bool {
+	if tgt < 0 || tgt >= st.seen.Len() {
+		return false
+	}
+	if !st.seen[tgt] {
+		st.seen[tgt] = true
+		st.sets[tgt] = slices.Clone(src)
+		return true
+	}
+	let mut cur = st.sets[tgt]
+	let mut ch = false
+	for i in 0..src.Len() {
+		let next = cur[i] & src[i]
+		if next != cur[i] {
+			cur[i] = next
+			ch = true
+		}
+	}
+	if ch {
+		st.sets[tgt] = cur
+	}
+	ch
+}
+
+func checkDefiniteInit(f mir.Func, at []int, errs mut errBag) {
+	let nCode = f.Code.Len()
+	let nLoc = f.Locals.Len()
+	if nCode == 0 {
+		if f.Result != mir.TUnit {
+			addErr(errs, "\(f.Name): empty code in non-unit func")
+		}
+		return
+	}
+	let w = bitsWords(nLoc)
+	let zero = []uint64{uint64(0)}.Repeat(w)
+	let mut sets = [][]uint64{}
+	for _ in 0..nCode {
+		sets = sets.Append(zero)
+	}
+	let mut entrySet = slices.Clone(zero)
+	for i in 0..f.Params {
+		entrySet = bitSet(entrySet, i)
+	}
+	let mut st = initState{seen: []bool{false}.Repeat(nCode), sets: sets}
+	st.seen[0] = true
+	st.sets[0] = entrySet
+
+	let mut changed = true
+	for changed {
+		changed = false
+		for pc in 0..nCode {
+			if !st.seen[pc] {
+				continue
+			}
+			let ins = f.Code[pc]
+			let op = ins.Op
+			let mut outSet = st.sets[pc]
+			if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < nLoc {
+				outSet = bitSet(outSet, ins.D)
+			}
+			if op == mir.OJump {
+				if mergeInitBits(&st, at[ins.A], outSet) {
+					changed = true
+				}
+			} else if op == mir.OBranch {
+				if mergeInitBits(&st, at[ins.B], outSet) {
+					changed = true
+				}
+				if mergeInitBits(&st, at[ins.C], outSet) {
+					changed = true
+				}
+			} else if op == mir.ORet || op == mir.OFail || op == mir.ODefect {
+			} else {
+				if op == mir.OCall && ins.B >= 0 {
+					let mut failSet = st.sets[pc]
+					if ins.C >= 0 && ins.C < nLoc {
+						failSet = bitSet(failSet, ins.C)
+					}
+					if mergeInitBits(&st, at[ins.B], failSet) {
+						changed = true
+					}
+				}
+				if pc+1 < nCode {
+					if mergeInitBits(&st, pc+1, outSet) {
+						changed = true
+					}
+				} else if f.Result != mir.TUnit {
+					addErr(errs, "\(f.Name)@\(pc): control falls off end of non-unit func")
+				}
+			}
+		}
+	}
+
+	for pc in 0..nCode {
+		if !st.seen[pc] {
+			continue
+		}
+		let ins = f.Code[pc]
+		for r in insReads(ins) {
+			if r >= 0 && r < nLoc && !bitGet(st.sets[pc], r) {
+				addErr(errs, "\(f.Name)@\(pc): local v\(r) read before definite init")
+			}
+		}
+	}
+}
+
+func verifyFunc(p mir.Program, fi int) []string {
+	let f = p.Funcs[fi]
+	let tab = p.Types
+	let mut bag = errBag{[]string{}}
+	if f.Params < 0 || f.Params > f.Locals.Len() {
+		addErr(&bag, "\(f.Name): invalid param count \(f.Params)")
+		return bag.items
+	}
+	if !validType(tab, f.Result) {
+		addErr(&bag, "\(f.Name): invalid result type \(f.Result)")
+	}
+	for i, ty in f.Locals {
+		if !validType(tab, ty) {
+			addErr(&bag, "\(f.Name): local v\(i) has invalid type \(ty)")
+		}
+	}
+	for i, ty in f.Fails {
+		if !validType(tab, ty) {
+			addErr(&bag, "\(f.Name): fail \(i) has invalid type \(ty)")
+		}
+	}
+	let (at, lErrs) = labelTable(f)
+	for e in lErrs {
+		addErr(&bag, e)
+	}
+	if bag.items.Len() > 0 {
+		return bag.items
+	}
+	for pc in 0..f.Code.Len() {
+		checkInsTypes(p, fi, pc, at, &bag)
+	}
+	if bag.items.Len() == 0 {
+		checkDefiniteInit(f, at, &bag)
+	}
+	bag.items
+}
+
+// Verify checks structural well-formedness, type soundness, label integrity,
+// and definite initialization of every function in p. It returns an empty
+// slice when p is well-formed. (Used while compiler/nb2/mir has no verifier
+// of its own on main.)
+func Verify(p mir.Program) []string {
+	let mut errs = []string{}
+	if p.Funcs.Len() == 0 {
+		return []string{"program has no functions"}
+	}
+	if p.Entry < 0 || p.Entry >= p.Funcs.Len() {
+		return []string{"program entry \(p.Entry) out of range"}
+	}
+	for i, ty in p.Types.Types {
+		for fld in ty.Fields {
+			if !validType(p.Types, fld.T) {
+				errs = errs.Append("type \(i) field \(fld.Name) invalid type \(fld.T)")
+			}
+		}
+		for v in ty.Variants {
+			if !validType(p.Types, v) {
+				errs = errs.Append("type \(i) variant invalid type \(v)")
+			}
+		}
+		if ty.Kind == mir.KSlice && !validType(p.Types, ty.Elem) {
+			errs = errs.Append("type \(i) slice invalid elem \(ty.Elem)")
+		}
+		if ty.Kind == mir.KMap && (!validType(p.Types, ty.Elem) || !validType(p.Types, ty.Value)) {
+			errs = errs.Append("type \(i) map invalid key/value")
+		}
+	}
+	if errs.Len() > 0 {
+		return errs
+	}
+	for fi in 0..p.Funcs.Len() {
+		errs = errs.Concat(verifyFunc(p, fi))
+	}
+	errs
+}
+
+func livenessOfFunc(f mir.Func) LivenessInfo {
+	let nCode = f.Code.Len()
+	let nLoc = f.Locals.Len()
+	if nCode == 0 || nLoc == 0 {
+		return LivenessInfo{DeadLocals: 0, MaxDefUseDepth: 0, LiveAcrossCalls: 0}
+	}
+	let (at, _) = labelTable(f)
+	let mut reach = []bool{false}.Repeat(nCode)
+	let mut queue = []int{0}
+	reach[0] = true
+	let mut qi = 0
+	for qi < queue.Len() {
+		let pc = queue[qi]
+		qi = qi + 1
+		let ins = f.Code[pc]
+		let op = ins.Op
+		if op == mir.OJump {
+			let t = at[ins.A]
+			if t >= 0 && !reach[t] {
+				reach[t] = true
+				queue = queue.Append(t)
+			}
+		} else if op == mir.OBranch {
+			let t1 = at[ins.B]
+			let t2 = at[ins.C]
+			if t1 >= 0 && !reach[t1] {
+				reach[t1] = true
+				queue = queue.Append(t1)
+			}
+			if t2 >= 0 && !reach[t2] {
+				reach[t2] = true
+				queue = queue.Append(t2)
+			}
+		} else if op != mir.ORet && op != mir.OFail && op != mir.ODefect {
+			if op == mir.OCall && ins.B >= 0 {
+				let ft = at[ins.B]
+				if ft >= 0 && !reach[ft] {
+					reach[ft] = true
+					queue = queue.Append(ft)
+				}
+			}
+			if pc+1 < nCode && !reach[pc+1] {
+				reach[pc+1] = true
+				queue = queue.Append(pc + 1)
+			}
+		}
+	}
+
+	let mut defined = []bool{false}.Repeat(nLoc)
+	let skipAbiArgc = f.Name == "fuzz.main" && f.Params == 1 && f.Result == mir.TString
+	for i in 0..f.Params {
+		if !skipAbiArgc {
+			defined[i] = true
+		}
+	}
+	let mut reachesSink = []bool{false}.Repeat(nLoc)
+	for pc in 0..nCode {
+		if !reach[pc] {
+			continue
+		}
+		let ins = f.Code[pc]
+		let op = ins.Op
+		if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < nLoc {
+			defined[ins.D] = true
+		}
+		if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+			defined[ins.C] = true
+		}
+		if op == mir.ORet && ins.A >= 0 {
+			reachesSink[ins.A] = true
+		} else if op == mir.OFail && ins.A >= 0 {
+			reachesSink[ins.A] = true
+		} else if op == mir.OBranch && ins.A >= 0 {
+			reachesSink[ins.A] = true
+		} else if op == mir.OExt && (ins.S == "print" || ins.S == "println") {
+			for x in ins.Xs {
+				if x >= 0 && x < nLoc {
+					reachesSink[x] = true
+				}
+			}
+		}
+	}
+
+	let mut ch = true
+	for ch {
+		ch = false
+		let mut pc = nCode - 1
+		for pc >= 0 {
+			if reach[pc] {
+				let ins = f.Code[pc]
+				let op = ins.Op
+				let writesSink = (ins.D >= 0 && ins.D < nLoc && reachesSink[ins.D]) || (op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc && reachesSink[ins.C])
+				if writesSink {
+					for r in insReads(ins) {
+						if r >= 0 && r < nLoc && !reachesSink[r] {
+							reachesSink[r] = true
+							ch = true
+						}
+					}
+				}
+			}
+			pc = pc - 1
+		}
+	}
+
+	let mut dead = 0
+	for l in 0..nLoc {
+		if defined[l] && !reachesSink[l] {
+			dead = dead + 1
+		}
+	}
+
+	let mut depth = []int{0}.Repeat(nLoc)
+	for i in 0..f.Params {
+		depth[i] = 1
+	}
+	for pc in 0..nCode {
+		if !reach[pc] {
+			continue
+		}
+		let ins = f.Code[pc]
+		let op = ins.Op
+		if op == mir.OConst || op == mir.OStr {
+			if depth[ins.D] < 1 {
+				depth[ins.D] = 1
+			}
+		} else if op == mir.OMove {
+			if depth[ins.A]+1 > depth[ins.D] {
+				depth[ins.D] = depth[ins.A] + 1
+			}
+		} else if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < nLoc {
+			let mut mx = 0
+			for r in insReads(ins) {
+				if r != ins.D && r >= 0 && r < nLoc && depth[r] > mx {
+					mx = depth[r]
+				}
+			}
+			if mx+1 > depth[ins.D] {
+				depth[ins.D] = mx + 1
+			}
+		}
+	}
+	let mut maxD = 0
+	for l in 0..nLoc {
+		if reachesSink[l] && depth[l] > maxD {
+			maxD = depth[l]
+		}
+	}
+
+	let w = bitsWords(nLoc)
+	let zero = []uint64{uint64(0)}.Repeat(w)
+	let mut liveIn = [][]uint64{}
+	let mut liveOut = [][]uint64{}
+	for _ in 0..nCode {
+		liveIn = liveIn.Append(zero)
+		liveOut = liveOut.Append(zero)
+	}
+	let mut lch = true
+	for lch {
+		lch = false
+		let mut pc = nCode - 1
+		for pc >= 0 {
+			if !reach[pc] {
+				pc = pc - 1
+				continue
+			}
+			let ins = f.Code[pc]
+			let op = ins.Op
+			let mut outB = zero
+			if op == mir.OJump {
+				outB = bitOr(outB, liveIn[at[ins.A]])
+			} else if op == mir.OBranch {
+				outB = bitOr(outB, liveIn[at[ins.B]])
+				outB = bitOr(outB, liveIn[at[ins.C]])
+			} else if op != mir.ORet && op != mir.OFail && op != mir.ODefect {
+				if pc+1 < nCode {
+					outB = bitOr(outB, liveIn[pc+1])
+				}
+				if op == mir.OCall && ins.B >= 0 {
+					outB = bitOr(outB, liveIn[at[ins.B]])
+				}
+			}
+			let mut inB = outB
+			if op != mir.OLabel && !isTerminator(op) && op != mir.OSetField && op != mir.OSetIndex && ins.D >= 0 && ins.D < nLoc {
+				inB = bitClear(inB, ins.D)
+			}
+			if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+				inB = bitClear(inB, ins.C)
+			}
+			for r in insReads(ins) {
+				if r >= 0 && r < nLoc {
+					inB = bitSet(inB, r)
+				}
+			}
+			if !bitEq(liveOut[pc], outB) || !bitEq(liveIn[pc], inB) {
+				liveOut[pc] = outB
+				liveIn[pc] = inB
+				lch = true
+			}
+			pc = pc - 1
+		}
+	}
+
+	let mut across = 0
+	for pc in 0..nCode {
+		if !reach[pc] || f.Code[pc].Op != mir.OCall {
+			continue
+		}
+		let ins = f.Code[pc]
+		for l in 0..nLoc {
+			if l != ins.D && l != ins.C && bitGet(liveIn[pc], l) && bitGet(liveOut[pc], l) {
+				across = across + 1
+			}
+		}
+	}
+	LivenessInfo{DeadLocals: dead, MaxDefUseDepth: maxD, LiveAcrossCalls: across}
+}
+
+// LivenessStats measures CLIR's three liveness rules across all functions of p.
+func LivenessStats(p mir.Program) LivenessInfo {
+	let mut dead = 0
+	let mut maxD = 0
+	let mut across = 0
+	for f in p.Funcs {
+		let st = livenessOfFunc(f)
+		dead = dead + st.DeadLocals
+		if st.MaxDefUseDepth > maxD {
+			maxD = st.MaxDefUseDepth
+		}
+		across = across + st.LiveAcrossCalls
+	}
+	LivenessInfo{DeadLocals: dead, MaxDefUseDepth: maxD, LiveAcrossCalls: across}
+}
+
+// VerifyRejectsBrokenPrograms: Verify accepts a freshly generated program and
+// rejects type mismatches, undefined labels, and reads of uninitialized locals.
+law VerifyRejectsBrokenPrograms() {
+	let p = Gen(7, 4)
+	if Verify(p).Len() != 0 {
+		return false
+	}
+	let mut fBadLbl = p.Funcs[p.Entry]
+	let mut c1 = slices.Clone(fBadLbl.Code)
+	c1[c1.Len()-1] = insOf(mir.OJump, -1, 999, -1, -1)
+	fBadLbl.Code = c1
+	let mut fs1 = slices.Clone(p.Funcs)
+	fs1[p.Entry] = fBadLbl
+	let pBadLbl = mir.Program{..p, Funcs: fs1}
+
+	let mut fBadType = p.Funcs[p.Entry]
+	let mut locs2 = slices.Clone(fBadType.Locals)
+	let sLoc = locs2.Len()
+	locs2 = locs2.Append(mir.TString)
+	let mut c2 = []mir.Ins{insOf(mir.OMove, sLoc, 0, -1, -1)}
+	c2 = c2.Concat(fBadType.Code)
+	fBadType.Locals = locs2
+	fBadType.Code = c2
+	let mut fs2 = slices.Clone(p.Funcs)
+	fs2[p.Entry] = fBadType
+	let pBadType = mir.Program{..p, Funcs: fs2}
+
+	let mut fUninit = p.Funcs[p.Entry]
+	let mut locs3 = slices.Clone(fUninit.Locals)
+	let uLoc = locs3.Len()
+	locs3 = locs3.Append(mir.TInt)
+	let mut c3 = []mir.Ins{insOf(mir.OBin, uLoc, uLoc, uLoc, mir.BAdd)}
+	c3 = c3.Concat(fUninit.Code)
+	fUninit.Locals = locs3
+	fUninit.Code = c3
+	let mut fs3 = slices.Clone(p.Funcs)
+	fs3[p.Entry] = fUninit
+	let pUninit = mir.Program{..p, Funcs: fs3}
+
+	Verify(pBadLbl).Len() > 0 && Verify(pBadType).Len() > 0 && Verify(pUninit).Len() > 0
+}

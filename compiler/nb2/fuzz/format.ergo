@@ -1,0 +1,357 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import strings
+
+// RRefused marks an Outcome where a route refused to compile or execute the
+// program (never counted as agreement).
+let RRefused = 3
+
+// Outcome is the observable result of running a mir.Program through a route
+// (either the reference interpreter or a native emitter).
+type Outcome { Kind int, Value string, Fail int, Msg string, Out string }
+
+// SameOutcome reports whether two judged runs observed the same result kind,
+// value, failure index, defect message, and standard output. A refused
+// Outcome never compares equal to anything.
+func SameOutcome(a Outcome, b Outcome) bool {
+	a.Kind != RRefused && b.Kind != RRefused && a.Kind == b.Kind && a.Value == b.Value && a.Fail == b.Fail && a.Msg == b.Msg && a.Out == b.Out
+}
+
+// IsNamedDefect reports whether a defect message is a named runtime defect
+// (prefixed "panic: ") rather than an internal interpreter error or step
+// budget exhaustion.
+func IsNamedDefect(msg string) bool {
+	strings.HasPrefix(msg, "panic: ")
+}
+
+// FormatOutcome formats an Outcome as a single readable line.
+func FormatOutcome(o Outcome) string {
+	let outSuffix = if o.Out == "" { "" } else { " stdout=\(o.Out)" }
+	if o.Kind == RRefused {
+		return "refused(\(o.Msg))"
+	}
+	if o.Kind == interp.RValue {
+		return "value(\(o.Value))\(outSuffix)"
+	}
+	if o.Kind == interp.RFail {
+		return "fail(\(o.Fail), \(o.Value))\(outSuffix)"
+	}
+	"defect(\(o.Msg))\(outSuffix)"
+}
+
+func formatVal(tab mir.Table, ty int, v interp.V) string {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return "\(v.N)"
+	}
+	let tt = tab.Types[ty]
+	if tt.Kind == mir.KUnit {
+		return "()"
+	}
+	if tt.Kind == mir.KBool {
+		return if v.N != 0 { "true" } else { "false" }
+	}
+	if tt.Kind == mir.KInt {
+		return "\(v.N)"
+	}
+	if tt.Kind == mir.KUint {
+		if tt.Width == 8 {
+			return "\(uint64(v.N))"
+		}
+		return "\(v.N)"
+	}
+	if tt.Kind == mir.KFloat {
+		if v.F != v.F {
+			return "NaN"
+		}
+		return "\(v.F)"
+	}
+	if tt.Kind == mir.KString {
+		return "\"\(v.S)\""
+	}
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KTuple {
+		let mut parts = []string{}
+		for i, f in tt.Fields {
+			if i < v.Xs.Len() {
+				parts = parts.Append(f.Name + ":" + formatVal(tab, f.T, v.Xs[i]))
+			}
+		}
+		return tt.Name + "{" + strings.Join(parts, ", ") + "}"
+	}
+	if tt.Kind == mir.KUnion {
+		let pay = if v.N >= 0 && v.N < tt.Variants.Len() && v.Xs.Len() > 0 { formatVal(tab, tt.Variants[v.N], v.Xs[0]) } else { "?" }
+		return "tag\(v.N)(\(pay))"
+	}
+	if tt.Kind == mir.KSlice {
+		let mut parts = []string{}
+		for x in v.Xs {
+			parts = parts.Append(formatVal(tab, tt.Elem, x))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	if tt.Kind == mir.KMap {
+		let mut parts = []string{}
+		for e in v.Xs {
+			if e.Xs.Len() >= 2 {
+				parts = parts.Append(formatVal(tab, tt.Elem, e.Xs[0]) + ":" + formatVal(tab, tt.Value, e.Xs[1]))
+			}
+		}
+		return "map{" + strings.Join(parts, ", ") + "}"
+	}
+	"\(v.N)"
+}
+
+// RunInterp executes p's entry function on compiler/nb2/interp with a generous
+// step budget (passing argc=1 when the entry takes one parameter, matching
+// compiler/nb2/emit's C-ABI entry) and returns its canonical Outcome.
+func RunInterp(p mir.Program) Outcome {
+	let mut m = interp.New(p, 200000)
+	let f = p.Funcs[p.Entry]
+	let args = if f.Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
+	let r = interp.Call(&m, p.Entry, args)
+	let out = m.Out.String()
+	if r.Kind == interp.RValue {
+		return Outcome{Kind: interp.RValue, Value: formatVal(p.Types, f.Result, r.V), Fail: -1, Msg: "", Out: out}
+	}
+	if r.Kind == interp.RFail {
+		let fty = if r.Fail >= 0 && r.Fail < f.Fails.Len() { f.Fails[r.Fail] } else { -1 }
+		return Outcome{Kind: interp.RFail, Value: formatVal(p.Types, fty, r.V), Fail: r.Fail, Msg: "", Out: out}
+	}
+	Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: r.Msg, Out: out}
+}
+
+func binName(op int) string {
+	if op == mir.BAdd {
+		"add"
+	} else if op == mir.BSub {
+		"sub"
+	} else if op == mir.BMul {
+		"mul"
+	} else if op == mir.BDiv {
+		"div"
+	} else if op == mir.BRem {
+		"rem"
+	} else if op == mir.BAnd {
+		"and"
+	} else if op == mir.BOr {
+		"or"
+	} else if op == mir.BXor {
+		"xor"
+	} else if op == mir.BShl {
+		"shl"
+	} else if op == mir.BShr {
+		"shr"
+	} else if op == mir.BAndNot {
+		"andnot"
+	} else if op == mir.BEq {
+		"eq"
+	} else if op == mir.BNe {
+		"ne"
+	} else if op == mir.BLt {
+		"lt"
+	} else if op == mir.BLe {
+		"le"
+	} else if op == mir.BGt {
+		"gt"
+	} else if op == mir.BGe {
+		"ge"
+	} else {
+		"bin\(op)"
+	}
+}
+
+func unName(op int) string {
+	if op == mir.UNeg {
+		"neg"
+	} else if op == mir.UNot {
+		"not"
+	} else if op == mir.UCompl {
+		"compl"
+	} else {
+		"un\(op)"
+	}
+}
+
+func typeName(tab mir.Table, ty int) string {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return "t\(ty)"
+	}
+	tab.Types[ty].Name
+}
+
+func fmtLocs(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("v\(x)")
+	}
+	strings.Join(parts, ", ")
+}
+
+func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
+	let op = ins.Op
+	let tab = p.Types
+	if op == mir.OLabel {
+		return "L\(ins.A):"
+	}
+	if op == mir.OJump {
+		return "  jump L\(ins.A)"
+	}
+	if op == mir.OBranch {
+		return "  branch v\(ins.A) ? L\(ins.B) : L\(ins.C)"
+	}
+	if op == mir.ORet {
+		return if ins.A >= 0 { "  ret v\(ins.A)" } else { "  ret" }
+	}
+	if op == mir.OFail {
+		return "  fail[\(ins.B)] v\(ins.A)"
+	}
+	if op == mir.ODefect {
+		let s = if ins.A >= 0 && ins.A < p.Strs.Len() { p.Strs[ins.A] } else { "?" }
+		return "  defect \"\(s)\""
+	}
+	if op == mir.OCall {
+		let callee = if ins.A >= 0 && ins.A < p.Funcs.Len() { p.Funcs[ins.A].Name } else { "f\(ins.A)" }
+		let lhs = if ins.D >= 0 { "v\(ins.D):\(typeName(tab, f.Locals[ins.D])) = " } else { "" }
+		let failPart = if ins.B >= 0 { " ! L\(ins.B)(v\(ins.C))" } else { "" }
+		return "  \(lhs)call \(callee)(\(fmtLocs(ins.Xs)))\(failPart)"
+	}
+	if op == mir.OExt {
+		let lhs = if ins.D >= 0 { "v\(ins.D):\(typeName(tab, f.Locals[ins.D])) = " } else { "" }
+		return "  \(lhs)ext \(ins.S)(\(fmtLocs(ins.Xs)))"
+	}
+	let dty = if ins.D >= 0 && ins.D < f.Locals.Len() { typeName(tab, f.Locals[ins.D]) } else { "?" }
+	let lhs = "  v\(ins.D):\(dty) = "
+	if op == mir.OConst {
+		let isF = ins.D >= 0 && ins.D < f.Locals.Len() && tab.Types[f.Locals[ins.D]].Kind == mir.KFloat
+		return if isF { "\(lhs)const \(ins.F)" } else { "\(lhs)const \(ins.K)" }
+	}
+	if op == mir.OStr {
+		let s = if ins.A >= 0 && ins.A < p.Strs.Len() { p.Strs[ins.A] } else { "?" }
+		return "\(lhs)str \"\(s)\""
+	}
+	if op == mir.OMove {
+		return "\(lhs)move v\(ins.A)"
+	}
+	if op == mir.OBin {
+		return "\(lhs)\(binName(ins.C)) v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OUn {
+		return "\(lhs)\(unName(ins.C)) v\(ins.A)"
+	}
+	if op == mir.OConv {
+		return "\(lhs)conv v\(ins.A)"
+	}
+	if op == mir.ORec {
+		return "\(lhs)rec(\(fmtLocs(ins.Xs)))"
+	}
+	if op == mir.OField {
+		return "\(lhs)field v\(ins.A).\(ins.B)"
+	}
+	if op == mir.OSetField {
+		return "  setfield v\(ins.D).\(ins.B) = v\(ins.A)"
+	}
+	if op == mir.OVariant {
+		return "\(lhs)variant[\(ins.B)] v\(ins.A)"
+	}
+	if op == mir.OTag {
+		return "\(lhs)tag v\(ins.A)"
+	}
+	if op == mir.OPayload {
+		return "\(lhs)payload v\(ins.A)"
+	}
+	if op == mir.OSlice {
+		return "\(lhs)slice[\(fmtLocs(ins.Xs))]"
+	}
+	if op == mir.OIndex {
+		return "\(lhs)index v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OSetIndex {
+		return "  setindex v\(ins.D)[v\(ins.B)] = v\(ins.A)"
+	}
+	if op == mir.OLen {
+		return "\(lhs)len v\(ins.A)"
+	}
+	if op == mir.OAppend {
+		return "\(lhs)append v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OSub {
+		let lo = if ins.B >= 0 { "v\(ins.B)" } else { "" }
+		let hi = if ins.C >= 0 { "v\(ins.C)" } else { "" }
+		return "\(lhs)sub v\(ins.A)[\(lo):\(hi)]"
+	}
+	if op == mir.OMapLit {
+		return "\(lhs)maplit(\(fmtLocs(ins.Xs)))"
+	}
+	if op == mir.OMapHas {
+		return "\(lhs)maphas v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OMapGet {
+		return "\(lhs)mapget v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OMapPut {
+		return "\(lhs)mapput v\(ins.A)[v\(ins.B)] = v\(ins.C)"
+	}
+	if op == mir.OMapDelete {
+		return "\(lhs)mapdel v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OMapNext {
+		return "\(lhs)mapnext v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OMapKeyAt {
+		return "\(lhs)mapkeyat v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OMapValAt {
+		return "\(lhs)mapvalat v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OSliceRepeat {
+		return "\(lhs)slicerepeat v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OSliceClone {
+		return "\(lhs)sliceclone v\(ins.A)"
+	}
+	if op == mir.OSliceMake {
+		return "\(lhs)slicemake v\(ins.A)"
+	}
+	if op == mir.OSliceTakeAt {
+		return "\(lhs)slicetakeat v\(ins.A)[v\(ins.B)]"
+	}
+	if op == mir.OStringBytes {
+		return "\(lhs)strbytes v\(ins.A)"
+	}
+	if op == mir.OBytesText {
+		return "\(lhs)bytestext v\(ins.A)"
+	}
+	if op == mir.OBytesAppendStr {
+		return "\(lhs)bytesappstr v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OBytesAppendFrom {
+		return "\(lhs)bytesappfrom v\(ins.A), v\(ins.B), v\(ins.C)"
+	}
+	if op == mir.OSliceGrow {
+		return "\(lhs)slicegrow v\(ins.A), v\(ins.B)"
+	}
+	"\(lhs)op\(op) \(ins.A), \(ins.B), \(ins.C)"
+}
+
+// Format prints p as human-readable MIR text (functions, signatures, labels,
+// and typed instructions) for failure reports and replay debugging.
+func Format(p mir.Program) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("entry: \(p.Entry)\n")
+	for fi, f in p.Funcs {
+		let mut ps = []string{}
+		for i in 0..f.Params {
+			ps = ps.Append("v\(i):\(typeName(p.Types, f.Locals[i]))")
+		}
+		let mut failNames = []string{}
+		for ft in f.Fails {
+			failNames = failNames.Append(typeName(p.Types, ft))
+		}
+		let failStr = if failNames.Len() > 0 { " fails " + strings.Join(failNames, "|") } else { "" }
+		b.WriteString("func[\(fi)] \(f.Name)(\(strings.Join(ps, ", "))) \(typeName(p.Types, f.Result))\(failStr) {\n")
+		for ins in f.Code {
+			b.WriteString(fmtIns(p, f, ins) + "\n")
+		}
+		b.WriteString("}\n")
+	}
+	b.String()
+}

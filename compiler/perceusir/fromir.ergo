@@ -1,7 +1,8 @@
 import compiler/ir
+import compiler/perceus
 import slices
 
-// NotLowered is a compiler/ir row FromIR does not lower into a Program: the
+// NotLowered is a compiler/ir row FromIR does not lower into a perceus.Program: the
 // row's id (0 for the function itself), its kind's name, and why. FromIR
 // never skips a row it cannot lower.
 type NotLowered {
@@ -18,7 +19,7 @@ type irLower {
 	body      ir.Body,
 	kinds     []uint8,
 	tags      []uint32,
-	b         Builder,
+	b         perceus.Builder,
 	cur       uint32,
 	vals      []uint32,
 	loopHead  []uint32,
@@ -31,21 +32,21 @@ let scalarTypes = []string{
 	"uintptr", "float32", "float64", "complex64", "complex128", "byte", "rune",
 }
 
-// KindOfGoType is the storage class of a value of Go type t: ValScalar for a
-// basic numeric or boolean type, ValRC for every other type.
+// KindOfGoType is the storage class of a value of Go type t: perceus.ValScalar for a
+// basic numeric or boolean type, perceus.ValRC for every other type.
 func KindOfGoType(t string) uint8 {
 	for s in scalarTypes {
 		if s == t {
-			return ValScalar
+			return perceus.ValScalar
 		}
 	}
-	ValRC
+	perceus.ValRC
 }
 
-func specOfLocal(lw irLower, local int) ValueSpec {
+func specOfLocal(lw irLower, local int) perceus.ValueSpec {
 	let k = lw.kinds[local]
-	let size = if k == ValScalar { uint32(0) } else { uint32(16) }
-	ValueSpec{Kind: k, TypeTag: lw.tags[local], Size: size}
+	let size = if k == perceus.ValScalar { uint32(0) } else { uint32(16) }
+	perceus.ValueSpec{Kind: k, TypeTag: lw.tags[local], Size: size}
 }
 
 func rowKind(lw irLower, id uint32) string fails NotLowered {
@@ -101,52 +102,52 @@ func localOf(lw irLower, id uint32, w uint32) int fails NotLowered {
 
 func zeroOf(lw mut irLower, local int) uint32 {
 	let spec = specOfLocal(*lw, local)
-	if spec.Kind == ValScalar {
-		return EmitConstScalar(&lw.b, lw.cur, uint32(0))
+	if spec.Kind == perceus.ValScalar {
+		return perceus.EmitConstScalar(&lw.b, lw.cur, uint32(0))
 	}
-	EmitAlloc(&lw.b, lw.cur, spec)
+	perceus.EmitAlloc(&lw.b, lw.cur, spec)
 }
 
 func newJoin(lw mut irLower) (uint32, []uint32) {
-	let blk = NewBlock(&lw.b, BlockNormal)
+	let blk = perceus.NewBlock(&lw.b, perceus.BlockNormal)
 	let mut params = slices.WithCapacity[uint32](lw.kinds.Len())
 	for l in 0..lw.kinds.Len() {
-		params = params.Append(AddBlockParam(&lw.b, blk, specOfLocal(*lw, l)))
+		params = params.Append(perceus.AddBlockParam(&lw.b, blk, specOfLocal(*lw, l)))
 	}
 	(blk, params)
 }
 
 func jumpTo(lw mut irLower, target uint32) {
-	EmitBr(&lw.b, lw.cur, BranchTarget{Block: target, Args: slices.Clone(lw.vals)})
+	perceus.EmitBr(&lw.b, lw.cur, perceus.BranchTarget{Block: target, Args: slices.Clone(lw.vals)})
 }
 
 func deadAfter(lw mut irLower) {
-	lw.cur = NewBlock(&lw.b, BlockNormal)
+	lw.cur = perceus.NewBlock(&lw.b, perceus.BlockNormal)
 }
 
-let scalarSpec = ValueSpec{Kind: ValScalar, TypeTag: uint32(0), Size: uint32(0)}
+let scalarSpec = perceus.ValueSpec{Kind: perceus.ValScalar, TypeTag: uint32(0), Size: uint32(0)}
 
-let opaqueSpec = ValueSpec{Kind: ValRC, TypeTag: uint32(0), Size: uint32(16)}
+let opaqueSpec = perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: uint32(0), Size: uint32(16)}
 
-func lowerExpr(lw mut irLower, id uint32, want ValueSpec, used bool) uint32 fails NotLowered {
+func lowerExpr(lw mut irLower, id uint32, want perceus.ValueSpec, used bool) uint32 fails NotLowered {
 	let k = try rowKind(*lw, id)
 	match k {
 	case "local":
 		lw.vals[try localOf(*lw, id, try word(*lw, id, 0))]
 	case "const":
 		let t = try textOf(*lw, id, try word(*lw, id, 0))
-		if KindOfGoType(t) == ValScalar {
-			EmitConstScalar(&lw.b, lw.cur, try word(*lw, id, 1))
+		if KindOfGoType(t) == perceus.ValScalar {
+			perceus.EmitConstScalar(&lw.b, lw.cur, try word(*lw, id, 1))
 		} else {
-			EmitImmortal(&lw.b, lw.cur, try word(*lw, id, 0))
+			perceus.EmitImmortal(&lw.b, lw.cur, try word(*lw, id, 0))
 		}
 	case "zero":
 		let tw = try word(*lw, id, 0)
 		let t = try textOf(*lw, id, tw)
-		if KindOfGoType(t) == ValScalar {
-			EmitConstScalar(&lw.b, lw.cur, uint32(0))
+		if KindOfGoType(t) == perceus.ValScalar {
+			perceus.EmitConstScalar(&lw.b, lw.cur, uint32(0))
 		} else {
-			EmitAlloc(&lw.b, lw.cur, ValueSpec{Kind: ValRC, TypeTag: tw, Size: uint32(16)})
+			perceus.EmitAlloc(&lw.b, lw.cur, perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: tw, Size: uint32(16)})
 		}
 	case "bin":
 		let x = try lowerExpr(lw, try word(*lw, id, 1), scalarSpec, true)
@@ -160,15 +161,15 @@ func lowerExpr(lw mut irLower, id uint32, want ValueSpec, used bool) uint32 fail
 		let t = try textOf(*lw, id, tw)
 		let args = try lowerArgs(lw, id, try word(*lw, id, 2))
 		let kd = KindOfGoType(t)
-		let size = if kd == ValScalar { uint32(0) } else { uint32(16) }
-		let dst = if t != "" { ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { want }
-		EmitCall(&lw.b, lw.cur, CallSpec{Args: args, DstSpec: dst, Escapes: false, MayFail: false, HasDst: t != "" || used})
+		let size = if kd == perceus.ValScalar { uint32(0) } else { uint32(16) }
+		let dst = if t != "" { perceus.ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { want }
+		perceus.EmitCall(&lw.b, lw.cur, perceus.CallSpec{Args: args, DstSpec: dst, Escapes: false, MayFail: false, HasDst: t != "" || used})
 	case "lit":
 		let tw = try word(*lw, id, 0)
 		let elems = try lowerArgs(lw, id, try word(*lw, id, 1))
-		let obj = EmitAlloc(&lw.b, lw.cur, ValueSpec{Kind: ValRC, TypeTag: tw, Size: uint32(16 + 8*elems.Len())})
+		let obj = perceus.EmitAlloc(&lw.b, lw.cur, perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: tw, Size: uint32(16 + 8*elems.Len())})
 		for j in 0..elems.Len() {
-			EmitStore(&lw.b, lw.cur, StoreSpec{Base: obj, Field: uint32(j), Val: elems[j]})
+			perceus.EmitStore(&lw.b, lw.cur, perceus.StoreSpec{Base: obj, Field: uint32(j), Val: elems[j]})
 		}
 		obj
 	case _:
@@ -177,7 +178,7 @@ func lowerExpr(lw mut irLower, id uint32, want ValueSpec, used bool) uint32 fail
 }
 
 func pureCall(lw mut irLower, args []uint32) uint32 {
-	EmitCall(&lw.b, lw.cur, CallSpec{Args: args, DstSpec: ValueSpec{Kind: ValScalar, TypeTag: uint32(0), Size: uint32(0)}, Escapes: false, MayFail: false, HasDst: true})
+	perceus.EmitCall(&lw.b, lw.cur, perceus.CallSpec{Args: args, DstSpec: perceus.ValueSpec{Kind: perceus.ValScalar, TypeTag: uint32(0), Size: uint32(0)}, Escapes: false, MayFail: false, HasDst: true})
 }
 
 func lowerArgs(lw mut irLower, id uint32, q uint32) []uint32 fails NotLowered {
@@ -208,10 +209,10 @@ func loopFor(lw irLower, id uint32, label string) int fails NotLowered {
 
 func lowerIf(lw mut irLower, id uint32) fails NotLowered {
 	let cond = try lowerExpr(lw, try word(*lw, id, 0), scalarSpec, true)
-	let thenB = NewBlock(&lw.b, BlockNormal)
-	let elseB = NewBlock(&lw.b, BlockNormal)
+	let thenB = perceus.NewBlock(&lw.b, perceus.BlockNormal)
+	let elseB = perceus.NewBlock(&lw.b, perceus.BlockNormal)
 	let (join, params) = newJoin(lw)
-	EmitCondBr(&lw.b, lw.cur, cond, BranchTarget{Block: thenB, Args: []uint32{}}, BranchTarget{Block: elseB, Args: []uint32{}})
+	perceus.EmitCondBr(&lw.b, lw.cur, cond, perceus.BranchTarget{Block: thenB, Args: []uint32{}}, perceus.BranchTarget{Block: elseB, Args: []uint32{}})
 	let before = slices.Clone(lw.vals)
 	lw.cur = thenB
 	try lowerStmts(lw, id, try word(*lw, id, 1))
@@ -232,12 +233,12 @@ func lowerWhile(lw mut irLower, id uint32) fails NotLowered {
 	lw.cur = head
 	lw.vals = headParams
 	let condRow = try word(*lw, id, 0)
-	let bodyB = NewBlock(&lw.b, BlockNormal)
+	let bodyB = perceus.NewBlock(&lw.b, perceus.BlockNormal)
 	if condRow == 0 {
-		EmitBr(&lw.b, lw.cur, BranchTarget{Block: bodyB, Args: []uint32{}})
+		perceus.EmitBr(&lw.b, lw.cur, perceus.BranchTarget{Block: bodyB, Args: []uint32{}})
 	} else {
 		let cond = try lowerExpr(lw, condRow, scalarSpec, true)
-		EmitCondBr(&lw.b, lw.cur, cond, BranchTarget{Block: bodyB, Args: []uint32{}}, BranchTarget{Block: exit, Args: slices.Clone(lw.vals)})
+		perceus.EmitCondBr(&lw.b, lw.cur, cond, perceus.BranchTarget{Block: bodyB, Args: []uint32{}}, perceus.BranchTarget{Block: exit, Args: slices.Clone(lw.vals)})
 	}
 	lw.cur = bodyB
 	lw.loopHead = lw.loopHead.Append(head)
@@ -256,7 +257,7 @@ func lowerWhile(lw mut irLower, id uint32) fails NotLowered {
 func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 	let k = try rowKind(*lw, id)
 	match k {
-	case "def", "set":
+	case "def" | "set":
 		let l = try localOf(*lw, id, try word(*lw, id, 0))
 		let op = if k == "set" { try textOf(*lw, id, try word(*lw, id, 2)) } else { "" }
 		let mut v = try lowerExpr(lw, try word(*lw, id, 1), if op != "" { scalarSpec } else { specOfLocal(*lw, l) }, true)
@@ -267,7 +268,7 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 	case "var":
 		let l = try localOf(*lw, id, try word(*lw, id, 0))
 		lw.vals[l] = zeroOf(lw, l)
-	case "expr", "discard":
+	case "expr" | "discard":
 		let _ = try lowerExpr(lw, try word(*lw, id, 0), opaqueSpec, false)
 	case "ret":
 		let x = try word(*lw, id, 0)
@@ -275,7 +276,7 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 		if x != 0 {
 			rets = rets.Append(try lowerExpr(lw, x, opaqueSpec, true))
 		}
-		EmitReturn(&lw.b, lw.cur, rets)
+		perceus.EmitReturn(&lw.b, lw.cur, rets)
 		deadAfter(lw)
 	case "if":
 		try lowerIf(lw, id)
@@ -299,7 +300,7 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 	}
 }
 
-// FromIR lowers function fn of file into a Program: the function's Formals
+// FromIR lowers function fn of file into a perceus.Program: the function's Formals
 // are its parameters, in slot order (a local row's slot numbers Formals
 // first, then Locals), every other local starts as its type's zero value,
 // a local of a basic numeric or boolean Go type is a scalar and any
@@ -312,7 +313,7 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 // kind outside the subset
 // (local, const, zero, bin, un, call, lit; def, set, var, expr, discard,
 // ret, if, while, block, break, continue) is NotLowered, never skipped.
-func FromIR(file ir.File, fn int) Program fails NotLowered {
+func FromIR(file ir.File, fn int) perceus.Program fails NotLowered {
 	if fn < 0 || fn >= file.Funcs.Len() {
 		return NotLowered{Row: uint32(0), Kind: "", Why: "function \(fn) past the file's functions"}
 	}
@@ -331,7 +332,7 @@ func FromIR(file ir.File, fn int) Program fails NotLowered {
 		body:      f.Body,
 		kinds:     kinds,
 		tags:      tags,
-		b:         NewBuilder(),
+		b:         perceus.NewBuilder(),
 		cur:       uint32(0),
 		vals:      []uint32{},
 		loopHead:  []uint32{},
@@ -339,15 +340,15 @@ func FromIR(file ir.File, fn int) Program fails NotLowered {
 		loopLabel: []string{},
 	}
 	for l in 0..params {
-		lw.vals = lw.vals.Append(AddParam(&lw.b, specOfLocal(lw, l)))
+		lw.vals = lw.vals.Append(perceus.AddParam(&lw.b, specOfLocal(lw, l)))
 	}
-	lw.cur = NewBlock(&lw.b, BlockEntry)
+	lw.cur = perceus.NewBlock(&lw.b, perceus.BlockEntry)
 	for l in params..kinds.Len() {
 		lw.vals = lw.vals.Append(zeroOf(&lw, l))
 	}
 	try lowerStmts(&lw, uint32(0), f.Body.Roots)
-	EmitReturn(&lw.b, lw.cur, []uint32{})
-	BuildProgram(lw.b)
+	perceus.EmitReturn(&lw.b, lw.cur, []uint32{})
+	perceus.BuildProgram(lw.b)
 }
 
 let irSubset = []string{
@@ -481,31 +482,25 @@ func genFunc(seed uint32, refuse uint8) ir.File fails ir.Malformed {
 	try ir.Finish(g.b)
 }
 
+func loweredOk(p perceus.Program) bool {
+	let lowered = perceus.LowerProgram(p) catch { case perceus.InvalidCFG: return false }
+	let vs = perceus.VerifyProgram(lowered.Program) catch { case perceus.VerifyFailure: return false }
+	vs.ExitsVerified >= 1
+}
+
 // FromIRLowersBalancedPrograms: every seeded function of the subset lowers
 // to a Program that validates, keeps its reference parameter counted, and,
 // once LowerProgram inserts dups, drops and reuses, executes on every
 // explored path with no leak, double drop, use after drop or aliasing reuse.
 law FromIRLowersBalancedPrograms(seed uint32) {
-	let file = genFunc(seed, uint8(0)) catch {
-	case ir.Malformed:
-		return false
-	}
-	let p = FromIR(file, 0) catch {
-	case NotLowered:
-		return false
-	}
-	ValidateProgram(p) catch {
-	case InvalidCFG:
-		return false
-	}
-	p.ValKind[int(p.Params[0])] == ValRC && verifyLoweredOk(p)
+	let file = genFunc(seed, uint8(0)) catch { case ir.Malformed: return false }
+	let p = FromIR(file, 0) catch { case NotLowered: return false }
+	perceus.ValidateProgram(p) catch { case perceus.InvalidCFG: return false }
+	p.ValKind[int(p.Params[0])] == perceus.ValRC && loweredOk(p)
 }
 
 let formalTypes = []string{"int", "string", "T", "[]byte", "bool", ""}
 
-// genFormals is a function of one to four formals of drawn types, one
-// local after them, whose body returns formal pick: the file, the
-// formals' types and pick.
 func genFormals(seed uint32) (ir.File, []string, int) fails ir.Malformed {
 	let zero = ir.Pos{File: uint32(0), Line: uint32(0), Col: uint32(0)}
 	let mut g = irGen{b: ir.NewBuilder(1), s: (uint64(seed) << uint64(1)) | uint64(1), loops: 0, at: zero}
@@ -528,14 +523,8 @@ func genFormals(seed uint32) (ir.File, []string, int) fails ir.Malformed {
 // i of the IR function, of its storage class and type tag, and a local
 // row of slot i reads it; the function's Locals are never parameters.
 law FromIRParamsAreTheFormals(seed uint32) {
-	let (file, types, pick) = genFormals(seed) catch {
-	case ir.Malformed:
-		return false
-	}
-	let p = FromIR(file, 0) catch {
-	case NotLowered:
-		return false
-	}
+	let (file, types, pick) = genFormals(seed) catch { case ir.Malformed: return false }
+	let p = FromIR(file, 0) catch { case NotLowered: return false }
 	if p.Params.Len() != types.Len() {
 		return false
 	}
@@ -546,8 +535,8 @@ law FromIRParamsAreTheFormals(seed uint32) {
 			return false
 		}
 	}
-	for k in 0..NumInsts(p) {
-		if p.InstOp[k] == OpReturn && p.InstArgLen[k] == uint32(1) {
+	for k in 0..perceus.NumInsts(p) {
+		if p.InstOp[k] == perceus.OpReturn && p.InstArgLen[k] == uint32(1) {
 			return p.CallArgPool[int(p.InstArgStart[k])] == p.Params[pick]
 		}
 	}
@@ -581,26 +570,17 @@ func genUntypedCalls(t string) ir.File fails ir.Malformed {
 // balanced.
 law FromIRUsedCallsDefineValues(pick uint8) {
 	let t = formalTypes[int(pick)%(formalTypes.Len()-1)]
-	let file = genUntypedCalls(t) catch {
-	case ir.Malformed:
-		return false
-	}
-	let p = FromIR(file, 0) catch {
-	case NotLowered:
-		return false
-	}
-	ValidateProgram(p) catch {
-	case InvalidCFG:
-		return false
-	}
+	let file = genUntypedCalls(t) catch { case ir.Malformed: return false }
+	let p = FromIR(file, 0) catch { case NotLowered: return false }
+	perceus.ValidateProgram(p) catch { case perceus.InvalidCFG: return false }
 	let mut kinds = []uint8{}
-	for k in 0..NumInsts(p) {
-		if p.InstOp[k] == OpCall {
-			kinds = kinds.Append(if p.InstDst[k] == NoID { uint8(255) } else { p.ValKind[int(p.InstDst[k])] })
+	for k in 0..perceus.NumInsts(p) {
+		if p.InstOp[k] == perceus.OpCall {
+			kinds = kinds.Append(if p.InstDst[k] == perceus.NoID { uint8(255) } else { p.ValKind[int(p.InstDst[k])] })
 		}
 	}
-	let want = []uint8{ValRC, KindOfGoType(t), ValScalar, ValScalar, uint8(255)}
-	slices.Equal(kinds, want) && verifyLoweredOk(p)
+	let want = []uint8{perceus.ValRC, KindOfGoType(t), perceus.ValScalar, perceus.ValScalar, uint8(255)}
+	slices.Equal(kinds, want) && loweredOk(p)
 }
 
 func inSubset(name string) bool {
@@ -620,13 +600,7 @@ law FromIRRefusesKindsOutsideTheSubset(pick uint8) {
 	if kind.Class == ir.TCase || inSubset(kind.Name) {
 		return true
 	}
-	let file = genFunc(uint32(pick), c) catch {
-	case ir.Malformed:
-		return false
-	}
-	let _ = FromIR(file, 0) catch {
-	case NotLowered as e:
-		return e.Kind == kind.Name
-	}
+	let file = genFunc(uint32(pick), c) catch { case ir.Malformed: return false }
+	let _ = FromIR(file, 0) catch { case NotLowered as e: return e.Kind == kind.Name }
 	false
 }

@@ -16,11 +16,11 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
-import strings
 
 // Refused is a form fromcheck does not lower: why, in words.
 type Refused { Why string }
@@ -43,6 +43,7 @@ type Pb {
 	strs    []string,
 	strAt   Map[string, int],
 	follow  bool,
+	rows    Map[string, nativert.Row],
 }
 
 // want is a function to lower: its package, its index in the package's
@@ -71,6 +72,8 @@ type Fb {
 	failset []int,
 	params  int,
 	handlers []handler,
+	caps    Map[string, int],
+	capAt   dense.Side[store.PNode, int],
 }
 
 // NewPb is the lowering of p; follow is whether a call's callee is lowered
@@ -86,13 +89,14 @@ func NewPb(p load.Program, follow bool) Pb {
 		}
 		typed = typed.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, rows: Map[string, nativert.Row]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
 // main) of the package at path root, and every function it reaches.
-func Program(p load.Program, root string, entry string) mir.Program fails Refused {
+func Program(p load.Program, root string, entry string, rows []nativert.Row) mir.Program fails Refused {
 	let mut pb = NewPb(p, true)
+	SetRows(&pb, rows)
 	let at = try pkgIndex(pb, root)
 	let d = try typedAt(&pb, at)
 	let mut fi = -1
@@ -149,11 +153,7 @@ func nameText(p syntax.Parsed, n dense.ID[syntax.Node]) string {
 // targs, keyed by its type arguments' layouts (so two newtypes of one
 // layout share an instance), queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let mut ks = []string{}
-	for t in targs {
-		ks = ks.Append(mir.LayoutKey(pb.tab, t))
-	}
-	let key = pb.paths[pkg] + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
+	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
@@ -185,6 +185,10 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i, c in d.T.Insts {
 		dense.SideSet(&instAt, c.Call, i+1)
 	}
+	let mut capAt = dense.NewSide[store.PNode, int](0)
+	for i, c in d.T.Caps {
+		dense.SideSet(&capAt, c.Call, i+1)
+	}
 	let p = d.K.Parsed[f.File]
 	let s = d.S
 	let ops = store.OperandsOf(s, f.Sig)
@@ -192,10 +196,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		return refuse("signature: none")
 	}
 	let n = ops.Len() - 3
-	if !emptyRow(s, ops[n+2]) {
-		return refuse("signature: capability row (needs)")
-	}
-	let mut fb = Fb{pkg: pkg, d: d, file: f.File, p: p, types: types, callAt: callAt, instAt: instAt, subst: targs, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, params: n, handlers: []handler{}}
+	let mut fb = Fb{pkg: pkg, d: d, file: f.File, p: p, types: types, callAt: callAt, instAt: instAt, subst: targs, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, params: n, handlers: []handler{}, caps: Map[string, int]{}, capAt: capAt}
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
 		let l = newLocal(&fb, t)
@@ -207,20 +208,21 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 			}
 		}
 	}
+	try capParams(pb, &fb, ops[n+2])
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
 	let body = match dense.Unpack(f.Body) {
 	case option.Some as b:
 		b.Value
 	case option.None:
-		return refuse("extern: no body")
+		return try externFunc(pb, pkg, fn, targs)
 	}
 	try lowerBody(pb, &fb, body)
 	let mut muts = []bool{}
-	for i in 0..n {
+	for i in 0..fb.params {
 		muts = muts.Append(i < f.Rows.Len() && false)
 	}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(p, f.Name), Params: n, Locals: fb.locals, Result: fb.result, Fails: fb.failset, Code: fb.code, Labels: fb.labels, MutArgs: muts}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(p, f.Name), Params: fb.params, Locals: fb.locals, Result: fb.result, Fails: fb.failset, Code: fb.code, Labels: fb.labels, MutArgs: muts}
 }
 
 func newLocal(fb mut Fb, t int) int {
