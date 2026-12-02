@@ -1,1 +1,2 @@
 mutargs CALL: native has no mut-argument write-back (call.ergo copies args in, never out; native 120, Go 74); interp agrees since MIR's mut-call head 49f17293e
+mutcall CALL: native has no mut-argument write-back (as mutargs; native 1 0 5 102 …, Go 106 2 7 107 …); interp agrees in both forms
