@@ -150,6 +150,16 @@
       "to": "\t\tif false && ins.Op == mir.OFuncRef {\n",
       "rule": "probeStubFor prepends the concrete receiver parameter for OFuncRef methods boxed by OIfaceMake.",
       "killers": ["compiler/nb2/backend:ProbeStubForIfaceOpIncludesReceiver"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-desc",
+      "origin": "wf10 NB2-LINK r5",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E3b\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Interface, typedesc, and rc emit refusals route to DESC's lane (E3b).",
+      "killers": ["compiler/nb2/backend:DescEmitOpsRouteToE3b"]
     }
   ]
 }

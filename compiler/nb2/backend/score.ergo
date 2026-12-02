@@ -129,7 +129,7 @@ func CauseKey(why string) string {
 		return "type: a named type that is no record or union"
 	}
 	if strings.HasPrefix(why, "type: an extern go type") || strings.HasPrefix(why, "type: a generic operation type") {
-		return why[0:strings.Index(why[6:why.Len()], ":")+6]
+		return why[0 : strings.Index(why[6:why.Len()], ":")+6]
 	}
 	if strings.HasPrefix(why, "try: failure ") {
 		return "try: a failure not in the function's fails row"
@@ -431,7 +431,7 @@ func trimProbeTypes(full mut mir.Table, fs []mir.Func, strs []string, globals []
 		let mut newCode = []mir.Ins{}
 		let mut codeChanged = false
 		for ins in fn.Code {
-			if ins.Op == mir.OIfaceIs && ins.K >= 0 && ins.K < full.Types.Len() {
+			if (ins.Op == mir.OIfaceIs || ins.Op == mir.OTypeDesc) && ins.K >= 0 && ins.K < full.Types.Len() {
 				codeChanged = true
 				let nt = remapType(full, &tt, ins.K)
 				newCode = newCode.Append(mir.Ins{..ins, K: nt})
