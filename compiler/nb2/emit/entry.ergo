@@ -380,6 +380,22 @@ func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int
 		e.Place(no)
 		writeText(c, e, 2, "false", write)
 		e.Place(done)
+	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
+		let dSym = try TypeDescSym(c, ty)
+		e.AddrSym(r.args[0], dSym, uint64(0))
+		e.AddrOf(r.args[1], base, at)
+		e.AddrOf(r.args[2], r.frame, -32)
+		e.MoveImm(r.args[3], uint64(32))
+		e.Call(rtSym(c, "ergo_desc_format"))
+		let okLen = e.Label()
+		e.CompareImm(r.rets[0], 32)
+		e.JumpIf(objfmt.CondLe, okLen)
+		e.MoveImm(r.rets[0], uint64(32))
+		e.Place(okLen)
+		e.Move(r.args[2], r.rets[0])
+		e.AddrOf(r.args[1], r.frame, -32)
+		e.MoveImm(r.args[0], uint64(2))
+		e.Call(write)
 	} else {
 		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
 	}

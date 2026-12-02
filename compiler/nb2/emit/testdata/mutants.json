@@ -330,6 +330,16 @@
       "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
     },
     {
+      "name": "emit-typedesc-redacted-flag-cleared",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\tbody = tdPutU32(body, tdFlagsOf(lt))\n",
+      "to": "\tbody = tdPutU32(body, uint32(0))\n",
+      "rule": "ErgoTypeDesc.flags must carry ERGO_DESC_FLAG_REDACTED for config.Redacted so descriptor-driven formatters print \"<redacted>\".",
+      "killers": ["compiler/nb2/emit:EmitRedactedDescFlagAndFormatterNeverRender"]
+    },
+    {
       "name": "emit-typedesc-weak-binding-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",

@@ -249,6 +249,15 @@ _Static_assert(offsetof(ErgoTypeRef, elem) == 8, "ErgoTypeRef.elem offset");
 typedef uint64_t (*ErgoHashFn)(const void *v, uint64_t seed);
 typedef bool (*ErgoEqualFn)(const void *a, const void *b);
 
+enum {
+    /* The value is a config.Redacted secret: no descriptor-driven
+       printer or formatter may render its payload; it writes
+       ERGO_REDACTED_TEXT ("<redacted>"). */
+    ERGO_DESC_FLAG_REDACTED = 1u << 0
+};
+
+#define ERGO_REDACTED_TEXT "<redacted>"
+
 struct ErgoTypeDesc {
     uint64_t id;
     uint32_t size;
@@ -287,6 +296,11 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* Descriptor-driven formatting into buf (cap bytes), returning the full
+   byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
+   writes ERGO_REDACTED_TEXT ("<redacted>") without reading v's payload. */
+int64_t ergo_desc_format(const ErgoTypeDesc *d, const void *v, uint8_t *buf, int64_t cap);
 
 /* Drops one reference to the cell p whose payload holds values of type
    elem (elem NULL: plain bytes); the last one drops each value, then
