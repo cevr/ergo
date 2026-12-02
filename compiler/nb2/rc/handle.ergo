@@ -1,0 +1,72 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// RefCellsBalance: a sync.Ref of a string under rc.Insert. The handle is
+// copied (one use moves it, a later use of the original needs a dup), a
+// Set through the copy replaces the counted string the cell holds, and a
+// Get through the original returns it. The RC interpreter agrees with the
+// plain one and ends with no live cell: the cell's count and the strings
+// it held are balanced.
+law RefCellsBalance() {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "sync.Ref", mir.TString)
+	let ins = func(op uint8, d int, a int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	// 0 desc, 1 "a", 2 h, 3 copy, 4 "b", 5 unit, 6 got, 7 len
+	let code = []mir.Ins{
+		mir.Ins{..ins(mir.OTypeDesc, 0, -1, []int{}, ""), K: mir.TString},
+		ins(mir.OStr, 1, 0, []int{}, ""),
+		ins(mir.OExt, 2, -1, []int{0, 1}, "ergo_ref_new"),
+		ins(mir.OMove, 3, 2, []int{}, ""),
+		ins(mir.OStr, 4, 1, []int{}, ""),
+		ins(mir.OExt, 5, -1, []int{3, 4}, "ergo_ref_set"),
+		ins(mir.OExt, 6, -1, []int{2}, "ergo_ref_get"),
+		ins(mir.OLen, 7, 6, []int{}, ""),
+		ins(mir.ORet, -1, 7, []int{}, ""),
+	}
+	let f = mir.NewFunc("ref_cells_balance", 0, []int{mir.TInt, mir.TString, ref, ref, mir.TString, mir.TUnit, mir.TString, mir.TInt}, mir.TInt, []int{}, code, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "bcd"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = interp.New(p, 1000)
+	let want = interp.Call(&m, 0, []interp.V{})
+	let rcErr = interp.CheckRC(Insert(p), []interp.V{}, want, "")
+	let ssaErr = interp.CheckRC(Insert(mir.ProgramToSSA(p)), []interp.V{}, want, "")
+	want.Kind == interp.RValue && want.V.N == 3 && rcErr == "" && ssaErr == "" && mir.Verify(mir.ProgramToSSA(p), 0).Len() == 0
+}
+
+// QueueCellsBalance: a queue.Queue of strings of capacity 1 under
+// rc.Insert. Slide evicts the oldest value to its caller, Pop gives the
+// next, and the queue is dropped still holding one: the RC interpreter
+// agrees with the plain one and ends with no live cell, so the values a
+// queue holds are counted in and out and freed with it.
+law QueueCellsBalance() {
+	let mut t = mir.NewTable()
+	let q = mir.Handle(&t, "queue.Queue", mir.TString)
+	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+	let ins = func(op uint8, d int, a int, b int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let code = []mir.Ins{
+		mir.Ins{..ins(mir.OTypeDesc, 0, -1, -1, []int{}, ""), K: mir.TString},
+		mir.Ins{..ins(mir.OConst, 1, -1, -1, []int{}, ""), K: 1},
+		ins(mir.OExt, 2, -1, -1, []int{0, 1}, "ergo_queue_new"),
+		ins(mir.OStr, 3, 0, -1, []int{}, ""),
+		ins(mir.OExt, 4, -1, -1, []int{2, 3}, "ergo_queue_push"),
+		ins(mir.OStr, 5, 1, -1, []int{}, ""),
+		ins(mir.OExt, 6, -1, -1, []int{2, 5}, "ergo_queue_slide"),
+		ins(mir.OField, 7, 6, 1, []int{}, ""),
+		ins(mir.OExt, 8, -1, -1, []int{2}, "ergo_queue_pop"),
+		ins(mir.OField, 9, 8, 1, []int{}, ""),
+		ins(mir.OLen, 10, 7, -1, []int{}, ""),
+		ins(mir.OLen, 11, 9, -1, []int{}, ""),
+		mir.Ins{..ins(mir.OBin, 12, 10, 11, []int{}, ""), C: mir.BAdd},
+		ins(mir.OExt, 13, -1, -1, []int{2, 3}, "ergo_queue_push"),
+		ins(mir.OExt, 14, -1, -1, []int{2}, "ergo_queue_len"),
+		mir.Ins{..ins(mir.OBin, 15, 12, 14, []int{}, ""), C: mir.BAdd},
+		ins(mir.ORet, -1, 15, -1, []int{}, ""),
+	}
+	let locals = []int{mir.TInt, mir.TInt, q, mir.TString, mir.TInt, mir.TString, tup, mir.TString, tup, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let f = mir.NewFunc("queue_cells_balance", 0, locals, mir.TInt, []int{}, code, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "bcd"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = interp.New(p, 1000)
+	let want = interp.Call(&m, 0, []interp.V{})
+	let rcErr = interp.CheckRC(Insert(p), []interp.V{}, want, "")
+	let ssaErr = interp.CheckRC(Insert(mir.ProgramToSSA(p)), []interp.V{}, want, "")
+	want.Kind == interp.RValue && want.V.N == 5 && rcErr == "" && ssaErr == "" && mir.Verify(mir.ProgramToSSA(p), 0).Len() == 0
+}

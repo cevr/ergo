@@ -39,9 +39,19 @@ func Agree[R1, R2](seed int, routeA func(mir.Program) Outcome needs R1, routeB f
 func AgreeAt[R1, R2](seed int, size int, routeA func(mir.Program) Outcome needs R1, routeB func(mir.Program) Outcome needs R2) Report needs R1 | R2 {
 	let p = Gen(seed, size)
 	let a = routeA(p)
-	let b = routeB(p)
 	let replay = ReplayCommand(seed, size)
-	if a.Kind == RRefused || b.Kind == RRefused {
+	if a.Kind == RRefused {
+		let bSkip = Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "skipped: routeA refused", Out: ""}
+		return Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: bSkip, Mir: "", Replay: replay, Message: "refused"}
+	}
+	if IsStepBudgetExhausted(a) {
+		let bSkip = Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "skipped: routeA exhausted step budget", Out: ""}
+		let mirText = Format(p)
+		let msg = "seed=\(seed) size=\(size) routeA exhausted step budget (routeB skipped)\nrouteA: \(FormatOutcome(a))\nreplay: \(replay)\n--- mir ---\n\(mirText)"
+		return Report{Ok: false, Judged: true, Seed: seed, Size: size, A: a, B: bSkip, Mir: mirText, Replay: replay, Message: msg}
+	}
+	let b = routeB(p)
+	if b.Kind == RRefused {
 		return Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: "", Replay: replay, Message: "refused"}
 	}
 	if SameOutcome(a, b) {
@@ -57,9 +67,19 @@ func AgreeAt[R1, R2](seed int, size int, routeA func(mir.Program) Outcome needs 
 func AgreeShrunk(seed int, size int, routeA func(mir.Program) Outcome, routeB func(mir.Program) Outcome) Report {
 	let p = Gen(seed, size)
 	let a = routeA(p)
-	let b = routeB(p)
 	let replay = ReplayCommand(seed, size)
-	if a.Kind == RRefused || b.Kind == RRefused {
+	if a.Kind == RRefused {
+		let bSkip = Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "skipped: routeA refused", Out: ""}
+		return Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: bSkip, Mir: "", Replay: replay, Message: "refused"}
+	}
+	if IsStepBudgetExhausted(a) {
+		let bSkip = Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "skipped: routeA exhausted step budget", Out: ""}
+		let mirText = Format(p)
+		let msg = "seed=\(seed) size=\(size) routeA exhausted step budget (routeB skipped)\nrouteA: \(FormatOutcome(a))\nreplay: \(replay)\n--- mir ---\n\(mirText)"
+		return Report{Ok: false, Judged: true, Seed: seed, Size: size, A: a, B: bSkip, Mir: mirText, Replay: replay, Message: msg}
+	}
+	let b = routeB(p)
+	if b.Kind == RRefused {
 		return Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: "", Replay: replay, Message: "refused"}
 	}
 	if SameOutcome(a, b) {
@@ -67,8 +87,11 @@ func AgreeShrunk(seed int, size int, routeA func(mir.Program) Outcome, routeB fu
 	}
 	let shrunk = Shrink(p, func(cand mir.Program) bool {
 		let ca = routeA(cand)
+		if ca.Kind == RRefused || IsStepBudgetExhausted(ca) {
+			return false
+		}
 		let cb = routeB(cand)
-		ca.Kind != RRefused && cb.Kind != RRefused && !SameOutcome(ca, cb)
+		cb.Kind != RRefused && !SameOutcome(ca, cb)
 	})
 	let sa = routeA(shrunk)
 	let sb = routeB(shrunk)
@@ -125,4 +148,38 @@ law AgreeReportsDisagreementWithMirAndReplay() {
 	}
 	let rep = Agree(3, RunInterp, bogus)
 	!rep.Ok && strings.Contains(rep.Message, "func[") && strings.Contains(rep.Message, "routeA:") && strings.Contains(rep.Message, "routeB:") && strings.Contains(rep.Message, rep.Replay)
+}
+
+// StepBudgetExhaustedNeverCallsRouteB: when routeA cannot finish a seed in its
+// step budget, AgreeAt never invokes routeB (a non-terminating seed is never
+// run natively) and reports a non-agreement.
+law StepBudgetExhaustedNeverCallsRouteB() {
+	let exhausted = func(p mir.Program) Outcome {
+		Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "nb2 interp: step budget spent", Out: ""}
+	}
+	let mustNotRun = func(p mir.Program) Outcome {
+		Unreachable("routeB must never run when routeA exhausts its step budget")
+	}
+	let rep = AgreeAt(78, 5, exhausted, mustNotRun)
+	!rep.Ok && rep.Judged && IsStepBudgetExhausted(rep.A) && rep.B.Kind == RRefused
+}
+
+// Seed78TerminatesAndShrinkNeverLoops: regression row for seed 78 (size 5).
+// Gen(78, 5) terminates cleanly within the interpreter's step budget with a
+// named defect, and Shrink refuses to collapse its bounded loop into a
+// step-budget-exhausting infinite loop even under a broad defect predicate.
+law Seed78TerminatesAndShrinkNeverLoops() {
+	let p = Gen(78, 5)
+	if Verify(p).Len() != 0 {
+		return false
+	}
+	let orig = RunInterp(p)
+	if IsStepBudgetExhausted(orig) || orig.Kind != interp.RDefect || !IsNamedDefect(orig.Msg) {
+		return false
+	}
+	let shrunk = Shrink(p, func(cand mir.Program) bool {
+		RunInterp(cand).Kind == interp.RDefect
+	})
+	let after = RunInterp(shrunk)
+	Verify(shrunk).Len() == 0 && CountOps(shrunk) < CountOps(p) && !IsStepBudgetExhausted(after) && after.Kind == interp.RDefect && IsNamedDefect(after.Msg)
 }

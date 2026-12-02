@@ -54,7 +54,11 @@ if [ ! -s "$out/go.canon" ]; then
 	exit 1
 fi
 
-"$out/nb2" asserts -std "$root/std" "$out/pkg" >"$out/nb2.out"
+"$out/nb2" asserts -std "$root/std" "$out/pkg" >"$out/nb2.out" 2>"$out/nb2.err" || true
+if [ ! -s "$out/nb2.out" ]; then
+	cat "$out/nb2.err" >&2
+	exit 1
+fi
 
 awk '
 function test_name(line,    s) {

@@ -2,6 +2,8 @@ import compiler/check/expr
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
+import compiler/syntax
 import compiler/nb2/mir
 import dense
 import option
@@ -17,8 +19,11 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	if n == 2 {
 		return mir.TString
 	}
-	if n == 3 || n == 7 || n == 18 {
+	if n == 3 || n == 7 {
 		return mir.TInt
+	}
+	if n == 18 {
+		return durationType(pb)
 	}
 	if n >= 4 && n <= 6 {
 		return mir.Int(&pb.tab, 1<<(n-4), true)
@@ -64,6 +69,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			ts = ts.Append(try typeIn(pb, at, o, subst))
 		}
 		return mir.TupleOf(&pb.tab, ts)
+	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		return arrayOf(pb, store.ArrayLen(s, t), try typeIn(pb, at, ops[ops.Len()-1], subst))
 	}
 	if kind == store.KSlice {
 		return mir.SliceOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, t)[0], subst))
@@ -112,10 +121,14 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, at, key + argKey(pb, sub), name, r.Fields, sub)
 			}
 			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:" + pb.paths[at] + "." + name)) {
+					try hostType(pb, at, name)
+				}
 				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
 			}
 		}
-		return refuse("type: named type \(name) is no record or union")
+		try hostType(pb, at, name)
+		return try newtypeIn(pb, at, t, subst, name)
 	}
 	if kind == store.KForeign || kind == store.KInstance {
 		let (path, name, targs) = instanceOf(pb, at, d, t)
@@ -137,12 +150,153 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 			if r.Name == name && r.Op {
+				if isNone(mir.Find(pb.tab, "cap:" + path + "." + name)) {
+					try hostType(pb, dep, name)
+				}
 				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
 			}
 		}
-		return refuse("type: imported \(path).\(name) is no record")
+		try hostType(pb, dep, name)
+		// An imported newtype: its declared type, read in its own package
+		// with the instance's arguments for its parameters.
+		match try declaredUnder(pb, dep, name) {
+		case option.Some as u:
+			return try typeIn(pb, dep, u.Value, args)
+		case option.None:
+		}
+		return try newtypeIn(pb, at, t, subst, path+"."+name)
 	}
 	refuse("type: kind \(kind)")
+}
+
+// newtypeIn is the mir type of the newtype or refined type t (named
+// name) of package at: its underlying type's, as Go lowers a defined type
+// to its underlying representation. Finding it may intern the instance's
+// declared type in the package's store, kept as variantsIn keeps it.
+func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	let mut sm = d.S
+	let u = match expr.Underlying(&sm, d.K, t) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("type: named type \(name) is no record, union or newtype")
+	}
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	try typeIn(pb, at, u, subst)
+}
+
+func isNone(o option.Option[int]) bool {
+	match o {
+	case option.Some:
+		false
+	case option.None:
+		true
+	}
+}
+
+// arrayOf is the mir type of [n]e: a slice of e whose values hold n
+// elements (orchestrator ruling, wf10 q14: no array kind before the
+// self-build). Its own key keeps the length, for a zero value and a
+// literal's padding; every other operation is the slice's: len is n,
+// indexing checks bounds as a slice does, == compares the elements and a
+// copy is the slice's copy-on-write.
+func arrayOf(pb mut Pb, n int, e int) int {
+	let st = pb.tab.Types[mir.SliceOf(&pb.tab, e)]
+	mir.Intern(&pb.tab, mir.Type{..st, Name: "[\(n)]" + pb.tab.Types[e].Name, Key: "[\(n)]" + pb.tab.Types[e].Key})
+}
+
+// arrayLen is the length of the array type t (arrayOf), -1 when t is no
+// array.
+func arrayLen(tab mir.Table, t int) int {
+	let tt = tab.Types[t]
+	if tt.Kind != mir.KSlice || tt.Key.Len() < 3 || tt.Key[0] != '[' || tt.Key[1] == ']' {
+		return -1
+	}
+	let mut n = 0
+	let mut i = 1
+	for i < tt.Key.Len() && tt.Key[i] != ']' {
+		n = n*10 + int(tt.Key[i]-'0')
+		i = i + 1
+	}
+	n
+}
+
+// sliceOfArray is the slice type a slice expression of x's type t gives:
+// [n]e's is []e, any other's is t.
+func sliceOfArray(pb mut Pb, t int) int {
+	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
+}
+
+// declaredUnder is the underlying type of the newtype name declared in
+// package at, in that package's store (its parameters KParam), none when
+// name is no newtype there. A grown store is kept as newtypeIn keeps it.
+func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let mut sm = d.S
+	let nt = store.TNamed(&sm, decl)
+	let u = expr.Underlying(&sm, d.K, nt)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	u
+}
+
+// hostType refuses the type name of package at when its values are no
+// Ergo data nb2 lowers: an extern go type of methods (a host value, whose
+// methods the host gives) or a generic operation type used as a value
+// (the checker lists only non-generic ones among its records). An extern
+// type over a data spec (a record of fields, int, string) is that data.
+func hostType(pb mut Pb, at int, name string) fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) != name {
+						continue
+					}
+					let methods = match dense.Unpack(td.Spec) {
+					case option.Some as sp:
+						syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType
+					case option.None:
+						false
+					}
+					if !methods {
+						return
+					}
+					match dense.Unpack(td.Extern) {
+					case option.Some as ex:
+						let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+						let src = syntax.SourceOf(p)
+						let target = src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
+					case option.None:
+					}
+					match dense.Unpack(td.TypeParams) {
+					case option.Some:
+						return refuse("type: a generic operation type as a value: \(pb.paths[at]).\(name)")
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
 }
 
 // variantsIn is the variants of the union type t of the package at, none

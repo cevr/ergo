@@ -227,6 +227,15 @@ let rcKindMap = uint8(3)
 let rcKindClosure = uint8(4)
 let rcKindIface = uint8(5)
 
+// rcKindRef is a handle's cell (elems[0] the value, elemTy its type);
+// rcKindRefPoisoned is one whose Update or Modify function raised a defect.
+let rcKindRef = uint8(6)
+let rcKindRefPoisoned = uint8(7)
+
+// rcKindQueue is a queue's cell: elems its values, oldest first; capTys
+// [capacity, 1 once ended].
+let rcKindQueue = uint8(8)
+
 type rv {
 	n    int,
 	f    float64,
@@ -377,7 +386,7 @@ func checkValLive(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap || k == mir.KHandle {
 		let _ = checkCellLive(h, v.cell, ctx)
 		return
 	}
@@ -416,7 +425,7 @@ func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
 		return v
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap || k == mir.KHandle {
 		dupCell(h, v.cell, ctx)
 		return v
 	}
@@ -457,7 +466,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 	}
 	h.cells[id] = rcCell{..c, rc: 0, freed: true}
 	h.live = h.live - 1
-	if c.kind == rcKindSlice {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
 		for e in c.elems {
 			dropVal(h, c.elemTy, e, ctx)
 		}
@@ -484,7 +493,7 @@ func dropVal(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap || k == mir.KHandle {
 		dropCell(h, v.cell, ctx)
 		return
 	}
@@ -515,7 +524,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 		return
 	}
 	h.cells[id] = rcCell{..c, shared: true}
-	if c.kind == rcKindSlice {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
 		for e in c.elems {
 			shareVal(h, c.elemTy, e, ctx)
 		}
@@ -542,7 +551,7 @@ func shareVal(h mut rcHeap, ty int, v rv, ctx string) {
 		return
 	}
 	let k = tt.Kind
-	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap || k == mir.KHandle {
 		shareCell(h, v.cell, ctx)
 		return
 	}
@@ -909,7 +918,8 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 			rvBool(a.f >= b.f)
 		}
 	}
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+	// A slice compared is an array (fromcheck's arrayOf): elementwise.
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { rvBool(deepEqRC(h, ty, a, b)) } else { rvBool(!deepEqRC(h, ty, a, b)) }
 	}
 	let x = a.n
@@ -973,6 +983,15 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 }
 
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if strings.HasPrefix(name, "ergo_ref_") {
+		return try refExternRC(h, name, args, argTys, resTy)
+	}
+	if strings.HasPrefix(name, "ergo_queue_") {
+		return try queueExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_redacted_") {
+		return try refExternRC(h, redactedAsRef(name), args, argTys, resTy)
+	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
 		return rvZero()
@@ -1007,6 +1026,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 			}
 		}
 		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_assert_failed" {
+		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
 	if name == "ergo_io_print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
@@ -1445,6 +1467,10 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
 				pc = h.labels[fi][ins.K]
 			}
+			continue
+		}
+		if op == mir.OTypeDesc {
+			ls[ins.D] = rvInt(ins.K)
 			continue
 		}
 		if op == mir.OExt {
