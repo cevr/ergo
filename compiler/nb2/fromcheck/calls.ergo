@@ -261,6 +261,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			}
 		case _:
 		}
+		if name == "Unreachable" && nargs == 1 {
+			return try unreachableCall(pb, fb, n, ce, want)
+		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
 		let name = text(fb, se.Sel)
