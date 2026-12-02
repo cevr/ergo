@@ -155,10 +155,27 @@ func modules(tree string) ([]string, error) {
 // them, in source order.
 func sites(info *check.Info, f *syntax.File) []edit {
 	returns := map[syntax.Expr]*syntax.ReturnStmt{}
+	tails := map[syntax.Expr]bool{}
 	var out []edit
 	syntax.Inspect(f, func(n syntax.Node) bool {
-		if r, ok := n.(*syntax.ReturnStmt); ok && len(r.Results) == 1 {
-			returns[r.Results[0]] = r
+		switch n := n.(type) {
+		case *syntax.FuncDecl:
+			// A function the parser or the checker derived (a refined
+			// type's ParseX) is not in the text: its name is not
+			// written at its position.
+			if n.Derived != nil || n.Name == nil || !strings.HasPrefix(f.Src[max(int(n.Name.Pos()), 0):], n.Name.Name) {
+				return false
+			}
+		case *syntax.ReturnStmt:
+			if len(n.Results) == 1 {
+				returns[n.Results[0]] = n
+			}
+		case *syntax.BlockStmt:
+			lastExpr(tails, n.List)
+		case *syntax.CaseClause:
+			lastExpr(tails, n.Body)
+		case *syntax.CatchArm:
+			lastExpr(tails, n.Body)
 		}
 		x, ok := n.(syntax.Expr)
 		if !ok {
@@ -174,13 +191,27 @@ func sites(info *check.Info, f *syntax.File) []edit {
 			}
 			return true
 		}
-		if p := int(x.Pos()); p >= 0 && p < len(f.Src) {
+		// A tail is the last expression statement of a list of the
+		// file; a node the checker made (a refined type's parse body)
+		// has a position and no statement.
+		if p := int(x.Pos()); tails[x] && p >= 0 && p < len(f.Src) {
 			out = append(out, edit{pos: p, tail: true})
 		}
 		return true
 	})
 	slices.SortFunc(out, func(a, b edit) int { return a.pos - b.pos })
 	return slices.CompactFunc(out, func(a, b edit) bool { return a.pos == b.pos })
+}
+
+// lastExpr marks the expression of list's last statement when it is an
+// expression statement.
+func lastExpr(tails map[syntax.Expr]bool, list []syntax.Stmt) {
+	if len(list) == 0 {
+		return
+	}
+	if es, ok := list[len(list)-1].(*syntax.ExprStmt); ok {
+		tails[es.X] = true
+	}
 }
 
 // apply writes each edit into src.
