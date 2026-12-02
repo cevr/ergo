@@ -1,0 +1,148 @@
+// Package emit is nb2's direct emitter: it reads a mir.Program and writes
+// machine code through objfmt's Emitter. Every mir local has a home the
+// frame gives it, at byte offsets from mir's layout table: a stack slot,
+// or a constant it is set to once and never stores. It imports nothing of
+// compiler/nativeobj, nativeplan, nativelower, native, lower or ir, and it
+// refuses (NotEmitted) every form it does not emit, never guessing.
+
+import compiler/nb2/mir
+import compiler/objfmt
+
+// Home is where a local lives: Stack at Off bytes below the frame
+// register, or Imm, a constant the local is set to once, whose slot at
+// Off is written only when its address is taken.
+type Home = Stack{Off int} | Imm{K int, Off int}
+
+// NotEmitted is a program the emitter refuses: the function, the op or
+// part, and why.
+type NotEmitted { Func string, Op string, Why string }
+
+// Ctx is a program's emission: the program, the object it writes, each
+// function's and text's symbol, and the function being emitted: its
+// index, its locals' homes, its frame and its labels.
+type Ctx {
+	P        mir.Program,
+	Obj      objfmt.Object,
+	fnSyms   []uint32,
+	strSyms  []int,
+	defectAt uint32,
+	fn       int,
+	homes    []Home,
+	shape    objfmt.FrameShape,
+	labels   []uint32,
+	regs     Regs,
+}
+
+func newCtx(p mir.Program) Ctx {
+	let mut strs = []int{}
+	for _ in p.Strs {
+		strs = strs.Append(-1)
+	}
+	Ctx{P: p, Obj: objfmt.NewObject(objfmt.ArchX86_64), fnSyms: []uint32{}, strSyms: strs, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+}
+
+// Regs is the target's registers the emitter names, read once from its
+// Emitter's ABI operations: the frame register, the argument, result and
+// scratch registers.
+type Regs { frame uint8, args []uint8, rets []uint8, tmps []uint8 }
+
+func regsOf[E objfmt.Emitter](e E) Regs {
+	let mut args = []uint8{}
+	for i in 0..e.ArgCount() {
+		args = args.Append(e.ArgReg(i))
+	}
+	let mut tmps = []uint8{}
+	for i in 0..e.TmpCount() {
+		tmps = tmps.Append(e.TmpReg(i))
+	}
+	Regs{frame: e.FrameReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps}
+}
+
+// HomeOf is local v's home in the function being emitted.
+func HomeOf(c Ctx, v int) Home { c.homes[v] }
+
+func refuse(c Ctx, op string, why string) NotEmitted {
+	NotEmitted{Func: c.P.Funcs[c.fn].Name, Op: op, Why: why}
+}
+
+// typeOf is local v's type.
+func typeOf(c Ctx, v int) mir.Type { c.P.Types.Types[c.P.Funcs[c.fn].Locals[v]] }
+
+// slotOff is the offset below the frame register of v's slot.
+func slotOff(h Home) int {
+	match h {
+	case Stack as s:
+		s.Off
+	case Imm as k:
+		k.Off
+	}
+}
+
+// loadTo puts width (1, 2, 4 or 8) bytes of local v, from byte off of its
+// value, in reg, sign-extended when signed. An Imm is a scalar: off is 0.
+func loadTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int, off int, width int, signed bool) {
+	match c.homes[v] {
+	case Stack as s:
+		e.Load(reg, c.regs.frame, off-s.Off, width, signed)
+	case Imm as k:
+		e.MoveImm(reg, uint64(k.K))
+	}
+}
+
+// storeFrom writes the low width bytes of reg at byte off of local v. An
+// Imm is never stored: its one write is the constant.
+func storeFrom[E objfmt.Emitter](c Ctx, e mut E, v int, off int, reg uint8, width int) {
+	match c.homes[v] {
+	case Stack as s:
+		e.Store(reg, c.regs.frame, off-s.Off, width)
+	case Imm:
+	}
+}
+
+// addrTo puts local v's address in reg; an Imm's constant is written to
+// its slot first.
+func addrTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int) {
+	match c.homes[v] {
+	case Stack as s:
+		e.AddrOf(reg, c.regs.frame, -s.Off)
+	case Imm as k:
+		e.MoveImm(reg, uint64(k.K))
+		e.Store(reg, c.regs.frame, -k.Off, typeOf(c, v).Size)
+		e.AddrOf(reg, c.regs.frame, -k.Off)
+	}
+}
+
+// copyBytes copies n bytes of local src over local dst, through scratch 0.
+func copyBytes[E objfmt.Emitter](c Ctx, e mut E, dst int, src int, n int) {
+	let t = scratch(c, 0)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		loadTo(c, e, t, src, off, w, false)
+		storeFrom(c, e, dst, off, t, w)
+		off = off + w
+	}
+}
+
+// chunk is the widest load (8, 4, 2 or 1 bytes) that fits in n.
+func chunk(n int) int {
+	if n >= 8 { 8 } else if n >= 4 { 4 } else if n >= 2 { 2 } else { 1 }
+}
+
+// scratch is the i-th scratch register (0 or 1): it holds no argument and
+// no result.
+func scratch(c Ctx, i int) uint8 { c.regs.tmps[i] }
+
+// label is the emitter's label for mir label l.
+func label(c Ctx, l int) uint32 { c.labels[l] }
+
+// defect stops the program as Go's panic does: msg (its first line,
+// "panic: ...") on standard error, then exit status 2.
+func defect[E objfmt.Emitter](c mut Ctx, e mut E, msg string) {
+	let text = msg + "\n"
+	let off = c.Obj.AppendRodataBytes(text.Bytes(), uint32(1))
+	let sym = c.Obj.AddLocalRodata(".L.d\(off)", uint64(off), uint64(text.Len()))
+	e.AddrSym(c.regs.args[0], sym, uint64(0))
+	e.MoveImm(c.regs.args[1], uint64(text.Len()))
+	e.Call(c.defectAt)
+}
