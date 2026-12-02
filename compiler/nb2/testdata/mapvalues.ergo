@@ -1,0 +1,28 @@
+// A for with one name over a Map binds the value: the keys and values are
+// distinct, and the sum and the sorted list do not depend on the order.
+func Main(argc int) string {
+	let mut m = Map[int, int]{}
+	for i in 0..6 {
+		m = m.Put(i, 100 + i * 3 * argc)
+	}
+	let mut acc = 0
+	let mut xs = []int{}
+	for v in m {
+		acc = acc + v
+		xs = xs.Append(v)
+	}
+	for i in 1..xs.Len() {
+		let mut j = i
+		for j > 0 && xs[j-1] > xs[j] {
+			let t = xs[j]
+			xs[j] = xs[j-1]
+			xs[j-1] = t
+			j = j - 1
+		}
+	}
+	let mut out = "\(acc)"
+	for x in xs {
+		out = out + " \(x)"
+	}
+	out
+}

@@ -198,17 +198,16 @@ func mapRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int, st mir.Type) f
 	emit(fb, ins(mir.OBin, c, idx, zero, mir.BGe))
 	emit(fb, ins(mir.OBranch, -1, c, body, end))
 	label(fb, body)
-	let k = newLocal(fb, st.Elem)
-	emit(fb, ins(mir.OMapKeyAt, k, seq, idx, -1))
 	match dense.Unpack(rs.Key) {
 	case option.Some as kn:
+		let k = newLocal(fb, st.Elem)
+		emit(fb, ins(mir.OMapKeyAt, k, seq, idx, -1))
 		try bindName(fb, kn.Value, k)
-		let v = newLocal(fb, st.Value)
-		emit(fb, ins(mir.OMapValAt, v, seq, idx, -1))
-		try bindName(fb, rs.Value, v)
 	case option.None:
-		try bindName(fb, rs.Value, k)
 	}
+	let v = newLocal(fb, st.Value)
+	emit(fb, ins(mir.OMapValAt, v, seq, idx, -1))
+	try bindName(fb, rs.Value, v)
 	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
 	try stmt(pb, fb, rs.Body)
 	fb.loops = fb.loops[0 : fb.loops.Len()-1]
