@@ -344,10 +344,10 @@ static void law_set_failfast(void) {
     for (int k = 0; k < 16; k++) {
         int64_t fail_at = (int64_t)(next_rand() % 6u);
         Counter c = {0, member, 0, 0, fail_at};
-        void *s = ergo_set_new(&ergo_desc_string, 0);
+        void *s = ergo_set_new(&ergo_desc_string, 0, -1);
         int64_t ran = 0;
         for (int i = 0; i < 5; i++) {
-            int64_t st = ergo_set_go(s, &c);
+            int64_t st = ergo_set_go(s, &c, 0u);
             ran += st == 0 ? 1 : 0;
             LAW("ClosedAfterFailure", k, st == ((fail_at >= 1 && i >= fail_at) ? 1 : 0));
         }
@@ -368,7 +368,7 @@ static void law_set_failfast(void) {
         /* A Task runs at Go: its exit is the member's end, its value moved
            out once. */
         Counter m = {0, member, 0, 0, fail_at == 1 ? 1 : 0};
-        void *tk = ergo_task_go(&m, &ergo_desc_int64, &ergo_desc_string);
+        void *tk = ergo_task_go(&m, &ergo_desc_int64, &ergo_desc_string, 0u, -1);
         struct {
             int64_t st;
             ErgoStr e;
@@ -388,7 +388,7 @@ static void law_set_failfast(void) {
             ErgoSlice s;
             ErgoStr e;
         } out;
-        ergo_tasks_transform(&out, &ergo_desc_int64, &ergo_desc_int64, &sl, 2, &f, 8u, 32u, sizeof(ErgoStr));
+        ergo_tasks_transform(&out, &ergo_desc_int64, &ergo_desc_int64, &sl, 2, &f, 8u, 32u, sizeof(ErgoStr), 0u, -1);
         if (fail_at >= 1 && fail_at <= 5) {
             LAW("TransformFails", k, out.st == 1 && num_of(out.e) == (uint64_t)fail_at && f.runs == fail_at);
             str_drop(out.e);
