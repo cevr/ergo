@@ -7,6 +7,7 @@
 
 import go path/filepath
 import strings
+import utf8
 
 // clean is Go's Clean: one separator in each run, no "." element, each
 // "x/.." element removed, no ".." at the start of a rooted path, no
@@ -177,6 +178,209 @@ func rel(basePath string, targPath string) string fails NotRelative {
 		return clean(up)
 	}
 	t[t0:tl]
+}
+
+// matchName is Go's Match: whether name matches the shell pattern, element
+// by element; BadPattern for a malformed pattern, as Go's ErrBadPattern.
+func matchName(pattern0 string, name0 string) bool fails BadPattern {
+	let mut pattern = pattern0
+	let mut name = name0
+	for pattern.Len() > 0 {
+		let (star, chunk, rest) = scanChunk(pattern)
+		pattern = rest
+		if star && chunk == "" {
+			return !strings.Contains(name, "/")
+		}
+		let (t, ok, bad) = matchChunk(chunk, name)
+		if ok && (t.Len() == 0 || pattern.Len() > 0) {
+			name = t
+			continue
+		}
+		if bad {
+			return BadPattern{Pattern: pattern0}
+		}
+		let mut found = false
+		if star {
+			let mut i = 0
+			for !found && i < name.Len() && name[i] != '/' {
+				let (t2, ok2, bad2) = matchChunk(chunk, name[i+1:name.Len()])
+				if ok2 && (pattern.Len() > 0 || t2.Len() == 0) {
+					name = t2
+					found = true
+				} else if !ok2 && bad2 {
+					return BadPattern{Pattern: pattern0}
+				}
+				i = i + 1
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	name.Len() == 0
+}
+
+// scanChunk is Go's scanChunk: whether pattern starts with stars, the
+// chunk after them up to the next star outside a class, and the rest.
+func scanChunk(pattern0 string) (bool, string, string) {
+	let mut p = pattern0
+	let mut star = false
+	for p.Len() > 0 && p[0] == '*' {
+		p = p[1:p.Len()]
+		star = true
+	}
+	let mut inrange = false
+	let mut i = 0
+	for i < p.Len() {
+		let c = p[i]
+		if c == '\\' {
+			if i+1 < p.Len() {
+				i = i + 1
+			}
+		} else if c == '[' {
+			inrange = true
+		} else if c == ']' {
+			inrange = false
+		} else if c == '*' && !inrange {
+			return (star, p[0:i], p[i:p.Len()])
+		}
+		i = i + 1
+	}
+	(star, p, "")
+}
+
+// matchChunk is Go's matchChunk: the rest of s after chunk matches its
+// start, whether it does, and whether chunk is malformed.
+func matchChunk(chunk0 string, s0 string) (string, bool, bool) {
+	let mut chunk = chunk0
+	let mut s = s0
+	let mut failed = false
+	for chunk.Len() > 0 {
+		failed = failed || s.Len() == 0
+		let c = chunk[0]
+		if c == '[' {
+			let mut r = rune(0)
+			if !failed {
+				let d = utf8.DecodeRuneInString(s)
+				r = d.Rune
+				s = s[d.Size:s.Len()]
+			}
+			chunk = chunk[1:chunk.Len()]
+			let mut negated = false
+			if chunk.Len() > 0 && chunk[0] == '^' {
+				negated = true
+				chunk = chunk[1:chunk.Len()]
+			}
+			let mut hit = false
+			let mut nrange = 0
+			for {
+				if chunk.Len() > 0 && chunk[0] == ']' && nrange > 0 {
+					chunk = chunk[1:chunk.Len()]
+					break
+				}
+				let (lo, c1, bad1) = getEsc(chunk)
+				if bad1 {
+					return ("", false, true)
+				}
+				chunk = c1
+				let mut hi = lo
+				if chunk[0] == '-' {
+					let (h2, c2, bad2) = getEsc(chunk[1:chunk.Len()])
+					if bad2 {
+						return ("", false, true)
+					}
+					hi = h2
+					chunk = c2
+				}
+				hit = hit || (lo <= r && r <= hi)
+				nrange = nrange + 1
+			}
+			failed = failed || hit == negated
+		} else if c == '?' {
+			if !failed {
+				failed = s[0] == '/'
+				let d = utf8.DecodeRuneInString(s)
+				s = s[d.Size:s.Len()]
+			}
+			chunk = chunk[1:chunk.Len()]
+		} else {
+			if c == '\\' {
+				chunk = chunk[1:chunk.Len()]
+				if chunk.Len() == 0 {
+					return ("", false, true)
+				}
+			}
+			if !failed {
+				failed = chunk[0] != s[0]
+				s = s[1:s.Len()]
+			}
+			chunk = chunk[1:chunk.Len()]
+		}
+	}
+	if failed {
+		return ("", false, false)
+	}
+	(s, true, false)
+}
+
+// getEsc is Go's getEsc: the possibly escaped rune at the start of a
+// class's chunk, the chunk after it, and whether it is malformed.
+func getEsc(chunk0 string) (rune, string, bool) {
+	let mut chunk = chunk0
+	if chunk.Len() == 0 || chunk[0] == '-' || chunk[0] == ']' {
+		return (rune(0), chunk, true)
+	}
+	if chunk[0] == '\\' {
+		chunk = chunk[1:chunk.Len()]
+		if chunk.Len() == 0 {
+			return (rune(0), chunk, true)
+		}
+	}
+	let d = utf8.DecodeRuneInString(chunk)
+	let rest = chunk[d.Size:chunk.Len()]
+	(d.Rune, rest, (d.Rune == rune(65533) && d.Size == 1) || rest.Len() == 0)
+}
+
+func outcome(pattern string, name string, own bool) string {
+	if own {
+		let m = matchName(pattern, name) catch {
+		case BadPattern:
+			return "bad"
+		}
+		return "\(m)"
+	}
+	let g = Match(pattern, name) catch {
+	case BadPattern:
+		return "bad"
+	}
+	"\(g)"
+}
+
+func patternOf(ks []int) string {
+	let pieces = []string{"*", "?", "[a-c]", "[^b]", "\\*", "[", "a", "b", ".", "/", "\\", "]", "-", "[\\]]", "é", "[a-]", "**"}
+	let mut s = ""
+	for k in ks {
+		s = s + pieces[((k%pieces.Len())+pieces.Len())%pieces.Len()]
+	}
+	s
+}
+
+func nameOf(ks []int) string {
+	let pieces = []string{"a", "b", "c", "/", ".", "é", "*", "]", "ab", ""}
+	let mut s = ""
+	for k in ks {
+		s = s + pieces[((k%pieces.Len())+pieces.Len())%pieces.Len()]
+	}
+	s
+}
+
+// MatchAgreesWithGo: on patterns of stars, classes, escapes and their
+// malformed forms, matchName answers what Go's Match answers, BadPattern
+// included.
+law MatchAgreesWithGo(ps []int, ns []int, qs []int) {
+	assert outcome(patternOf(ps), nameOf(ns), true) == outcome(patternOf(ps), nameOf(ns), false)
+	assert outcome(patternOf(ps), patternOf(qs), true) == outcome(patternOf(ps), patternOf(qs), false)
+	true
 }
 
 func pathOf(ks []int) string {

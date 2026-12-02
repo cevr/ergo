@@ -55,6 +55,15 @@ path/filepath.IsAbs	filepath.AgreesWithGo
 github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath.AgreesWithGo
 github.com/cevr/ergo/runtime/v1.FilepathExt	filepath.AgreesWithGo
 github.com/cevr/ergo/runtime/v1.FilepathRel	filepath.AgreesWithGo
+path/filepath.Match	filepath.MatchAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSReadFile	fs.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadDir	fs.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSStat	fs.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLstat	fs.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSConfine	fs.ConfineAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.ConfineAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSEnviron	os.EnvironAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSGetwd	os.GetwdAgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
 strings.Fields	strings.SplitAgreesWithGo
 strings.TrimSpace	strings.TrimAgreesWithGo

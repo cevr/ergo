@@ -1,0 +1,21 @@
+// std filepath.Match on the native route: Go's Match bound by its Ergo
+// row, whose BadPattern stands for Go's ErrBadPattern under catch go.Error.
+
+import filepath
+
+func m(p string, n string) int {
+	let ok = filepath.Match(p, n) catch {
+	case filepath.BadPattern:
+		return 2
+	}
+	if ok { 1 } else { 0 }
+}
+
+func Main(argc int) int {
+	let cases = [][]string{[]string{"*.go", "a.go"}, []string{"*.go", "d/a.go"}, []string{"a?c", "abc"}, []string{"[a-c]x", "bx"}, []string{"[^a]x", "ax"}, []string{"[", "a"}, []string{"a\\", "a"}, []string{"*/b", "a/b"}, []string{"[é]", "é"}, []string{"a*b*c", "axxbyyc"}}
+	let mut code = 0
+	for c in cases {
+		code = code * 3 + m(c[0], c[1])
+	}
+	code % 1000000 + argc
+}
