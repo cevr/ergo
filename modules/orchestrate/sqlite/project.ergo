@@ -10,26 +10,26 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		let _ = try execTx(
 			"INSERT INTO commands (command_id, actor, at, payload_json, payload_digest) VALUES (?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(e.ID)},
-				sql.Text{S: e.Actor},
-				sql.Text{S: e.At},
-				sql.Text{S: payloadJSON},
-				sql.Text{S: digest},
+				sql.Text{string(e.ID)},
+				sql.Text{e.Actor},
+				sql.Text{e.At},
+				sql.Text{payloadJSON},
+				sql.Text{digest},
 			},
 		)
 	case orchestrate.UnitOpened as e:
 		let _ = try execTx(
 			"INSERT INTO units (repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: e.Key.Repo},
-				sql.Text{S: e.Key.Run},
-				sql.Text{S: e.Key.ID},
-				sql.Text{S: e.Title},
-				sql.Text{S: encodeTags(e.Requires)},
+				sql.Text{e.Key.Repo},
+				sql.Text{e.Key.Run},
+				sql.Text{e.Key.ID},
+				sql.Text{e.Title},
+				sql.Text{encodeTags(e.Requires)},
 				optTextVal(e.Lane),
 				optTextVal(e.Branch),
-				sql.Text{S: e.At},
-				sql.Text{S: e.At},
+				sql.Text{e.At},
+				sql.Text{e.At},
 			},
 		)
 	case orchestrate.ReceiptRecorded as e:
@@ -37,75 +37,78 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		let _ = try execTx(
 			"INSERT INTO receipts (id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: r.ID},
-				sql.Int{N: int64(seq)},
-				sql.Text{S: r.Unit.Repo},
-				sql.Text{S: r.Unit.Run},
-				sql.Text{S: r.Unit.ID},
-				sql.Text{S: r.Kind},
-				sql.Text{S: r.Command},
-				sql.Text{S: r.Head},
-				sql.Int{N: int64(r.ExitCode)},
-				sql.Text{S: r.ExitLines},
-				sql.Text{S: r.RecordedAt},
-				sql.Text{S: r.RecordedBy},
+				sql.Text{r.ID},
+				sql.Int{int64(seq)},
+				sql.Text{r.Unit.Repo},
+				sql.Text{r.Unit.Run},
+				sql.Text{r.Unit.ID},
+				sql.Text{r.Kind},
+				sql.Text{r.Command},
+				sql.Text{r.Head},
+				sql.Int{int64(r.ExitCode)},
+				sql.Text{r.ExitLines},
+				sql.Text{r.RecordedAt},
+				sql.Text{r.RecordedBy},
 			},
 		)
 	case orchestrate.UnitWasAccepted as e:
-		try setUnitStatusTx(e.Unit, "accepted", sql.Text{S: e.Head}, e.At)
+		try setUnitStatusTx(e.Unit, "accepted", sql.Text{e.Head}, e.At)
+		try applyGraphEventSQL(ev)
 	case orchestrate.UnitWasLanded as e:
-		try setUnitStatusTx(e.Unit, "landed", sql.Text{S: e.Head}, e.At)
+		try setUnitStatusTx(e.Unit, "landed", sql.Text{e.Head}, e.At)
+		try applyGraphEventSQL(ev)
 	case orchestrate.UnitWasClosed as e:
 		let _ = try execTx(
 			"UPDATE units SET status = 'closed', updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
-			[]sql.Value{sql.Text{S: e.At}, sql.Text{S: e.Unit.Repo}, sql.Text{S: e.Unit.Run}, sql.Text{S: e.Unit.ID}},
+			[]sql.Value{sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.CommitmentAdded as e:
 		let _ = try execTx(
 			"INSERT INTO commitments (id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at) VALUES (?, ?, ?, 'open', NULL, NULL, NULL, NULL, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: e.ID},
-				sql.Text{S: e.Title},
-				sql.Text{S: e.Kind},
-				sql.Text{S: e.At},
-				sql.Text{S: e.At},
+				sql.Text{e.ID},
+				sql.Text{e.Title},
+				sql.Text{e.Kind},
+				sql.Text{e.At},
+				sql.Text{e.At},
 			},
 		)
 	case orchestrate.CommitmentWasAssigned as e:
 		let _ = try execTx(
 			"UPDATE commitments SET status = 'assigned', owner = ?, lane = ?, updated_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: e.Owner},
-				sql.Text{S: e.Lane},
-				sql.Text{S: e.At},
-				sql.Text{S: e.ID},
+				sql.Text{e.Owner},
+				sql.Text{e.Lane},
+				sql.Text{e.At},
+				sql.Text{e.ID},
 			},
 		)
 	case orchestrate.CommitmentWasLanded as e:
 		let _ = try execTx(
 			"UPDATE commitments SET status = 'landed', landed_sha = ?, updated_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: e.LandedSHA},
-				sql.Text{S: e.At},
-				sql.Text{S: e.ID},
+				sql.Text{e.LandedSHA},
+				sql.Text{e.At},
+				sql.Text{e.ID},
 			},
 		)
 	case orchestrate.CommitmentWasDecided as e:
 		let _ = try execTx(
 			"UPDATE commitments SET status = 'decided', decision_note = ?, updated_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: e.Note},
-				sql.Text{S: e.At},
-				sql.Text{S: e.ID},
+				sql.Text{e.Note},
+				sql.Text{e.At},
+				sql.Text{e.ID},
 			},
 		)
 	case orchestrate.CommitmentWasWithdrawn as e:
 		let _ = try execTx(
 			"UPDATE commitments SET status = 'withdrawn', decision_note = ?, updated_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: e.Note},
-				sql.Text{S: e.At},
-				sql.Text{S: e.ID},
+				sql.Text{e.Note},
+				sql.Text{e.At},
+				sql.Text{e.ID},
 			},
 		)
 	case orchestrate.QueueUpserted as e:
@@ -113,111 +116,113 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		let _ = try execTx(
 			"INSERT INTO queue (key, priority, title, body, status, tags_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET priority = excluded.priority, title = excluded.title, body = excluded.body, status = excluded.status, tags_json = excluded.tags_json, updated_at = excluded.updated_at",
 			[]sql.Value{
-				sql.Text{S: item.Key},
-				sql.Int{N: int64(item.Priority)},
-				sql.Text{S: item.Title},
-				sql.Text{S: item.Body},
-				sql.Text{S: item.Status},
-				sql.Text{S: encodeTags(item.Tags)},
-				sql.Text{S: item.UpdatedAt},
+				sql.Text{item.Key},
+				sql.Int{int64(item.Priority)},
+				sql.Text{item.Title},
+				sql.Text{item.Body},
+				sql.Text{item.Status},
+				sql.Text{encodeTags(item.Tags)},
+				sql.Text{item.UpdatedAt},
 			},
 		)
 	case orchestrate.QueueRemoved as e:
-		let _ = try execTx("DELETE FROM queue WHERE key = ?", []sql.Value{sql.Text{S: e.Key}})
+		let _ = try execTx("DELETE FROM queue WHERE key = ?", []sql.Value{sql.Text{e.Key}})
 	case orchestrate.QuestionAsked as e:
 		let q = e.Question
 		let _ = try execTx(
 			"INSERT INTO questions (id, command_id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at) VALUES (?, ?, ?, ?, ?, 'open', NULL, ?, ?, NULL, NULL)",
 			[]sql.Value{
-				sql.Int{N: int64(q.ID)},
-				sql.Text{S: string(e.CommandID)},
-				sql.Text{S: q.Prompt},
-				sql.Text{S: q.Assumption},
-				sql.Text{S: q.ConcreteAction},
-				sql.Text{S: q.AskedBy},
-				sql.Text{S: q.AskedAt},
+				sql.Int{int64(q.ID)},
+				sql.Text{string(e.CommandID)},
+				sql.Text{q.Prompt},
+				sql.Text{q.Assumption},
+				sql.Text{q.ConcreteAction},
+				sql.Text{q.AskedBy},
+				sql.Text{q.AskedAt},
 			},
 		)
 		let _ = try execTx(
 			"UPDATE schema_meta SET next_question_id = CASE WHEN next_question_id <= ? THEN ? ELSE next_question_id END WHERE id = 1",
 			[]sql.Value{
-				sql.Int{N: int64(q.ID)},
-				sql.Int{N: int64(q.ID + 1)},
+				sql.Int{int64(q.ID)},
+				sql.Int{int64(q.ID + 1)},
 			},
 		)
 	case orchestrate.QuestionWasAnswered as e:
 		let _ = try execTx(
 			"UPDATE questions SET status = 'answered', answer = ?, answered_by = ?, answered_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: e.Answer},
-				sql.Text{S: e.AnsweredBy},
-				sql.Text{S: e.AnsweredAt},
-				sql.Int{N: int64(e.ID)},
+				sql.Text{e.Answer},
+				sql.Text{e.AnsweredBy},
+				sql.Text{e.AnsweredAt},
+				sql.Int{int64(e.ID)},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.QuestionWasWithdrawn as e:
 		let _ = try execTx(
 			"UPDATE questions SET status = 'withdrawn', answer = ?, answered_by = ?, answered_at = ? WHERE id = ?",
 			[]sql.Value{
 				optTextVal(e.Answer),
-				sql.Text{S: e.AnsweredBy},
-				sql.Text{S: e.AnsweredAt},
-				sql.Int{N: int64(e.ID)},
+				sql.Text{e.AnsweredBy},
+				sql.Text{e.AnsweredAt},
+				sql.Int{int64(e.ID)},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.RunHeadUpdated as e:
 		let _ = try execTx(
 			"INSERT INTO run_meta (repo, run, main_head, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(repo, run) DO UPDATE SET main_head = excluded.main_head, updated_at = excluded.updated_at",
 			[]sql.Value{
-				sql.Text{S: e.Repo},
-				sql.Text{S: e.Run},
-				sql.Text{S: e.Head},
-				sql.Text{S: e.UpdatedAt},
+				sql.Text{e.Repo},
+				sql.Text{e.Run},
+				sql.Text{e.Head},
+				sql.Text{e.UpdatedAt},
 			},
 		)
 	case orchestrate.UnitOwnerChanged as e:
 		let _ = try execTx(
 			"UPDATE units SET owner = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
-			[]sql.Value{sql.Text{S: e.To}, sql.Text{S: e.At}, sql.Text{S: e.Unit.Repo}, sql.Text{S: e.Unit.Run}, sql.Text{S: e.Unit.ID}},
+			[]sql.Value{sql.Text{e.To}, sql.Text{e.At}, sql.Text{e.Unit.Repo}, sql.Text{e.Unit.Run}, sql.Text{e.Unit.ID}},
 		)
 	case orchestrate.LandingLeaseTaken as e:
 		let l = e.Lease
 		let _ = try execTx(
 			"UPDATE run_meta SET lease_actor = ?, lease_base_head = ?, lease_since = ?, lease_until = ? WHERE repo = ? AND run = ?",
-			[]sql.Value{sql.Text{S: l.Actor}, sql.Text{S: l.BaseHead}, sql.Text{S: l.Since}, sql.Text{S: l.Until}, sql.Text{S: l.Repo}, sql.Text{S: l.Run}},
+			[]sql.Value{sql.Text{l.Actor}, sql.Text{l.BaseHead}, sql.Text{l.Since}, sql.Text{l.Until}, sql.Text{l.Repo}, sql.Text{l.Run}},
 		)
 	case orchestrate.LandingLeaseTakenOver:
 	case orchestrate.LandingLeaseEnded as e:
-		let _ = try execTx("UPDATE run_meta SET lease_actor = NULL, lease_base_head = NULL, lease_since = NULL, lease_until = NULL WHERE repo = ? AND run = ?", []sql.Value{sql.Text{S: e.Repo}, sql.Text{S: e.Run}})
+		let _ = try execTx("UPDATE run_meta SET lease_actor = NULL, lease_base_head = NULL, lease_since = NULL, lease_until = NULL WHERE repo = ? AND run = ?", []sql.Value{sql.Text{e.Repo}, sql.Text{e.Run}})
 	case orchestrate.DecisionRecorded as e:
 		let d = e.Decision
 		let childRows = try queryTx(
 			"SELECT 1 FROM decisions WHERE repo = ? AND run = ? AND supersedes = ? LIMIT 1",
-			[]sql.Value{sql.Text{S: d.Repo}, sql.Text{S: d.Run}, sql.Text{S: d.ID}},
+			[]sql.Value{sql.Text{d.Repo}, sql.Text{d.Run}, sql.Text{d.ID}},
 		)
 		let effectiveStatus = if childRows.Len() > 0 { "superseded" } else { orchestrate.DecisionStatusName(d.Status) }
 		let _ = try execTx(
 			"INSERT INTO decisions (repo, run, id, category, scope, unit_id, title, body, status, supersedes, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, id) DO UPDATE SET category = excluded.category, scope = excluded.scope, unit_id = excluded.unit_id, title = excluded.title, body = excluded.body, status = CASE WHEN decisions.status = 'superseded' THEN 'superseded' ELSE excluded.status END, supersedes = excluded.supersedes, actor = excluded.actor",
 			[]sql.Value{
-				sql.Text{S: d.Repo},
-				sql.Text{S: d.Run},
-				sql.Text{S: d.ID},
-				sql.Text{S: d.Category},
-				sql.Text{S: d.Scope},
+				sql.Text{d.Repo},
+				sql.Text{d.Run},
+				sql.Text{d.ID},
+				sql.Text{d.Category},
+				sql.Text{d.Scope},
 				optTextVal(d.UnitID),
-				sql.Text{S: d.Title},
-				sql.Text{S: d.Body},
-				sql.Text{S: effectiveStatus},
+				sql.Text{d.Title},
+				sql.Text{d.Body},
+				sql.Text{effectiveStatus},
 				optTextVal(d.Supersedes),
-				sql.Text{S: d.Actor},
-				sql.Text{S: d.CreatedAt},
+				sql.Text{d.Actor},
+				sql.Text{d.CreatedAt},
 			},
 		)
 		match d.Supersedes {
 		case option.Some[string] as target:
 			let _ = try execTx(
 				"UPDATE decisions SET status = 'superseded' WHERE repo = ? AND run = ? AND id = ?",
-				[]sql.Value{sql.Text{S: d.Repo}, sql.Text{S: d.Run}, sql.Text{S: target.Value}},
+				[]sql.Value{sql.Text{d.Repo}, sql.Text{d.Run}, sql.Text{target.Value}},
 			)
 		case option.None:
 		}
@@ -226,40 +231,43 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		let _ = try execTx(
 			"INSERT INTO landings (repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, run, landing_number) DO UPDATE SET group_id = excluded.group_id, head = excluded.head, tips_json = excluded.tips_json, summary = excluded.summary, log_path = excluded.log_path, landed_at = excluded.landed_at",
 			[]sql.Value{
-				sql.Text{S: l.Repo},
-				sql.Text{S: l.Run},
-				sql.Int{N: int64(l.LandingNumber)},
-				sql.Text{S: l.GroupID},
-				sql.Text{S: l.Head},
-				sql.Text{S: encodeTags(l.Tips)},
-				sql.Text{S: l.Summary},
+				sql.Text{l.Repo},
+				sql.Text{l.Run},
+				sql.Int{int64(l.LandingNumber)},
+				sql.Text{l.GroupID},
+				sql.Text{l.Head},
+				sql.Text{encodeTags(l.Tips)},
+				sql.Text{l.Summary},
 				optTextVal(l.LogPath),
-				sql.Text{S: l.LandedAt},
+				sql.Text{l.LandedAt},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.SessionReported as e:
 		try writeSessionTx(e.Session)
+	case orchestrate.UnitPlanned | orchestrate.RunWasSet | orchestrate.EdgeAdded | orchestrate.SignalRecorded | orchestrate.EdgeMet | orchestrate.UnitLandObserved:
+		try applyGraphEventSQL(ev)
 	case orchestrate.LedgerEventAppended as e:
 		let entry = e.Event
 		let _ = try execTx(
 			"INSERT INTO event_log (id, repo, run, kind, unit_id, summary, actor, created_at, source_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Int{N: int64(entry.ID)},
-				sql.Text{S: entry.Repo},
-				sql.Text{S: entry.Run},
-				sql.Text{S: entry.Kind},
+				sql.Int{int64(entry.ID)},
+				sql.Text{entry.Repo},
+				sql.Text{entry.Run},
+				sql.Text{entry.Kind},
 				optTextVal(entry.UnitID),
-				sql.Text{S: entry.Summary},
-				sql.Text{S: entry.Actor},
-				sql.Text{S: entry.CreatedAt},
+				sql.Text{entry.Summary},
+				sql.Text{entry.Actor},
+				sql.Text{entry.CreatedAt},
 				optTextVal(entry.SourceKey),
 			},
 		)
 		let _ = try execTx(
 			"UPDATE schema_meta SET next_event_id = CASE WHEN next_event_id <= ? THEN ? ELSE next_event_id END WHERE id = 1",
 			[]sql.Value{
-				sql.Int{N: int64(entry.ID)},
-				sql.Int{N: int64(entry.ID + 1)},
+				sql.Int{int64(entry.ID)},
+				sql.Int{int64(entry.ID + 1)},
 			},
 		)
 	}
@@ -268,11 +276,11 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 func setUnitStatusTx(key orchestrate.UnitKey, status string, head sql.Value, at string) fails orchestrate.StoreFailed needs sql.Tx {
 	let _ = try execTx(
 		"UPDATE units SET status = ?, head = ?, updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
-		[]sql.Value{sql.Text{S: status}, head, sql.Text{S: at}, sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}},
+		[]sql.Value{sql.Text{status}, head, sql.Text{at}, sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}},
 	)
 }
 
-let unitColumns = "SELECT repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at, owner FROM units"
+let unitColumns = "SELECT repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at, owner, law, round, phase, landed FROM units"
 
 let receiptColumns = "SELECT id, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts"
 
@@ -310,7 +318,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		questionByCommand = questionByCommand.Put(cmdID, q.ID)
 	}
 	let mut runMetas = Map[orchestrate.RunKey, orchestrate.RunMeta]{}
-	for row in try queryTx("SELECT repo, run, main_head, updated_at FROM run_meta", []sql.Value{}) {
+	for row in try queryTx("SELECT repo, run, main_head, updated_at, goal, plan FROM run_meta", []sql.Value{}) {
 		let m = try scanRunMeta(row)
 		runMetas = runMetas.Put(orchestrate.RunKey{Repo: m.Repo, Run: m.Run}, m)
 	}
@@ -360,6 +368,8 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		NextEventID:        try nextEventIDTx(),
 		Commands:           commands,
 		Sessions:           try querySessionsTx(),
+		Edges:              try edgesWhereTx("", []sql.Value{}),
+		Signals:            try signalsWhereTx("", []sql.Value{}),
 	}
 }
 
@@ -387,7 +397,7 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 		match c.Lane {
 		case option.Some[string] as lane:
 			let mut units = withUnit.Units
-			for row in try queryTx(unitColumns+" WHERE repo = ? AND lane = ? AND status IN ('open', 'accepted')", []sql.Value{sql.Text{S: c.Key.Repo}, sql.Text{S: lane.Value}}) {
+			for row in try queryTx(unitColumns+" WHERE repo = ? AND lane = ? AND status IN ('open', 'accepted')", []sql.Value{sql.Text{c.Key.Repo}, sql.Text{lane.Value}}) {
 				let u = try scanUnit(row)
 				units = units.Put(u.Key, u)
 			}
@@ -398,9 +408,9 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 	case orchestrate.RecordReceipt as c:
 		try scopeUnitTx(out, c.Unit, option.None)
 	case orchestrate.AcceptUnit as c:
-		try scopeUnitTx(out, c.Unit, option.Some[string]{Value: c.Head})
+		try scopeUnitTx(out, c.Unit, option.Some[string]{c.Head})
 	case orchestrate.LandUnit as c:
-		try scopeRunTx(try scopeUnitTx(out, c.Unit, option.Some[string]{Value: c.Head}), c.Unit.Repo, c.Unit.Run)
+		try scopeRunTx(try scopeUnitTx(out, c.Unit, option.Some[string]{c.Head}), c.Unit.Repo, c.Unit.Run)
 	case orchestrate.CloseUnit as c:
 		try scopeUnitTx(out, c.Unit, option.None)
 	case orchestrate.TransferUnit as c:
@@ -420,7 +430,7 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 	case orchestrate.UpsertQueueItem:
 		out
 	case orchestrate.RemoveQueueItem as c:
-		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at FROM queue WHERE key = ?", []sql.Value{sql.Text{S: c.Key}})
+		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at FROM queue WHERE key = ?", []sql.Value{sql.Text{c.Key}})
 		if rows.Len() == 0 {
 			return out
 		}
@@ -434,14 +444,14 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 		case option.None:
 			out
 		}
-	case orchestrate.RecordDecision, orchestrate.RecordLanding:
+	case orchestrate.RecordDecision | orchestrate.RecordLanding:
 		out
 	case orchestrate.RecordLedgerEvent as c:
 		match c.SourceKey {
 		case option.Some[string] as sk:
 			let rows = try queryTx(
 				"SELECT id FROM event_log WHERE repo = ? AND run = ? AND source_key = ?",
-				[]sql.Value{sql.Text{S: c.Repo}, sql.Text{S: c.Run}, sql.Text{S: sk.Value}},
+				[]sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}, sql.Text{sk.Value}},
 			)
 			if rows.Len() == 0 {
 				return out
@@ -454,7 +464,7 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 	case orchestrate.IngestPlan as c:
 		let rows = try queryTx(
 			"SELECT source_key, id FROM event_log WHERE repo = ? AND run = ? AND source_key IS NOT NULL",
-			[]sql.Value{sql.Text{S: c.Repo}, sql.Text{S: c.Run}},
+			[]sql.Value{sql.Text{c.Repo}, sql.Text{c.Run}},
 		)
 		let mut keys = out.EventLogSourceKeys
 		for row in rows {
@@ -464,12 +474,22 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 		}
 		try scopeRunTx(orchestrate.State{..out, EventLogSourceKeys: keys}, c.Repo, c.Run)
 	case orchestrate.ReportSession as c:
-		match try querySessionTx(c.Session) {
+		let (cur, withSession) = match try querySessionTx(c.Session) {
 		case option.Some[orchestrate.Session] as s:
-			orchestrate.State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)}
+			(s.Value, orchestrate.State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)})
 		case option.None:
-			out
+			(orchestrate.SessionOf(c.Session), out)
 		}
+		match orchestrate.SessionUnit(orchestrate.MergeSession(cur, c)) {
+		case option.Some[orchestrate.UnitKey] as k:
+			try scopeUnitTx(withSession, k.Value, option.None)
+		case option.None:
+			withSession
+		}
+	case orchestrate.PlanUnit | orchestrate.ObserveLand | orchestrate.AddEdge | orchestrate.MeetEdge | orchestrate.MeetDueEdges:
+		try scopeGraphTx(out, env)
+	case orchestrate.SetRun:
+		out
 	}
 }
 
@@ -481,14 +501,14 @@ func scopeRunTx(out orchestrate.State, repo string, run string) orchestrate.Stat
 	case option.None:
 		out.RunMetas
 	}
-	orchestrate.State{..out, RunMetas: metas, Leases: try queryLeasesTx(option.Some[orchestrate.RunKey]{Value: rk})}
+	orchestrate.State{..out, RunMetas: metas, Leases: try queryLeasesTx(option.Some[orchestrate.RunKey]{rk})}
 }
 
 func queryLeasesTx(only option.Option[orchestrate.RunKey]) Map[orchestrate.RunKey, orchestrate.LandingLease] fails orchestrate.StoreFailed needs sql.Tx {
 	let cols = "SELECT repo, run, lease_actor, lease_base_head, lease_since, lease_until FROM run_meta WHERE lease_actor IS NOT NULL"
 	let rows = match only {
 	case option.Some[orchestrate.RunKey] as k:
-		try queryTx(cols+" AND repo = ? AND run = ?", []sql.Value{sql.Text{S: k.Value.Repo}, sql.Text{S: k.Value.Run}})
+		try queryTx(cols+" AND repo = ? AND run = ?", []sql.Value{sql.Text{k.Value.Repo}, sql.Text{k.Value.Run}})
 	case option.None:
 		try queryTx(cols, []sql.Value{})
 	}
@@ -515,7 +535,7 @@ func scopeUnitTx(out orchestrate.State, key orchestrate.UnitKey, head option.Opt
 		case option.Some[string] as h:
 			let mut receipts = withUnit.Receipts
 			let mut order = withUnit.ReceiptOrder
-			for r in try queryReceiptsTx(key, option.Some[string]{Value: h.Value}) {
+			for r in try queryReceiptsTx(key, option.Some[string]{h.Value}) {
 				receipts = receipts.Put(r.ID, r)
 				order = order.Append(r.ID)
 			}
@@ -540,7 +560,7 @@ func scopeCommitmentTx(out orchestrate.State, id string) orchestrate.State fails
 func queryEventsTx(fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT seq, event_json FROM events WHERE seq > ? ORDER BY seq ASC",
-		[]sql.Value{sql.Int{N: int64(fromSeq)}},
+		[]sql.Value{sql.Int{int64(fromSeq)}},
 	)
 	let mut out = []orchestrate.StoredEvent{}
 	for row in rows {
@@ -554,12 +574,12 @@ func queryEventsTx(fromSeq int) []orchestrate.StoredEvent fails orchestrate.Stor
 func queryUnitTx(key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		unitColumns+" WHERE repo = ? AND run = ? AND id = ?",
-		[]sql.Value{sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}},
+		[]sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}},
 	)
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[orchestrate.Unit]{Value: try scanUnit(rows[0])}
+	option.Some[orchestrate.Unit]{try scanUnit(rows[0])}
 }
 
 func queryReceiptsTx(key orchestrate.UnitKey, head option.Option[string]) []orchestrate.Receipt fails orchestrate.StoreFailed needs sql.Tx {
@@ -567,12 +587,12 @@ func queryReceiptsTx(key orchestrate.UnitKey, head option.Option[string]) []orch
 	case option.Some[string] as h:
 		try queryTx(
 			receiptColumns+" WHERE repo = ? AND run = ? AND unit_id = ? AND head = ? ORDER BY seq_order ASC",
-			[]sql.Value{sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}, sql.Text{S: h.Value}},
+			[]sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}, sql.Text{h.Value}},
 		)
 	case option.None:
 		try queryTx(
 			receiptColumns+" WHERE repo = ? AND run = ? AND unit_id = ? ORDER BY seq_order ASC",
-			[]sql.Value{sql.Text{S: key.Repo}, sql.Text{S: key.Run}, sql.Text{S: key.ID}},
+			[]sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.ID}},
 		)
 	}
 	let mut out = []orchestrate.Receipt{}
@@ -585,12 +605,12 @@ func queryReceiptsTx(key orchestrate.UnitKey, head option.Option[string]) []orch
 func queryCommitmentTx(id string) option.Option[orchestrate.Commitment] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at FROM commitments WHERE id = ?",
-		[]sql.Value{sql.Text{S: id}},
+		[]sql.Value{sql.Text{id}},
 	)
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[orchestrate.Commitment]{Value: try scanCommitment(rows[0])}
+	option.Some[orchestrate.Commitment]{try scanCommitment(rows[0])}
 }
 
 func queryCommitmentsTx(status option.Option[orchestrate.CommitmentStatus], owner option.Option[string]) []orchestrate.Commitment fails orchestrate.StoreFailed needs sql.Tx {
@@ -598,17 +618,17 @@ func queryCommitmentsTx(status option.Option[orchestrate.CommitmentStatus], owne
 	case (option.Some[orchestrate.CommitmentStatus] as st, option.Some[string] as ow):
 		try queryTx(
 			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at FROM commitments WHERE status = ? AND owner = ? ORDER BY id ASC",
-			[]sql.Value{sql.Text{S: orchestrate.CommitmentStatusName(st.Value)}, sql.Text{S: ow.Value}},
+			[]sql.Value{sql.Text{orchestrate.CommitmentStatusName(st.Value)}, sql.Text{ow.Value}},
 		)
 	case (option.Some[orchestrate.CommitmentStatus] as st, option.None):
 		try queryTx(
 			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at FROM commitments WHERE status = ? ORDER BY id ASC",
-			[]sql.Value{sql.Text{S: orchestrate.CommitmentStatusName(st.Value)}},
+			[]sql.Value{sql.Text{orchestrate.CommitmentStatusName(st.Value)}},
 		)
 	case (option.None, option.Some[string] as ow):
 		try queryTx(
 			"SELECT id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at FROM commitments WHERE owner = ? ORDER BY id ASC",
-			[]sql.Value{sql.Text{S: ow.Value}},
+			[]sql.Value{sql.Text{ow.Value}},
 		)
 	case (option.None, option.None):
 		try queryTx(
@@ -628,7 +648,7 @@ func queryQueueTx(status option.Option[string]) []orchestrate.QueueItem fails or
 	case option.Some[string] as st:
 		try queryTx(
 			"SELECT key, priority, title, body, status, tags_json, updated_at FROM queue WHERE status = ? ORDER BY priority ASC, key ASC",
-			[]sql.Value{sql.Text{S: st.Value}},
+			[]sql.Value{sql.Text{st.Value}},
 		)
 	case option.None:
 		try queryTx(
@@ -646,12 +666,12 @@ func queryQueueTx(status option.Option[string]) []orchestrate.QueueItem fails or
 func queryQuestionTx(id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT id, prompt, assumption, concrete_action, status, answer, asked_by, asked_at, answered_by, answered_at FROM questions WHERE id = ?",
-		[]sql.Value{sql.Int{N: int64(id)}},
+		[]sql.Value{sql.Int{int64(id)}},
 	)
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[orchestrate.Question]{Value: try scanQuestion(rows[0])}
+	option.Some[orchestrate.Question]{try scanQuestion(rows[0])}
 }
 
 func queryQuestionsTx(openOnly bool) []orchestrate.Question fails orchestrate.StoreFailed needs sql.Tx {
@@ -679,7 +699,14 @@ func scanUnit(row sql.Row) orchestrate.Unit fails orchestrate.StoreFailed {
 	case option.Some[orchestrate.UnitStatus] as st:
 		st.Value
 	case option.None:
-		return orchestrate.StoreFailed{Reason: "invalid stored unit status: " + statusText}
+		return orchestrate.StoreFailed{"invalid stored unit status: " + statusText}
+	}
+	let phaseText = try textAt(row, 14, "phase")
+	let phase = match orchestrate.ParseUnitPhase(phaseText) {
+	case option.Some[orchestrate.UnitPhase] as p:
+		p.Value
+	case option.None:
+		return orchestrate.StoreFailed{"invalid stored unit phase: " + phaseText}
 	}
 	orchestrate.Unit{
 		Key:       orchestrate.UnitKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), ID: try textAt(row, 2, "id")},
@@ -692,6 +719,10 @@ func scanUnit(row sql.Row) orchestrate.Unit fails orchestrate.StoreFailed {
 		Head:      try optTextAt(row, 8, "head"),
 		CreatedAt: try textAt(row, 9, "created_at"),
 		UpdatedAt: try textAt(row, 10, "updated_at"),
+		Law:       try optTextAt(row, 12, "law"),
+		Round:     try intAt(row, 13, "round"),
+		Phase:     phase,
+		Landed:    try optTextAt(row, 15, "landed"),
 	}
 }
 
@@ -715,7 +746,7 @@ func scanCommitment(row sql.Row) orchestrate.Commitment fails orchestrate.StoreF
 	case option.Some[orchestrate.CommitmentStatus] as st:
 		st.Value
 	case option.None:
-		return orchestrate.StoreFailed{Reason: "invalid stored commitment status: " + statusText}
+		return orchestrate.StoreFailed{"invalid stored commitment status: " + statusText}
 	}
 	orchestrate.Commitment{
 		ID:           try textAt(row, 0, "id"),
@@ -749,7 +780,7 @@ func scanQuestion(row sql.Row) orchestrate.Question fails orchestrate.StoreFaile
 	case option.Some[orchestrate.QuestionStatus] as st:
 		st.Value
 	case option.None:
-		return orchestrate.StoreFailed{Reason: "invalid stored question status: " + statusText}
+		return orchestrate.StoreFailed{"invalid stored question status: " + statusText}
 	}
 	orchestrate.Question{
 		ID:             try intAt(row, 0, "id"),
@@ -771,7 +802,7 @@ func scanQuestionWithCmd(row sql.Row) orchestrate.Question fails orchestrate.Sto
 	case option.Some[orchestrate.QuestionStatus] as st:
 		st.Value
 	case option.None:
-		return orchestrate.StoreFailed{Reason: "invalid stored question status: " + statusText}
+		return orchestrate.StoreFailed{"invalid stored question status: " + statusText}
 	}
 	orchestrate.Question{
 		ID:             try intAt(row, 0, "id"),

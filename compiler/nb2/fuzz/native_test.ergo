@@ -17,3 +17,12 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 	let sum = with onNativeHost { CompareNative(1000) }
 	assert sum.Total == 1000 && sum.Judged > 0 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Judged+sum.Refused == sum.Total && sum.Disagreed == 0
 }
+
+// AdmittedLawProgramsAgreeWhenEmitted: runs all 5 admitted std/slices and
+// std/strings law-identity programs across 20 seeds each (100 programs) on
+// RunInterp and RunNative; every program must keep its asserted law on interp
+// and agree wherever emit.Executable judges it (refusals count as not judged).
+test AdmittedLawProgramsAgreeWhenEmitted {
+	let sum = with onNativeHost { RunLawSweep(20) }
+	assert sum.Total == 100 && sum.InterpPassed == 100 && sum.NativeJudged == sum.NativeAgreed+sum.Disagreed && sum.NativeJudged+sum.NativeRefused == sum.InterpPassed && sum.Disagreed == 0
+}

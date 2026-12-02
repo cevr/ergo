@@ -3,12 +3,14 @@ import option
 // RunKey identifies one orchestrated run within a repository.
 type RunKey { Repo string, Run string }
 
-// RunMeta records run-level metadata such as the latest recorded main branch head.
+// RunMeta records run-level metadata: the latest recorded main branch head, and the run's goal and plan text.
 type RunMeta {
 	Repo      string,
 	Run       string,
 	MainHead  option.Option[string],
 	UpdatedAt string,
+	Goal      option.Option[string],
+	Plan      option.Option[string],
 }
 
 // LandingLease is Actor's exclusive right to land on the run (Repo, Run), taken at Since from BaseHead and live until Until (RFC 3339).

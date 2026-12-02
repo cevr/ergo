@@ -307,7 +307,8 @@ func moduleOf(pkgs []Source) string fails nativeplan.NotLowered {
 
 // CheckSources is the program compiler/check checks and loads for the
 // in-memory packages pkgs, made as `ergo check` makes one on disk
-// (modcheck.CheckLoaded with no std folder): each package written to its
+// (modcheck.CheckLoaded with no std folder, so no derive expands:
+// modcheck.NoDerives): each package written to its
 // folder below sourceRoot in a module named for the root's path, found by
 // driver.Discover and checked with the bootstrap tables and the real
 // package names and paths. A diagnostic is the check's refusal (stage
@@ -345,7 +346,7 @@ func CheckSources(pkgs []Source) load.Program fails nativeplan.NotLowered {
 		}
 		targets = targets.Append(rel)
 	}
-	let (r, p) = with context { fs.Files: mem } {
+	let (r, p) = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let store = driver.Discover(sourceRoot, targets) catch {
 		case driver.DiscoverError as e:
 			return nativeplan.Refuse("check", "discover", e.Path+": "+e.Reason)

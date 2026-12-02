@@ -251,6 +251,30 @@ type Api {
 	// SessionReport merges one host observation of an agent session into its row in the sessions table: each field keeps the newest report's value, so reports in any order or repeated give the same row; use the command ID "<session>:<rev>".
 	SessionReport(input SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
+	// UnitPlan sets a unit's Done law, round or phase (new, implement, verify, waiting, stuck); only its owner may, and an absent field keeps its value. Session reports also move the phase and round.
+	UnitPlan(input UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// RunSet sets a run's goal and plan text; the plan's entries are the run's units, ordered by their unit edges.
+	RunSet(input RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// RunPlan reads a run's plan back: its goal and plan text, and each unit with its law, round, phase, status and the units it waits on.
+	RunPlan(input RunPlanInput) RunPlanView fails InvalidInput | StoreFailed,
+
+	// EdgeAdd records what a unit or item waits on (a unit reaching a state, a landing, an owner answer, an orchestrator question, a time, a hold or a wake) and the step its meeting triggers; it is met at once when its target is already there, and a met edge never reopens.
+	EdgeAdd(input EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// EdgeMeet reports an outside fact (an owner answer, an orchestrator question closed, a hold opened, a wake fired) that meets every edge of the run on it, now or when added later.
+	EdgeMeet(input EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// EdgeList lists a run's edges, optionally of one subject, optionally only the open ones.
+	EdgeList(input EdgeListInput) []Edge fails InvalidInput | StoreFailed,
+
+	// UnitLandedObserved records a landing this ledger did not perform: the unit's head is on the default branch (merged by plain git, on another host); no acceptance or lease is needed, and a landed unit takes it as a no-op.
+	UnitLandedObserved(input UnitLandedObservedInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; a second run changes nothing. It never starts or stops agents.
+	Reconcile(input ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed | GitFailed,
+
 	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitState.
 	law ApiUnitOpenIsIdempotent(tag int) {
 		let input = UnitOpenInput{
@@ -264,14 +288,8 @@ type Api {
 			Lane:      json.Absent,
 			Branch:    json.Absent,
 		}
-		let first = UnitOpen(input) catch {
-		case _:
-			return false
-		}
-		let again = UnitOpen(input) catch {
-		case _:
-			return false
-		}
+		let first = UnitOpen(input) catch { case _: return false }
+		let again = UnitOpen(input) catch { case _: return false }
 		let fetched = UnitState(UnitStateInput{Repo: input.Repo, Run: input.Run, ID: input.ID}) catch {
 		case _:
 			return false
@@ -286,10 +304,7 @@ type Api {
 		case _:
 			return false
 		}
-		let _ = ReceiptRecord(apiReceipt(key, "red-\(tag)", 1)) catch {
-		case _:
-			return false
-		}
+		let _ = ReceiptRecord(apiReceipt(key, "red-\(tag)", 1)) catch { case _: return false }
 		let mut refused = false
 		let _ = UnitAccept(apiVerdict(key, "accept-red-\(tag)")) catch {
 		case Unverified as u:
@@ -298,37 +313,25 @@ type Api {
 		case _:
 			return false
 		}
-		let _ = ReceiptRecord(apiReceipt(key, "green-\(tag)", 0)) catch {
-		case _:
-			return false
-		}
+		let _ = ReceiptRecord(apiReceipt(key, "green-\(tag)", 0)) catch { case _: return false }
 		let accepted = UnitAccept(apiVerdict(key, "accept-green-\(tag)")) catch {
 		case _:
 			return false
 		}
-		let view = UnitState(key) catch {
-		case _:
-			return false
-		}
-		refused && accepted.Status == UnitAccepted && accepted.Head == option.Some[string]{Value: "h"} && view.Unit == accepted && view.Receipts.Len() == 2
+		let view = UnitState(key) catch { case _: return false }
+		refused && accepted.Status == UnitAccepted && accepted.Head == option.Some{"h"} && view.Unit == accepted && view.Receipts.Len() == 2
 	},
 
 	// ApiUnitCloseEndsLifecycle verifies through the Api that closing a unit is idempotent on replay, ends the unit as UnitClosed, and refuses subsequent closes.
 	law ApiUnitCloseEndsLifecycle(tag int) {
 		let key = UnitStateInput{Repo: "repo", Run: "api", ID: "api-close-\(tag)"}
-		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-cl-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Close", Requires: []string{"acceptance"}, Lane: json.Present[string]{Value: "/lane/\(tag)"}, Branch: json.Absent}) catch {
+		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-cl-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Close", Requires: []string{"acceptance"}, Lane: json.Present[string]{"/lane/\(tag)"}, Branch: json.Absent}) catch {
 		case _:
 			return false
 		}
 		let closeReq = UnitCloseInput{CommandID: CommandID("api-cl-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}
-		let closed = UnitClose(closeReq) catch {
-		case _:
-			return false
-		}
-		let replayed = UnitClose(closeReq) catch {
-		case _:
-			return false
-		}
+		let closed = UnitClose(closeReq) catch { case _: return false }
+		let replayed = UnitClose(closeReq) catch { case _: return false }
 		let mut blocked = false
 		let _ = UnitClose(UnitCloseInput{CommandID: CommandID("api-cl-2-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}) catch {
 		case InvalidTransition as t:
@@ -337,10 +340,7 @@ type Api {
 		case _:
 			return false
 		}
-		let view = UnitState(key) catch {
-		case _:
-			return false
-		}
+		let view = UnitState(key) catch { case _: return false }
 		UnitStatusName(opened.Status) == "open" && closed.Status == UnitClosed && replayed == closed && blocked && view.Unit == closed
 	},
 
@@ -386,14 +386,14 @@ type Api {
 			return false
 		}
 		let mut badFilter = false
-		let _ = CommitmentList(CommitmentListInput{Status: json.Present[string]{Value: "bogus"}, Owner: json.Absent}) catch {
+		let _ = CommitmentList(CommitmentListInput{Status: json.Present{"bogus"}, Owner: json.Absent}) catch {
 		case InvalidInput as inv:
 			badFilter = inv.Field == "status"
 			[]Commitment{}
 		case _:
 			return false
 		}
-		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present[string]{Value: "landed"}, Owner: json.Present[string]{Value: "worker-1"}}) catch {
+		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}}) catch {
 		case _:
 			return false
 		}
@@ -409,35 +409,23 @@ type Api {
 		let kHigh = "q-api-h-\(tag)"
 		let kLow = "q-api-l-\(tag)"
 		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}}
-		let first = QueueUpsert(reqHigh) catch {
-		case _:
-			return false
-		}
-		let replayed = QueueUpsert(reqHigh) catch {
-		case _:
-			return false
-		}
+		let first = QueueUpsert(reqHigh) catch { case _: return false }
+		let replayed = QueueUpsert(reqHigh) catch { case _: return false }
 		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}}) catch {
 		case _:
 			return false
 		}
-		let readyRows = QueueList(QueueListInput{Status: json.Present[string]{Value: "ready"}}) catch {
+		let readyRows = QueueList(QueueListInput{json.Present{"ready"}}) catch {
 		case _:
 			return false
 		}
-		let allBefore = QueueList(QueueListInput{Status: json.Absent}) catch {
+		let allBefore = QueueList(QueueListInput{json.Absent}) catch {
 		case _:
 			return false
 		}
 		let rmReq = QueueRemoveInput{CommandID: CommandID("api-qr-1-\(tag)"), Actor: "root", Key: kHigh}
-		QueueRemove(rmReq) catch {
-		case _:
-			return false
-		}
-		QueueRemove(rmReq) catch {
-		case _:
-			return false
-		}
+		QueueRemove(rmReq) catch { case _: return false }
+		QueueRemove(rmReq) catch { case _: return false }
 		let mut missingAfter = false
 		QueueRemove(QueueRemoveInput{CommandID: CommandID("api-qr-2-\(tag)"), Actor: "root", Key: kHigh}) catch {
 		case NotFound as nf:
@@ -445,37 +433,28 @@ type Api {
 		case _:
 			return false
 		}
-		let allAfter = QueueList(QueueListInput{Status: json.Absent}) catch {
-		case _:
-			return false
-		}
+		let allAfter = QueueList(QueueListInput{json.Absent}) catch { case _: return false }
 		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
 	},
 
 	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
 	law ApiQuestionRoundTrips(tag int) {
 		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema"}
-		let q1 = QuestionAsk(ask1) catch {
-		case _:
-			return false
-		}
-		let q1Replay = QuestionAsk(ask1) catch {
-		case _:
-			return false
-		}
-		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{Value: q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag"}) catch {
+		let q1 = QuestionAsk(ask1) catch { case _: return false }
+		let q1Replay = QuestionAsk(ask1) catch { case _: return false }
+		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag"}) catch {
 		case _:
 			return false
 		}
 		let mut nonMonotonic = false
-		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{Value: q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None"}) catch {
+		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None"}) catch {
 		case InvalidInput as inv:
 			nonMonotonic = inv.Field == "id"
 			q1
 		case _:
 			return false
 		}
-		let openBefore = QuestionList(QuestionListInput{OpenOnly: true}) catch {
+		let openBefore = QuestionList(QuestionListInput{true}) catch {
 		case _:
 			return false
 		}
@@ -495,11 +474,11 @@ type Api {
 		case _:
 			return false
 		}
-		let openAfter = QuestionList(QuestionListInput{OpenOnly: true}) catch {
+		let openAfter = QuestionList(QuestionListInput{true}) catch {
 		case _:
 			return false
 		}
-		let allAfter = QuestionList(QuestionListInput{OpenOnly: false}) catch {
+		let allAfter = QuestionList(QuestionListInput{false}) catch {
 		case _:
 			return false
 		}
@@ -552,65 +531,59 @@ type Api {
 		case _:
 			return false
 		}
-		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present[string]{Value: "2026-11-26T10:00:00Z"}}) catch {
+		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}}) catch {
 		case _:
 			return false
 		}
-		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present[string]{Value: "u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present[string]{Value: "d1"}, CreatedAt: json.Present[string]{Value: "2026-11-26T11:00:00Z"}}) catch {
+		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}}) catch {
 		case _:
 			return false
 		}
-		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present[string]{Value: "2026-11-26T09:00:00Z"}}) catch {
+		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}}) catch {
 		case _:
 			return false
 		}
-		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present[string]{Value: "/logs/g2.log"}, LandedAt: json.Present[string]{Value: "2026-11-26T12:00:00Z"}}) catch {
+		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}}) catch {
 		case _:
 			return false
 		}
-		let evReq = EventRecordInput{CommandID: CommandID("pd-ev1-\(tag)"), Actor: "w", Repo: "repo", Run: run, Kind: "hand-back", UnitID: json.Present[string]{Value: "u2"}, Summary: "Ready for merge", SourceKey: json.Present[string]{Value: "hb-u2-\(tag)"}, CreatedAt: json.Absent}
-		let ev1 = EventRecord(evReq) catch {
+		let evReq = EventRecordInput{CommandID: CommandID("pd-ev1-\(tag)"), Actor: "w", Repo: "repo", Run: run, Kind: "hand-back", UnitID: json.Present{"u2"}, Summary: "Ready for merge", SourceKey: json.Present[string]{"hb-u2-\(tag)"}, CreatedAt: json.Absent}
+		let ev1 = EventRecord(evReq) catch { case _: return false }
+		let ev1Replay = EventRecord(evReq) catch { case _: return false }
+		let p1 = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Absent, Limit: json.Present{2}, Offset: json.Present{0}}) catch {
 		case _:
 			return false
 		}
-		let ev1Replay = EventRecord(evReq) catch {
+		let p2 = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Absent, Limit: json.Present{2}, Offset: json.Present{2}}) catch {
 		case _:
 			return false
 		}
-		let p1 = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Absent, Limit: json.Present[int]{Value: 2}, Offset: json.Present[int]{Value: 0}}) catch {
+		let acceptedOnly = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Present{"accepted"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let p2 = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Absent, Limit: json.Present[int]{Value: 2}, Offset: json.Present[int]{Value: 2}}) catch {
+		let openDecs = DecisionList(DecisionListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present{"open"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let acceptedOnly = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Present[string]{Value: "accepted"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let supDecs = DecisionList(DecisionListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present{"superseded"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let openDecs = DecisionList(DecisionListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present[string]{Value: "open"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let landings = LandingList(LandingListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Limit: json.Present{1}, Offset: json.Present{0}}) catch {
 		case _:
 			return false
 		}
-		let supDecs = DecisionList(DecisionListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present[string]{Value: "superseded"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let evPage = EventLog(EventLogInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Kind: json.Present{"hand-back"}, UnitID: json.Present{"u2"}, Actor: json.Absent, Order: json.Present{"desc"}, Limit: json.Present{10}, Offset: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let landings = LandingList(LandingListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Limit: json.Present[int]{Value: 1}, Offset: json.Present[int]{Value: 0}}) catch {
-		case _:
-			return false
-		}
-		let evPage = EventLog(EventLogInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Kind: json.Present[string]{Value: "hand-back"}, UnitID: json.Present[string]{Value: "u2"}, Actor: json.Absent, Order: json.Present[string]{Value: "desc"}, Limit: json.Present[int]{Value: 10}, Offset: json.Absent}) catch {
-		case _:
-			return false
-		}
-		let overview = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Present[int]{Value: 1}}) catch {
+		let overview = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Present{1}}) catch {
 		case _:
 			return false
 		}
 		let mut badUnitStatus = false
-		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Present[string]{Value: "bogus"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Present{"bogus"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case InvalidInput as inv:
 			badUnitStatus = inv.Field == "status"
 			p1
@@ -618,7 +591,7 @@ type Api {
 			return false
 		}
 		let mut badLimit = false
-		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Absent, Limit: json.Present[int]{Value: 0}, Offset: json.Absent}) catch {
+		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Absent, Limit: json.Present{0}, Offset: json.Absent}) catch {
 		case InvalidInput as inv:
 			badLimit = inv.Field == "limit"
 			p1
@@ -626,20 +599,17 @@ type Api {
 			return false
 		}
 		let mut badOrder = false
-		let _ = EventLog(EventLogInput{Repo: json.Absent, Run: json.Absent, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present[string]{Value: "sideways"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let _ = EventLog(EventLogInput{Repo: json.Absent, Run: json.Absent, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present{"sideways"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case InvalidInput as inv:
 			badOrder = inv.Field == "order"
 			evPage
 		case _:
 			return false
 		}
-		let drill = UnitState(u2) catch {
-		case _:
-			return false
-		}
+		let drill = UnitState(u2) catch { case _: return false }
 		let _ = u1
 		let _ = u3
-			rm.MainHead == option.Some[string]{Value: "main-sha-2"} &&
+			rm.MainHead == option.Some{"main-sha-2"} &&
 			d1.ID == "d1" && d2.Status == DecisionOpen &&
 			ev1 == ev1Replay &&
 			p1.Total == 3 && p1.Items.Len() == 2 && p1.HasMore && p1.Items[0].ReceiptCount == 0 && p1.Items[1].ReceiptCount == 1 &&
@@ -649,7 +619,7 @@ type Api {
 			supDecs.Items.Len() == 1 && supDecs.Items[0].ID == "d1" && supDecs.Items[0].Status == DecisionSuperseded &&
 			landings.Total == 2 && landings.HasMore && landings.Items == []Landing{l2} &&
 			evPage.Total == 1 && evPage.Items == []LedgerEvent{ev1} &&
-			overview.MainHead == option.Some[string]{Value: "main-sha-2"} &&
+			overview.MainHead == option.Some{"main-sha-2"} &&
 			overview.OpenUnits == 1 && overview.AcceptedUnits == 1 && overview.LandedUnits == 1 && overview.TotalUnits == 3 &&
 			overview.OpenDecisions == 1 && overview.RecentLandings.Len() == 1 && overview.RecentLandings[0].LandingNumber == 2 &&
 			overview.RecentLandings[0].TipCount == 2 &&
@@ -665,20 +635,14 @@ type Api {
 			"MAIN MOVED 2026-11-26T19:00:30Z: main = origin/main = base = 6ebc20fc2 (Landing 122, group group-a, orchestrator). Tips: 1202 MOD-A r1 32aaff7e6 + 1203 MOD-B r2 d63976b25. Check (/var/log/group-a.log): ALL exit 0.\n" +
 			"- 2026-11-26T19:06:00Z DISPATCHED (Worker, Slot 10) ORCH-LEDGER-PD (lane /work/orch): implement ledger.\n"
 		let req1 = ImportPlanInput{CommandID: CommandID("api-imp-1-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan1}
-		let r1 = ImportPlan(req1) catch {
-		case _:
-			return false
-		}
-		let r1Replay = ImportPlan(req1) catch {
-		case _:
-			return false
-		}
+		let r1 = ImportPlan(req1) catch { case _: return false }
+		let r1Replay = ImportPlan(req1) catch { case _: return false }
 		let plan2 = plan1 + "- 2026-11-26T19:10:00Z LANDING-START group-b: staged 1206 CHECK-FOOTPRINTS r1.\n"
 		let r2 = ImportPlan(ImportPlanInput{CommandID: CommandID("api-imp-2-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan2}) catch {
 		case _:
 			return false
 		}
-		let evs = EventLog(EventLogInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present[string]{Value: "asc"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		let evs = EventLog(EventLogInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present{"asc"}, Limit: json.Absent, Offset: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -688,19 +652,16 @@ type Api {
 		}
 			r1 == r1Replay &&
 			r1.DecisionsUpserted == 1 && r1.LandingsUpserted == 1 && r1.EventsAdded == 4 && r1.EventsSkipped == 0 &&
-			r1.MainHead == option.Some[string]{Value: "6ebc20fc2"} &&
+			r1.MainHead == option.Some{"6ebc20fc2"} &&
 			r2.EventsAdded == 1 && r2.EventsSkipped == 4 &&
 			evs.Total == 5 &&
-			sum.MainHead == option.Some[string]{Value: "6ebc20fc2"} &&
+			sum.MainHead == option.Some{"6ebc20fc2"} &&
 			sum.OpenDecisions == 1 && sum.RecentLandings.Len() == 1
 	},
 
 	// ApiHostStatusAgreesWithSystem verifies host status invariants, GiB conversions, blank-volume rejection, and unavailable-volume failure through Api.
 	law ApiHostStatusAgreesWithSystem(tag int) {
-		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch {
-		case _:
-			return false
-		}
+		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch { case _: return false }
 		if base.Cores < 0 || base.Volumes.Len() != 0 {
 			return false
 		}
@@ -760,19 +721,19 @@ type Api {
 			prevPID = item.PID
 		}
 		let first = all.Items[0]
-		let byPID = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{Value: first.PID}, Limit: json.Absent}) catch {
+		let byPID = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{first.PID}, Limit: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let byComm = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: first.Comm}, PID: json.Absent, Limit: json.Absent}) catch {
+		let byComm = HostProcesses(HostProcessesInput{Comm: json.Present[string]{first.Comm}, PID: json.Absent, Limit: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let limited = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{Value: 1}}) catch {
+		let limited = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present{1}}) catch {
 		case _:
 			return false
 		}
-		let unmatched = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: "__missing_proc_\(tag)__"}, PID: json.Absent, Limit: json.Absent}) catch {
+		let unmatched = HostProcesses(HostProcessesInput{Comm: json.Present[string]{"__missing_proc_\(tag)__"}, PID: json.Absent, Limit: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -783,7 +744,7 @@ type Api {
 			}
 		}
 		let mut badPID = false
-		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{Value: 0}, Limit: json.Absent}) catch {
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present{0}, Limit: json.Absent}) catch {
 		case InvalidInput as inv:
 			badPID = inv.Field == "pid"
 			all
@@ -791,7 +752,7 @@ type Api {
 			return false
 		}
 		let mut badLimit = false
-		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{Value: 0}}) catch {
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present{0}}) catch {
 		case InvalidInput as inv:
 			badLimit = inv.Field == "limit"
 			all
@@ -799,7 +760,7 @@ type Api {
 			return false
 		}
 		let mut badComm = false
-		let _ = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: "   "}, PID: json.Absent, Limit: json.Absent}) catch {
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Present{"   "}, PID: json.Absent, Limit: json.Absent}) catch {
 		case InvalidInput as inv:
 			badComm = inv.Field == "comm"
 			all
@@ -815,11 +776,11 @@ type Api {
 
 	// ApiHostReadinessAndEventsSince verifies HostReadiness threshold hysteresis and EventsSince cursor progression through Api.
 	law ApiHostReadinessAndEventsSince(tag int) {
-		let r1 = HostReadiness(HostReadinessInput{Volume: json.Present[string]{Value: "/workspaces"}, MaxLoad: json.Present[string]{Value: "100"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present[string]{Value: "1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present[string]{Value: "99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Absent}) catch {
+		let r1 = HostReadiness(HostReadinessInput{Volume: json.Present{"/workspaces"}, MaxLoad: json.Present{"100"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present{"1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present{"99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let r2 = HostReadiness(HostReadinessInput{Volume: json.Present[string]{Value: "/workspaces"}, MaxLoad: json.Present[string]{Value: "0.01"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present[string]{Value: "1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present[string]{Value: "99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Present[string]{Value: "ready"}}) catch {
+		let r2 = HostReadiness(HostReadinessInput{Volume: json.Present{"/workspaces"}, MaxLoad: json.Present{"0.01"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present{"1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present{"99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Present{"ready"}}) catch {
 		case _:
 			return false
 		}
@@ -831,15 +792,15 @@ type Api {
 		case _:
 			return false
 		}
-		let p0 = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: 0}, Limit: json.Absent, Source: json.Absent}) catch {
+		let p0 = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present{0}, Limit: json.Absent, Source: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let p1 = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: p0.Items[0].Cursor}, Limit: json.Absent, Source: json.Absent}) catch {
+		let p1 = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{p0.Items[0].Cursor}, Limit: json.Absent, Source: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let pTr = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: 0}, Limit: json.Absent, Source: json.Present[string]{Value: "transitions"}}) catch {
+		let pTr = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present{0}, Limit: json.Absent, Source: json.Present{"transitions"}}) catch {
 		case _:
 			return false
 		}
@@ -851,16 +812,16 @@ type Api {
 }
 
 // Service implements Api over a Store provider, a clock, and an os/host.System capability.
-type Service { store Store, clock time.Clock, host host.System } implements Api
+type Service { store Store, clock time.Clock, host host.System, git Git } implements Api
 
-// NewService constructs an Api Service backed by store and clock, with host telemetry unconfigured.
+// NewService constructs an Api Service backed by store and clock, with host telemetry and git unconfigured.
 func NewService(store Store, clock time.Clock) Service {
-	Service{store: store, clock: clock, host: unconfiguredHost}
+	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit}
 }
 
-// NewServiceWithHost constructs an Api Service backed by store, clock, and sys.
+// NewServiceWithHost constructs an Api Service backed by store, clock, and sys, with git unconfigured.
 func NewServiceWithHost(store Store, clock time.Clock, sys host.System) Service {
-	Service{store: store, clock: clock, host: sys}
+	Service{store: store, clock: clock, host: sys, git: unconfiguredGit}
 }
 
 func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
@@ -896,7 +857,7 @@ func parseCommitmentStatusFilter(status json.Optional[string]) option.Option[Com
 	case option.Some[string] as st:
 		match ParseCommitmentStatus(st.Value) {
 		case option.Some[CommitmentStatus] as parsed:
-			option.Some[CommitmentStatus]{Value: parsed.Value}
+			option.Some[CommitmentStatus]{parsed.Value}
 		case option.None:
 			InvalidInput{Field: "status", Why: "must be open, assigned, landed, decided, or withdrawn"}
 		}
@@ -927,7 +888,7 @@ func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | A
 			return r
 		}
 	}
-	StoreFailed{Reason: "receipt missing after execute"}
+	StoreFailed{"receipt missing after execute"}
 }
 
 // UnitState reads one unit and its receipts.
@@ -957,7 +918,7 @@ func UnitLand(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExis
 // UnitClose executes CloseUnit and returns the closed Unit.
 func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{Unit: key})
+	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{key})
 }
 
 // CommitmentAdd executes AddCommitment and returns the added Commitment.
@@ -1012,12 +973,12 @@ func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | Alr
 			matched = false
 		}
 	}
-	StoreFailed{Reason: "queue item missing after execute"}
+	StoreFailed{"queue item missing after execute"}
 }
 
 // QueueRemove executes RemoveQueueItem.
 func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{Key: req.Key}))
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{req.Key}))
 }
 
 // QueueList returns queue projections optionally filtered by status.
@@ -1042,7 +1003,7 @@ func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | Alre
 	case option.Some[int] as id:
 		try mustQuestion(s.store, id.Value)
 	case option.None:
-		StoreFailed{Reason: "question missing after execute"}
+		StoreFailed{"question missing after execute"}
 	}
 }
 
@@ -1062,7 +1023,7 @@ func mustUnit(store Store, key UnitKey) Unit fails StoreFailed {
 	case option.Some[Unit] as u:
 		u.Value
 	case option.None:
-		StoreFailed{Reason: "unit missing after execute"}
+		StoreFailed{"unit missing after execute"}
 	}
 }
 
@@ -1071,7 +1032,7 @@ func mustCommitment(store Store, id string) Commitment fails StoreFailed {
 	case option.Some[Commitment] as c:
 		c.Value
 	case option.None:
-		StoreFailed{Reason: "commitment missing after execute"}
+		StoreFailed{"commitment missing after execute"}
 	}
 }
 
@@ -1080,6 +1041,6 @@ func mustQuestion(store Store, id int) Question fails StoreFailed {
 	case option.Some[Question] as q:
 		q.Value
 	case option.None:
-		StoreFailed{Reason: "question missing after execute"}
+		StoreFailed{"question missing after execute"}
 	}
 }
