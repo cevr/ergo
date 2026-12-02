@@ -1,7 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
 import strings
-import go math
 
 // opName is op's family, mir's name for it and its number, for
 // refusals; the name is the one mir.FuncText prints, so it follows mir.
@@ -90,7 +89,7 @@ func FuncKey(p mir.Program, fi int) uint64 {
 	}
 	for ins in f.Code {
 		h = keyInt(keyInt(keyInt(h, int(ins.Op)), ins.D), ins.B)
-		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))
+		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))
 		h = keyText(h, ins.S)
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			let g = p.Funcs[ins.A]
