@@ -68,6 +68,16 @@
       "to": "\t}\n\treturn true\n",
       "rule": "An edit of the generator's Go without a regeneration changes the generator digest, so TestLinkedGoIsFresh fails.",
       "killers": ["internal/linked:TestErgoEditsKeepTheStage0Pin"]
+    },
+    {
+      "name": "linked-digest-host-platform",
+      "origin": "wf10 MAIN-REDS-3",
+      "file": "internal/linked/stamp.go",
+      "decl": "generatorInputs",
+      "from": "\tcmd.Env = append(os.Environ(), \"GOOS=linux\", \"GOARCH=amd64\", \"CGO_ENABLED=1\")\n",
+      "to": "",
+      "rule": "The generator digest hashes the one target's closure (linux/amd64) on every host, so a stamp written on linux vouches on darwin.",
+      "killers": ["internal/linked:TestGeneratorInputsIgnoreTheHost"]
     }
   ]
 }
