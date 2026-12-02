@@ -244,7 +244,226 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 		e.Place(uDone)
 		return
 	}
+	if k == mir.KSlice {
+		let eqSym = try ensureEqFn(c, ty)
+		addrTo(*c, e, c.regs.args[0], a)
+		if offA > 0 {
+			e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
+		}
+		addrTo(*c, e, c.regs.args[1], b)
+		if offB > 0 {
+			e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
+		}
+		e.Call(eqSym)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, ne)
+		return
+	}
 	refuse(*c, "eq", "equality on \(lt.Name) (kind \(lt.Kind))")
+}
+
+func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, retFalse uint32) fails NotEmitted {
+	let ft = c.P.Types.Types[fTy]
+	let fk = ft.Kind
+	if fk == mir.KUnit {
+		return
+	}
+	let fp = c.regs.frame
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	if fk == mir.KBool || fk == mir.KInt || fk == mir.KUint {
+		e.Load(c.regs.args[0], fp, -8, 8, false)
+		e.Load(c.regs.args[1], fp, -16, 8, false)
+		e.Load(t0, c.regs.args[0], off, ft.Size, false)
+		e.Load(t1, c.regs.args[1], off, ft.Size, false)
+		e.Compare(t0, t1)
+		e.JumpIf(objfmt.CondNe, retFalse)
+		return
+	}
+	if fk == mir.KFloat {
+		let dbl = ft.Size == 8
+		e.Load(c.regs.args[0], fp, -8, 8, false)
+		e.Load(c.regs.args[1], fp, -16, 8, false)
+		e.Load(t0, c.regs.args[0], off, ft.Size, false)
+		e.Load(t1, c.regs.args[1], off, ft.Size, false)
+		e.FloatFromBits(uint8(0), t0, dbl)
+		e.FloatFromBits(uint8(1), t1, dbl)
+		e.FloatJumpIf(objfmt.CondNe, uint8(0), uint8(1), dbl, retFalse)
+		return
+	}
+	let fEq = try ensureEqFn(c, fTy)
+	if ft.Size == 0 {
+		return
+	}
+	e.Load(c.regs.args[0], fp, -8, 8, false)
+	e.Load(c.regs.args[1], fp, -16, 8, false)
+	if off > 0 {
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[0], off)
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], off)
+	}
+	e.Call(fEq)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, retFalse)
+}
+
+// ensureEqFn emits (once per object per MIR type) a local helper
+// .L.nb2.eq.t<ty>(ptrA, ptrB) -> uint64 (1 if equal, 0 otherwise) supporting
+// slices, strings, floats (with NaN != NaN), records, tuples, unions, and
+// recursive slice-bearing types without needing external runtime symbols.
+func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let name = ".L.nb2.eq.t\(ty)"
+	let prev = tdFindSym(c.Obj, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k != mir.KUnit && k != mir.KBool && k != mir.KInt && k != mir.KUint && k != mir.KFloat && k != mir.KString && k != mir.KSlice && k != mir.KRecord && k != mir.KTuple && k != mir.KUnion {
+		return refuse(*c, "eq", "equality on \(lt.Name) (kind \(k))")
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	let retTrue = a.Label()
+	let retFalse = a.Label()
+	let done = a.Label()
+	a.Enter(uint32(32))
+	if k == mir.KUnit {
+		a.Jump(retTrue)
+	} else if k == mir.KBool || k == mir.KInt || k == mir.KUint {
+		a.Load(t0, c.regs.args[0], 0, lt.Size, false)
+		a.Load(t1, c.regs.args[1], 0, lt.Size, false)
+		a.Compare(t0, t1)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		a.Jump(retTrue)
+	} else if k == mir.KFloat {
+		let dbl = lt.Size == 8
+		a.Load(t0, c.regs.args[0], 0, lt.Size, false)
+		a.Load(t1, c.regs.args[1], 0, lt.Size, false)
+		a.FloatFromBits(uint8(0), t0, dbl)
+		a.FloatFromBits(uint8(1), t1, dbl)
+		a.FloatJumpIf(objfmt.CondNe, uint8(0), uint8(1), dbl, retFalse)
+		a.Jump(retTrue)
+	} else if k == mir.KString {
+		let pa = c.regs.args[0]
+		let pb = c.regs.args[1]
+		let rem = c.regs.args[2]
+		a.Load(rem, pa, 8, 8, false)
+		a.Load(t0, pb, 8, 8, false)
+		a.Compare(rem, t0)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		a.Load(pa, pa, 0, 8, false)
+		a.Load(pb, pb, 0, 8, false)
+		let loop = a.Label()
+		a.Place(loop)
+		a.CompareImm(rem, 0)
+		a.JumpIf(objfmt.CondEq, retTrue)
+		a.Load(t0, pa, 0, 1, false)
+		a.Load(t1, pb, 0, 1, false)
+		a.Compare(t0, t1)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		a.ArithImm(objfmt.ArithAdd, pa, 1)
+		a.ArithImm(objfmt.ArithAdd, pb, 1)
+		a.ArithImm(objfmt.ArithSub, rem, 1)
+		a.Jump(loop)
+	} else if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		let ek = et.Kind
+		let inlineScalar = ek == mir.KBool || ek == mir.KInt || ek == mir.KUint
+		if !inlineScalar && et.Size == 0 {
+			let _ = try ensureEqFn(c, lt.Elem)
+		}
+		let pa = c.regs.args[0]
+		let pb = c.regs.args[1]
+		let rem = c.regs.args[2]
+		a.Load(rem, pa, 8, 8, false)
+		a.Load(t0, pb, 8, 8, false)
+		a.Compare(rem, t0)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		if et.Size == 0 {
+			a.Jump(retTrue)
+		} else {
+			a.CompareImm(rem, 0)
+			a.JumpIf(objfmt.CondEq, retTrue)
+			a.Load(pa, pa, 0, 8, false)
+			a.Load(pb, pb, 0, 8, false)
+			if inlineScalar {
+				let loop = a.Label()
+				a.Place(loop)
+				a.CompareImm(rem, 0)
+				a.JumpIf(objfmt.CondEq, retTrue)
+				a.Load(t0, pa, 0, et.Size, false)
+				a.Load(t1, pb, 0, et.Size, false)
+				a.Compare(t0, t1)
+				a.JumpIf(objfmt.CondNe, retFalse)
+				a.ArithImm(objfmt.ArithAdd, pa, et.Size)
+				a.ArithImm(objfmt.ArithAdd, pb, et.Size)
+				a.ArithImm(objfmt.ArithSub, rem, 1)
+				a.Jump(loop)
+			} else {
+				let elemEq = try ensureEqFn(c, lt.Elem)
+				a.Store(pa, fp, -8, 8)
+				a.Store(pb, fp, -16, 8)
+				a.Store(rem, fp, -24, 8)
+				let loop = a.Label()
+				a.Place(loop)
+				a.Load(t0, fp, -24, 8, false)
+				a.CompareImm(t0, 0)
+				a.JumpIf(objfmt.CondEq, retTrue)
+				a.Load(c.regs.args[0], fp, -8, 8, false)
+				a.Load(c.regs.args[1], fp, -16, 8, false)
+				a.Call(elemEq)
+				a.CompareImm(c.regs.rets[0], 0)
+				a.JumpIf(objfmt.CondEq, retFalse)
+				a.Load(t0, fp, -8, 8, false)
+				a.ArithImm(objfmt.ArithAdd, t0, et.Size)
+				a.Store(t0, fp, -8, 8)
+				a.Load(t0, fp, -16, 8, false)
+				a.ArithImm(objfmt.ArithAdd, t0, et.Size)
+				a.Store(t0, fp, -16, 8)
+				a.Load(t0, fp, -24, 8, false)
+				a.ArithImm(objfmt.ArithSub, t0, 1)
+				a.Store(t0, fp, -24, 8)
+				a.Jump(loop)
+			}
+		}
+	} else if k == mir.KRecord || k == mir.KTuple {
+		a.Store(c.regs.args[0], fp, -8, 8)
+		a.Store(c.regs.args[1], fp, -16, 8)
+		for f in lt.Fields {
+			try emitPtrEqField(c, &a, f.T, f.Off, retFalse)
+		}
+		a.Jump(retTrue)
+	} else if k == mir.KUnion {
+		a.Store(c.regs.args[0], fp, -8, 8)
+		a.Store(c.regs.args[1], fp, -16, 8)
+		a.Load(t0, c.regs.args[0], 0, 1, false)
+		a.Load(t1, c.regs.args[1], 0, 1, false)
+		a.Compare(t0, t1)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		for vi, vTy in lt.Variants {
+			let nextV = a.Label()
+			a.Load(t0, fp, -8, 8, false)
+			a.Load(t0, t0, 0, 1, false)
+			a.CompareImm(t0, vi)
+			a.JumpIf(objfmt.CondNe, nextV)
+			try emitPtrEqField(c, &a, vTy, lt.PayloadOff, retFalse)
+			a.Jump(retTrue)
+			a.Place(nextV)
+		}
+		a.Jump(retTrue)
+	}
+	a.Place(retTrue)
+	a.MoveImm(c.regs.rets[0], uint64(1))
+	a.Jump(done)
+	a.Place(retFalse)
+	a.MoveImm(c.regs.rets[0], uint64(0))
+	a.Place(done)
+	a.Leave(uint32(32))
+	try place(c, &a, sym)
+	sym
 }
 
 // AggRefusesInvalidIndices: emitAgg refuses out-of-range field and variant
