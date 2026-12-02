@@ -113,7 +113,7 @@ func lowered(root string, std string, pkgs []Source, result string) mir.Program 
 // observe is the interpreter's observation of prog (Main(1) for an int or
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same.
-func observe(prog mir.Program, result string) string {
+func observe(prog mir.Program, result string) string needs fs.Files {
 	let pre = run(prog, result)
 	if strings.HasPrefix(pre, "refused ") {
 		return pre
@@ -134,10 +134,10 @@ func observe(prog mir.Program, result string) string {
 }
 
 // run is the interpreter's observation of prog.
-func run(prog mir.Program, result string) string {
-	let mut m = interp.New(prog, 100000000)
+func run(prog mir.Program, result string) string needs fs.Files {
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
-	let r = interp.Run(&m, args)
+	// touched for POLY: the host entry answers the program's host reads.
+	let (m, r) = interp.RunHost(prog, args, 100000000)
 	let out = m.Out.String()
 	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
 		let rcp = rc.Insert(prog)
@@ -149,7 +149,7 @@ func run(prog mir.Program, result string) string {
 				}
 			}
 		}
-		let rcErr = interp.CheckRC(rcp, args, r, out)
+		let rcErr = interp.CheckRCHost(rcp, args, r, out, m.Files)
 		if rcErr != "" {
 			return "rc-error " + rcErr
 		}
@@ -182,11 +182,12 @@ func run(prog mir.Program, result string) string {
 		}
 		return "exit 1 " + (if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "|" + out
 	}
-	"exit 1 error: " + textOf(prog.Types, f.Fails[r.Fail], r.V) + "|" + out
+	// touched for POLY: a failure's type is named as the Go route names it.
+	"exit 1 error: " + textOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "|" + out
 }
 
 // textOf is a failure's text as the Go route's report writes it.
-func textOf(t mir.Table, ty int, v interp.V) string {
+func textOf(t mir.Table, ty int, v interp.V, entry string) string {
 	let tt = t.Types[ty]
 	if tt.Kind == mir.KString {
 		return v.S
@@ -200,9 +201,9 @@ func textOf(t mir.Table, ty int, v interp.V) string {
 	if tt.Kind == mir.KRecord {
 		let mut parts = []string{}
 		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + textOf(t, f.T, v.Xs[i]))
+			parts = parts.Append(f.Name + ":" + textOf(t, f.T, v.Xs[i], entry))
 		}
-		return tt.Name + "{" + strings.Join(parts, " ") + "}"
+		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
 	}
 	"?"
 }
