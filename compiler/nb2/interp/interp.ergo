@@ -260,8 +260,8 @@ func Call(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r
 			}
-		} else if op >= mir.OClosure && op <= mir.OCallClo {
-			let s = polyStep(m, ins, &ls)
+		} else if IsPolyOp(op) {
+			let s = polyStep(m, f, ins, &ls)
 			if s.Ret {
 				return s.R
 			}
@@ -270,7 +270,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 					enter(&ls, f.LabelParams[s.Jump], f.EdgeB[at])
 				}
 				pc = m.labels[fi][s.Jump]
-			} else if f.SSA && op == mir.OCallClo && ins.B >= 0 {
+			} else if f.SSA && (op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
 				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}

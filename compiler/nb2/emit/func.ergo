@@ -48,10 +48,12 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			try emitSeq(c, e, ins)
 		} else if fam == mir.FCall {
 			try emitCall(c, e, ins)
-		} else if fam == mir.FCore {
-			try emitCore(c, e, ins)
+		} else if fam == mir.FRc {
+			try emitRc(c, e, ins)
+		} else if fam == mir.FIface {
+			try emitIface(c, e, ins)
 		} else {
-			return refuse(*c, opName(ins.Op), "not emitted yet (E3: rc and iface)")
+			try emitCore(c, e, ins)
 		}
 	}
 	objfmt.Close(e, c.shape)
