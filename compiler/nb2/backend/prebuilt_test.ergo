@@ -1,0 +1,90 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/mir
+import compiler/syntax
+import strings
+
+func prebuiltExt(d int, name string, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+func prebuiltConst(d int, k int) mir.Ins {
+	mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// PrebuiltRuntimeLinksInMemoryWithoutCC proves that nativert.PrebuiltLinuxAmd64
+// links directly in memory through emit.Linked -> objfmt.LinkExecutable without
+// invoking cc, resolving runtime C symbols (ergo_rc_alloc, ergo_rc_drop,
+// ergo_alloc_stats, ergo_rt_init) into a valid ELF64 x86-64 executable.
+test PrebuiltRuntimeLinksInMemoryWithoutCC {
+	let mut t = mir.NewTable()
+	let u64 = mir.Int(&t, 8, false)
+	let u32 = mir.Int(&t, 4, false)
+	let stats = mir.TupleOf(&t, []int{u64, u64, u64, u64, u64})
+	let locals = []int{mir.TInt, mir.TInt, u32, mir.TInt, stats, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		prebuiltConst(1, 16),
+		prebuiltConst(2, 0),
+		prebuiltConst(3, 0),
+		prebuiltExt(6, "ergo_rc_alloc", []int{1, 2, 2}),
+		prebuiltExt(-1, "ergo_rc_drop", []int{6, 3}),
+		prebuiltExt(4, "ergo_alloc_stats", []int{}),
+		mir.Ins{Op: mir.OMove, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = mir.Func{Name: "Main", Params: 1, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let mp = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let image = try emit.Linked(mp, nativert.PrebuiltLinuxAmd64())
+	assert image.Len() >= 64
+	// ELF64 little-endian v1 x86-64 ET_EXEC
+	assert image[0] == byte(127) && image[1] == byte(69) && image[2] == byte(76) && image[3] == byte(70)
+	assert image[4] == byte(2) && image[5] == byte(1) && image[6] == byte(1)
+	assert image[16] == byte(2) && image[17] == byte(0)
+	assert image[18] == byte(62) && image[19] == byte(0)
+}
+
+// PrebuiltHexTableLowersAndEmitsInNB2 proves that the generated hex byte table
+// strategy lowers and emits cleanly in compiler/nb2 today (unlike embed.File).
+test PrebuiltHexTableLowersAndEmitsInNB2 {
+	let src = strings.Join([]string{
+		"func decodePrebuiltNibble(c byte) byte {",
+		"\tif c >= byte(48) && c <= byte(57) {",
+		"\t\treturn c - byte(48)",
+		"\t}",
+		"\tif c >= byte(97) && c <= byte(102) {",
+		"\t\treturn c - byte(97) + byte(10)",
+		"\t}",
+		"\tif c >= byte(65) && c <= byte(70) {",
+		"\t\treturn c - byte(65) + byte(10)",
+		"\t}",
+		"\tbyte(0)",
+		"}",
+		"func decodePrebuiltHex(s string) []byte {",
+		"\tlet n = s.Len() / 2",
+		"\tlet mut out = []byte{}",
+		"\tlet mut i = 0",
+		"\tfor i < n {",
+		"\t\tlet hi = decodePrebuiltNibble(s[i*2])",
+		"\t\tlet lo = decodePrebuiltNibble(s[i*2+1])",
+		"\t\tout = out.Append(hi*byte(16) + lo)",
+		"\t\ti = i + 1",
+		"\t}",
+		"\tout",
+		"}",
+		"func prebuiltObjSample() string { \"7f454c46\" }",
+		"func PrebuiltSample() [][]byte {",
+		"\t[][]byte{decodePrebuiltHex(prebuiltObjSample())}",
+		"}",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let (build, _) = SelfScorePair(prog, "", cl)
+	assert build.Total == 4
+	assert build.Lowered == 4
+	assert build.Emitted == 4
+	assert build.Refusals.Len() == 0
+}

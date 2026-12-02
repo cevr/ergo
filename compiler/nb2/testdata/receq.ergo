@@ -1,0 +1,20 @@
+// Equality on a recursive union: two lists built the same way are equal,
+// one that differs in its last cell is not.
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func build(n int, last int) List {
+	if n == 0 {
+		Nil
+	} else {
+		Cons{head: if n == 1 { last } else { n }, tail: build(n - 1, last)}
+	}
+}
+
+func Main(argc int) string {
+	let a = build(5, argc)
+	let b = build(5, argc)
+	let c = build(5, argc + 1)
+	"\(a == b) \(a == c) \(a != c) \(build(0, 1) == Nil)\n"
+}
