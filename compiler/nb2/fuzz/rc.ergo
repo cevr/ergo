@@ -1,0 +1,186 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import strings
+
+// RCSummary reports the outcome counts of validating compiler/nb2/rc.Insert
+// (both pre-SSA and post-ToSSA) against compiler/nb2/interp.CheckRC (0 live
+// cells at exit, 0 use-after-drop/double-drop errors, and exact value/defect
+// parity with uncounted interp).
+type RCSummary {
+	Total        int,
+	PreSSAOk     int,
+	SSAOk        int,
+	VerifyFailed int,
+	PreSSAFailed int,
+	SSAFailed    int,
+	Findings     []string,
+}
+
+func runPlainInterp(p mir.Program) (interp.Result, string) {
+	let mut m = interp.New(p, 50000)
+	let f = p.Funcs[p.Entry]
+	let args = if f.Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
+	let r = interp.Call(&m, p.Entry, args)
+	(r, m.Out.String())
+}
+
+func entryArgs(p mir.Program) []interp.V {
+	if p.Funcs[p.Entry].Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
+}
+
+func formatRCFinding(label string, seed int, size int, why string, p mir.Program, useSSA bool, pred func(mir.Program) bool) string {
+	let shrunk = Shrink(p, pred)
+	let transformed = if useSSA { rc.Insert(mir.ProgramToSSA(shrunk)) } else { rc.Insert(shrunk) }
+	let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(transformed)), "\n", " ; ")
+	"\(label) seed=\(seed) size=\(size) why=\(why) owner=SEQ shrunk_ops=\(CountOps(shrunk)) mir=\"\(oneLine)\""
+}
+
+func rcPreErr(p mir.Program) string {
+	let (want, wantOut) = runPlainInterp(p)
+	interp.CheckRC(rc.Insert(p), entryArgs(p), want, wantOut)
+}
+
+func rcSSAErr(p mir.Program) (bool, string) {
+	let (want, wantOut) = runPlainInterp(p)
+	let rcSsa = rc.Insert(mir.ProgramToSSA(p))
+	let vErrs = VerifySSA(rcSsa)
+	if vErrs.Len() > 0 {
+		return (true, vErrs[0])
+	}
+	(false, interp.CheckRC(rcSsa, entryArgs(p), want, wantOut))
+}
+
+// CheckRC validates compiler/nb2/rc.Insert across seeds 0..count on both
+// pre-SSA and post-ToSSA pipelines: mir.Verify must accept rc.Insert(ToSSA(p))
+// and interp.CheckRC must observe identical outcomes with 0 live heap cells at
+// exit and 0 use-after-drop/double-drop errors.
+func CheckRC(count int) RCSummary {
+	let mut preOk = 0
+	let mut ssaOk = 0
+	let mut verifyFailed = 0
+	let mut preFailed = 0
+	let mut ssaFailed = 0
+	let mut findings = []string{}
+	for seed in 0..count {
+		let size = 4 + (seed % 7)
+		let p = Gen(seed, size)
+		let pe = rcPreErr(p)
+		if pe == "" {
+			preOk = preOk + 1
+		} else {
+			preFailed = preFailed + 1
+			let f = formatRCFinding("RC.PreSSA", seed, size, pe, p, false, func(cand mir.Program) bool {
+				rcPreErr(cand) != ""
+			})
+			findings = findings.Append(f)
+		}
+		let (vFail, se) = rcSSAErr(p)
+		if se == "" {
+			ssaOk = ssaOk + 1
+		} else if vFail {
+			verifyFailed = verifyFailed + 1
+			let f = formatRCFinding("RC.SSAVerify", seed, size, se, p, true, func(cand mir.Program) bool {
+				let (vf, _) = rcSSAErr(cand)
+				vf
+			})
+			findings = findings.Append(f)
+		} else {
+			ssaFailed = ssaFailed + 1
+			let f = formatRCFinding("RC.SSA", seed, size, se, p, true, func(cand mir.Program) bool {
+				let (_, err) = rcSSAErr(cand)
+				err != ""
+			})
+			findings = findings.Append(f)
+		}
+	}
+	RCSummary{
+		Total:        count,
+		PreSSAOk:     preOk,
+		SSAOk:        ssaOk,
+		VerifyFailed: verifyFailed,
+		PreSSAFailed: preFailed,
+		SSAFailed:    ssaFailed,
+		Findings:     findings,
+	}
+}
+
+// RCBalancesAndPreservesInterpOn1000Seeds: across 1,000 generated seeds,
+// compiler/nb2/rc.Insert (both pre-SSA and post-ToSSA) preserves mir.Verify,
+// preserves interp outcomes, and finishes every non-defect run with 0 live
+// heap cells and 0 use-after-drop/double-drop errors.
+law RCBalancesAndPreservesInterpOn1000Seeds() {
+	let sum = CheckRC(1000)
+	if sum.Findings.Len() > 0 {
+		Unreachable("RC disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+	}
+	sum.Total == 1000 && sum.PreSSAOk == 1000 && sum.SSAOk == 1000 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
+}
+
+// CheckRCOnLaws validates compiler/nb2/rc.Insert across all admitted-law
+// programs in AdmittedLawNames for seeds 0..seedsPerLaw.
+func CheckRCOnLaws(seedsPerLaw int) RCSummary {
+	let names = AdmittedLawNames()
+	let mut total = 0
+	let mut preOk = 0
+	let mut ssaOk = 0
+	let mut verifyFailed = 0
+	let mut preFailed = 0
+	let mut ssaFailed = 0
+	let mut findings = []string{}
+	for name in names {
+		for seed in 0..seedsPerLaw {
+			total = total + 1
+			let p = GenLaw(seed, name)
+			let pe = rcPreErr(p)
+			if pe == "" {
+				preOk = preOk + 1
+			} else {
+				preFailed = preFailed + 1
+				let f = formatRCFinding("RC.LawPreSSA(\(name))", seed, 0, pe, p, false, func(cand mir.Program) bool {
+					rcPreErr(cand) != ""
+				})
+				findings = findings.Append(f)
+			}
+			let (vFail, se) = rcSSAErr(p)
+			if se == "" {
+				ssaOk = ssaOk + 1
+			} else if vFail {
+				verifyFailed = verifyFailed + 1
+				let f = formatRCFinding("RC.LawSSAVerify(\(name))", seed, 0, se, p, true, func(cand mir.Program) bool {
+					let (vf, _) = rcSSAErr(cand)
+					vf
+				})
+				findings = findings.Append(f)
+			} else {
+				ssaFailed = ssaFailed + 1
+				let f = formatRCFinding("RC.LawSSA(\(name))", seed, 0, se, p, true, func(cand mir.Program) bool {
+					let (_, err) = rcSSAErr(cand)
+					err != ""
+				})
+				findings = findings.Append(f)
+			}
+		}
+	}
+	RCSummary{
+		Total:        total,
+		PreSSAOk:     preOk,
+		SSAOk:        ssaOk,
+		VerifyFailed: verifyFailed,
+		PreSSAFailed: preFailed,
+		SSAFailed:    ssaFailed,
+		Findings:     findings,
+	}
+}
+
+// RCBalancesAndPreservesAdmittedLaws: across all 5 admitted std/slices and
+// std/strings laws (40 seeds each, 200 programs), compiler/nb2/rc.Insert
+// preserves mir.Verify, preserves interp outcomes, and finishes with 0 live
+// heap cells and 0 RC errors.
+law RCBalancesAndPreservesAdmittedLaws() {
+	let sum = CheckRCOnLaws(40)
+	if sum.Findings.Len() > 0 {
+		Unreachable("RC law disagreement (verify=\(sum.VerifyFailed) pre=\(sum.PreSSAFailed) ssa=\(sum.SSAFailed)): \(sum.Findings[0])")
+	}
+	sum.Total == 200 && sum.PreSSAOk == 200 && sum.SSAOk == 200 && sum.VerifyFailed == 0 && sum.PreSSAFailed == 0 && sum.SSAFailed == 0
+}
