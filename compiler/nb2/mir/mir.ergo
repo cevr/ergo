@@ -68,7 +68,18 @@ type Type {
 type Desc { Drop bool, Share bool, Hash uint64 }
 
 // Table is the program's types, interned by their key.
-type Table { Types []Type, by Map[string, int] }
+type Table {
+	Types []Type,
+	by    Map[string, int],
+	// boxed holds "owner.fJ" and "owner.vJ": the field or variant edges laid
+	// as a counted pointer to a cell holding the value (Seal), so a type
+	// that holds itself by value has a finite layout.
+	boxed Map[string, bool],
+	// open is the reservations not yet filled; from, the first type made
+	// since the first of them opened: Seal's group.
+	open []int,
+	from int,
+}
 
 // Op is an instruction's operation.
 // Ops are numbered by family, each family one range of numbers, so an
@@ -308,7 +319,7 @@ type Program { Types Table, Funcs []Func, Strs []string, Entry int, Globals []in
 // NewTable is a table holding unit, bool, int, the integer widths, the
 // floats and string at fixed indexes (TUnit and so on).
 func NewTable() Table {
-	let mut t = Table{Types: []Type{}, by: Map[string, int]{}}
+	let mut t = Table{Types: []Type{}, by: Map[string, int]{}, boxed: Map[string, bool]{}, open: []int{}, from: 0}
 	Intern(&t, scalar(KUnit, "unit", 0, 1))
 	Intern(&t, scalar(KBool, "bool", 1, 1))
 	Intern(&t, scalar(KInt, "int", 8, 8))
@@ -340,7 +351,7 @@ func Intern(t mut Table, ty Type) int {
 		return i.Value
 	case option.None:
 	}
-	let laid = layout(*t, ty)
+	let laid = layout(*t, ty, -1)
 	t.Types = t.Types.Append(laid)
 	let i = t.Types.Len() - 1
 	t.by = t.by.Put(ty.Key, i)
@@ -358,13 +369,120 @@ func Reserve(t mut Table, key string) int {
 	t.Types = t.Types.Append(Type{..scalar(KRecord, key, 8, 8), Key: key, Desc: Desc{Drop: true, Share: true, Hash: hashOf(key)}})
 	let i = t.Types.Len() - 1
 	t.by = t.by.Put(key, i)
+	if t.open.Len() == 0 {
+		t.from = i
+	}
+	t.open = t.open.Append(i)
 	i
 }
 
-// Fill sets the reserved type at i to ty, laid out.
+// Fill sets the reserved type at i to ty, laid out. Filling the last open
+// reservation seals the group made since the first opened (Seal).
 func Fill(t mut Table, i int, ty Type) {
-	let laid = layout(*t, Type{..ty, Key: t.Types[i].Key})
-	t.Types[i] = laid
+	fillOnly(t, i, ty)
+	if t.open.Len() == 0 {
+		Seal(t, t.from)
+	}
+}
+
+// fillOnly is Fill without the seal.
+func fillOnly(t mut Table, i int, ty Type) {
+	t.Types[i] = layout(*t, Type{..ty, Key: t.Types[i].Key}, i)
+	closeAt(t, i)
+}
+
+// Abandon closes the reservation at i, never to be filled (its type was
+// refused); the group seals as Fill would.
+func Abandon(t mut Table, i int) {
+	closeAt(t, i)
+	if t.open.Len() == 0 {
+		Seal(t, t.from)
+	}
+}
+
+func closeAt(t mut Table, i int) {
+	let mut rest = []int{}
+	for o in t.open {
+		if o != i {
+			rest = rest.Append(o)
+		}
+	}
+	t.open = rest
+}
+
+// Boxed is whether field j of type owner is boxed: laid as a counted
+// pointer (8 bytes) to a cell holding the field's value. Its type stays
+// the field's type: OField reads through the box and OSetField writes
+// through it.
+func Boxed(t Table, owner int, j int) bool { t.boxed.Get("\(owner).f\(j)") != option.None }
+
+// VariantBoxed is whether variant j of union u is boxed: its payload is a
+// counted pointer to a cell holding the variant's value (OVariant boxes,
+// OPayload reads through).
+func VariantBoxed(t Table, u int, j int) bool { t.boxed.Get("\(u).v\(j)") != option.None }
+
+// PartSize and PartAlign are the bytes a part of type pt takes in its
+// owner: a boxed part a pointer.
+func PartSize(t Table, pt int, boxed bool) int { if boxed { 8 } else { t.Types[pt].Size } }
+
+func partAlign(t Table, pt int, boxed bool) int { if boxed { 8 } else { t.Types[pt].Align } }
+
+// Seal gives the types made since from a finite layout: every field edge
+// whose type lies in its owner's strongly connected component of by-value
+// holding is boxed, then, for a cycle through variants alone, every such
+// variant edge; then the group is laid out again bottom-up, so no part was
+// laid against a reservation's placeholder. The edges depend only on the
+// types, never on the order they were made in.
+func Seal(t mut Table, from int) {
+	let n = t.Types.Len()
+	sealEdges(t, from, n, true)
+	sealEdges(t, from, n, false)
+	let mut done = slices.Repeat([]bool{false}, t.Types.Len())
+	for i in from..t.Types.Len() {
+		relayAt(t, i, from, &done)
+	}
+}
+
+func sealEdges(t mut Table, from int, n int, fields bool) {
+	let comp = Components(*t)
+	let mut size = slices.Repeat([]int{0}, t.Types.Len())
+	for c in comp {
+		if c >= 0 {
+			size[c] = size[c] + 1
+		}
+	}
+	for i in from..n {
+		let ty = t.Types[i]
+		let cyc = size[comp[i]] > 1 || slices.Contains(byValue(*t, i), i)
+		if !cyc {
+			continue
+		}
+		if fields && (ty.Kind == KRecord || ty.Kind == KTuple) {
+			for j, f in ty.Fields {
+				if f.T >= 0 && f.T < comp.Len() && comp[f.T] == comp[i] {
+					t.boxed = t.boxed.Put("\(i).f\(j)", true)
+				}
+			}
+		}
+		if !fields && ty.Kind == KUnion {
+			for j, v in ty.Variants {
+				if v >= 0 && v < comp.Len() && comp[v] == comp[i] {
+					t.boxed = t.boxed.Put("\(i).v\(j)", true)
+				}
+			}
+		}
+	}
+}
+
+func relayAt(t mut Table, i int, from int, done mut []bool) {
+	if i < from || i >= (*done).Len() || (*done)[i] {
+		return
+	}
+	(*done)[i] = true
+	for j in byValue(*t, i) {
+		relayAt(t, j, from, done)
+	}
+	t.Types[i] = layout(*t, t.Types[i], i)
 }
 
 // Find is the index of the type of key, when interned.
@@ -377,22 +495,23 @@ func roundUp(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
 // uint8 takes one byte), a union a one-byte tag and its largest variant,
 // a slice and a string a pointer and a length (a reference), a map and a
 // function a pointer.
-func layout(t Table, ty Type) Type {
+func layout(t Table, ty Type, at int) Type {
 	let k = ty.Kind
 	if k == KRecord || k == KTuple {
 		let mut off = 0
 		let mut al = 1
 		let mut fs = []Field{}
 		let mut drop = false
-		for f in ty.Fields {
-			let ft = t.Types[f.T]
-			off = roundUp(off, ft.Align)
+		for j, f in ty.Fields {
+			let bx = at >= 0 && Boxed(t, at, j)
+			let fa = partAlign(t, f.T, bx)
+			off = roundUp(off, fa)
 			fs = fs.Append(Field{Name: f.Name, T: f.T, Off: off})
-			off = off + ft.Size
-			if ft.Align > al {
-				al = ft.Align
+			off = off + PartSize(t, f.T, bx)
+			if fa > al {
+				al = fa
 			}
-			drop = drop || ft.Desc.Drop
+			drop = drop || bx || t.Types[f.T].Desc.Drop
 		}
 		return Type{..ty, Fields: fs, Size: roundUp(off, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
 	}
@@ -400,15 +519,15 @@ func layout(t Table, ty Type) Type {
 		let mut size = 0
 		let mut al = 1
 		let mut drop = false
-		for v in ty.Variants {
-			let vt = t.Types[v]
-			if vt.Size > size {
-				size = vt.Size
+		for j, v in ty.Variants {
+			let bx = at >= 0 && VariantBoxed(t, at, j)
+			if PartSize(t, v, bx) > size {
+				size = PartSize(t, v, bx)
 			}
-			if vt.Align > al {
-				al = vt.Align
+			if partAlign(t, v, bx) > al {
+				al = partAlign(t, v, bx)
 			}
-			drop = drop || vt.Desc.Drop
+			drop = drop || bx || t.Types[v].Desc.Drop
 		}
 		let pay = roundUp(1, al)
 		return Type{..ty, PayloadOff: pay, Size: roundUp(pay+size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
@@ -429,21 +548,26 @@ func layout(t Table, ty Type) Type {
 }
 
 // byValue is the types t's type i holds by value: a record's or a tuple's
-// fields, a union's variants (a slice, a map, a function and a handle are
-// references and hold nothing by value).
+// fields, a union's variants, each unless boxed (a slice, a map, a
+// function, a handle and a box are references and hold nothing by value).
 func byValue(t Table, i int) []int {
 	let ty = t.Types[i]
+	let mut out = []int{}
 	if ty.Kind == KRecord || ty.Kind == KTuple {
-		let mut out = []int{}
-		for f in ty.Fields {
-			out = out.Append(f.T)
+		for j, f in ty.Fields {
+			if !Boxed(t, i, j) {
+				out = out.Append(f.T)
+			}
 		}
-		return out
 	}
 	if ty.Kind == KUnion {
-		return ty.Variants
+		for j, v in ty.Variants {
+			if !VariantBoxed(t, i, j) {
+				out = out.Append(v)
+			}
+		}
 	}
-	[]int{}
+	out
 }
 
 type sccState {
