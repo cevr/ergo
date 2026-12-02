@@ -4,6 +4,7 @@
 
 import compiler/check/expr
 import compiler/check/load
+import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
@@ -59,7 +60,7 @@ func buildDirect(prog load.Program, root string) string fails Refused {
 		let missing = Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no func main or Main in \(root)"}
 		return Refused{FormatRefusalList([]Refusal{missing}, s)}
 	}
-	let mp = fromcheck.Program(prog, root, entry) catch {
+	let mp = fromcheck.Program(prog, root, entry, []nativert.Row{}) catch {
 	case fromcheck.Refused as r:
 		let s = Gap(prog)
 		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}

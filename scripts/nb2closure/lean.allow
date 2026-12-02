@@ -15,6 +15,7 @@ std content
 std core
 std cron
 std dense
+std embed
 std filepath
 std fs
 std fstest
