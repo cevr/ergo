@@ -646,6 +646,18 @@
       ]
     },
     {
+      "name": "emit-typedesc-wrong-type",
+      "origin": "wf10 NB2-EXTERN CALL r2",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "emitCall",
+      "from": "\t\te.AddrSym(t, try TypeDescSym(c, ins.K), uint64(0))\n",
+      "to": "\t\te.AddrSym(t, try TypeDescSym(c, mir.TString), uint64(0))\n",
+      "rule": "OTypeDesc gives the descriptor of Types[K], the T the handle holds.",
+      "killers": [
+        "compiler/nb2/emit:RefOpsRunNatively"
+      ]
+    },
+    {
       "name": "emit-call-boxed-entry-missing",
       "origin": "wf10 NB2-EXTERN CALL r1",
       "file": "compiler/nb2/emit/call.ergo",

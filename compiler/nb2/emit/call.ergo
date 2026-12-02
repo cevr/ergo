@@ -188,6 +188,12 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try makeClosure(c, e, ins)
 	} else if op == mir.OCallClo {
 		try callClosure(c, e, ins)
+	} else if op == mir.OTypeDesc {
+		// The address of Types[K]'s descriptor (DESC's TypeDescSym), the
+		// word a handle's runtime operation is given (sync.NewRef[T]).
+		let t = scratch(*c, 0)
+		e.AddrSym(t, try TypeDescSym(c, ins.K), uint64(0))
+		storeFrom(*c, e, ins.D, 0, t, 8)
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E3: calls)")
 	}
