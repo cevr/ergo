@@ -258,3 +258,51 @@ func firstParamType(pb mut Pb, at int, fn int) int fails Refused {
 	let d = try typedAt(pb, at)
 	try typeIn(pb, at, store.OperandsOf(d.S, d.K.Fns[fn].Sig)[0], []int{})
 }
+
+test TypedLetsLowerAtTheirWrittenType {
+	// Checker asks 15 and 22: a let with a written type is that type, not
+	// its value's (let mut t Tree = Leaf, then t = Node{...}; let mut o
+	// Opt[int] = None, then o = Some[int]{...}): before, letStmt typed the
+	// local by the value and refused "coerce: Node to Leaf".
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", "type Leaf {}\n\ntype Node { L int }\n\ntype Tree = Leaf | Node\n\ntype Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\nfunc G(n int) int {\n\tlet mut t Tree = Leaf\n\tif n > 0 {\n\t\tt = Node{L: n}\n\t}\n\tlet mut o Opt[int] = None\n\tif n > 1 {\n\t\to = Some[int]{Value: n}\n\t}\n\tlet a = match t {\n\tcase Leaf:\n\t\t0\n\tcase Node as x:\n\t\tx.L\n\t}\n\tmatch o {\n\tcase Some[int] as s:\n\t\ta + s.Value\n\tcase None:\n\t\ta\n\t}\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let _ = Func(&pb, at, 0, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+	}
+}

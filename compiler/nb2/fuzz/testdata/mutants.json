@@ -190,6 +190,26 @@
       "to": "\tif false && origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {\n",
       "rule": "Shrink never collapses a terminating program (such as seed 78) into a non-terminating loop that exhausts the interpreter step budget.",
       "killers": ["compiler/nb2/fuzz:law:Seed78TerminatesAndShrinkNeverLoops"]
+    },
+    {
+      "name": "nb2-fuzz-linked-rc-skips-rc-insert",
+      "origin": "wf10 NB2-FUZZ r7",
+      "file": "compiler/nb2/fuzz/native.ergo",
+      "decl": "RunNativeLinkedRC",
+      "from": "\tlet rcp = rc.Insert(p)\n",
+      "to": "\tlet rcp = p\n",
+      "rule": "RunNativeLinkedRC inserts Perceus RC ops before emitting with emit.LinkedRC so heap-allocating seeds end with 0 live blocks.",
+      "killers": ["compiler/nb2/fuzz:NativeLinkedRCAgreesAndLeaksZeroOn100Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-linked-rc-raw-disables-leak-check",
+      "origin": "wf10 NB2-FUZZ r7",
+      "file": "compiler/nb2/fuzz/native.ergo",
+      "decl": "RunNativeLinkedRCRaw",
+      "from": "\tlet image = emit.LinkedRC(p, rt, checkLeak) catch {\n",
+      "to": "\tlet image = emit.LinkedRC(p, rt, false) catch {\n",
+      "rule": "RunNativeLinkedRCRaw forwards checkLeak to emit.LinkedRC so deliberate leaks trip the exit live-blocks check.",
+      "killers": ["compiler/nb2/fuzz:NativeLinkedRCAgreesAndLeaksZeroOn100Seeds"]
     }
   ]
 }
