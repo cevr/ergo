@@ -36,7 +36,8 @@ func Await(l Latch) {
 	case queue.Closed:
 		return
 	}
-	match nothing {}
+	match nothing {
+	}
 }
 
 // IsOpen is whether an Open of l has happened. It never waits.

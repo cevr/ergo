@@ -14,6 +14,6 @@ func pick(n int) int defects {
 }
 
 func Main(argc int) int {
-	let t = task.Go() { pick(argc) + pick(argc - 5) }
+	let t = task.Go() { pick(argc) + pick(argc-5) }
 	t.Wait()
 }
