@@ -1,0 +1,76 @@
+// Two records that hold each other by value through unions (a Dir holds
+// Entries, an Entry may hold a Dir): built five deep, copied, compared,
+// matched five deep, and kept in a slice and a Map.
+type Entry = File{name string, size int} | Sub{dir Dir}
+
+type Dir { name string, items []Entry, parent Up }
+
+type Up = Root | Within{d Dir}
+
+type Root {}
+
+func nest(n int, k int) Dir {
+	let f = File{name: "f\(n)", size: n * k}
+	if n == 0 {
+		Dir{name: "d0", items: []Entry{f}, parent: Root}
+	} else {
+		Dir{name: "d\(n)", items: []Entry{f, Sub{dir: nest(n - 1, k)}}, parent: Root}
+	}
+}
+
+func size(d Dir) int {
+	let mut s = 0
+	for e in d.items {
+		s = s + match e {
+		case File as f:
+			f.size
+		case Sub as u:
+			size(u.dir)
+		}
+	}
+	s
+}
+
+func fifthName(d Dir) string {
+	let mut cur = d
+	let mut i = 0
+	for {
+		if i == 5 {
+			return cur.name
+		}
+		if cur.items.Len() < 2 {
+			return "short"
+		}
+		match cur.items[1] {
+		case Sub as u:
+			cur = u.dir
+		case File:
+			return "file"
+		}
+		i = i + 1
+	}
+}
+
+func Main(argc int) string {
+	let d = nest(6, argc)
+	let copy = d
+	let withUp = Dir{name: "top", items: []Entry{Sub{dir: d}}, parent: Within{d: nest(1, 2)}}
+	let ds = []Dir{d, nest(2, 5), withUp}
+	let mut m = Map[string, Dir]{}
+	m = m.Put("d", d).Put("w", withUp)
+	let mut total = 0
+	for x in ds {
+		total = total + size(x)
+	}
+	let mut fromMap = 0
+	for _, x in m {
+		fromMap = fromMap + size(x)
+	}
+	let up = match withUp.parent {
+	case Root:
+		"root"
+	case Within as w:
+		w.d.name
+	}
+	"\(size(copy)) \(total) \(fromMap) \(fifthName(d)) \(fifthName(ds[1])) \(up) \(withUp.items.Len())\n"
+}
