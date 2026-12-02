@@ -347,7 +347,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(dir)"}
 	}
-	let stdDir = filepath.Join([]string{filepath.Clean(st.Root), "std"})
+	let stdDir = filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"})
 	let (r, p) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError:
 		return os.Exit{Code: 1, Message: "nb2: import cycle"}
@@ -359,9 +359,10 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
 	let mut pb = fromcheck.NewPb(p, false)
-	let rows = fromcheck.Rows(fs.Files.ReadFile(stdDir + "/native.externs") catch {
+	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
+	let rows = fromcheck.Rows(fs.Files.ReadFile(rowsFile) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return os.Exit{Code: 1, Message: "nb2: cannot read \(stdDir)/native.externs"}
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(rowsFile)"}
 	}) catch {
 	case fromcheck.Refused as bad:
 		return os.Exit{Code: 1, Message: "nb2: " + bad.Why}

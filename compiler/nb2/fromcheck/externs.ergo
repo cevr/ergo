@@ -22,7 +22,7 @@ func Rows(text string) []nativert.Row fails Refused {
 // implements it on the native route.
 func SetRows(pb mut Pb, rows []nativert.Row) {
 	for e in nativert.Externs() {
-		pb.rows = pb.rows.Put(e.Path + "." + e.Name, nativert.Row{Extern: e, Package: "", Function: ""})
+		pb.rows = pb.rows.Put(e.Path+"."+e.Name, nativert.Row{Extern: e, Package: "", Function: ""})
 	}
 	for r in rows {
 		pb.rows = pb.rows.Put(r.Extern.Path+"."+r.Extern.Name, r)
