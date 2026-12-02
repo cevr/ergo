@@ -1,11 +1,12 @@
 // unreachable is an oracle program for the prelude's Unreachable: the run
 // stops with "unreachable at FILE:LINE:COL: reason" as the Go route's
-// does, here in a value position (the bottom type joins string).
+// does, here in a value position (the bottom type joins string) and with
+// a reason computed at run time.
 func pick(n int) string {
 	if n > 0 {
 		return "some"
 	}
-	Unreachable("pick: a count below one")
+	Unreachable("pick: a count of \(n), below one")
 }
 
 // Main stops in pick, called with 0.
