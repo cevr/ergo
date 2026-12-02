@@ -36,6 +36,17 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
 	let to = fb.d.T.Calls[ix-1]
+	// An array's Len is its length (arrays lower as slices; arrayOf). The
+	// receiver's kind is read from the checker's type: no lowering of it.
+	if to.Recv && syntax.Len(ce.Args) == 0 {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			if text(fb, se.Sel) == "Len" && isArray(fb, se.X) {
+				return try lenOf(pb, fb, se.X)
+			}
+		case _:
+		}
+	}
 	let mut argNodes = []dense.ID[syntax.Node]{}
 	if to.Recv {
 		match syntax.ViewOf(tr, ce.Fun) {
@@ -114,6 +125,21 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 }
 
 // typeParamCount is how many type parameters the function f declares.
+// isArray is whether the checker typed n as an array ([N]T, mut or own).
+func isArray(fb mut Fb, n dense.ID[syntax.Node]) bool {
+	match checkedType(fb, n) {
+	case option.Some as t:
+		let s = fb.d.S
+		let mut u = t.Value
+		for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KEntry {
+			u = store.OperandsOf(s, u)[0]
+		}
+		store.KindOfType(s, u) == store.KArray
+	case option.None:
+		false
+	}
+}
+
 func typeParamCount(d load.Typed, f expr.Fn) int {
 	match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Decl) {
 	case syntax.FuncDecl as fd:

@@ -1,0 +1,25 @@
+// unioneq is an oracle program for == and != between a union value and
+// one of its variants: the variant side is widened to the union, so None
+// equals an Option holding None (the laws sweep's 19 FOUNDs, e.g.
+// option.IsSomeIsNotNone). nb2agree runs it with -pkg unioneq=….
+
+// Shape is a union of records.
+type Shape = Dot | Box{W int}
+
+// Dot is a shape with no size.
+type Dot {}
+
+func pick(argc int) Option[int] {
+	if argc > 5 { Some{Value: argc} } else { None }
+}
+
+func shape(argc int) Shape {
+	if argc > 5 { Dot } else { Box{W: argc} }
+}
+
+// Main writes the comparisons.
+func Main(argc int) string {
+	let o = pick(argc)
+	let s = shape(argc)
+	"\(o == None) \(None == o) \(o != None) \(o == Some{Value: argc}) \(s == Box{W: argc}) \(s != Dot) \(Box{W: 2} == s)\n"
+}
