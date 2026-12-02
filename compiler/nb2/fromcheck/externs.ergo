@@ -155,7 +155,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		}
 		locals = locals.Append(result)
 		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { n }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1)}
-		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	}
 	let (at, name) = try rowOf(*pb, row)
 	let fi = try fnNamed(pb, at, name)
@@ -173,7 +173,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	locals = locals.Append(result)
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
-	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }
 
 // sameLayout is whether a value of a passes as one of b unchanged.
@@ -303,5 +303,5 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 }

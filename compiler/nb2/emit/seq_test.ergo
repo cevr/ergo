@@ -206,6 +206,7 @@ test EmitSeqByteAndInt16StrideAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
 	let want = interpObs(p)
@@ -272,6 +273,7 @@ test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0}
 	let want = interpObs(p)
@@ -372,6 +374,7 @@ test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0}
 	let want = interpObs(p)
@@ -412,6 +415,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA: [][]int{},
 			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:  []string{},
 		Entry: 0,
@@ -442,6 +446,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA: [][]int{},
 			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:  []string{},
 		Entry: 0,
@@ -467,6 +472,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 			LabelParams: [][]int{},
 			EdgeA: [][]int{},
 			EdgeB: [][]int{},
+			Outs: [][]int{},
 		}},
 		Strs:  []string{},
 		Entry: 0,

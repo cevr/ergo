@@ -250,8 +250,29 @@ func renameUses(i Ins, cur []int) Ins {
 
 // ToSSA is f in SSA form. Each block's parameters are the locals live
 // into it (pruned, not minimal: a later pass may drop the ones every
-// edge passes unchanged).
-func ToSSA(f Func) Func {
+// edge passes unchanged). It knows no callee: a call of a function with
+// a mut parameter needs ProgramToSSA, which gives the argument a new name
+// after the call.
+func ToSSA(f Func) Func { toSSA([]Func{}, f) }
+
+// mutLocals is the locals the call x passes to its callee's mut
+// parameters: the call writes each back (copy-in/copy-out), so each is
+// defined anew by the call, on both its exits.
+func mutLocals(funcs []Func, x Ins) []int {
+	let mut out = []int{}
+	if x.Op != OCall || x.A < 0 || x.A >= funcs.Len() {
+		return out
+	}
+	let ms = funcs[x.A].MutArgs
+	for j, a in x.Xs {
+		if j < ms.Len() && ms[j] {
+			out = out.Append(a)
+		}
+	}
+	out
+}
+
+func toSSA(funcs []Func, f Func) Func {
 	let g = normalize(f)
 	let (bs, at) = Blocks(g)
 	let live = liveIns(g, bs, at)
@@ -286,6 +307,7 @@ func ToSSA(f Func) Func {
 	let mut code = []Ins{}
 	let mut ea = [][]int{}
 	let mut eb = [][]int{}
+	let mut outs = [][]int{}
 	for b, blk in bs {
 		let mut cur = []int{}
 		for _ in 0..n {
@@ -299,6 +321,7 @@ func ToSSA(f Func) Func {
 			code = code.Append(g.Code[i])
 			ea = ea.Append([]int{})
 			eb = eb.Append([]int{})
+			outs = outs.Append([]int{})
 			i = i + 1
 		} else {
 			for x in 0..n {
@@ -310,6 +333,7 @@ func ToSSA(f Func) Func {
 					code = code.Append(plain(OZero, cur[x], -1))
 					ea = ea.Append([]int{})
 					eb = eb.Append([]int{})
+					outs = outs.Append([]int{})
 				}
 			}
 		}
@@ -318,6 +342,15 @@ func ToSSA(f Func) Func {
 			let mut r = renameUses(x, cur)
 			let mut a = []int{}
 			let mut e2 = []int{}
+			// The call's mut arguments: new names, live after it on both exits.
+			let mut out = []int{}
+			for m in mutLocals(funcs, x) {
+				out = out.Append(locals.Len())
+				locals = locals.Append(g.Locals[m])
+			}
+			for j, m in mutLocals(funcs, x) {
+				cur[m] = out[j]
+			}
 			if twoExit(x) {
 				let d = if x.D >= 0 { locals.Len() } else { -1 }
 				if x.D >= 0 {
@@ -355,17 +388,36 @@ func ToSSA(f Func) Func {
 			code = code.Append(r)
 			ea = ea.Append(a)
 			eb = eb.Append(e2)
+			outs = outs.Append(out)
 			i = i + 1
 		}
 	}
-	Func{..g, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb}
+	Func{..g, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}
 }
 
 // ProgramToSSA is p with every function in SSA form.
 func ProgramToSSA(p Program) Program {
 	let mut fs = []Func{}
 	for f in p.Funcs {
-		fs = fs.Append(ToSSA(f))
+		fs = fs.Append(toSSA(p.Funcs, f))
 	}
 	Program{..p, Funcs: fs}
+}
+
+// MutCallsRenameTheirArguments: a call of g(mut x) gives its argument a
+// new name after it (the callee writes it back), the return reads that
+// name, and Verify refuses the SSA form when a read after the call keeps
+// the old one.
+law MutCallsRenameTheirArguments() {
+	let g = Func{..NewFunc("p.g", 1, []int{TInt}, TUnit, []int{}, []Ins{plain(ORet, -1, -1)}, 0), MutArgs: []bool{true}}
+	let call = Ins{..plain(OCall, -1, 0), Xs: []int{0}}
+	let k = Ins{..plain(OConst, 0, -1), K: 1}
+	let main = NewFunc("p.main", 0, []int{TInt}, TInt, []int{}, []Ins{k, call, plain(ORet, -1, 0)}, 0)
+	let p = Program{Types: NewTable(), Funcs: []Func{g, main}, Strs: []string{}, Entry: 1}
+	let s = ProgramToSSA(p)
+	let f = s.Funcs[1]
+	let at = 1
+	let renamed = f.Outs[at].Len() == 1 && f.Code[2].A == f.Outs[at][0] && f.Code[2].A != f.Code[at].Xs[0]
+	let stale = Program{..s, Funcs: []Func{s.Funcs[0], Func{..f, Code: []Ins{f.Code[0], f.Code[1], plain(ORet, -1, f.Code[at].Xs[0])}}}}
+	renamed && Verify(s, 1).Len() == 0 && Verify(stale, 1).Len() > 0
 }

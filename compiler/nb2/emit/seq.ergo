@@ -955,6 +955,7 @@ law SeqRefusesInvalidTargets() {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut refused = false
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
@@ -981,6 +982,7 @@ law SeqRefusesInvalidTargets() {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0}) catch {
 	case NotEmitted:

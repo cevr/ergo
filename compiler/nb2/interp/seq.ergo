@@ -239,6 +239,7 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -284,6 +285,7 @@ law SeqOpsMatchSemantics() {
 		LabelParams: [][]int{},
 		EdgeA: [][]int{},
 		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})
