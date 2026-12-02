@@ -220,6 +220,46 @@
       "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap) {\n",
       "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices and maps.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
+    },
+    {
+      "name": "emit-iface-make-desc-word-zeroed",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "EmitIfaceMake",
+      "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
+    },
+    {
+      "name": "emit-iface-is-inverted",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "EmitIfaceIs",
+      "from": "\te.SetIf(objfmt.CondEq, t0)\n",
+      "to": "\te.SetIf(objfmt.CondNe, t0)\n",
+      "rule": "IfaceIs must set true iff word 0 equals the concrete type's descriptor address.",
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero"]
+    },
+    {
+      "name": "emit-iface-call-nil-check-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceCheckNonNil",
+      "from": "\te.JumpIf(objfmt.CondNe, ok)\n\tdefect(c, e, ifaceNilMsg)\n",
+      "to": "\te.Jump(ok)\n\tdefect(c, e, ifaceNilMsg)\n",
+      "rule": "Calling a method on a nil interface must raise Go's nil-pointer defect.",
+      "killers": ["compiler/nb2/emit:EmitIfaceNilCallDefects"]
+    },
+    {
+      "name": "emit-iface-call-methods-offset-wrong",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "EmitIfaceCall",
+      "from": "\te.Load(t0, t0, 48, 8, false)\n",
+      "to": "\te.Load(t0, t0, 40, 8, false)\n",
+      "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
     }
   ]
 }
