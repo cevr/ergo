@@ -11,6 +11,7 @@ closures=compiler/nb2/emit/testdata/closures.ergo
 divzero=compiler/nb2/emit/testdata/divzero.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
 fallibletail=compiler/nb2/testdata/fallibletail.ergo
+filepaths=compiler/nb2/testdata/filepaths.ergo
 floats=compiler/nb2/emit/testdata/floats.ergo
 fnan=compiler/nb2/emit/testdata/fnan.ergo
 fnarrow=compiler/nb2/emit/testdata/fnarrow.ergo

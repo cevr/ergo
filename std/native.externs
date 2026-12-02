@@ -49,6 +49,15 @@ strings.IndexAny	strings	indexAny
 strings.LastIndexAny	strings	lastIndexAny
 strings.Compare	strings	compare
 strings.Split	strings	split
+github.com/cevr/ergo/runtime/v1.StringsJoin	strings	join
+path/filepath.Clean	filepath	clean
+path/filepath.Split	filepath	split
+path/filepath.Base	filepath	base
+path/filepath.Dir	filepath	dir
+path/filepath.IsAbs	filepath	isAbs
+github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath	join
+github.com/cevr/ergo/runtime/v1.FilepathExt	filepath	ext
+github.com/cevr/ergo/runtime/v1.FilepathRel	filepath	rel
 strings.SplitN	strings	splitN
 strings.Fields	strings	fields
 strings.TrimSpace	strings	trimSpace

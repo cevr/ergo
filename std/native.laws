@@ -44,6 +44,15 @@ strings.IndexAny	strings.SearchAgreesWithGo
 strings.LastIndexAny	strings.SearchAgreesWithGo
 strings.Compare	strings.SearchAgreesWithGo
 strings.Split	strings.SplitAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StringsJoin	strings.SplitAgreesWithGo
+path/filepath.Clean	filepath.AgreesWithGo
+path/filepath.Split	filepath.AgreesWithGo
+path/filepath.Base	filepath.AgreesWithGo
+path/filepath.Dir	filepath.AgreesWithGo
+path/filepath.IsAbs	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathExt	filepath.AgreesWithGo
+github.com/cevr/ergo/runtime/v1.FilepathRel	filepath.AgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
 strings.Fields	strings.SplitAgreesWithGo
 strings.TrimSpace	strings.TrimAgreesWithGo
