@@ -136,7 +136,7 @@ func observe(prog mir.Program, result string) string {
 func run(prog mir.Program, result string) string {
 	let mut m = interp.New(prog, 100000000)
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
-	let r = interp.Call(&m, prog.Entry, args)
+	let r = interp.Run(&m, args)
 	let out = m.Out.String()
 	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
 		let rcp = rc.Insert(prog)
@@ -531,7 +531,13 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(dir)"}
 	}
-	let stdDir = filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"})
+	// A workspace root (ergo.work) holds std itself; a module's sits beside it.
+	let rootStd = filepath.Join([]string{filepath.Clean(st.Root), "std"})
+	let held = fs.Files.ReadFile(filepath.Join([]string{rootStd, "builtin.ergo"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let stdDir = if held != "" { rootStd } else { filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"}) }
 	let (r, p) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError:
 		return os.Exit{Code: 1, Message: "nb2: import cycle"}
