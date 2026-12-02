@@ -4,16 +4,16 @@
     {
       "name": "nb2-rc-skip-unused-param-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "InsertFunc",
-      "from": "\t\t\tif p < nl && counted[p] && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
-      "to": "\t\t\tif false && p < nl && counted[p] && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
+      "decl": "insertFunc",
+      "from": "\t\t\tif p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
+      "to": "\t\t\tif false && p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
       "rule": "An unused counted parameter must be dropped at function entry.",
       "killers": ["compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
     },
     {
       "name": "nb2-rc-skip-branch-edge-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "InsertFunc",
+      "decl": "insertFunc",
       "from": "\t\t\t\t\tif td.Len() > 0 {\n\t\t\t\t\t\tlet edgeLbl = labels\n",
       "to": "\t\t\t\t\tif false && td.Len() > 0 {\n\t\t\t\t\t\tlet edgeLbl = labels\n",
       "rule": "Locals dead on one arm of a conditional branch must be dropped on that edge.",
@@ -22,7 +22,7 @@
     {
       "name": "nb2-rc-skip-fail-edge-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "InsertFunc",
+      "decl": "insertFunc",
       "from": "\t\t\t\tif failDrops.Len() > 0 || tmpC >= 0 {\n",
       "to": "\t\t\t\tif false && (failDrops.Len() > 0 || tmpC >= 0) {\n",
       "rule": "Caller locals dead along the failure edge of a fallible call must be dropped on the failure trampoline.",
@@ -31,7 +31,7 @@
     {
       "name": "nb2-rc-skip-live-consumed-dup",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "InsertFunc",
+      "decl": "insertFunc",
       "from": "\t\t\t\t\tlet need = c + (if keep { 1 } else { 0 })\n",
       "to": "\t\t\t\t\tlet need = c\n",
       "rule": "A consumed operand that remains live after an instruction must be duplicated before consumption.",
@@ -40,11 +40,20 @@
     {
       "name": "nb2-rc-skip-borrow-overwrite-tmp",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "InsertFunc",
+      "decl": "insertFunc",
       "from": "\t\t\tlet needTmp = dCounted && containsInt(borrowed, d)\n",
       "to": "\t\t\tlet needTmp = false\n",
       "rule": "An instruction that borrows and overwrites the same counted destination local must stage its result in a temporary so the old value is dropped before overwriting.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesBranchLoopAndMap", "compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
+    },
+    {
+      "name": "nb2-rc-skip-mut-param-liveout",
+      "file": "compiler/nb2/rc/liveness.ergo",
+      "decl": "insUsesIn",
+      "from": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tfor p in 0..f.Params {\n\t\t\tif isMutParam(f, p) {\n\t\t\t\tout = out.Append(p)\n\t\t\t}\n\t\t}\n",
+      "to": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tif false {\n\t\t\tfor p in 0..f.Params {\n\t\t\t\tif isMutParam(f, p) {\n\t\t\t\t\tout = out.Append(p)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n",
+      "rule": "A mut parameter is live out at return and fail so the callee does not drop it before copy-out.",
+      "killers": ["compiler/nb2/rc:law:PerceusBalancesMutParams"]
     }
   ]
 }

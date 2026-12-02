@@ -272,6 +272,7 @@ type rcResult {
 	v    rv,
 	fail int,
 	msg  string,
+	muts []rv,
 }
 
 func rvZero() rv       { rv{n: 0, f: 0.0, cell: 0, slen: 0, xs: []rv{}} }
@@ -984,7 +985,41 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	Defect{Msg: "nb2 interp: no extern " + name}
 }
 
-func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg} }
+func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
+
+func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
+	let mut out = []rv{}
+	for p in 0..f.Params {
+		if p < f.MutArgs.Len() && f.MutArgs[p] {
+			if counted[p] {
+				if (*lrefs)[p] < 0 {
+					rcErr(h, "mut-out-after-drop local \(p) in \(ctx)")
+				} else if (*lrefs)[p] > 0 {
+					checkValLive(h, f.Locals[p], ls[p], ctx)
+					(*lrefs)[p] = (*lrefs)[p] - 1
+					if (*lrefs)[p] == 0 {
+						(*lrefs)[p] = -1
+					}
+				}
+			}
+			out = out.Append(ls[p])
+		} else {
+			out = out.Append(rvZero())
+		}
+	}
+	out
+}
+
+func writeMutOuts(callee mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
+	for i, x in ins.Xs {
+		if i < callee.MutArgs.Len() && callee.MutArgs[i] && i < muts.Len() {
+			(*ls)[x] = muts[i]
+			if counted[x] {
+				(*lrefs)[x] = 1
+			}
+		}
+	}
+}
 
 func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 	let f = h.p.Funcs[fi]
@@ -1173,6 +1208,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if r.kind == RDefect {
 				return r
 			}
+			writeMutOuts(h.p.Funcs[ins.A], ins, &ls, counted, &lrefs, r.muts)
 			if r.kind == RFail {
 				if ins.B < 0 {
 					return rcDefect("nb2 interp: unhandled failure")
@@ -1539,12 +1575,13 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				retV = ls[ins.A]
 			}
+			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at return in \(ctx)")
 				}
 			}
-			return rcResult{kind: RValue, v: retV, fail: -1, msg: ""}
+			return rcResult{kind: RValue, v: retV, fail: -1, msg: "", muts: muts}
 		}
 		if op == mir.OFail {
 			if counted[ins.A] {
@@ -1559,12 +1596,13 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 			}
 			let failV = ls[ins.A]
+			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at fail in \(ctx)")
 				}
 			}
-			return rcResult{kind: RFail, v: failV, fail: ins.B, msg: ""}
+			return rcResult{kind: RFail, v: failV, fail: ins.B, msg: "", muts: muts}
 		}
 		if op == mir.ODefect {
 			return rcDefect(h.p.Strs[ins.A])
@@ -1624,14 +1662,18 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let kx = ins.Xs[i]
 				let vx = ins.Xs[i+1]
 				if counted[kx] {
-					if lrefs[kx] < 0 { rcErr(h, "maplit-key-after-drop local \(kx) in \(ctx)") } else if lrefs[kx] > 0 {
+					if lrefs[kx] < 0 {
+						rcErr(h, "maplit-key-after-drop local \(kx) in \(ctx)")
+					} else if lrefs[kx] > 0 {
 						checkValLive(h, f.Locals[kx], ls[kx], ctx)
 						lrefs[kx] = lrefs[kx] - 1
 						if lrefs[kx] == 0 { lrefs[kx] = -1 }
 					}
 				}
 				if counted[vx] {
-					if lrefs[vx] < 0 { rcErr(h, "maplit-val-after-drop local \(vx) in \(ctx)") } else if lrefs[vx] > 0 {
+					if lrefs[vx] < 0 {
+						rcErr(h, "maplit-val-after-drop local \(vx) in \(ctx)")
+					} else if lrefs[vx] > 0 {
 						checkValLive(h, f.Locals[vx], ls[vx], ctx)
 						lrefs[vx] = lrefs[vx] - 1
 						if lrefs[vx] == 0 { lrefs[vx] = -1 }
@@ -1699,21 +1741,27 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OMapPut {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "mapput-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "mapput-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
 				}
 			}
 			if counted[ins.B] {
-				if lrefs[ins.B] < 0 { rcErr(h, "mapput-key-after-drop local \(ins.B) in \(ctx)") } else if lrefs[ins.B] > 0 {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "mapput-key-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
 					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
 					lrefs[ins.B] = lrefs[ins.B] - 1
 					if lrefs[ins.B] == 0 { lrefs[ins.B] = -1 }
 				}
 			}
 			if counted[ins.C] {
-				if lrefs[ins.C] < 0 { rcErr(h, "mapput-val-after-drop local \(ins.C) in \(ctx)") } else if lrefs[ins.C] > 0 {
+				if lrefs[ins.C] < 0 {
+					rcErr(h, "mapput-val-after-drop local \(ins.C) in \(ctx)")
+				} else if lrefs[ins.C] > 0 {
 					checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
 					lrefs[ins.C] = lrefs[ins.C] - 1
 					if lrefs[ins.C] == 0 { lrefs[ins.C] = -1 }
@@ -1732,7 +1780,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OMapDelete {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "mapdel-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "mapdel-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
@@ -1877,7 +1927,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OSliceTakeAt {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "takeat-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "takeat-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
@@ -1966,7 +2018,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OBytesAppendStr {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "appendstr-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "appendstr-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
@@ -2016,7 +2070,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OBytesAppendFrom {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "appendfrom-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "appendfrom-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
@@ -2071,7 +2127,9 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		if op == mir.OSliceGrow {
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "grow-after-drop local \(ins.A) in \(ctx)") } else if lrefs[ins.A] > 0 {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "grow-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
 					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
 					lrefs[ins.A] = lrefs[ins.A] - 1
 					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
@@ -2092,12 +2150,13 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		return rcDefect("nb2 interp rc: unknown op \(op)")
 	}
+	let muts = collectMutOuts(h, f, ls, counted, &lrefs, f.Name)
 	for i in 0..nl {
 		if counted[i] && lrefs[i] > 0 {
 			rcErr(h, "unreleased local \(i) at end of \(f.Name)")
 		}
 	}
-	rcResult{kind: RValue, v: rvZero(), fail: -1, msg: ""}
+	rcResult{kind: RValue, v: rvZero(), fail: -1, msg: "", muts: muts}
 }
 
 // CallChecked runs function fi of post-RC program p with explicit reference
@@ -2121,6 +2180,11 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		let fty = f.Fails[r.fail]
 		res = Result{..res, V: fromRV(&h, fty, r.v)}
 		dropVal(&h, fty, r.v, "entry:fail")
+	}
+	for pIdx in 0..r.muts.Len() {
+		if pIdx < f.MutArgs.Len() && f.MutArgs[pIdx] {
+			dropVal(&h, f.Locals[pIdx], r.muts[pIdx], "entry:mutout")
+		}
 	}
 	let stats = RCStats{
 		LiveCells:   h.live,

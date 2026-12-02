@@ -71,13 +71,17 @@ func edgeDrops(fromOut []bool, toIn []bool, nl int) []int {
 func Insert(p mir.Program) mir.Program {
 	let mut fs = []mir.Func{}
 	for f in p.Funcs {
-		fs = fs.Append(InsertFunc(p.Types, f))
+		fs = fs.Append(insertFunc(p.Types, p.Funcs, f))
 	}
 	mir.Program{..p, Funcs: fs}
 }
 
 // InsertFunc inserts Perceus ODup and ODrop operations into f.
 func InsertFunc(t mir.Table, f mir.Func) mir.Func {
+	insertFunc(t, []mir.Func{}, f)
+}
+
+func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	if f.Code.Len() == 0 {
 		return f
 	}
@@ -96,7 +100,7 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 	// Drop unused counted parameters at function entry (before any entry label).
 	if g.blocks.Len() > 0 {
 		for p in 0..f.Params {
-			if p < nl && counted[p] && !lv.liveIn[0][p] {
+			if p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {
 				code = code.Append(mkDrop(p))
 			}
 		}
@@ -126,7 +130,7 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 					cur[d] = false
 				}
 			}
-			for u in insUses(ins) {
+			for u in insUsesIn(f, ins) {
 				if u >= 0 && u < nl && counted[u] {
 					cur[u] = true
 				}
@@ -145,30 +149,50 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 
 			// Fallible call terminator: two exits (normSucc and failSucc).
 			if b.failCall && idx == b.end-1 {
-				let consumed = filterCounted(insConsumes(ins), counted)
-				let distinct = uniqueInts(consumed, []int{})
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+				let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
-					let need = c + (if liveAfter[u] { 1 } else { 0 })
-					for _ in 1..need {
-						code = code.Append(mkDup(u))
+					let isB = containsInt(borrowed, u)
+					if c > 0 && !isB {
+						let need = c + (if liveAfter[u] { 1 } else { 0 })
+						for _ in 1..need {
+							code = code.Append(mkDup(u))
+						}
+					} else if c > 0 && isB {
+						for _ in 0..c {
+							code = code.Append(mkDup(u))
+						}
+					}
+				}
+				let deadBorrows = []int{}
+				let mut deadMut = deadBorrows
+				for u in uniqueInts(borrowed, []int{}) {
+					if !liveAfter[u] {
+						deadMut = deadMut.Append(u)
 					}
 				}
 				let mut tmp = -1
-				if ins.D >= 0 && ins.D < nl && counted[ins.D] && liveAfter[ins.D] {
+				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAfter[ins.D] || containsInt(borrowed, ins.D)) {
 					tmp = locals.Len()
 					locals = locals.Append(locals[ins.D])
 				}
 				let mut tmpC = -1
-				if ins.C >= 0 && ins.C < nl && counted[ins.C] && liveAfter[ins.C] {
+				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAfter[ins.C] || containsInt(borrowed, ins.C)) {
 					tmpC = locals.Len()
 					locals = locals.Append(locals[ins.C])
 				}
 				let mut failDrops = []int{}
+				for dl in deadMut {
+					failDrops = failDrops.Append(dl)
+				}
 				if b.failSucc >= 0 {
 					for l in 0..nl {
 						if l == ins.C && tmpC >= 0 {
-							failDrops = failDrops.Append(ins.C)
+							if !containsInt(failDrops, ins.C) {
+								failDrops = failDrops.Append(ins.C)
+							}
 						} else if liveAfter[l] && !lv.liveIn[b.failSucc][l] {
 							failDrops = failDrops.Append(l)
 						}
@@ -214,10 +238,15 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 				code = code.Append(callIns)
 
 				// Success-edge drops (run before normSucc's label).
+				for dl in deadMut {
+					code = code.Append(mkDrop(dl))
+				}
 				if b.normSucc >= 0 {
 					for l in 0..nl {
 						if l == ins.D && tmp >= 0 {
-							code = code.Append(mkDrop(ins.D))
+							if !containsInt(deadMut, ins.D) {
+								code = code.Append(mkDrop(ins.D))
+							}
 						} else if liveAfter[l] && !lv.liveIn[b.normSucc][l] {
 							code = code.Append(mkDrop(l))
 						}
@@ -297,8 +326,8 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 			// Ordinary instruction (including ORet, OFail, ODefect, non-fallible OCall, OSetField, OSetIndex).
 			let d = insDef(ins)
 			let dCounted = d >= 0 && d < nl && counted[d]
-			let consumed = filterCounted(insConsumes(ins), counted)
-			let borrowed = filterCounted(insBorrows(ins), counted)
+			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
 			let mut surviveAfter = cloneBoolVec(liveAfter)
 			if d >= 0 && d < nl {
 				surviveAfter[d] = false
@@ -601,4 +630,61 @@ law PerceusPreservesValueAndBalancesSeeded(seed int) {
 	let plain = interp.Call(&m, 0, args)
 	let rcErr = interp.CheckRC(rcp, args, plain, m.Out.String())
 	plain.Kind == interp.RValue && rcErr == ""
+}
+
+// PerceusBalancesMutParams: mut parameters (copy-in/copy-out across both
+// normal and failure exits) stay live to return/fail, propagate updates back
+// to the caller's local, and leave 0 live cells and 0 RC errors.
+law PerceusBalancesMutParams() {
+	let mut t = mir.NewTable()
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Box", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rc.MutBox"})
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
+	// callee(b mut Box, doFail int) fails string: updates b.S to "updated", then fails if doFail != 0.
+	let callee = mir.Func{
+		Name:   "mut_callee",
+		Params: 2,
+		Locals: []int{recT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString},
+		Result: mir.TUnit,
+		Fails:  []int{mir.TString},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OSetField, D: 0, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 4, A: 1, B: 3, C: mir.BNe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 5, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OFail, D: -1, A: 5, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  2,
+		MutArgs: []bool{true, false},
+	}
+	let caller = mir.Func{
+		Name:   "mut_caller",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TString, recT, mir.TUnit, failU, mir.TString, mir.TString, mir.TString},
+		Result: mir.TString,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mir.Ins{Op: mir.OCall, D: 3, A: 1, B: 0, C: 4, K: 0, F: 0.0, Xs: []int{2, 0}, S: ""},
+			mir.Ins{Op: mir.OField, D: 5, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OField, D: 5, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OPayload, D: 6, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 7, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  1,
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0}
+	let rcp = Insert(p)
+	let (rOk, _, stOk) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(0)}, 1000)
+	let (rFl, _, stFl) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(1)}, 1000)
+	rOk.Kind == interp.RValue && rOk.V.S == "updated" && stOk.LiveCells == 0 && stOk.Errors.Len() == 0 && rFl.Kind == interp.RValue && rFl.V.S == "updated:err" && stFl.LiveCells == 0 && stFl.Errors.Len() == 0
 }

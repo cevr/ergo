@@ -15,6 +15,73 @@ func addLoc(xs []int, x int) []int {
 	xs.Append(x)
 }
 
+func isMutParam(f mir.Func, loc int) bool {
+	loc >= 0 && loc < f.Params && loc < f.MutArgs.Len() && f.MutArgs[loc]
+}
+
+func calleeMuts(funcs []mir.Func, ins mir.Ins) []bool {
+	if ins.Op == mir.OCall && ins.A >= 0 && ins.A < funcs.Len() {
+		return funcs[ins.A].MutArgs
+	}
+	[]bool{}
+}
+
+func insUsesIn(f mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		let mut out = addLoc([]int{}, ins.A)
+		for p in 0..f.Params {
+			if isMutParam(f, p) {
+				out = out.Append(p)
+			}
+		}
+		return out
+	}
+	insUses(ins)
+}
+
+func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		let mut out = addLoc([]int{}, ins.A)
+		for p in 0..f.Params {
+			if isMutParam(f, p) {
+				out = out.Append(p)
+			}
+		}
+		return out
+	}
+	if op == mir.OCall {
+		let muts = calleeMuts(funcs, ins)
+		let mut out = []int{}
+		for i, x in ins.Xs {
+			if !(i < muts.Len() && muts[i]) {
+				out = addLoc(out, x)
+			}
+		}
+		return out
+	}
+	insConsumes(ins)
+}
+
+func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		return []int{}
+	}
+	if op == mir.OCall {
+		let muts = calleeMuts(funcs, ins)
+		let mut out = []int{}
+		for i, x in ins.Xs {
+			if i < muts.Len() && muts[i] {
+				out = addLoc(out, x)
+			}
+		}
+		return out
+	}
+	insBorrows(ins)
+}
+
 func insUses(ins mir.Ins) []int {
 	let op = ins.Op
 	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef {
@@ -180,7 +247,7 @@ func computeLiveness(t mir.Table, f mir.Func, g cfg) liveness {
 						cur[d] = false
 					}
 				}
-				for u in insUses(ins) {
+				for u in insUsesIn(f, ins) {
 					if u >= 0 && u < nl && counted[u] {
 						cur[u] = true
 					}
