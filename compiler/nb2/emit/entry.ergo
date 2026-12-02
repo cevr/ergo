@@ -372,7 +372,7 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 		e.Load(t, r.frame, -40, 8, false)
 		e.CompareImm(t, i+1)
 		e.JumpIf(objfmt.CondNe, next)
-		if ty.Key == "os.Exit" {
+		if strings.HasPrefix(ty.Key, "exit:") {
 			try exitReport(c, e, ty, base, at, write)
 		} else {
 			// touched for POLY: named as the Go route names it.
@@ -392,7 +392,7 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 }
 
 // handleShown is how runtime/v1's report shows a field holding a runtime
-// handle or a secret (sync.Ref, queue.Queue, config.Redacted): its type's
+// handle or a secret (a cell, a queue, a secret): its type's
 // name without package or type arguments, never what it holds.
 func handleShown(name string) string {
 	let br = strings.Index(name, "[")
@@ -415,7 +415,7 @@ func exitReport[E objfmt.Emitter](c mut Ctx, e mut E, ty mir.Type, base uint8, a
 		}
 	}
 	if code < 0 || msg < 0 {
-		return refuse(*c, "entry", "os.Exit without Code and Message")
+		return refuse(*c, "entry", "the exit failure without Code and Message")
 	}
 	let quiet = e.Label()
 	e.Load(r.args[2], base, at+msg+8, 8, false)

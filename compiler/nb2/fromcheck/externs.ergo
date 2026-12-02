@@ -23,7 +23,7 @@ func Rows(text string) []nativert.Row fails Refused {
 // implements it on the native route.
 func SetRows(pb mut Pb, rows []nativert.Row) {
 	for e in nativert.Externs() {
-		pb.rows = pb.rows.Put(e.Path+"."+e.Name, nativert.Row{Extern: e, Package: "", Function: ""})
+		pb.rows = pb.rows.Put(e.Path+"."+e.Name, nativert.Row{Extern: e, Package: "", Function: "", Kind: ""})
 	}
 	for r in rows {
 		pb.rows = pb.rows.Put(r.Extern.Path+"."+r.Extern.Name, r)
@@ -138,16 +138,22 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == "append" || target == "delete" {
 		return try builtinFunc(pb, pkg, f, target, ops, targs)
 	}
-	if isHandleFunc(target) {
+	let hrow = match pb.rows.Get(target) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		nativert.Row{Extern: nativert.Extern{Path: "", Name: "", Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: ""}
+	}
+	if isHandleFunc(hrow) {
 		let n0 = ops.Len() - 3
 		let mut hps = []int{}
 		for i in 0..n0 {
 			hps = hps.Append(try typeIn(pb, pkg, ops[i], targs))
 		}
 		let hres = try typeIn(pb, pkg, ops[n0], targs)
-		let hcode = try handleFunc(pb, target, hps, hres)
+		let hcode = try handleFunc(pb, hrow, hps, hres)
 		let mut hlocals = hps
-		if handleFuncDesc(target) {
+		if handleFuncDesc(hrow) {
 			hlocals = hlocals.Append(mir.TInt)
 		}
 		hlocals = hlocals.Append(hres)

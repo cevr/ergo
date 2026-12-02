@@ -195,7 +195,13 @@ let ExternsFile = "native.externs"
 // either the C symbol (Extern) that implements it or the Ergo function
 // (Package, Function) that does, which the native route does not link
 // yet and refuses by name.
-type Row { Extern Extern, Package string, Function string }
+//
+// A t row (touched for CORE: handles from rows) is "PATH.NAME<TAB>t<TAB>
+// KIND": the extern go type PATH.NAME is the runtime's type KIND (cell,
+// secret, queue, openqueue: a handle holding its first type argument;
+// exit: the failure that ends the program with its Code and Message).
+// Its Extern names the type and has no symbol.
+type Row { Extern Extern, Package string, Function string, Kind string }
 
 // MalformedRow is a row of an ExternsFile that is not one of its shapes.
 type MalformedRow { Line int, Why string }
@@ -222,15 +228,41 @@ func ParseRows(text string) []Row fails MalformedRow {
 			if cols.Len() != 5 || !strings.HasPrefix(cols[2], SymbolPrefix) {
 				return MalformedRow{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
 			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: ""})
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: "", Kind: ""})
+		} else if cols[1] == "t" {
+			if cols.Len() != 3 {
+				return MalformedRow{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
+			}
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: cols[2]})
 		} else {
 			if cols.Len() != 3 {
 				return MalformedRow{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function"}
 			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2]})
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2], Kind: ""})
 		}
 	}
 	out
+}
+
+// IsHandleRow is whether r is a t row, or a c row that spells a handle
+// (h), a descriptor (desc) or a status word (status:…): rows nb2 lowers
+// by its handle contract (fromcheck handles.ergo), which the IR's native
+// route does not read (touched for CORE: handles from rows).
+func IsHandleRow(r Row) bool {
+	if r.Kind != "" {
+		return true
+	}
+	for p in r.Extern.Params {
+		if p == "h" || p == "desc" {
+			return true
+		}
+	}
+	for p in r.Extern.Results {
+		if p == "h" || strings.HasPrefix(p, "status:") {
+			return true
+		}
+	}
+	false
 }
 
 func typeList(s string) []string {

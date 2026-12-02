@@ -271,7 +271,7 @@ test TheRuntimeCallsClosures {
 // Main gives 15 + 103 + 101 = 219.
 func refOps() mir.Program {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Cell", mir.TInt)
 	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let fp = mir.FuncOf(&t, []int{mir.TInt}, pair, false)
@@ -304,7 +304,7 @@ test RefOpsRunNatively {
 // what is left (nothing). Main gives 2 + 1 + 1 + 2 + 1 + 4 + 1 = 12.
 func queueOps() mir.Program {
 	let mut t = mir.NewTable()
-	let q = mir.Handle(&t, "queue.Queue", mir.TInt)
+	let q = mir.Handle(&t, "queue:t.Queue", mir.TInt)
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let sl = mir.SliceOf(&t, mir.TInt)
 	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
