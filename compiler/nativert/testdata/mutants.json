@@ -223,6 +223,15 @@
       "to": "    if (false) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
       "rule": "Sharing a cell walks the counted values it holds: a box's string is marked shared with the box.",
       "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "slice-append-shared-grows-early",
+      "origin": "wf10 NB2-EMIT-AGG r4 (OCap growth policy)",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "        int64_t c = (n <= s.cap - s.len) ? s.cap : ergo_std_grown(s.cap, need);",
+      "to": "        int64_t c = ergo_std_grown(s.cap, need);",
+      "rule": "Appending to a non-unique slice with room (n <= cap - len) copies into a fresh block of the same capacity rather than growing early.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
     }
   ]
 }

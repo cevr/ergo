@@ -196,8 +196,8 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitSub",
-      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
-      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "from": "\t\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "to": "\t\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
       "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },

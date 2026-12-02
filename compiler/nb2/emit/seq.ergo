@@ -492,7 +492,23 @@ func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	if at.Kind == mir.KSlice {
 		let elemDesc = try TypeDescSym(c, at.Elem)
-		try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+		if ins.C >= 0 {
+			let inLen = e.Label()
+			let done = e.Label()
+			let t0 = scratch(*c, 0)
+			let t1 = scratch(*c, 1)
+			loadTo(*c, e, t0, ins.C, 0, 8, true)
+			loadTo(*c, e, t1, ins.A, 8, 8, false)
+			e.Compare(t0, t1)
+			e.JumpIf(objfmt.CondLe, inLen)
+			try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+			e.Jump(done)
+			e.Place(inLen)
+			try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
+			e.Place(done)
+			return
+		}
+		try callC(c, e, rtSym(c, "ergo_slice_sub"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})
 		return
 	}
 	refuse(*c, "sub", "slice of \(at.Name) (kind \(at.Kind))")

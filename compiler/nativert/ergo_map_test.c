@@ -237,7 +237,7 @@ static void law_slices(void) {
                     add[k] = str_of(ref[s.len + k], 's');
                 }
                 int64_t old_cap = s.cap;
-                bool room = s.ptr != NULL && ergo_rc_is_unique(s.ptr) && s.cap - s.len >= n;
+                bool room = s.cap - s.len >= n;
                 s = ergo_slice_append(s, &ergo_desc_string, add, n);
                 LAW("SlicesAgreeWithTheModel (append cap)", c, room ? s.cap == old_cap : s.cap == ergo_std_grown(old_cap, s.len));
             }
@@ -379,8 +379,45 @@ static void law_map_bounds(void) {
     ergo_map_drop(m);
 }
 
+/* Shared slice append with spare room (n <= cap - len) must COW-copy
+   without growing capacity; only a full slice grows via ergo_std_grown. */
+static void law_slice_append_shared_keeps_cap(void) {
+    int64_t v1 = 11, v2 = 22, v3 = 33, v4 = 44, v5 = 55;
+    ErgoSlice s = {NULL, 0, 0};
+    s = ergo_slice_append(s, &ergo_desc_int64, &v1, 1); /* len=1, cap=1 */
+    s = ergo_slice_append(s, &ergo_desc_int64, &v2, 1); /* len=2, cap=2 */
+    s = ergo_slice_append(s, &ergo_desc_int64, &v3, 1); /* len=3, cap=4 */
+    LAW("SliceAppendSharedKeepsCap (setup)", 0, s.len == 3 && s.cap == 4);
+    /* Hold an extra ref so s is non-unique, mirroring pre-RC emitAppend. */
+    void *alias = ergo_rc_dup(s.ptr);
+    ErgoSlice s2 = ergo_slice_append(s, &ergo_desc_int64, &v4, 1);
+    LAW("SliceAppendSharedKeepsCap (keeps cap=4)", 1, s2.len == 4 && s2.cap == 4 && s2.ptr != alias);
+    LAW("SliceAppendSharedKeepsCap (alias intact)", 2, ((int64_t *)alias)[2] == 33 && ((int64_t *)s2.ptr)[3] == 44);
+    /* Appending when full grows to ergo_std_grown(4, 5) == 8. */
+    void *alias2 = ergo_rc_dup(s2.ptr);
+    ErgoSlice s3 = ergo_slice_append(s2, &ergo_desc_int64, &v5, 1);
+    LAW("SliceAppendSharedKeepsCap (grows at full)", 3, s3.len == 5 && s3.cap == 8 && s3.ptr != alias2);
+    ergo_rc_drop_elems(alias, &ergo_desc_int64);
+    ergo_rc_drop_elems(alias2, &ergo_desc_int64);
+    ergo_rc_drop_elems(s3.ptr, &ergo_desc_int64);
+
+    /* Same for counted ErgoStr elements with spare room in subslice [0:1] of cap=4. */
+    ErgoSlice ss = {NULL, 0, 0};
+    for (int i = 0; i < 3; i++) {
+        ErgoStr x = str_of((uint64_t)(i + 1), 'c');
+        ss = ergo_slice_append(ss, &ergo_desc_string, &x, 1);
+    }
+    ErgoSlice sub = ergo_slice_sub(ss, &ergo_desc_string, 0, 1); /* len=1, cap=4, shared */
+    ErgoStr extra = str_of(99u, 'z');
+    ErgoSlice sub2 = ergo_slice_append(sub, &ergo_desc_string, &extra, 1);
+    LAW("SliceAppendSharedKeepsCap (str keeps cap=4)", 4, sub2.len == 2 && sub2.cap == 4 && sub2.ptr != ss.ptr);
+    ergo_rc_drop_elems(ss.ptr, &ergo_desc_string);
+    ergo_rc_drop_elems(sub2.ptr, &ergo_desc_string);
+}
+
 int main(void) {
     law_map_bounds();
+    law_slice_append_shared_keeps_cap();
     law_map_model();
     law_map_numbers();
     law_slices();
