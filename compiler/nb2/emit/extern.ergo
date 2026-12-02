@@ -100,6 +100,106 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	}
 }
 
+// intText sets ins.D to the decimal text of the integer ins.Xs[0],
+// signed or not: its digits built backwards in 48 bytes of stack, then
+// copied into a fresh cell (ergo_rc_alloc).
+func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
+	let a = c.regs.args
+	let x = c.regs.rets[0]
+	let p = a[0]
+	let ten = a[1]
+	let digit = a[3]
+	let neg = a[4]
+	let q = a[5]
+	let t = scratch(*c, 0)
+	let sp = stackOf(*e)
+	let v = ins.Xs[0]
+	e.ArithImm(objfmt.ArithSub, sp, 48)
+	loadTo(*c, e, x, v, 0, typeOf(*c, v).Size, signed)
+	e.MoveImm(neg, uint64(0))
+	if signed {
+		let pos = e.Label()
+		e.CompareImm(x, 0)
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
+	e.AddrOf(p, sp, 48)
+	e.MoveImm(ten, uint64(10))
+	let loop = e.Label()
+	e.Place(loop)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.Move(digit, x)
+	e.Divide(x, ten, false, false)
+	e.Move(q, x)
+	e.Arith(objfmt.ArithMul, q, ten)
+	e.Arith(objfmt.ArithSub, digit, q)
+	e.ArithImm(objfmt.ArithAdd, digit, 48)
+	e.Store(digit, p, 0, 1)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondNe, loop)
+	let done = e.Label()
+	e.CompareImm(neg, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.MoveImm(digit, uint64(45))
+	e.Store(digit, p, 0, 1)
+	e.Place(done)
+	e.AddrOf(q, sp, 48)
+	e.Arith(objfmt.ArithSub, q, p)
+	e.Store(p, sp, 0, 8)
+	e.Store(q, sp, 8, 8)
+	e.Move(a[0], q)
+	e.MoveImm(a[1], uint64(0))
+	e.MoveImm(a[2], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_alloc"))
+	e.Move(a[0], x)
+	e.Load(a[1], sp, 0, 8, false)
+	e.Load(a[2], sp, 8, 8, false)
+	let copy = e.Label()
+	e.Place(copy)
+	e.Load(t, a[1], 0, 1, false)
+	e.Store(t, a[0], 0, 1)
+	e.ArithImm(objfmt.ArithAdd, a[0], 1)
+	e.ArithImm(objfmt.ArithAdd, a[1], 1)
+	e.ArithImm(objfmt.ArithSub, a[2], 1)
+	e.CompareImm(a[2], 0)
+	e.JumpIf(objfmt.CondNe, copy)
+	storeFrom(*c, e, ins.D, 0, x, 8)
+	e.Load(t, sp, 8, 8, false)
+	storeFrom(*c, e, ins.D, 8, t, 8)
+	e.ArithImm(objfmt.ArithAdd, sp, 48)
+}
+
+// boolText sets ins.D to "true" or "false", text in .rodata.
+func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
+	let t = scratch(*c, 0)
+	let n = scratch(*c, 1)
+	let yes = rodataText(c, "true")
+	let no = rodataText(c, "false")
+	let other = e.Label()
+	let done = e.Label()
+	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, other)
+	e.AddrSym(t, yes, uint64(0))
+	e.MoveImm(n, uint64(4))
+	e.Jump(done)
+	e.Place(other)
+	e.AddrSym(t, no, uint64(0))
+	e.MoveImm(n, uint64(5))
+	e.Place(done)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+	storeFrom(*c, e, ins.D, 8, n, 8)
+}
+
+// rodataText is a local symbol over text s in .rodata.
+func rodataText(c mut Ctx, s string) uint32 {
+	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
+	c.Obj.AddLocalRodata(".L.t\(off)", uint64(off), uint64(s.Len()))
+}
+
 // stackOf is e's stack register, read through a non-mut e.
 func stackOf[E objfmt.Emitter](e E) uint8 { e.StackReg() }
 
@@ -138,9 +238,11 @@ func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, 
 	storeFrom(*c, e, v, off, reg, n)
 }
 
-// argsOf is how local v passes to a C function by its type's class: none
-// for an empty value, one or two INTEGER words up to 16 bytes, MEMORY
-// over 16. A float anywhere in it (SSE class) is refused.
+// argsOf is how local v passes to a runtime entry: none for an empty
+// value; a slice as its three words (pointer, length, capacity), as the
+// runtime's entries take one (native.externs: "a string is two words");
+// else by its type's class, one or two INTEGER words up to 16 bytes,
+// MEMORY over 16. A float anywhere in it (SSE class) is refused.
 func argsOf(c Ctx, v int) []CArg fails NotEmitted {
 	let lt = typeOf(c, v)
 	if hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
@@ -148,6 +250,9 @@ func argsOf(c Ctx, v int) []CArg fails NotEmitted {
 	}
 	if lt.Size == 0 {
 		return []CArg{}
+	}
+	if lt.Kind == mir.KSlice {
+		return []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}, ArgWord{V: v, Off: 8, Width: 8, Signed: true}, ArgWord{V: v, Off: 16, Width: 8, Signed: true}}
 	}
 	if lt.Size > 16 {
 		return []CArg{ArgMem{V: v, Size: lt.Size}}
@@ -203,6 +308,14 @@ func hasFloat(t mir.Table, i int) bool {
 // emitExt emits an OExt: a call of a C function of compiler/nativert by
 // its name, its arguments and result by their types' classes.
 func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.S == "itoa" || ins.S == "utoa" {
+		intText(c, e, ins, ins.S == "itoa")
+		return
+	}
+	if ins.S == "btoa" {
+		boolText(c, e, ins)
+		return
+	}
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
 	}
