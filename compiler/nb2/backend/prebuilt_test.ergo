@@ -88,3 +88,31 @@ test PrebuiltHexTableLowersAndEmitsInNB2 {
 	assert build.Emitted == 4
 	assert build.Refusals.Len() == 0
 }
+
+// DirectBuildPassesExternRowsAndRuntime proves that Direct.Build uses the
+// supplied native.externs c-row table and links the prebuilt freestanding
+// runtime into a valid ELF64 x86-64 executable without cc.
+test DirectBuildPassesExternRowsAndRuntime {
+	let src = strings.Join([]string{
+		"extern go test/rt.Find func findSub(s string, sub string) int",
+		"func Main(argc int) int { findSub(\"ab=cd\", \"=\") + argc }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	// Without the extern row, Direct.Build refuses naming the extern.
+	let mut noRowRefused = false
+	let _ = Direct.Build(prog, "p", "") catch {
+	case Refused as r:
+		noRowRefused = strings.Contains(r.Why, "test/rt.Find")
+		""
+	}
+	assert noRowRefused
+	// With the c extern row pointing to ergo_std_find_substring, Direct.Build
+	// lowers OExt and links against nativert.PrebuiltLinuxAmd64().
+	let row = "test/rt.Find\tc\tergo_std_find_substring\tstring,string\tint\n"
+	let img = try Direct.Build(prog, "p", row)
+	assert img.Len() >= 64
+	assert img[0] == byte(127) && img[1] == byte(69) && img[2] == byte(76) && img[3] == byte(70)
+	assert img[16] == byte(2) && img[17] == byte(0)
+	assert img[18] == byte(62) && img[19] == byte(0)
+}

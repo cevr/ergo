@@ -204,7 +204,8 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 		reported(c)
 		return 1
 	}
-	let image = backend.Backend.Build(c.Program, c.Root) catch {
+	let externsText = readExterns(c.StdDir)
+	let image = backend.Backend.Build(c.Program, c.Root, externsText) catch {
 	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 build: " + r.Why)
 		return 1
@@ -270,14 +271,7 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		reported(c)
 		return 1
 	}
-	let externsText = if c.StdDir != "" {
-		fs.Files.ReadFile(filepath.Join([]string{c.StdDir, "native.externs"})) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			""
-		}
-	} else {
-		""
-	}
+	let externsText = readExterns(c.StdDir)
 	let cl = if closureFlag != "" {
 		let closureText = fs.Files.ReadFile(closureFlag) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
@@ -307,6 +301,16 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 	io.Stdout.Println(backend.SummaryLine(s))
 	io.Stdout.Print(backend.FormatTable(s))
 	0
+}
+
+func readExterns(stdDir string) string needs fs.Files {
+	if stdDir == "" {
+		return ""
+	}
+	fs.Files.ReadFile(filepath.Join([]string{stdDir, "native.externs"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
 }
 
 func selfTargetOf(workDir string) string needs fs.Files {
