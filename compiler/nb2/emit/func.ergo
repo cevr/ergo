@@ -26,7 +26,7 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
 	let (homes, bytes) = frameOf(c.P.Types, f)
-	c.homes = homes
+	c.homes = mutHomes(c.P, f, homes)
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
 	let mut ls = []uint32{}
 	for _ in 0..f.Labels {
