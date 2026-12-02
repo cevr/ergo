@@ -235,7 +235,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	let queueKey = "q-\(slot)"
 	let cmd orchestrate.Command = match kind {
 	case 0:
-		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{"/lanes/\(slot)"}, Branch: option.Some[string]{"b-\(slot)"}}
+		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{"/lanes/agree"}, Branch: option.Some[string]{"b-\(slot)"}}
 	case 1:
 		orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok"}
 	case 2:
