@@ -1,6 +1,7 @@
 import compiler/nb2/mir
 
-// A handle (mir.KHandle) is the index N of a cell of the machine: every
+// A handle (mir.KHandle) is 1 + the index N of a cell of the machine (a
+// zero handle names no cell): every
 // copy of the value names the same cell, so a write through one copy is
 // seen through all (sync.Ref's "every copy is the same cell"). The cell
 // holds the value; poisoned marks a Ref whose Update or Modify function
@@ -12,8 +13,16 @@ import compiler/nb2/mir
 // f is a closure value (interp: its function in N, its captures in Xs);
 // Update's f takes T and gives T, Modify's gives the tuple (R, T).
 
+// newCell adds a cell of a T of type ty holding v and gives its handle.
+func newCell(m mut Machine, ty int, v V) V {
+	m.cells = m.cells.Append(v)
+	m.poisoned = m.poisoned.Append(false)
+	m.cellTys = m.cellTys.Append(ty)
+	IntV(m.cells.Len())
+}
+
 func refCell(m Machine, h V, op string) int fails Defect {
-	let c = h.N
+	let c = h.N - 1
 	if c < 0 || c >= m.cells.Len() {
 		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
 	}
@@ -39,9 +48,7 @@ func callIn(m mut Machine, c int, f V) V fails Defect {
 
 func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_new" {
-		m.cells = m.cells.Append(args[1])
-		m.poisoned = m.poisoned.Append(false)
-		return IntV(m.cells.Len() - 1)
+		return newCell(m, args[0].N, args[1])
 	}
 	let c = try refCell(*m, args[0], name)
 	if name == "ergo_ref_get" {
@@ -127,6 +134,220 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 		return r.v.xs[0]
 	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
+}
+
+// A queue's cell (std/queue Queue and OpenQueue): N its capacity, F 1.0
+// once ended, Xs its values oldest first. The runtime operations:
+//   ergo_queue_new(desc, cap) h          ergo_queue_end(h)
+//   ergo_queue_push(h, v) int            0 in, 1 Closed
+//   ergo_queue_offer(h, v) int           0 in, 1 Closed, 2 Full
+//   ergo_queue_pop(h) (int, T)           0 a value, 1 Closed
+//   ergo_queue_poll(h) (int, T)          0 a value, 1 none
+//   ergo_queue_slide(h, v) (int, T)      0 none evicted, 1 the evicted T, 2 Closed
+//   ergo_queue_cap(h) int, ergo_queue_len(h) int
+//   ergo_queue_drain(h) []T              ends the queue, gives its values
+// A failure is a status word (OExt has no failure edge); the T beside a
+// nonzero status is T's zero. INTERIM LIMIT (not a planned difference from
+// Go): one task runs here, so nothing can wake a Push on a full queue or a
+// Pop on an open empty one, and each is a defect where the Go route parks.
+// It goes away with the task runtime.
+func queueExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_queue_new" {
+		if args[1].N < 0 {
+			return Defect{Msg: "panic: queue: negative capacity"}
+		}
+		return newCell(m, args[0].N, V{..unit(), N: args[1].N})
+	}
+	let c = try refCell(*m, args[0], name)
+	let q = m.cells[c]
+	let n = q.Xs.Len()
+	let ended = q.F != 0.0
+	let full = n >= q.N
+	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+	let none = zeroVal(m.P.Types, m.cellTys[c])
+	if name == "ergo_queue_push" || name == "ergo_queue_offer" {
+		if ended {
+			return IntV(1)
+		}
+		if full && name == "ergo_queue_offer" {
+			return IntV(2)
+		}
+		if full {
+			return Defect{Msg: wouldPark("Push on a full queue")}
+		}
+		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		return IntV(0)
+	}
+	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
+		if n > 0 {
+			m.cells[c] = V{..q, Xs: q.Xs[1:n]}
+			return pair(0, q.Xs[0])
+		}
+		if ended || name == "ergo_queue_poll" {
+			return pair(1, none)
+		}
+		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+	}
+	if name == "ergo_queue_slide" {
+		if ended {
+			return pair(2, none)
+		}
+		if q.N == 0 {
+			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+		}
+		if full {
+			m.cells[c] = V{..q, Xs: q.Xs[1:n].Append(args[1])}
+			return pair(1, q.Xs[0])
+		}
+		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		return pair(0, none)
+	}
+	if name == "ergo_queue_end" {
+		m.cells[c] = V{..q, F: 1.0}
+		return unit()
+	}
+	if name == "ergo_queue_cap" {
+		return IntV(q.N)
+	}
+	if name == "ergo_queue_len" {
+		return IntV(n)
+	}
+	if name == "ergo_queue_drain" {
+		m.cells[c] = V{..q, F: 1.0, Xs: []V{}}
+		return V{..unit(), Xs: q.Xs}
+	}
+	Defect{Msg: "nb2 interp: no queue operation " + name}
+}
+
+// wouldPark is the defect of an operation that waits with no other task
+// to wake it (the interim limit above).
+func wouldPark(what string) string { "fatal error: all goroutines are asleep - deadlock! (nb2 interp: \(what) would park; interim limit until tasks)" }
+
+// queueExternRC is the queue operations under reference counting: the
+// cell holds its own count of each value in it (Push and Offer dup the
+// borrowed argument); Pop, Poll and Slide move the value they give out of
+// the cell; Drain moves them all into a new slice.
+func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_queue_new" {
+		if args[1].n < 0 {
+			return Defect{Msg: "panic: queue: negative capacity"}
+		}
+		let id = allocCell(h, rcCell{kind: rcKindQueue, str: "", elems: []rv{}, capTys: []int{args[1].n, 0}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindQueue {
+		return Defect{Msg: "nb2 interp: \(name) of no queue cell"}
+	}
+	let q = h.cells[id]
+	let capacity = q.capTys[0]
+	let ended = q.capTys[1] != 0
+	let n = q.elems.Len()
+	let full = n >= capacity
+	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
+	let none = zeroRV(h.p.Types, q.elemTy)
+	if name == "ergo_queue_push" || name == "ergo_queue_offer" {
+		if ended {
+			return rvInt(1)
+		}
+		if full && name == "ergo_queue_offer" {
+			return rvInt(2)
+		}
+		if full {
+			return Defect{Msg: wouldPark("Push on a full queue")}
+		}
+		let v = dupVal(h, q.elemTy, args[1], name)
+		h.cells[id] = rcCell{..q, elems: q.elems.Append(v)}
+		return rvInt(0)
+	}
+	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
+		if n > 0 {
+			h.cells[id] = rcCell{..q, elems: q.elems[1:n]}
+			return pair(0, q.elems[0])
+		}
+		if ended || name == "ergo_queue_poll" {
+			return pair(1, none)
+		}
+		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+	}
+	if name == "ergo_queue_slide" {
+		if ended {
+			return pair(2, none)
+		}
+		if capacity == 0 {
+			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+		}
+		let v = dupVal(h, q.elemTy, args[1], name)
+		if full {
+			h.cells[id] = rcCell{..q, elems: q.elems[1:n].Append(v)}
+			return pair(1, q.elems[0])
+		}
+		h.cells[id] = rcCell{..q, elems: q.elems.Append(v)}
+		return pair(0, none)
+	}
+	if name == "ergo_queue_end" {
+		h.cells[id] = rcCell{..q, capTys: []int{capacity, 1}}
+		return rvZero()
+	}
+	if name == "ergo_queue_cap" {
+		return rvInt(capacity)
+	}
+	if name == "ergo_queue_len" {
+		return rvInt(n)
+	}
+	if name == "ergo_queue_drain" {
+		h.cells[id] = rcCell{..q, elems: []rv{}, capTys: []int{capacity, 1}}
+		return allocSlice(h, q.elemTy, q.elems, false)
+	}
+	Defect{Msg: "nb2 interp: no queue operation " + name}
+}
+
+// QueuesAreFirstInFirstOut: the cell's queue against std/queue's rules on
+// one task: values leave in the order they came; Offer fails Full at the
+// capacity, Slide then evicts the oldest; End closes admission and Pop
+// drains what is left, then reports Closed; Push on a full queue parks.
+law QueuesAreFirstInFirstOut(a int, b int, c int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let op = func(mm mut Machine, name string, args []V) V { queueExtern(mm, name, args) catch { case Defect: IntV(-99) } }
+	let q = op(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(2)})
+	let in1 = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
+	let in2 = op(&m, "ergo_queue_offer", []V{q, IntV(b)}).N
+	let full = op(&m, "ergo_queue_offer", []V{q, IntV(c)}).N
+	let parks = op(&m, "ergo_queue_push", []V{q, IntV(c)}).N
+	let slid = op(&m, "ergo_queue_slide", []V{q, IntV(c)})
+	let n = op(&m, "ergo_queue_len", []V{q}).N
+	let _ = op(&m, "ergo_queue_end", []V{q})
+	let closed = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
+	let p1 = op(&m, "ergo_queue_pop", []V{q})
+	let p2 = op(&m, "ergo_queue_pop", []V{q})
+	let p3 = op(&m, "ergo_queue_pop", []V{q})
+	let polled = op(&m, "ergo_queue_poll", []V{q})
+	in1 == 0 && in2 == 0 && full == 2 && parks == -99 && slid.Xs[0].N == 1 && slid.Xs[1].N == a && n == 2 && closed == 1 && p1.Xs[0].N == 0 && p1.Xs[1].N == b && p2.Xs[1].N == c && p3.Xs[0].N == 1 && polled.Xs[0].N == 1
+}
+
+// A secret (config.Redacted, a handle named "config.Redacted") is a Ref's
+// cell nothing writes after NewRedacted: ergo_redacted_new(desc, v) h and
+// ergo_redacted_reveal(h) T. That no text form shows it is the checker's
+// (S108) and the descriptor's REDACTED flag (DESC), not the cell's.
+func redactedAsRef(name string) string {
+	if name == "ergo_redacted_new" {
+		return "ergo_ref_new"
+	}
+	if name == "ergo_redacted_reveal" {
+		return "ergo_ref_get"
+	}
+	"ergo_ref_none"
+}
+
+// RedactedRevealsTheValue: Reveal gives the value NewRedacted was given
+// (std/config's RevealIsTheValue on the interpreter's cell).
+law RedactedRevealsTheValue(v int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let r = external(&m, "ergo_redacted_new", []V{IntV(mir.TInt), IntV(v)}) catch { case Defect: return false }
+	let got = external(&m, "ergo_redacted_reveal", []V{r}) catch { case Defect: return false }
+	got.N == v
 }
 
 // HandleCopiesShareTheCell: a Set through one copy of a Ref is seen
