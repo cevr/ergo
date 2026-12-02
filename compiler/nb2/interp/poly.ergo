@@ -10,10 +10,15 @@ func goOn() step { step{Jump: -1, Ret: false, R: defect("")} }
 
 func stop(r Result) step { step{Jump: -1, Ret: true, R: r} }
 
-// polyStep runs ins, an op of mir's POLY block: a closure is its
-// function's index in N and its captures in Xs, so an OFuncRef's value
-// is a closure of no captures.
-func polyStep(m mut Machine, ins mir.Ins, ls mut []V) step {
+// IsPolyOp is whether op is one of POLY's ops (polyStep runs it).
+func IsPolyOp(op uint8) bool { op == mir.OClosure || op == mir.OCallClo || op >= mir.OIfaceMake && op <= mir.OIfaceCall }
+
+// polyStep runs ins, an op of POLY's blocks, in function f. A closure is
+// its function's index in N and its captures in Xs, so an OFuncRef's
+// value is a closure of no captures. An interface value is its dynamic
+// type's index in N and, in Xs, the value it holds, then the functions
+// implementing its operations in order.
+func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	if ins.Op == mir.OClosure {
 		let mut xs = []V{}
 		for x in ins.Xs {
@@ -24,27 +29,59 @@ func polyStep(m mut Machine, ins mir.Ins, ls mut []V) step {
 	}
 	if ins.Op == mir.OCallClo {
 		let c = (*ls)[ins.A]
-		let mut vs = c.Xs
+		return callInto(m, ins, ls, c.N, c.Xs)
+	}
+	if ins.Op == mir.OIfaceMake {
+		let mut xs = []V{(*ls)[ins.A]}
 		for x in ins.Xs {
-			vs = vs.Append((*ls)[x])
+			xs = xs.Append((*ls)[x])
 		}
-		let r = Call(m, c.N, vs)
-		if r.Kind == RDefect {
-			return stop(r)
-		}
-		if r.Kind == RFail {
-			if ins.B < 0 {
-				return stop(defect("nb2 interp: unhandled failure"))
-			}
-			(*ls)[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
-			return step{Jump: ins.B, Ret: false, R: r}
-		}
-		if ins.D >= 0 {
-			(*ls)[ins.D] = r.V
-		}
+		(*ls)[ins.D] = V{..unit(), N: f.Locals[ins.A], Xs: xs}
 		return goOn()
 	}
+	if ins.Op == mir.OIfaceIs {
+		(*ls)[ins.D] = boolV((*ls)[ins.A].N == ins.K)
+		return goOn()
+	}
+	if ins.Op == mir.OIfaceData {
+		(*ls)[ins.D] = (*ls)[ins.A].Xs[0]
+		return goOn()
+	}
+	if ins.Op == mir.OIfaceCall {
+		let v = (*ls)[ins.A]
+		let ops = m.P.Types.Types[f.Locals[ins.A]].Fields
+		for k, op in ops {
+			if op.Name == ins.S {
+				return callInto(m, ins, ls, v.Xs[k+1].N, []V{v.Xs[0]})
+			}
+		}
+		return stop(defect("nb2 interp: no operation \(ins.S)"))
+	}
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
+}
+
+// callInto calls function fn with lead and then ins's Xs, its result to
+// D, its failure (when ins handles it) to C and on to label B.
+func callInto(m mut Machine, ins mir.Ins, ls mut []V, fn int, lead []V) step {
+	let mut vs = lead
+	for x in ins.Xs {
+		vs = vs.Append((*ls)[x])
+	}
+	let r = Call(m, fn, vs)
+	if r.Kind == RDefect {
+		return stop(r)
+	}
+	if r.Kind == RFail {
+		if ins.B < 0 {
+			return stop(defect("nb2 interp: unhandled failure"))
+		}
+		(*ls)[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
+		return step{Jump: ins.B, Ret: false, R: r}
+	}
+	if ins.D >= 0 {
+		(*ls)[ins.D] = r.V
+	}
+	goOn()
 }
 
 // runtimeExtern runs the runtime's C symbol name (a c row of a

@@ -108,7 +108,7 @@ func NewPb(p load.Program, follow bool) Pb {
 func Program(p load.Program, root string, entry string, rows []nativert.Row) mir.Program fails Refused {
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, rows)
-	let at = try pkgIndex(pb, root)
+	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
 	let mut fi = -1
 	for i, f in d.K.Fns {

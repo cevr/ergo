@@ -48,7 +48,7 @@ func patName(fb Fb, p dense.ID[syntax.Node]) string {
 }
 
 // variantIndex is the index of the variant of union u named name.
-func variantIndex(pb Pb, u int, name string) int {
+func variantIndex(pb mut Pb, u int, name string) int {
 	for i, v in pb.tab.Types[u].Variants {
 		if pb.tab.Types[v].Name == name {
 			return i
@@ -82,7 +82,7 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return s
 	}
 	if tt.Kind == mir.KUnion {
-		let vi = variantIndex(*pb, st, name)
+		let vi = variantIndex(pb, st, name)
 		if vi < 0 {
 			return refuse("match: \(name) is no variant of \(tt.Name)")
 		}

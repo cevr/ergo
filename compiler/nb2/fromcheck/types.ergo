@@ -86,7 +86,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
-		let key = pb.paths[at] + "." + name + argKey(*pb, subst)
+		let key = pb.paths[at] + "." + name + argKey(pb, subst)
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}
@@ -98,7 +98,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return refuse("type: named type \(name) is no record or union")
 	}
 	if kind == store.KForeign || kind == store.KInstance {
-		let (path, name, targs) = instanceOf(*pb, at, d, t)
+		let (path, name, targs) = instanceOf(pb, at, d, t)
 		if name == "" {
 			return refuse("type: imported type of kind \(kind)")
 		}
@@ -106,11 +106,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for a in targs {
 			args = args.Append(try typeIn(pb, at, a, subst))
 		}
-		let key = path + "." + name + argKey(*pb, args)
+		let key = path + "." + name + argKey(pb, args)
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}
-		let dep = try pkgIndex(*pb, path)
+		let dep = try pkgIndex(pb, path)
 		let dd = try typedAt(pb, dep)
 		for r in dd.K.Recs {
 			if r.Name == name && !r.Op {
@@ -138,7 +138,7 @@ func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey
 
 func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
 
-func argKey(pb Pb, args []int) string {
+func argKey(pb mut Pb, args []int) string {
 	if args.Len() == 0 {
 		return ""
 	}
@@ -245,7 +245,7 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 	d
 }
 
-func pkgIndex(pb Pb, path string) int fails Refused {
+func pkgIndex(pb mut Pb, path string) int fails Refused {
 	match pb.index.Get(path) {
 	case option.Some as i:
 		return i.Value

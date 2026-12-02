@@ -177,6 +177,27 @@ let OIsUnique = uint8(203)
 // Iface: interface values. None yet.
 // ops: CORE in Iface (236..241, append only)
 // ops: POLY in Iface (242..249, append only)
+// An interface value (a capability, or an operation type used as a
+// value) has a type of kind KCap whose Fields are the operations, each a
+// function type without the receiver; it holds a value of its dynamic
+// type and, for each operation in order, the function that implements
+// it, taking the value first.
+
+// OIfaceMake D A Xs: D (an interface) holds A, of A's own type, with the
+// function values Xs (OFuncRef locals) implementing D's operations.
+let OIfaceMake = uint8(242)
+
+// OIfaceIs D A K: D (bool) is whether interface A holds a value of type K.
+let OIfaceIs = uint8(243)
+
+// OIfaceData D A: D holds the value interface A holds (its type D's,
+// which an OIfaceIs has checked).
+let OIfaceData = uint8(244)
+
+// OIfaceCall D A Xs S: a call of interface A's operation named S with
+// the value A holds, then Xs; its failure exits as OCall's (B, C, and K
+// in the SSA form). A capability call is this call on the capability.
+let OIfaceCall = uint8(245)
 // ops: SEQ in Iface (250..255, append only)
 
 // ops: SEQ (Seq family, 120..159, append only)
