@@ -658,6 +658,42 @@
       ]
     },
     {
+      "name": "emit-closure-failset-unguarded",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "adapts",
+      "from": "\t\tif indexOf(want, x) < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A closure whose function fails with a type the value's failure set does not name is refused.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-closure-fail-tag-unmapped",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t\tif j != i {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A closure's thunk maps its function's failure tag to the tag of that failure in the value's set (cloorder.ergo).",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-closure-fail-payload-not-widened",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\t} else if !ws.Regs {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
+      "to": "\t} else if false {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
+      "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
       "name": "emit-call-boxed-entry-missing",
       "origin": "wf10 NB2-EXTERN CALL r1",
       "file": "compiler/nb2/emit/call.ergo",

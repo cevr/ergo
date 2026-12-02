@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import strings
 
 // The internal call convention, memory-only and apart from extern.ergo's
 // C ABI so a register convention can replace it: each parameter of at
@@ -461,6 +462,14 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let f = c.P.Funcs[ins.A]
+	let ft = c.P.Funcs[c.fn].Locals[ins.D]
+	if f.Fails.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
+		let (want, ok) = callsExpect(c.P, ft, f.Fails)
+		if !ok || !adapts(f.Fails, want) {
+			return refuse(*c, "closure", "function failset differs from the value's type")
+		}
+	}
 	let caps = if ins.Op == mir.OClosure { ins.Xs } else { []int{} }
 	let mut cts = []int{}
 	for x in caps {
@@ -601,6 +610,24 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 		}
 	}
 	e.Call(c.fnSyms[fi])
+	let want = thunkFails(c.P, fi)
+	let ws = shapeOf(tab, f.Result, want)
+	// fi answers by its own failure set; the call expects want's: map
+	// each failure's tag to its index in want, and a payload fi gives in
+	// a register into the caller's buffer when want's needs one.
+	let done = e.Label()
+	for i, x in f.Fails {
+		let j = indexOf(want, x)
+		if j != i {
+			let next = e.Label()
+			e.CompareImm(c.regs.rets[0], i+1)
+			e.JumpIf(objfmt.CondNe, next)
+			e.MoveImm(c.regs.rets[0], uint64(j+1))
+			e.Jump(done)
+			e.Place(next)
+		}
+	}
+	e.Place(done)
 	if !s.Regs {
 		let mut off = 0
 		for off < s.Size {
@@ -609,6 +636,8 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 			e.Store(t, fr, 16+inArea+off, w)
 			off = off + w
 		}
+	} else if !ws.Regs {
+		e.Store(c.regs.rets[1], fr, 16+inArea, 8)
 	}
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
@@ -680,4 +709,69 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
 	objfmt.Close(e, shape)
+}
+// callsExpect is the failure set every call through a value of function
+// type ft expects: the handler union of each OCallClo of the whole
+// program through a local of type ft (a function type names only whether
+// it fails, mir.FuncOf, so the sites stand for the value's failure set),
+// or own when no site calls one; ok false when two sites differ.
+func callsExpect(p mir.Program, ft int, own []int) ([]int, bool) {
+	let mut want = own
+	let mut seen = false
+	for g in p.Funcs {
+		for ins in g.Code {
+			if ins.Op == mir.OCallClo && g.Locals[ins.A] == ft {
+				let got = if ins.C >= 0 { p.Types.Types[g.Locals[ins.C]].Variants } else { []int{} }
+				if seen && got != want {
+					return (want, false)
+				}
+				want = got
+				seen = true
+			}
+		}
+	}
+	(want, true)
+}
+
+// adapts is whether a function failing with own can answer a call that
+// expects want: each of its failures is one of want's (the thunk maps the
+// tags, failTags), and it fails at all only if want does.
+func adapts(own []int, want []int) bool {
+	if own.Len() == 0 {
+		return want.Len() == 0
+	}
+	for x in own {
+		if indexOf(want, x) < 0 {
+			return false
+		}
+	}
+	true
+}
+
+func indexOf(xs []int, v int) int {
+	for i, x in xs {
+		if x == v {
+			return i
+		}
+	}
+	-1
+}
+
+// thunkFails is the failure set function fi's thunk answers with: what
+// the calls through the values fi is bound to expect (callsExpect), fi's
+// own when it cannot fail (makeClosure refuses a fallible value then).
+func thunkFails(p mir.Program, fi int) []int {
+	let own = p.Funcs[fi].Fails
+	if own.Len() == 0 {
+		return own
+	}
+	for g in p.Funcs {
+		for ins in g.Code {
+			if (ins.Op == mir.OClosure || ins.Op == mir.OFuncRef) && ins.A == fi && ins.D >= 0 {
+				let (want, ok) = callsExpect(p, g.Locals[ins.D], own)
+				return if ok && adapts(own, want) { want } else { own }
+			}
+		}
+	}
+	own
 }

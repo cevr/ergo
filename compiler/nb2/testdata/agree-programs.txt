@@ -8,6 +8,7 @@ arraysoob=compiler/nb2/testdata/arraysoob.ergo
 bigframe=compiler/nb2/emit/testdata/bigframe.ergo
 bytes256=compiler/nb2/emit/testdata/bytes256.ergo
 closures=compiler/nb2/emit/testdata/closures.ergo
+cloorder=compiler/nb2/emit/testdata/cloorder.ergo
 divzero=compiler/nb2/emit/testdata/divzero.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
 floats=compiler/nb2/emit/testdata/floats.ergo
