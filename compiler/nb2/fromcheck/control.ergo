@@ -85,6 +85,18 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 
 func unitLocal(fb mut Fb) int { newLocal(fb, mir.TUnit) }
 
+// diverged is whether the code so far ends by a jump, a return, a
+// failure or a defect: an arm that ends so (continue, return) gives no
+// value, so it sets no type for its join.
+func diverged(fb mut Fb) bool {
+	let k = fb.code.Len()
+	if k == 0 {
+		return false
+	}
+	let op = fb.code[k - 1].Op
+	op == mir.OJump || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
 // deadLocal is a local of type want no path past a jump reads.
 func deadLocal(fb mut Fb, want int) int { newLocal(fb, if want >= 0 { want } else { mir.TUnit }) }
 
@@ -102,6 +114,9 @@ func joinLocal(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int {
 func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refused {
 	let want = fb.locals[d]
 	let v = try valueOf(pb, fb, arm, want)
+	if want < 0 && diverged(fb) {
+		return
+	}
 	if want < 0 {
 		fb.locals[d] = fb.locals[v]
 	}

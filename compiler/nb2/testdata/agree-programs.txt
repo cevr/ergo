@@ -3,6 +3,7 @@
 # A line per program, so lanes that add programs merge (merge=ergo-lines).
 aliasing=compiler/nb2/emit/testdata/aliasing.ergo
 arith=compiler/nb2/emit/testdata/arith.ergo
+armjumps=compiler/nb2/testdata/armjumps.ergo
 arrays=compiler/nb2/testdata/arrays.ergo
 arraysoob=compiler/nb2/testdata/arraysoob.ergo
 bigframe=compiler/nb2/emit/testdata/bigframe.ergo

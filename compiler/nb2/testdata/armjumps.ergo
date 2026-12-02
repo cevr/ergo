@@ -1,0 +1,60 @@
+// A match or an if that gives a value where an arm leaves by continue,
+// break or return, and that arm comes first: the arm gives no value, so
+// the join takes the type of the arms that do (wf10 NB2-FRONT-CORE r5;
+// check/types.FunctionClaimFacts refused "coerce: unit to RoleMember").
+import option
+
+type Mem { Name string, N int }
+
+func find(ms []Mem, name string) option.Option[Mem] {
+	for m in ms {
+		if m.Name == name {
+			return option.Some{Value: m}
+		}
+	}
+	option.None
+}
+
+func total(ms []Mem, names []string) int {
+	let mut out = 0
+	for n in names {
+		let member = match find(ms, n) {
+		case option.None:
+			out = out + 100
+			continue
+		case option.Some{Value: mem}:
+			mem
+		}
+		out = out + member.N
+	}
+	out
+}
+
+func firstBig(ms []Mem) string {
+	let mut name = "none"
+	for m in ms {
+		let got = if m.N < 5 {
+			continue
+		} else {
+			m
+		}
+		name = got.Name
+		break
+	}
+	name
+}
+
+func either(ms []Mem, k int) int {
+	let m = match find(ms, if k > 0 { "a" } else { "z" }) {
+	case option.None:
+		return -1
+	case option.Some{Value: x}:
+		x
+	}
+	m.N * 10
+}
+
+func Main(argc int) string {
+	let ms = []Mem{Mem{Name: "a", N: 1}, Mem{Name: "b", N: 7}, Mem{Name: "c", N: 9}}
+	"\(total(ms, []string{"a", "x", "b"})) \(firstBig(ms)) \(either(ms, argc)) \(either(ms, argc - 5))\n"
+}
