@@ -232,7 +232,11 @@ enum {
        equals (kind >> 8) & 0xff, the variant payload at offset +
        ((kind >> 16) & 0xff) is walked with descriptor elem. Low 8 bits
        of kind hold ERGO_REF_UNION. */
-    ERGO_REF_UNION = 4
+    ERGO_REF_UNION = 4,
+    /* A handle (sync.Ref, a queue: ergo_ref.c, ergo_queue.c): a shared
+       cell whose payload starts with the drop routine of what it holds
+       (ergo_handle_drop). */
+    ERGO_REF_HANDLE = 5
 };
 
 typedef struct ErgoTypeRef {
@@ -248,6 +252,15 @@ _Static_assert(offsetof(ErgoTypeRef, elem) == 8, "ErgoTypeRef.elem offset");
 
 typedef uint64_t (*ErgoHashFn)(const void *v, uint64_t seed);
 typedef bool (*ErgoEqualFn)(const void *a, const void *b);
+
+enum {
+    /* The value is a config.Redacted secret: no descriptor-driven
+       printer or formatter may render its payload; it writes
+       ERGO_REDACTED_TEXT ("<redacted>"). */
+    ERGO_DESC_FLAG_REDACTED = 1u << 0
+};
+
+#define ERGO_REDACTED_TEXT "<redacted>"
 
 struct ErgoTypeDesc {
     uint64_t id;
@@ -336,6 +349,11 @@ void ergo_handle_drop(void *h);
    one argument at arg, writing its result at out: through the cell's
    boxed entry (word 1). The argument is taken over by the closure. */
 void ergo_call_closure1(void *clo, const void *arg, void *out);
+
+/* Descriptor-driven formatting into buf (cap bytes), returning the full
+   byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
+   writes ERGO_REDACTED_TEXT ("<redacted>") without reading v's payload. */
+int64_t ergo_desc_format(const ErgoTypeDesc *d, const void *v, uint8_t *buf, int64_t cap);
 
 /* Drops one reference to the cell p whose payload holds values of type
    elem (elem NULL: plain bytes); the last one drops each value, then

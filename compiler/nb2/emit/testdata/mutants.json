@@ -310,6 +310,46 @@
       "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
+      "name": "emit-typedesc-op-addr-zeroed",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "EmitTypeDesc",
+      "from": "\te.AddrSym(t, sym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "rule": "OTypeDesc (op 164) must store the relocated address of Types[K]'s ErgoTypeDesc into D, never zero.",
+      "killers": ["compiler/nb2/emit:EmitOTypeDescLoadsRuntimeAndWeakDescriptors"]
+    },
+    {
+      "name": "emit-typedesc-handle-ref-dropped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefHandle, ElemTy: -1}}\n",
+      "to": "\t\treturn []TypeRef{}\n",
+      "rule": "mir.KHandle fields in descriptors must emit RefHandle so records/tuples/unions/slices drop the handle cell (ergo_handle_drop).",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
+      "name": "emit-rc-drop-handle-skipped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\tif k == mir.KString || k == mir.KHandle {\n",
+      "to": "\tif k == mir.KString {\n",
+      "rule": "ODrop on a mir.KHandle local must release the handle cell via ergo_rc_drop.",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
+      "name": "emit-typedesc-redacted-flag-cleared",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "TypeDescSymWithMethods",
+      "from": "\tbody = tdPutU32(body, tdFlagsOf(lt))\n",
+      "to": "\tbody = tdPutU32(body, uint32(0))\n",
+      "rule": "ErgoTypeDesc.flags must carry ERGO_DESC_FLAG_REDACTED for config.Redacted so descriptor-driven formatters print \"<redacted>\".",
+      "killers": ["compiler/nb2/emit:EmitRedactedDescFlagAndFormatterNeverRender"]
+    },
+    {
       "name": "emit-typedesc-weak-binding-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
@@ -359,8 +399,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "EmitIsUnique",
-      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {\n",
-      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc) {\n",
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle) {\n",
       "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices, maps and closures.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     },
@@ -646,18 +686,6 @@
       ]
     },
     {
-      "name": "emit-typedesc-wrong-type",
-      "origin": "wf10 NB2-EXTERN CALL r2",
-      "file": "compiler/nb2/emit/call.ergo",
-      "decl": "emitCall",
-      "from": "\t\te.AddrSym(t, try TypeDescSym(c, ins.K), uint64(0))\n",
-      "to": "\t\te.AddrSym(t, try TypeDescSym(c, mir.TString), uint64(0))\n",
-      "rule": "OTypeDesc gives the descriptor of Types[K], the T the handle holds.",
-      "killers": [
-        "compiler/nb2/emit:RefOpsRunNatively"
-      ]
-    },
-    {
       "name": "emit-closure-failset-unguarded",
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
@@ -816,6 +844,26 @@
       "to": "\t\te.CompareImm(c.regs.rets[0], 0)\n",
       "rule": "A fallible OIfaceCall must branch to the failure handler when rets[0] is non-zero.",
       "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
+    },
+    {
+      "name": "emit-iface-make-failset-guard-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r5",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceCheckMethodFailset",
+      "from": "\t\t\tif ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "to": "\t\t\tif false && ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "rule": "OIfaceMake must refuse a fallible method whose failset differs in types or order from the operation's union at OIfaceCall.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
+    },
+    {
+      "name": "emit-iface-make-op-variants-guard-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r5",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceCheckMethodFailset",
+      "from": "\tif opTy.Variants.Len() > 0 && !tdIntsEqual(callee.Fails, opTy.Variants) {\n",
+      "to": "\tif false && opTy.Variants.Len() > 0 && !tdIntsEqual(callee.Fails, opTy.Variants) {\n",
+      "rule": "OIfaceMake must compare callee.Fails directly against mir.FuncFails opTy.Variants even when no OIfaceCall appears in the same object.",
+      "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
     },
     {
       "name": "emit-typedesc-clone-refs-dropped",

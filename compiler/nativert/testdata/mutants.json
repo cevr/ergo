@@ -223,6 +223,15 @@
       "to": "    if (false) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
       "rule": "Sharing a cell walks the counted values it holds: a box's string is marked shared with the box.",
       "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "desc-format-redacted-flag-ignored",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "    if ((d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {\n        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);\n    }",
+      "to": "    if (false && (d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {\n        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);\n    }",
+      "rule": "ergo_desc_format must check ERGO_DESC_FLAG_REDACTED and render ERGO_REDACTED_TEXT (\"<redacted>\") without reading the payload.",
+      "killers": ["make:compiler/nativert:test-map-asan"]
     }
   ]
 }

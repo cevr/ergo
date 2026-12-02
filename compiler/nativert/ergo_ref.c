@@ -109,12 +109,6 @@ void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t 
     ergo_free(pair);
 }
 
-void ergo_handle_drop(void *h) {
-    if (h != NULL) {
-        ergo_rc_drop(h, *(ErgoDropFn *)h);
-    }
-}
-
 void ergo_ref_drop_payload(void *ref) {
     ErgoRef *r = (ErgoRef *)ref;
     ergo_desc_drop(r->desc, ref_val(r));

@@ -276,8 +276,34 @@ static void law_queue_model(void) {
     }
 }
 
+/* A record holding Refs of strings, dropped and dup'd by its descriptor
+   (ERGO_REF_HANDLE): the last drop of each cell drops what it holds, so
+   no block is left live (the leak check in main). */
+static const ErgoTypeRef pair_refs[2] = {{0u, ERGO_REF_HANDLE, NULL}, {8u, ERGO_REF_HANDLE, NULL}};
+static const ErgoTypeDesc pair_desc = {900u, 16u, 8u, 2u, 0u, pair_refs, NULL, NULL, NULL};
+
+static void law_handles_by_desc(void) {
+    for (int k = 0; k < 16; k++) {
+        ErgoStr a = str_of(next_rand() % 1000u);
+        ErgoStr b = str_of(next_rand() % 1000u);
+        void *rec[2];
+        rec[0] = ergo_ref_new(&ergo_desc_string, &a);
+        rec[1] = ergo_queue_new(&ergo_desc_string, 2);
+        LAW("QueueTakesIt", k, ergo_queue_push(rec[1], &b) == 0);
+        str_drop(a);
+        str_drop(b);
+        ergo_desc_dup(&pair_desc, rec);
+        ergo_desc_drop(&pair_desc, rec);
+        ErgoStr got;
+        ergo_ref_get(&got, rec[0]);
+        str_drop(got);
+        ergo_desc_drop(&pair_desc, rec);
+    }
+}
+
 int main(void) {
     law_ref_model();
+    law_handles_by_desc();
     law_queue_model();
     law_ref_int();
     ErgoAllocStats st = ergo_alloc_stats();
