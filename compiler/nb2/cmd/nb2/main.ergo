@@ -70,7 +70,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
 	}
-	fs.Writes.WriteFile(root + "/ergo.mod", "module \(module)\n") catch {
+	fs.Writes.WriteFile(root+"/ergo.mod", "module \(module)\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot write ergo.mod"}
 	}
@@ -227,7 +227,7 @@ func mainFailRow(src string) []string {
 	if at < 0 {
 		return []string{}
 	}
-	let mut row = src[at+18:src.Len()]
+	let mut row = src[at+18 : src.Len()]
 	row = row[0:strings.Index(row, " {")]
 	let nd = strings.Index(row, " needs ")
 	if nd >= 0 {
@@ -253,11 +253,11 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			case fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot make \(pdir)"}
 			}
-			let mut text = strings.ReplaceAll(p.Text, "import prog/", "import agree/" + e.name + "/")
+			let mut text = strings.ReplaceAll(p.Text, "import prog/", "import agree/"+e.name+"/")
 			if e.result == "main" {
 				text = strings.ReplaceAll(text, "func main()", "func Run()")
 			}
-			try write(pdir + "/" + filepath.Base(pdir) + ".ergo", text)
+			try write(pdir+"/"+filepath.Base(pdir)+".ergo", text)
 		}
 		imports.WriteString("import agree/\(e.name)\n")
 		if e.result == "main" {
@@ -286,8 +286,8 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
 	let main = "import io\nimport os\n" + imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
-	try write(dir + "/ergo.mod", "module agree\n")
-	try write(dir + "/main.ergo", main)
+	try write(dir+"/ergo.mod", "module agree\n")
+	try write(dir+"/main.ergo", main)
 }
 
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
@@ -305,7 +305,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			if eq <= 0 {
 				return usage()
 			}
-			let path = args[i+1][eq+1:args[i+1].Len()]
+			let path = args[i+1][eq+1 : args[i+1].Len()]
 			let src = fs.Files.ReadFile(path) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
@@ -330,7 +330,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		for p in e.pkgs {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
-		try write(dir + "/" + e.name + ".ergo", all.String())
+		try write(dir+"/"+e.name+".ergo", all.String())
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
 		case fromcheck.Refused as r:
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
@@ -342,8 +342,8 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		let _ = try native(dir+"/"+e.name+".native", prog)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
-	try write(dir + "/manifest.txt", manifest.String())
-	try goRoute(dir + "/goroute", es)
+	try write(dir+"/manifest.txt", manifest.String())
+	try goRoute(dir+"/goroute", es)
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
@@ -436,7 +436,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 			if eq <= 0 {
 				return usage()
 			}
-			lists = lists.Append(try readClosure(args[i+1][0:eq], args[i+1][eq+1 : args[i+1].Len()]))
+			lists = lists.Append(try readClosure(args[i+1][0:eq], args[i+1][eq+1:args[i+1].Len()]))
 			i = i + 1
 		} else {
 			rest = rest.Append(args[i])
