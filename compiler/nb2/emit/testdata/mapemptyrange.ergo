@@ -1,0 +1,23 @@
+// Adversarial oracle: ranging over empty, emptied, and tombstoned maps (OMapNext/KeyAt/ValAt).
+func Main(argc int) int {
+	let m0 = Map[int, int]{}
+	let mut m1 = Map[int, int]{10: 100}
+	m1 = m1.Delete(10)
+	let mut m2 = Map[int, int]{1: 10, 2: 20, 3: 30}
+	m2 = m2.Delete(1)
+	m2 = m2.Delete(2)
+	let mut acc = argc
+	for k, v in m0 {
+		acc = acc + k + v + 2000
+	}
+	for k, v in m1 {
+		acc = acc + k + v + 3000
+	}
+	for k, _ in m2 {
+		acc = acc + k * 7
+	}
+	for k, v in m2 {
+		acc = acc + k * 100 + v
+	}
+	acc
+}

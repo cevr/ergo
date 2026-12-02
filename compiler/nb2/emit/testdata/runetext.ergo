@@ -1,0 +1,13 @@
+// Oracle: int32/rune to string conversion across 1/2/3/4-byte UTF-8 and invalid runes.
+import utf8
+
+func Main(argc int) string {
+	let r1 = rune(64 + argc)
+	let r2 = rune(0xE9)
+	let r3 = rune(0x20AC)
+	let r4 = rune(0x1F600)
+	let r5 = rune(-argc)
+	let r6 = rune(0xD800)
+	let r7 = rune(0x110000)
+	r1.RuneText() + r2.RuneText() + utf8.RuneText(r3) + utf8.RuneText(r4) + r5.RuneText() + r6.RuneText() + r7.RuneText()
+}

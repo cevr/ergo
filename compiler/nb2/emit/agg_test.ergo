@@ -221,3 +221,254 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 		assert got == "7\n"
 	}
 }
+
+test EmitAggSliceEqAgreeWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let f64 = mir.Float(&t, 8)
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let slF64 = mir.SliceOf(&t, f64)
+	let recWithSl = mkRecType(&t, "Holder", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+		mir.Field{Name: "Items", T: slStr, Off: 0},
+	})
+	let treeIdx = mir.Reserve(&t, "p.EqTree")
+	let slTree = mir.SliceOf(&t, treeIdx)
+	mir.Fill(&t, treeIdx, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "EqTree",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}, mir.Field{Name: "Kids", T: slTree, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "p.EqTree",
+	})
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	// Build slices of ints, strings (with distinct heap pointers), floats (0.0 vs -0.0, NaN != NaN),
+	// records holding []string, and recursive EqTree{V, []EqTree}.
+	// Accumulate a bitmask of 14 boolean results so every case must agree exactly.
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{
+			mir.TInt,     // 0: argc
+			mir.TInt,     // 1: 1
+			mir.TInt,     // 2: 2
+			mir.TInt,     // 3: 3
+			slInt,        // 4: [1, 2]
+			slInt,        // 5: [1, 2]
+			slInt,        // 6: [1, 3]
+			slInt,        // 7: [1]
+			slInt,        // 8: []
+			slInt,        // 9: []
+			mir.TString,  // 10: "ab" lit
+			mir.TString,  // 11: "ac" lit
+			bsT,          // 12: bytes("ab")
+			mir.TString,  // 13: heap "ab"
+			slStr,        // 14: ["ab", "ac"]
+			slStr,        // 15: [heap "ab", "ac"]
+			slStr,        // 16: ["ab", "ab"]
+			recWithSl,    // 17: Holder{1, ["ab", "ac"]}
+			recWithSl,    // 18: Holder{1, [heap "ab", "ac"]}
+			recWithSl,    // 19: Holder{1, ["ab", "ab"]}
+			f64, // 20: 0.0
+			f64, // 21: -0.0
+			f64, // 22: NaN (0.0 / 0.0)
+			slF64,        // 23: [0.0]
+			slF64,        // 24: [-0.0]
+			slF64,        // 25: [NaN]
+			slTree,       // 26: []EqTree{}
+			treeIdx,      // 27: EqTree{1, []}
+			treeIdx,      // 28: EqTree{2, []}
+			slTree,       // 29: [EqTree{1, []}]
+			slTree,       // 30: [EqTree{2, []}]
+			treeIdx,      // 31: EqTree{3, [EqTree{1, []}]}
+			treeIdx,      // 32: EqTree{3, [EqTree{1, []}]}
+			treeIdx,      // 33: EqTree{3, [EqTree{2, []}]}
+			mir.TBool,    // 34: cmp tmp
+			mir.TInt,     // 35: bit tmp
+			mir.TInt,     // 36: acc
+			mir.TInt,     // 37: bit value
+		},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 2},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 3},
+			mir.Ins{..mkIns(mir.OConst, 36, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{1, 2}},
+			mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{1, 2}},
+			mir.Ins{..mkIns(mir.OSlice, 6, -1, -1, -1), Xs: []int{1, 3}},
+			mir.Ins{..mkIns(mir.OSlice, 7, -1, -1, -1), Xs: []int{1}},
+			mkIns(mir.OSlice, 8, -1, -1, -1),
+			mkIns(mir.OSlice, 9, -1, -1, -1),
+			mkIns(mir.OStr, 10, 0, -1, -1),
+			mkIns(mir.OStr, 11, 1, -1, -1),
+			mkIns(mir.OStringBytes, 12, 10, -1, -1),
+			mkIns(mir.OBytesText, 13, 12, -1, -1),
+			mir.Ins{..mkIns(mir.OSlice, 14, -1, -1, -1), Xs: []int{10, 11}},
+			mir.Ins{..mkIns(mir.OSlice, 15, -1, -1, -1), Xs: []int{13, 11}},
+			mir.Ins{..mkIns(mir.OSlice, 16, -1, -1, -1), Xs: []int{10, 10}},
+			mir.Ins{..mkIns(mir.ORec, 17, -1, -1, -1), Xs: []int{1, 14}},
+			mir.Ins{..mkIns(mir.ORec, 18, -1, -1, -1), Xs: []int{1, 15}},
+			mir.Ins{..mkIns(mir.ORec, 19, -1, -1, -1), Xs: []int{1, 16}},
+			mir.Ins{..mkIns(mir.OConst, 20, -1, -1, -1), F: 0.0},
+			mir.Ins{..mkIns(mir.OConst, 21, -1, -1, -1), F: -0.0},
+			mkIns(mir.OBin, 22, 20, 20, mir.BDiv),
+			mir.Ins{..mkIns(mir.OSlice, 23, -1, -1, -1), Xs: []int{20}},
+			mir.Ins{..mkIns(mir.OSlice, 24, -1, -1, -1), Xs: []int{21}},
+			mir.Ins{..mkIns(mir.OSlice, 25, -1, -1, -1), Xs: []int{22}},
+			mkIns(mir.OSlice, 26, -1, -1, -1),
+			mir.Ins{..mkIns(mir.ORec, 27, -1, -1, -1), Xs: []int{1, 26}},
+			mir.Ins{..mkIns(mir.ORec, 28, -1, -1, -1), Xs: []int{2, 26}},
+			mir.Ins{..mkIns(mir.OSlice, 29, -1, -1, -1), Xs: []int{27}},
+			mir.Ins{..mkIns(mir.OSlice, 30, -1, -1, -1), Xs: []int{28}},
+			mir.Ins{..mkIns(mir.ORec, 31, -1, -1, -1), Xs: []int{3, 29}},
+			mir.Ins{..mkIns(mir.ORec, 32, -1, -1, -1), Xs: []int{3, 29}},
+			mir.Ins{..mkIns(mir.ORec, 33, -1, -1, -1), Xs: []int{3, 30}},
+			// bit 0 (1): [1,2] == [1,2] (true)
+			mkIns(mir.OBin, 34, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 1},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			// bit 1 (2): [1,2] == [1,3] (false)
+			mkIns(mir.OBin, 34, 4, 6, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 2, 3),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 2},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			// bit 2 (4): [1] == [1,2] (false; shorter prefix on left catches dropped len check)
+			mkIns(mir.OBin, 34, 7, 4, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 4, 5),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 4},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 5, -1, -1),
+			// bit 3 (8): [] == [] (true)
+			mkIns(mir.OBin, 34, 8, 9, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 6, 7),
+			mkIns(mir.OLabel, -1, 6, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 8},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 7, -1, -1),
+			// bit 4 (16): ["ab","ac"] == [heap "ab","ac"] (true)
+			mkIns(mir.OBin, 34, 14, 15, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 8, 9),
+			mkIns(mir.OLabel, -1, 8, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 16},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 9, -1, -1),
+			// bit 5 (32): ["ab","ac"] != ["ab","ab"] (true)
+			mkIns(mir.OBin, 34, 14, 16, mir.BNe),
+			mkIns(mir.OBranch, -1, 34, 10, 11),
+			mkIns(mir.OLabel, -1, 10, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 32},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 11, -1, -1),
+			// bit 6 (64): Holder{1, ["ab","ac"]} == Holder{1, [heap "ab","ac"]} (true)
+			mkIns(mir.OBin, 34, 17, 18, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 12, 13),
+			mkIns(mir.OLabel, -1, 12, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 64},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 13, -1, -1),
+			// bit 7 (128): Holder{1, ["ab","ac"]} == Holder{1, ["ab","ab"]} (false)
+			mkIns(mir.OBin, 34, 17, 19, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 14, 15),
+			mkIns(mir.OLabel, -1, 14, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 128},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 15, -1, -1),
+			// bit 8 (256): [0.0] == [-0.0] (true)
+			mkIns(mir.OBin, 34, 23, 24, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 16, 17),
+			mkIns(mir.OLabel, -1, 16, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 256},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 17, -1, -1),
+			// bit 9 (512): [NaN] == [NaN] (false)
+			mkIns(mir.OBin, 34, 25, 25, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 18, 19),
+			mkIns(mir.OLabel, -1, 18, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 512},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 19, -1, -1),
+			// bit 10 (1024): EqTree{3,[1]} == EqTree{3,[1]} (true)
+			mkIns(mir.OBin, 34, 31, 32, mir.BEq),
+			mkIns(mir.OBranch, -1, 34, 20, 21),
+			mkIns(mir.OLabel, -1, 20, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 1024},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 21, -1, -1),
+			// bit 11 (2048): EqTree{3,[1]} != EqTree{3,[2]} (true)
+			mkIns(mir.OBin, 34, 31, 33, mir.BNe),
+			mkIns(mir.OBranch, -1, 34, 22, 23),
+			mkIns(mir.OLabel, -1, 22, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 37, -1, -1, -1), K: 2048},
+			mkIns(mir.OBin, 36, 36, 37, mir.BOr),
+			mkIns(mir.OLabel, -1, 23, -1, -1),
+			mkIns(mir.ORet, -1, 36, -1, -1),
+		},
+		Labels:      24,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	// Also verify []Map[int,int] == []Map[int,int] is refused.
+	let mut tBad = mir.NewTable()
+	let slMap = mir.SliceOf(&tBad, mir.MapOf(&tBad, mir.TInt, mir.TInt))
+	let badF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, slMap, slMap, mir.TBool},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mkIns(mir.OSlice, 1, -1, -1, -1),
+			mkIns(mir.OSlice, 2, -1, -1, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BEq),
+			mkIns(mir.ORet, -1, 0, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let mut refused = false
+	let _ = Executable(mir.Program{Types: tBad, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
+	case NotEmitted:
+		refused = true
+		[]byte{}
+	}
+	assert refused
+	let want = interpObs(p)
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("agg_slice_eq", p, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:3449"
+	}
+}
+
