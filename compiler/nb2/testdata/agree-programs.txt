@@ -29,6 +29,7 @@ recursion=compiler/nb2/emit/testdata/recursion.ergo
 retconst=compiler/nb2/emit/testdata/const.ergo
 shifts=compiler/nb2/emit/testdata/shifts.ergo
 strides=compiler/nb2/emit/testdata/strides.ergo
+strrange=compiler/nb2/testdata/strrange.ergo
 strret=compiler/nb2/emit/testdata/strret.ergo
 strslice=compiler/nb2/emit/testdata/strslice.ergo
 unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo

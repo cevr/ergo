@@ -543,6 +543,10 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 			try mapRange(pb, fb, rs, seq, st)
 			return
 		}
+		if st.Kind == mir.KString {
+			try stringRange(pb, fb, rs, seq)
+			return
+		}
 		if st.Kind != mir.KSlice {
 			return refuse("range: over a \(st.Name)")
 		}
