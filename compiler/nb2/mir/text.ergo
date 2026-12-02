@@ -1,0 +1,73 @@
+import option
+import strconv
+import strings
+
+// opNames names each op for Text (an op with no entry prints its number).
+let opNames = Map[uint8, string]{
+	OConst: "const", OMove: "move", OBin: "bin", OUn: "un", OConv: "conv", OZero: "zero",
+	OJump: "jump", OBranch: "branch", OLabel: "label", ORet: "ret", OFail: "fail", ODefect: "defect",
+	ORec: "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
+	OStr: "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub",
+	OCall: "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue",
+	ODup: "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
+}
+
+func opName(op uint8) string {
+	match opNames.Get(op) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		"op\(op)"
+	}
+}
+
+func ints(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("\(x)")
+	}
+	"[" + strings.Join(parts, " ") + "]"
+}
+
+// FuncText is f as text, one line per instruction: "D = op A B C K F Xs
+// S", with its edge arguments in SSA form; a label line lists its block
+// parameters. Meant for reading and for a fuzzer's report, not parsing.
+func FuncText(t Table, f Func) string {
+	let mut b = strings.NewBuilder()
+	let mut ps = []string{}
+	for i in 0..f.Params {
+		ps = ps.Append("l\(i) \(t.Types[f.Locals[i]].Name)")
+	}
+	b.WriteString("func \(f.Name)(" + strings.Join(ps, ", ") + ") \(t.Types[f.Result].Name) fails \(ints(f.Fails)) locals \(ints(f.Locals))\(if f.SSA { " ssa" } else { "" })\n")
+	for at, x in f.Code {
+		if x.Op == OLabel {
+			let params = if f.SSA && x.A >= 0 && x.A < f.LabelParams.Len() { " " + ints(f.LabelParams[x.A]) } else { "" }
+			b.WriteString("L\(x.A):" + params + "\n")
+			continue
+		}
+		let mut line = "\t" + (if x.D >= 0 { "l\(x.D) = " } else { "" }) + opName(x.Op) + " \(x.A) \(x.B) \(x.C) k\(x.K)"
+		if x.F != 0.0 {
+			line = line + " f\(x.F)"
+		}
+		if x.Xs.Len() > 0 {
+			line = line + " " + ints(x.Xs)
+		}
+		if x.S != "" {
+			line = line + " " + strconv.Quote(x.S)
+		}
+		if f.SSA && at < f.EdgeA.Len() && (f.EdgeA[at].Len() > 0 || f.EdgeB[at].Len() > 0) {
+			line = line + " edges " + ints(f.EdgeA[at]) + " " + ints(f.EdgeB[at])
+		}
+		b.WriteString(line + "\n")
+	}
+	b.String()
+}
+
+// Text is p as text: its functions, the entry marked.
+func Text(p Program) string {
+	let mut b = strings.NewBuilder()
+	for i, f in p.Funcs {
+		b.WriteString("// \(i)\(if i == p.Entry { " entry" } else { "" })\n" + FuncText(p.Types, f))
+	}
+	b.String()
+}

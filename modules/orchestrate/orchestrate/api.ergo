@@ -164,6 +164,12 @@ type Api {
 	// UnitClose closes a non-terminal unit without landing.
 	UnitClose(input UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
+	// PlanningOpen opens a planning unit: outside implement -> verify -> land, it carries edges and a result document and closes with unit-close; receipts, accept and land refuse it.
+	PlanningOpen(input PlanningOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// UnitResult names the result document of an open planning unit; a work unit refuses it.
+	UnitResult(input UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
 	// CommitmentAdd registers a new tracked commitment.
 	CommitmentAdd(input CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 

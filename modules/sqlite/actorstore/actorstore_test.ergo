@@ -7,7 +7,7 @@ import scope
 import sql
 import strconv
 import sync
-import tasks
+import supervise
 import time
 import github.com/cevr/ergo/modules/sqlite/sqlite
 
@@ -53,7 +53,7 @@ func closeDBQuiet(db sqlite.DB) needs go.Foreign {
 	}
 }
 
-func runCrashableCounter(db sqlite.DB, actorID string, initial int, policy tasks.Supervision, sink own func(o int) needs go.Foreign | time.Clock) actor.Actor[int, int, machines.Decision[int, int]] fails decodeErr | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign | time.Scheduler | time.Clock {
+func runCrashableCounter(db sqlite.DB, actorID string, initial int, policy supervise.Supervision, sink own func(o int) needs go.Foreign | time.Clock) actor.Actor[int, int, machines.Decision[int, int]] fails decodeErr | actor.StaleLease | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign | time.Scheduler | time.Clock {
 	let spec = actor.LiveMachine[int, int, int]{
 		Initial: initial,
 		Step:    func(s int, sig int) machines.Decision[int, int] defects {
@@ -255,9 +255,9 @@ func runCrashPreservesMonotonicDeadline() bool needs go.Foreign {
 			return false
 		}
 		scope.OnExit() { closeDBQuiet(db) }
-		let policy = tasks.Supervision{
-			Strategy:  tasks.OneForOne,
-			Intensity: tasks.Intensity{Max: 3, Period: 60s},
+		let policy = supervise.Supervision{
+			Strategy:  supervise.OneForOne,
+			Intensity: supervise.Intensity{Max: 3, Period: 60s},
 			Backoff:   schedule.Spaced(2s),
 		}
 		let a = runCrashableCounter(db, "timer-crash", 0, policy, func(o int) { let _ = o }) catch {
@@ -296,9 +296,9 @@ func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 	let path = dir + "/actor.db"
 	let clk = time.NewManual(1000000000000000)
 	with context { time.Scheduler: clk, time.Clock: clk } {
-		let policy = tasks.Supervision{
-			Strategy:  tasks.OneForOne,
-			Intensity: tasks.Intensity{Max: 2, Period: 60s},
+		let policy = supervise.Supervision{
+			Strategy:  supervise.OneForOne,
+			Intensity: supervise.Intensity{Max: 2, Period: 60s},
 			Backoff:   schedule.Spaced(0s),
 		}
 		let db1 = sqlite.Open(path) catch {

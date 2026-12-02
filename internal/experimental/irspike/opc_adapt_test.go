@@ -11,7 +11,7 @@ import (
 // adapt a function value to a Go parameter (FLIP OPC-adapt): each program
 // of GenerateAdapt (comparators, a Ref's Update) and of GenerateAdaptTask
 // (tasks.Go of a literal and of a trailing block, a block on a task of its
-// own) and of GenerateAdaptBlock (tasks.Retry and tasks.Repeat, std
+// own) and of GenerateAdaptBlock (schedule.Retry and schedule.Repeat, std
 // functions with Ergo bodies, given a trailing block) prints the same
 // under both lowerings, and the functions that make the calls have IR
 // bodies. Mutants: opc-adapt2-std-trailing-gated (a std function's

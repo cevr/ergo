@@ -1,0 +1,374 @@
+import compiler/nb2/mir
+import slices
+
+type ssaTrampoline {
+	lbl    int,
+	ops    []mir.Ins,
+	target int,
+	args   []int,
+}
+
+func isTwoExit(ins mir.Ins) bool {
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+}
+
+func edgeOpsSSA(liveAvail []bool, edgeArgs []int, freeIn []bool, counted []bool, nl int) []mir.Ins {
+	let mut ops = []mir.Ins{}
+	for u in 0..nl {
+		if !counted[u] || !liveAvail[u] {
+			continue
+		}
+		let c = countInt(edgeArgs, u)
+		let inFree = freeIn[u]
+		if c == 0 && !inFree {
+			ops = ops.Append(mkDrop(u))
+		} else if c > 0 {
+			let need = c + (if inFree { 1 } else { 0 })
+			for _ in 1..need {
+				ops = ops.Append(mkDup(u))
+			}
+		}
+	}
+	ops
+}
+
+func emitSSA(code mut []mir.Ins, ea mut [][]int, eb mut [][]int, ins mir.Ins, a []int, b []int) {
+	*code = (*code).Append(ins)
+	*ea = (*ea).Append(a)
+	*eb = (*eb).Append(b)
+}
+
+func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
+	if f.Code.Len() == 0 {
+		return f
+	}
+	let (bs, at) = mir.Blocks(f)
+	let nb = bs.Len()
+	let nl = f.Locals.Len()
+	let mut counted = newBoolVec(nl)
+	for i in 0..nl {
+		counted[i] = isCounted(t, f, i)
+	}
+
+	let mut reach = newBoolVec(nb)
+	if nb > 0 {
+		reach[0] = true
+		let mut grew = true
+		for grew {
+			grew = false
+			for bi, blk in bs {
+				if !reach[bi] {
+					continue
+				}
+				for l in mir.Succs(f.Code[blk.End-1]) {
+					if l >= 0 && l < at.Len() && at[l] >= 0 && !reach[at[l]] {
+						reach[at[l]] = true
+						grew = true
+					}
+				}
+			}
+		}
+	}
+
+	let mut liveIn = [][]bool{}
+	let mut freeIn = [][]bool{}
+	let mut liveOut = [][]bool{}
+	for _ in 0..nb {
+		liveIn = liveIn.Append(newBoolVec(nl))
+		freeIn = freeIn.Append(newBoolVec(nl))
+		liveOut = liveOut.Append(newBoolVec(nl))
+	}
+
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			let blk = bs[bi]
+			let termIdx = blk.End - 1
+			let term = f.Code[termIdx]
+			let two = isTwoExit(term)
+			let mut outV = newBoolVec(nl)
+			let ss = mir.Succs(term)
+			for k, l in ss {
+				let sb = if l >= 0 && l < at.Len() { at[l] } else { -1 }
+				let eargs = if k == 0 { f.EdgeA[termIdx] } else { f.EdgeB[termIdx] }
+				if sb >= 0 {
+					for x in 0..nl {
+						if freeIn[sb][x] {
+							let killed = two && (k == 0 && x == term.D || k == 1 && x == term.C)
+							if !killed {
+								outV[x] = true
+							}
+						}
+					}
+				}
+				for a in eargs {
+					if a >= 0 && a < nl && counted[a] {
+						let killed = two && (k == 0 && a == term.D || k == 1 && a == term.C)
+						if !killed {
+							outV[a] = true
+						}
+					}
+				}
+			}
+			let mut cur = cloneBoolVec(outV)
+			let mut i = termIdx
+			for i >= blk.Start {
+				let ins = f.Code[i]
+				if ins.Op != mir.OLabel {
+					if !(two && i == termIdx) {
+						let d = insDef(ins)
+						if d >= 0 && d < nl {
+							cur[d] = false
+						}
+					}
+					for u in insUsesIn(f, ins) {
+						if u >= 0 && u < nl && counted[u] {
+							cur[u] = true
+						}
+					}
+				}
+				i = i - 1
+			}
+			let mut freeV = cloneBoolVec(cur)
+			if blk.Label >= 0 && blk.Label < f.LabelParams.Len() {
+				for p in f.LabelParams[blk.Label] {
+					if p >= 0 && p < nl {
+						freeV[p] = false
+					}
+				}
+			}
+			for x in 0..nl {
+				if cur[x] != liveIn[bi][x] || freeV[x] != freeIn[bi][x] || outV[x] != liveOut[bi][x] {
+					changed = true
+				}
+			}
+			liveIn[bi] = cur
+			freeIn[bi] = freeV
+			liveOut[bi] = outV
+			bi = bi - 1
+		}
+	}
+
+	let mut labels = f.Labels
+	let mut labelParams = [][]int{}
+	for ps in f.LabelParams {
+		labelParams = labelParams.Append(slices.Clone(ps))
+	}
+	let mut code = []mir.Ins{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut tramps = []ssaTrampoline{}
+
+	for bi, blk in bs {
+		if !reach[bi] {
+			continue
+		}
+		let blen = blk.End - blk.Start
+		if blen <= 0 {
+			continue
+		}
+		let termIdx = blk.End - 1
+		let term = f.Code[termIdx]
+		let two = isTwoExit(term)
+		let mut after = [][]bool{}
+		for _ in 0..blen {
+			after = after.Append([]bool{})
+		}
+		let mut cur = cloneBoolVec(liveOut[bi])
+		let mut k = termIdx
+		for k >= blk.Start {
+			after[k-blk.Start] = cloneBoolVec(cur)
+			let ins = f.Code[k]
+			if ins.Op != mir.OLabel {
+				if !(two && k == termIdx) {
+					let d = insDef(ins)
+					if d >= 0 && d < nl {
+						cur[d] = false
+					}
+				}
+				for u in insUsesIn(f, ins) {
+					if u >= 0 && u < nl && counted[u] {
+						cur[u] = true
+					}
+				}
+			}
+			k = k - 1
+		}
+
+		if bi == 0 {
+			for p in 0..f.Params {
+				if p < nl && counted[p] && !isMutParam(f, p) && !liveIn[0][p] {
+					emitSSA(&code, &ea, &eb, mkDrop(p), []int{}, []int{})
+				}
+			}
+		}
+
+		for j in 0..blen {
+			let idx = blk.Start + j
+			let ins = f.Code[idx]
+			let liveAfter = after[j]
+			if ins.Op == mir.OLabel {
+				emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+				if ins.A >= 0 && ins.A < f.LabelParams.Len() {
+					for p in f.LabelParams[ins.A] {
+						if p >= 0 && p < nl && counted[p] && !liveIn[bi][p] {
+							emitSSA(&code, &ea, &eb, mkDrop(p), []int{}, []int{})
+						}
+					}
+				}
+				continue
+			}
+
+			if two && idx == termIdx {
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+				let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+				let distinct = uniqueInts(consumed, borrowed)
+				for u in distinct {
+					let c = countInt(consumed, u)
+					let isB = containsInt(borrowed, u)
+					if c > 0 && !isB {
+						let need = c + (if liveAfter[u] { 1 } else { 0 })
+						for _ in 1..need {
+							emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+						}
+					} else if c > 0 && isB {
+						for _ in 0..c {
+							emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+						}
+					}
+				}
+				let mut liveOk = cloneBoolVec(liveAfter)
+				let mut liveFail = cloneBoolVec(liveAfter)
+				for u in uniqueInts(borrowed, []int{}) {
+					if !liveAfter[u] {
+						liveOk[u] = true
+						liveFail[u] = true
+					}
+				}
+				if ins.D >= 0 && ins.D < nl && counted[ins.D] {
+					liveOk[ins.D] = true
+				}
+				if ins.C >= 0 && ins.C < nl && counted[ins.C] {
+					liveFail[ins.C] = true
+				}
+				let origEA = slices.Clone(f.EdgeA[idx])
+				let origEB = slices.Clone(f.EdgeB[idx])
+				let okFree = if ins.K >= 0 && ins.K < at.Len() && at[ins.K] >= 0 { freeIn[at[ins.K]] } else { newBoolVec(nl) }
+				let failFree = if ins.B >= 0 && ins.B < at.Len() && at[ins.B] >= 0 { freeIn[at[ins.B]] } else { newBoolVec(nl) }
+				let okOps = edgeOpsSSA(liveOk, origEA, okFree, counted, nl)
+				let failOps = edgeOpsSSA(liveFail, origEB, failFree, counted, nl)
+				let mut callIns = ins
+				let mut callEA = origEA
+				let mut callEB = origEB
+				if okOps.Len() > 0 {
+					let edgeLbl = labels
+					labels = labels + 1
+					labelParams = labelParams.Append([]int{})
+					tramps = tramps.Append(ssaTrampoline{lbl: edgeLbl, ops: okOps, target: ins.K, args: origEA})
+					callIns = mir.Ins{..callIns, K: edgeLbl}
+					callEA = []int{}
+				}
+				if failOps.Len() > 0 {
+					let edgeLbl = labels
+					labels = labels + 1
+					labelParams = labelParams.Append([]int{})
+					tramps = tramps.Append(ssaTrampoline{lbl: edgeLbl, ops: failOps, target: ins.B, args: origEB})
+					callIns = mir.Ins{..callIns, B: edgeLbl}
+					callEB = []int{}
+				}
+				emitSSA(&code, &ea, &eb, callIns, callEA, callEB)
+				continue
+			}
+
+			if ins.Op == mir.OJump {
+				let origEA = slices.Clone(f.EdgeA[idx])
+				let dstFree = if ins.A >= 0 && ins.A < at.Len() && at[ins.A] >= 0 { freeIn[at[ins.A]] } else { newBoolVec(nl) }
+				let ops = edgeOpsSSA(liveAfter, origEA, dstFree, counted, nl)
+				for op in ops {
+					emitSSA(&code, &ea, &eb, op, []int{}, []int{})
+				}
+				emitSSA(&code, &ea, &eb, ins, origEA, []int{})
+				continue
+			}
+
+			if ins.Op == mir.OBranch {
+				let origEA = slices.Clone(f.EdgeA[idx])
+				let origEB = slices.Clone(f.EdgeB[idx])
+				let thenFree = if ins.B >= 0 && ins.B < at.Len() && at[ins.B] >= 0 { freeIn[at[ins.B]] } else { newBoolVec(nl) }
+				let elseFree = if ins.C >= 0 && ins.C < at.Len() && at[ins.C] >= 0 { freeIn[at[ins.C]] } else { newBoolVec(nl) }
+				let thenOps = edgeOpsSSA(liveAfter, origEA, thenFree, counted, nl)
+				let elseOps = edgeOpsSSA(liveAfter, origEB, elseFree, counted, nl)
+				let mut br = ins
+				let mut brEA = origEA
+				let mut brEB = origEB
+				if thenOps.Len() > 0 {
+					let edgeLbl = labels
+					labels = labels + 1
+					labelParams = labelParams.Append([]int{})
+					tramps = tramps.Append(ssaTrampoline{lbl: edgeLbl, ops: thenOps, target: ins.B, args: origEA})
+					br = mir.Ins{..br, B: edgeLbl}
+					brEA = []int{}
+				}
+				if elseOps.Len() > 0 {
+					let edgeLbl = labels
+					labels = labels + 1
+					labelParams = labelParams.Append([]int{})
+					tramps = tramps.Append(ssaTrampoline{lbl: edgeLbl, ops: elseOps, target: ins.C, args: origEB})
+					br = mir.Ins{..br, C: edgeLbl}
+					brEB = []int{}
+				}
+				emitSSA(&code, &ea, &eb, br, brEA, brEB)
+				continue
+			}
+
+			if ins.Op == mir.ODefect {
+				emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+				continue
+			}
+
+			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+			let distinct = uniqueInts(consumed, borrowed)
+			for u in distinct {
+				let c = countInt(consumed, u)
+				let isB = containsInt(borrowed, u)
+				if c > 0 && !isB {
+					let need = c + (if liveAfter[u] { 1 } else { 0 })
+					for _ in 1..need {
+						emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+					}
+				} else if c > 0 && isB {
+					for _ in 0..c {
+						emitSSA(&code, &ea, &eb, mkDup(u), []int{}, []int{})
+					}
+				}
+			}
+			emitSSA(&code, &ea, &eb, ins, []int{}, []int{})
+			for u in uniqueInts(borrowed, []int{}) {
+				if !liveAfter[u] {
+					emitSSA(&code, &ea, &eb, mkDrop(u), []int{}, []int{})
+				}
+			}
+			let d = insDef(ins)
+			if d >= 0 && d < nl && counted[d] && !liveAfter[d] {
+				emitSSA(&code, &ea, &eb, mkDrop(d), []int{}, []int{})
+			}
+		}
+	}
+
+	for tr in tramps {
+		emitSSA(&code, &ea, &eb, mkLabel(tr.lbl), []int{}, []int{})
+		for op in tr.ops {
+			emitSSA(&code, &ea, &eb, op, []int{}, []int{})
+		}
+		emitSSA(&code, &ea, &eb, mkJump(tr.target), tr.args, []int{})
+	}
+
+	mir.Func{..f, Code: code, Labels: labels, LabelParams: labelParams, EdgeA: ea, EdgeB: eb}
+}

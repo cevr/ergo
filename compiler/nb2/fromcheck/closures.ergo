@@ -16,18 +16,18 @@ func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	case _:
 		return refuse("closure: no function literal")
 	}
-	let sig = match checkedType(*fb, n) {
+	let sig = match checkedType(fb, n) {
 	case option.Some as t:
 		t.Value
 	case option.None:
-		return refuse("untyped: the checker left a \(kindName(*fb, n)) untyped")
+		return refuse("untyped: the checker left a \(kindName(fb, n)) untyped")
 	}
-	try closureOf(pb, fb, n, fl.Body, paramNames(*fb, fl.Type), sig, fb.subst)
+	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, fb.subst)
 }
 
 // paramNames is the parameter name nodes of the function type ft, in
 // order.
-func paramNames(fb Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+func paramNames(fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let tr = fb.p.Tree
 	let mut out = []dense.ID[syntax.Node]{}
 	match syntax.ViewOf(tr, ft) {
@@ -79,20 +79,20 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	if np != names.Len() {
 		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
 	}
-	let (keys, outer) = try capturesOf(*fb, body)
+	let (keys, outer) = try capturesOf(fb, body)
 	let mut ps = []int{}
 	for i in 0..np {
 		ps = ps.Append(try typeIn(pb, fb.pkg, ops[i], sub))
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
-	let key = pb.paths[fb.pkg] + "#lit\(pnodeIx(*fb, at))" + argKey(*pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#lit\(pnodeIx(fb, at))" + argKey(pb, fb.subst)
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}})
+		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}}
@@ -102,7 +102,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
-			cfb.vars = cfb.vars.Put(pnodeIx(*fb, nm), l)
+			cfb.vars = cfb.vars.Put(pnodeIx(fb, nm), l)
 		}
 		try capParams(pb, &cfb, ops[np+2])
 		try lowerBody(pb, &cfb, body)
@@ -110,7 +110,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		for _ in 0..cfb.params {
 			muts = muts.Append(false)
 		}
-		pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: result, Fails: failset, Code: cfb.code, Labels: cfb.labels, MutArgs: muts}
+		pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: result, Fails: failset, Code: cfb.code, Labels: cfb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 		i
 	}
 	let d = newLocal(fb, mir.FuncOf(&pb.tab, ps, result, failset.Len() > 0))
@@ -122,7 +122,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 // key of fb.vars) and its local, in the order the body first names them.
 // A write to one (an assignment to it or to a part of it, or a &) is
 // refused.
-func capturesOf(fb Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused {
+func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused {
 	let tr = fb.p.Tree
 	let mut keys = []int{}
 	let mut outer = []int{}
@@ -162,7 +162,7 @@ func capturesOf(fb Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused 
 
 // notCaptured refuses a place x (a name, or a field, index or deref of
 // one) rooted at an enclosing local.
-func notCaptured(fb Fb, x dense.ID[syntax.Node]) fails Refused {
+func notCaptured(fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
 	let tr = fb.p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.Name:
@@ -193,12 +193,13 @@ func notCaptured(fb Fb, x dense.ID[syntax.Node]) fails Refused {
 // the arguments argNodes: through the closure, its failures to the call's
 // try or catch.
 func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.ID[store.TKey], argNodes []dense.ID[syntax.Node]) int fails Refused {
-	try callSig(pb, fb, n, f, fb.pkg, sig, fb.subst, argNodes)
+	try callSig(pb, fb, n, f, "", fb.pkg, sig, fb.subst, argNodes)
 }
 
 // callSig is callValue with sig in the pool of package at, its type
-// parameters standing for sub.
-func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
+// parameters standing for sub; with op set, f is an interface value and
+// the call is of its operation op (OIfaceCall).
+func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
 	let s = if at == fb.pkg { fb.d.S } else { (try typedAt(pb, at)).S }
 	let sg = try sigOf(s, sig)
 	let ops = store.OperandsOf(s, sg)
@@ -218,7 +219,7 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig d
 	let rt = try typeIn(pb, at, ops[np], sub)
 	let failset = try failsOf(pb, at, ops[np+1], sub)
 	let d = newLocal(fb, rt)
-	let mut i = mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args}
+	let mut i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
 	if failset.Len() > 0 {
 		let h = try handlerFor(pb, fb, n, failset)
 		i = mir.Ins{..i, B: h.label, C: h.local}
@@ -231,11 +232,11 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig d
 // called through (callValue).
 func valueCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
 	let tr = fb.p.Tree
-	let sig = match checkedType(*fb, ce.Fun) {
+	let sig = match checkedType(fb, ce.Fun) {
 	case option.Some as t:
 		t.Value
 	case option.None:
-		return refuse("untyped: the checker left a \(kindName(*fb, ce.Fun)) untyped")
+		return refuse("untyped: the checker left a \(kindName(fb, ce.Fun)) untyped")
 	}
 	let f = try lowerExpr(pb, fb, ce.Fun, -1)
 	let mut argNodes = []dense.ID[syntax.Node]{}

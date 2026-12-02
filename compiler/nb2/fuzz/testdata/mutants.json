@@ -26,8 +26,8 @@
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/interp/interp.ergo",
       "decl": "Call",
-      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
-      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N == 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
+      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N != 0\n",
+      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N == 0\n",
       "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",
       "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
     },
@@ -110,6 +110,46 @@
       "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
       "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
       "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-mir-verify-for-ssa",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "verifyFunc",
+      "from": "\tif f.SSA {\n\t\tlet ssaErrs = mir.Verify(p, fi)\n",
+      "to": "\tif f.SSA {\n\t\tlet ssaErrs = []string{}\n",
+      "rule": "Verify delegates SSA functions to compiler/nb2/mir.Verify rather than skipping SSA structural and dominance checks.",
+      "killers": ["compiler/nb2/fuzz:law:VerifySSARejectsBrokenSSA"]
+    },
+    {
+      "name": "nb2-fuzz-mir-tossa-skips-setfield-src-rename",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "renameUses",
+      "from": "\tif updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "to": "\tif false && updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "rule": "mir.ToSSA must rewrite OSetField/OSetIndex to read the prior SSA value in C so mir.Verify and interp agree after SSA conversion.",
+      "killers": ["compiler/nb2/fuzz:law:ToSSAVerifiesAndPreservesInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-rc-insert-noop",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/rc/insert.ergo",
+      "decl": "insertFunc",
+      "from": "\tif f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
+      "to": "\tif true || f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
+      "rule": "compiler/nb2/rc.Insert must insert Perceus ODup/ODrop ops so interp.CheckRC ends with 0 live heap cells and 0 RC errors.",
+      "killers": ["compiler/nb2/fuzz:law:RCBalancesAndPreservesInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-mutcall-skips-mutargs-flag",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/calls.ergo",
+      "decl": "GenMutCall",
+      "from": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{true, false})\n",
+      "to": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{false, false})\n",
+      "rule": "GenMutCall marks parameter 0 in MutArgs so copy-in/copy-out mutates the caller's record on both normal return and OFail exit.",
+      "killers": ["compiler/nb2/fuzz:law:MutCallPreSSARCBalances"]
     }
   ]
 }

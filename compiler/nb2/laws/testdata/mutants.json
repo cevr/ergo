@@ -1,0 +1,55 @@
+{
+  "about": "compiler/nb2/laws: repository top-level laws as a Go-free oracle for compiler/nb2 (fromcheck -> mir -> mir-interp and native emit; unit NB2-LAWS).",
+  "mutants": [
+    {
+      "name": "nb2-laws-interp-false-counted-as-refused",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "judgeInterp",
+      "from": "\t\t\t\t\tInterpStatus: VDisagree,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
+      "to": "\t\t\t\t\tInterpStatus: VRefused,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
+      "rule": "A law whose mir-interp run returns false must be reported as VDisagree with its smallest failing input, never as VRefused.",
+      "killers": ["compiler/nb2/laws:law:FalseLawReportsDisagreeWithInput"]
+    },
+    {
+      "name": "nb2-laws-finite-domain-not-exhaustive",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "PlanInputs",
+      "from": "\t\treturn (InputPlan{Exhaustive: true, Cases: acc}, \"\")\n",
+      "to": "\t\treturn (InputPlan{Exhaustive: false, Cases: acc}, \"\")\n",
+      "rule": "PlanInputs marks finite domains within MaxTypeSize/MaxCases as Exhaustive and enumerates 100% of combinations.",
+      "killers": ["compiler/nb2/laws:law:FiniteDomainEnumeratesExhaustively"]
+    },
+    {
+      "name": "nb2-laws-native-wrap-returns-zero-on-false",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "WrapForNative",
+      "from": "\t\twb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, bad, -1, -1, -1), K: ci + 1})\n",
+      "to": "\t\twb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, bad, -1, -1, -1), K: 0})\n",
+      "rule": "WrapForNative returns the 1-based index (ci + 1) of the first case where the law returns false, never 0.",
+      "killers": ["compiler/nb2/laws:law:WrapForNativeMatchesInterpAndVerifies"]
+    },
+    {
+      "name": "nb2-laws-nolink-not-classified",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "ClassifyEmitRefusal",
+      "from": "\tif op == \"link\" || strings.Contains(why, \"E3\") {\n\t\treturn \"no link\"\n\t}\n",
+      "to": "\tif false && (op == \"link\" || strings.Contains(why, \"E3\")) {\n\t\treturn \"no link\"\n\t}\n",
+      "rule": "Until E3 links calls and the runtime, link and E3 emit refusals count as native refused \"no link\".",
+      "killers": ["compiler/nb2/laws:law:ClassifyEmitRefusalReportsNoLink"]
+    },
+    {
+      "name": "nb2-laws-native-false-counted-as-holds",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "RunNative",
+      "from": "\t\tif k >= 1 && k <= cases.Len() {\n\t\t\treturn NativeResult{Status: NativeDisagree, Why: \"native returned false while interp returned true\", FailCase: k - 1}\n\t\t}\n",
+      "to": "\t\tif k >= 1 && k <= cases.Len() {\n\t\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t\t}\n",
+      "rule": "RunNative reports NativeDisagree with FailCase = k - 1 when the native binary prints a 1-based failing case index.",
+      "killers": ["compiler/nb2/laws:NativeRouteExecutesAndCatchesFalse"]
+    }
+  ]
+}

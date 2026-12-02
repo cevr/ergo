@@ -1,0 +1,71 @@
+import compiler/nb2/mir
+import exec
+import fs
+import os
+import strconv
+import strings
+
+func ext(d int, name string, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+func konst(d int, k int) mir.Ins {
+	mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// statsProgram is Main(argc int) int returning the runtime's live block
+// count (ErgoAllocStats's first word, through a 40-byte result: MEMORY
+// class, a hidden result pointer) after it allocates allocs cells of 16
+// bytes (ergo_rc_alloc: three INTEGER arguments, two of them uint32) and
+// drops drops of them (ergo_rc_drop with no drop function).
+func statsProgram(allocs int, drops int) mir.Program {
+	let mut t = mir.NewTable()
+	let u64 = mir.Int(&t, 8, false)
+	let u32 = mir.Int(&t, 4, false)
+	let stats = mir.TupleOf(&t, []int{u64, u64, u64, u64, u64})
+	// Locals: 0 argc, 1 size, 2 zero32, 3 null, 4 stats, 5 live, 6.. cells.
+	let mut locals = []int{mir.TInt, mir.TInt, u32, mir.TInt, stats, mir.TInt}
+	let mut code = []mir.Ins{konst(1, 16), konst(2, 0), konst(3, 0)}
+	for i in 0..allocs {
+		locals = locals.Append(mir.TInt)
+		code = code.Append(ext(6+i, "ergo_rc_alloc", []int{1, 2, 2}))
+	}
+	for i in 0..drops {
+		code = code.Append(ext(-1, "ergo_rc_drop", []int{6 + i, 3}))
+	}
+	code = code.Append(ext(4, "ergo_alloc_stats", []int{}))
+	// OMove copies the destination's 8 bytes: the stats' first word.
+	code = code.Append(mir.Ins{Op: mir.OMove, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.Func{Name: "Main", Params: 1, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// RuntimeCallsAgreeOnLiveBlocks links programs that call compiler/nativert
+// (ergo_rc_alloc, ergo_rc_drop, ergo_alloc_stats) with the freestanding
+// runtime and runs them: a cell allocated and dropped leaves the live
+// block count where it was, one not dropped adds one. It runs them: the
+// claim is the System V call sequence the runtime's compiled C reads.
+test RuntimeCallsAgreeOnLiveBlocks {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let dir = try os.Self.HomeDir()
+		let rt = try compileFreestandingRuntime()
+		let mut outs = []string{}
+		for i, shape in [][]int{[]int{0, 0}, []int{1, 1}, []int{2, 1}, []int{3, 3}} {
+			let image = try Linked(statsProgram(shape[0], shape[1]), rt)
+			let name = "stats\(i)"
+			try fs.Writes.WriteFileMode(name, image.Text(), testExeMode)
+			let run = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+			assert run.Status == 0
+			outs = outs.Append(strings.TrimSpace(run.Stdout))
+		}
+		let base = try strconv.Atoi(outs[0])
+		assert outs[1] == "\(base)"
+		assert outs[2] == "\(base + 1)"
+		assert outs[3] == "\(base)"
+	}
+}

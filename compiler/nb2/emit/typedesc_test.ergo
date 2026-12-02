@@ -1,0 +1,461 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import os
+
+func tdEmitCheckLiveZero(a mut objfmt.Amd64Asm, o mut objfmt.Object, r Regs, statsOff int, frame uint32, failCode uint64) {
+	let ok = a.Label()
+	a.AddrOf(r.args[0], r.frame, statsOff)
+	a.Call(o.EnsureUndefSym("ergo_alloc_stats"))
+	a.Load(r.tmps[0], r.frame, statsOff, 8, false)
+	a.CompareImm(r.tmps[0], 0)
+	a.JumpIf(objfmt.CondEq, ok)
+	a.MoveImm(r.rets[0], failCode)
+	a.Leave(frame)
+	a.Place(ok)
+}
+
+func tdEmitAllocStr(a mut objfmt.Amd64Asm, o mut objfmt.Object, r Regs, dstOff int, text string) {
+	let bs = text.Bytes()
+	a.MoveImm(r.args[0], uint64(bs.Len()))
+	a.MoveImm(r.args[1], uint64(0))
+	a.MoveImm(r.args[2], uint64(0))
+	a.Call(o.EnsureUndefSym("ergo_rc_alloc"))
+	a.Store(r.rets[0], r.frame, dstOff, 8)
+	a.MoveImm(r.tmps[0], uint64(bs.Len()))
+	a.Store(r.tmps[0], r.frame, dstOff+8, 8)
+	for i, b in bs {
+		a.MoveImm(r.tmps[0], uint64(b))
+		a.Store(r.tmps[0], r.rets[0], i, 1)
+	}
+}
+
+func tdEmitZeroMem(a mut objfmt.Amd64Asm, r Regs, off int, n int) {
+	a.MoveImm(r.tmps[0], uint64(0))
+	let mut i = 0
+	for i < n {
+		let w = chunk(n - i)
+		a.Store(r.tmps[0], r.frame, off+i, w)
+		i = i + w
+	}
+}
+
+func tdEmitSliceAppendOne(a mut objfmt.Amd64Asm, o mut objfmt.Object, r Regs, sliceOff int, tmpOff int, elemDesc uint32, valOff int) {
+	let sp = a.StackReg()
+	let t = r.tmps[0]
+	a.ArithImm(objfmt.ArithSub, sp, 32)
+	a.Load(t, r.frame, sliceOff, 8, false)
+	a.Store(t, sp, 0, 8)
+	a.Load(t, r.frame, sliceOff+8, 8, false)
+	a.Store(t, sp, 8, 8)
+	a.Load(t, r.frame, sliceOff+16, 8, false)
+	a.Store(t, sp, 16, 8)
+	a.AddrOf(r.args[0], r.frame, tmpOff)
+	a.AddrSym(r.args[1], elemDesc, uint64(0))
+	a.AddrOf(r.args[2], r.frame, valOff)
+	a.MoveImm(r.args[3], uint64(1))
+	a.Call(o.EnsureUndefSym("ergo_slice_append"))
+	a.ArithImm(objfmt.ArithAdd, sp, 32)
+	a.Load(t, r.frame, tmpOff, 8, false)
+	a.Store(t, r.frame, sliceOff, 8)
+	a.Load(t, r.frame, tmpOff+8, 8, false)
+	a.Store(t, r.frame, sliceOff+8, 8)
+	a.Load(t, r.frame, tmpOff+16, 8, false)
+	a.Store(t, r.frame, sliceOff+16, 8)
+}
+
+func tdEmitAssertEqImm(a mut objfmt.Amd64Asm, r Regs, reg uint8, want int, frame uint32, failCode uint64) {
+	let ok = a.Label()
+	a.CompareImm(reg, want)
+	a.JumpIf(objfmt.CondEq, ok)
+	a.MoveImm(r.rets[0], failCode)
+	a.Leave(frame)
+	a.Place(ok)
+}
+
+func tdEmitAssertNonZero(a mut objfmt.Amd64Asm, r Regs, reg uint8, frame uint32, failCode uint64) {
+	let ok = a.Label()
+	a.CompareImm(reg, 0)
+	a.JumpIf(objfmt.CondNe, ok)
+	a.MoveImm(r.rets[0], failCode)
+	a.Leave(frame)
+	a.Place(ok)
+}
+
+test EmitTypeDescSliceAndMapLiveBlocksZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u16 = mir.Int(&t, 2, false)
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let mapStrSl = mir.MapOf(&t, mir.TString, slInt)
+	// PaddedKey: {Flag bool (0), pad (1), Tag uint16 (2), pad (4..7), Name string (8..23)} = 24 B.
+	let keyRec = mkRecType(&t, "PaddedKey", []mir.Field{
+		mir.Field{Name: "Flag", T: mir.TBool, Off: 0},
+		mir.Field{Name: "Tag", T: u16, Off: 0},
+		mir.Field{Name: "Name", T: mir.TString, Off: 0},
+	})
+	// CountedUnion: Empty{} | StrVal{S string}; PayloadOff = 8, size = 24 B.
+	let vEmpty = mkRecType(&t, "Empty", []mir.Field{})
+	let vStr = mkRecType(&t, "StrVal", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	let valUnion = mkUnionType(&t, "ValU", []int{vEmpty, vStr})
+	let mapRecU = mir.MapOf(&t, keyRec, valUnion)
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	let dStr = TypeDescSym(&c, mir.TString) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dInt = TypeDescSym(&c, mir.TInt) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dSlStr = TypeDescSym(&c, slStr) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dSlInt = TypeDescSym(&c, slInt) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dMap1 = TypeDescSym(&c, mapStrSl) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dKey = TypeDescSym(&c, keyRec) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dValU = TypeDescSym(&c, valUnion) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let dMap2 = TypeDescSym(&c, mapRecU) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// Frame layout (320 bytes below fp):
+	// -48:  stats (40 B)
+	// -72:  slStr (24 B)
+	// -96:  tmpSlice (24 B)
+	// -112: strTmp (16 B)
+	// -120: map1 (8 B)
+	// -144: slInt (24 B)
+	// -152: intTmp (8 B)
+	// -160: map2 (8 B)
+	// -184: key1 (24 B)
+	// -208: key2 (24 B)
+	// -232: uval (24 B)
+	let frame uint32 = uint32(256)
+	let r = c.regs
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+
+	// Initial live_blocks == 0
+	tdEmitCheckLiveZero(&a, &c.Obj, r, -48, frame, uint64(10))
+
+	// Phase A: build []string{"alpha", "beta"}, dup, share, drop twice -> live_blocks == 0
+	tdEmitZeroMem(&a, r, -72, 24)
+	tdEmitAllocStr(&a, &c.Obj, r, -112, "alpha")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -72, -96, dStr, -112)
+	tdEmitAllocStr(&a, &c.Obj, r, -112, "beta")
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -72, -96, dStr, -112)
+	a.AddrSym(r.args[0], dSlStr, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -72)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_dup"))
+	a.AddrSym(r.args[0], dSlStr, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -72)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_share"))
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(11))
+	a.AddrSym(r.args[0], dSlStr, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -72)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+	a.AddrSym(r.args[0], dSlStr, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -72)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+	tdEmitCheckLiveZero(&a, &c.Obj, r, -48, frame, uint64(12))
+
+	// Phase B: build Map[string, []int]{"k1": [10, 20], "k2": [30, 40, 50]},
+	// find "k1" and verify elem[1] == 20, dup, share, drop twice -> live_blocks == 0
+	tdEmitZeroMem(&a, r, -120, 8)
+	tdEmitZeroMem(&a, r, -144, 24)
+	a.MoveImm(r.tmps[0], uint64(10))
+	a.Store(r.tmps[0], r.frame, -152, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -144, -96, dInt, -152)
+	a.MoveImm(r.tmps[0], uint64(20))
+	a.Store(r.tmps[0], r.frame, -152, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -144, -96, dInt, -152)
+	tdEmitAllocStr(&a, &c.Obj, r, -112, "k1")
+	a.Load(r.args[0], r.frame, -120, 8, false)
+	a.AddrSym(r.args[1], dStr, uint64(0))
+	a.AddrSym(r.args[2], dSlInt, uint64(0))
+	a.AddrOf(r.args[3], r.frame, -112)
+	a.AddrOf(r.args[4], r.frame, -144)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, -120, 8)
+
+	tdEmitZeroMem(&a, r, -144, 24)
+	a.MoveImm(r.tmps[0], uint64(30))
+	a.Store(r.tmps[0], r.frame, -152, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -144, -96, dInt, -152)
+	a.MoveImm(r.tmps[0], uint64(40))
+	a.Store(r.tmps[0], r.frame, -152, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -144, -96, dInt, -152)
+	a.MoveImm(r.tmps[0], uint64(50))
+	a.Store(r.tmps[0], r.frame, -152, 8)
+	tdEmitSliceAppendOne(&a, &c.Obj, r, -144, -96, dInt, -152)
+	tdEmitAllocStr(&a, &c.Obj, r, -112, "k2")
+	a.Load(r.args[0], r.frame, -120, 8, false)
+	a.AddrSym(r.args[1], dStr, uint64(0))
+	a.AddrSym(r.args[2], dSlInt, uint64(0))
+	a.AddrOf(r.args[3], r.frame, -112)
+	a.AddrOf(r.args[4], r.frame, -144)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, -120, 8)
+
+	// Lookup "k1" with a freshly allocated string key
+	tdEmitAllocStr(&a, &c.Obj, r, -112, "k1")
+	a.Load(r.args[0], r.frame, -120, 8, false)
+	a.AddrOf(r.args[1], r.frame, -112)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_find"))
+	tdEmitAssertNonZero(&a, r, r.rets[0], frame, uint64(20))
+	a.Load(r.tmps[0], r.rets[0], 8, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 2, frame, uint64(21))
+	a.Load(r.tmps[1], r.rets[0], 0, 8, false)
+	a.Load(r.tmps[0], r.tmps[1], 8, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 20, frame, uint64(22))
+	a.AddrSym(r.args[0], dStr, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -112)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+
+	a.AddrSym(r.args[0], dMap1, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -120)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_dup"))
+	a.AddrSym(r.args[0], dMap1, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -120)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_share"))
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(23))
+	a.AddrSym(r.args[0], dMap1, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -120)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+	a.AddrSym(r.args[0], dMap1, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -120)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+	tdEmitCheckLiveZero(&a, &c.Obj, r, -48, frame, uint64(24))
+
+	// Phase C: Map[PaddedKey, CountedUnion] with DIFFERENT padding garbage (0xAA vs 0x55)
+	// and two distinct heap allocations of "same" -> custom hash & equal match!
+	tdEmitZeroMem(&a, r, -160, 8)
+	tdEmitZeroMem(&a, r, -184, 24)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, -184, 1)
+	a.MoveImm(r.tmps[0], uint64(0xaa))
+	a.Store(r.tmps[0], r.frame, -183, 1)
+	a.MoveImm(r.tmps[0], uint64(777))
+	a.Store(r.tmps[0], r.frame, -182, 2)
+	tdEmitAllocStr(&a, &c.Obj, r, -176, "same")
+
+	// ValU = StrVal{"payload"} (tag = 1 at +0, string at +8)
+	tdEmitZeroMem(&a, r, -232, 24)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, -232, 1)
+	tdEmitAllocStr(&a, &c.Obj, r, -224, "payload")
+
+	a.Load(r.args[0], r.frame, -160, 8, false)
+	a.AddrSym(r.args[1], dKey, uint64(0))
+	a.AddrSym(r.args[2], dValU, uint64(0))
+	a.AddrOf(r.args[3], r.frame, -184)
+	a.AddrOf(r.args[4], r.frame, -232)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, -160, 8)
+
+	// Put second entry with Empty{} (tag = 0, zeroed payload)
+	tdEmitZeroMem(&a, r, -184, 24)
+	a.MoveImm(r.tmps[0], uint64(0))
+	a.Store(r.tmps[0], r.frame, -184, 1)
+	a.MoveImm(r.tmps[0], uint64(888))
+	a.Store(r.tmps[0], r.frame, -182, 2)
+	tdEmitAllocStr(&a, &c.Obj, r, -176, "other")
+	tdEmitZeroMem(&a, r, -232, 24)
+	a.Load(r.args[0], r.frame, -160, 8, false)
+	a.AddrSym(r.args[1], dKey, uint64(0))
+	a.AddrSym(r.args[2], dValU, uint64(0))
+	a.AddrOf(r.args[3], r.frame, -184)
+	a.AddrOf(r.args[4], r.frame, -232)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
+	a.Store(r.rets[0], r.frame, -160, 8)
+
+	// Probe with different padding (0x55) and fresh heap string "same"
+	tdEmitZeroMem(&a, r, -208, 24)
+	a.MoveImm(r.tmps[0], uint64(1))
+	a.Store(r.tmps[0], r.frame, -208, 1)
+	a.MoveImm(r.tmps[0], uint64(0x55))
+	a.Store(r.tmps[0], r.frame, -207, 1)
+	a.MoveImm(r.tmps[0], uint64(777))
+	a.Store(r.tmps[0], r.frame, -206, 2)
+	tdEmitAllocStr(&a, &c.Obj, r, -200, "same")
+	a.Load(r.args[0], r.frame, -160, 8, false)
+	a.AddrOf(r.args[1], r.frame, -208)
+	a.Call(c.Obj.EnsureUndefSym("ergo_map_find"))
+	tdEmitAssertNonZero(&a, r, r.rets[0], frame, uint64(30))
+	a.Load(r.tmps[0], r.rets[0], 0, 1, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 1, frame, uint64(31))
+	a.Load(r.tmps[0], r.rets[0], 16, 8, false)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 7, frame, uint64(32))
+	a.AddrSym(r.args[0], dKey, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -208)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+
+	a.AddrSym(r.args[0], dMap2, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -160)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_share"))
+	tdEmitAssertEqImm(&a, r, r.rets[0], 1, frame, uint64(33))
+	a.AddrSym(r.args[0], dMap2, uint64(0))
+	a.AddrOf(r.args[1], r.frame, -160)
+	a.Call(c.Obj.EnsureUndefSym("ergo_desc_drop"))
+	tdEmitCheckLiveZero(&a, &c.Obj, r, -48, frame, uint64(34))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("td_rt_walk", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/td_rt_walk", []string{}))
+		assert res.Status == 0
+	}
+}
+
+test EmitTypeDescOneDescriptorPerTypeLinksToOneAddress {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let recT = mkRecType(&t, "SharedRec", []mir.Field{
+		mir.Field{Name: "N", T: mir.TInt, Off: 0},
+		mir.Field{Name: "S", T: mir.TString, Off: 0},
+	})
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+
+	// Object A emits weak ergo.desc.<hex> and get_a() returning its address.
+	let mut ca = newCtx(p)
+	let da = TypeDescSym(&ca, recT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let mut aa = objfmt.NewAmd64Asm()
+	aa.Enter(uint32(0))
+	aa.AddrSym(ca.regs.rets[0], da, uint64(0))
+	aa.Leave(uint32(0))
+	let symA = ca.Obj.AddSym(objfmt.SymSpec{Name: "get_desc_a", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&ca, &aa, symA) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// Object B emits weak ergo.desc.<hex> and get_b() returning its address, plus main comparing them.
+	let mut cb = newCtx(p)
+	let db = TypeDescSym(&cb, recT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let mut ab = objfmt.NewAmd64Asm()
+	ab.Enter(uint32(0))
+	ab.AddrSym(cb.regs.rets[0], db, uint64(0))
+	ab.Leave(uint32(0))
+	let symB = cb.Obj.AddSym(objfmt.SymSpec{Name: "get_desc_b", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&cb, &ab, symB) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let mut am = objfmt.NewAmd64Asm()
+	am.Enter(uint32(16))
+	am.Call(cb.Obj.EnsureUndefSym("get_desc_a"))
+	am.Store(cb.regs.rets[0], cb.regs.frame, -8, 8)
+	am.Call(symB)
+	am.Load(cb.regs.tmps[0], cb.regs.frame, -8, 8, false)
+	am.Compare(cb.regs.rets[0], cb.regs.tmps[0])
+	let same = am.Label()
+	am.JumpIf(objfmt.CondEq, same)
+	am.MoveImm(cb.regs.rets[0], uint64(1))
+	am.Leave(uint32(16))
+	am.Place(same)
+	am.MoveImm(cb.regs.rets[0], uint64(0))
+	am.Leave(uint32(16))
+	let mainSym = cb.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&cb, &am, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let objA = objfmt.WriteELF64(ca.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let objB = objfmt.WriteELF64(cb.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objA, objB}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("td_one_desc", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/td_one_desc", []string{}))
+		assert res.Status == 0
+	}
+}

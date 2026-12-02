@@ -682,7 +682,9 @@
       "from": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{lane} && !UnitFinal(u.Status)\n",
       "to": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{lane}\n",
       "rule": "A landed or closed unit frees its lane: LaneHeldAtMostOneLive.",
-      "killers": [],
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LaneHeldAtMostOneLive"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
@@ -693,10 +695,12 @@
       "name": "tandem-sqlite-scope-omits-lane-holders",
       "origin": "wf10/ORCH-TANDEM",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\t\t\t\tunits = units.Put(u.Key, u)\n\t\t\t}\n\t\t\torchestrate.State{..withUnit, Units: units}\n",
-      "to": "\t\t\t\tlet _ = u\n\t\t\t}\n\t\t\torchestrate.State{..withUnit, Units: units}\n",
-      "rule": "The SQLite scope of OpenUnit loads the live units holding its lane: PersistenceChecks.SqliteAgreesWithMemory.",
-      "killers": [],
+      "from": "lane = ? AND status IN ('open', 'accepted')\"",
+      "to": "lane = ? AND status IN ('gone')\"",
+      "rule": "The SQLite scope of OpenUnit loads the live units holding its lane, so an open on a held lane is refused LaneHeld as in memory: PersistenceChecks.SqliteAgreesWithMemory (its generator puts two units on one lane).",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
@@ -766,7 +770,9 @@
       "from": "\t\t\tif h.Value != c.ExpectedHead {\n\t\t\t\treturn StaleHead{Have: c.ExpectedHead, Want: h.Value}\n",
       "to": "\t\t\tif h.Value == \"\" {\n\t\t\t\treturn StaleHead{Have: c.ExpectedHead, Want: h.Value}\n",
       "rule": "landing-begin from a head other than the run head is refused StaleHead; the head never moves from another: LandingHeadMovesOnlyByLeaseHolder.",
-      "killers": [],
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandingHeadMovesOnlyByLeaseHolder"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
@@ -802,27 +808,15 @@
       }
     },
     {
-      "name": "tandem-end-by-anyone",
-      "origin": "wf10/ORCH-TANDEM",
-      "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\t\tif l.Value.Actor != actor || !live {\n",
-      "to": "\t\tif !live {\n",
-      "rule": "Only the live lease's holder ends a landing and moves the head: LandingHeadMovesOnlyByLeaseHolder.",
-      "killers": [],
-      "anchor": {
-        "tests": [
-          "examples:modules/orchestrate"
-        ]
-      }
-    },
-    {
       "name": "tandem-import-moves-head",
       "origin": "wf10/ORCH-TANDEM",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
       "from": "\t\t\tif RunHead(state, c.Repo, c.Run) == option.None {\n",
       "to": "\t\t\tif true {\n",
-      "rule": "import-plan sets only an empty run's head; the head otherwise moves only by landing-end.",
-      "killers": [],
+      "rule": "import-plan sets only an empty run's head; the head otherwise moves only by landing-end: ImportPlanSetsOnlyAnEmptyRunHead.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ImportPlanSetsOnlyAnEmptyRunHead"
+      ],
       "gap": "no law drives an import into a run that has a head (follow-up)",
       "anchor": {
         "tests": [
@@ -1033,6 +1027,86 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-first-start-moves",
+      "file": "modules/orchestrate/orchestrate/session.ergo",
+      "from": "\t\tFirstStart: earliest(cur.FirstStart, r.Started),\n",
+      "to": "\t\tFirstStart: if r.Started != option.None { r.Started } else { cur.FirstStart },\n",
+      "rule": "A session's first start is the earliest start any report carried; a later start never moves it: FirstStartIsWriteOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:FirstStartIsWriteOnce"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-v7-session-no-first-start",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "from": "\t\t\tFirstStart: old.Started,\n",
+      "to": "\t\t\tFirstStart: option.None,\n",
+      "rule": "A session written at schema 7 reads with its start as first start: MigrationV7ToV8PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV7ToV8PreservesExistingData"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-planning-takes-machine",
+      "file": "modules/orchestrate/orchestrate/planning.ergo",
+      "from": "\tif u.Kind == KindPlanning {\n",
+      "to": "\tif false {\n",
+      "rule": "A planning unit takes no receipt, accept or land: PlanningStaysOutsideTheMachine.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:PlanningStaysOutsideTheMachine"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-work-takes-result",
+      "file": "modules/orchestrate/orchestrate/planning.ergo",
+      "from": "\tif u.Kind == KindWork {\n",
+      "to": "\tif false {\n",
+      "rule": "Only a planning unit records a result: PlanningStaysOutsideTheMachine.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:PlanningStaysOutsideTheMachine"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-sqlite-planning-as-work",
+      "file": "modules/orchestrate/sqlite/graph.ergo",
+      "from": "'open', NULL, ?, ?, 'planning')",
+      "to": "'open', NULL, ?, ?, 'work')",
+      "rule": "SQLite stores a planning unit's kind as memory does: PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ]
     }
   ]
 }

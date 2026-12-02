@@ -1,0 +1,144 @@
+import compiler/nb2/mir
+import strings
+
+// PassSummary reports the outcome counts of validating a mir->mir pass across
+// a seeded program sweep.
+type PassSummary {
+	Total        int,
+	Verified     int,
+	Agreed       int,
+	VerifyFailed int,
+	Disagreed    int,
+	Findings     []string,
+}
+
+// RunInterpSSA converts p to SSA form via compiler/nb2/mir.ProgramToSSA and
+// runs it on compiler/nb2/interp.
+func RunInterpSSA(p mir.Program) Outcome {
+	RunInterp(mir.ProgramToSSA(p))
+}
+
+func formatSSAFinding(label string, seed int, size int, why string, p mir.Program, pred func(mir.Program) bool) string {
+	let shrunk = Shrink(p, pred)
+	let ssaShrunk = mir.ProgramToSSA(shrunk)
+	let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(ssaShrunk)), "\n", " ; ")
+	"\(label) seed=\(seed) size=\(size) why=\(why) owner=MIR shrunk_ops=\(CountOps(shrunk)) mir=\"\(oneLine)\""
+}
+
+// CheckToSSA validates compiler/nb2/mir.ProgramToSSA across seeds 0..count:
+// for every generated program p, compiler/nb2/mir.Verify must accept
+// ProgramToSSA(p) and RunInterp(p) must equal RunInterp(ProgramToSSA(p)). Any
+// failure is shrunk and appended to Findings with seed, reason, owner, and
+// mir.Text output.
+func CheckToSSA(count int) PassSummary {
+	let mut verified = 0
+	let mut agreed = 0
+	let mut verifyFailed = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	for seed in 0..count {
+		let size = 4 + (seed % 7)
+		let p = Gen(seed, size)
+		let ssa = mir.ProgramToSSA(p)
+		let vErrs = VerifySSA(ssa)
+		if vErrs.Len() > 0 {
+			verifyFailed = verifyFailed + 1
+			let f = formatSSAFinding("ToSSA.Verify", seed, size, vErrs[0], p, func(cand mir.Program) bool {
+				VerifySSA(mir.ProgramToSSA(cand)).Len() > 0
+			})
+			findings = findings.Append(f)
+			continue
+		}
+		verified = verified + 1
+		let a = RunInterp(p)
+		let b = RunInterp(ssa)
+		if SameOutcome(a, b) {
+			agreed = agreed + 1
+		} else {
+			disagreed = disagreed + 1
+			let why = "interp=\(FormatOutcome(a)) ssa=\(FormatOutcome(b))"
+			let f = formatSSAFinding("ToSSA.Interp", seed, size, why, p, func(cand mir.Program) bool {
+				!SameOutcome(RunInterp(cand), RunInterp(mir.ProgramToSSA(cand)))
+			})
+			findings = findings.Append(f)
+		}
+	}
+	PassSummary{
+		Total:        count,
+		Verified:     verified,
+		Agreed:       agreed,
+		VerifyFailed: verifyFailed,
+		Disagreed:    disagreed,
+		Findings:     findings,
+	}
+}
+
+// ToSSAVerifiesAndPreservesInterpOn1000Seeds: across 1,000 generated seeds,
+// mir.ProgramToSSA(p) passes mir.Verify and preserves RunInterp(p) exactly.
+law ToSSAVerifiesAndPreservesInterpOn1000Seeds() {
+	let sum = CheckToSSA(1000)
+	if sum.Findings.Len() > 0 {
+		Unreachable("ToSSA disagreement (\(sum.VerifyFailed) verify, \(sum.Disagreed) interp): \(sum.Findings[0])")
+	}
+	sum.Total == 1000 && sum.Verified == 1000 && sum.Agreed == 1000 && sum.VerifyFailed == 0 && sum.Disagreed == 0
+}
+
+// CheckToSSAOnLaws validates compiler/nb2/mir.ProgramToSSA across every
+// admitted-law program in AdmittedLawNames for seeds 0..seedsPerLaw.
+func CheckToSSAOnLaws(seedsPerLaw int) PassSummary {
+	let names = AdmittedLawNames()
+	let mut total = 0
+	let mut verified = 0
+	let mut agreed = 0
+	let mut verifyFailed = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	for name in names {
+		for seed in 0..seedsPerLaw {
+			total = total + 1
+			let p = GenLaw(seed, name)
+			let ssa = mir.ProgramToSSA(p)
+			let vErrs = VerifySSA(ssa)
+			if vErrs.Len() > 0 {
+				verifyFailed = verifyFailed + 1
+				let f = formatSSAFinding("ToSSA.LawVerify(\(name))", seed, 0, vErrs[0], p, func(cand mir.Program) bool {
+					VerifySSA(mir.ProgramToSSA(cand)).Len() > 0
+				})
+				findings = findings.Append(f)
+				continue
+			}
+			verified = verified + 1
+			let a = RunInterp(p)
+			let b = RunInterp(ssa)
+			if SameOutcome(a, b) {
+				agreed = agreed + 1
+			} else {
+				disagreed = disagreed + 1
+				let why = "interp=\(FormatOutcome(a)) ssa=\(FormatOutcome(b))"
+				let f = formatSSAFinding("ToSSA.LawInterp(\(name))", seed, 0, why, p, func(cand mir.Program) bool {
+					!SameOutcome(RunInterp(cand), RunInterp(mir.ProgramToSSA(cand)))
+				})
+				findings = findings.Append(f)
+			}
+		}
+	}
+	PassSummary{
+		Total:        total,
+		Verified:     verified,
+		Agreed:       agreed,
+		VerifyFailed: verifyFailed,
+		Disagreed:    disagreed,
+		Findings:     findings,
+	}
+}
+
+// ToSSAVerifiesAndPreservesAdmittedLaws: across all 5 admitted std/slices and
+// std/strings laws (40 seeds each, 200 programs), mir.ProgramToSSA passes
+// mir.Verify and preserves RunInterp outcomes.
+law ToSSAVerifiesAndPreservesAdmittedLaws() {
+	let sum = CheckToSSAOnLaws(40)
+	if sum.Findings.Len() > 0 {
+		Unreachable("ToSSA law disagreement (\(sum.VerifyFailed) verify, \(sum.Disagreed) interp): \(sum.Findings[0])")
+	}
+	sum.Total == 200 && sum.Verified == 200 && sum.Agreed == 200 && sum.VerifyFailed == 0 && sum.Disagreed == 0
+}

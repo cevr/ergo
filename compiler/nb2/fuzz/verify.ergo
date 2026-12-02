@@ -39,10 +39,10 @@ func isByteSliceType(tab mir.Table, ty int) bool {
 
 func insReads(ins mir.Ins) []int {
 	let op = ins.Op
-	if op == mir.OConst || op == mir.OStr || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
+	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return []int{}
 	}
-	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return []int{ins.A}
 	}
 	if op == mir.ORet {
@@ -52,10 +52,12 @@ func insReads(ins mir.Ins) []int {
 		return []int{ins.A, ins.B}
 	}
 	if op == mir.OSetField {
-		return []int{ins.D, ins.A}
+		let src = if ins.C >= 0 { ins.C } else { ins.D }
+		return []int{src, ins.A}
 	}
 	if op == mir.OSetIndex {
-		return []int{ins.D, ins.A, ins.B}
+		let src = if ins.C >= 0 { ins.C } else { ins.D }
+		return []int{src, ins.A, ins.B}
 	}
 	if op == mir.OSub {
 		let mut out = []int{ins.A}
@@ -70,10 +72,10 @@ func insReads(ins mir.Ins) []int {
 	if op == mir.OMapPut || op == mir.OBytesAppendFrom {
 		return []int{ins.A, ins.B, ins.C}
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		return ins.Xs
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
 		let out = []int{ins.A}
 		return out.Concat(ins.Xs)
 	}
@@ -82,6 +84,14 @@ func insReads(ins mir.Ins) []int {
 
 func isTerminator(op uint8) bool {
 	op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
+func isFallibleCall(ins mir.Ins) bool {
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+}
+
+func isCallOp(op uint8) bool {
+	op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OCallValue
 }
 
 func labelTable(f mir.Func) ([]int, []string) {
@@ -159,6 +169,12 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		}
 		return
 	}
+	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): RC op \(op) invalid local \(ins.A)")
+		}
+		return
+	}
 	if op == mir.OCall {
 		if ins.A < 0 || ins.A >= p.Funcs.Len() {
 			addErr(errs, "\(where): OCall callee \(ins.A) out of range")
@@ -230,6 +246,9 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	}
 	let dty = f.Locals[ins.D]
 	let dt = tab.Types[dty]
+	if op == mir.OZero {
+		return
+	}
 	if op == mir.OConst {
 		if dt.Kind != mir.KBool && !isIntKind(dt.Kind) && dt.Kind != mir.KFloat {
 			addErr(errs, "\(where): OConst dest is not scalar")
@@ -336,6 +355,8 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	if op == mir.OSetField {
 		if (dt.Kind != mir.KRecord && dt.Kind != mir.KTuple) || ins.B < 0 || ins.B >= dt.Fields.Len() || !validLocal(f, ins.A) || f.Locals[ins.A] != dt.Fields[ins.B].T {
 			addErr(errs, "\(where): OSetField mismatch")
+		} else if ins.C >= 0 && (!validLocal(f, ins.C) || f.Locals[ins.C] != dty) {
+			addErr(errs, "\(where): OSetField SSA source type mismatch")
 		}
 		return
 	}
@@ -391,6 +412,8 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	if op == mir.OSetIndex {
 		if dt.Kind != mir.KSlice || !validLocal(f, ins.A) || f.Locals[ins.A] != dt.Elem || !validLocal(f, ins.B) || f.Locals[ins.B] != mir.TInt {
 			addErr(errs, "\(where): OSetIndex mismatch")
+		} else if ins.C >= 0 && (!validLocal(f, ins.C) || f.Locals[ins.C] != dty) {
+			addErr(errs, "\(where): OSetIndex SSA source type mismatch")
 		}
 		return
 	}
@@ -566,6 +589,42 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		}
 		return
 	}
+	if op == mir.OIsUnique {
+		if dty != mir.TBool || !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OIsUnique mismatch")
+		}
+		return
+	}
+	if op == mir.OClosure {
+		if dt.Kind != mir.KFunc || ins.A < 0 || ins.A >= p.Funcs.Len() {
+			addErr(errs, "\(where): OClosure invalid dest or callee")
+		}
+		return
+	}
+	if op == mir.OCallClo {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KFunc {
+			addErr(errs, "\(where): OCallClo invalid callee local")
+		}
+		if ins.B >= 0 {
+			checkLabelRef(f.Name, pc, ins.B, at, errs)
+			if !validLocal(f, ins.C) {
+				addErr(errs, "\(where): fallible OCallClo invalid failure local")
+			}
+		}
+		return
+	}
+	if op == mir.OIfaceMake || op == mir.OIfaceIs || op == mir.OIfaceData || op == mir.OIfaceCall {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): iface op \(op) invalid operand local")
+		}
+		if op == mir.OIfaceCall && ins.B >= 0 {
+			checkLabelRef(f.Name, pc, ins.B, at, errs)
+			if !validLocal(f, ins.C) {
+				addErr(errs, "\(where): fallible OIfaceCall invalid failure local")
+			}
+		}
+		return
+	}
 	addErr(errs, "\(where): unknown op \(op)")
 }
 
@@ -681,7 +740,7 @@ func checkDefiniteInit(f mir.Func, at []int, errs mut errBag) {
 				}
 			} else if op == mir.ORet || op == mir.OFail || op == mir.ODefect {
 			} else {
-				if op == mir.OCall && ins.B >= 0 {
+				if isFallibleCall(ins) {
 					let mut failSet = st.sets[pc]
 					if ins.C >= 0 && ins.C < nLoc {
 						failSet = bitSet(failSet, ins.C)
@@ -735,6 +794,23 @@ func verifyFunc(p mir.Program, fi int) []string {
 			addErr(&bag, "\(f.Name): fail \(i) has invalid type \(ty)")
 		}
 	}
+	if f.SSA {
+		let ssaErrs = mir.Verify(p, fi)
+		for e in ssaErrs {
+			addErr(&bag, e)
+		}
+		if bag.items.Len() > 0 {
+			return bag.items
+		}
+		let (at, _) = labelTable(f)
+		for pc in 0..f.Code.Len() {
+			let op = f.Code[pc].Op
+			if op != mir.OJump && op != mir.OBranch && op != mir.ORet && op != mir.OFail && op != mir.OMove {
+				checkInsTypes(p, fi, pc, at, &bag)
+			}
+		}
+		return bag.items
+	}
 	let (at, lErrs) = labelTable(f)
 	for e in lErrs {
 		addErr(&bag, e)
@@ -751,10 +827,56 @@ func verifyFunc(p mir.Program, fi int) []string {
 	bag.items
 }
 
+// VerifySSA runs compiler/nb2/mir.Verify on every function of an SSA program p
+// and returns all reported errors (empty when every function verifies).
+func VerifySSA(p mir.Program) []string {
+	let mut errs = []string{}
+	if p.Funcs.Len() == 0 {
+		return []string{"program has no functions"}
+	}
+	if p.Entry < 0 || p.Entry >= p.Funcs.Len() {
+		return []string{"program entry \(p.Entry) out of range"}
+	}
+	for fi in 0..p.Funcs.Len() {
+		errs = errs.Concat(mir.Verify(p, fi))
+	}
+	errs
+}
+
+// VerifySSARejectsBrokenSSA: VerifySSA and Verify (delegating SSA functions to
+// compiler/nb2/mir.Verify) accept valid SSA output and reject SSA functions
+// with missing edge arguments or duplicate local definitions.
+law VerifySSARejectsBrokenSSA() {
+	let p = mir.ProgramToSSA(Gen(2, 5))
+	if VerifySSA(p).Len() != 0 || Verify(p).Len() != 0 {
+		return false
+	}
+	let f0 = p.Funcs[0]
+	let mut dropped = false
+	let mut ea = slices.Clone(f0.EdgeA)
+	for i in 0..ea.Len() {
+		if !dropped && ea[i].Len() > 0 {
+			ea[i] = ea[i][0 : ea[i].Len()-1]
+			dropped = true
+		}
+	}
+	let pEdge = mir.Program{..p, Funcs: []mir.Func{mir.Func{..f0, EdgeA: ea}}}
+	if !dropped || VerifySSA(pEdge).Len() == 0 || Verify(pEdge).Len() == 0 {
+		return false
+	}
+	let dupIns = mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""}
+	let code = []mir.Ins{dupIns}.Concat(f0.Code)
+	let ea2 = [][]int{[]int{}}.Concat(f0.EdgeA)
+	let eb2 = [][]int{[]int{}}.Concat(f0.EdgeB)
+	let pDup = mir.Program{..p, Funcs: []mir.Func{mir.Func{..f0, Code: code, EdgeA: ea2, EdgeB: eb2}}}
+	VerifySSA(pDup).Len() > 0 && Verify(pDup).Len() > 0
+}
+
 // Verify checks structural well-formedness, type soundness, label integrity,
-// and definite initialization of every function in p. It returns an empty
-// slice when p is well-formed. (Used while compiler/nb2/mir has no verifier
-// of its own on main.)
+// and definite initialization of every function in p. For SSA functions it
+// delegates block structure, single-definition, dominance, edge arguments, and
+// core operand checks directly to compiler/nb2/mir.Verify, keeping only
+// non-overlapping operand and pre-SSA definite-init checks.
 func Verify(p mir.Program) []string {
 	let mut errs = []string{}
 	if p.Funcs.Len() == 0 {
@@ -824,7 +946,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 				queue = queue.Append(t2)
 			}
 		} else if op != mir.ORet && op != mir.OFail && op != mir.ODefect {
-			if op == mir.OCall && ins.B >= 0 {
+			if isFallibleCall(ins) {
 				let ft = at[ins.B]
 				if ft >= 0 && !reach[ft] {
 					reach[ft] = true
@@ -846,6 +968,11 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		}
 	}
 	let mut reachesSink = []bool{false}.Repeat(nLoc)
+	for i in 0..f.Params {
+		if i < f.MutArgs.Len() && f.MutArgs[i] {
+			reachesSink[i] = true
+		}
+	}
 	for pc in 0..nCode {
 		if !reach[pc] {
 			continue
@@ -855,7 +982,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < nLoc {
 			defined[ins.D] = true
 		}
-		if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+		if isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc {
 			defined[ins.C] = true
 		}
 		if op == mir.ORet && ins.A >= 0 {
@@ -880,8 +1007,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		for pc >= 0 {
 			if reach[pc] {
 				let ins = f.Code[pc]
-				let op = ins.Op
-				let writesSink = (ins.D >= 0 && ins.D < nLoc && reachesSink[ins.D]) || (op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc && reachesSink[ins.C])
+				let writesSink = (ins.D >= 0 && ins.D < nLoc && reachesSink[ins.D]) || (isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc && reachesSink[ins.C])
 				if writesSink {
 					for r in insReads(ins) {
 						if r >= 0 && r < nLoc && !reachesSink[r] {
@@ -968,7 +1094,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 				if pc+1 < nCode {
 					outB = bitOr(outB, liveIn[pc+1])
 				}
-				if op == mir.OCall && ins.B >= 0 {
+				if isFallibleCall(ins) {
 					outB = bitOr(outB, liveIn[at[ins.B]])
 				}
 			}
@@ -976,7 +1102,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 			if op != mir.OLabel && !isTerminator(op) && op != mir.OSetField && op != mir.OSetIndex && ins.D >= 0 && ins.D < nLoc {
 				inB = bitClear(inB, ins.D)
 			}
-			if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+			if isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc {
 				inB = bitClear(inB, ins.C)
 			}
 			for r in insReads(ins) {
@@ -995,7 +1121,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 
 	let mut across = 0
 	for pc in 0..nCode {
-		if !reach[pc] || f.Code[pc].Op != mir.OCall {
+		if !reach[pc] || !isCallOp(f.Code[pc].Op) {
 			continue
 		}
 		let ins = f.Code[pc]

@@ -1,0 +1,609 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// RefCell, RefElems, RefIface and RefMap are ErgoTypeRef.kind values
+// matching compiler/nativert/ergo_rt.h.
+let RefCell uint32 = uint32(0)
+
+// RefElems marks a slice/box cell whose payload holds elements of type elem.
+let RefElems uint32 = uint32(1)
+
+// RefIface marks a two-word interface value {ErgoTypeDesc*, box*}.
+let RefIface uint32 = uint32(2)
+
+// RefMap marks an ErgoMap pointer.
+let RefMap uint32 = uint32(3)
+
+// ErgoTypeDescSize is sizeof(ErgoTypeDesc) in compiler/nativert/ergo_rt.h.
+let ErgoTypeDescSize uint64 = uint64(56)
+
+// ErgoTypeRefSize is sizeof(ErgoTypeRef) in compiler/nativert/ergo_rt.h.
+let ErgoTypeRefSize uint32 = uint32(16)
+
+// kindIface is the MIR kind for a 16-byte interface value {desc*, box*}
+// until mir.KIface lands.
+let kindIface uint8 = uint8(14)
+
+// TypeRef is one counted word inside a value of a MIR type: its byte
+// offset, its ErgoTypeRef kind (RefCell..RefMap), and for RefElems the
+// element's MIR type index (-1 otherwise).
+type TypeRef { Off uint32, Kind uint32, ElemTy int }
+
+func tdHex64(v uint64) string {
+	let digits = "0123456789abcdef"
+	let mut out = []byte{}
+	let mut sh = 60
+	for sh >= 0 {
+		let d = int((v >> uint64(sh)) & uint64(0xf))
+		out = out.Append(digits[d])
+		sh = sh - 4
+	}
+	out.Text()
+}
+
+func tdPutU32(bs []byte, v uint32) []byte {
+	let mut out = bs
+	out = out.Append(byte(v & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
+	out
+}
+
+func tdPutU64(bs []byte, v uint64) []byte {
+	let mut out = bs
+	out = tdPutU32(out, uint32(v&uint64(0xffffffff)))
+	out = tdPutU32(out, uint32(v>>uint64(32)))
+	out
+}
+
+func tdFindSym(o objfmt.Object, name string) int {
+	for i in 0..o.SymNameID.Len() {
+		if o.SymSec[i] != objfmt.SecUndef && o.SymName(uint32(i)) == name {
+			return i
+		}
+	}
+	-1
+}
+
+func tdIsIface(lt mir.Type) bool {
+	lt.Kind == kindIface || (lt.Kind == mir.KCap && lt.Size == 16)
+}
+
+func tdHasInt(xs []int, v int) bool {
+	for x in xs {
+		if x == v {
+			return true
+		}
+	}
+	false
+}
+
+func tdRefBytes(kind uint32) uint32 {
+	if kind == RefIface { uint32(16) } else { uint32(8) }
+}
+
+func tdHasRef(rs []TypeRef, target TypeRef) bool {
+	for r in rs {
+		if r.Off == target.Off && r.Kind == target.Kind && r.ElemTy == target.ElemTy {
+			return true
+		}
+	}
+	false
+}
+
+func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k == mir.KString {
+		return []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}
+	}
+	if k == mir.KSlice {
+		return []TypeRef{TypeRef{Off: baseOff, Kind: RefElems, ElemTy: lt.Elem}}
+	}
+	if k == mir.KMap {
+		return []TypeRef{TypeRef{Off: baseOff, Kind: RefMap, ElemTy: -1}}
+	}
+	if tdIsIface(lt) {
+		return []TypeRef{TypeRef{Off: baseOff, Kind: RefIface, ElemTy: -1}}
+	}
+	if k == mir.KFunc || k == mir.KCap {
+		return refuse(c, "typedesc", "counted \(lt.Name) (kind \(k)) has no runtime descriptor ref kind yet")
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if tdHasInt(seen, ty) {
+			return refuse(c, "typedesc", "inline recursive type \(lt.Name)")
+		}
+		let nextSeen = seen.Append(ty)
+		let mut out = []TypeRef{}
+		for f in lt.Fields {
+			let sub = try tdCollectRefs(c, f.T, baseOff+uint32(f.Off), nextSeen)
+			out = out.Concat(sub)
+		}
+		return out
+	}
+	if k == mir.KUnion {
+		if !lt.Desc.Drop {
+			return []TypeRef{}
+		}
+		if tdHasInt(seen, ty) {
+			return refuse(c, "typedesc", "inline recursive union \(lt.Name)")
+		}
+		let nextSeen = seen.Append(ty)
+		let payOff = baseOff + uint32(lt.PayloadOff)
+		let mut perVar = [][]TypeRef{}
+		let mut merged = []TypeRef{}
+		for v in lt.Variants {
+			let vr = try tdCollectRefs(c, v, payOff, nextSeen)
+			perVar = perVar.Append(vr)
+			for r in vr {
+				if !tdHasRef(merged, r) {
+					merged = merged.Append(r)
+				}
+			}
+		}
+		// A fixed-offset ref table on a union is sound iff every variant either
+		// carries the exact same ref at r.Off or ends before r.Off (so emitVariant
+		// leaves the ref word(s) zero / NULL, which runtime drop/dup/share skip).
+		for r in merged {
+			for vi, v in lt.Variants {
+				if tdHasRef(perVar[vi], r) {
+					continue
+				}
+				let vt = c.P.Types.Types[v]
+				let vEnd = payOff + uint32(vt.Size)
+				if vEnd > r.Off {
+					return refuse(c, "typedesc", "counted union \(lt.Name) has overlapping non-ref payload in variant \(vt.Name) at offset \(r.Off)")
+				}
+			}
+		}
+		return merged
+	}
+	[]TypeRef{}
+}
+
+// TypeDescRefs computes the flat list of ErgoTypeRef entries for MIR type ty.
+func TypeDescRefs(c Ctx, ty int) []TypeRef fails NotEmitted {
+	try tdCollectRefs(c, ty, uint32(0), []int{})
+}
+
+func tdIsComparable(t mir.Table, ty int, seen []int) bool {
+	if tdHasInt(seen, ty) {
+		return false
+	}
+	let lt = t.Types[ty]
+	let k = lt.Kind
+	if k == mir.KUnit || k == mir.KBool || k == mir.KInt || k == mir.KUint || k == mir.KFloat || k == mir.KString {
+		return true
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let next = seen.Append(ty)
+		for f in lt.Fields {
+			if !tdIsComparable(t, f.T, next) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KUnion {
+		let next = seen.Append(ty)
+		for v in lt.Variants {
+			if !tdIsComparable(t, v, next) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+func tdNeedsHashEq(t mir.Table, ty int, seen []int) bool {
+	if tdHasInt(seen, ty) {
+		return false
+	}
+	let lt = t.Types[ty]
+	let k = lt.Kind
+	if k == mir.KString || k == mir.KFloat || k == mir.KUnion {
+		return true
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let next = seen.Append(ty)
+		let mut prev = 0
+		for f in lt.Fields {
+			if f.Off > prev {
+				return true
+			}
+			let ft = t.Types[f.T]
+			if tdNeedsHashEq(t, f.T, next) {
+				return true
+			}
+			prev = f.Off + ft.Size
+		}
+		return prev < lt.Size
+	}
+	false
+}
+
+// TypeDescName returns the weak symbol name "ergo.desc.<hex>" for MIR type ty.
+func TypeDescName(t mir.Table, ty int) string {
+	"ergo.desc." + tdHex64(t.Types[ty].Desc.Hash)
+}
+
+func tdRuntimeSym(lt mir.Type) string {
+	if lt.Kind == mir.KInt && lt.Size == 8 {
+		return "ergo_desc_int64"
+	}
+	if lt.Kind == mir.KUint && lt.Size == 1 {
+		return "ergo_desc_uint8"
+	}
+	if lt.Kind == mir.KBool {
+		return "ergo_desc_bool"
+	}
+	if lt.Kind == mir.KFloat && lt.Size == 8 {
+		return "ergo_desc_float64"
+	}
+	if lt.Kind == mir.KString {
+		return "ergo_desc_string"
+	}
+	""
+}
+
+func tdHasRelocAt(o objfmt.Object, sec uint32, off uint32) bool {
+	for i in 0..o.RelocSec.Len() {
+		if o.RelocSec[i] == sec && o.RelocOff[i] == off {
+			return true
+		}
+	}
+	false
+}
+
+func tdEmitMethodsTable(c mut Ctx, methods []uint32) uint32 {
+	let mut bs = []byte{}
+	for _ in methods {
+		bs = tdPutU64(bs, uint64(0))
+	}
+	let off = c.Obj.AppendDataBytes(bs, uint32(8))
+	let sym = c.Obj.AddLocalData(".L.meths.\(off)", uint64(off), uint64(bs.Len()))
+	for i, fnSym in methods {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(8*i), Kind: objfmt.RelocAbs64, Sym: fnSym, Addend: uint64(0)})
+	}
+	sym
+}
+
+func tdEmitHashField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int) fails NotEmitted {
+	let ft = c.P.Types.Types[fTy]
+	if ft.Size == 0 {
+		return
+	}
+	let fDesc = try TypeDescSym(c, fTy)
+	let fp = c.regs.frame
+	let hashSym = c.Obj.EnsureUndefSym("ergo_desc_hash")
+	if ft.Kind == mir.KFloat {
+		let t0 = scratch(*c, 0)
+		let t1 = scratch(*c, 1)
+		let normDone = e.Label()
+		e.Load(c.regs.args[1], fp, -8, 8, false)
+		e.Load(t0, c.regs.args[1], off, ft.Size, false)
+		let magMask = if ft.Size == 8 { uint64(0x7fffffffffffffff) } else { uint64(0x7fffffff) }
+		e.Move(t1, t0)
+		e.MoveImm(c.regs.args[0], magMask)
+		e.Arith(objfmt.ArithAnd, t1, c.regs.args[0])
+		e.CompareImm(t1, 0)
+		e.JumpIf(objfmt.CondNe, normDone)
+		e.MoveImm(t0, uint64(0))
+		e.Place(normDone)
+		e.Store(t0, fp, -24, 8)
+		e.AddrSym(c.regs.args[0], fDesc, uint64(0))
+		e.AddrOf(c.regs.args[1], fp, -24)
+		e.Load(c.regs.args[2], fp, -16, 8, false)
+		e.Call(hashSym)
+		e.Store(c.regs.rets[0], fp, -16, 8)
+		return
+	}
+	e.AddrSym(c.regs.args[0], fDesc, uint64(0))
+	e.Load(c.regs.args[1], fp, -8, 8, false)
+	if off > 0 {
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], off)
+	}
+	e.Load(c.regs.args[2], fp, -16, 8, false)
+	e.Call(hashSym)
+	e.Store(c.regs.rets[0], fp, -16, 8)
+}
+
+func tdEmitHashFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	a.Enter(uint32(32))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	a.Store(c.regs.args[1], fp, -16, 8)
+	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
+		for f in lt.Fields {
+			try tdEmitHashField(c, &a, f.T, f.Off)
+		}
+	} else if lt.Kind == mir.KUnion {
+		let u8Desc = c.Obj.EnsureUndefSym("ergo_desc_uint8")
+		let hashSym = c.Obj.EnsureUndefSym("ergo_desc_hash")
+		a.AddrSym(c.regs.args[0], u8Desc, uint64(0))
+		a.Load(c.regs.args[1], fp, -8, 8, false)
+		a.Load(c.regs.args[2], fp, -16, 8, false)
+		a.Call(hashSym)
+		a.Store(c.regs.rets[0], fp, -16, 8)
+		let uDone = a.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			if c.P.Types.Types[vTy].Size == 0 {
+				continue
+			}
+			let nextV = a.Label()
+			a.Load(t0, fp, -8, 8, false)
+			a.Load(t0, t0, 0, 1, false)
+			a.CompareImm(t0, vi)
+			a.JumpIf(objfmt.CondNe, nextV)
+			try tdEmitHashField(c, &a, vTy, lt.PayloadOff)
+			a.Jump(uDone)
+			a.Place(nextV)
+		}
+		a.Place(uDone)
+	}
+	a.Load(c.regs.rets[0], fp, -16, 8, false)
+	a.Leave(uint32(32))
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.hash." + hex, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(c, &a, sym)
+	sym
+}
+
+func tdEmitEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, retFalse uint32) fails NotEmitted {
+	let ft = c.P.Types.Types[fTy]
+	if ft.Size == 0 {
+		return
+	}
+	let fp = c.regs.frame
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	if ft.Kind == mir.KBool || ft.Kind == mir.KInt || ft.Kind == mir.KUint {
+		e.Load(c.regs.args[0], fp, -8, 8, false)
+		e.Load(c.regs.args[1], fp, -16, 8, false)
+		e.Load(t0, c.regs.args[0], off, ft.Size, false)
+		e.Load(t1, c.regs.args[1], off, ft.Size, false)
+		e.Compare(t0, t1)
+		e.JumpIf(objfmt.CondNe, retFalse)
+		return
+	}
+	if ft.Kind == mir.KFloat {
+		let dbl = ft.Size == 8
+		e.Load(c.regs.args[0], fp, -8, 8, false)
+		e.Load(c.regs.args[1], fp, -16, 8, false)
+		e.Load(t0, c.regs.args[0], off, ft.Size, false)
+		e.Load(t1, c.regs.args[1], off, ft.Size, false)
+		e.FloatFromBits(uint8(0), t0, dbl)
+		e.FloatFromBits(uint8(1), t1, dbl)
+		e.FloatJumpIf(objfmt.CondNe, uint8(0), uint8(1), dbl, retFalse)
+		return
+	}
+	let fDesc = try TypeDescSym(c, fTy)
+	e.AddrSym(c.regs.args[0], fDesc, uint64(0))
+	e.Load(c.regs.args[1], fp, -8, 8, false)
+	e.Load(c.regs.args[2], fp, -16, 8, false)
+	if off > 0 {
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], off)
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[2], off)
+	}
+	e.Call(c.Obj.EnsureUndefSym("ergo_desc_equal"))
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, retFalse)
+}
+
+func tdEmitEqFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	let retFalse = a.Label()
+	a.Enter(uint32(32))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	a.Store(c.regs.args[1], fp, -16, 8)
+	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
+		for f in lt.Fields {
+			try tdEmitEqField(c, &a, f.T, f.Off, retFalse)
+		}
+	} else if lt.Kind == mir.KUnion {
+		let t0 = scratch(*c, 0)
+		let t1 = scratch(*c, 1)
+		a.Load(c.regs.args[0], fp, -8, 8, false)
+		a.Load(c.regs.args[1], fp, -16, 8, false)
+		a.Load(t0, c.regs.args[0], 0, 1, false)
+		a.Load(t1, c.regs.args[1], 0, 1, false)
+		a.Compare(t0, t1)
+		a.JumpIf(objfmt.CondNe, retFalse)
+		let uDone = a.Label()
+		for vi, vTy in lt.Variants {
+			if c.P.Types.Types[vTy].Size == 0 {
+				continue
+			}
+			let nextV = a.Label()
+			a.Load(t0, fp, -8, 8, false)
+			a.Load(t0, t0, 0, 1, false)
+			a.CompareImm(t0, vi)
+			a.JumpIf(objfmt.CondNe, nextV)
+			try tdEmitEqField(c, &a, vTy, lt.PayloadOff, retFalse)
+			a.Jump(uDone)
+			a.Place(nextV)
+		}
+		a.Place(uDone)
+	}
+	a.MoveImm(c.regs.rets[0], uint64(1))
+	a.Leave(uint32(32))
+	a.Place(retFalse)
+	a.MoveImm(c.regs.rets[0], uint64(0))
+	a.Leave(uint32(32))
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.eq." + hex, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(c, &a, sym)
+	sym
+}
+
+// TypeDescSym emits (once per object) and returns the symbol ID of the
+// ErgoTypeDesc for MIR type ty. Built-in runtime descriptors
+// (ergo_desc_int64/uint8/bool/float64/string) are referenced as externs;
+// all other types emit a weak ergo.desc.<hex> record matching
+// compiler/nativert/ergo_rt.h.
+func TypeDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
+	try TypeDescSymWithMethods(c, ty, []uint32{})
+}
+
+// TypeDescSymWithMethods emits (or upgrades) the weak ErgoTypeDesc for
+// MIR type ty with an optional interface method table (methods[i] is the
+// function symbol for method slot i).
+func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails NotEmitted {
+	if ty < 0 || ty >= c.P.Types.Types.Len() {
+		return refuse(*c, "typedesc", "type index \(ty) out of range")
+	}
+	let lt = c.P.Types.Types[ty]
+	if methods.Len() == 0 {
+		let rt = tdRuntimeSym(lt)
+		if rt != "" {
+			return c.Obj.EnsureUndefSym(rt)
+		}
+	}
+	let hex = tdHex64(lt.Desc.Hash)
+	let name = "ergo.desc." + hex
+	let prev = tdFindSym(c.Obj, name)
+	if prev >= 0 {
+		let sym = uint32(prev)
+		if methods.Len() > 0 {
+			let curSec = c.Obj.SymSec[prev]
+			let mut curOff = uint32(c.Obj.SymValue[prev])
+			if curSec == objfmt.SecRodata {
+				let raw = c.Obj.Rodata[int(curOff) : int(curOff)+int(ErgoTypeDescSize)]
+				curOff = c.Obj.AppendDataBytes(raw, uint32(8))
+				c.Obj.SymSec[prev] = objfmt.SecData
+				c.Obj.SymValue[prev] = uint64(curOff)
+			}
+			if !tdHasRelocAt(c.Obj, objfmt.SecData, curOff+uint32(48)) {
+				let mSym = tdEmitMethodsTable(c, methods)
+				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: curOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: mSym, Addend: uint64(0)})
+			}
+		}
+		return sym
+	}
+	// Reserve the weak symbol before recursing into element/field descriptors
+	// so recursive types (e.g. Node holding []Node) terminate cleanly.
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})
+	let refs = try TypeDescRefs(*c, ty)
+	let mut elemSyms = []uint32{}
+	for r in refs {
+		if r.Kind == RefElems {
+			elemSyms = elemSyms.Append(try TypeDescSym(c, r.ElemTy))
+		} else {
+			elemSyms = elemSyms.Append(uint32(0))
+		}
+	}
+	let mut hashSym = -1
+	let mut eqSym = -1
+	if tdIsComparable(c.P.Types, ty, []int{}) && tdNeedsHashEq(c.P.Types, ty, []int{}) {
+		hashSym = int(try tdEmitHashFn(c, ty, hex))
+		eqSym = int(try tdEmitEqFn(c, ty, hex))
+	}
+	let mut body = []byte{}
+	body = tdPutU64(body, lt.Desc.Hash)
+	body = tdPutU32(body, uint32(lt.Size))
+	body = tdPutU32(body, uint32(lt.Align))
+	body = tdPutU32(body, uint32(refs.Len()))
+	body = tdPutU32(body, uint32(0))
+	body = tdPutU64(body, uint64(0))
+	body = tdPutU64(body, uint64(0))
+	body = tdPutU64(body, uint64(0))
+	body = tdPutU64(body, uint64(0))
+	let hasRelocs = refs.Len() > 0 || hashSym >= 0 || eqSym >= 0 || methods.Len() > 0
+	if !hasRelocs {
+		let off = c.Obj.AppendRodataBytes(body, uint32(8))
+		c.Obj.SymSec[int(sym)] = objfmt.SecRodata
+		c.Obj.SymValue[int(sym)] = uint64(off)
+		return sym
+	}
+	let mut refsSym = uint32(0)
+	if refs.Len() > 0 {
+		let mut refBytes = []byte{}
+		for r in refs {
+			refBytes = tdPutU32(refBytes, r.Off)
+			refBytes = tdPutU32(refBytes, r.Kind)
+			refBytes = tdPutU64(refBytes, uint64(0))
+		}
+		let refsOff = c.Obj.AppendDataBytes(refBytes, uint32(8))
+		refsSym = c.Obj.AddLocalData(".L.refs.\(refsOff)", uint64(refsOff), uint64(refBytes.Len()))
+		for i, r in refs {
+			if r.Kind == RefElems {
+				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})
+			}
+		}
+	}
+	let mut methSym = uint32(0)
+	if methods.Len() > 0 {
+		methSym = tdEmitMethodsTable(c, methods)
+	}
+	let descOff = c.Obj.AppendDataBytes(body, uint32(8))
+	c.Obj.SymSec[int(sym)] = objfmt.SecData
+	c.Obj.SymValue[int(sym)] = uint64(descOff)
+	if refs.Len() > 0 {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(24), Kind: objfmt.RelocAbs64, Sym: refsSym, Addend: uint64(0)})
+	}
+	if hashSym >= 0 {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(32), Kind: objfmt.RelocAbs64, Sym: uint32(hashSym), Addend: uint64(0)})
+	}
+	if eqSym >= 0 {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(40), Kind: objfmt.RelocAbs64, Sym: uint32(eqSym), Addend: uint64(0)})
+	}
+	if methods.Len() > 0 {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: methSym, Addend: uint64(0)})
+	}
+	sym
+}
+
+func tdReadU32(bs []byte, off int) uint32 {
+	uint32(bs[off]) | (uint32(bs[off+1]) << uint32(8)) | (uint32(bs[off+2]) << uint32(16)) | (uint32(bs[off+3]) << uint32(24))
+}
+
+// TypeDescLayoutMatchesRuntime: emitted descriptors for scalars, slices,
+// maps, padded records, unions and recursive records match ErgoTypeDesc's
+// 56-byte ABI layout, attach hash/equal when padded or string-bearing,
+// and refuse overlapping counted unions.
+law TypeDescLayoutMatchesRuntime() {
+	let mut t = mir.NewTable()
+	let i16 = mir.Int(&t, 2, true)
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let mapStrSl = mir.MapOf(&t, mir.TString, slInt)
+	let padded = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Padded", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "F", T: mir.TBool, Off: 0}, mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Padded"})
+	let nodeIdx = mir.Reserve(&t, "p.Node")
+	let slNode = mir.SliceOf(&t, nodeIdx)
+	mir.Fill(&t, nodeIdx, mir.Type{Kind: mir.KRecord, Name: "Node", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}, mir.Field{Name: "Kids", T: slNode, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Node"})
+	let vInt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VInt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VInt"})
+	let vStr = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "VStr", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.VStr"})
+	let badUnion = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "BadU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vInt, vStr}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.BadU"})
+	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let sI16 = TypeDescSym(&c, i16) catch { case NotEmitted: return false }
+	let sSlStr = TypeDescSym(&c, slStr) catch { case NotEmitted: return false }
+	let sMap = TypeDescSym(&c, mapStrSl) catch { case NotEmitted: return false }
+	let sPad = TypeDescSym(&c, padded) catch { case NotEmitted: return false }
+	let sNode = TypeDescSym(&c, nodeIdx) catch { case NotEmitted: return false }
+	let mut badRefused = false
+	let _ = TypeDescSym(&c, badUnion) catch {
+	case NotEmitted:
+		badRefused = true
+		uint32(0)
+	}
+	let i16Off = int(c.Obj.SymValue[int(sI16)])
+	let padOff = int(c.Obj.SymValue[int(sPad)])
+	let mapOff = int(c.Obj.SymValue[int(sMap)])
+	let slOff = int(c.Obj.SymValue[int(sSlStr)])
+	objfmt.ValidateObject(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let i16Ok = c.Obj.SymSec[int(sI16)] == objfmt.SecRodata && c.Obj.SymBind[int(sI16)] == objfmt.BindWeak && tdReadU32(c.Obj.Rodata, i16Off+8) == uint32(2) && tdReadU32(c.Obj.Rodata, i16Off+16) == uint32(0)
+	let slOk = c.Obj.SymSec[int(sSlStr)] == objfmt.SecData && tdReadU32(c.Obj.Data, slOff+8) == uint32(24) && tdReadU32(c.Obj.Data, slOff+16) == uint32(1)
+	let mapOk = c.Obj.SymSec[int(sMap)] == objfmt.SecData && tdReadU32(c.Obj.Data, mapOff+8) == uint32(8) && tdReadU32(c.Obj.Data, mapOff+16) == uint32(1)
+	let padOk = c.Obj.SymSec[int(sPad)] == objfmt.SecData && tdReadU32(c.Obj.Data, padOff+8) == uint32(24) && tdReadU32(c.Obj.Data, padOff+16) == uint32(1) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+24)) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+32)) && tdHasRelocAt(c.Obj, objfmt.SecData, uint32(padOff+40))
+	let nodeOk = c.Obj.SymSec[int(sNode)] == objfmt.SecData && c.Obj.SymBind[int(sNode)] == objfmt.BindWeak
+	i16Ok && slOk && mapOk && padOk && nodeOk && badRefused
+}

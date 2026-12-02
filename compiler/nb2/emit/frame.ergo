@@ -58,19 +58,8 @@ func words(size int) int {
 // widthOf is the bytes of word w of a value of size bytes.
 func widthOf(size int, w int) int { if size == 16 { 8 } else { size } }
 
-// arrive stores the function's parameters, which arrive in the argument
-// registers in order, into their homes.
+// arrive stores the function's parameters, which arrive by the internal
+// call convention (call.ergo), into their homes.
 func arrive[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmitted {
-	let mut r = 0
-	for v in 0..f.Params {
-		let lt = typeOf(*c, v)
-		let n = words(lt.Size)
-		if n < 0 || r+n > c.regs.args.Len() {
-			return refuse(*c, "param", "a parameter of \(lt.Size) bytes past the registers (the call ABI, E3)")
-		}
-		for w in 0..n {
-			storeFrom(*c, e, v, 8*w, c.regs.args[r], widthOf(lt.Size, w))
-			r = r + 1
-		}
-	}
+	try arriveParams(c, e, f)
 }

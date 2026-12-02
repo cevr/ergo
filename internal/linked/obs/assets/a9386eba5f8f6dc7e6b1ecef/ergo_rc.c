@@ -44,35 +44,41 @@ void *ergo_rc_dup(void *p) {
 
 /* A wide block's header sits 16 bytes into its mapping; ergo_free takes
    it there (ergo_rt.h, the allocator). */
-void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
+bool ergo_rc_release(void *p) {
     if (p == NULL) {
-        return;
+        return false;
     }
     ErgoRCHeader *hdr = rc_hdr_mut(p);
     if ((hdr->flags & ERGO_RC_FLAG_STATIC) != 0) {
-        return;
+        return false;
     }
-    bool free_now = false;
     if ((hdr->flags & ERGO_RC_FLAG_SHARED) != 0) {
         uint32_t prev = atomic_fetch_sub_explicit(&hdr->rc, 1u, memory_order_release);
         if (prev == 1u) {
             atomic_thread_fence(memory_order_acquire);
-            free_now = true;
+            return true;
         }
-    } else {
-        RC_CHECK(hdr, "drop");
-        uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
-        if (cur <= 1u) {
-            free_now = true;
-        } else {
-            atomic_store_explicit(&hdr->rc, cur - 1u, memory_order_relaxed);
-        }
+        return false;
     }
-    if (free_now) {
+    RC_CHECK(hdr, "drop");
+    uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
+    if (cur <= 1u) {
+        return true;
+    }
+    atomic_store_explicit(&hdr->rc, cur - 1u, memory_order_relaxed);
+    return false;
+}
+
+void ergo_rc_free(void *p) {
+    ergo_free(RC_BASE(rc_hdr_mut(p)));
+}
+
+void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
+    if (ergo_rc_release(p)) {
         if (drop_fn != NULL) {
             drop_fn(p);
         }
-        ergo_free(RC_BASE(hdr));
+        ergo_rc_free(p);
     }
 }
 

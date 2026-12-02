@@ -1,0 +1,837 @@
+import compiler/check/facts
+import compiler/nb2/interp
+import compiler/nb2/mir
+import option
+import slices
+import strconv
+import strings
+
+// MaxTypeSize is the spec's cap on a single finite type's domain size.
+let MaxTypeSize = 256
+
+// MaxCases is the spec's cap on an exhaustive finite Cartesian product.
+let MaxCases = 4096
+
+// DefaultSeededCases is the default number of deterministic seeded cases per
+// non-finite law.
+let DefaultSeededCases = 32
+
+// InputPlan is the concrete sequence of argument tuples to execute a law over,
+// and whether the domain was enumerated exhaustively.
+type InputPlan {
+	Exhaustive bool,
+	Cases      [][]interp.V,
+}
+
+type rng { state uint64 }
+
+let splitMixGamma uint64 = 0x9e3779b97f4a7c15
+let splitMixMul1 uint64 = 0xbf58476d1ce4e5b9
+let splitMixMul2 uint64 = 0x94d049bb133111eb
+let maxNegMag uint64 = 9223372036854775808
+let maxU64Val uint64 = 18446744073709551615
+
+func newRng(seed uint64, label string) rng {
+	let mut s = seed ^ splitMixGamma
+	for i in 0..label.Len() {
+		s = s*uint64(31) + uint64(label[i])
+	}
+	rng{state: s}
+}
+
+func nextU64(r mut rng) uint64 {
+	r.state = r.state + splitMixGamma
+	let mut z = r.state
+	z = (z ^ (z >> uint64(30))) * splitMixMul1
+	z = (z ^ (z >> uint64(27))) * splitMixMul2
+	z ^ (z >> uint64(31))
+}
+
+func nextIntn(r mut rng, n int) int {
+	if n <= 1 {
+		return 0
+	}
+	int(nextU64(r) % uint64(n))
+}
+
+func unitV() interp.V {
+	interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{}}
+}
+
+func boolVal(b bool) interp.V {
+	interp.IntV(if b { 1 } else { 0 })
+}
+
+func floatVal(f float64) interp.V {
+	interp.V{..unitV(), F: f}
+}
+
+func strVal(s string) interp.V {
+	interp.V{..unitV(), S: s}
+}
+
+func wrapInt(t mir.Type, n int) int {
+	if t.Kind == mir.KBool {
+		return n & 1
+	}
+	if t.Width >= 8 {
+		return n
+	}
+	let bitsN = t.Width * 8
+	let mask = (1 << bitsN) - 1
+	let v = n & mask
+	if t.Kind == mir.KInt && v >= (1<<(bitsN-1)) {
+		return v - (1 << bitsN)
+	}
+	v
+}
+
+func spanIntVal(n facts.Num) (int, bool) {
+	match n {
+	case facts.At as a:
+		if a.Neg {
+			if a.Mag > uint64(9223372036854775807) {
+				if a.Mag == maxNegMag {
+					return (-9223372036854775807 - 1, true)
+				}
+				return (0, false)
+			}
+			return (0 - int(a.Mag), true)
+		}
+		return (int(a.Mag), true)
+	case _:
+		return (0, false)
+	}
+}
+
+func enumRefinedInts(t mir.Type, r facts.Refinement) option.Option[[]interp.V] {
+	if r.Len || r.Spans.Len() == 0 {
+		return option.None
+	}
+	let mut out = []interp.V{}
+	for sp in r.Spans {
+		let (lo, okLo) = spanIntVal(sp.Lo)
+		let (hi, okHi) = spanIntVal(sp.Hi)
+		if !okLo || !okHi {
+			return option.None
+		}
+		if t.Kind == mir.KUint && t.Width == 8 {
+			let ulo = uint64(lo)
+			let uhi = uint64(hi)
+			if uhi < ulo || uhi-ulo >= uint64(MaxTypeSize) {
+				return option.None
+			}
+			let cnt = int(uhi-ulo) + 1
+			if out.Len()+cnt > MaxTypeSize {
+				return option.None
+			}
+			for j in 0..cnt {
+				out = out.Append(interp.IntV(int(ulo + uint64(j))))
+			}
+		} else {
+			if hi < lo {
+				continue
+			}
+			let diff = uint64(hi) - uint64(lo)
+			if diff >= uint64(MaxTypeSize) {
+				return option.None
+			}
+			let cnt = int(diff) + 1
+			if out.Len()+cnt > MaxTypeSize {
+				return option.None
+			}
+			for j in 0..cnt {
+				out = out.Append(interp.IntV(wrapInt(t, lo+j)))
+			}
+		}
+	}
+	option.Some{Value: out}
+}
+
+// FiniteValues returns every value of type ty when its finite domain fits
+// within MaxTypeSize (256), or None otherwise.
+func FiniteValues(tab mir.Table, refs Map[string, facts.Refinement], ty int, depth int) option.Option[[]interp.V] {
+	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
+		return option.None
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KUnit {
+		return option.Some{Value: []interp.V{unitV()}}
+	}
+	if k == mir.KBool {
+		return option.Some{Value: []interp.V{boolVal(false), boolVal(true)}}
+	}
+	if k == mir.KInt || k == mir.KUint {
+		match refs.Get(t.Key) {
+		case option.Some as rf:
+			return enumRefinedInts(t, rf.Value)
+		case option.None:
+		}
+		if t.Width == 1 {
+			let mut vals = []interp.V{}
+			if k == mir.KInt {
+				for v in -128..128 {
+					vals = vals.Append(interp.IntV(v))
+				}
+			} else {
+				for v in 0..256 {
+					vals = vals.Append(interp.IntV(v))
+				}
+			}
+			return option.Some{Value: vals}
+		}
+		return option.None
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if t.Fields.Len() == 0 {
+			return option.Some{Value: []interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
+		}
+		let mut perField = [][]interp.V{}
+		let mut prod = 1
+		for f in t.Fields {
+			match FiniteValues(tab, refs, f.T, depth-1) {
+			case option.Some as fv:
+				if fv.Value.Len() == 0 {
+					return option.Some{Value: []interp.V{}}
+				}
+				if prod > MaxTypeSize/fv.Value.Len() {
+					return option.None
+				}
+				prod = prod * fv.Value.Len()
+				perField = perField.Append(fv.Value)
+			case option.None:
+				return option.None
+			}
+		}
+		let mut acc = [][]interp.V{[]interp.V{}}
+		for fvals in perField {
+			let mut next = [][]interp.V{}
+			for cur in acc {
+				for v in fvals {
+					next = next.Append(cur.Append(v))
+				}
+			}
+			acc = next
+		}
+		let mut out = []interp.V{}
+		for fields in acc {
+			out = out.Append(interp.V{..unitV(), Xs: fields})
+		}
+		return option.Some{Value: out}
+	}
+	if k == mir.KUnion {
+		let mut out = []interp.V{}
+		for vi, vt in t.Variants {
+			match FiniteValues(tab, refs, vt, depth-1) {
+			case option.Some as vv:
+				if out.Len()+vv.Value.Len() > MaxTypeSize {
+					return option.None
+				}
+				for v in vv.Value {
+					out = out.Append(interp.V{..unitV(), N: vi, Xs: []interp.V{v}})
+				}
+			case option.None:
+				return option.None
+			}
+		}
+		return option.Some{Value: out}
+	}
+	option.None
+}
+
+func unsupportedParamCause(tab mir.Table, ty int, depth int) string {
+	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
+		return ""
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KFunc {
+		return "input: function parameter"
+	}
+	if k == mir.KCap {
+		return "input: capability parameter"
+	}
+	if k == mir.KParam {
+		return "input: generic type parameter"
+	}
+	if k == mir.KSlice {
+		return unsupportedParamCause(tab, t.Elem, depth-1)
+	}
+	if k == mir.KMap {
+		let c1 = unsupportedParamCause(tab, t.Elem, depth-1)
+		if c1 != "" {
+			return c1
+		}
+		return unsupportedParamCause(tab, t.Value, depth-1)
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for f in t.Fields {
+			let c = unsupportedParamCause(tab, f.T, depth-1)
+			if c != "" {
+				return c
+			}
+		}
+	}
+	if k == mir.KUnion {
+		for v in t.Variants {
+			let c = unsupportedParamCause(tab, v, depth-1)
+			if c != "" {
+				return c
+			}
+		}
+	}
+	""
+}
+
+func genSmallInt(r mut rng, bound int) int {
+	let v = nextIntn(r, 2*bound+1)
+	if v%2 == 1 {
+		return (0 - (v + 1)) / 2
+	}
+	v / 2
+}
+
+func drawRefinedInt(r mut rng, t mir.Type, rf facts.Refinement) int {
+	if rf.Spans.Len() == 0 {
+		return 0
+	}
+	let sp = rf.Spans[nextIntn(r, rf.Spans.Len())]
+	let (lo, okLo) = spanIntVal(sp.Lo)
+	let (hi, okHi) = spanIntVal(sp.Hi)
+	if !okLo || !okHi {
+		return 0
+	}
+	let mode = nextIntn(r, 5)
+	if mode == 0 {
+		return wrapInt(t, lo)
+	}
+	if mode == 1 {
+		return wrapInt(t, hi)
+	}
+	if t.Kind == mir.KUint && t.Width == 8 {
+		let ulo = uint64(lo)
+		let uhi = uint64(hi)
+		if uhi <= ulo {
+			return int(ulo)
+		}
+		let span = uhi - ulo
+		if span == maxU64Val {
+			return int(nextU64(r))
+		}
+		return int(ulo + (nextU64(r) % (span + uint64(1))))
+	}
+	if hi <= lo {
+		return wrapInt(t, lo)
+	}
+	let span = uint64(hi) - uint64(lo)
+	if span > uint64(1000000) {
+		let off = nextU64(r) % uint64(1000000)
+		return wrapInt(t, lo+int(off))
+	}
+	wrapInt(t, lo+int(nextU64(r)%(span+uint64(1))))
+}
+
+func drawLen(r mut rng, refs Map[string, facts.Refinement], key string, size int) int {
+	let capLen = if size < 6 { size } else { 6 }
+	match refs.Get(key) {
+	case option.Some as rf:
+		if rf.Value.Len && rf.Value.Spans.Len() > 0 {
+			let sp = rf.Value.Spans[nextIntn(r, rf.Value.Spans.Len())]
+			let (lo, okLo) = spanIntVal(sp.Lo)
+			let (hi, okHi) = spanIntVal(sp.Hi)
+			if okLo && okHi && hi >= lo {
+				let effLo = if lo < 0 { 0 } else { lo }
+				let effHi = if hi > effLo+capLen { effLo + capLen } else { hi }
+				if effHi <= effLo {
+					return effLo
+				}
+				return effLo + nextIntn(r, effHi-effLo+1)
+			}
+		}
+	case option.None:
+	}
+	nextIntn(r, capLen+1)
+}
+
+func drawInt(r mut rng, t mir.Type, caseIdx int) int {
+	if caseIdx == 0 {
+		return 0
+	}
+	if caseIdx == 1 {
+		return wrapInt(t, 1)
+	}
+	if caseIdx == 2 && t.Kind == mir.KInt {
+		return wrapInt(t, -1)
+	}
+	let k = nextIntn(r, 20)
+	let raw = if k < 10 {
+		genSmallInt(r, 12)
+	} else if k < 14 {
+		let edges = []int{0, 1, -1, 2, -2, 7, -7, 16, 31, 63, 64, 127, -128, 255, 256, 32767, -32768, 65535}
+		edges[nextIntn(r, edges.Len())]
+	} else if k < 17 {
+		genSmallInt(r, 10000)
+	} else {
+		int(nextU64(r))
+	}
+	if t.Kind == mir.KUint && raw < 0 && t.Width == 8 {
+		return int(uint64(0 - raw))
+	}
+	wrapInt(t, raw)
+}
+
+func drawFloat(r mut rng, caseIdx int) float64 {
+	if caseIdx == 0 {
+		return 0.0
+	}
+	if caseIdx == 1 {
+		return 1.0
+	}
+	if caseIdx == 2 {
+		return -1.0
+	}
+	if nextIntn(r, 2) == 0 {
+		return float64(genSmallInt(r, 10)) / 2.0
+	}
+	float64(genSmallInt(r, 1000)) / 16.0
+}
+
+func drawString(r mut rng, refs Map[string, facts.Refinement], key string, caseIdx int, size int) string {
+	let n = drawLen(r, refs, key, size)
+	if caseIdx == 0 && n == 0 {
+		return ""
+	}
+	let alphabet = "abcXYZ0129 _-.\n\t/:\"\\"
+	let mut out = strings.NewBuilder()
+	for _ in 0..n {
+		let idx = nextIntn(r, alphabet.Len())
+		out.WriteByte(alphabet[idx])
+	}
+	out.String()
+}
+
+func deepEqV(a interp.V, b interp.V) bool {
+	if a.N != b.N || a.F != b.F || a.S != b.S || a.Xs.Len() != b.Xs.Len() {
+		return false
+	}
+	for i, x in a.Xs {
+		if !deepEqV(x, b.Xs[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func mapPutVal(m interp.V, k interp.V, v interp.V) interp.V {
+	let entry = interp.V{..unitV(), Xs: []interp.V{k, v}}
+	for i, e in m.Xs {
+		if deepEqV(e.Xs[0], k) {
+			let mut out = slices.Clone(m.Xs)
+			out[i] = entry
+			return interp.V{..unitV(), Xs: out}
+		}
+	}
+	interp.V{..unitV(), Xs: m.Xs.Append(entry)}
+}
+
+func genVal(tab mir.Table, refs Map[string, facts.Refinement], r mut rng, ty int, caseIdx int, size int, depth int) interp.V {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return unitV()
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KUnit {
+		return unitV()
+	}
+	if k == mir.KBool {
+		if caseIdx == 0 {
+			return boolVal(false)
+		}
+		if caseIdx == 1 {
+			return boolVal(true)
+		}
+		return boolVal(nextIntn(r, 2) == 1)
+	}
+	if k == mir.KInt || k == mir.KUint {
+		match refs.Get(t.Key) {
+		case option.Some as rf:
+			if !rf.Value.Len {
+				return interp.IntV(drawRefinedInt(r, t, rf.Value))
+			}
+		case option.None:
+		}
+		return interp.IntV(drawInt(r, t, caseIdx))
+	}
+	if k == mir.KFloat {
+		return floatVal(drawFloat(r, caseIdx))
+	}
+	if k == mir.KString {
+		return strVal(drawString(r, refs, t.Key, caseIdx, size))
+	}
+	if k == mir.KSlice {
+		if depth <= 0 {
+			return interp.V{..unitV(), Xs: []interp.V{}}
+		}
+		let n = drawLen(r, refs, t.Key, size)
+		let mut xs = []interp.V{}
+		for _ in 0..n {
+			xs = xs.Append(genVal(tab, refs, r, t.Elem, caseIdx, size, depth-1))
+		}
+		return interp.V{..unitV(), Xs: xs}
+	}
+	if k == mir.KMap {
+		let mut m = interp.V{..unitV(), Xs: []interp.V{}}
+		if depth <= 0 {
+			return m
+		}
+		let n = drawLen(r, refs, t.Key, size)
+		for _ in 0..n {
+			let kv = genVal(tab, refs, r, t.Elem, caseIdx, size, depth-1)
+			let vv = genVal(tab, refs, r, t.Value, caseIdx, size, depth-1)
+			m = mapPutVal(m, kv, vv)
+		}
+		return m
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut fs = []interp.V{}
+		for f in t.Fields {
+			fs = fs.Append(genVal(tab, refs, r, f.T, caseIdx, size, depth-1))
+		}
+		return interp.V{..unitV(), Xs: fs}
+	}
+	if k == mir.KUnion {
+		if t.Variants.Len() == 0 {
+			return unitV()
+		}
+		let vi = if depth <= 0 { pickSmallestVariant(tab, t.Variants) } else { nextIntn(r, t.Variants.Len()) }
+		let pay = genVal(tab, refs, r, t.Variants[vi], caseIdx, size, depth-1)
+		return interp.V{..unitV(), N: vi, Xs: []interp.V{pay}}
+	}
+	unitV()
+}
+
+func pickSmallestVariant(tab mir.Table, variants []int) int {
+	let mut best = 0
+	let mut bestFields = 1000000
+	for i, vt in variants {
+		let n = tab.Types[vt].Fields.Len()
+		if n < bestFields {
+			bestFields = n
+			best = i
+		}
+	}
+	best
+}
+
+// PlanInputs builds an exhaustive finite input list when every parameter type
+// is finite within MaxTypeSize and the Cartesian product is at most MaxCases,
+// or seededCount deterministic seeded tuples otherwise. Returns a non-empty
+// refusal string when a parameter type cannot be generated.
+func PlanInputs(tab mir.Table, refs Map[string, facts.Refinement], label string, params []int, seed uint64, seededCount int) (InputPlan, string) {
+	for pt in params {
+		let bad = unsupportedParamCause(tab, pt, 8)
+		if bad != "" {
+			return (InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, bad)
+		}
+	}
+	if params.Len() == 0 {
+		return (InputPlan{Exhaustive: true, Cases: [][]interp.V{[]interp.V{}}}, "")
+	}
+	let mut finite = true
+	let mut perParam = [][]interp.V{}
+	let mut prod = 1
+	for pt in params {
+		match FiniteValues(tab, refs, pt, 6) {
+		case option.Some as fv:
+			if fv.Value.Len() == 0 {
+				return (InputPlan{Exhaustive: true, Cases: [][]interp.V{}}, "")
+			}
+			if prod > MaxCases/fv.Value.Len() {
+				finite = false
+				break
+			}
+			prod = prod * fv.Value.Len()
+			perParam = perParam.Append(fv.Value)
+		case option.None:
+			finite = false
+			break
+		}
+	}
+	if finite {
+		let mut acc = [][]interp.V{[]interp.V{}}
+		for pvals in perParam {
+			let mut next = [][]interp.V{}
+			for cur in acc {
+				for v in pvals {
+					next = next.Append(cur.Append(v))
+				}
+			}
+			acc = next
+		}
+		return (InputPlan{Exhaustive: true, Cases: acc}, "")
+	}
+	let n = if seededCount <= 0 { DefaultSeededCases } else { seededCount }
+	let mut r = newRng(seed, label)
+	let mut cases = [][]interp.V{}
+	for c in 0..n {
+		let sz = c / 4
+		let mut args = []interp.V{}
+		for pt in params {
+			args = args.Append(genVal(tab, refs, &r, pt, c, sz, 3))
+		}
+		cases = cases.Append(args)
+	}
+	(InputPlan{Exhaustive: false, Cases: cases}, "")
+}
+
+func inRefinement(t mir.Type, rf facts.Refinement, n int) bool {
+	if rf.Len {
+		return true
+	}
+	for sp in rf.Spans {
+		let (lo, okLo) = spanIntVal(sp.Lo)
+		let (hi, okHi) = spanIntVal(sp.Hi)
+		if !okLo || !okHi {
+			continue
+		}
+		if t.Kind == mir.KUint && t.Width == 8 {
+			if uint64(n) >= uint64(lo) && uint64(n) <= uint64(hi) {
+				return true
+			}
+		} else if n >= lo && n <= hi {
+			return true
+		}
+	}
+	false
+}
+
+func intCandidates(t mir.Type, refs Map[string, facts.Refinement], n int) []interp.V {
+	let mut cands = []int{}
+	if n != 0 {
+		cands = cands.Append(0)
+	}
+	if n < 0 && t.Kind == mir.KInt {
+		let pos = wrapInt(t, 0-n)
+		if pos > 0 {
+			cands = cands.Append(pos)
+		}
+	}
+	let half = if t.Kind == mir.KUint && t.Width == 8 { int(uint64(n) / uint64(2)) } else { n / 2 }
+	if half != n && half != 0 {
+		cands = cands.Append(half)
+	}
+	let step = if n > 0 { n - 1 } else if n < 0 { n + 1 } else { 0 }
+	if step != n && step != half && step != 0 {
+		cands = cands.Append(step)
+	}
+	let mut out = []interp.V{}
+	for c in cands {
+		let w = wrapInt(t, c)
+		match refs.Get(t.Key) {
+		case option.Some as rf:
+			if !inRefinement(t, rf.Value, w) {
+				continue
+			}
+		case option.None:
+		}
+		out = out.Append(interp.IntV(w))
+	}
+	out
+}
+
+func shrinkCandidates(tab mir.Table, refs Map[string, facts.Refinement], ty int, v interp.V) []interp.V {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return []interp.V{}
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KBool {
+		if v.N != 0 {
+			return []interp.V{boolVal(false)}
+		}
+		return []interp.V{}
+	}
+	if k == mir.KInt || k == mir.KUint {
+		return intCandidates(t, refs, v.N)
+	}
+	if k == mir.KFloat {
+		if v.F == 0.0 {
+			return []interp.V{}
+		}
+		return []interp.V{floatVal(0.0), floatVal(1.0), floatVal(-1.0)}
+	}
+	if k == mir.KString {
+		if v.S.Len() == 0 {
+			return []interp.V{}
+		}
+		let mut out = []interp.V{strVal("")}
+		if v.S.Len() > 1 {
+			out = out.Append(strVal(v.S[0 : v.S.Len()/2]))
+			out = out.Append(strVal(v.S[0 : v.S.Len()-1]))
+			out = out.Append(strVal(v.S[1:v.S.Len()]))
+		}
+		return out
+	}
+	if k == mir.KSlice {
+		if v.Xs.Len() == 0 {
+			return []interp.V{}
+		}
+		let mut out = []interp.V{interp.V{..unitV(), Xs: []interp.V{}}}
+		for i in 0..v.Xs.Len() {
+			let drop = v.Xs[0:i].Concat(v.Xs[i+1 : v.Xs.Len()])
+			out = out.Append(interp.V{..unitV(), Xs: drop})
+		}
+		return out
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut out = []interp.V{}
+		for i, f in t.Fields {
+			if i >= v.Xs.Len() {
+				break
+			}
+			for fc in shrinkCandidates(tab, refs, f.T, v.Xs[i]) {
+				let mut next = slices.Clone(v.Xs)
+				next[i] = fc
+				out = out.Append(interp.V{..unitV(), Xs: next})
+			}
+		}
+		return out
+	}
+	if k == mir.KUnion && v.N >= 0 && v.N < t.Variants.Len() && v.Xs.Len() > 0 {
+		let mut out = []interp.V{}
+		for pc in shrinkCandidates(tab, refs, t.Variants[v.N], v.Xs[0]) {
+			out = out.Append(interp.V{..unitV(), N: v.N, Xs: []interp.V{pc}})
+		}
+		return out
+	}
+	[]interp.V{}
+}
+
+// ShrinkInput greedily shrinks a failing argument tuple toward a smaller
+// failing tuple while preserving stillFails.
+func ShrinkInput(tab mir.Table, refs Map[string, facts.Refinement], params []int, failing []interp.V, stillFails func([]interp.V) bool) []interp.V {
+	let mut cur = slices.Clone(failing)
+	let mut steps = 0
+	for steps < 64 {
+		let mut improved = false
+		for i, pt in params {
+			if i >= cur.Len() {
+				break
+			}
+			for cand in shrinkCandidates(tab, refs, pt, cur[i]) {
+				let mut trial = slices.Clone(cur)
+				trial[i] = cand
+				if stillFails(trial) {
+					cur = trial
+					improved = true
+					break
+				}
+			}
+			if improved {
+				break
+			}
+		}
+		if !improved {
+			break
+		}
+		steps = steps + 1
+	}
+	cur
+}
+
+// FormatVal formats one mir value v of type ty for counterexample output.
+func FormatVal(tab mir.Table, ty int, v interp.V) string {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return "?"
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KUnit {
+		return "()"
+	}
+	if k == mir.KBool {
+		return if v.N != 0 { "true" } else { "false" }
+	}
+	if k == mir.KInt {
+		return strconv.Itoa(v.N)
+	}
+	if k == mir.KUint {
+		if t.Width == 8 {
+			let u = uint64(v.N)
+			return "\(u)"
+		}
+		return strconv.Itoa(v.N)
+	}
+	if k == mir.KFloat {
+		return "\(v.F)"
+	}
+	if k == mir.KString {
+		return strconv.Quote(v.S)
+	}
+	if k == mir.KSlice {
+		let mut parts = []string{}
+		for x in v.Xs {
+			parts = parts.Append(FormatVal(tab, t.Elem, x))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	if k == mir.KMap {
+		let mut parts = []string{}
+		for e in v.Xs {
+			if e.Xs.Len() >= 2 {
+				parts = parts.Append(FormatVal(tab, t.Elem, e.Xs[0]) + ": " + FormatVal(tab, t.Value, e.Xs[1]))
+			}
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	if k == mir.KTuple {
+		let mut parts = []string{}
+		for i, f in t.Fields {
+			if i < v.Xs.Len() {
+				parts = parts.Append(FormatVal(tab, f.T, v.Xs[i]))
+			}
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	if k == mir.KRecord {
+		let mut parts = []string{}
+		for i, f in t.Fields {
+			if i < v.Xs.Len() {
+				parts = parts.Append(f.Name + ": " + FormatVal(tab, f.T, v.Xs[i]))
+			}
+		}
+		return t.Name + "{" + strings.Join(parts, ", ") + "}"
+	}
+	if k == mir.KUnion && v.N >= 0 && v.N < t.Variants.Len() && v.Xs.Len() > 0 {
+		return FormatVal(tab, t.Variants[v.N], v.Xs[0])
+	}
+	"?"
+}
+
+// FormatArgs formats a law's argument list with parameter names when available.
+func FormatArgs(tab mir.Table, pnames []string, params []int, vals []interp.V) string {
+	if params.Len() == 0 {
+		return "()"
+	}
+	let mut parts = []string{}
+	for i, pt in params {
+		let val = if i < vals.Len() { FormatVal(tab, pt, vals[i]) } else { "?" }
+		let nm = if i < pnames.Len() && pnames[i] != "" { pnames[i] + "=" } else { "" }
+		parts = parts.Append(nm + val)
+	}
+	"(" + strings.Join(parts, ", ") + ")"
+}
+
+// FiniteDomainEnumeratesExhaustively: PlanInputs enumerates every bool and
+// uint8 combination exhaustively when the product is within MaxCases, and
+// switches to deterministic seeded draws above MaxCases.
+law FiniteDomainEnumeratesExhaustively() {
+	let mut tab = mir.NewTable()
+	let u8 = mir.Int(&tab, 1, false)
+	let refs = Map[string, facts.Refinement]{}
+	let (p1, err1) = PlanInputs(tab, refs, "b2", []int{mir.TBool, mir.TBool}, uint64(1), 10)
+	let (p2, err2) = PlanInputs(tab, refs, "u8b", []int{u8, mir.TBool}, uint64(1), 10)
+	let (p3, err3) = PlanInputs(tab, refs, "u8x2", []int{u8, u8}, uint64(1), 16)
+	err1 == "" && p1.Exhaustive && p1.Cases.Len() == 4 && err2 == "" && p2.Exhaustive && p2.Cases.Len() == 512 && err3 == "" && !p3.Exhaustive && p3.Cases.Len() == 16
+}
