@@ -1742,6 +1742,8 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			}
 		}
 		out
+	case syntax.SliceExpr as se:
+		sliced(s, k, t, se)
 	case syntax.FuncLit as fl:
 		funcLit(s, k, t, x, fl, w)
 	case syntax.BlockStmt:
@@ -1775,6 +1777,66 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		walk(s, k, t, x)
 		option.None
 	}
+}
+
+// sliced types x[lo:hi:max] (expr.go sliceExpr): its bounds as indices,
+// and the slice: a slice's or a string's own type, an array's a slice
+// of its elements; a refined base and anything else have none.
+func sliced(s mut store.Store, k Pkg, t mut Typer, se syntax.SliceExpr) option.Option[dense.ID[store.TKey]] {
+	let xt = expr(s, k, t, se.X, Free)
+	for b in []dense.Opt[syntax.Node]{se.Low, se.High, se.Max} {
+		match dense.Unpack(b) {
+		case option.Some[dense.ID[syntax.Node]] as e:
+			index(s, k, t, e.Value)
+		case option.None:
+		}
+	}
+	match xt {
+	case option.Some[dense.ID[store.TKey]] as a:
+		// A refined base has no slice (types.md, Refinements 7; the
+		// diagnostic is diag's).
+		let (refined, _, _) = isRefinedType(*s, k, k.facts, a.Value)
+		if refined {
+			return option.None
+		}
+		let u = underType(s, k, k.facts, a.Value)
+		let kind = store.KindOfType(*s, u)
+		if kind == store.KSlice || (kind == store.KBasic && basicOrdOf(*s, u) == bString && !se.Slice3) {
+			return xt
+		}
+		if kind == store.KArray {
+			return some(store.TSlice(s, lastOperand(*s, u)))
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// SlicesAreTyped: x[lo:hi] has x's type for a slice or a string, so a
+// let it initialises is typed and its methods resolve (nb2's reslice).
+law SlicesAreTyped(n int) {
+	let src = "func f(xs []byte, s string, p int) int {\n\tlet w = xs[1 : \(n)+p]\n\tlet v = s[:p]\n\tw.Append(byte(0)).Len() + v.Len()\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut kinds = []int{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KSliceExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at {
+					kinds = kinds.Append(store.KindOfType(s, e.T))
+				}
+			}
+		}
+	}
+	kinds.Len() == 2 && kinds[0] == store.KSlice && kinds[1] == store.KBasic
 }
 
 // index types a slice's index: a constant takes int; a typed index is of

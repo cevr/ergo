@@ -26,8 +26,8 @@
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/interp/interp.ergo",
       "decl": "Call",
-      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
-      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N == 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
+      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N != 0\n",
+      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N == 0\n",
       "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",
       "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
     },
@@ -110,6 +110,26 @@
       "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
       "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
       "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-mir-verify-for-ssa",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "verifyFunc",
+      "from": "\tif f.SSA {\n\t\tlet ssaErrs = mir.Verify(p, fi)\n",
+      "to": "\tif f.SSA {\n\t\tlet ssaErrs = []string{}\n",
+      "rule": "Verify delegates SSA functions to compiler/nb2/mir.Verify rather than skipping SSA structural and dominance checks.",
+      "killers": ["compiler/nb2/fuzz:law:VerifySSARejectsBrokenSSA"]
+    },
+    {
+      "name": "nb2-fuzz-mir-tossa-skips-setfield-src-rename",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "renameUses",
+      "from": "\tif updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "to": "\tif false && updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "rule": "mir.ToSSA must rewrite OSetField/OSetIndex to read the prior SSA value in C so mir.Verify and interp agree after SSA conversion.",
+      "killers": ["compiler/nb2/fuzz:law:ToSSAVerifiesAndPreservesInterpOn1000Seeds"]
     }
   ]
 }
