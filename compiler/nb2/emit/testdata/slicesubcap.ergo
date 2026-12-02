@@ -1,0 +1,12 @@
+// Adversarial oracle (oracle-wrong): slice s[lo:hi] with len < hi <= cap.
+// Ergo's rule is hi <= len (docs/spec/types.md, Slice): nb2 (interpreter
+// and native) defects; the Go route extends into spare capacity and returns 4.
+func Main(argc int) int {
+	let mut s = []int{}
+	s = s.Append(10)
+	s = s.Append(20)
+	s = s.Append(30)
+	let hi = s.Len() + argc
+	let u = s[0:hi]
+	u.Len()
+}

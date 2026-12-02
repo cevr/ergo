@@ -564,12 +564,12 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	if methods.Len() == 0 {
 		let rt = tdRuntimeSym(lt)
 		if rt != "" {
-			return c.Obj.EnsureUndefSym(rt)
+			return rtSym(c, rt)
 		}
 	}
 	let hex = tdHex64(lt.Desc.Hash)
 	let name = "ergo.desc." + hex
-	let prev = tdFindSym(c.Obj, name)
+	let prev = if c.probing && methods.Len() > 0 { -1 } else { tdLookup(*c, name) }
 	if prev >= 0 {
 		let sym = uint32(prev)
 		if methods.Len() > 0 {
@@ -593,6 +593,9 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	// Reserve the weak symbol before recursing into element/field descriptors
 	// so recursive types (e.g. Node holding []Node) terminate cleanly.
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})
+	if !(c.probing && methods.Len() > 0) {
+		tdRemember(c, name, sym)
+	}
 	let refs = try TypeDescRefs(*c, ty)
 	let mut elemSyms = []uint32{}
 	for r in refs {
