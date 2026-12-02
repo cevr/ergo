@@ -27,7 +27,7 @@ func readsA(op uint8) bool {
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
 func readsB(op uint8) bool {
-	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
+	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OSetGlobal || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
 }
 
 // readsC is whether op's C is a local it reads (OSub's C when present).

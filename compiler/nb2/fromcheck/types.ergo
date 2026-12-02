@@ -20,13 +20,13 @@ func basicType(pb mut Pb, n int) int fails Refused {
 		return mir.TInt
 	}
 	if n >= 4 && n <= 6 {
-		return mir.Int(&pb.tab, 1 << (n - 4), true)
+		return mir.Int(&pb.tab, 1<<(n-4), true)
 	}
 	if n == 8 || n == 12 || n == 13 {
 		return mir.Int(&pb.tab, 8, false)
 	}
 	if n >= 9 && n <= 11 {
-		return mir.Int(&pb.tab, 1 << (n - 9), false)
+		return mir.Int(&pb.tab, 1<<(n-9), false)
 	}
 	if n == 14 {
 		return mir.Float(&pb.tab, 4)
@@ -46,7 +46,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	if kind == store.KBasic {
 		return try basicType(pb, store.ArgOf(s, t))
 	}
-	if kind == store.KOwn || kind == store.KEntry {
+	// A mut T is a T: the mutation is the function's MutArgs fact.
+	if kind == store.KOwn || kind == store.KEntry || kind == store.KPointer {
 		return try typeIn(pb, at, store.OperandsOf(s, t)[0], subst)
 	}
 	if kind == store.KParam {
@@ -75,12 +76,14 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let n = ops.Len() - 3
 		let mut ps = []int{}
 		for i in 0..n {
+			if store.KindOfType(s, ops[i]) == store.KPointer {
+				return refuse("type: a function value with a mut parameter")
+			}
 			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
 		}
 		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), !emptyRow(s, ops[n+1]))
 	}
-	let mut sm = s
-	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
 		let key = pb.paths[at] + "." + name + argKey(pb, subst)
@@ -119,6 +122,20 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	refuse("type: kind \(kind)")
 }
 
+// variantsIn is the variants of the union type t of the package at, none
+// when t is no union. Instantiating a generic union's variants interns
+// types in the package's store: the grown store is kept as the package's,
+// so every later read of those types finds them.
+func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
+	let d = try typedAt(pb, at)
+	let mut sm = d.S
+	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	vs
+}
+
 func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
 
 func argKey(pb mut Pb, args []int) string {
@@ -136,7 +153,7 @@ func argKey(pb mut Pb, args []int) string {
 // parameters standing for subst), reserved first so a record that holds
 // itself through a slice ends.
 func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, subst []int) int fails Refused {
-	match mir.Find(pb.tab, key) {
+	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -144,7 +161,11 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 	let i = mir.Reserve(&pb.tab, key)
 	let mut fs = []mir.Field{}
 	for f in fields {
-		fs = fs.Append(mir.Field{Name: f.Name, T: try typeIn(pb, at, f.T, subst), Off: 0})
+		let ft = typeIn(pb, at, f.T, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
 	i
@@ -152,7 +173,7 @@ func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, s
 
 // unionOf is the union type key of the variants vs (types of package at).
 func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKey], subst []int) int fails Refused {
-	match mir.Find(pb.tab, key) {
+	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
@@ -160,10 +181,52 @@ func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKe
 	let i = mir.Reserve(&pb.tab, key)
 	let mut ts = []int{}
 	for v in vs {
-		ts = ts.Append(try typeIn(pb, at, v, subst))
+		let vt = typeIn(pb, at, v, subst) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		ts = ts.Append(vt)
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: name, Variants: ts})
 	i
+}
+
+// known is the type of key when interned, refused when a type of key
+// was refused before (its reserved entry was never filled).
+func known(pb mut Pb, key string) option.Option[int] fails Refused {
+	match pb.bad.Get(key) {
+	case option.Some as why:
+		return refuse(why.Value)
+	case option.None:
+	}
+	mir.Find(pb.tab, key)
+}
+
+// spoil records that the type reserved at i is refused (r), and with it
+// every type made since that holds it: they were made while it was
+// unfilled.
+func spoil(pb mut Pb, i int, r Refused) Refused {
+	let mut bad = Map[int, bool]{}
+	bad = bad.Put(i, true)
+	pb.bad = pb.bad.Put(pb.tab.Types[i].Key, r.Why)
+	for j in i+1..pb.tab.Types.Len() {
+		let t = pb.tab.Types[j]
+		let mut holds = bad.Get(t.Elem) != option.None || bad.Get(t.Value) != option.None
+		for f in t.Fields {
+			holds = holds || bad.Get(f.T) != option.None
+		}
+		for v in t.Variants {
+			holds = holds || bad.Get(v) != option.None
+		}
+		for p in t.Params {
+			holds = holds || bad.Get(p) != option.None
+		}
+		if holds {
+			bad = bad.Put(j, true)
+			pb.bad = pb.bad.Put(t.Key, r.Why)
+		}
+	}
+	r
 }
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {

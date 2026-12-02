@@ -1,6 +1,7 @@
 {
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
   "mutants": [
-    {"name":"instance-keyed-by-name","origin":"wf10 NB2-FRONT-POLY r1","file":"compiler/nb2/fromcheck/calls.ergo","from":"ks = ks.Append(mir.LayoutKey(tab, t))","to":"ks = ks.Append(tab.Types[t].Key)","rule":"A generic instance is keyed by its type arguments' layouts: ten newtypes of one layout share one mir function.","killers":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"],"anchor":{"tests":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"]}}
+    {"name":"instance-keyed-by-name","origin":"wf10 NB2-FRONT-POLY r1","file":"compiler/nb2/fromcheck/calls.ergo","from":"ks = ks.Append(mir.LayoutKey(tab, t))","to":"ks = ks.Append(tab.Types[t].Key)","rule":"A generic instance is keyed by its type arguments' layouts: ten newtypes of one layout share one mir function.","killers":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"],"anchor":{"tests":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"]}},
+    {"name":"fromcheck-typein-variants-store-not-written-back","origin":"wf10 NB2-LINK r1","file":"compiler/nb2/fromcheck/types.ergo","decl":"variantsIn","from":"\tif store.TypeCount(sm) != store.TypeCount(d.S) {\n\t\tpb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}\n\t}\n","to":"","rule":"VariantsOf interns instantiated generic-union variant TKeys into sm; pb.typed[at] must retain sm before unionOf recurses into typeIn (std/slices panic).","killers":["compiler/nb2/fromcheck:TypeInGenericUnionWriteBack"]}
   ]
 }

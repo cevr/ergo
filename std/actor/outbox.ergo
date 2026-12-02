@@ -1,5 +1,6 @@
 import machines
 import option
+import supervise
 import sync
 import tasks
 import time
@@ -92,22 +93,22 @@ func SuperviseDurableOutbox[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O
 // SuperviseDurableOutboxLive is SuperviseDurableOutbox for a LiveMachine.
 func SuperviseDurableOutboxLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
 	let first = m.Initial
-	let sup = tasks.LimitPolicy(policy.Limit)
+	let sup = supervise.LimitPolicy(policy.Limit)
 	let past = sync.NewRef[[]duration]([]duration{})
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
 		launchLive(durableOutboxLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, policy.Limit, func() duration {
-			waitFromVerdict(tasks.NextRestart(sup, past, 0s))
+			waitFromVerdict(supervise.NextRestart(sup, past, 0s))
 		})
 	})
 }
 
 // SuperviseDurableOutboxWith runs m with sliding-window supervision, backoff, recovery, and atomic (prev, next, sig, outbox) transition persistence.
-func SuperviseDurableOutboxWith[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+func SuperviseDurableOutboxWith[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
 	SuperviseDurableOutboxLiveWith(liveOf(m), capacity, sink, policy, recover, save)
 }
 
 // SuperviseDurableOutboxLiveWith is SuperviseDurableOutboxWith for a LiveMachine.
-func SuperviseDurableOutboxLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+func SuperviseDurableOutboxLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
 	let first = m.Initial
 	let active = if policy.Intensity.Max > 0 { 1 } else { 0 }
 	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
@@ -115,7 +116,7 @@ func SuperviseDurableOutboxLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, 
 		let past = sync.NewRef[[]duration]([]duration{})
 		launchLive(durableOutboxLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, active, func() duration needs time.Clock {
 			let now = time.Clock.Now().Sub(origin)
-			waitFromVerdict(tasks.NextRestart(policy, past, now))
+			waitFromVerdict(supervise.NextRestart(policy, past, now))
 		})
 	})
 }
