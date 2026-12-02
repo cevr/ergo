@@ -480,7 +480,7 @@ func convAt(fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
 // provide is the capability c of the provider in local prov: an
 // interface value of the provider and, for each of c's operations, the
 // provider's function of its name whose first parameter is the provider's
-// type.
+// type (slotRef: lowered once a call names the operation).
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ct = try capType(pb, c)
@@ -489,7 +489,7 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
-		let r = try funcRef(pb, at, fi, []int{})
+		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -584,4 +584,83 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 		}
 	}
 	refuse("interface: \(c.key) has no operation \(op)")
+}
+
+// slotRef is the function fn of package pkg implementing the operation op
+// in a provider's interface value: its index once a call names op (or
+// outside Program), else -2 - the slot's index, which callOp or
+// dropUncalled settles.
+func slotRef(pb mut Pb, op string, pkg int, fn int) int fails Refused {
+	if !pb.lazy || pb.called.Get(op) != option.None {
+		return try funcRef(pb, pkg, fn, []int{})
+	}
+	pb.slots = pb.slots.Append(slot{op: op, pkg: pkg, fn: fn})
+	-1 - pb.slots.Len()
+}
+
+// callOp records that a call names the operation op: the provider
+// functions of op in slots are lowered.
+func callOp(pb mut Pb, op string) fails Refused {
+	if pb.called.Get(op) != option.None {
+		return
+	}
+	pb.called = pb.called.Put(op, true)
+	for s in pb.slots {
+		if s.op == op {
+			let _ = try funcRef(pb, s.pkg, s.fn, []int{})
+		}
+	}
+}
+
+// dropUncalled settles the slots once every function is lowered: an
+// operation no call names leaves its interface type, its value's
+// function and that function's reference, so no code can call it and
+// its provider function is never lowered (Go's linker drops such a
+// method too); a named one's reference gets its function's index.
+func dropUncalled(pb mut Pb) fails Refused {
+	let mut keep = Map[int, []int]{}
+	for t, ty in pb.tab.Types {
+		if ty.Kind != mir.KCap || !strings.HasPrefix(ty.Key, "cap:") {
+			continue
+		}
+		let mut ks = []int{}
+		let mut fs = []mir.Field{}
+		for k, f in ty.Fields {
+			if pb.called.Get(ty.Key+"\t"+f.Name) != option.None {
+				ks = ks.Append(k)
+				fs = fs.Append(f)
+			}
+		}
+		if ks.Len() < ty.Fields.Len() {
+			keep = keep.Put(t, ks)
+			pb.tab.Types[t] = mir.Type{..ty, Fields: fs}
+		}
+	}
+	for fi, f in pb.funcs {
+		let mut code = []mir.Ins{}
+		for i in f.Code {
+			if i.Op == mir.OFuncRef && i.A <= -2 {
+				let s = pb.slots[-2-i.A]
+				if pb.called.Get(s.op) == option.None {
+					continue
+				}
+				code = code.Append(mir.Ins{..i, A: try funcRef(pb, s.pkg, s.fn, []int{})})
+				continue
+			}
+			if i.Op == mir.OIfaceMake {
+				match keep.Get(f.Locals[i.D]) {
+				case option.Some as ks:
+					let mut xs = []int{}
+					for k in ks.Value {
+						xs = xs.Append(i.Xs[k])
+					}
+					code = code.Append(mir.Ins{..i, Xs: xs})
+					continue
+				case option.None:
+				}
+			}
+			code = code.Append(i)
+		}
+		pb.funcs[fi] = mir.Func{..f, Code: code}
+	}
 }
