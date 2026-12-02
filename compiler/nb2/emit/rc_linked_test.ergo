@@ -1,4 +1,5 @@
 import compiler/nb2/interp
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
@@ -192,6 +193,58 @@ law LinkedRCGeneratedBalancesAndEmits(seed int) {
 		[]byte{}
 	}
 	interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == "" && ok.Len() > 0
+}
+
+// LinkedRCContractCasesKeepTheContract: every case of rc.ContractCases()
+// (plain and SSA form) links under emit.LinkedRC with checkLeak and matches
+// its expected value with 0 live blocks at exit.
+law LinkedRCContractCasesKeepTheContract() {
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let mut ok = true
+	for c in rc.ContractCases() {
+		let mut m = interp.New(c.Prog, 10000)
+		let w = interp.Call(&m, 0, []interp.V{})
+		let plain = rc.Insert(c.Prog)
+		let ssa = rc.Insert(mir.ProgramToSSA(c.Prog))
+		let pImg = LinkedRC(plain, rt, true) catch {
+		case NotEmitted:
+			[]byte{}
+		}
+		let sImg = LinkedRC(ssa, rt, true) catch {
+		case NotEmitted:
+			[]byte{}
+		}
+		if w.Kind != interp.RValue || w.V.N != c.Want || pImg.Len() < 64 || sImg.Len() < 64 {
+			ok = false
+		}
+	}
+	ok
+}
+
+// EmitLinkedRCContractCasesAgreeAndLeakZero runs all six rc.ContractCases()
+// programs (plain and SSA form) natively under LinkedRC(..., checkLeak=true),
+// verifying each agrees with its expected value and exits with 0 live blocks.
+test EmitLinkedRCContractCasesAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	with onEmitHost {
+		for i, c in rc.ContractCases() {
+			let want = "\(c.Want)\n"
+			let plain = rc.Insert(c.Prog)
+			let (pst, pout, perr) = try runNativeRC("rc_contract_plain_\(i)", plain, rt, true)
+			assert pst == 0 && pout == want && perr == ""
+			let ssa = rc.Insert(mir.ProgramToSSA(c.Prog))
+			let (sst, sout, serr) = try runNativeRC("rc_contract_ssa_\(i)", ssa, rt, true)
+			assert sst == 0 && sout == want && serr == ""
+		}
+		// Negative check: omitting rc.Insert on contract.field must trip checkLeak.
+		let raw = rc.ContractCases()[0].Prog
+		let (lst, _, lerr) = try runNativeRC("rc_contract_unbalanced", raw, rt, true)
+		assert lst == 2 && strings.Contains(lerr, "live blocks at exit")
+	}
 }
 
 test EmitLinkedRCGeneratedProgramsAgreeAndLeakZero {

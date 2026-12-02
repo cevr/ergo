@@ -220,8 +220,8 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
 	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
-	let isInt = f.Params == 1 && rt.Kind == mir.KInt && rt.Size == 8
-	let isStr = f.Params == 1 && rt.Kind == mir.KString
+	let isInt = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KInt && rt.Size == 8
+	let isStr = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KString
 	if !isMain && !isInt && !isStr {
 		let mut ps = []string{}
 		for p in paramTypes(f) {
