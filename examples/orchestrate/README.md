@@ -28,8 +28,8 @@ MCP resources (`resources/list`, `resources/read`, `resources/subscribe`, `resou
 
 The store is one SQLite file per host, written only by this binary:
 `--store PATH`, else `$XDG_STATE_HOME/orchestrate/ledger.db` (by default
-`~/.local/state/orchestrate/ledger.db`). Opening a v1 to v5 database migrates
-non-destructively to schema v6 (each unit gets the actor of its opening command as owner, else `unknown`; the landing lease moves into `run_meta`, keeping a lease held in the old `landing_leases` table; v6 adds the empty `sessions` table); future schema versions are refused. A run with no head yet takes its first lease with `landing-begin --expected-head` set to the current main SHA, which becomes the run head. `:memory:` keeps a private store
+`~/.local/state/orchestrate/ledger.db`). Opening a v1 to v7 database migrates
+non-destructively to schema v8 (each unit gets the actor of its opening command as owner, else `unknown`; the landing lease moves into `run_meta`, keeping a lease held in the old `landing_leases` table; v6 adds the empty `sessions` table; v7 the work graph; v8 a session's `harness` and `first_start`, the order a dock lists sessions in, and a unit's `kind`); future schema versions are refused. A run with no head yet takes its first lease with `landing-begin --expected-head` set to the current main SHA, which becomes the run head. `:memory:` keeps a private store
 for the life of the process. `ORCHESTRATE_NOW` (a Unix second) fixes the
 clock and `ORCHESTRATE_HOST_STATIC` (a JSON host snapshot) fixes `os/host.Static`
 for deterministic case runs; by default `os/host.NewHost()` reads live host telemetry.
