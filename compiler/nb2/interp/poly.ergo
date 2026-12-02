@@ -1,4 +1,6 @@
+import bits
 import compiler/nb2/mir
+import math
 import strings
 import utf8
 
@@ -132,6 +134,17 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		V{..unit(), S: b.String()}
 	case "ergo_std_rune_text":
 		V{..unit(), S: utf8.RuneText(rune(args[0].N))}
+	case "ergo_std_sqrt":
+		V{..unit(), F: math.Sqrt(args[0].F)}
+	case "ergo_std_ones_count64":
+		IntV(bits.OnesCount64(uint64(args[0].N)))
+	case "ergo_std_leading_zeros64":
+		IntV(bits.LeadingZeros64(uint64(args[0].N)))
+	case "ergo_std_trailing_zeros64":
+		IntV(bits.TrailingZeros64(uint64(args[0].N)))
+	case "ergo_std_fma":
+		// x*y + z rounded once, as ergo_std.c's software form and Go's.
+		V{..unit(), F: math.FMA(args[0].F, args[1].F, args[2].F)}
 	case _:
 		Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
 	}

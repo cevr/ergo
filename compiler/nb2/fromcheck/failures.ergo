@@ -14,7 +14,11 @@ func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fai
 	}
 	let mut out = []int{}
 	for t in store.OperandsOf(d.S, row) {
-		out = out.Append(try typeIn(pb, at, t, subst))
+		for x in rowElems(pb, try typeIn(pb, at, t, subst)) {
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
 	}
 	out
 }

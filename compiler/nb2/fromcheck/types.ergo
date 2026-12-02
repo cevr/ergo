@@ -77,15 +77,20 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for i in 0..n {
 			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
 		}
-		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), !emptyRow(s, ops[n+1]))
+		let fallible = !emptyRow(s, ops[n+1]) && (try failsOf(pb, at, ops[n+1], subst)).Len() > 0
+		return mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), fallible)
 	}
 	if kind == store.KRow {
-		// A row as a type argument (needs R, fails E): its members' types.
+		// A row as a type argument (needs R, fails E): rowOf its members.
 		let mut ts = []int{}
 		for o in capMembers(s, t) {
-			ts = ts.Append(try typeIn(pb, at, o, subst))
+			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
+				if !slices.Contains(ts, x) {
+					ts = ts.Append(x)
+				}
+			}
 		}
-		return mir.TupleOf(&pb.tab, ts)
+		return rowOf(pb, ts)
 	}
 	let mut sm = s
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
@@ -185,6 +190,33 @@ func unionOf(pb mut Pb, at int, key string, name string, vs []dense.ID[store.TKe
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
+}
+
+// rowOf is the type standing for a row type argument whose members are
+// ts: never a value's type, only a type parameter's argument that rowElems
+// expands where a fails or needs row names the parameter.
+func rowOf(pb mut Pb, ts []int) int {
+	let mut fs = []mir.Field{}
+	let mut keys = []string{}
+	for i, e in ts {
+		fs = fs.Append(mir.Field{Name: "\(i)", T: e, Off: 0})
+		keys = keys.Append(pb.tab.Types[e].Key)
+	}
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KTuple, Name: "row", Fields: fs, Key: "row{" + strings.Join(keys, "|") + "}"})
+}
+
+// rowElems is the members t stands for in a row: a row argument's
+// (rowOf), else t itself.
+func rowElems(pb mut Pb, t int) []int {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {
+		return []int{t}
+	}
+	let mut out = []int{}
+	for f in tt.Fields {
+		out = out.Append(f.T)
+	}
+	out
 }
 
 // typedAt is the checker's typing of the loaded package at, typed once.

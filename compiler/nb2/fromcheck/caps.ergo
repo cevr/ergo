@@ -114,8 +114,8 @@ type capSlot { key string, t int }
 // its type parameters standing for subst), each once, ordered by key so
 // a caller and its callee agree whatever order the row was written in.
 // A row parameter (needs R) stands for its argument's capabilities: an
-// instance's row argument is the tuple of their types (typeIn of a row);
-// none when the body is lowered uninstantiated.
+// instance's row argument is rowOf their types; none when the body is
+// lowered uninstantiated.
 func capSlots(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []capSlot fails Refused {
 	let s = fb.d.S
 	let mut out = []capSlot{}
@@ -123,16 +123,8 @@ func capSlots(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], subst []int) []cap
 		let mut got = []capSlot{}
 		if store.KindOfType(s, t) == store.KParam {
 			let i = store.ArgOf(s, t)
-			if i < subst.Len() && subst[i] != mir.TUnit {
-				let at = pb.tab.Types[subst[i]]
-				let mut ts = []int{subst[i]}
-				if at.Kind == mir.KTuple {
-					ts = []int{}
-					for f in at.Fields {
-						ts = ts.Append(f.T)
-					}
-				}
-				for e in ts {
+			if i < subst.Len() {
+				for e in rowElems(pb, subst[i]) {
 					let key = pb.tab.Types[e].Key
 					if pb.tab.Types[e].Kind != mir.KCap || !strings.HasPrefix(key, "cap:") {
 						return refuse("capability: a row argument holding \(pb.tab.Types[e].Name)")
@@ -247,6 +239,15 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		try provideAll(pb, fb, cl.Body, false)
 	case syntax.Name:
+		let t = optType(pb, *fb, arg)
+		if t >= 0 && pb.tab.Types[t].Kind == mir.KCap {
+			// A capability value (scope.InForce's): it is the capability.
+			let c = try capRefOf(pb, t)
+			fb.caps = fb.caps.Put(c.key, try lowerExpr(pb, fb, arg, t))
+			let r = try valueOf(pb, fb, block, want)
+			fb.caps = saved
+			return r
+		}
 		let (file, cd) = try namedContext(*fb, text(*fb, arg))
 		if dense.Unpack(cd.Fails) != option.None {
 			return refuse("with: a named context whose header fails")
