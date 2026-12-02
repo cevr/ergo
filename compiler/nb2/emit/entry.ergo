@@ -21,11 +21,23 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 	for i, f in p.Funcs {
 		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
 	}
+	let caps = try capturesOf(c, p)
+	for i, n in caps {
+		syms = syms.Append(if n < 0 { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
+	}
 	c.fnSyms = syms
 	for fi in 0..p.Funcs.Len() {
 		let mut a = objfmt.NewAmd64Asm()
 		try emitFunc(&c, &a, fi)
 		try place(&c, &a, c.fnSyms[fi])
+	}
+	for fi, n in caps {
+		if n >= 0 {
+			c.fn = fi
+			let mut a = objfmt.NewAmd64Asm()
+			try thunkOf(&c, &a, fi, n)
+			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
+		}
 	}
 	c.fn = p.Entry
 	let mut a = objfmt.NewAmd64Asm()
@@ -45,6 +57,28 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 		return refuse(c, "link", n.Op+": "+n.Reason)
 	}
 	l.Image
+}
+
+// capturesOf is, for each function of p, how many captures its closures
+// take (an OFuncRef's none), or -1 when no closure is made of it; fnSyms
+// holds the thunk of function i at p.Funcs.Len() + i.
+func capturesOf(c Ctx, p mir.Program) []int fails NotEmitted {
+	let mut caps = []int{}
+	for _ in p.Funcs {
+		caps = caps.Append(-1)
+	}
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OClosure || ins.Op == mir.OFuncRef {
+				let n = if ins.Op == mir.OClosure { ins.Xs.Len() } else { 0 }
+				if caps[ins.A] >= 0 && caps[ins.A] != n {
+					return refuse(c, "closure", "function \(p.Funcs[ins.A].Name) closed over \(caps[ins.A]) and \(n) captures")
+				}
+				caps[ins.A] = n
+			}
+		}
+	}
+	caps
 }
 
 // place finishes e and defines the reserved symbol sym over its code.

@@ -15,7 +15,7 @@ func family(op uint8) int {
 	if op >= mir.OMapLit && op <= mir.OSliceGrow || op == mir.OSlice || op == mir.OIndex || op == mir.OSetIndex || op == mir.OLen || op == mir.OAppend || op == mir.OSub {
 		return famSeq
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail {
+	if op == mir.OCall || op == mir.OExt || op == mir.OFuncRef || op == mir.OCallValue || op == mir.OIsFail || op == mir.OFail || op == mir.OClosure || op == mir.OCallClo {
 		return famCall
 	}
 	famCore
@@ -31,9 +31,6 @@ func opName(op uint8) string { if int(op) < opNames.Len() { opNames[int(op)] } e
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
-	if f.Fails.Len() > 0 {
-		return refuse(*c, "func", "a function that fails returns a tagged union (the call ABI, E3)")
-	}
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
