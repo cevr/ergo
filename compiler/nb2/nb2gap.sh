@@ -15,4 +15,4 @@ root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
 set --  $(for a in "$@"; do case "$a" in -v) echo -v ;; *) echo -closure "$a" ;; esac; done)
-"$out/nb2" gap "$@" "$root/compiler" ./cmd/ergo
+"$out/nb2" gap -std "$root/std" "$@" "$root/compiler" ./cmd/ergo
