@@ -60,6 +60,26 @@
       "to": "\t\te.Compare(b0, b1)\n",
       "rule": "String equality inside an aggregate compares each byte, not only lengths.",
       "killers": ["compiler/nb2/emit:EmitAggUnionsAndEqAgreeWithInterp"]
+    },
+    {
+      "name": "emit-ext-sret-pointer-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\taddrTo(*c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
+      "to": "\t\tr = 0\n",
+      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
+      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
+    },
+    {
+      "name": "emit-ext-result-width-narrowed",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 8 { 8 } else { size })\n",
+      "to": "\t\ttry storeWord(c, e, d.D, 0, c.regs.rets[0], if size > 4 { 4 } else { size })\n",
+      "rule": "A C result's first word is stored at its destination's full width (up to 8 bytes): a pointer result is never truncated.",
+      "killers": ["compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"]
     }
   ]
 }
