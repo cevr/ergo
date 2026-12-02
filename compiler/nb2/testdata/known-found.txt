@@ -1,6 +1,1 @@
 bytewrap CHECKER ask 16: int(s[i] - '0') of a byte below '0' wraps in byte on the Go route (255); the checker types the subtraction int, so nb2 refuses "coerce: uint8 to int" (checker-asks.md)
-receq MIR box (NB2-SPIKE recursive-layout.md): a type that holds itself by value is laid against its placeholder size; native == on List gives "true true false true" (Go "true false true true"), wrong answer 6 (found-2.md)
-reckids MIR box (NB2-SPIKE recursive-layout.md): a type that holds itself by value is laid against its placeholder size, no cycle (Tree { kids []Node }, Node { t Tree }); native segfaults, exit 139 (found-2.md)
-reclist MIR box (NB2-SPIKE recursive-layout.md): a type that holds itself by value is laid against its placeholder size; native segfaults, exit 139 (found-2.md)
-recmutual MIR box (NB2-SPIKE recursive-layout.md): a type that holds itself by value is laid against its placeholder size; native segfaults, exit 139 (found-2.md)
-rectree MIR box (NB2-SPIKE recursive-layout.md): a type that holds itself by value is laid against its placeholder size; native segfaults, exit 139 (found-2.md)
