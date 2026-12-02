@@ -274,6 +274,8 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 // expression agreement types instead of its corpus: with "compiler" its
 // log's "typed N of M expressions" is the measure of what the checker
 // leaves untyped in the compiler, which the direct backend lowers from.
+// A comma-separated list names package folders, each typed on its own
+// (the lean closure's packages: go run ./scripts/nb2closure).
 const exprCorpusVariable = "ERGO_EXPR_CORPUS"
 
 // exprCorpus is the expression agreement's folders: corpusDirs, or every
@@ -288,6 +290,16 @@ func exprCorpus(t *testing.T) []string {
 	}
 	dirs := []string{stdDir()}
 	seen := map[string]bool{dirs[0]: true}
+	if strings.Contains(root, ",") {
+		for _, d := range strings.Split(root, ",") {
+			p := filepath.Join(repoRoot(), strings.TrimSpace(d))
+			if !seen[p] {
+				seen[p] = true
+				dirs = append(dirs, p)
+			}
+		}
+		return dirs
+	}
 	err := filepath.WalkDir(filepath.Join(repoRoot(), root), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err

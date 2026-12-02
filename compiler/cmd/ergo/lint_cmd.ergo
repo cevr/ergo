@@ -529,7 +529,8 @@ func loadLintWorkspace(
 		}
 	}
 	let bootstrapCount = units.Len()
-	let (pext, pforeign) = modcheck.PreludeTables(units, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	let (boot, pext, pforeign) = modcheck.Bootstrapped(units, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	units = boot
 
 	let mut pkgFiles = [][]lint.FileInput{}
 	let mut pkgBinds = [][]bind.File{}
