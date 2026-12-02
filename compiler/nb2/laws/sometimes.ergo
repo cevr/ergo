@@ -311,6 +311,20 @@ func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites 
 	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
 }
 
+// RunNativeRCWithSometimes compiles and executes p's law lawFi over cases
+// through rc.Insert and emit.LinkedRC(..., rt, true), verifying static
+// sometimes sites and live_blocks == 0 natively.
+func RunNativeRCWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	if sites.Len() == 0 && !hasSometimesExt(p) {
+		return RunNativeRC(p, lawFi, cases, rt, tmpDir, binTag)
+	}
+	let (wrapped, wrapErr) = WrapForNativeWithSometimes(p, lawFi, cases, sites.Len())
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	execAndJudgeRC(wrapped, cases.Len(), sites, rt, tmpDir, binTag)
+}
+
 func makeSometimesTestProg(threshold int) mir.Program {
 	let tab = mir.NewTable()
 	let lawFn = mir.Func{
