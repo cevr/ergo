@@ -43,6 +43,7 @@ var freestandingFiles = []string{
 	"ergo_map.c",
 	"ergo_ref.c",
 	"ergo_queue.c",
+	"ergo_task.c",
 	"ergo_profile.c",
 	"ergo_sys_fs.c",
 	"ergo_fs.c",
