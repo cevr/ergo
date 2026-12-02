@@ -6,7 +6,6 @@
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
-import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import fs
@@ -49,11 +48,4 @@ func Compile(root string, std string, targets []string, rootPath string, entry s
 		}
 	}
 	try fromcheck.Program(p, rootPath, entry, try fromcheck.Rows(text))
-}
-
-// Build is the executable of the package rootPath's function entry:
-// Compile's program as compiler/nb2/emit lays it out (B*: the interpreter
-// running Build on a program gives the bytes the Go-built nb2 gives).
-func Build(root string, std string, targets []string, rootPath string, entry string) []byte fails fromcheck.Refused | emit.NotEmitted needs fs.Files | modcheck.Expander {
-	try emit.Executable(try Compile(root, std, targets, rootPath, entry))
 }
