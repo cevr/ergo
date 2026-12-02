@@ -285,7 +285,8 @@ func spellings(f Flag) (string, string) {
 
 // held is the position in v's set of f: the set's flag of f's name is f,
 // of the same kind with the same default. A handle of another set, or of
-// another kind under the name of one of the set's flags, is a defect. One
+// another kind under the name of one of the set's flags, is -1, so the
+// reader's slot read v.slots[-1] is the index fault that ends the program. One
 // function per kind, so f is compared as it is, never boxed as a Flag.
 func held(f StringFlag, v Values) int {
 	let i = position(v.set.Flags, f.name)
@@ -296,7 +297,7 @@ func held(f StringFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	-1
 }
 
 func held(f IntFlag, v Values) int {
@@ -308,7 +309,7 @@ func held(f IntFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	-1
 }
 
 func held(f BoolFlag, v Values) int {
@@ -320,7 +321,7 @@ func held(f BoolFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	-1
 }
 
 func held(f DurationFlag, v Values) int {
@@ -332,7 +333,7 @@ func held(f DurationFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	-1
 }
 
 func held(f ChoiceFlag, v Values) int {
@@ -344,7 +345,7 @@ func held(f ChoiceFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	-1
 }
 
 // sameChoice reports whether x and y are one Choice handle.
@@ -359,7 +360,7 @@ func heldFlag(f Flag, v Values) int {
 	if i >= 0 && sameHandle(v.set.Flags[i], f) {
 		return i
 	}
-	notInSet(name).Len()
+	-1
 }
 
 // Rest is the positional arguments that the Remaining spec took.
@@ -701,12 +702,6 @@ func sameHandle(a Flag, b Flag) bool {
 			false
 		}
 	}
-}
-
-// notInSet ends the program with a defect: a handle read from Values of a
-// Set that does not hold it, or holds another kind under its name.
-func notInSet(name string) string {
-	Unreachable("flag -" + name + " is not a flag of the parsed set")
 }
 
 // The failures of a command line. Each one's text is Describe's.

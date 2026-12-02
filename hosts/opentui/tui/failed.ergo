@@ -21,8 +21,9 @@ import go github.com/cevr/ergo/hosts/opentui/screen
 import option
 import scope
 
-// Call is the screen call that failed.
-type Call = Open{} | Setup{} | Create{} | Move{} | SetText{} | SetStyle{} | Destroy{} | Commit{} | Paint{} | Layout{} | Write{} | Reveal{} | ScrollTo{} | Edit{} | Notify{} | Resize{} | Input{} | Quit{} | Closed{}
+// Call is the screen call that failed. Unnamed is a call number this
+// driver does not name (a screen library newer than the driver).
+type Call = Open{} | Setup{} | Create{} | Move{} | SetText{} | SetStyle{} | Destroy{} | Commit{} | Paint{} | Layout{} | Write{} | Reveal{} | ScrollTo{} | Edit{} | Notify{} | Resize{} | Input{} | Quit{} | Closed{} | Unnamed{Number int}
 
 // ScreenFailed is a screen call that failed: Call, the scene node it was
 // about (0 for none), the library's status when the library refused it
@@ -42,7 +43,8 @@ func failed(e go.Error) ScreenFailed needs go.Foreign {
 	}
 }
 
-// callOf is the Call of a screen.Failure's call number.
+// callOf is the Call of a screen.Failure's call number: Unnamed for a
+// number this driver does not name.
 func callOf(n int) Call {
 	if n == screen.CallOpen {
 		return Open
@@ -101,7 +103,7 @@ func callOf(n int) Call {
 	if n == screen.CallClosed {
 		return Closed
 	}
-	Unreachable("screen.Failure names no call \(n)")
+	Unnamed{Number: n}
 }
 
 // CallName is the name of a Call, as screen's doc names it.
@@ -145,6 +147,8 @@ func CallName(c Call) string {
 		"quit"
 	case Closed:
 		"closed"
+	case Unnamed as u:
+		"call \(u.Number)"
 	}
 }
 

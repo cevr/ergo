@@ -143,8 +143,8 @@ func sameOutcome(want outcome, got outcome) string {
 // agrees is "" when the server answers c as the recording did:
 // the same status, Content-Type and Cache-Control, and for a 200 the
 // same frames, a success with the same listings field for field.
-func agrees(c recordedCase) string {
-	let a = with context { domains.Registry: sample.Sample, http.Streaming: http.NewRecorder() } {
+func agrees(c recordedCase) string fails http.Started {
+	let a = try with context { domains.Registry: sample.Sample, http.Streaming: http.NewRecorder() } {
 		Answer(requestOf(c))
 	}
 	if a.Status != c.Status {
@@ -174,7 +174,7 @@ test WireAgreesWithOrigin {
 	assert ix.Cases.Len() > 0
 	let mut wrong = []string{}
 	for c in ix.Cases {
-		let d = agrees(c)
+		let d = try agrees(c)
 		if d != "" {
 			wrong = wrong.Append(d)
 		}

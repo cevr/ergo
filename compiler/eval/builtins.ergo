@@ -1631,8 +1631,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.Itoa(int(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvFormatInt {
-		let base = int(Int64FromBits(args[1].Data))
-		if base < 2 || base > 36 {
+		let base = strconv.ParseBase(int(Int64FromBits(args[1].Data))) catch {
+		case Unsatisfied:
 			return (UnitVal(), UnitVal(), "runtime error: illegal FormatInt base", uint64(1))
 		}
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.FormatInt(Int64FromBits(args[0].Data), base)), UnitVal(), "", uint64(1))
@@ -1696,12 +1696,20 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatStrconvAppendInt {
 		let cur = readValBytes(prog.Arena, args[0])
-		let out = strconv.AppendInt(cur, Int64FromBits(args[1].Data), int(Int64FromBits(args[2].Data)))
+		let base = strconv.ParseBase(int(Int64FromBits(args[2].Data))) catch {
+		case Unsatisfied:
+			return (UnitVal(), UnitVal(), "runtime error: illegal AppendInt base", uint64(1))
+		}
+		let out = strconv.AppendInt(cur, Int64FromBits(args[1].Data), base)
 		return (makeBytesSliceVal(prog, out), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvAppendUint {
 		let cur = readValBytes(prog.Arena, args[0])
-		let out = strconv.AppendUint(cur, args[1].Data, int(Int64FromBits(args[2].Data)))
+		let base = strconv.ParseBase(int(Int64FromBits(args[2].Data))) catch {
+		case Unsatisfied:
+			return (UnitVal(), UnitVal(), "runtime error: illegal AppendUint base", uint64(1))
+		}
+		let out = strconv.AppendUint(cur, args[1].Data, base)
 		return (makeBytesSliceVal(prog, out), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvAppendFloat {

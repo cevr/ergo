@@ -34,7 +34,7 @@ func refused(status int) http.Response { http.Response{Status: status, Header: [
 // JSON is a 200 whose one frame is a Defect, and a payload that does not
 // decode a Die frame. Every answer of the endpoint carries
 // Cache-Control: no-store.
-func Answer(r http.Request) http.Response needs domains.Registry | http.Streaming {
+func Answer(r http.Request) http.Response fails http.Started needs domains.Registry | http.Streaming {
 	let handle = func(tag string, payload string) string fails rpc.Failed needs domains.Registry {
 		try domainsrpc.Handle(tag, payload)
 	}
@@ -57,6 +57,6 @@ func Answer(r http.Request) http.Response needs domains.Registry | http.Streamin
 		return refused(400)
 	case http.Buffered:
 	}
-	let a = rpc.Answer(r, Mount(), handle)
+	let a = try rpc.Answer(r, Mount(), handle)
 	http.Response{Status: a.Status, Header: a.Header.Append(noStore()), Body: a.Body}
 }
