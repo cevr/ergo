@@ -154,6 +154,13 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 		}
 		try hostType(pb, dep, name)
+		// An imported newtype: its declared type, read in its own package
+		// with the instance's arguments for its parameters.
+		match try declaredUnder(pb, dep, name) {
+		case option.Some as u:
+			return try typeIn(pb, dep, u.Value, args)
+		case option.None:
+		}
 		return try newtypeIn(pb, at, t, subst, path+"."+name)
 	}
 	refuse("type: kind \(kind)")
@@ -218,6 +225,26 @@ func arrayLen(tab mir.Table, t int) int {
 // [n]e's is []e, any other's is t.
 func sliceOfArray(pb mut Pb, t int) int {
 	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
+}
+
+// declaredUnder is the underlying type of the newtype name declared in
+// package at, in that package's store (its parameters KParam), none when
+// name is no newtype there. A grown store is kept as newtypeIn keeps it.
+func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let mut sm = d.S
+	let nt = store.TNamed(&sm, decl)
+	let u = expr.Underlying(&sm, d.K, nt)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	u
 }
 
 // hostType refuses the type name of package at when its values are no
