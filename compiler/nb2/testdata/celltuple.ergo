@@ -1,0 +1,18 @@
+// A method called on a binder a tuple pattern binds to a sync.Ref.
+// Refused today: "call: unresolved selector Set" (CHECKER ask 12: the
+// checker leaves a pattern binder's type unresolved for a method call).
+import sync
+
+func bump(t (sync.Ref[int], int)) {
+	match t {
+	case (tr, k):
+		tr.Set(tr.Get() + k)
+	}
+}
+
+func Main(argc int) string {
+	let r = sync.NewRef(argc)
+	bump((r, 3))
+	bump((r, 10))
+	"\(r.Get())\n"
+}
