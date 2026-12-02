@@ -25,7 +25,7 @@
       "name": "nb2-fuzz-interp-branch-polarity",
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/interp/interp.ergo",
-      "decl": "Call",
+      "decl": "callFrame",
       "from": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N != 0\n",
       "to": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N == 0\n",
       "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",

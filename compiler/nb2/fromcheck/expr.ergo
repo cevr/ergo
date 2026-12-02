@@ -69,6 +69,9 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	if want == mir.TUnit {
 		return unitLocal(fb)
 	}
+	if ht.Name == wt.Name {
+		return refuse("coerce: \(ht.Key) to \(wt.Key)")
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 
@@ -505,18 +508,15 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case syntax.Name:
 		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
 		case bind.Declared as dc:
-			match fb.vars.Get(dense.Index(dc.At)) {
+			let t = match fb.vars.Get(dense.Index(dc.At)) {
 			case option.Some as l:
 				pb.owed = pb.owed + 1
-				match fb.refs.Get(dense.Index(dc.At)) {
-				case option.Some as e:
-					e.Value
-				case option.None:
-					fb.locals[l.Value]
-				}
+				fb.locals[l.Value]
 			case option.None:
 				-1
 			}
+			// A name in a slot is bound to its ref: its type is the slot's.
+			if t >= 0 && pb.tab.Types[t].Kind == mir.KRef { pb.tab.Types[t].Elem } else { t }
 		case _:
 			-1
 		}

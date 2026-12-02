@@ -20,13 +20,13 @@ func Main(argc int) int {
 	bump(3)
 	bump(4)
 	let mut sum = 0
-	each([]int{1, 2, 3, n}, func(x int) { sum = sum + x * n })
+	each([]int{1, 2, 3, n}, func(x int) { sum = sum + x*n })
 	let mut w = 1
 	let mut acc = 0
 	for i in 0..4 {
-		w = w * 2 + i
+		w = w*2 + i
 		let f = func() int { w + i }
-		acc = acc * 7 + f()
+		acc = acc*7 + f()
 	}
 	let mut depth = 0
 	let outer = func() {
@@ -48,5 +48,5 @@ func Main(argc int) int {
 	let g = later(held())
 	n = n + 100
 	add("d")
-	((((n * 31 + sum) * 31 + acc) * 31 + depth) * 31 + s.Len() * 7 + xs.Len()) % 1000000007 + g()
+	((((n*31+sum)*31+acc)*31+depth)*31+s.Len()*7+xs.Len())%1000000007 + g()
 }
