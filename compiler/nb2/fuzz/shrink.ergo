@@ -26,7 +26,7 @@ func substLoc(x int, oldL int, newL int) int {
 
 func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	let op = ins.Op
-	if op == mir.OConst || op == mir.OStr || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
+	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return ins
 	}
 	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
