@@ -51,7 +51,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -658,6 +658,7 @@ func countOf(m Map[string, int], k string) int {
 }
 
 func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Writes | io.Stdout | exec.Runner | modcheck.Expander {
+	let mut byCause = false
 	let mut stdDir = ""
 	let mut nativeDir = ""
 	let mut seed uint64 = uint64(1)
@@ -665,7 +666,10 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 	let mut targets = []string{}
 	let mut i = 0
 	for i < args.Len() {
-		if args[i] == "-std" && i+1 < args.Len() {
+		if args[i] == "-by-cause" {
+			byCause = true
+			i = i + 1
+		} else if args[i] == "-std" && i+1 < args.Len() {
 			stdDir = args[i+1]
 			i = i + 2
 		} else if args[i] == "-native-dir" && i+1 < args.Len() {
@@ -711,7 +715,7 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 		RuntimeObjs: rt,
 	}
 	let sum = laws.RunLoaded(loaded, opts)
-	io.Stdout.Print(laws.FormatReport(sum))
+	io.Stdout.Print(if byCause { laws.FormatByCause(sum) } else { laws.FormatReport(sum) })
 	if sum.Disagree > 0 || sum.NativeDisagree > 0 {
 		return os.Exit{Code: 1, Message: ""}
 	}
