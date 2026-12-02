@@ -1,5 +1,6 @@
 import compiler/ir
 import compiler/perceus
+import compiler/perceusir
 import maps
 import option
 import slices
@@ -73,11 +74,11 @@ func StopCause(why string) string {
 }
 
 // CountFunc adds function fn of file to c: lowered
-// by perceus.FromIR and perceus.LowerProgram, or refused under its kind.
+// by perceusir.FromIR and perceus.LowerProgram, or refused under its kind.
 func CountFunc(c mut Cost, file ir.File, fn int) {
 	c.Funcs = c.Funcs + 1
-	let p = perceus.FromIR(file, fn) catch {
-	case perceus.NotLowered as e:
+	let p = perceusir.FromIR(file, fn) catch {
+	case perceusir.NotLowered as e:
 		c.Refused = c.Refused + 1
 		Tally(&c.Kinds, if e.Kind == "" { "function: " + StopCause(e.Why) } else { e.Kind })
 		return

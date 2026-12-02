@@ -1,0 +1,15 @@
+{
+  "about": "compiler/objfmt/wasmdebug: WebAssembly custom sections (name and ergo_obs) for debug tables, split out of compiler/objfmt/debug so debug links no wasm package.",
+  "mutants": [
+    {
+      "name": "debug-wasm-name-index-shifted",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/wasmdebug/wasm.ergo",
+      "decl": "WasmTables",
+      "from": "\t\twasm.ULEB32(&fn, uint32(i))\n",
+      "to": "\t\twasm.ULEB32(&fn, uint32(i+1))\n",
+      "rule": "The name section names function index i by names[i] (not-run-crunch).",
+      "killers": ["compiler/objfmt/wasmdebug:law:WasmCarriesTheTables"]
+    }
+  ]
+}
