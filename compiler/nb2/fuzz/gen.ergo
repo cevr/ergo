@@ -1810,7 +1810,11 @@ func Gen(seed int, size int) mir.Program {
 	if tier == 6 {
 		return buildCallsClosuresProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
-	if (((seed/8)%2)+2)%2 == 0 {
+	let sub7 = (((seed / 8) % 4) + 4) % 4
+	if sub7 == 0 {
+		return buildEmitLinkedIfaceProgram(&tab, ts, strs, &r, allowDefect)
+	}
+	if sub7 == 2 {
 		return buildIfaceProgram(&tab, ts, strs, &r, sz, allowDefect)
 	}
 	let (f0, leafP1Ty) = buildLeafFunc(tab, ts, &r, sz)

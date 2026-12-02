@@ -40,3 +40,24 @@ test AdmittedLawProgramsAgreeWhenEmitted {
 	let sum = with onNativeHost { RunLawSweep(20) }
 	assert sum.Total == 100 && sum.InterpPassed == 100 && sum.NativeJudged == sum.NativeAgreed+sum.Disagreed && sum.NativeJudged+sum.NativeRefused == sum.InterpPassed && sum.Disagreed == 0
 }
+
+// GlobalsEmitAgreesWithInterpWhenEmitted: runs GenGlobals across 100 seeds on
+// RunInterp vs emit.Linked (with nativert compiled once); refusals count as
+// not judged, never agreement, and every judged seed must agree.
+test GlobalsEmitAgreesWithInterpWhenEmitted {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let sum = with onNativeHost {
+		let rt = CompileRuntime() catch {
+		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
+			Unreachable("failed to compile nativert freestanding runtime")
+		}
+		CompareNativeLinkedGlobals(100, rt)
+	}
+	if sum.Findings.Len() > 0 {
+		Unreachable("linked native globals disagreement (judged=\(sum.Judged) agreed=\(sum.Agreed) disagreed=\(sum.Disagreed)): \(sum.Findings[0])")
+	}
+	assert sum.Total == 100 && sum.Judged == sum.Agreed+sum.Disagreed && sum.Judged+sum.Refused == sum.Total && sum.Disagreed == 0
+}
