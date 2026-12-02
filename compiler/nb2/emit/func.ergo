@@ -45,7 +45,17 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	objfmt.Open(e, c.shape)
 	try arrive(c, e, f)
 	for ins in f.Code {
-		let fam = family(ins.Op)
+		let mut fam = family(ins.Op)
+		if ins.Op == mir.OBin && ins.A >= 0 {
+			let ak = typeOf(*c, ins.A).Kind
+			if ak == mir.KRecord || ak == mir.KTuple || ak == mir.KUnion {
+				fam = famAgg
+			} else if ak == mir.KString {
+				fam = famSeq
+			}
+		} else if ins.Op == mir.OExt && ins.S == "concat" {
+			fam = famSeq
+		}
 		if fam == famAgg {
 			try emitAgg(c, e, ins)
 		} else if fam == famSeq {

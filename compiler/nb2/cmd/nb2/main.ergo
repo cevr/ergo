@@ -108,7 +108,11 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 // Main for an int or string result, its func main otherwise.
 func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs)
-	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" })
+	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
+	})
+	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows)
 }
 
 // observe is the interpreter's observation of prog: Main(1) for an int or
@@ -402,6 +406,15 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
 	let mut pb = fromcheck.NewPb(p, false)
+	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
+	let rows = fromcheck.Rows(fs.Files.ReadFile(rowsFile) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(rowsFile)"}
+	}) catch {
+	case fromcheck.Refused as bad:
+		return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
+	}
+	fromcheck.SetRows(&pb, rows)
 	let mut total = 0
 	let mut lowered = 0
 	let mut causes = Map[string, int]{}

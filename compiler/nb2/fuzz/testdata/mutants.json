@@ -1,0 +1,115 @@
+{
+  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity) proved by hand on 200-seed runs against the unmutated interpreter; branch-polarity is already killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, while wrong-width-wrap and swapped-sub-operands await OBin in compiler/nb2/emit.",
+  "mutants": [
+    {
+      "name": "nb2-fuzz-interp-wrong-width-wrap",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "wrap",
+      "from": "\tlet mask = (1 << bitsN) - 1\n",
+      "to": "\tlet mask = (1 << (bitsN - 1)) - 1\n",
+      "rule": "Narrow integer arithmetic wraps to the exact width of the destination type (8, 16, or 32 bits), not width-1 bits.",
+      "killers": []
+    },
+    {
+      "name": "nb2-fuzz-interp-swapped-sub-operands",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "intOp",
+      "from": "\t} else if op == mir.BSub {\n\t\tIntV(x - y)\n",
+      "to": "\t} else if op == mir.BSub {\n\t\tIntV(y - x)\n",
+      "rule": "Non-commutative integer subtraction computes x - y, not y - x.",
+      "killers": []
+    },
+    {
+      "name": "nb2-fuzz-interp-branch-polarity",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "Call",
+      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
+      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N == 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
+      "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-gen-skips-defects",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/gen.ergo",
+      "decl": "Gen",
+      "from": "\tlet allowDefect = nextN(&r, 8) == 0\n",
+      "to": "\tlet allowDefect = false\n",
+      "rule": "The seeded generator exercises controlled runtime defects across seeds as well as value-returning programs.",
+      "killers": ["compiler/nb2/fuzz:law:GeneratedProgramsVerifyAndRunDeterministically"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-def-init",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "verifyFunc",
+      "from": "\tif bag.items.Len() == 0 {\n\t\tcheckDefiniteInit(f, at, &bag)\n\t}\n",
+      "to": "\tif false && bag.items.Len() == 0 {\n\t\tcheckDefiniteInit(f, at, &bag)\n\t}\n",
+      "rule": "Verify rejects any function that reads a local before definite initialization along all paths.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenPrograms"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-label-check",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "checkLabelRef",
+      "from": "\tif lbl < 0 || lbl >= at.Len() || at[lbl] < 0 {\n",
+      "to": "\tif false && (lbl < 0 || lbl >= at.Len() || at[lbl] < 0) {\n",
+      "rule": "Verify rejects jumps, branches, and failure edges targeting undefined labels.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenPrograms"]
+    },
+    {
+      "name": "nb2-fuzz-shrink-returns-unshrunk",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/shrink.ergo",
+      "decl": "Shrink",
+      "from": "\tfor rounds < 64 {\n",
+      "to": "\tfor rounds < 0 {\n",
+      "rule": "Shrink reduces failing mir programs by removing instructions while preserving Verify and failure.",
+      "killers": ["compiler/nb2/fuzz:law:ShrinkReducesFailingProgram"]
+    },
+    {
+      "name": "nb2-fuzz-agree-omits-mir",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tlet mirText = Format(p)\n",
+      "to": "\tlet mirText = \"\"\n",
+      "rule": "AgreeAt includes the formatted MIR text of the failing program in its disagreement report.",
+      "killers": ["compiler/nb2/fuzz:law:AgreeReportsDisagreementWithMirAndReplay"]
+    },
+    {
+      "name": "nb2-fuzz-refusal-counted-as-ok",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "to": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "rule": "A route refusal (NotEmitted) is counted as not judged and never as agreement.",
+      "killers": ["compiler/nb2/fuzz:law:RefusalNeverCountsAsAgreement"]
+    },
+    {
+      "name": "nb2-fuzz-law-assert-branch-skipped",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "emitAssertLaw",
+      "from": "\temitBranch(fg, ok, lOk, lFail)\n",
+      "to": "\temitJump(fg, lOk)\n",
+      "rule": "Self-asserting law programs must branch to ODefect when LHS != RHS rather than skipping the check.",
+      "killers": ["compiler/nb2/fuzz:law:AdmittedLawViolationTrapsWithDefect"]
+    },
+    {
+      "name": "nb2-fuzz-ledger-ignores-missing-law",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "VerifyAdmittedInLedger",
+      "from": "\t\tif !slices.Contains(admitted, name) {\n",
+      "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
+      "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
+      "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
+    }
+  ]
+}
