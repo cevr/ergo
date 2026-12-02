@@ -694,8 +694,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "coerceThunk",
-      "from": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(j+1))\n",
-      "to": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(i+1))\n",
+      "from": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, want, area, area)\n",
+      "to": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, have, area, area)\n",
       "rule": "The coerce thunk maps the wrapped closure's failure tag to the tag of that failure in the wider set.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -706,8 +706,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
-      "from": "\t\tif j != i {\n",
-      "to": "\t\tif false {\n",
+      "from": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, want, outArea, inArea)\n",
+      "to": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, f.Fails, outArea, inArea)\n",
       "rule": "A closure's thunk maps its function's failure tag to the tag of that failure in the value's set (cloorder.ergo).",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -718,8 +718,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
-      "from": "\t} else if !ws.Regs {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
-      "to": "\t} else if false {\n\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n",
+      "from": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, want, outArea, inArea)\n",
+      "to": "\temitAdaptReturn[E](*c, e, s, s, f.Fails, want, outArea, inArea)\n",
       "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -987,21 +987,21 @@
       "name": "emit-iface-thunk-tag-not-translated",
       "origin": "wf10 NB2-EMIT-DESC r7",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
-      "from": "\t\t\t\ta.MoveImm(c.regs.rets[0], uint64(dstIdx+1))\n",
-      "to": "\t\t\t\ta.MoveImm(c.regs.rets[0], uint64(i+1))\n",
-      "rule": "The OIfaceMake thunk must translate the callee's failure tag i+1 to FailTag(op, method.Fails[i])+1.",
-      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp"]
+      "decl": "emitAdaptReturn",
+      "from": "\t\t\t\te.MoveImm(c.regs.rets[0], uint64(j+1))\n",
+      "to": "\t\t\t\te.MoveImm(c.regs.rets[0], uint64(i+1))\n",
+      "rule": "emitAdaptReturn must translate the callee's failure tag i+1 to indexOf(want, have[i])+1 for interface and closure thunks alike.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp", "compiler/nb2/emit:ClosureFailuresReachTheirHandler"]
     },
     {
       "name": "emit-iface-thunk-narrow-answer-not-widened",
       "origin": "wf10 NB2-EMIT-DESC r7",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
-      "from": "\t\tif sCallee.Regs && !sOp.Regs {\n\t\t\tif sCallee.Size > 0 {\n\t\t\t\ta.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t\t}\n",
-      "to": "\t\tif false && sCallee.Regs && !sOp.Regs {\n\t\t\tif sCallee.Size > 0 {\n\t\t\t\ta.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t\t}\n",
-      "rule": "The OIfaceMake thunk must widen a narrower method's register answer (rets[1]) into the caller's stack buffer at fr+16+inArea when !sOp.Regs.",
-      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp"]
+      "decl": "emitAdaptReturn",
+      "from": "\tif sFrom.Regs && !sTo.Regs {\n\t\tif sFrom.Size > 0 {\n\t\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t}\n",
+      "to": "\tif false && sFrom.Regs && !sTo.Regs {\n\t\tif sFrom.Size > 0 {\n\t\t\te.Store(c.regs.rets[1], fr, 16+inArea, 8)\n\t\t}\n",
+      "rule": "emitAdaptReturn must widen a narrower fallible callee's register answer (rets[1]) into the caller's stack buffer at fr+16+inArea when !sTo.Regs.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFailsetSubsetsLawAgreesWithInterp", "compiler/nb2/emit:ClosureFailuresReachTheirHandler"]
     },
     {
       "name": "emit-typedesc-clone-refs-dropped",
