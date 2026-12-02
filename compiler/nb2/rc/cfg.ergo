@@ -27,7 +27,7 @@ func isTerm(op uint8) bool {
 }
 
 func isFailCall(ins mir.Ins) bool {
-	(ins.Op == mir.OCall || ins.Op == mir.OCallClo) && ins.B >= 0
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
 }
 
 func buildCFG(f mir.Func) cfg {

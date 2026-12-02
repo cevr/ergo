@@ -225,6 +225,7 @@ let rcKindStr = uint8(1)
 let rcKindSlice = uint8(2)
 let rcKindMap = uint8(3)
 let rcKindClosure = uint8(4)
+let rcKindIface = uint8(5)
 
 type rv {
 	n    int,
@@ -344,6 +345,11 @@ func allocClosure(h mut rcHeap, fnIdx int, capTys []int, caps []rv) rv {
 	rv{..rvZero(), n: fnIdx, cell: id}
 }
 
+func allocIface(h mut rcHeap, dynTy int, capTys []int, elems []rv) rv {
+	let id = allocCell(h, rcCell{kind: rcKindIface, str: "", elems: elems, capTys: capTys, entries: []rcMapEntry{}, elemTy: dynTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), n: dynTy, cell: id}
+}
+
 func checkCellLive(h mut rcHeap, id int, ctx string) bool {
 	if id == 0 {
 		return true
@@ -460,7 +466,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 				dropVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
@@ -518,7 +524,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 				shareVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
 		for i, e in c.elems {
 			shareVal(h, c.capTys[i], e, ctx)
 		}
@@ -2429,6 +2435,142 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				vs = vs.Append(ls[x])
 			}
 			let r = callRC(h, c.n, vs)
+			if r.kind == RDefect {
+				return r
+			}
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
+			}
+			continue
+		}
+		if op == mir.OIfaceMake {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "ifacemake-val-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let mut elems = []rv{ls[ins.A]}
+			let mut capTys = []int{f.Locals[ins.A]}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "ifacemake-fn-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				elems = elems.Append(ls[x])
+				capTys = capTys.Append(f.Locals[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocIface(h, f.Locals[ins.A], capTys, elems)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OIfaceIs {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifaceis-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			ls[ins.D] = rvBool(ls[ins.A].n == ins.K)
+			continue
+		}
+		if op == mir.OIfaceData {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifacedata-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			let mut dv = zeroRV(tab, f.Locals[ins.D])
+			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
+				dv = dupVal(h, f.Locals[ins.D], h.cells[v.cell].elems[0], ctx)
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = dv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OIfaceCall {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifacecall-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			let ops = tab.Types[f.Locals[ins.A]].Fields
+			let mut methodIdx = -1
+			for k, mOp in ops {
+				if mOp.Name == ins.S {
+					methodIdx = k
+					break
+				}
+			}
+			if methodIdx < 0 {
+				return rcDefect("nb2 interp: no operation \(ins.S)")
+			}
+			let mut fnIdx = -1
+			let mut vs = []rv{}
+			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
+				let cc = h.cells[v.cell]
+				fnIdx = cc.elems[methodIdx+1].n
+				vs = vs.Append(dupVal(h, cc.elemTy, cc.elems[0], ctx))
+			}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "ifacecall-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, fnIdx, vs)
 			if r.kind == RDefect {
 				return r
 			}

@@ -9,7 +9,7 @@ type ssaTrampoline {
 }
 
 func isTwoExit(ins mir.Ins) bool {
-	(ins.Op == mir.OCall || ins.Op == mir.OCallClo) && ins.B >= 0
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
 }
 
 func edgeOpsSSA(liveAvail []bool, edgeArgs []int, freeIn []bool, counted []bool, nl int) []mir.Ins {

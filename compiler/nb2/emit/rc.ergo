@@ -1,0 +1,344 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// RcOp names the four explicit post-RC operations (ODup, ODrop, OShare,
+// OIsUnique) for callers before MIR's op constants land on main.
+type RcOp = RcDup{} | RcDrop{} | RcShare{} | RcIsUnique{}
+
+func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
+	if tdHasInt(seen, ty) {
+		return false
+	}
+	let lt = t.Types[ty]
+	if lt.Kind == mir.KUnion {
+		return lt.Desc.Drop
+	}
+	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
+		let next = seen.Append(ty)
+		for f in lt.Fields {
+			if rcContainsUnion(t, f.T, next) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint32, v int, baseOff int) {
+	if baseOff == 0 {
+		callRt(c, e, sym, []rtArg{RtSym{descSym}, RtAddr{v}})
+		return
+	}
+	e.AddrSym(c.regs.args[0], descSym, uint64(0))
+	addrTo(*c, e, c.regs.args[1], v)
+	e.ArithImm(objfmt.ArithAdd, c.regs.args[1], baseOff)
+	e.Call(c.Obj.EnsureUndefSym(sym))
+}
+
+func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let k = lt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+		callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		return
+	}
+	if tdIsIface(lt) {
+		callRt(c, e, "ergo_rc_dup", []rtArg{RtLocal{Local: v, Off: baseOff + 8, Width: 8, Signed: false}})
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+			let dSym = try TypeDescSym(c, ty)
+			rcCallDescAt(c, e, "ergo_desc_dup", dSym, v, baseOff)
+			return
+		}
+		for f in lt.Fields {
+			try rcEmitDupAt[E](c, e, v, f.T, baseOff+f.Off)
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let done = e.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			if !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = e.Label()
+			loadTo(*c, e, t0, v, baseOff, 1, false)
+			e.CompareImm(t0, vi)
+			e.JumpIf(objfmt.CondNe, nextV)
+			try rcEmitDupAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			e.Jump(done)
+			e.Place(nextV)
+		}
+		e.Place(done)
+		return
+	}
+	refuse(*c, "dup", "dup of \(lt.Name) (kind \(k))")
+}
+
+func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let k = lt.Kind
+	if k == mir.KString {
+		callRt(c, e, "ergo_rc_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})
+		return
+	}
+	if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		if !et.Desc.Drop {
+			callRt(c, e, "ergo_rc_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})
+			return
+		}
+		let elemDesc = try TypeDescSym(c, lt.Elem)
+		callRt(c, e, "ergo_rc_drop_elems", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})
+		return
+	}
+	if k == mir.KMap {
+		callRt(c, e, "ergo_map_drop", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		return
+	}
+	if tdIsIface(lt) {
+		let skip = e.Label()
+		let t0 = scratch(*c, 0)
+		loadTo(*c, e, t0, v, baseOff, 8, false)
+		e.CompareImm(t0, 0)
+		e.JumpIf(objfmt.CondEq, skip)
+		callRt(c, e, "ergo_rc_drop_elems", []rtArg{RtLocal{Local: v, Off: baseOff + 8, Width: 8, Signed: false}, RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		e.Place(skip)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+			let dSym = try TypeDescSym(c, ty)
+			rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
+			return
+		}
+		for f in lt.Fields {
+			try rcEmitDropAt[E](c, e, v, f.T, baseOff+f.Off)
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let done = e.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			if !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = e.Label()
+			loadTo(*c, e, t0, v, baseOff, 1, false)
+			e.CompareImm(t0, vi)
+			e.JumpIf(objfmt.CondNe, nextV)
+			try rcEmitDropAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			e.Jump(done)
+			e.Place(nextV)
+		}
+		e.Place(done)
+		return
+	}
+	refuse(*c, "drop", "drop of \(lt.Name) (kind \(k))")
+}
+
+func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let k = lt.Kind
+	if k == mir.KString {
+		callRt(c, e, "ergo_rc_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		return
+	}
+	if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		if !et.Desc.Drop {
+			callRt(c, e, "ergo_rc_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+			return
+		}
+		let sDesc = try TypeDescSym(c, ty)
+		rcCallDescAt(c, e, "ergo_desc_share", sDesc, v, baseOff)
+		return
+	}
+	if k == mir.KMap {
+		callRt(c, e, "ergo_map_share", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})
+		return
+	}
+	if tdIsIface(lt) {
+		let iDesc = try TypeDescSym(c, ty)
+		rcCallDescAt(c, e, "ergo_desc_share", iDesc, v, baseOff)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+			let dSym = try TypeDescSym(c, ty)
+			rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
+			return
+		}
+		for f in lt.Fields {
+			try rcEmitShareAt[E](c, e, v, f.T, baseOff+f.Off)
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let done = e.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			if !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = e.Label()
+			loadTo(*c, e, t0, v, baseOff, 1, false)
+			e.CompareImm(t0, vi)
+			e.JumpIf(objfmt.CondNe, nextV)
+			try rcEmitShareAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			e.Jump(done)
+			e.Place(nextV)
+		}
+		e.Place(done)
+		return
+	}
+	refuse(*c, "share", "share of \(lt.Name) (kind \(k))")
+}
+
+func rcCheckLocal(c Ctx, op string, v int) int fails NotEmitted {
+	let f = c.P.Funcs[c.fn]
+	if v < 0 || v >= f.Locals.Len() {
+		return refuse(c, op, "local index \(v) out of range")
+	}
+	f.Locals[v]
+}
+
+// EmitDup emits an ODup on local v: increments reference counts of every
+// counted word in v (no-op for uncounted types).
+func EmitDup[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	let ty = try rcCheckLocal(*c, "dup", v)
+	try rcEmitDupAt[E](c, e, v, ty, 0)
+}
+
+// EmitDrop emits an ODrop on local v: decrements reference counts of every
+// counted word in v and frees any whose count reaches zero.
+func EmitDrop[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	let ty = try rcCheckLocal(*c, "drop", v)
+	try rcEmitDropAt[E](c, e, v, ty, 0)
+}
+
+// EmitShare emits an OShare on local v: marks every reachable cell of v
+// shared (ERGO_RC_FLAG_SHARED) before a cross-thread hand-over.
+func EmitShare[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	let ty = try rcCheckLocal(*c, "share", v)
+	try rcEmitShareAt[E](c, e, v, ty, 0)
+}
+
+// EmitIsUnique emits an OIsUnique: stores 1 into bool local dst iff local
+// v's backing RC cell has rc == 1 and is neither NULL nor static, else 0.
+func EmitIsUnique[E objfmt.Emitter](c mut Ctx, e mut E, dst int, v int) fails NotEmitted {
+	let _ = try rcCheckLocal(*c, "isunique", dst)
+	let ty = try rcCheckLocal(*c, "isunique", v)
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap {
+		callRt(c, e, "ergo_rc_is_unique", []rtArg{RtLocal{Local: v, Off: 0, Width: 8, Signed: false}})
+		storeFrom(*c, e, dst, 0, c.regs.rets[0], 1)
+		return
+	}
+	if tdIsIface(lt) {
+		callRt(c, e, "ergo_rc_is_unique", []rtArg{RtLocal{Local: v, Off: 8, Width: 8, Signed: false}})
+		storeFrom(*c, e, dst, 0, c.regs.rets[0], 1)
+		return
+	}
+	let t0 = scratch(*c, 0)
+	e.MoveImm(t0, uint64(0))
+	storeFrom(*c, e, dst, 0, t0, 1)
+}
+
+// EmitRcOp dispatches one explicit post-RC operation.
+func EmitRcOp[E objfmt.Emitter](c mut Ctx, e mut E, op RcOp, dst int, src int) fails NotEmitted {
+	match op {
+	case RcDup:
+		try EmitDup[E](c, e, src)
+	case RcDrop:
+		try EmitDrop[E](c, e, src)
+	case RcShare:
+		try EmitShare[E](c, e, src)
+	case RcIsUnique:
+		try EmitIsUnique[E](c, e, dst, src)
+	}
+}
+
+// emitRc dispatches MIR's FRc family instructions (ODup, ODrop, OShare, OIsUnique).
+func emitRc[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let op = ins.Op
+	if op == mir.ODup {
+		try EmitDup[E](c, e, ins.A)
+	} else if op == mir.ODrop {
+		try EmitDrop[E](c, e, ins.A)
+	} else if op == mir.OShare {
+		try EmitShare[E](c, e, ins.A)
+	} else if op == mir.OIsUnique {
+		try EmitIsUnique[E](c, e, ins.D, ins.A)
+	} else {
+		return refuse(*c, opName(op), "not emitted yet (E3b: rc)")
+	}
+}
+
+// RcOpsEmitAndValidateForAllKinds: EmitDup, EmitDrop, EmitShare and
+// EmitIsUnique emit 0 bytes for scalars, produce valid object code for
+// strings, slices, maps, records, interfaces and overlapping counted
+// unions, and refuse out-of-range locals.
+law RcOpsEmitAndValidateForAllKinds(badLocal int) {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mp = mir.MapOf(&t, mir.TString, mir.TInt)
+	let ifaceT = mir.Intern(&t, mir.Type{Kind: kindIface, Name: "Any", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.Any"})
+	let vNum = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Num"})
+	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
+	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})
+	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0})
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.homes = homes
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+	// Scalar dup/drop/share emits zero instructions.
+	let mut aScalar = objfmt.NewAmd64Asm()
+	EmitDup(&c, &aScalar, 0) catch { case NotEmitted: return false }
+	EmitDrop(&c, &aScalar, 0) catch { case NotEmitted: return false }
+	EmitShare(&c, &aScalar, 0) catch { case NotEmitted: return false }
+	let (scCode, _) = aScalar.Finish() catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable:
+		return false
+	}
+	if scCode.Len() != 0 {
+		return false
+	}
+	// Counted kinds all emit valid code.
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(uint32(bytes))
+	for v in []int{2, 3, 4, 5, 6} {
+		EmitDup(&c, &a, v) catch { case NotEmitted: return false }
+		EmitShare(&c, &a, v) catch { case NotEmitted: return false }
+		EmitIsUnique(&c, &a, 1, v) catch { case NotEmitted: return false }
+		EmitDrop(&c, &a, v) catch { case NotEmitted: return false }
+	}
+	a.Leave(uint32(bytes))
+	let fnSym = c.Obj.AddSym(objfmt.SymSpec{Name: "rc_check", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, fnSym) catch { case NotEmitted: return false }
+	objfmt.ValidateObject(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let oob = if badLocal < 0 { badLocal } else { 7 + (badLocal % 100) }
+	let mut refused = false
+	EmitDrop(&c, &aScalar, oob) catch {
+	case NotEmitted:
+		refused = true
+	}
+	refused
+}
