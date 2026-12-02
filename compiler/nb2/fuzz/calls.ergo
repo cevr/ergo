@@ -258,7 +258,7 @@ func buildIfaceImplSCheck(tab mir.Table, ts typeset) mir.Func {
 
 func internStepperIface(tab mut mir.Table, ts typeset) (int, int, int, int, int) {
 	let opStepTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
-	let opCheckTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let opCheckTy = mir.FuncFails(tab, []int{mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let fnAStepTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, false)
 	let fnACheckTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, true)
 	let fnSStepTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, false)

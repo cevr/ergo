@@ -1,0 +1,8 @@
+// arraysoob is an oracle program for an array index out of range: the
+// run panics as the Go route's does (nb2agree's defect observation).
+
+// Main indexes past the array's end.
+func Main(argc int) int {
+	let a = [3]int{1, 2, 3}
+	a[argc + 2]
+}

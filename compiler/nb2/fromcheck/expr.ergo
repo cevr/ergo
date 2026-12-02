@@ -4,6 +4,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import slices
 import strconv
 import utf8
 
@@ -163,7 +164,26 @@ func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit,
 		let t = try litType(pb, fb, n, want, mir.Int(&pb.tab, 4, true))
 		return constInt(fb, t, int(utf8.DecodeRuneInString(s).Rune))
 	}
+	if tk == syntax.Duration {
+		let t = try litType(pb, fb, n, want, durationType(pb))
+		let mut i = 0
+		for i < raw.Len() && (raw[i] >= '0' && raw[i] <= '9' || raw[i] == '_') {
+			i = i + 1
+		}
+		let u = raw[i:raw.Len()]
+		let scale = if u == "ns" { 1 } else if u == "us" { 1000 } else if u == "ms" { 1000000 } else if u == "s" { 1000000000 } else if u == "m" { 60000000000 } else if u == "h" { 3600000000000 } else { 0 }
+		if scale == 0 {
+			return refuse("literal: duration unit \(u)")
+		}
+		return constInt(fb, t, (try parseInt(raw[0:i]))*scale)
+	}
 	refuse("literal: token kind \(tk)")
+}
+
+// durationType is the basic type duration: an int64 of nanoseconds that
+// prints as Go's time.Duration does, so a type of its own.
+func durationType(pb mut Pb) int {
+	mir.Intern(&pb.tab, mir.Type{..pb.tab.Types[mir.TInt], Name: "duration", Key: "duration"})
 }
 
 // runeBody is a rune literal's body as the body of a string literal: a
@@ -390,13 +410,33 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let xt0 = optType(pb, fb, b.X)
 	let yt0 = optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
-	let xt = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
-	let yt = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt }
+	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
+	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
+	// A comparison of a union value with one of its variants compares
+	// union values: the variant side is widened to the union first.
+	let wide = if cmp { widerOf(pb, xt1, yt1) } else { -1 }
+	let xt = if wide >= 0 { wide } else { xt1 }
+	let yt = if wide >= 0 { wide } else { yt1 }
 	let x = try exprTo(pb, fb, b.X, xt)
 	let y = try exprTo(pb, fb, b.Y, yt)
 	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
+}
+
+// widerOf is the union of a and b when one is a union and the other one
+// of its variants, else -1.
+func widerOf(pb mut Pb, a int, b int) int {
+	if a < 0 || b < 0 || a == b {
+		return -1
+	}
+	if pb.tab.Types[a].Kind == mir.KUnion && slices.Contains(pb.tab.Types[a].Variants, b) {
+		return a
+	}
+	if pb.tab.Types[b].Kind == mir.KUnion && slices.Contains(pb.tab.Types[b].Variants, a) {
+		return b
+	}
+	-1
 }
 
 // optType is n's checked mir type, -1 when untyped.
@@ -440,6 +480,9 @@ func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Kind == mir.KString {
 		return l
+	}
+	if t.Name == "duration" {
+		return refuse("interpolation: a duration (its text is Go's Duration.String)")
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint {
 		let d = newLocal(fb, mir.TString)
