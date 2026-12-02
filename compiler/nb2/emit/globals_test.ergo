@@ -85,7 +85,7 @@ test EmitGlobalsDataBssRodataAndInitOrderExecuteNatively {
 	try place(&c, &ae, entrySym)
 
 	let mut am = objfmt.NewAmd64Asm()
-	try entryMain(&c, &am)
+	try entryMain(&c, &am, false)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	try place(&c, &am, mainAt)
 
