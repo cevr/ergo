@@ -717,7 +717,7 @@ func heldLease(state State, repo string, run string, actor string, now int64) La
 		if l.Value.Actor != actor && live {
 			return LandingBusy{Actor: l.Value.Actor, Since: l.Value.Since}
 		}
-		if l.Value.Actor != actor || !live {
+		if !live {
 			return NoLease{Repo: repo, Run: run, Actor: actor}
 		}
 		l.Value
@@ -790,7 +790,7 @@ func decideOutcome(state State, env Envelope) decided {
 	decidedEvents{evs}
 }
 
-// DecideReadsOnlyItsScope verifies that Decide over Scope(state, env) decides every generated command as Decide over the whole state does, so a store may load only the scope.
+// DecideReadsOnlyItsScope verifies that Decide over Scope(state, env) decides every generated command as Decide over the whole state does, so a store may load only the scope. The prelude's units belong to the actors the generator speaks for, with green receipts at a head the generator names, so accepts and lands are decided, not refused NotOwner.
 law DecideReadsOnlyItsScope(steps []int) {
 	let mut state = scopePrelude()
 	for i, code in steps {
@@ -816,14 +816,8 @@ func scopePrelude() State {
 	let mut state = EmptyState()
 	for slot in 0..3 {
 		let key = UnitKey{Repo: "repo", Run: "run-\(slot % 2)", ID: "u-\(slot)"}
-		state = lawStep(state, "prelude-open-\(slot)", OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}) catch {
-		case _:
-			state
-		}
-		state = lawStep(state, "prelude-green-\(slot)", RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "head-\(slot % 2)", ExitCode: 0, ExitLines: "ok"}) catch {
-		case _:
-			state
-		}
+		state = ApplyAll(state, Decide(state, Envelope{ID: CommandID("prelude-open-\(slot)"), Actor: "actor-\(slot)", At: "2026-11-26T00:00:00Z", Command: OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}}) catch { case _: []Event{} })
+		state = ApplyAll(state, Decide(state, Envelope{ID: CommandID("prelude-green-\(slot)"), Actor: "actor-\(slot)", At: "2026-11-26T00:00:00Z", Command: RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: "head-\(slot % 2)", ExitCode: 0, ExitLines: "ok"}}) catch { case _: []Event{} })
 	}
 	state
 }
@@ -1138,6 +1132,19 @@ law IngestPlanDeduplicatesEvents(tag int) {
 		RunMetaOf(s2, "repo", "run") != option.None
 }
 
+// ImportPlanSetsOnlyAnEmptyRunHead verifies that a plan import sets the run head from the plan's MAIN MOVED line only when the run has none, and leaves a head a landing set where it is.
+law ImportPlanSetsOnlyAnEmptyRunHead(tag int, landedFirst bool) {
+	let plan = "MAIN MOVED 2026-11-26T18:10:00Z: main = aabbccdd (Landing 10, group g10). Tips: U-1\n"
+	let mut s = EmptyState()
+	let mut want = "aabbccdd"
+	if landedFirst {
+		want = "h-\(tag)"
+		s = lawApply(s, lawEnv("begin-\(tag)", "law", 0, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: want, LifetimeSeconds: 600}))
+	}
+	let after = lawApply(s, lawEnv("imp-\(tag)", "law", 1, IngestPlan{Repo: "repo", Run: "run", Text: plan}))
+	RunHead(after, "repo", "run") == option.Some[string]{want}
+}
+
 func lawAt(offset int) string {
 	time.Unix(int64(1795737600+offset), 0).Format(time.RFC3339)
 }
@@ -1196,7 +1203,7 @@ law LaneHeldAtMostOneLive(steps []int) {
 			let got = decideOutcome(s, env)
 			match LaneHolder(s, "repo", laneName) {
 			case option.Some[Unit] as h:
-				if got != (decidedRefused{LaneHeld{Lane: laneName, Unit: h.Value.Key, Actor: h.Value.Owner}}) {
+				if h.Value.Status == UnitLanded || h.Value.Status == UnitClosed || got != (decidedRefused{LaneHeld{Lane: laneName, Unit: h.Value.Key, Actor: h.Value.Owner}}) {
 					return false
 				}
 			case option.None:
@@ -1374,6 +1381,19 @@ func leaseSequenceHolds(seq []int) bool {
 			}
 		case option.None:
 		}
+		let othersLive = match held {
+		case option.Some[LandingLease] as h:
+			h.Value.Actor != actor
+		case option.None:
+			false
+		}
+		match before {
+		case option.Some[string] as h:
+			if act == 0 && !othersLive && h.Value != view && got != (decidedRefused{StaleHead{Have: view, Want: h.Value}}) {
+				return false
+			}
+		case option.None:
+		}
 		let evs = match got {
 		case decidedEvents as d:
 			d.Events
@@ -1418,7 +1438,7 @@ func leaseSequenceHolds(seq []int) bool {
 	true
 }
 
-// LandingHeadMovesOnlyByLeaseHolder verifies, exhaustively over every interleaving of up to four steps of two actors (observe the head, begin a landing from the head last observed, end it, land an accepted unit, and a clock jump past the lease's lifetime), that the run head moves only by landing-end of the live lease's holder and only from the head the lease began at, that the one other move is the first landing-begin setting an empty run's head, that a landing step during another actor's live lease is LandingBusy, that a unit lands only inside its actor's live lease, and that taking over an expired lease is a recorded LandingLeaseTakenOver.
+// LandingHeadMovesOnlyByLeaseHolder verifies, exhaustively over every interleaving of up to four steps of two actors (observe the head, begin a landing from the head last observed, end it, land an accepted unit, and a clock jump past the lease's lifetime), that the run head moves only by landing-end of the live lease's holder and only from the head the lease began at, that a landing-begin from a head other than the run head is refused StaleHead, that the one other move is the first landing-begin setting an empty run's head, that a landing step during another actor's live lease is LandingBusy, that a unit lands only inside its actor's live lease, and that taking over an expired lease is a recorded LandingLeaseTakenOver.
 law LandingHeadMovesOnlyByLeaseHolder() {
 	let alphabet = 9
 	let mut total = 1
