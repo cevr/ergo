@@ -8,13 +8,14 @@ import slices
 import strings
 
 // A capability (a needs row's member: an operation type, or an authority
-// such as Ambient) is a value at run time: a record holding, for each of
-// its operations in order, a closure of the provider's function for it
-// over the provider. A function whose row needs capabilities takes them
+// such as Ambient) is a value at run time: an interface value (mir.KCap,
+// OIfaceMake) holding its provider and, for each of its operations in
+// order, the provider's function for it. A function whose row needs capabilities takes them
 // after its own parameters, in its row's order; a call passes the
 // caller's capability of each key its callee's row lists; with context
 // binds each entry's provider for its block. The record's type is keyed
-// "cap:PATH.NAME" by the capability's declaration.
+// "cap:PATH.NAME" by the capability's declaration; an operation call is
+// OIfaceCall.
 
 // capRef is a capability type of the checker's: its key (PATH.NAME), the
 // package declaring it and its name there.
@@ -76,7 +77,7 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 	for op in try capOps(pb, c) {
 		fs = fs.Append(mir.Field{Name: op.Name, T: try opType(pb, c.at, op.T), Off: 0})
 	}
-	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KRecord, Name: c.name, Fields: fs, Key: key})
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Kind: mir.KCap, Name: c.name, Fields: fs, Key: key})
 }
 
 // opType is the function type of an operation's signature t (of package
@@ -132,8 +133,7 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) []int fails Refused
 }
 
 // capCall is the call n of operation op of the capability the checker
-// charged it to (expr.CapCall T): through the closure the capability holds
-// for op.
+// charged it to (expr.CapCall T): an interface call on the capability.
 func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, t dense.ID[store.TKey], op string) int fails Refused {
 	let c = try capOf(pb, fb.pkg, t)
 	let l = match fb.caps.Get(c.key) {
@@ -152,15 +152,12 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	if k < 0 {
 		return refuse("capability: \(c.key) has no operation \(op)")
 	}
-	let ct = pb.tab.Types[fb.locals[l]]
-	let f = newLocal(fb, ct.Fields[k].T)
-	emit(fb, ins(mir.OField, f, l, k, -1))
 	let tr = fb.p.Tree
 	let mut argNodes = []dense.ID[syntax.Node]{}
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
-	try callSig(pb, fb, n, f, c.at, ops[k].T, []int{}, argNodes)
+	try callSig(pb, fb, n, l, op, c.at, ops[k].T, []int{}, argNodes)
 }
 
 // capCallOf is the capability type the checker charged the call n to.
@@ -238,9 +235,10 @@ func convAt(fb Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
 	refuse("with: no conversion recorded at the provider (checker)")
 }
 
-// provide is the capability c of the provider in local prov: for each of
-// c's operations, a closure of the provider's function of its name whose
-// first parameter is the provider's type.
+// provide is the capability c of the provider in local prov: an
+// interface value of the provider and, for each of c's operations, the
+// provider's function of its name whose first parameter is the provider's
+// type.
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ct = try capType(pb, c)
@@ -251,11 +249,11 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
 		let r = try funcRef(pb, at, fi, []int{})
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
-		emit(fb, mir.Ins{..ins(mir.OClosure, f, r, -1, -1), Xs: []int{prov}})
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
 	}
 	let d = newLocal(fb, ct)
-	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: fs})
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
 	d
 }
 
