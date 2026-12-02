@@ -180,7 +180,9 @@ func undescribed(v json.Value) json.Value {
 // reconcile; then schema 9's records: a unit spec, a run receipt, a batch
 // verification, a routed hand-back, a start, and a queue entry, question,
 // commitment and landing with their new fields, and a host note with its
-// owner, review time and references.
+// owner, review time and references; then schema 10's: a review moved, a
+// run plan closed, a lane reported, and what is left over, in its own read
+// and first on the dock.
 func scenario() [][]string {
 	let unit = []string{"--repo", "ergo", "--run", "pin", "--id", "u1"}
 	[][]string{
@@ -194,10 +196,10 @@ func scenario() [][]string {
 		[]string{"commitment-assign", "--command-id", "c8", "--actor", "root", "--id", "k1", "--owner", "peer", "--lane", "/lanes/u1"},
 		[]string{"commitment-land", "--command-id", "c9", "--actor", "root", "--id", "k1", "--landed-sha", "h1"},
 		[]string{"commitment-add", "--command-id", "c10", "--actor", "root", "--id", "k2", "--title", "Drop", "--kind", "plan-part"},
-		[]string{"commitment-decide", "--command-id", "c11", "--actor", "root", "--id", "k2", "--note", "dropped", "--withdraw"},
+		[]string{"commitment-decide", "--command-id", "c11", "--actor", "root", "--id", "k2", "--note", "dropped", "--withdraw", "--close", "superseded"},
 		[]string{"commitment-list"},
 		[]string{"queue-upsert", "--command-id", "c12", "--actor", "root", "--key", "q1", "--priority", "1", "--title", "Next", "--body", "body", "--status", "open", "--tags", "t"},
-		[]string{"queue-remove", "--command-id", "c13", "--actor", "root", "--key", "q1"},
+		[]string{"queue-remove", "--command-id", "c13", "--actor", "root", "--key", "q1", "--close", "done", "--reason", "served"},
 		[]string{"session-report", "--command-id", "s1:1", "--actor", "root", "--session", "s1", "--rev", "1", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--parent", "p0", "--agent", "opencode", "--model", "m", "--host", "box", "--started", "2026-12-01T00:00:00Z", "--ended", "2026-12-01T01:00:00Z", "--outcome", "succeeded", "--verdict", "ready", "--file", "/run/u1/r1.md", "--head", "h1"},
 		[]string{"query", "--sql", "SELECT 1 AS n, 'a' AS t, 1.5 AS r, NULL AS z, x'00' AS b", "--limit", "1"},
 		[]string{"run-summary", "--repo", "ergo", "--run", "pin"},
@@ -227,6 +229,13 @@ func scenario() [][]string {
 		[]string{"decision-list", "--repo", "ergo", "--run", "pin"},
 		[]string{"hand-back-record", "--command-id", "c32", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u2", "--role", "verifier", "--round", "1", "--verdict", "pass", "--document", "/run/u2/v1.md", "--refs-json", "[\"box:ses_a1/msg_b3\"]"},
 		[]string{"landing-record", "--command-id", "c29", "--actor", "root", "--repo", "ergo", "--run", "pin", "--landing-number", "2", "--group-id", "g2", "--head", "m2", "--tips", "u2", "--summary", "second", "--base-head", "m1", "--coverage", "{}"},
+		[]string{"review-set", "--command-id", "c33", "--actor", "root", "--kind", "queue", "--key", "q2", "--owner", "peer", "--review-by", "2025-12-01T00:00:00Z", "--why", "peer takes it"},
+		[]string{"run-set", "--command-id", "c34", "--actor", "root", "--repo", "ergo", "--run", "spare", "--goal", "a spare plan"},
+		[]string{"run-close", "--command-id", "c35", "--actor", "root", "--repo", "ergo", "--run", "spare", "--close", "dropped", "--reason", "never needed"},
+		[]string{"lane-report", "--command-id", "c36", "--actor", "root", "--host", "box", "--path", "/lanes/u9", "--repo", "ergo", "--branch", "u9", "--head", "h9", "--ahead", "2", "--uncommitted", "1", "--run", "pin", "--unit", "u9", "--session", "s1", "--activity", "2025-11-26T08:00:00Z"},
+		[]string{"lane-list", "--repo", "ergo"},
+		[]string{"leftover"},
+		[]string{"dock", "--repo", "ergo"},
 	}
 }
 

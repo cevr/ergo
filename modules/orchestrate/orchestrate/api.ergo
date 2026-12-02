@@ -55,6 +55,10 @@ type UnitCloseInput {
 	Repo      string,
 	Run       string,
 	ID        string,
+	// Close is how the unit ends: done, covered, superseded, duplicate or dropped; required.
+	Close json.Optional[string],
+	// Reason says why the unit closes; required.
+	Reason json.Optional[string],
 }
 
 // CommitmentAddInput registers a new tracked commitment, of the run (repo, run) when it names one, with its JSON object document meta (source, quote, rank, prerequisites).
@@ -95,6 +99,8 @@ type CommitmentDecideInput {
 	ID        string,
 	Note      string,
 	Withdraw  bool,
+	// Close is how the commitment ends: done, covered, superseded, duplicate or dropped; required.
+	Close json.Optional[string],
 }
 
 // CommitmentListInput filters commitments optionally by status and owner.
@@ -124,6 +130,10 @@ type QueueRemoveInput {
 	CommandID CommandID,
 	Actor     string,
 	Key       string,
+	// Close is how the entry ends: done, covered, superseded, duplicate or dropped; required.
+	Close json.Optional[string],
+	// Reason says why the entry is removed; required.
+	Reason json.Optional[string],
 }
 
 // QueueListInput filters queue entries optionally by status and by the session whose queue holds them.
@@ -154,6 +164,8 @@ type QuestionAnswerInput {
 	ID        int,
 	Answer    string,
 	Withdraw  bool,
+	// Close is how a withdrawn question ends: done, covered, superseded, duplicate or dropped; required to withdraw, with Answer as its reason.
+	Close json.Optional[string],
 }
 
 // QuestionListInput lists async questions, optionally restricting to open questions only.
@@ -198,6 +210,21 @@ type Api {
 
 	// StartRecord records what the host did with one asked start, by its call id: started, held, denied or lowered, and why; a later record of the call replaces it.
 	StartRecord(input StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// ReviewSet moves an open thing's review time, and its owner when given, recording who and why; the thing is named by its kind (unit, commitment, queue, question, run, verification, decision) and key.
+	ReviewSet(input ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// RunClose closes a run's plan with a kind (done, covered, superseded, duplicate, dropped) and a reason; refused while the run has an open unit.
+	RunClose(input RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// LaneReport records a lane as its harness sees it now: host, path, repository, branch, head, commits ahead of main, uncommitted files, the unit and session in it, and its last activity (default: now).
+	LaneReport(input LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// LaneList lists the reported lanes, optionally of one repository, by host then path.
+	LaneList(input LaneListInput) []Lane fails InvalidInput | StoreFailed,
+
+	// Leftover lists every thing left over at a time (default: now): an open unit, commitment, queue entry, question, run plan, verification without a verdict or decision with no owner or a review time not ahead, and a lane not on main holding work with no open unit.
+	Leftover(input LeftoverInput) []LeftoverRow fails InvalidInput | StoreFailed,
 
 	// RunReceipt records one run of a check at a head of the run outside any unit (a merge, accept or deep check on the default branch), with its tree and duration; it never counts toward a unit's verdict.
 	RunReceipt(input RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
@@ -313,7 +340,7 @@ type Api {
 	// UnitLandedObserved records a landing this ledger did not perform: the unit's head is on the default branch (merged by plain git, on another host); no acceptance or lease is needed, and a landed unit takes it as a no-op.
 	UnitLandedObserved(input UnitLandedObservedInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; a second run changes nothing. It never starts or stops agents.
+	// Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; every lane of the repo whose head the branch holds is marked on main; a second run changes nothing. It never starts or stops agents.
 	Reconcile(input ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed | GitFailed,
 
 	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitState.
@@ -370,11 +397,11 @@ type Api {
 		case _:
 			return false
 		}
-		let closeReq = UnitCloseInput{CommandID: CommandID("api-cl-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}
+		let closeReq = UnitCloseInput{CommandID: CommandID("api-cl-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"not wanted"}}
 		let closed = UnitClose(closeReq) catch { case _: return false }
 		let replayed = UnitClose(closeReq) catch { case _: return false }
 		let mut blocked = false
-		let _ = UnitClose(UnitCloseInput{CommandID: CommandID("api-cl-2-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}) catch {
+		let _ = UnitClose(UnitCloseInput{CommandID: CommandID("api-cl-2-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"not wanted"}}) catch {
 		case InvalidTransition as t:
 			blocked = t.Kind == "unit" && t.From == "closed" && t.Action == "close"
 			closed
@@ -410,11 +437,11 @@ type Api {
 		case _:
 			return false
 		}
-		let decided = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cdc-\(tag)"), Actor: "root", ID: idDecide, Note: "done out of band", Withdraw: false}) catch {
+		let decided = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cdc-\(tag)"), Actor: "root", ID: idDecide, Note: "done out of band", Withdraw: false, Close: json.Present[string]{"done"}}) catch {
 		case _:
 			return false
 		}
-		let withdrawn = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cwd-\(tag)"), Actor: "root", ID: idWithdraw, Note: "superseded", Withdraw: true}) catch {
+		let withdrawn = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cwd-\(tag)"), Actor: "root", ID: idWithdraw, Note: "superseded", Withdraw: true, Close: json.Present[string]{"superseded"}}) catch {
 		case _:
 			return false
 		}
@@ -464,11 +491,11 @@ type Api {
 		case _:
 			return false
 		}
-		let rmReq = QueueRemoveInput{CommandID: CommandID("api-qr-1-\(tag)"), Actor: "root", Key: kHigh}
+		let rmReq = QueueRemoveInput{CommandID: CommandID("api-qr-1-\(tag)"), Actor: "root", Key: kHigh, Close: json.Present[string]{"done"}, Reason: json.Present[string]{"served"}}
 		QueueRemove(rmReq) catch { case _: return false }
 		QueueRemove(rmReq) catch { case _: return false }
 		let mut missingAfter = false
-		QueueRemove(QueueRemoveInput{CommandID: CommandID("api-qr-2-\(tag)"), Actor: "root", Key: kHigh}) catch {
+		QueueRemove(QueueRemoveInput{CommandID: CommandID("api-qr-2-\(tag)"), Actor: "root", Key: kHigh, Close: json.Present[string]{"done"}, Reason: json.Present[string]{"served"}}) catch {
 		case NotFound as nf:
 			missingAfter = nf.Kind == "queue" && nf.ID == kHigh
 		case _:
@@ -499,16 +526,16 @@ type Api {
 		case _:
 			return false
 		}
-		let answered = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-1-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Use SQLite", Withdraw: false}) catch {
+		let answered = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-1-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Use SQLite", Withdraw: false, Close: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let withdrawn = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-2-\(tag)"), Actor: "worker", ID: q2.ID, Answer: "", Withdraw: true}) catch {
+		let withdrawn = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-2-\(tag)"), Actor: "worker", ID: q2.ID, Answer: "not needed", Withdraw: true, Close: json.Present[string]{"dropped"}}) catch {
 		case _:
 			return false
 		}
 		let mut reanswerBlocked = false
-		let _ = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-3-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Changed mind", Withdraw: false}) catch {
+		let _ = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-3-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Changed mind", Withdraw: false, Close: json.Absent}) catch {
 		case InvalidTransition:
 			reanswerBlocked = true
 			answered
@@ -959,7 +986,7 @@ func UnitLand(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExis
 // UnitClose executes CloseUnit and returns the closed Unit.
 func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{key})
+	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{Unit: key, Close: req.Close, Reason: req.Reason})
 }
 
 // CommitmentAdd executes AddCommitment and returns the added Commitment.
@@ -979,7 +1006,7 @@ func CommitmentLand(s Service, req CommitmentLandInput) Commitment fails NotFoun
 
 // CommitmentDecide executes DecideCommitment and returns the decided or withdrawn Commitment.
 func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw})
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw, Close: req.Close})
 }
 
 // CommitmentList returns commitment projections optionally filtered by status and owner.
@@ -1019,28 +1046,27 @@ func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | Alr
 
 // QueueRemove executes RemoveQueueItem.
 func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{req.Key}))
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{Key: req.Key, Close: req.Close, Reason: req.Reason}))
 }
 
-// QueueList returns queue projections optionally filtered by status.
+// QueueList returns queue projections optionally filtered by status and session, the entries left over first.
 func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | StoreFailed {
 	let status = json.OptionOf[string](req.Status)
 	try requireOptionalText("status", status)
 	let session = json.OptionOf[string](req.Session)
 	try requireOptionalText("session", session)
-	let items = try s.store.ListQueue(status)
-	match session {
-	case option.Some[string] as want:
-		let mut out = []QueueItem{}
-		for item in items {
+	let mut items = []QueueItem{}
+	for item in try s.store.ListQueue(status) {
+		match session {
+		case option.Some[string] as want:
 			if item.Session == (json.Present[string]{want.Value}) {
-				out = out.Append(item)
+				items = items.Append(item)
 			}
+		case option.None:
+			items = items.Append(item)
 		}
-		out
-	case option.None:
-		items
 	}
+	LeftoverFirst(items, LeftoverRows(try s.store.Snapshot(), try unixAt(s.clock.Now().Format(time.RFC3339))))
 }
 
 // QuestionAsk executes AskQuestion and returns the opened Question.
@@ -1064,7 +1090,7 @@ func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | Alre
 
 // QuestionAnswer executes AnswerQuestion and returns the updated Question.
 func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw}))
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw, Close: req.Close}))
 	try mustQuestion(s.store, req.ID)
 }
 

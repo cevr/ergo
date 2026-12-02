@@ -266,7 +266,12 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyGraphEventSQL(ev)
 	case orchestrate.SessionReported as e:
 		try writeSessionTx(e.Session)
-	case orchestrate.UnitPlanned | orchestrate.RunWasSet | orchestrate.EdgeAdded | orchestrate.SignalRecorded | orchestrate.EdgeMet | orchestrate.UnitLandObserved | orchestrate.PlanningOpened | orchestrate.ResultRecorded:
+	case orchestrate.RunWasSet:
+		try applyGraphEventSQL(ev)
+		try applyLifeEventSQL(ev)
+	case orchestrate.ReviewWasSet | orchestrate.ThingWasClosed | orchestrate.LaneReported | orchestrate.LaneWasLanded:
+		try applyLifeEventSQL(ev)
+	case orchestrate.UnitPlanned | orchestrate.EdgeAdded | orchestrate.SignalRecorded | orchestrate.EdgeMet | orchestrate.UnitLandObserved | orchestrate.PlanningOpened | orchestrate.ResultRecorded:
 		try applyGraphEventSQL(ev)
 	case orchestrate.UnitSpecSet | orchestrate.VerificationRecorded | orchestrate.HandBackRecorded | orchestrate.HandBackWasRouted | orchestrate.StartRecorded:
 		try applyRecordEventSQL(ev)
@@ -396,6 +401,9 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		Verifications:      try verificationsWhereTx("", []sql.Value{}),
 		HandBacks:          try handBacksWhereTx("", []sql.Value{}),
 		Starts:             try startsWhereTx("", []sql.Value{}),
+		Reviews:            try reviewsWhereTx("", []sql.Value{}),
+		Closes:             try closesWhereTx("", []sql.Value{}),
+		Lanes:              try lanesWhereTx("", []sql.Value{}),
 	}
 }
 
@@ -416,6 +424,10 @@ func nextEventIDTx() int fails orchestrate.StoreFailed needs sql.Tx {
 }
 
 func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	try scopeLifeTx(try loadCommandScopeTx(env), env)
+}
+
+func loadCommandScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
 	let out = orchestrate.State{..orchestrate.EmptyState(), NextQuestionID: try nextQuestionIDTx(), NextEventID: try nextEventIDTx()}
 	match env.Command {
 	case orchestrate.OpenUnit as c:
@@ -522,6 +534,8 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 		out
 	case orchestrate.RecordVerification | orchestrate.RecordHandBack | orchestrate.RouteHandBack | orchestrate.RecordStart | orchestrate.RecordRunReceipt:
 		try scopeRecordsTx(out, env)
+	case orchestrate.SetReview | orchestrate.CloseRun | orchestrate.ReportLane | orchestrate.MarkLaneLanded:
+		out
 	}
 }
 

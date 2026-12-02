@@ -48,6 +48,9 @@ type PersistenceChecks {
 	// CheckMigrationV8ToV9 fills a store, downgrades it to schema 8 (receipts back to a required unit id), reopens it under the current schema and checks every old row and the schema 9 writes.
 	CheckMigrationV8ToV9() bool,
 
+	// CheckMigrationV9ToV10 fills a store, turns it back into schema 9 (no reviews, closes or lanes), reopens it under the current schema, reads what is left over, and checks every old row and the schema 10 writes.
+	CheckMigrationV9ToV10() bool,
+
 	// CheckQueryNeverWrites runs every kind of write as a query, on a file store and a :memory: one, and on the file store also straight on the read-only connection without ReadStatement, then reads the ledger.
 	CheckQueryNeverWrites() bool,
 
@@ -66,9 +69,14 @@ type PersistenceChecks {
 		CheckMigrationV7ToV8()
 	},
 
-	// MigrationV8ToV9PreservesExistingData verifies that opening a populated schema 8 store under schema 9 rewrites no row: every row of every column of every table stays as it was (receipts copied row for row into a table whose unit id may be NULL), the new columns and tables start empty, both version marks move to 9, and the schema 9 writes land: a unit's spec, a run receipt with no unit and its tree and duration, a queue entry's session, a commitment's run, a commitment edge met by its landing, an open verification, an unrouted hand-back, a held start, and a host note with its owner, review time and references.
+	// MigrationV8ToV9PreservesExistingData verifies that opening a populated schema 8 store under schema 9 rewrites no row: every row of every column of every table stays as it was (receipts copied row for row into a table whose unit id may be NULL), the new columns and tables start empty, both version marks move to the current one, and the schema 9 writes land: a unit's spec, a run receipt with no unit and its tree and duration, a queue entry's session, a commitment's run, a commitment edge met by its landing, an open verification, an unrouted hand-back, a held start, and a host note with its owner, review time and references.
 	law MigrationV8ToV9PreservesExistingData() {
 		CheckMigrationV8ToV9()
+	},
+
+	// MigrationV9ToV10PreservesExistingData verifies that opening a populated schema 9 store under schema 10 rewrites no row and only adds the empty reviews, closes and lanes tables; that a run plan open before it, with no owner, is then left over; and that the schema 10 writes land: a review moved with who and why, a run closed with its kind and reason, a unit opened with its opener as owner and a review seven days on, and a lane reported and found on main.
+	law MigrationV9ToV10PreservesExistingData() {
+		CheckMigrationV9ToV10()
 	},
 
 	// QueryNeverWrites verifies that a query refuses every write as InvalidInput and leaves every table as it was; that the read-only connection refuses each write even with ReadStatement bypassed; that a SELECT over units gives the rows unit-list gives; and that the limit truncates.
@@ -242,7 +250,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		}
 	case option.None:
 	}
-	let kind = ((code % 23) + 23) % 23
+	let kind = ((code % 28) + 28) % 28
 	let slot = (((code / 21) % 3) + 3) % 3
 	let id = orchestrate.CommandID("agree-\(index)")
 	let at = time.Unix(int64(1795482000+index*20), 0).Format(time.RFC3339)
@@ -262,7 +270,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 4:
 		orchestrate.LandUnit{Unit: key, Head: head}
 	case 5:
-		orchestrate.CloseUnit{key}
+		orchestrate.CloseUnit{Unit: key, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}
 	case 6:
 		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.None}
 	case 7:
@@ -272,15 +280,15 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 9:
 		orchestrate.LandCommitment{ID: commitID, LandedSHA: "1234abcd"}
 	case 10:
-		orchestrate.DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2}
+		orchestrate.DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2, Close: json.Present[string]{"done"}}
 	case 11:
 		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}, Session: json.Absent, Meta: json.Absent, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_q/msg_1"}} } else { json.Absent }}
 	case 12:
-		orchestrate.RemoveQueueItem{queueKey}
+		orchestrate.RemoveQueueItem{Key: queueKey, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}
 	case 13:
 		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
 	case 14:
-		orchestrate.AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2}
+		orchestrate.AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2, Close: json.Present[string]{"dropped"}}
 	case 15:
 		match slot {
 		case 0:
@@ -304,6 +312,17 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		orchestrate.OpenPlanning{Key: key, Title: "Plan \(slot)"}
 	case 21:
 		orchestrate.RecordResult{Unit: key, Result: "docs/plan-\(slot).md"}
+	case 22:
+		let thing = []orchestrate.ThingRef{orchestrate.UnitThing(key), orchestrate.CommitmentThing(commitID), orchestrate.QueueThing(queueKey)}[slot]
+		orchestrate.SetReview{Thing: thing, Owner: if slot == 1 { option.Some[string]{"owner-1"} } else { option.None }, ReviewBy: "2027-01-0\(slot + 1)T00:00:00Z", Why: "law"}
+	case 23:
+		orchestrate.CloseRun{Repo: "repo", Run: "agree", Kind: orchestrate.CloseDone, Reason: "law"}
+	case 24:
+		orchestrate.SetRun{Repo: "repo", Run: "agree", Goal: "goal \(slot)", Plan: option.None}
+	case 25:
+		orchestrate.ReportLane{Host: "box", Path: "/lanes/\(slot)", Repo: "repo", Branch: "b-\(slot)", Head: head, Ahead: slot, Uncommitted: slot % 2, Run: option.Some[string]{"agree"}, Unit: if slot == 2 { option.None } else { option.Some[string]{key.ID} }, Session: option.Some[string]{"ses-\(slot)"}, Activity: at}
+	case 26:
+		orchestrate.MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
 	case _:
 		orchestrate.RecordReceipt{Unit: key, Kind: "gate", Command: "go vet", Head: head, ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}
 	}
@@ -593,7 +612,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			let _ = s1.Execute(orchestrate.Envelope{
 				ID:      orchestrate.CommandID("cwa-u-\(tag)-\(i)"),
 				Actor:   "w1",
-				At:      "2026-11-24T12:00:\(i)Z",
+				At:      "2026-11-24T12:00:0\(i)Z",
 				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "A \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
 			case _:
@@ -603,7 +622,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			let _ = s1.Execute(orchestrate.Envelope{
 				ID:      orchestrate.CommandID("cwa-r-\(tag)-\(i)"),
 				Actor:   "w1",
-				At:      "2026-11-24T12:01:\(i)Z",
+				At:      "2026-11-24T12:01:0\(i)Z",
 				Command: orchestrate.RecordReceipt{
 					Unit:       orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid},
 					Kind:       "gate",
@@ -629,7 +648,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			let _ = s2.Execute(orchestrate.Envelope{
 				ID:      orchestrate.CommandID("cwb-u-\(tag)-\(i)"),
 				Actor:   "w2",
-				At:      "2026-11-24T12:02:\(i)Z",
+				At:      "2026-11-24T12:02:0\(i)Z",
 				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "B \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
 			case _:
@@ -639,7 +658,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			let _ = s2.Execute(orchestrate.Envelope{
 				ID:      orchestrate.CommandID("cwb-q-\(tag)-\(i)"),
 				Actor:   "w2",
-				At:      "2026-11-24T12:03:\(i)Z",
+				At:      "2026-11-24T12:03:0\(i)Z",
 				Command: orchestrate.UpsertQueueItem{
 					Key:      "cw-q-\(tag)-\(i)",
 					Priority: i,
@@ -700,5 +719,5 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			dense = false
 		}
 	}
-	r1 && r2 && units.Units.Len() == 8 && queue.Len() == 4 && snap.Receipts.Len() == 4 && evs.Len() == 40 && dense && orchestrate.Fold(orchestrate.EventList(evs)) == snap
+	r1 && r2 && units.Units.Len() == 8 && queue.Len() == 4 && snap.Receipts.Len() == 4 && evs.Len() == 52 && dense && orchestrate.Fold(orchestrate.EventList(evs)) == snap
 }
