@@ -35,6 +35,7 @@ import compiler/nb2
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
+import compiler/nb2/laws
 import compiler/nb2/mir
 import compiler/nativert
 import compiler/nb2/rc
@@ -49,7 +50,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -701,6 +702,66 @@ func countOf(m Map[string, int], k string) int {
 	}
 }
 
+func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Writes | io.Stdout | exec.Runner | modcheck.Expander {
+	let mut stdDir = ""
+	let mut nativeDir = ""
+	let mut seed uint64 = uint64(1)
+	let mut seededCases = laws.DefaultSeededCases
+	let mut targets = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-std" && i+1 < args.Len() {
+			stdDir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-native-dir" && i+1 < args.Len() {
+			nativeDir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-seed" && i+1 < args.Len() {
+			let s = strconv.Atoi(args[i+1]) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return usage()
+			}
+			seed = uint64(s)
+			i = i + 2
+		} else if args[i] == "-cases" && i+1 < args.Len() {
+			let c = strconv.Atoi(args[i+1]) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return usage()
+			}
+			seededCases = c
+			i = i + 2
+		} else if strings.HasPrefix(args[i], "-") {
+			return usage()
+		} else {
+			targets = targets.Append(args[i])
+			i = i + 1
+		}
+	}
+	if targets.Len() == 0 {
+		return usage()
+	}
+	let workDir = os.Process.Getwd() catch {
+	case os.NoWorkdir:
+		"."
+	}
+	let loaded = laws.LoadPackages(workDir, stdDir, targets) catch {
+	case laws.LoadError as e:
+		return os.Exit{Code: 1, Message: "nb2 laws: " + e.Why}
+	}
+	let rt = if nativeDir != "" { try runtimeObjects(nativeDir + "/rt") } else { [][]byte{} }
+	let opts = laws.Options{
+		..laws.DefaultOptions(nativeDir),
+		Seed:        seed,
+		SeededCases: seededCases,
+		RuntimeObjs: rt,
+	}
+	let sum = laws.RunLoaded(loaded, opts)
+	io.Stdout.Print(laws.FormatReport(sum))
+	if sum.Disagree > 0 || sum.NativeDisagree > 0 {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
@@ -715,6 +776,8 @@ func main() fails os.Exit needs os.Ambient {
 			try gap(args[1:args.Len()])
 		} else if args[0] == "runtime" && args.Len() == 3 && args[1] == "-o" {
 			let _ = try runtimeObjects(args[2])
+		} else if args[0] == "laws" {
+			try runLaws(args[1:args.Len()])
 		} else {
 			return usage()
 		}

@@ -120,7 +120,7 @@ func RunInterp(p mir.Program) Outcome {
 	let mut m = interp.New(p, 200000)
 	let f = p.Funcs[p.Entry]
 	let args = if f.Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
-	let r = interp.Call(&m, p.Entry, args)
+	let r = interp.Run(&m, args)
 	let out = m.Out.String()
 	if r.Kind == interp.RValue {
 		return Outcome{Kind: interp.RValue, Value: formatVal(p.Types, f.Result, r.V), Fail: -1, Msg: "", Out: out}
@@ -354,6 +354,12 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	if op == mir.OIsUnique {
 		return "\(lhs)isunique v\(ins.A)"
 	}
+	if op == mir.OGlobal {
+		return "\(lhs)global g\(ins.A)"
+	}
+	if op == mir.OSetGlobal {
+		return "  setglobal g\(ins.A) = v\(ins.B)"
+	}
 	if op == mir.OZero {
 		return "\(lhs)zero"
 	}
@@ -399,6 +405,21 @@ func Format(p mir.Program) string {
 	}
 	let mut b = strings.NewBuilder()
 	b.WriteString("entry: \(p.Entry)\n")
+	if p.Globals.Len() > 0 {
+		let mut gs = []string{}
+		for gi, gt in p.Globals {
+			gs = gs.Append("g\(gi):\(typeName(p.Types, gt))")
+		}
+		b.WriteString("globals: [" + strings.Join(gs, ", ") + "]\n")
+	}
+	if p.Inits.Len() > 0 {
+		let mut is = []string{}
+		for fi in p.Inits {
+			let nm = if fi >= 0 && fi < p.Funcs.Len() { p.Funcs[fi].Name } else { "f\(fi)" }
+			is = is.Append(nm)
+		}
+		b.WriteString("inits: [" + strings.Join(is, ", ") + "]\n")
+	}
 	for fi, f in p.Funcs {
 		let mut ps = []string{}
 		for i in 0..f.Params {

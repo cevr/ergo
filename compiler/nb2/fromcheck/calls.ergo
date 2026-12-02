@@ -62,8 +62,10 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return refuse("call: \(argNodes.Len() + nblock) arguments for \(np) parameters")
 	}
 	let mut targs = []int{}
+	let mut inst = []dense.ID[store.TKey]{}
 	let ii = dense.SideOf(fb.instAt, pnode(fb, n))
 	if ii > 0 {
+		inst = fb.d.T.Insts[ii-1].Args
 		for a in fb.d.T.Insts[ii-1].Args {
 			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
 		}
@@ -89,7 +91,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
 	case option.None:
 	}
-	args = args.Concat(try capArgs(pb, fb, ops[np+2]))
+	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {

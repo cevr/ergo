@@ -125,7 +125,7 @@ var ArgClauses = []ArgClause{
 	{"task.exitValue", "t", "takes", "TaskValue moves the value out of t (out) and clears it, so the caller owns the value; t was consumed by exitOf (used), so its owner's release drains nothing after it, and the call is ExitOf's last use of t"},
 	{"task.exitDefect", "t", "takes", "TaskDefect reads the defect TaskExit captured in t (defect, else why) on the caller's goroutine and returns it, keeping nothing; t was consumed by exitOf, so its owner's release drains nothing after it, as for exitReason"},
 	{"tasks.newSetPolicy", "decide", "escaping", "TasksNewSetPolicy keeps it in the Set and calls it on a member's task after a defect, after newSetPolicy returned"},
-	{"tasks.newSupervisedSet", "decide", "escaping", "TasksNewSupervisedSet keeps it in the Set and calls it on a member's task after a defect, after newSupervisedSet returned"},
+	{"supervise.newSupervisedSet", "decide", "escaping", "TasksNewSupervisedSet keeps it in the Set and calls it on a member's task after a defect, after newSupervisedSet returned"},
 	{"tasks.Transform", "f", "escaping", "TasksTransform calls f on child tasks, up to limit of them at once (lang audit B, F1, probes race and race2); it waits for every call before it returns, but the calls run at the same time"},
 	{"tasks.Go", "set", "lent", "TasksGo adds a member to set under its lock and keeps set only in that member's task, which set's own Wait, Stop or Close drains (v1.DrainsLends) before set is released"},
 	{"tasks.Go", "body", "escaping", "TasksGo runs body as a member of set, on a task of its own, after Go returned"},
