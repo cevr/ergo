@@ -908,7 +908,8 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 			rvBool(a.f >= b.f)
 		}
 	}
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+	// A slice compared is an array (fromcheck's arrayOf): elementwise.
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { rvBool(deepEqRC(h, ty, a, b)) } else { rvBool(!deepEqRC(h, ty, a, b)) }
 	}
 	let x = a.n
