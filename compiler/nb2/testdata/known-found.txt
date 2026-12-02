@@ -1,6 +1,1 @@
 bytewrap CHECKER ask 16: int(s[i] - '0') of a byte below '0' wraps in byte on the Go route (255); the checker types the subtraction int, so nb2 refuses "coerce: uint8 to int" (checker-asks.md)
-arrays SEQ rc native crash exit 139 on sub-slice of empty slice (/home/exedev/.cache/baton/wf10/units/NB2-FRONT-SEQ/found-3.md)
-emptyseq SEQ rc native crash exit 139 on sub-slice of empty slice (/home/exedev/.cache/baton/wf10/units/NB2-FRONT-SEQ/found-3.md)
-mapmutloop SEQ rc native crash exit 139 on sub-slice of empty slice (/home/exedev/.cache/baton/wf10/units/NB2-FRONT-SEQ/found-3.md)
-tuplepat SEQ rc native crash exit 139 on sub-slice of empty slice (/home/exedev/.cache/baton/wf10/units/NB2-FRONT-SEQ/found-3.md)
-unioneq SEQ rc native crash exit 139 on sub-slice of empty slice (/home/exedev/.cache/baton/wf10/units/NB2-FRONT-SEQ/found-3.md)
