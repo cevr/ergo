@@ -269,6 +269,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 					} else {
 						args(s, k, t, c, []dense.ID[store.TKey]{})
 					}
+					note(k, t, c.Fun, targetT)
 					return converted(*s, targetT, n)
 				case option.None:
 				}
@@ -292,6 +293,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			} else {
 				args(s, k, t, c, []dense.ID[store.TKey]{})
 			}
+			// The conversion's type is recorded at its type name, as the Go
+			// checker records a type expression (int(x): int).
+			note(k, t, c.Fun, targetT)
 			return converted(*s, targetT, n)
 		case option.None:
 		}
