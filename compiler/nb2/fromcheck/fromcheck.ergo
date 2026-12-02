@@ -117,6 +117,30 @@ type Fb {
 // globals so far, for probing emission per function after Func.
 func Snapshot(pb mut Pb) mir.Program { mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: []int{}} }
 
+// Pending is one queued function instantiation recorded by funcRef when
+// Pb.follow is true.
+type Pending { Pkg int, Fn int, Targs []int, Key string, At int }
+
+// DrainPending returns and clears the queued instantiations in pb.
+func DrainPending(pb mut Pb) []Pending {
+	let mut out = []Pending{}
+	for w in pb.pending {
+		let key = if w.at >= 0 && w.at < pb.keys.Len() { pb.keys[w.at] } else { "" }
+		out = out.Append(Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: key, At: w.at})
+	}
+	pb.pending = []want{}
+	out
+}
+
+// TypeName is the display name of mir type ty in pb's type table.
+func TypeName(pb mut Pb, ty int) string {
+	if ty >= 0 && ty < pb.tab.Types.Len() {
+		pb.tab.Types[ty].Name
+	} else {
+		"t\(ty)"
+	}
+}
+
 // NewPb is the lowering of p; follow is whether a call's callee is lowered
 // too (a program to run) or only named (one function at a time).
 func NewPb(p load.Program, follow bool) Pb {
