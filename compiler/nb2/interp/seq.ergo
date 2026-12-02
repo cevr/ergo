@@ -1007,6 +1007,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		}
 		return allocSlice(h, elemTy, out, false)
 	}
+	if name == "ergo_assert_failed" {
+		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
+	}
 	if name == "ergo_io_print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
 		return rvZero()

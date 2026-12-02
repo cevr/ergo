@@ -93,6 +93,9 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_io_print":
 		m.Out.WriteString(args[0].S)
 		unit()
+	case "ergo_assert_failed":
+		// A failed assert's report (fromcheck assertStmt) stops the run.
+		return Defect{Msg: args[0].S}
 	case "ergo_io_is_terminal":
 		// The interpreter's standard output is a buffer, never a terminal.
 		IntV(0)
