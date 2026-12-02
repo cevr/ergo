@@ -36,6 +36,7 @@ manyargs=compiler/nb2/emit/testdata/manyargs.ergo
 mapemptydel=compiler/nb2/emit/testdata/mapemptydel.ergo
 mapemptyfind=compiler/nb2/emit/testdata/mapemptyfind.ergo
 mapemptyrange=compiler/nb2/emit/testdata/mapemptyrange.ergo
+mapinsorder=compiler/nb2/testdata/mapinsorder.ergo
 mapmutloop=compiler/nb2/testdata/mapmutloop.ergo
 maporder=compiler/nb2/emit/testdata/maporder.ergo
 maprangerule=compiler/nb2/testdata/maprangerule.ergo
