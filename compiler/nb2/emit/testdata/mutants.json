@@ -825,7 +825,7 @@
       "name": "emit-literal-not-static",
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/core.ergo",
-      "decl": "strSym",
+      "decl": "staticText",
       "from": "\tfor w in []int{1, staticFlag, s.Len(), 0} {",
       "to": "\tfor w in []int{1, 0, s.Len(), 0} {",
       "rule": "A literal's block carries ERGO_RC_FLAG_STATIC, so the runtime's dup and drop never write its count in .rodata.",
@@ -837,7 +837,7 @@
       "name": "emit-literal-no-header",
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/core.ergo",
-      "decl": "strSym",
+      "decl": "staticText",
       "from": "\tfor w in []int{1, staticFlag, s.Len(), 0} {",
       "to": "\tfor w in []int{} {",
       "rule": "A literal sits behind the runtime's 16-byte header: its pointer is the block plus 16, and the bytes before it are the header.",
@@ -1064,8 +1064,8 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/float.ergo",
       "decl": "floatBits",
-      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
-      "to": "sign | uint64(scale2(a, e + bias + mbits))",
+      "from": "sign | uint64(scale2(a, e+bias-1+mbits))",
+      "to": "sign | uint64(scale2(a, e+bias+mbits))",
       "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
       "killers": [
         "compiler/nb2/emit:law:FloatBitsAreGos"
@@ -1076,7 +1076,7 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/float.ergo",
       "decl": "floatBits",
-      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
+      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0/x < 0.0)",
       "to": "let neg = x < 0.0",
       "rule": "-0.0's constant keeps its sign bit.",
       "killers": [
@@ -1184,7 +1184,7 @@
       "origin": "wf10 NB2-EMIT-CORE r2",
       "file": "compiler/nb2/emit/entry.ergo",
       "decl": "handleShown",
-      "from": "\tbase[strings.LastIndex(base, \".\")+1:base.Len()]\n",
+      "from": "\tbase[strings.LastIndex(base, \".\")+1 : base.Len()]\n",
       "to": "\tbase\n",
       "rule": "A report shows a handle or secret field by its type's bare name (<Ref>, <Redacted>), as runtime/v1's report does.",
       "killers": [
@@ -1357,6 +1357,18 @@
       "rule": "makeClosure must not overwrite ins.D before copying captures so a self-wrapping closure (l = OClosure wrap [l]) captures its previous value instead of forming a self-cycle.",
       "killers": [
         "compiler/nb2/emit:EmitIfaceAndClosureRCValueOpsLeakZero"
+      ]
+    },
+    {
+      "name": "emit-booltext-bare-rodata",
+      "origin": "wf10 NB2-EMIT-CORE r4 (LinkedRC leak run: bool interpolation segfaulted)",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "boolText",
+      "from": "\te.AddrSym(t, yes, uint64(16))\n",
+      "to": "\te.AddrSym(t, yes, uint64(0))\n",
+      "rule": "A bool's text is a static block's payload (symbol + 16), so the counted drop of \"true\" leaves it be.",
+      "killers": [
+        "compiler/nb2/emit:BoolTextsAreStaticBlocks"
       ]
     },
     {

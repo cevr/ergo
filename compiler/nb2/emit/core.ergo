@@ -100,7 +100,14 @@ func strSym(c mut Ctx, i int) uint32 {
 	if c.strSyms[i] >= 0 {
 		return uint32(c.strSyms[i])
 	}
-	let s = c.P.Strs[i]
+	let sym = staticText(c, ".L.s\(i)", c.P.Strs[i])
+	c.strSyms[i] = int(sym)
+	sym
+}
+
+// staticText is a local symbol name over s as a static block in .rodata
+// (strSym's layout); a string's pointer is the symbol plus 16.
+func staticText(c mut Ctx, name string, s string) uint32 {
 	let mut block = []byte{}
 	for w in []int{1, staticFlag, s.Len(), 0} {
 		for b in 0..4 {
@@ -109,9 +116,7 @@ func strSym(c mut Ctx, i int) uint32 {
 	}
 	block = block.AppendBytes(s.Bytes())
 	let off = c.Obj.AppendRodataBytes(block, uint32(16))
-	let sym = c.Obj.AddLocalRodata(".L.s\(i)", uint64(off), uint64(block.Len()))
-	c.strSyms[i] = int(sym)
-	sym
+	c.Obj.AddLocalRodata(name, uint64(off), uint64(block.Len()))
 }
 
 test LiteralsAreStaticBlocks {

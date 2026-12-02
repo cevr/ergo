@@ -236,12 +236,13 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	e.ArithImm(objfmt.ArithAdd, sp, 48)
 }
 
-// boolText sets ins.D to "true" or "false", static RC blocks in .rodata.
+// boolText sets ins.D to "true" or "false", static blocks in .rodata
+// (staticText), so a counted program's drop of the text leaves it be.
 func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	let t = scratch(*c, 0)
 	let n = scratch(*c, 1)
-	let yes = staticStrBlock(c, "true")
-	let no = staticStrBlock(c, "false")
+	let yes = staticText(c, ".L.true\(c.Obj.Rodata.Len())", "true")
+	let no = staticText(c, ".L.false\(c.Obj.Rodata.Len())", "false")
 	let other = e.Label()
 	let done = e.Label()
 	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
@@ -256,19 +257,6 @@ func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	e.Place(done)
 	storeFrom(*c, e, ins.D, 0, t, 8)
 	storeFrom(*c, e, ins.D, 8, n, 8)
-}
-
-// staticStrBlock is a static RC string block in .rodata (16-byte header + bytes).
-func staticStrBlock(c mut Ctx, s string) uint32 {
-	let mut block = []byte{}
-	for w in []int{1, staticFlag, s.Len(), 0} {
-		for b in 0..4 {
-			block = block.Append(byte((w >> (8 * b)) & 0xFF))
-		}
-	}
-	block = block.AppendBytes(s.Bytes())
-	let off = c.Obj.AppendRodataBytes(block, uint32(16))
-	c.Obj.AddLocalRodata(".L.ts\(off)", uint64(off), uint64(block.Len()))
 }
 
 // rodataText is a local symbol over text s in .rodata.
