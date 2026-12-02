@@ -1,7 +1,9 @@
+import compiler/check/modcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import exec
 import fs
+import fstest
 import os
 
 let onNativeHost = context needs os.TestAmbient {
@@ -42,4 +44,65 @@ test NativeRouteExecutesAndCatchesFalse {
 		(p1, p2)
 	}
 	assert rPass.Status == NativeHolds && rFail.Status == NativeDisagree && rFail.FailCase == 1
+}
+
+// NativeRouteRunsMemberLawOverSelf: a member law over Self bound with
+// fromcheck.BindSelf runs through both mir-interp and the native ELF64 route.
+test NativeRouteRunsMemberLawOverSelf {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let src = "type Sized {\n\tSize() int,\n\n\tlaw SizeIsNotNegative(x Self) { x.Size() >= 0 },\n}\n\ntype Box { N int } implements Sized\n\nfunc Size(b Box) int { if b.N < 0 { -b.N } else { b.N } }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let sum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, Options{..DefaultOptions(dir), SeededCases: 16})
+	}
+	assert sum.Total == 1 && sum.Holds == 1 && sum.NativeHolds == 1 && sum.Disagree == 0 && sum.NativeDisagree == 0
+	assert sum.Results[0].Label == "law Sized.SizeIsNotNegative for Box"
+}
+
+// NativeRouteChecksSometimesSites: RunNativeWithSometimes compiles and executes
+// a law with OExt ergo_law_sometimes sites natively, holding when every site
+// fires and refuting with the Go-route $SometimesCheck message when a site
+// never holds.
+test NativeRouteChecksSometimesSites {
+	let sites = []SometimesSite{
+		SometimesSite{Site: "demo.ergo:4:2", Expr: "x > 0"},
+		SometimesSite{Site: "demo.ergo:5:2", Expr: "x > 100"},
+	}
+	let cases = [][]interp.V{[]interp.V{interp.IntV(-1)}, []interp.V{interp.IntV(1)}, []interp.V{interp.IntV(5)}}
+	let (rPass, rFail) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNativeWithSometimes(makeSometimesTestProg(2), 0, cases, sites, [][]byte{}, dir, "nb2_laws_sometimes_pass")
+		let p2 = RunNativeWithSometimes(makeSometimesTestProg(100), 0, cases, sites, [][]byte{}, dir, "nb2_laws_sometimes_fail")
+		(p1, p2)
+	}
+	assert rPass.Status == NativeHolds
+	assert rFail.Status == NativeDisagree && rFail.Why == "demo.ergo:5:2: sometimes x > 100 was never true across 3 cases"
 }

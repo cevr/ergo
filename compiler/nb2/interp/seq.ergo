@@ -1033,6 +1033,10 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if name == "ergo_assert_failed" {
 		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
+	if name == "ergo_law_sometimes" {
+		// Witness counter for sometimes e in a law body (routed.md; touched for MIR).
+		return rvZero()
+	}
 	if name == "ergo_io_print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
 		return rvZero()

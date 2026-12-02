@@ -120,6 +120,56 @@
       "to": "\tif true || t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {\n\t\treturn -1\n\t}\n",
       "rule": "arrayLenOf must parse N for fixed-length arrays [N]T so PlanInputs and ShrinkInput preserve exact length N.",
       "killers": ["compiler/nb2/laws:law:FixedArrayDomainKeepsExactLength"]
+    },
+    {
+      "name": "nb2-laws-member-laws-dropped",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "collectCandidates",
+      "from": "\t\tfor c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {\n\t\t\tcands = cands.Append(c)\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tfor c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {\n\t\t\t\tcands = cands.Append(c)\n\t\t\t}\n\t\t}\n",
+      "rule": "collectCandidates must enumerate member laws over Self alongside top-level laws.",
+      "killers": ["compiler/nb2/laws:law:MemberLawRunsOnTypeClaimProvider", "compiler/nb2/laws:law:MemberLawRunsOnFunctionClaimProviders"]
+    },
+    {
+      "name": "nb2-laws-self-not-bound",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "lowerMemberProgram",
+      "from": "\tfromcheck.BindSelf(&pb, selfTy, ops)\n",
+      "to": "\tif false {\n\t\tfromcheck.BindSelf(&pb, selfTy, ops)\n\t}\n",
+      "rule": "lowerMemberProgram must bind Self and the provider's operations with fromcheck.BindSelf before lowering the member law.",
+      "killers": ["compiler/nb2/laws:law:MemberLawRunsOnTypeClaimProvider", "compiler/nb2/laws:law:MemberLawRunsOnFunctionClaimProviders"]
+    },
+    {
+      "name": "nb2-laws-sometimes-zero-hit-accepted",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "CheckSometimes",
+      "from": "\t\tif h == 0 {\n\t\t\treturn (\"\\(s.Site): sometimes \\(s.Expr) was never true across \\(casesRun) cases\", false)\n\t\t}\n",
+      "to": "\t\tif false && h == 0 {\n\t\t\treturn (\"\\(s.Site): sometimes \\(s.Expr) was never true across \\(casesRun) cases\", false)\n\t\t}\n",
+      "rule": "CheckSometimes must refute the law run with the Go-route $SometimesCheck text when any sometimes site has 0 hits.",
+      "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds"]
+    },
+    {
+      "name": "nb2-laws-sometimes-hits-not-folded",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "RecordSometimesHits",
+      "from": "\t\ttr.Hits[i] = tr.Hits[i] + h\n",
+      "to": "\t\ttr.Hits[i] = tr.Hits[i] + 0*h\n",
+      "rule": "RecordSometimesHits must accumulate each case's true witness hits per site across the law run.",
+      "killers": ["compiler/nb2/laws:law:SometimesPassesWhenEverySiteHolds"]
+    },
+    {
+      "name": "nb2-laws-sometimes-native-zero-accepted",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "WrapForNativeWithSometimes",
+      "from": "\t\tcode = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: -(s + 1)})\n",
+      "to": "\t\tcode = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: 0})\n",
+      "rule": "WrapForNativeWithSometimes must return -(s + 1) when sometimes site s has zero hits across all cases, never 0.",
+      "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds", "compiler/nb2/laws:NativeRouteChecksSometimesSites"]
     }
   ]
 }
