@@ -52,7 +52,11 @@ type typeset {
 	recErr    int,
 	recVarA   int,
 	recVarB   int,
+	recVarS   int,
+	recNested int,
+	tupMixed  int,
 	unionAB   int,
+	unionRich int,
 	failUnion int,
 	sliceInt  int,
 	sliceU8   int,
@@ -128,7 +132,20 @@ func buildTypes(tab mut mir.Table) typeset {
 		mir.Field{Name: "p", T: ti16, Off: 0},
 		mir.Field{Name: "q", T: tu8, Off: 0},
 	})
+	let recVarS = internRec(tab, "VarS", "fuzz.VarS", []mir.Field{
+		mir.Field{Name: "s", T: mir.TString, Off: 0},
+		mir.Field{Name: "n", T: ti64, Off: 0},
+	})
+	let recNested = internRec(tab, "Nested", "fuzz.Nested", []mir.Field{
+		mir.Field{Name: "flag", T: mir.TBool, Off: 0},
+		mir.Field{Name: "s", T: mir.TString, Off: 0},
+		mir.Field{Name: "f", T: tf64, Off: 0},
+		mir.Field{Name: "inner", T: recPair, Off: 0},
+		mir.Field{Name: "tag16", T: tu16, Off: 0},
+	})
+	let tupMixed = mir.TupleOf(tab, []int{ti64, mir.TString, mir.TBool})
 	let unionAB = internUnion(tab, "Choice", "fuzz.Choice", []int{recVarA, recVarB})
+	let unionRich = internUnion(tab, "Rich", "fuzz.Rich", []int{recVarA, recVarB, recVarS})
 	let failUnion = internUnion(tab, "FailErr", "fuzz.FailErr", []int{recErr})
 	let sliceInt = mir.SliceOf(tab, ti64)
 	let sliceU8 = mir.SliceOf(tab, tu8)
@@ -151,7 +168,11 @@ func buildTypes(tab mut mir.Table) typeset {
 		recErr:    recErr,
 		recVarA:   recVarA,
 		recVarB:   recVarB,
+		recVarS:   recVarS,
+		recNested: recNested,
+		tupMixed:  tupMixed,
 		unionAB:   unionAB,
+		unionRich: unionRich,
 		failUnion: failUnion,
 		sliceInt:  sliceInt,
 		sliceU8:   sliceU8,
@@ -1104,6 +1125,214 @@ func buildEmitCoreMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allow
 	}
 }
 
+func buildEmitAggMainFunc(tab mir.Table, ts typeset, r mut rng, allowDefect bool) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	let fvals = []float64{-3.5, -1.25, 0.0, 0.5, 2.25, 7.5}
+
+	let b8a = emitSeedConstForWidth(&fg, r, ts.ti8)
+	let flgA = emitConst(&fg, mir.TBool, nextN(r, 2))
+	let p1 = addLocal(&fg, ts.recPair)
+	markUse(&fg, argc)
+	markUse(&fg, b8a)
+	markUse(&fg, flgA)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, p1, -1, -1, -1), Xs: []int{argc, b8a, flgA}})
+
+	let p2 = addLocal(&fg, ts.recPair)
+	emitMoveTo(&fg, p2, p1)
+	if nextN(r, 2) == 0 {
+		let b8b = emitSeedConstForWidth(&fg, r, ts.ti8)
+		markUse(&fg, b8b)
+		emitIns(&fg, insOf(mir.OSetField, p2, b8b, 1, -1))
+	} else {
+		let flgB = emitConst(&fg, mir.TBool, nextN(r, 2))
+		markUse(&fg, flgB)
+		emitIns(&fg, insOf(mir.OSetField, p2, flgB, 2, -1))
+	}
+
+	let sA = emitStr(&fg, nextN(r, 6))
+	let fA = emitFloatConst(&fg, ts.tf64, fvals[nextN(r, fvals.Len())])
+	let t16a = emitSeedConstForWidth(&fg, r, ts.tu16)
+
+	let n1 = addLocal(&fg, ts.recNested)
+	markUse(&fg, flgA)
+	markUse(&fg, sA)
+	markUse(&fg, fA)
+	markUse(&fg, p1)
+	markUse(&fg, t16a)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, n1, -1, -1, -1), Xs: []int{flgA, sA, fA, p1, t16a}})
+
+	let n2 = addLocal(&fg, ts.recNested)
+	emitMoveTo(&fg, n2, n1)
+	markUse(&fg, p2)
+	emitIns(&fg, insOf(mir.OSetField, n2, p2, 3, -1))
+	let mutPick = nextN(r, 3)
+	if mutPick == 0 {
+		let sB = emitStr(&fg, nextN(r, 6))
+		markUse(&fg, sB)
+		emitIns(&fg, insOf(mir.OSetField, n2, sB, 1, -1))
+	} else if mutPick == 1 {
+		let fB = emitFloatConst(&fg, ts.tf64, fvals[nextN(r, fvals.Len())])
+		markUse(&fg, fB)
+		emitIns(&fg, insOf(mir.OSetField, n2, fB, 2, -1))
+	} else {
+		let t16b = emitSeedConstForWidth(&fg, r, ts.tu16)
+		markUse(&fg, t16b)
+		emitIns(&fg, insOf(mir.OSetField, n2, t16b, 4, -1))
+	}
+
+	let eqOp = if nextN(r, 2) == 0 { mir.BEq } else { mir.BNe }
+	let eqN = emitBin(&fg, eqOp, n1, n2)
+
+	let kInt1 = emitConst(&fg, mir.TInt, nextSigned(r, 100000))
+	let kInt2 = emitConst(&fg, mir.TInt, nextSigned(r, 100000))
+	let tup1 = addLocal(&fg, ts.tupMixed)
+	markUse(&fg, kInt1)
+	markUse(&fg, sA)
+	markUse(&fg, eqN)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, tup1, -1, -1, -1), Xs: []int{kInt1, sA, eqN}})
+	let tup2 = addLocal(&fg, ts.tupMixed)
+	emitMoveTo(&fg, tup2, tup1)
+	markUse(&fg, kInt2)
+	emitIns(&fg, insOf(mir.OSetField, tup2, kInt2, 0, -1))
+	let tupEq = emitBin(&fg, if nextN(r, 2) == 0 { mir.BEq } else { mir.BNe }, tup1, tup2)
+
+	let varPick1 = nextN(r, 3)
+	let varPick2 = nextN(r, 3)
+	let u1 = addLocal(&fg, ts.unionRich)
+	let u2 = addLocal(&fg, ts.unionRich)
+	if varPick1 == 0 {
+		let va = addLocal(&fg, ts.recVarA)
+		let innerP = addLocal(&fg, ts.recPair)
+		markUse(&fg, n2)
+		emitIns(&fg, insOf(mir.OField, innerP, n2, 3, -1))
+		let innerA = addLocal(&fg, mir.TInt)
+		markUse(&fg, innerP)
+		emitIns(&fg, insOf(mir.OField, innerA, innerP, 0, -1))
+		markUse(&fg, innerA)
+		emitIns(&fg, mir.Ins{..insOf(mir.ORec, va, -1, -1, -1), Xs: []int{innerA}})
+		markUse(&fg, va)
+		emitIns(&fg, insOf(mir.OVariant, u1, va, 0, -1))
+	} else if varPick1 == 1 {
+		let p16 = emitSeedConstForWidth(&fg, r, ts.ti16)
+		let q8 = emitSeedConstForWidth(&fg, r, ts.tu8)
+		let vb = addLocal(&fg, ts.recVarB)
+		markUse(&fg, p16)
+		markUse(&fg, q8)
+		emitIns(&fg, mir.Ins{..insOf(mir.ORec, vb, -1, -1, -1), Xs: []int{p16, q8}})
+		markUse(&fg, vb)
+		emitIns(&fg, insOf(mir.OVariant, u1, vb, 1, -1))
+	} else {
+		let vs = addLocal(&fg, ts.recVarS)
+		let n2s = addLocal(&fg, mir.TString)
+		markUse(&fg, n2)
+		emitIns(&fg, insOf(mir.OField, n2s, n2, 1, -1))
+		let t0 = addLocal(&fg, mir.TInt)
+		markUse(&fg, tup2)
+		emitIns(&fg, insOf(mir.OField, t0, tup2, 0, -1))
+		markUse(&fg, n2s)
+		markUse(&fg, t0)
+		emitIns(&fg, mir.Ins{..insOf(mir.ORec, vs, -1, -1, -1), Xs: []int{n2s, t0}})
+		markUse(&fg, vs)
+		emitIns(&fg, insOf(mir.OVariant, u1, vs, 2, -1))
+	}
+
+	if varPick2 == 0 {
+		let va2 = addLocal(&fg, ts.recVarA)
+		let kv = emitConst(&fg, mir.TInt, nextSigned(r, 1000))
+		markUse(&fg, kv)
+		emitIns(&fg, mir.Ins{..insOf(mir.ORec, va2, -1, -1, -1), Xs: []int{kv}})
+		markUse(&fg, va2)
+		emitIns(&fg, insOf(mir.OVariant, u2, va2, 0, -1))
+	} else if varPick2 == 1 {
+		let vb2 = addLocal(&fg, ts.recVarB)
+		let p16b = emitSeedConstForWidth(&fg, r, ts.ti16)
+		let q8b = emitSeedConstForWidth(&fg, r, ts.tu8)
+		markUse(&fg, p16b)
+		markUse(&fg, q8b)
+		emitIns(&fg, mir.Ins{..insOf(mir.ORec, vb2, -1, -1, -1), Xs: []int{p16b, q8b}})
+		markUse(&fg, vb2)
+		emitIns(&fg, insOf(mir.OVariant, u2, vb2, 1, -1))
+	} else {
+		emitMoveTo(&fg, u2, u1)
+	}
+
+	let uEq = emitBin(&fg, if nextN(r, 2) == 0 { mir.BEq } else { mir.BNe }, u1, u2)
+	let tag1 = addLocal(&fg, mir.TInt)
+	markUse(&fg, u1)
+	emitIns(&fg, insOf(mir.OTag, tag1, u1, -1, -1))
+
+	let out = addLocal(&fg, mir.TInt)
+	let lTupT = newLbl(&fg)
+	let lTupF = newLbl(&fg)
+	let lUT = newLbl(&fg)
+	let lUF = newLbl(&fg)
+	let lDone = newLbl(&fg)
+	emitBranch(&fg, tupEq, lTupT, lTupF)
+
+	emitLabel(&fg, lTupT)
+	emitBranch(&fg, uEq, lUT, lUF)
+	emitLabel(&fg, lUT)
+	if allowDefect {
+		emitIns(&fg, insOf(mir.ODefect, -1, 6, -1, -1))
+	} else {
+		let resA = addLocal(&fg, mir.TInt)
+		markUse(&fg, tup1)
+		emitIns(&fg, insOf(mir.OField, resA, tup1, 0, -1))
+		emitMoveTo(&fg, out, resA)
+		emitJump(&fg, lDone)
+	}
+
+	emitLabel(&fg, lUF)
+	if varPick1 == 0 {
+		let pa = addLocal(&fg, ts.recVarA)
+		markUse(&fg, u1)
+		emitIns(&fg, insOf(mir.OPayload, pa, u1, -1, -1))
+		let pv = addLocal(&fg, mir.TInt)
+		markUse(&fg, pa)
+		emitIns(&fg, insOf(mir.OField, pv, pa, 0, -1))
+		emitMoveTo(&fg, out, pv)
+	} else if varPick1 == 2 {
+		let ps = addLocal(&fg, ts.recVarS)
+		markUse(&fg, u1)
+		emitIns(&fg, insOf(mir.OPayload, ps, u1, -1, -1))
+		let pn = addLocal(&fg, mir.TInt)
+		markUse(&fg, ps)
+		emitIns(&fg, insOf(mir.OField, pn, ps, 1, -1))
+		emitMoveTo(&fg, out, pn)
+	} else {
+		emitMoveTo(&fg, out, tag1)
+	}
+	emitJump(&fg, lDone)
+
+	emitLabel(&fg, lTupF)
+	let lNT = newLbl(&fg)
+	let lNF = newLbl(&fg)
+	emitBranch(&fg, eqN, lNT, lNF)
+	emitLabel(&fg, lNT)
+	emitMoveTo(&fg, out, tag1)
+	emitJump(&fg, lDone)
+	emitLabel(&fg, lNF)
+	let resB = addLocal(&fg, mir.TInt)
+	markUse(&fg, tup2)
+	emitIns(&fg, insOf(mir.OField, resB, tup2, 0, -1))
+	emitMoveTo(&fg, out, resB)
+
+	emitLabel(&fg, lDone)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	mir.Func{
+		Name:    "fuzz.main",
+		Params:  1,
+		Locals:  fg.locals,
+		Result:  mir.TInt,
+		Fails:   []int{},
+		Code:    fg.code,
+		Labels:  fg.labels,
+		MutArgs: []bool{false},
+	}
+}
+
 func buildCoreOnlyMainFunc(tab mir.Table, ts typeset, r mut rng, size int, allowDefect bool) mir.Func {
 	let mut fg = newFgen(tab, ts)
 	let argc = addParam(&fg, mir.TInt)
@@ -1318,10 +1547,14 @@ func Gen(seed int, size int) mir.Program {
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
 	if tier == 1 {
-		let f0 = buildCoreOnlyMainFunc(tab, ts, &r, sz, allowDefect)
+		let f0 = buildEmitAggMainFunc(tab, ts, &r, allowDefect)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
 	}
 	if tier == 2 {
+		let f0 = buildCoreOnlyMainFunc(tab, ts, &r, sz, allowDefect)
+		return mir.Program{Types: tab, Funcs: []mir.Func{f0}, Strs: strs, Entry: 0}
+	}
+	if tier == 3 {
 		let (f0, leafP1Ty) = buildScalarLeafFunc(tab, ts, &r, sz)
 		let f1 = buildCoreCallsMainFunc(tab, ts, &r, sz, leafP1Ty, allowDefect)
 		return mir.Program{Types: tab, Funcs: []mir.Func{f0, f1}, Strs: strs, Entry: 1}
