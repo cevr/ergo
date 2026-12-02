@@ -1,0 +1,318 @@
+import compiler/nb2/emit
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import option
+import strconv
+import strings
+
+// NativeHolds, NativeRefused, and NativeDisagree are the native route verdicts.
+let NativeHolds = 0
+let NativeRefused = 1
+let NativeDisagree = 2
+
+let nativeExeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+
+// NativeResult is the outcome of compiling and running a law natively over its
+// input cases. FailCase is the 0-based index of the first disagreeing case, or
+// -1 when none or when the failure was a whole-binary defect.
+type NativeResult {
+	Status   int,
+	Why      string,
+	FailCase int,
+}
+
+type wrapBuilder {
+	tab    mir.Table,
+	strs   []string,
+	strAt  Map[string, int],
+	locals []int,
+	code   []mir.Ins,
+	labels int,
+}
+
+func wbIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+func wbLocal(wb mut wrapBuilder, ty int) int {
+	wb.locals = wb.locals.Append(ty)
+	wb.locals.Len() - 1
+}
+
+func wbLabel(wb mut wrapBuilder) int {
+	wb.labels = wb.labels + 1
+	wb.labels - 1
+}
+
+func wbStr(wb mut wrapBuilder, s string) int {
+	match wb.strAt.Get(s) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	wb.strs = wb.strs.Append(s)
+	let idx = wb.strs.Len() - 1
+	wb.strAt = wb.strAt.Put(s, idx)
+	idx
+}
+
+func emitVal(wb mut wrapBuilder, ty int, v interp.V) (int, string) {
+	if ty < 0 || ty >= wb.tab.Types.Len() {
+		return (-1, "native wrap: invalid type")
+	}
+	let t = wb.tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KUnit {
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(wbIns(mir.OZero, d, -1, -1, -1))
+		return (d, "")
+	}
+	if k == mir.KBool || k == mir.KInt || k == mir.KUint {
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, d, -1, -1, -1), K: v.N})
+		return (d, "")
+	}
+	if k == mir.KFloat {
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, d, -1, -1, -1), F: v.F})
+		return (d, "")
+	}
+	if k == mir.KString {
+		let d = wbLocal(wb, ty)
+		let si = wbStr(wb, v.S)
+		wb.code = wb.code.Append(wbIns(mir.OStr, d, si, -1, -1))
+		return (d, "")
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut xs = []int{}
+		for i, f in t.Fields {
+			let fv = if i < v.Xs.Len() { v.Xs[i] } else { unitV() }
+			let (fl, err) = emitVal(wb, f.T, fv)
+			if err != "" {
+				return (-1, err)
+			}
+			xs = xs.Append(fl)
+		}
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.ORec, d, -1, -1, -1), Xs: xs})
+		return (d, "")
+	}
+	if k == mir.KUnion {
+		if v.N < 0 || v.N >= t.Variants.Len() || v.Xs.Len() == 0 {
+			return (-1, "native wrap: invalid union value")
+		}
+		let (pl, err) = emitVal(wb, t.Variants[v.N], v.Xs[0])
+		if err != "" {
+			return (-1, err)
+		}
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(wbIns(mir.OVariant, d, pl, v.N, -1))
+		return (d, "")
+	}
+	if k == mir.KSlice {
+		let mut xs = []int{}
+		for el in v.Xs {
+			let (elL, err) = emitVal(wb, t.Elem, el)
+			if err != "" {
+				return (-1, err)
+			}
+			xs = xs.Append(elL)
+		}
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OSlice, d, -1, -1, -1), Xs: xs})
+		return (d, "")
+	}
+	if k == mir.KMap {
+		let mut xs = []int{}
+		for entry in v.Xs {
+			if entry.Xs.Len() < 2 {
+				continue
+			}
+			let (kl, kerr) = emitVal(wb, t.Elem, entry.Xs[0])
+			if kerr != "" {
+				return (-1, kerr)
+			}
+			let (vl, verr) = emitVal(wb, t.Value, entry.Xs[1])
+			if verr != "" {
+				return (-1, verr)
+			}
+			xs = xs.Append(kl)
+			xs = xs.Append(vl)
+		}
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OMapLit, d, -1, -1, -1), Xs: xs})
+		return (d, "")
+	}
+	(-1, "native wrap: unsupported type kind \(k)")
+}
+
+// WrapForNative builds a mir.Program whose entry Main(argc int) int invokes
+// p.Funcs[lawFi] on each tuple in cases and returns 0 when every call returns
+// true, or (i + 1) for the first case i that returns false.
+func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, string) {
+	if lawFi < 0 || lawFi >= p.Funcs.Len() {
+		return (p, "native wrap: invalid law index")
+	}
+	let lf = p.Funcs[lawFi]
+	let mut strAt = Map[string, int]{}
+	for i, s in p.Strs {
+		if strAt.Get(s) == option.None {
+			strAt = strAt.Put(s, i)
+		}
+	}
+	let mut wb = wrapBuilder{tab: p.Types, strs: p.Strs, strAt: strAt, locals: []int{mir.TInt}, code: []mir.Ins{}, labels: 0}
+	for ci, args in cases {
+		let mut argLocals = []int{}
+		for pi in 0..lf.Params {
+			let av = if pi < args.Len() { args[pi] } else { unitV() }
+			let (al, err) = emitVal(&wb, lf.Locals[pi], av)
+			if err != "" {
+				return (p, err)
+			}
+			argLocals = argLocals.Append(al)
+		}
+		let ok = wbLocal(&wb, mir.TBool)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, ok, lawFi, -1, -1), Xs: argLocals})
+		let lNext = wbLabel(&wb)
+		let lFail = wbLabel(&wb)
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, ok, lNext, lFail))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, lFail, -1, -1))
+		let bad = wbLocal(&wb, mir.TInt)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, bad, -1, -1, -1), K: ci + 1})
+		wb.code = wb.code.Append(wbIns(mir.ORet, -1, bad, -1, -1))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, lNext, -1, -1))
+	}
+	let zero = wbLocal(&wb, mir.TInt)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, zero, -1, -1, -1), K: 0})
+	wb.code = wb.code.Append(wbIns(mir.ORet, -1, zero, -1, -1))
+	let mainFn = mir.Func{
+		Name:        "nb2laws.Main",
+		Params:      1,
+		Locals:      wb.locals,
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        wb.code,
+		Labels:      wb.labels,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let funcs = p.Funcs.Append(mainFn)
+	(mir.Program{Types: wb.tab, Funcs: funcs, Strs: wb.strs, Entry: funcs.Len() - 1, Globals: p.Globals, Inits: p.Inits}, "")
+}
+
+// ClassifyEmitRefusal normalizes an emit.NotEmitted refusal; before E3 links
+// calls and the runtime, link and E3 refusals report "no link".
+func ClassifyEmitRefusal(op string, why string) string {
+	if op == "link" || strings.Contains(why, "E3") {
+		return "no link"
+	}
+	"emit: \(op): \(why)"
+}
+
+func firstLine(s string) string {
+	let nl = strings.Index(s, "\n")
+	if nl >= 0 {
+		return s[0:nl]
+	}
+	s
+}
+
+// RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Linked
+// (using rt for freestanding runtime objects, or empty for unlinked) and runs
+// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
+func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	let image = emit.Linked(wrapped, rt) catch {
+	case emit.NotEmitted as ne:
+		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
+	}
+	if tmpDir == "" {
+		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
+	}
+	fs.Writes.MkdirAll(tmpDir) catch {
+	case fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot make \(tmpDir)", FailCase: -1}
+	}
+	let binPath = tmpDir + "/" + binTag
+	fs.Writes.WriteFileMode(binPath, image.Text(), nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
+	}
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", binPath}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
+	}
+	if r.Status == 0 && r.Stderr == "" {
+		let raw = strings.TrimSpace(r.Stdout)
+		if raw == "0" {
+			return NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
+		}
+		let k = strconv.Atoi(raw) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return NativeResult{Status: NativeDisagree, Why: "native returned unexpected output: \(raw)", FailCase: -1}
+		}
+		if k >= 1 && k <= cases.Len() {
+			return NativeResult{Status: NativeDisagree, Why: "native returned false while interp returned true", FailCase: k - 1}
+		}
+		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
+	}
+	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
+		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
+	}
+	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
+}
+
+// WrapForNativeMatchesInterpAndVerifies: WrapForNative emits SSA-verifiable
+// mir whose Main(1) returns 0 when every case holds and (i + 1) at the first
+// failing case i.
+law WrapForNativeMatchesInterpAndVerifies() {
+	let tab = mir.NewTable()
+	let lawFn = mir.Func{
+		Name:   "test.NonNeg",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TBool},
+		Result: mir.TBool,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 0},
+			wbIns(mir.OBin, 2, 0, 1, mir.BGe),
+			wbIns(mir.ORet, -1, 2, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+	let base = mir.Program{Types: tab, Funcs: []mir.Func{lawFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (wPass, e1) = WrapForNative(base, 0, [][]interp.V{[]interp.V{interp.IntV(0)}, []interp.V{interp.IntV(7)}})
+	let (wFail, e2) = WrapForNative(base, 0, [][]interp.V{[]interp.V{interp.IntV(3)}, []interp.V{interp.IntV(-2)}, []interp.V{interp.IntV(5)}})
+	if e1 != "" || e2 != "" {
+		return false
+	}
+	let ssaPass = mir.ProgramToSSA(wPass)
+	let ssaFail = mir.ProgramToSSA(wFail)
+	if mir.Verify(ssaPass, ssaPass.Entry).Len() > 0 || mir.Verify(ssaFail, ssaFail.Entry).Len() > 0 {
+		return false
+	}
+	let mut m1 = interp.New(ssaPass, 100000)
+	let r1 = interp.Call(&m1, ssaPass.Entry, []interp.V{interp.IntV(1)})
+	let mut m2 = interp.New(ssaFail, 100000)
+	let r2 = interp.Call(&m2, ssaFail.Entry, []interp.V{interp.IntV(1)})
+	r1.Kind == interp.RValue && r1.V.N == 0 && r2.Kind == interp.RValue && r2.V.N == 2
+}
+
+// ClassifyEmitRefusalReportsNoLink: link and E3 call-ABI refusals report
+// "no link" while other emit refusals preserve their op and cause.
+law ClassifyEmitRefusalReportsNoLink() {
+	ClassifyEmitRefusal("call", "not emitted yet (E3: calls)") == "no link" && ClassifyEmitRefusal("link", "undefined symbol") == "no link" && ClassifyEmitRefusal("bin", "not emitted yet (E1: core)") == "emit: bin: not emitted yet (E1: core)"
+}
