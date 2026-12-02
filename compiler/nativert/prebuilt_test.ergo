@@ -1,0 +1,29 @@
+test PrebuiltLinuxAmd64MatchesFreestandingUnits {
+	let free = Freestanding()
+	let names = PrebuiltLinuxAmd64Names()
+	assert names.Len() == free.Len()
+	for i, s in free {
+		assert names[i] == s.Name
+	}
+	let objs = PrebuiltLinuxAmd64()
+	assert objs.Len() == free.Len()
+	for obj in objs {
+		assert obj.Len() >= 64
+		// ELF64 little-endian v1 header: 7f 'E' 'L' 'F' 2 1 1
+		assert obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70)
+		assert obj[4] == byte(2) && obj[5] == byte(1) && obj[6] == byte(1)
+		// e_type == 1 (ET_REL)
+		assert obj[16] == byte(1) && obj[17] == byte(0)
+		// e_machine == 62 (EM_X86_64)
+		assert obj[18] == byte(62) && obj[19] == byte(0)
+	}
+	assert PrebuiltSourcesSHA256.Len() == 64
+}
+
+test FreestandingFlagsForPinsSeedAndPrefixMap {
+	let base = FreestandingFlags()
+	let flags = FreestandingFlagsFor("ergo_sys.c", "/tmp/build")
+	assert flags.Len() == base.Len()+2
+	assert flags[base.Len()] == "-frandom-seed=nativert:ergo_sys.c"
+	assert flags[base.Len()+1] == "-ffile-prefix-map=/tmp/build=."
+}

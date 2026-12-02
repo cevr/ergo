@@ -1,0 +1,58 @@
+// queue.Queue cells shared between holders: a record, a slice, a Map, a
+// closure and a generic function push into one queue that another holder
+// drains.
+import queue
+
+type Pipe { q queue.Queue[int], name string }
+
+func pushAll[T](q queue.Queue[T], xs []T) int {
+	let mut n = 0
+	for x in xs {
+		q.Push(x) catch {
+		case queue.Closed:
+			return n
+		}
+		n = n + 1
+	}
+	n
+}
+
+func drain(q queue.Queue[int]) string {
+	let mut out = ""
+	for {
+		match q.Poll() {
+		case Some as s:
+			out = out + " \(s.Value)"
+		case None:
+			return out
+		}
+	}
+}
+
+func Main(argc int) string {
+	let q = queue.New[int](16)
+	let p = Pipe{q: q, name: "p"}
+	let qs = []queue.Queue[int]{q, queue.New[int](2)}
+	let mut m = Map[int, queue.Queue[int]]{}
+	m = m.Put(1, q)
+	let push = func(v int) {
+		p.q.Push(v) catch {
+		case queue.Closed:
+		}
+	}
+	push(argc)
+	let n = pushAll(qs[0], []int{2, 3})
+	match m.Get(1) {
+	case Some as s:
+		s.Value.Push(4) catch {
+		case queue.Closed:
+		}
+	case None:
+	}
+	let l = q.Len()
+	let first = drain(p.q)
+	pushAll(qs[1], []int{7})
+	qs[1].End()
+	let after = pushAll(qs[1], []int{8})
+	"\(n) \(l) \(first) \(q.Len()) \(qs[1].Len()) \(after) \(drain(qs[1]))\n"
+}
