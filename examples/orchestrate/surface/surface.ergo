@@ -177,7 +177,9 @@ func undescribed(v json.Value) json.Value {
 // fresh store: a landed unit, a commitment's life, a queue item, a session
 // report, a query, the run summary, and the graph: a planned unit, an edge
 // met by its target and a signal, an observed land, the run plan and a
-// reconcile.
+// reconcile; then schema 9's records: a unit spec, a run receipt, a batch
+// verification, a routed hand-back, a start, and a queue entry, question,
+// commitment and landing with their new fields.
 func scenario() [][]string {
 	let unit = []string{"--repo", "ergo", "--run", "pin", "--id", "u1"}
 	[][]string{
@@ -207,6 +209,20 @@ func scenario() [][]string {
 		[]string{"run-set", "--command-id", "c19", "--actor", "root", "--repo", "ergo", "--run", "pin", "--goal", "pin the surface", "--plan", "u1, then u2"},
 		[]string{"run-plan", "--repo", "ergo", "--run", "pin"},
 		[]string{"reconcile", "--actor", "root", "--repo", "ergo", "--run", "unplanned"},
+		[]string{"unit-open", "--command-id", "c30", "--actor", "root", "--title", "Specced", "--requires", "acceptance", "--repo", "ergo", "--run", "pin", "--id", "u3"},
+		[]string{"unit-plan", "--command-id", "c20", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u3", "--spec", "# u3"},
+		[]string{"run-receipt", "--command-id", "c21", "--actor", "root", "--repo", "ergo", "--run", "pin", "--kind", "merge", "--command", "gate", "--head", "m2", "--exit-code", "0", "--exit-lines", "ok", "--tree", "t2", "--duration-ms", "900"},
+		[]string{"verify-record", "--command-id", "c22", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "b1", "--heads", "m2", "--units", "u1,u2", "--round", "1", "--verdict", "accepted"},
+		[]string{"hand-back-record", "--command-id", "c23", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--verdict", "ready", "--document", "/run/u1/r1.md", "--session", "s1", "--head", "h1"},
+		[]string{"hand-back-route", "--command-id", "c24", "--actor", "root", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1"},
+		[]string{"start-record", "--command-id", "c25", "--actor", "root", "--call-id", "call-1", "--session", "p0", "--child", "s1", "--agent", "implementor", "--asked", "opus", "--model", "opus", "--outcome", "started"},
+		[]string{"queue-upsert", "--command-id", "c26", "--actor", "root", "--key", "q2", "--priority", "1", "--title", "Mine", "--body", "body", "--status", "open", "--tags", "t", "--session", "s1", "--meta", "{\"owner\":\"root\"}"},
+		[]string{"queue-list", "--session", "s1"},
+		[]string{"question-ask", "--command-id", "c27", "--actor", "root", "--prompt", "Which?", "--assumption", "this", "--concrete-action", "answer it", "--session", "s1", "--target", "p0", "--meta", "{}"},
+		[]string{"question-list"},
+		[]string{"commitment-add", "--command-id", "c28", "--actor", "root", "--id", "k3", "--title", "Ranked", "--kind", "follow-up", "--repo", "ergo", "--run", "pin", "--meta", "{\"rank\":\"B\"}"},
+		[]string{"commitment-list"},
+		[]string{"landing-record", "--command-id", "c29", "--actor", "root", "--repo", "ergo", "--run", "pin", "--landing-number", "2", "--group-id", "g2", "--head", "m2", "--tips", "u2", "--summary", "second", "--base-head", "m1", "--coverage", "{}"},
 	}
 }
 

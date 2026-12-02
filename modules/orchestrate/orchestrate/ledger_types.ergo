@@ -1,3 +1,4 @@
+import json
 import option
 
 // RunKey identifies one orchestrated run within a repository.
@@ -153,6 +154,10 @@ type Landing {
 	Summary       string,
 	LogPath       option.Option[string],
 	LandedAt      string,
+	// BaseHead is the default branch head the landing started from; absent in landings written before schema 9.
+	BaseHead json.Optional[string],
+	// Coverage is the JSON document of how each tip was covered (held, missing, moved, red); absent in landings written before schema 9.
+	Coverage json.Optional[string],
 }
 
 // LandingSummary is the compact summary of one landing included in RunOverview.

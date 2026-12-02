@@ -26,12 +26,21 @@ type OnHold {}
 // OnWake is a wait on a wake a host reports fired.
 type OnWake {}
 
+// OnCommit is a wait on a commit, by its sha, a host reports on the default branch.
+type OnCommit {}
+
+// OnCommitment is a wait on a commitment, by its id, ending: landed, decided or withdrawn.
+type OnCommitment {}
+
+// OnManual is a wait on a word a person gives, by its name, reported by a host.
+type OnManual {}
+
 // EdgeOn is the kind of target an edge waits on.
-type EdgeOn = OnUnit | OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake
+type EdgeOn = OnUnit | OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake | OnCommit | OnCommitment | OnManual
 
 let edgeOnWire = wireNames[EdgeOn]{
-	Values: []EdgeOn{OnUnit, OnLand, OnOwner, OnQuestion, OnTime, OnHold, OnWake},
-	Names:  []string{"unit", "land", "owner", "question", "time", "hold", "wake"},
+	Values: []EdgeOn{OnUnit, OnLand, OnOwner, OnQuestion, OnTime, OnHold, OnWake, OnCommit, OnCommitment, OnManual},
+	Names:  []string{"unit", "land", "owner", "question", "time", "hold", "wake", "commit", "commitment", "manual"},
 }
 
 // EdgeOnName is the canonical external name of an EdgeOn.
@@ -127,7 +136,9 @@ func defaultUntil(on EdgeOn) string {
 		"answered"
 	case OnTime:
 		"due"
-	case OnQuestion | OnHold | OnWake:
+	case OnCommitment:
+		"ended"
+	case OnQuestion | OnHold | OnWake | OnCommit | OnManual:
 		"met"
 	}
 }
@@ -148,9 +159,9 @@ func UntilsReached(s UnitStatus) []string {
 
 func signalKind(on EdgeOn) bool {
 	match on {
-	case OnOwner | OnQuestion | OnHold | OnWake:
+	case OnOwner | OnQuestion | OnHold | OnWake | OnCommit | OnManual:
 		true
-	case OnUnit | OnLand | OnTime:
+	case OnUnit | OnLand | OnTime | OnCommitment:
 		false
 	}
 }
@@ -171,7 +182,7 @@ func parseEdgeOn(text string) EdgeOn fails InvalidInput {
 	case option.Some[EdgeOn] as on:
 		on.Value
 	case option.None:
-		InvalidInput{Field: "on", Why: "must be unit, land, owner, question, time, hold or wake"}
+		InvalidInput{Field: "on", Why: "must be unit, land, owner, question, time, hold, wake, commit, commitment or manual"}
 	}
 }
 
@@ -210,9 +221,30 @@ func targetReached(state State, k EdgeKey, on EdgeOn, at string) option.Option[s
 		let due = time.Parse(time.RFC3339, k.Ref) catch { case _: return option.None }
 		let now = time.Parse(time.RFC3339, at) catch { case _: return option.None }
 		if time.UnixSeconds(now) >= time.UnixSeconds(due) { option.Some{"clock"} } else { option.None }
-	case OnQuestion | OnHold | OnWake:
+	case OnCommitment:
+		match state.Commitments.Get(k.Ref) {
+		case option.Some[Commitment] as c:
+			if CommitmentEnded(c.Value.Status) { option.Some[string]{CommitmentStatusName(c.Value.Status)} } else { option.None }
+		case option.None:
+			option.None
+		}
+	case OnQuestion | OnHold | OnWake | OnCommit | OnManual:
 		if signal { option.Some{"signal"} } else { option.None }
 	}
+}
+
+// CommitmentEnded says whether a commitment in status s has ended: landed, decided or withdrawn.
+func CommitmentEnded(s CommitmentStatus) bool {
+	match s {
+	case CommitLanded | CommitDecided | CommitWithdrawn:
+		true
+	case CommitOpen | CommitAssigned:
+		false
+	}
+}
+
+func meetCommitmentEdges(state State, id string, s CommitmentStatus, at string) State {
+	meetEdges(state, at, CommitmentStatusName(s), func(e Edge) bool { e.Key.On == "commitment" && e.Key.Ref == id })
 }
 
 // EdgeKeyOf is the key an AddEdge names, its ref in canonical form (a landing or question number without leading zeros) and its Until resolved (absent: landed for a unit, else the kind's one state).
@@ -231,7 +263,7 @@ func EdgeKeyOf(c AddEdge) EdgeKey fails InvalidInput {
 			return InvalidInput{Field: "ref", Why: "a time edge's ref is an RFC 3339 time"}
 		}
 		c.Ref
-	case OnUnit | OnQuestion | OnHold | OnWake:
+	case OnUnit | OnQuestion | OnHold | OnWake | OnCommit | OnCommitment | OnManual:
 		c.Ref
 	}
 	let until = match c.Until {
@@ -239,7 +271,7 @@ func EdgeKeyOf(c AddEdge) EdgeKey fails InvalidInput {
 		let allowed = match on {
 		case OnUnit:
 			slices.Contains([]string{"accepted", "landed", "closed", "done"}, u.Value)
-		case OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake:
+		case OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake | OnCommit | OnCommitment | OnManual:
 			u.Value == defaultUntil(on)
 		}
 		if !allowed {
@@ -319,6 +351,13 @@ func scopeEdge(state State, out State, c AddEdge) State {
 		match state.Questions.Get(n) {
 		case option.Some[Question] as q:
 			State{..s, Questions: s.Questions.Put(n, q.Value)}
+		case option.None:
+			s
+		}
+	case "commitment":
+		match state.Commitments.Get(key.Ref) {
+		case option.Some[Commitment] as cm:
+			State{..s, Commitments: s.Commitments.Put(key.Ref, cm.Value)}
 		case option.None:
 			s
 		}
@@ -442,9 +481,9 @@ func edgeGraph(codes []int) ([]Command, []Command) {
 		case _:
 		}
 		if (a/4)%2 == 0 {
-			targets = targets.Append(RecordLanding{Repo: "repo", Run: "g", LandingNumber: i + 1, GroupID: "g", Head: "h", Tips: []string{}, Summary: "s", LogPath: option.None, LandedAt: option.None})
+			targets = targets.Append(RecordLanding{Repo: "repo", Run: "g", LandingNumber: i + 1, GroupID: "g", Head: "h", Tips: []string{}, Summary: "s", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent})
 		}
-		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say"})
+		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent})
 		if (a/8)%2 == 0 {
 			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0})
 		}

@@ -1,5 +1,5 @@
 kind mcp
 generator ergo gen mcp
 subject github.com/cevr/ergo/modules/orchestrate/orchestrate.Api
-contract sha256:23abf6bf74a1627811b000e2d967eaabb171e3638ed2204019b6e3f3c92e6593
-digest sha256:b689554d17221ef7572735fa3aede820d2cd040f86dda6f045ecd995baa53f7d
+contract sha256:b9c1a1bc96b7bcb6e33dd61202e8591b23d37b95e0f8990d6271568df7da0da6
+digest sha256:89927288ebb1d731326bb2ea0604b611c446ad6eae4f48880d17883e827f4ea9

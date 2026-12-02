@@ -1,5 +1,6 @@
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/sqlite/sqlite
+import json
 import option
 import sql
 import strconv
@@ -125,7 +126,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 		ID:      orchestrate.CommandID("v3-q5"),
 		Actor:   "worker",
 		At:      "2026-11-26T10:00:00Z",
-		Command: orchestrate.AskQuestion{ID: option.None, Prompt: "Post-migration?", Assumption: "Monotonic 5", ConcreteAction: "Verify"},
+		Command: orchestrate.AskQuestion{ID: option.None, Prompt: "Post-migration?", Assumption: "Monotonic 5", ConcreteAction: "Verify", Session: json.Absent, Target: json.Absent, Meta: json.Absent},
 	}) catch {
 	case _:
 		st.Close() catch { case orchestrate.StoreFailed: }
@@ -411,7 +412,7 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 	let u3 = orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u3"}
 	let first = []orchestrate.Envelope{
 		migEnv(1, "root", orchestrate.OpenUnit{Key: u1, Title: "Unit 1", Requires: []string{"acceptance"}, Lane: option.Some{"/lanes/1"}, Branch: option.Some{"b1"}}),
-		migEnv(2, "root", orchestrate.RecordReceipt{Unit: u1, Kind: "acceptance", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok"}),
+		migEnv(2, "root", orchestrate.RecordReceipt{Unit: u1, Kind: "acceptance", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}),
 		migEnv(3, "root", orchestrate.AcceptUnit{Unit: u1, Head: "h1"}),
 		migEnv(4, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "base0", LifetimeSeconds: 600}),
 		migEnv(5, "root", orchestrate.LandUnit{Unit: u1, Head: "h1"}),
@@ -419,14 +420,14 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		migEnv(7, "root", orchestrate.OpenUnit{Key: u2, Title: "Unit 2", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
 		migEnv(8, "root", orchestrate.TransferUnit{Unit: u2, To: "peer"}),
 		migEnv(9, "peer", orchestrate.CloseUnit{u2}),
-		migEnv(10, "root", orchestrate.AddCommitment{ID: "c1", Title: "Commit 1", Kind: "plan-part"}),
+		migEnv(10, "root", orchestrate.AddCommitment{ID: "c1", Title: "Commit 1", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}),
 		migEnv(11, "root", orchestrate.AssignCommitment{ID: "c1", Owner: "peer", Lane: "/lanes/1"}),
 		migEnv(12, "root", orchestrate.LandCommitment{ID: "c1", LandedSHA: "h1"}),
-		migEnv(13, "root", orchestrate.AddCommitment{ID: "c2", Title: "Commit 2", Kind: "plan-part"}),
+		migEnv(13, "root", orchestrate.AddCommitment{ID: "c2", Title: "Commit 2", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent}),
 		migEnv(14, "root", orchestrate.DecideCommitment{ID: "c2", Note: "dropped", Withdraw: true}),
-		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}}),
+		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent}),
 		migEnv(16, "root", orchestrate.RemoveQueueItem{"k1"}),
-		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply"}),
+		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent}),
 	}
 	for env in first {
 		if !migExec(st, env) {
@@ -440,18 +441,23 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 	let rest = []orchestrate.Envelope{
 		migEnv(18, "root", orchestrate.AnswerQuestion{ID: asked[0].ID, Answer: "yes", Withdraw: false}),
 		migEnv(19, "root", orchestrate.RecordDecision{Repo: "repo", Run: "mig", ID: "d1", Category: "ruling", Scope: "run", UnitID: option.Some{"u1"}, Title: "Decision", Body: "Body", Status: orchestrate.DecisionOpen, Supersedes: option.None, CreatedAt: option.None}),
-		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: 1, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None}),
+		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: 1, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}),
 		migEnv(21, "root", orchestrate.RecordLedgerEvent{Repo: "repo", Run: "mig", Kind: "hand-back", UnitID: option.Some{"u1"}, Summary: "Hand back", SourceKey: option.Some{"sk-1"}, CreatedAt: option.None}),
 		migEnv(22, "root", orchestrate.IngestPlan{Repo: "repo", Run: "mig", Text: "- 2026-11-28T10:01:00Z RULED (Keep): keep clean.\n"}),
 		migEnv(24, "root", orchestrate.SetRun{Repo: "repo", Run: "mig", Goal: "migrate", Plan: option.Some{"every command"}}),
 		migEnv(25, "root", orchestrate.OpenUnit{Key: u3, Title: "Unit 3", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
-		migEnv(26, "root", orchestrate.PlanUnit{Unit: u3, Law: option.Some{"law 3"}, Round: option.Some{1}, Phase: option.Some[orchestrate.UnitPhase]{orchestrate.PhaseImplement}}),
+		migEnv(26, "root", orchestrate.PlanUnit{Unit: u3, Law: option.Some{"law 3"}, Round: option.Some{1}, Phase: option.Some[orchestrate.UnitPhase]{orchestrate.PhaseImplement}, Spec: json.Absent}),
 		migEnv(27, "root", orchestrate.AddEdge{Repo: "repo", Run: "mig", Subject: "u4", On: "unit", Ref: "u3", Until: option.None, Why: "after u3", Next: "start u4"}),
 		migEnv(28, "root", orchestrate.AddEdge{Repo: "repo", Run: "mig", Subject: "u4", On: "wake", Ref: "w1", Until: option.None, Why: "wake", Next: "start u4"}),
 		migEnv(29, "root", orchestrate.AddEdge{Repo: "repo", Run: "mig", Subject: "u4", On: "time", Ref: "2026-11-28T10:00:00Z", Until: option.None, Why: "later", Next: "start u4"}),
 		migEnv(31, "root", orchestrate.MeetEdge{Repo: "repo", Run: "mig", On: "wake", Ref: "w1"}),
 		migEnv(32, "root", orchestrate.MeetDueEdges{Repo: "repo", Run: "mig"}),
 		migEnv(33, "root", orchestrate.ObserveLand{Unit: u3, Head: "h3", Commit: "m3"}),
+		migEnv(34, "root", orchestrate.RecordVerification{Key: orchestrate.VerificationKey{Repo: "repo", Run: "mig", ID: "b1"}, Heads: []string{"h1"}, Units: []string{"u1"}, Round: 1, Verdict: option.Some[orchestrate.BatchVerdict]{orchestrate.VerdictAccepted}, Findings: option.None}),
+		migEnv(35, "root", orchestrate.RecordHandBack{Key: migHandBack, Verdict: "ready", Document: "r1.md", Session: option.Some{"ses-kept"}, Head: option.Some{"h1"}}),
+		migEnv(36, "root", orchestrate.RouteHandBack{Key: migHandBack, Reject: false, Why: option.None}),
+		migEnv(37, "root", orchestrate.RecordStart{CallID: "call-1", Session: "ses-root", Child: option.Some{"ses-kept"}, Agent: "implementor", Asked: option.Some{"opus"}, Model: option.Some{"opus"}, Outcome: orchestrate.StartStarted, Why: option.None, Until: option.None}),
+		migEnv(38, "root", orchestrate.RecordRunReceipt{Repo: "repo", Run: "mig", Kind: "merge", Command: "gate", Head: "h1", ExitCode: 0, ExitLines: "ok", Tree: json.Present[string]{"t1"}, DurationMs: json.Present[int]{900}}),
 	}
 	for env in rest {
 		if !migExec(st, env) {
@@ -470,6 +476,8 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		false
 	}
 }
+
+let migHandBack = orchestrate.HandBackKey{Repo: "repo", Run: "mig", Unit: "u1", Role: "implementor", Round: 1}
 
 func migLeaseKept(st Store) bool needs go.Foreign {
 	let _ = st.Execute(migEnv(30, "root", orchestrate.BeginLanding{Repo: "repo", Run: "held", ExpectedHead: "base9", LifetimeSeconds: 600})) catch {
@@ -545,6 +553,42 @@ func CheckMigrationV7ToV8(_ livePersistence) bool needs go.Foreign {
 	})
 }
 
+func CheckMigrationV8ToV9(_ livePersistence) bool needs go.Foreign {
+	migKeeps(8, func(again Store) bool needs go.Foreign {
+		let u8 = orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u8"}
+		let kept = again.Unit(orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u1"}) catch { case orchestrate.StoreFailed: option.None }
+		let old = match kept {
+		case option.Some[orchestrate.Unit] as u:
+			u.Value.Spec == option.None && u.Value.Status == orchestrate.UnitLanded
+		case option.None:
+			false
+		}
+		let steps = []orchestrate.Envelope{
+			migEnv(60, "root", orchestrate.OpenUnit{Key: u8, Title: "after", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
+			migEnv(61, "root", orchestrate.PlanUnit{Unit: u8, Law: option.None, Round: option.None, Phase: option.None, Spec: json.Present[string]{"# u8"}}),
+			migEnv(62, "root", orchestrate.RecordRunReceipt{Repo: "repo", Run: "mig", Kind: "merge", Command: "gate", Head: "h9", ExitCode: 0, ExitLines: "ok", Tree: json.Present[string]{"t9"}, DurationMs: json.Present[int]{1200}}),
+			migEnv(63, "root", orchestrate.RecordReceipt{Unit: u8, Kind: "acceptance", Command: "ergo test", Head: "h8", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Present[int]{30}}),
+			migEnv(64, "root", orchestrate.UpsertQueueItem{Key: "k9", Priority: 1, Title: "Q", Body: "", Status: "next", Tags: []string{}, Session: json.Present[string]{"ses-root"}, Meta: json.Present[string]{"{\"owner\":\"mine\"}"}}),
+			migEnv(65, "root", orchestrate.AddCommitment{ID: "c9", Title: "C", Kind: "follow-up", Repo: json.Present[string]{"repo"}, Run: json.Present[string]{"mig"}, Meta: json.Present[string]{"{\"rank\":\"B\"}"}}),
+			migEnv(66, "root", orchestrate.AddEdge{Repo: "repo", Run: "mig", Subject: "u8", On: "commitment", Ref: "c9", Until: option.None, Why: "after c9", Next: "start u8"}),
+			migEnv(67, "root", orchestrate.LandCommitment{ID: "c9", LandedSHA: "m9"}),
+			migEnv(68, "root", orchestrate.RecordVerification{Key: orchestrate.VerificationKey{Repo: "repo", Run: "mig", ID: "b9"}, Heads: []string{"h8"}, Units: []string{"u8"}, Round: 1, Verdict: option.None, Findings: option.None}),
+			migEnv(69, "root", orchestrate.RecordHandBack{Key: migHandBack, Verdict: "ready", Document: "r1.md", Session: option.None, Head: option.None}),
+			migEnv(70, "host", orchestrate.RecordStart{CallID: "call-9", Session: "ses-root", Child: option.None, Agent: "verifier", Asked: option.Some{"opus"}, Model: option.None, Outcome: orchestrate.StartHeld, Why: option.Some{"pace"}, Until: option.None}),
+		}
+		for env in steps {
+			if !migExec(again, env) {
+				return false
+			}
+		}
+		let rows = again.Query("SELECT (SELECT spec_md FROM units WHERE id = 'u8'), (SELECT count(*) FROM receipts WHERE unit_id IS NULL AND tree = 't9' AND duration_ms = 1200), (SELECT session_id FROM queue WHERE key = 'k9'), (SELECT run FROM commitments WHERE id = 'c9'), (SELECT count(*) FROM edges WHERE subject = 'u8' AND met_at IS NOT NULL), (SELECT count(*) FROM verifications WHERE verdict IS NULL), (SELECT routing FROM hand_backs), (SELECT outcome FROM starts WHERE call_id = 'call-9')", 1) catch {
+		case _:
+			return false
+		}
+		old && rows.Rows == [][]orchestrate.Cell{[]orchestrate.Cell{orchestrate.CellText{"# u8"}, orchestrate.CellInt{1}, orchestrate.CellText{"ses-root"}, orchestrate.CellText{"mig"}, orchestrate.CellInt{1}, orchestrate.CellInt{1}, orchestrate.CellText{"unrouted"}, orchestrate.CellText{"held"}}}
+	})
+}
+
 func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs go.Foreign {
 	let (dir, name) = nextVerifyDBPath("mig-keep-v\(from)") catch {
 	case orchestrate.StoreFailed:
@@ -590,9 +634,20 @@ func migReport(id string, rev int) orchestrate.ReportSession {
 
 func migDowngrade(st Store, to int) bool needs go.Foreign {
 	let db = openDB(st.db, st.err) catch { case orchestrate.StoreFailed: return false }
-	let mut ddl = "DROP INDEX idx_sessions_first; UPDATE sessions SET session_json = json_remove(session_json, '$.harness', '$.firstStart', '$.harnessRev');"
-	for c in v8Columns {
-		ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+	let mut ddl = "DROP INDEX idx_verifications_open; DROP INDEX idx_hand_backs_unrouted; DROP INDEX idx_starts_session; DROP TABLE verifications; DROP TABLE hand_backs; DROP TABLE starts;" +
+		"CREATE TABLE receipts_v8 (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));" +
+		"INSERT INTO receipts_v8 SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts WHERE unit_id IS NOT NULL;" +
+		"DROP TABLE receipts; ALTER TABLE receipts_v8 RENAME TO receipts; CREATE INDEX idx_receipts_unit_head ON receipts (repo, run, unit_id, head, seq_order);"
+	for c in v9Columns {
+		if c[0] != "receipts" {
+			ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+		}
+	}
+	if to <= 7 {
+		ddl = ddl + "DROP INDEX idx_sessions_first; UPDATE sessions SET session_json = json_remove(session_json, '$.harness', '$.firstStart', '$.harnessRev');"
+		for c in v8Columns {
+			ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+		}
 	}
 	if to <= 6 {
 		ddl = ddl + "DROP INDEX idx_edges_open; DROP INDEX idx_edges_target; DROP TABLE edges; DROP TABLE signals;"

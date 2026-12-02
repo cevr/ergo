@@ -1203,6 +1203,150 @@
       "killers": [
         "modules/orchestrate/orchestrate:law:HandBackMovesTheStage"
       ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-verification-reopens-after-verdict",
+      "file": "modules/orchestrate/orchestrate/verification.ergo",
+      "from": "\t\tif cur.Value.Verdict != option.None {\n\t\t\treturn InvalidTransition",
+      "to": "\t\tif false {\n\t\t\treturn InvalidTransition",
+      "rule": "A verification with a verdict is final; another record is refused: VerifyRecordReadsBack.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:VerifyRecordReadsBack"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-changes-without-findings",
+      "file": "modules/orchestrate/orchestrate/verification.ergo",
+      "from": "\tif c.Verdict == (option.Some[BatchVerdict]{VerdictChanges}) && c.Findings == option.None {",
+      "to": "\tif false {",
+      "rule": "A changes verdict names its findings document: VerifyRecordReadsBack.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:VerifyRecordReadsBack"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-handback-routes-twice",
+      "file": "modules/orchestrate/orchestrate/handback.ergo",
+      "from": "\tif hb.Routing != HandBackUnrouted {",
+      "to": "\tif false {",
+      "rule": "A hand-back is routed or rejected once: HandBackRoutesOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HandBackRoutesOnce"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-handback-reject-without-why",
+      "file": "modules/orchestrate/orchestrate/handback.ergo",
+      "from": "\tif c.Reject && c.Why == option.None {",
+      "to": "\tif false {",
+      "rule": "A rejected hand-back says why: HandBackRoutesOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HandBackRoutesOnce"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-start-held-without-why",
+      "file": "modules/orchestrate/orchestrate/start.ergo",
+      "from": "\tif c.Outcome != StartStarted && c.Why == option.None {",
+      "to": "\tif false {",
+      "rule": "A held, denied or lowered start says why: StartRecordKeepsTheLatest.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:StartRecordKeepsTheLatest"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-run-receipt-drops-tree",
+      "file": "modules/orchestrate/orchestrate/receipt.ergo",
+      "from": "\t\tTree:       c.Tree,\n\t\tDurationMs: c.DurationMs,\n\t}}}",
+      "to": "\t\tTree:       json.Absent,\n\t\tDurationMs: c.DurationMs,\n\t}}}",
+      "rule": "A run receipt keeps its tree: RunReceiptCountsForNoUnit.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RunReceiptCountsForNoUnit"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-migration-drops-receipt-rows",
+      "file": "modules/orchestrate/sqlite/records.ergo",
+      "from": "SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts_v8\"",
+      "to": "SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts_v8 WHERE 0\"",
+      "rule": "Opening a schema 8 store under schema 9 rewrites no row; receipts copy row for row: MigrationV8ToV9PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV8ToV9PreservesExistingData"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-commitment-edge-never-met",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\ttry meetEdgesTx(\"on_kind = 'commitment' AND ref = ?\", []sql.Value{sql.Text{e.ID}}, e.At, \"landed\")\n",
+      "to": "",
+      "rule": "A commitment edge is met when its commitment lands, in the SQL projection as in Fold: MigrationV8ToV9PreservesExistingData and Store.StoreReplayMatchesSnapshot.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV8ToV9PreservesExistingData"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-MODS-V9",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "v9-reset-keeps-records",
+      "file": "modules/orchestrate/sqlite/store.ergo",
+      "from": "\t\t\t\t\"DELETE FROM hand_backs\",\n",
+      "to": "",
+      "rule": "A reset law store holds no row of a former case: Store.StoreReplayMatchesSnapshot for WALStore.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.StoreReplayMatchesSnapshot"
+      ]
     }
   ]
 }

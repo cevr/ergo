@@ -197,7 +197,7 @@ func queryDecisionsTx(filter orchestrate.DecisionFilter) orchestrate.DecisionPag
 
 func queryLandingTx(repo string, run string, landingNumber int) option.Option[orchestrate.Landing] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
-		"SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at FROM landings WHERE repo = ? AND run = ? AND landing_number = ?",
+		"SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at, base_head, coverage_json FROM landings WHERE repo = ? AND run = ? AND landing_number = ?",
 		[]sql.Value{sql.Text{repo}, sql.Text{run}, sql.Int{int64(landingNumber)}},
 	)
 	if rows.Len() == 0 {
@@ -220,7 +220,7 @@ func queryLandingsTx(filter orchestrate.LandingFilter) orchestrate.LandingPage f
 	}
 	let queryArgs = args.Append(sql.Int{int64(filter.Limit)}).Append(sql.Int{int64(filter.Offset)})
 	let rows = try queryTx(
-			"SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at FROM landings"+
+			"SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at, base_head, coverage_json FROM landings"+
 			where+" ORDER BY landing_number DESC, repo ASC, run ASC LIMIT ? OFFSET ?",
 		queryArgs,
 	)
@@ -365,6 +365,8 @@ func scanLanding(row sql.Row) orchestrate.Landing fails orchestrate.StoreFailed 
 		Summary:       try textAt(row, 6, "summary"),
 		LogPath:       try optTextAt(row, 7, "log_path"),
 		LandedAt:      try textAt(row, 8, "landed_at"),
+		BaseHead:      try optionalTextAt(row, 9, "base_head"),
+		Coverage:      try optionalTextAt(row, 10, "coverage_json"),
 	}
 }
 

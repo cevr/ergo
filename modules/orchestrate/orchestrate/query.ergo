@@ -1,4 +1,5 @@
 import cmp
+import json
 import option
 import slices
 
@@ -123,6 +124,8 @@ law ListQueueOrdersByPriorityThenKey(priorities []int) {
 				Body:     "",
 				Status:   "open",
 				Tags:     []string{},
+				Session:  json.Absent,
+				Meta:     json.Absent,
 			},
 		}) catch {
 		case _:
@@ -465,7 +468,7 @@ law UnitListPaginationAndFilterLaw(tag int) {
 			return false
 		}
 		if i > 0 {
-			s = lawStep(s, "rec-\(i)", RecordReceipt{Unit: k, Kind: "test", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok"}) catch {
+			s = lawStep(s, "rec-\(i)", RecordReceipt{Unit: k, Kind: "test", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}) catch {
 			case _:
 				return false
 			}

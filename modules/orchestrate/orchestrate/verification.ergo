@@ -1,0 +1,218 @@
+import json
+import option
+import slices
+import strings
+
+// VerdictAccepted is a batch verification that accepted the heads it covers.
+type VerdictAccepted {}
+
+// VerdictChanges is a batch verification that asks for changes, its findings in a document.
+type VerdictChanges {}
+
+// BatchVerdict is the verdict of a batch verification.
+type BatchVerdict = VerdictAccepted | VerdictChanges
+
+let batchVerdictWire = wireNames[BatchVerdict]{
+	Values: []BatchVerdict{VerdictAccepted, VerdictChanges},
+	Names:  []string{"accepted", "changes"},
+}
+
+// BatchVerdictName is the canonical external name of a BatchVerdict.
+func BatchVerdictName(v BatchVerdict) string { wireName(batchVerdictWire, v) }
+
+// ParseBatchVerdict parses a canonical external batch verdict name.
+func ParseBatchVerdict(text string) option.Option[BatchVerdict] { parseWire(batchVerdictWire, text) }
+
+// BatchVerdictNameRoundTrips verifies that every BatchVerdict survives formatting and parsing.
+law BatchVerdictNameRoundTrips(v BatchVerdict) {
+	ParseBatchVerdict(BatchVerdictName(v)) == option.Some[BatchVerdict]{v}
+}
+
+// VerificationKey names one batch verification of a run.
+type VerificationKey { Repo string, Run string, ID string }
+
+// Verification is one batch verification: the heads it verifies, the units they cover, its round, and, once given, its verdict and findings document. It stays open until it has a verdict.
+type Verification {
+	Key       VerificationKey,
+	Heads     []string,
+	Units     []string,
+	Round     int,
+	Verdict   option.Option[BatchVerdict],
+	Findings  option.Option[string],
+	Owner     string,
+	CreatedAt string,
+	UpdatedAt string,
+}
+
+// RecordVerification opens or updates a batch verification; a verdict ends it, and changes needs its findings.
+type RecordVerification {
+	Key      VerificationKey,
+	Heads    []string,
+	Units    []string,
+	Round    int,
+	Verdict  option.Option[BatchVerdict],
+	Findings option.Option[string],
+}
+
+// VerificationRecorded records a batch verification as it stands after a record.
+type VerificationRecorded { Verification Verification }
+
+// VerifyRecordInput opens or updates the batch verification (repo, run, id): its heads, the units it covers, its round, and its verdict (accepted or changes) and findings document once given.
+type VerifyRecordInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	ID        string,
+	Heads     []string,
+	Units     []string,
+	Round     int,
+	Verdict   json.Optional[string],
+	Findings  json.Optional[string],
+}
+
+func decideRecordVerification(state State, c RecordVerification, actor string, at string) []Event fails Refusal {
+	try requireText("repo", c.Key.Repo)
+	try requireText("run", c.Key.Run)
+	try requireText("id", c.Key.ID)
+	try requireTexts("heads", c.Heads)
+	try requireTexts("units", c.Units)
+	try requireOptionalText("findings", c.Findings)
+	if c.Round < 0 {
+		return InvalidInput{Field: "round", Why: "must not be negative"}
+	}
+	if c.Verdict == (option.Some[BatchVerdict]{VerdictChanges}) && c.Findings == option.None {
+		return InvalidInput{Field: "findings", Why: "a changes verdict names its findings document"}
+	}
+	let (owner, created) = match state.Verifications.Get(c.Key) {
+	case option.Some[Verification] as cur:
+		if cur.Value.Verdict != option.None {
+			return InvalidTransition{Kind: "verification", ID: verificationText(c.Key), From: "verified", Action: "record"}
+		}
+		if cur.Value.Owner != actor {
+			return InvalidInput{Field: "actor", Why: "verification \(verificationText(c.Key)) is owned by \(cur.Value.Owner)"}
+		}
+		(cur.Value.Owner, cur.Value.CreatedAt)
+	case option.None:
+		(actor, at)
+	}
+	[]Event{VerificationRecorded{Verification{
+		Key:       c.Key,
+		Heads:     slices.Clone(c.Heads),
+		Units:     slices.Clone(c.Units),
+		Round:     c.Round,
+		Verdict:   c.Verdict,
+		Findings:  c.Findings,
+		Owner:     owner,
+		CreatedAt: created,
+		UpdatedAt: at,
+	}}}
+}
+
+func verificationText(k VerificationKey) string { "\(k.Repo)/\(k.Run)/\(k.ID)" }
+
+func requireTexts(field string, values []string) fails InvalidInput {
+	if values.Len() == 0 {
+		return InvalidInput{Field: field, Why: "must name at least one"}
+	}
+	for v in values {
+		try requireText(field, v)
+	}
+}
+
+func parseBatchVerdict(text json.Optional[string]) option.Option[BatchVerdict] fails InvalidInput {
+	match json.OptionOf(text) {
+	case option.Some[string] as v:
+		match ParseBatchVerdict(strings.TrimSpace(v.Value)) {
+		case option.Some[BatchVerdict] as parsed:
+			option.Some[BatchVerdict]{parsed.Value}
+		case option.None:
+			InvalidInput{Field: "verdict", Why: "must be accepted or changes"}
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// VerifyRecord executes RecordVerification and returns the verification as it stands.
+func VerifyRecord(s Service, req VerifyRecordInput) Verification fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = VerificationKey{Repo: req.Repo, Run: req.Run, ID: req.ID}
+	let cmd = RecordVerification{Key: key, Heads: req.Heads, Units: req.Units, Round: req.Round, Verdict: try parseBatchVerdict(req.Verdict), Findings: json.OptionOf(req.Findings)}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	for ev in done.Events {
+		match ev {
+		case VerificationRecorded as e:
+			return e.Verification
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Verifications.Get(key) {
+	case option.Some[Verification] as v:
+		v.Value
+	case option.None:
+		StoreFailed{"verification missing after execute"}
+	}
+}
+
+// VerifyRecordReadsBack verifies that a verification opens without a verdict owned by its first recorder, takes updates from its owner only, ends at its verdict (a later record is refused), and refuses a changes verdict without findings; the stored row is what the last accepted record said.
+law VerifyRecordReadsBack(codes []int) {
+	let key = VerificationKey{Repo: "repo", Run: "run", ID: "b1"}
+	let mut s = EmptyState()
+	let mut want option.Option[Verification] = option.None
+	for i, code in codes {
+		let c = ((code % 8) + 8) % 8
+		let actor = if c == 7 { "other" } else { "root" }
+		let verdict = match c {
+		case 4:
+			option.Some[BatchVerdict]{VerdictAccepted}
+		case 5 | 6:
+			option.Some[BatchVerdict]{VerdictChanges}
+		case _:
+			option.None
+		}
+		let findings = if c == 6 { option.None } else { option.Some[string]{"findings-\(i).md"} }
+		let cmd = RecordVerification{Key: key, Heads: []string{"h\(i)"}, Units: []string{"u1", "u\(c)"}, Round: c, Verdict: verdict, Findings: findings}
+		let got = decideOutcome(s, lawEnv("v-\(i)", actor, i, cmd))
+		let closed = match want {
+		case option.Some[Verification] as w:
+			w.Value.Verdict != option.None
+		case option.None:
+			false
+		}
+		let ownerOK = match want {
+		case option.Some[Verification] as w:
+			w.Value.Owner == actor
+		case option.None:
+			true
+		}
+		let accepted = !closed && ownerOK && c != 6
+		match got {
+		case decidedEvents as d:
+			if !accepted {
+				return false
+			}
+			s = ApplyAll(s, d.Events)
+			let owner = match want {
+			case option.Some[Verification] as w:
+				w.Value.Owner
+			case option.None:
+				actor
+			}
+			let created = match want {
+			case option.Some[Verification] as w:
+				w.Value.CreatedAt
+			case option.None:
+				lawAt(i)
+			}
+			want = option.Some[Verification]{Verification{Key: key, Heads: cmd.Heads, Units: cmd.Units, Round: c, Verdict: verdict, Findings: findings, Owner: owner, CreatedAt: created, UpdatedAt: lawAt(i)}}
+		case decidedRefused:
+			if accepted {
+				return false
+			}
+		}
+		if s.Verifications.Get(key) != want {
+			return false
+		}
+	}
+	true
+}

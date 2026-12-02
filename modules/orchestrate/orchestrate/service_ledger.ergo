@@ -88,6 +88,8 @@ type LandingRecordInput {
 	Summary       string,
 	LogPath       json.Optional[string],
 	LandedAt      json.Optional[string],
+	BaseHead      json.Optional[string],
+	Coverage      json.Optional[string],
 }
 
 // LandingListInput filters and paginates integration landing records.
@@ -342,6 +344,8 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 		Summary:       req.Summary,
 		LogPath:       json.OptionOf[string](req.LogPath),
 		LandedAt:      json.OptionOf[string](req.LandedAt),
+		BaseHead:      req.BaseHead,
+		Coverage:      req.Coverage,
 	}
 	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Landing(req.Repo, req.Run, req.LandingNumber) {
@@ -450,7 +454,7 @@ func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | Al
 			if matched {
 				head = option.Some[string]{h.Head}
 			}
-		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded:
+		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
@@ -481,7 +485,7 @@ func reportFromEvents(repo string, run string, parsed ParsedPlan, evs []Event) I
 			added = added + 1
 		case RunHeadUpdated as h:
 			head = option.Some[string]{h.Head}
-		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded:
+		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }

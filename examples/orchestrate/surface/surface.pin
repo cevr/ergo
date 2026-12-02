@@ -2,6 +2,9 @@ cli commitment-add -actor string | input.Actor (string) (required)
 cli commitment-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-add -id string | input.ID (string) (required)
 cli commitment-add -kind string | input.Kind (string) (required)
+cli commitment-add -meta string | input.Meta (json.Optional[string]) (optional)
+cli commitment-add -repo string | input.Repo (json.Optional[string]) (optional)
+cli commitment-add -run string | input.Run (json.Optional[string]) (optional)
 cli commitment-add -title string | input.Title (string) (required)
 cli commitment-assign -actor string | input.Actor (string) (required)
 cli commitment-assign -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -83,6 +86,26 @@ cli events-since -run string | input.Run (json.Optional[string]) (optional)
 cli events-since -since int | input.Since (json.Optional[int]) (optional)
 cli events-since -source string | input.Source (json.Optional[string]) (optional)
 cli events-since -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli hand-back-record -actor string | input.Actor (string) (required)
+cli hand-back-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli hand-back-record -document string | input.Document (string) (required)
+cli hand-back-record -head string | input.Head (json.Optional[string]) (optional)
+cli hand-back-record -repo string | input.Repo (string) (required)
+cli hand-back-record -role string | input.Role (string) (required)
+cli hand-back-record -round int | input.Round (int) (required)
+cli hand-back-record -run string | input.Run (string) (required)
+cli hand-back-record -session string | input.Session (json.Optional[string]) (optional)
+cli hand-back-record -unit string | input.Unit (string) (required)
+cli hand-back-record -verdict string | input.Verdict (string) (required)
+cli hand-back-route -actor string | input.Actor (string) (required)
+cli hand-back-route -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli hand-back-route -reject | input.Reject (bool)
+cli hand-back-route -repo string | input.Repo (string) (required)
+cli hand-back-route -role string | input.Role (string) (required)
+cli hand-back-route -round int | input.Round (int) (required)
+cli hand-back-route -run string | input.Run (string) (required)
+cli hand-back-route -unit string | input.Unit (string) (required)
+cli hand-back-route -why string | input.Why (json.Optional[string]) (optional)
 cli host-processes -comm string | input.Comm (json.Optional[string]) (optional)
 cli host-processes -limit int | input.Limit (json.Optional[int]) (optional)
 cli host-processes -pid int | input.PID (json.Optional[int]) (optional)
@@ -116,7 +139,9 @@ cli landing-list -offset int | input.Offset (json.Optional[int]) (optional)
 cli landing-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli landing-list -run string | input.Run (json.Optional[string]) (optional)
 cli landing-record -actor string | input.Actor (string) (required)
+cli landing-record -base-head string | input.BaseHead (json.Optional[string]) (optional)
 cli landing-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli landing-record -coverage string | input.Coverage (json.Optional[string]) (optional)
 cli landing-record -group-id string | input.GroupID (string) (required)
 cli landing-record -head string | input.Head (string) (required)
 cli landing-record -landed-at string | input.LandedAt (json.Optional[string]) (optional)
@@ -144,8 +169,12 @@ cli question-ask -assumption string | input.Assumption (string) (required)
 cli question-ask -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli question-ask -concrete-action string | input.ConcreteAction (string) (required)
 cli question-ask -id int | input.ID (json.Optional[int]) (optional)
+cli question-ask -meta string | input.Meta (json.Optional[string]) (optional)
 cli question-ask -prompt string | input.Prompt (string) (required)
+cli question-ask -session string | input.Session (json.Optional[string]) (optional)
+cli question-ask -target string | input.Target (json.Optional[string]) (optional)
 cli question-list -open-only | input.OpenOnly (bool)
+cli queue-list -session string | input.Session (json.Optional[string]) (optional)
 cli queue-list -status string | input.Status (json.Optional[string]) (optional)
 cli queue-remove -actor string | input.Actor (string) (required)
 cli queue-remove -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -154,13 +183,16 @@ cli queue-upsert -actor string | input.Actor (string) (required)
 cli queue-upsert -body string | input.Body (string) (required)
 cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli queue-upsert -key string | input.Key (string) (required)
+cli queue-upsert -meta string | input.Meta (json.Optional[string]) (optional)
 cli queue-upsert -priority int | input.Priority (int) (required)
+cli queue-upsert -session string | input.Session (json.Optional[string]) (optional)
 cli queue-upsert -status string | input.Status (string) (required)
 cli queue-upsert -tags string | input.Tags ([]string) (repeated)
 cli queue-upsert -title string | input.Title (string) (required)
 cli receipt-record -actor string | input.Actor (string) (required)
 cli receipt-record -command string | input.Command (string) (required)
 cli receipt-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli receipt-record -duration-ms int | input.DurationMs (json.Optional[int]) (optional)
 cli receipt-record -exit-code int | input.ExitCode (int) (required)
 cli receipt-record -exit-lines string | input.ExitLines (string) (required)
 cli receipt-record -head string | input.Head (string) (required)
@@ -168,6 +200,7 @@ cli receipt-record -id string | input.ID (string) (required)
 cli receipt-record -kind string | input.Kind (string) (required)
 cli receipt-record -repo string | input.Repo (string) (required)
 cli receipt-record -run string | input.Run (string) (required)
+cli receipt-record -tree string | input.Tree (json.Optional[string]) (optional)
 cli reconcile -actor string | input.Actor (string) (required)
 cli reconcile -branch string | input.Branch (json.Optional[string]) (optional)
 cli reconcile -checkout string | input.Checkout (json.Optional[string]) (optional)
@@ -175,6 +208,17 @@ cli reconcile -repo string | input.Repo (string) (required)
 cli reconcile -run string | input.Run (string) (required)
 cli run-plan -repo string | input.Repo (string) (required)
 cli run-plan -run string | input.Run (string) (required)
+cli run-receipt -actor string | input.Actor (string) (required)
+cli run-receipt -command string | input.Command (string) (required)
+cli run-receipt -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli run-receipt -duration-ms int | input.DurationMs (json.Optional[int]) (optional)
+cli run-receipt -exit-code int | input.ExitCode (int) (required)
+cli run-receipt -exit-lines string | input.ExitLines (string) (required)
+cli run-receipt -head string | input.Head (string) (required)
+cli run-receipt -kind string | input.Kind (string) (required)
+cli run-receipt -repo string | input.Repo (string) (required)
+cli run-receipt -run string | input.Run (string) (required)
+cli run-receipt -tree string | input.Tree (json.Optional[string]) (optional)
 cli run-set -actor string | input.Actor (string) (required)
 cli run-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli run-set -goal string | input.Goal (string) (required)
@@ -204,6 +248,17 @@ cli session-report -session string | input.Session (string) (required)
 cli session-report -started string | input.Started (json.Optional[string]) (optional)
 cli session-report -unit string | input.Unit (json.Optional[string]) (optional)
 cli session-report -verdict string | input.Verdict (json.Optional[string]) (optional)
+cli start-record -actor string | input.Actor (string) (required)
+cli start-record -agent string | input.Agent (string) (required)
+cli start-record -asked string | input.Asked (json.Optional[string]) (optional)
+cli start-record -call-id string | input.CallID (string) (required)
+cli start-record -child string | input.Child (json.Optional[string]) (optional)
+cli start-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli start-record -model string | input.Model (json.Optional[string]) (optional)
+cli start-record -outcome string | input.Outcome (string) (required)
+cli start-record -session string | input.Session (string) (required)
+cli start-record -until string | input.Until (json.Optional[string]) (optional)
+cli start-record -why string | input.Why (json.Optional[string]) (optional)
 cli unit-accept -actor string | input.Actor (string) (required)
 cli unit-accept -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-accept -head string | input.Head (string) (required)
@@ -250,6 +305,7 @@ cli unit-plan -phase string | input.Phase (json.Optional[string]) (optional)
 cli unit-plan -repo string | input.Repo (string) (required)
 cli unit-plan -round int | input.Round (json.Optional[int]) (optional)
 cli unit-plan -run string | input.Run (string) (required)
+cli unit-plan -spec string | input.Spec (json.Optional[string]) (optional)
 cli unit-result -actor string | input.Actor (string) (required)
 cli unit-result -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-result -id string | input.ID (string) (required)
@@ -265,10 +321,23 @@ cli unit-transfer -id string | input.ID (string) (required)
 cli unit-transfer -repo string | input.Repo (string) (required)
 cli unit-transfer -run string | input.Run (string) (required)
 cli unit-transfer -to string | input.To (string) (required)
+cli verify-record -actor string | input.Actor (string) (required)
+cli verify-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli verify-record -findings string | input.Findings (json.Optional[string]) (optional)
+cli verify-record -heads string | input.Heads ([]string) (repeated)
+cli verify-record -id string | input.ID (string) (required)
+cli verify-record -repo string | input.Repo (string) (required)
+cli verify-record -round int | input.Round (int) (required)
+cli verify-record -run string | input.Run (string) (required)
+cli verify-record -units string | input.Units ([]string) (repeated)
+cli verify-record -verdict string | input.Verdict (json.Optional[string]) (optional)
 mcp commitment-add actor {"type":"string"} required
 mcp commitment-add commandID {"type":"string"} required
 mcp commitment-add id {"type":"string"} required
 mcp commitment-add kind {"type":"string"} required
+mcp commitment-add meta {"type":"string"}
+mcp commitment-add repo {"type":"string"}
+mcp commitment-add run {"type":"string"}
 mcp commitment-add title {"type":"string"} required
 mcp commitment-assign actor {"type":"string"} required
 mcp commitment-assign commandID {"type":"string"} required
@@ -353,6 +422,26 @@ mcp events-since run {"type":"string"}
 mcp events-since since {"type":"integer"}
 mcp events-since source {"type":"string"}
 mcp events-since unitID {"type":"string"}
+mcp hand-back-record actor {"type":"string"} required
+mcp hand-back-record commandID {"type":"string"} required
+mcp hand-back-record document {"type":"string"} required
+mcp hand-back-record head {"type":"string"}
+mcp hand-back-record repo {"type":"string"} required
+mcp hand-back-record role {"type":"string"} required
+mcp hand-back-record round {"type":"integer"} required
+mcp hand-back-record run {"type":"string"} required
+mcp hand-back-record session {"type":"string"}
+mcp hand-back-record unit {"type":"string"} required
+mcp hand-back-record verdict {"type":"string"} required
+mcp hand-back-route actor {"type":"string"} required
+mcp hand-back-route commandID {"type":"string"} required
+mcp hand-back-route reject {"type":"boolean"} required
+mcp hand-back-route repo {"type":"string"} required
+mcp hand-back-route role {"type":"string"} required
+mcp hand-back-route round {"type":"integer"} required
+mcp hand-back-route run {"type":"string"} required
+mcp hand-back-route unit {"type":"string"} required
+mcp hand-back-route why {"type":"string"}
 mcp host-processes comm {"type":"string"}
 mcp host-processes limit {"type":"integer"}
 mcp host-processes pid {"type":"integer"}
@@ -386,7 +475,9 @@ mcp landing-list offset {"type":"integer"}
 mcp landing-list repo {"type":"string"}
 mcp landing-list run {"type":"string"}
 mcp landing-record actor {"type":"string"} required
+mcp landing-record baseHead {"type":"string"}
 mcp landing-record commandID {"type":"string"} required
+mcp landing-record coverage {"type":"string"}
 mcp landing-record groupID {"type":"string"} required
 mcp landing-record head {"type":"string"} required
 mcp landing-record landedAt {"type":"string"}
@@ -414,8 +505,12 @@ mcp question-ask assumption {"type":"string"} required
 mcp question-ask commandID {"type":"string"} required
 mcp question-ask concreteAction {"type":"string"} required
 mcp question-ask id {"type":"integer"}
+mcp question-ask meta {"type":"string"}
 mcp question-ask prompt {"type":"string"} required
+mcp question-ask session {"type":"string"}
+mcp question-ask target {"type":"string"}
 mcp question-list openOnly {"type":"boolean"} required
+mcp queue-list session {"type":"string"}
 mcp queue-list status {"type":"string"}
 mcp queue-remove actor {"type":"string"} required
 mcp queue-remove commandID {"type":"string"} required
@@ -424,13 +519,16 @@ mcp queue-upsert actor {"type":"string"} required
 mcp queue-upsert body {"type":"string"} required
 mcp queue-upsert commandID {"type":"string"} required
 mcp queue-upsert key {"type":"string"} required
+mcp queue-upsert meta {"type":"string"}
 mcp queue-upsert priority {"type":"integer"} required
+mcp queue-upsert session {"type":"string"}
 mcp queue-upsert status {"type":"string"} required
 mcp queue-upsert tags {"type":"array","items":{"type":"string"}} required
 mcp queue-upsert title {"type":"string"} required
 mcp receipt-record actor {"type":"string"} required
 mcp receipt-record command {"type":"string"} required
 mcp receipt-record commandID {"type":"string"} required
+mcp receipt-record durationMs {"type":"integer"}
 mcp receipt-record exitCode {"type":"integer"} required
 mcp receipt-record exitLines {"type":"string"} required
 mcp receipt-record head {"type":"string"} required
@@ -438,6 +536,7 @@ mcp receipt-record id {"type":"string"} required
 mcp receipt-record kind {"type":"string"} required
 mcp receipt-record repo {"type":"string"} required
 mcp receipt-record run {"type":"string"} required
+mcp receipt-record tree {"type":"string"}
 mcp reconcile actor {"type":"string"} required
 mcp reconcile branch {"type":"string"}
 mcp reconcile checkout {"type":"string"}
@@ -445,6 +544,17 @@ mcp reconcile repo {"type":"string"} required
 mcp reconcile run {"type":"string"} required
 mcp run-plan repo {"type":"string"} required
 mcp run-plan run {"type":"string"} required
+mcp run-receipt actor {"type":"string"} required
+mcp run-receipt command {"type":"string"} required
+mcp run-receipt commandID {"type":"string"} required
+mcp run-receipt durationMs {"type":"integer"}
+mcp run-receipt exitCode {"type":"integer"} required
+mcp run-receipt exitLines {"type":"string"} required
+mcp run-receipt head {"type":"string"} required
+mcp run-receipt kind {"type":"string"} required
+mcp run-receipt repo {"type":"string"} required
+mcp run-receipt run {"type":"string"} required
+mcp run-receipt tree {"type":"string"}
 mcp run-set actor {"type":"string"} required
 mcp run-set commandID {"type":"string"} required
 mcp run-set goal {"type":"string"} required
@@ -474,6 +584,17 @@ mcp session-report session {"type":"string"} required
 mcp session-report started {"type":"string"}
 mcp session-report unit {"type":"string"}
 mcp session-report verdict {"type":"string"}
+mcp start-record actor {"type":"string"} required
+mcp start-record agent {"type":"string"} required
+mcp start-record asked {"type":"string"}
+mcp start-record callID {"type":"string"} required
+mcp start-record child {"type":"string"}
+mcp start-record commandID {"type":"string"} required
+mcp start-record model {"type":"string"}
+mcp start-record outcome {"type":"string"} required
+mcp start-record session {"type":"string"} required
+mcp start-record until {"type":"string"}
+mcp start-record why {"type":"string"}
 mcp unit-accept actor {"type":"string"} required
 mcp unit-accept commandID {"type":"string"} required
 mcp unit-accept head {"type":"string"} required
@@ -520,6 +641,7 @@ mcp unit-plan phase {"type":"string"}
 mcp unit-plan repo {"type":"string"} required
 mcp unit-plan round {"type":"integer"}
 mcp unit-plan run {"type":"string"} required
+mcp unit-plan spec {"type":"string"}
 mcp unit-result actor {"type":"string"} required
 mcp unit-result commandID {"type":"string"} required
 mcp unit-result id {"type":"string"} required
@@ -535,6 +657,16 @@ mcp unit-transfer id {"type":"string"} required
 mcp unit-transfer repo {"type":"string"} required
 mcp unit-transfer run {"type":"string"} required
 mcp unit-transfer to {"type":"string"} required
+mcp verify-record actor {"type":"string"} required
+mcp verify-record commandID {"type":"string"} required
+mcp verify-record findings {"type":"string"}
+mcp verify-record heads {"type":"array","items":{"type":"string"}} required
+mcp verify-record id {"type":"string"} required
+mcp verify-record repo {"type":"string"} required
+mcp verify-record round {"type":"integer"} required
+mcp verify-record run {"type":"string"} required
+mcp verify-record units {"type":"array","items":{"type":"string"}} required
+mcp verify-record verdict {"type":"string"}
 out commitment-add $ object
 out commitment-add $.createdAt string
 out commitment-add $.decisionNote object
@@ -545,8 +677,17 @@ out commitment-add $.landedSHA object
 out commitment-add $.landedSHA._tag string
 out commitment-add $.lane object
 out commitment-add $.lane._tag string
+out commitment-add $.meta object
+out commitment-add $.meta._tag string
+out commitment-add $.meta.value string
 out commitment-add $.owner object
 out commitment-add $.owner._tag string
+out commitment-add $.repo object
+out commitment-add $.repo._tag string
+out commitment-add $.repo.value string
+out commitment-add $.run object
+out commitment-add $.run._tag string
+out commitment-add $.run.value string
 out commitment-add $.status object
 out commitment-add $.status._tag string
 out commitment-add $.title string
@@ -562,9 +703,15 @@ out commitment-assign $.landedSHA._tag string
 out commitment-assign $.lane object
 out commitment-assign $.lane._tag string
 out commitment-assign $.lane.value string
+out commitment-assign $.meta object
+out commitment-assign $.meta._tag string
 out commitment-assign $.owner object
 out commitment-assign $.owner._tag string
 out commitment-assign $.owner.value string
+out commitment-assign $.repo object
+out commitment-assign $.repo._tag string
+out commitment-assign $.run object
+out commitment-assign $.run._tag string
 out commitment-assign $.status object
 out commitment-assign $.status._tag string
 out commitment-assign $.title string
@@ -580,8 +727,14 @@ out commitment-decide $.landedSHA object
 out commitment-decide $.landedSHA._tag string
 out commitment-decide $.lane object
 out commitment-decide $.lane._tag string
+out commitment-decide $.meta object
+out commitment-decide $.meta._tag string
 out commitment-decide $.owner object
 out commitment-decide $.owner._tag string
+out commitment-decide $.repo object
+out commitment-decide $.repo._tag string
+out commitment-decide $.run object
+out commitment-decide $.run._tag string
 out commitment-decide $.status object
 out commitment-decide $.status._tag string
 out commitment-decide $.title string
@@ -598,9 +751,15 @@ out commitment-land $.landedSHA.value string
 out commitment-land $.lane object
 out commitment-land $.lane._tag string
 out commitment-land $.lane.value string
+out commitment-land $.meta object
+out commitment-land $.meta._tag string
 out commitment-land $.owner object
 out commitment-land $.owner._tag string
 out commitment-land $.owner.value string
+out commitment-land $.repo object
+out commitment-land $.repo._tag string
+out commitment-land $.run object
+out commitment-land $.run._tag string
 out commitment-land $.status object
 out commitment-land $.status._tag string
 out commitment-land $.title string
@@ -619,9 +778,18 @@ out commitment-list $[].landedSHA.value string
 out commitment-list $[].lane object
 out commitment-list $[].lane._tag string
 out commitment-list $[].lane.value string
+out commitment-list $[].meta object
+out commitment-list $[].meta._tag string
+out commitment-list $[].meta.value string
 out commitment-list $[].owner object
 out commitment-list $[].owner._tag string
 out commitment-list $[].owner.value string
+out commitment-list $[].repo object
+out commitment-list $[].repo._tag string
+out commitment-list $[].repo.value string
+out commitment-list $[].run object
+out commitment-list $[].run._tag string
+out commitment-list $[].run.value string
 out commitment-list $[].status object
 out commitment-list $[].status._tag string
 out commitment-list $[].title string
@@ -662,6 +830,58 @@ out edge-list $[].next string
 out edge-list $[].since string
 out edge-list $[].why string
 out edge-meet $ array
+out hand-back-record $ object
+out hand-back-record $.document string
+out hand-back-record $.head object
+out hand-back-record $.head._tag string
+out hand-back-record $.head.value string
+out hand-back-record $.key object
+out hand-back-record $.key.repo string
+out hand-back-record $.key.role string
+out hand-back-record $.key.round number
+out hand-back-record $.key.run string
+out hand-back-record $.key.unit string
+out hand-back-record $.recordedAt string
+out hand-back-record $.recordedBy string
+out hand-back-record $.routedAt object
+out hand-back-record $.routedAt._tag string
+out hand-back-record $.routedBy object
+out hand-back-record $.routedBy._tag string
+out hand-back-record $.routing object
+out hand-back-record $.routing._tag string
+out hand-back-record $.session object
+out hand-back-record $.session._tag string
+out hand-back-record $.session.value string
+out hand-back-record $.verdict string
+out hand-back-record $.why object
+out hand-back-record $.why._tag string
+out hand-back-route $ object
+out hand-back-route $.document string
+out hand-back-route $.head object
+out hand-back-route $.head._tag string
+out hand-back-route $.head.value string
+out hand-back-route $.key object
+out hand-back-route $.key.repo string
+out hand-back-route $.key.role string
+out hand-back-route $.key.round number
+out hand-back-route $.key.run string
+out hand-back-route $.key.unit string
+out hand-back-route $.recordedAt string
+out hand-back-route $.recordedBy string
+out hand-back-route $.routedAt object
+out hand-back-route $.routedAt._tag string
+out hand-back-route $.routedAt.value string
+out hand-back-route $.routedBy object
+out hand-back-route $.routedBy._tag string
+out hand-back-route $.routedBy.value string
+out hand-back-route $.routing object
+out hand-back-route $.routing._tag string
+out hand-back-route $.session object
+out hand-back-route $.session._tag string
+out hand-back-route $.session.value string
+out hand-back-route $.verdict string
+out hand-back-route $.why object
+out hand-back-route $.why._tag string
 out landing-begin $ object
 out landing-begin $.actor string
 out landing-begin $.baseHead string
@@ -680,6 +900,20 @@ out landing-end $.plan._tag string
 out landing-end $.repo string
 out landing-end $.run string
 out landing-end $.updatedAt string
+out landing-record $ object
+out landing-record $.baseHead string
+out landing-record $.coverage string
+out landing-record $.groupID string
+out landing-record $.head string
+out landing-record $.landedAt string
+out landing-record $.landingNumber number
+out landing-record $.logPath object
+out landing-record $.logPath._tag string
+out landing-record $.repo string
+out landing-record $.run string
+out landing-record $.summary string
+out landing-record $.tips array
+out landing-record $.tips[] string
 out query $ object
 out query $.columns array
 out query $.columns[] string
@@ -691,11 +925,62 @@ out query $.rows[][].hex string
 out query $.rows[][].value number
 out query $.rows[][].value string
 out query $.truncated boolean
+out question-ask $ object
+out question-ask $.answer object
+out question-ask $.answer._tag string
+out question-ask $.answeredAt object
+out question-ask $.answeredAt._tag string
+out question-ask $.answeredBy object
+out question-ask $.answeredBy._tag string
+out question-ask $.askedAt string
+out question-ask $.askedBy string
+out question-ask $.assumption string
+out question-ask $.concreteAction string
+out question-ask $.id number
+out question-ask $.meta string
+out question-ask $.prompt string
+out question-ask $.session string
+out question-ask $.status object
+out question-ask $.status._tag string
+out question-ask $.target string
+out question-list $ array
+out question-list $[] object
+out question-list $[].answer object
+out question-list $[].answer._tag string
+out question-list $[].answeredAt object
+out question-list $[].answeredAt._tag string
+out question-list $[].answeredBy object
+out question-list $[].answeredBy._tag string
+out question-list $[].askedAt string
+out question-list $[].askedBy string
+out question-list $[].assumption string
+out question-list $[].concreteAction string
+out question-list $[].id number
+out question-list $[].meta string
+out question-list $[].prompt string
+out question-list $[].session string
+out question-list $[].status object
+out question-list $[].status._tag string
+out question-list $[].target string
+out queue-list $ array
+out queue-list $[] object
+out queue-list $[].body string
+out queue-list $[].key string
+out queue-list $[].meta string
+out queue-list $[].priority number
+out queue-list $[].session string
+out queue-list $[].status string
+out queue-list $[].tags array
+out queue-list $[].tags[] string
+out queue-list $[].title string
+out queue-list $[].updatedAt string
 out queue-remove $ null
 out queue-upsert $ object
 out queue-upsert $.body string
 out queue-upsert $.key string
+out queue-upsert $.meta string
 out queue-upsert $.priority number
+out queue-upsert $.session string
 out queue-upsert $.status string
 out queue-upsert $.tags array
 out queue-upsert $.tags[] string
@@ -745,6 +1030,21 @@ out run-plan $.units[].round number
 out run-plan $.units[].status object
 out run-plan $.units[].status._tag string
 out run-plan $.units[].title string
+out run-receipt $ object
+out run-receipt $.command string
+out run-receipt $.durationMs number
+out run-receipt $.exitCode number
+out run-receipt $.exitLines string
+out run-receipt $.head string
+out run-receipt $.id string
+out run-receipt $.kind string
+out run-receipt $.recordedAt string
+out run-receipt $.recordedBy string
+out run-receipt $.tree string
+out run-receipt $.unit object
+out run-receipt $.unit.id string
+out run-receipt $.unit.repo string
+out run-receipt $.unit.run string
 out run-set $ object
 out run-set $.goal object
 out run-set $.goal._tag string
@@ -843,6 +1143,27 @@ out session-report $.unit.value string
 out session-report $.verdict object
 out session-report $.verdict._tag string
 out session-report $.verdict.value string
+out start-record $ object
+out start-record $.agent string
+out start-record $.asked object
+out start-record $.asked._tag string
+out start-record $.asked.value string
+out start-record $.at string
+out start-record $.callID string
+out start-record $.child object
+out start-record $.child._tag string
+out start-record $.child.value string
+out start-record $.model object
+out start-record $.model._tag string
+out start-record $.model.value string
+out start-record $.outcome object
+out start-record $.outcome._tag string
+out start-record $.recordedBy string
+out start-record $.session string
+out start-record $.until object
+out start-record $.until._tag string
+out start-record $.why object
+out start-record $.why._tag string
 out unit-accept $ object
 out unit-accept $.branch object
 out unit-accept $.branch._tag string
@@ -872,6 +1193,8 @@ out unit-accept $.requires[] string
 out unit-accept $.result object
 out unit-accept $.result._tag string
 out unit-accept $.round number
+out unit-accept $.spec object
+out unit-accept $.spec._tag string
 out unit-accept $.status object
 out unit-accept $.status._tag string
 out unit-accept $.title string
@@ -905,6 +1228,8 @@ out unit-land $.requires[] string
 out unit-land $.result object
 out unit-land $.result._tag string
 out unit-land $.round number
+out unit-land $.spec object
+out unit-land $.spec._tag string
 out unit-land $.status object
 out unit-land $.status._tag string
 out unit-land $.title string
@@ -938,6 +1263,8 @@ out unit-landed-observed $.requires[] string
 out unit-landed-observed $.result object
 out unit-landed-observed $.result._tag string
 out unit-landed-observed $.round number
+out unit-landed-observed $.spec object
+out unit-landed-observed $.spec._tag string
 out unit-landed-observed $.status object
 out unit-landed-observed $.status._tag string
 out unit-landed-observed $.title string
@@ -970,6 +1297,8 @@ out unit-open $.requires[] string
 out unit-open $.result object
 out unit-open $.result._tag string
 out unit-open $.round number
+out unit-open $.spec object
+out unit-open $.spec._tag string
 out unit-open $.status object
 out unit-open $.status._tag string
 out unit-open $.title string
@@ -1001,7 +1330,29 @@ out unit-plan $.requires[] string
 out unit-plan $.result object
 out unit-plan $.result._tag string
 out unit-plan $.round number
+out unit-plan $.spec object
+out unit-plan $.spec._tag string
+out unit-plan $.spec.value string
 out unit-plan $.status object
 out unit-plan $.status._tag string
 out unit-plan $.title string
 out unit-plan $.updatedAt string
+out verify-record $ object
+out verify-record $.createdAt string
+out verify-record $.findings object
+out verify-record $.findings._tag string
+out verify-record $.heads array
+out verify-record $.heads[] string
+out verify-record $.key object
+out verify-record $.key.id string
+out verify-record $.key.repo string
+out verify-record $.key.run string
+out verify-record $.owner string
+out verify-record $.round number
+out verify-record $.units array
+out verify-record $.units[] string
+out verify-record $.updatedAt string
+out verify-record $.verdict object
+out verify-record $.verdict._tag string
+out verify-record $.verdict.value object
+out verify-record $.verdict.value._tag string

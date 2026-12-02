@@ -1,4 +1,5 @@
 import hex
+import json
 import option
 import sha256
 import strconv
@@ -63,6 +64,8 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 						Summary:       summary,
 						LogPath:       logPath,
 						LandedAt:      evTS,
+						BaseHead:      json.Absent,
+						Coverage:      json.Absent,
 					}
 					match landingIdx.Get(lnum) {
 					case option.Some[int] as idx:
