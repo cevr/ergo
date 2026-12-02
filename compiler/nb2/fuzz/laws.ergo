@@ -108,6 +108,10 @@ func buildSliceEqualFunc(tab mir.Table, ts typeset) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false, false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -166,6 +170,10 @@ func buildSliceFilterFunc(tab mir.Table, ts typeset, predFnTy int) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false, false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -217,6 +225,10 @@ func buildSliceTransformFunc(tab mir.Table, ts typeset, mapFnTy int) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false, false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -280,6 +292,10 @@ func buildSliceTransformFilterFunc(tab mir.Table, ts typeset, mapFnTy int, predF
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false, false, false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -312,6 +328,10 @@ func buildPredFunc(tab mir.Table, ts typeset, name string, r mut rng) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -345,6 +365,10 @@ func buildPredAndFunc(tab mir.Table, ts typeset, pIdx int, qIdx int) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -368,6 +392,10 @@ func buildMapFnFunc(tab mir.Table, ts typeset, name string, r mut rng) mir.Func 
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -391,6 +419,10 @@ func buildComposeFunc(tab mir.Table, ts typeset, fIdx int, gIdx int) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -479,6 +511,10 @@ func buildIsAsciiSpaceFunc(tab mir.Table, ts typeset) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -550,6 +586,10 @@ func buildTrimSpaceFunc(tab mir.Table, ts typeset, isSpaceIdx int) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -612,6 +652,10 @@ func buildToLowerFunc(tab mir.Table, ts typeset) mir.Func {
 		Code:    fg.code,
 		Labels:  fg.labels,
 		MutArgs: []bool{false},
+		SSA: false,
+		LabelParams: [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
 	}
 }
 
@@ -715,7 +759,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		let res = emitFoldSliceToInt(&fg, lhs, argc)
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
-		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fFilter, fP, fQ, fPQ, fMain}, Strs: []string{errMsg}, Entry: 5}
 	}
 
@@ -757,7 +801,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		let res = emitFoldSliceToInt(&fg, lhs, argc)
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
-		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fF, fG, fGF, fMain}, Strs: []string{errMsg}, Entry: 5}
 	}
 
@@ -799,7 +843,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		let res = emitFoldSliceToInt(&fg, lhs, argc)
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
-		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fFilter, fTF, fF, fP, fMain}, Strs: []string{errMsg}, Entry: 6}
 	}
 
@@ -821,7 +865,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		let res = emitFoldStrToInt(&fg, once, argc)
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
-		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 		return mir.Program{Types: tab, Funcs: []mir.Func{fSp, fTrim, fMain}, Strs: pool.Append(errMsg), Entry: 2}
 	}
 
@@ -841,7 +885,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 	let res = emitFoldStrToInt(&fg, once, argc)
 	markUse(&fg, res)
 	emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
-	let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}}
+	let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
 	mir.Program{Types: tab, Funcs: []mir.Func{fLow, fMain}, Strs: pool.Append(errMsg), Entry: 1}
 }
 

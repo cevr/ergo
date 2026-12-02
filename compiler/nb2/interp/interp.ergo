@@ -88,12 +88,15 @@ func Call(m mut Machine, fi int, args []V) Result {
 			return defect("nb2 interp: step budget spent")
 		}
 		let ins = f.Code[pc]
+		let at = pc
 		pc = pc + 1
 		let op = ins.Op
 		if op == mir.OLabel {
 			continue
 		}
-		if op == mir.OConst {
+		if op == mir.OZero {
+			ls[ins.D] = unit()
+		} else if op == mir.OConst {
 			let k = tab.Types[f.Locals[ins.D]].Kind
 			ls[ins.D] = if k == mir.KFloat { V{..unit(), F: ins.F} } else { IntV(ins.K) }
 		} else if op == mir.OStr {
@@ -134,11 +137,18 @@ func Call(m mut Machine, fi int, args []V) Result {
 					return defect("nb2 interp: unhandled failure")
 				}
 				ls[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
+				if f.SSA {
+					enter(&ls, f.LabelParams[ins.B], f.EdgeB[at])
+				}
 				pc = m.labels[fi][ins.B]
 				continue
 			}
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
+			}
+			if f.SSA && ins.B >= 0 {
+				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				pc = m.labels[fi][ins.K]
 			}
 		} else if op == mir.OExt {
 			let mut vs = []V{}
@@ -161,7 +171,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OField {
 			ls[ins.D] = ls[ins.A].Xs[ins.B]
 		} else if op == mir.OSetField {
-			let mut r = ls[ins.D]
+			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
 			r.Xs[ins.B] = ls[ins.A]
 			ls[ins.D] = r
 		} else if op == mir.OVariant {
@@ -185,7 +195,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { x.Xs[i] }
 		} else if op == mir.OSetIndex {
-			let mut x = ls[ins.D]
+			let mut x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
 			let i = ls[ins.B].N
 			if i < 0 || i >= x.Xs.Len() {
 				return defect(indexDefect(i, x.Xs.Len()))
@@ -208,9 +218,20 @@ func Call(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi]} }
 		} else if op == mir.OJump {
+			if f.SSA {
+				enter(&ls, f.LabelParams[ins.A], f.EdgeA[at])
+			}
 			pc = m.labels[fi][ins.A]
 		} else if op == mir.OBranch {
-			pc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
+			let yes = ls[ins.A].N != 0
+			if f.SSA {
+				if yes {
+					enter(&ls, f.LabelParams[ins.B], f.EdgeA[at])
+				} else {
+					enter(&ls, f.LabelParams[ins.C], f.EdgeB[at])
+				}
+			}
+			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
 		} else if op == mir.ORet {
 			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: ""}
 		} else if op == mir.OFail {
@@ -245,7 +266,13 @@ func Call(m mut Machine, fi int, args []V) Result {
 				return s.R
 			}
 			if s.Jump >= 0 {
+				if f.SSA {
+					enter(&ls, f.LabelParams[s.Jump], f.EdgeB[at])
+				}
 				pc = m.labels[fi][s.Jump]
+			} else if f.SSA && op == mir.OCallClo && ins.B >= 0 {
+				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				pc = m.labels[fi][ins.K]
 			}
 		} else {
 			return defect("nb2 interp: unknown op \(op)")
@@ -480,4 +507,16 @@ func indexDefect(i int, n int) string {
 		return "panic: runtime error: index out of range [\(i)]"
 	}
 	"panic: runtime error: index out of range [\(i)] with length \(n)"
+}
+
+// enter passes a block's arguments: its parameters ps take the values of
+// the locals args, all read before any is written (a parallel copy).
+func enter(ls mut []V, ps []int, args []int) {
+	let mut vs = []V{}
+	for a in args {
+		vs = vs.Append((*ls)[a])
+	}
+	for j, p in ps {
+		(*ls)[p] = vs[j]
+	}
 }
