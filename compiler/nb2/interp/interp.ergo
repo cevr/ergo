@@ -218,7 +218,7 @@ func Call(m mut Machine, fi int, args []V) Result {
 			let lo = if ins.B >= 0 { ls[ins.B].N } else { 0 }
 			let hi = if ins.C >= 0 { ls[ins.C].N } else { n }
 			if lo < 0 || hi > n || lo > hi {
-				return defect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+				return defect(boundsText(lo, hi, n, isStr))
 			}
 			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi]} }
 		} else if op == mir.OJump {

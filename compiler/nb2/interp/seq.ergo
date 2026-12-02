@@ -1026,7 +1026,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		let lo = args[1].n
 		let hi = args[2].n
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
 		}
 		return allocStr(h, s[lo:hi])
 	}
@@ -1801,7 +1801,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, true))
 				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1815,7 +1815,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
-					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+					return rcDefect(boundsText(lo, hi, n, false))
 				}
 				let mut res = rvZero()
 				if lo == hi {

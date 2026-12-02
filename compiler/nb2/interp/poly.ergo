@@ -118,7 +118,7 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		let lo = args[1].N
 		let hi = args[2].N
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
 		}
 		V{..unit(), S: s[lo:hi]}
 	case "ergo_std_str_bytes":
@@ -236,4 +236,19 @@ func pairExtern(name string, ns []int) option.Option[(int, int)] fails Defect {
 	case _:
 		option.None
 	}
+}
+
+// boundsText is Go's panic text of s[lo:hi] out of range on a value of
+// length n (runtime/error.go boundsError, as nativert's std_bounds): the
+// high bound against the length (a string) or capacity (a slice; nb2's
+// slices hold no room beyond their length) when it is out, else the pair.
+func boundsText(lo int, hi int, n int, str bool) string {
+	let head = "panic: runtime error: slice bounds out of range "
+	if hi < 0 || hi > n {
+		return head + "[:\(hi)] with " + (if str { "length" } else { "capacity" }) + " \(n)"
+	}
+	if lo < 0 {
+		return head + "[\(lo):]"
+	}
+	head + "[\(lo):\(hi)]"
 }
