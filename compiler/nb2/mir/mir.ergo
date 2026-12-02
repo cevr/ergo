@@ -93,6 +93,25 @@ let OFuncRef = uint8(27)
 let OCallValue = uint8(28)
 let OIsFail = uint8(29)
 
+// ops: SEQ
+let OMapLit = uint8(64)
+let OMapHas = uint8(65)
+let OMapGet = uint8(66)
+let OMapPut = uint8(67)
+let OMapDelete = uint8(68)
+let OMapNext = uint8(69)
+let OMapKeyAt = uint8(70)
+let OMapValAt = uint8(71)
+let OSliceRepeat = uint8(72)
+let OSliceClone = uint8(73)
+let OSliceMake = uint8(74)
+let OSliceTakeAt = uint8(75)
+let OStringBytes = uint8(76)
+let OBytesText = uint8(77)
+let OBytesAppendStr = uint8(78)
+let OBytesAppendFrom = uint8(79)
+let OSliceGrow = uint8(80)
+
 // Binary operators (OBin's C).
 let BAdd = 1
 let BSub = 2

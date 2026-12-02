@@ -1,0 +1,250 @@
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+func mapLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
+	let tr = fb.p.Tree
+	let tt = pb.tab.Types[t]
+	let mut xs = []int{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			xs = xs.Append(try exprTo(pb, fb, kv.Key, tt.Elem))
+			xs = xs.Append(try exprTo(pb, fb, kv.Value, tt.Value))
+		case _:
+			return refuse("literal: a non-keyed map element")
+		}
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OMapLit, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+func mapZero(fb mut Fb, t int) int {
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OMapLit, d, -1, -1, -1))
+	d
+}
+
+func optionVariants(tab mir.Table, optT int) (int, int) fails Refused {
+	let ot = tab.Types[optT]
+	if ot.Kind != mir.KUnion || ot.Variants.Len() != 2 {
+		return refuse("map: Option result is no 2-variant union (\(ot.Name))")
+	}
+	let mut someIdx = -1
+	let mut noneIdx = -1
+	for i, v in ot.Variants {
+		let vt = tab.Types[v]
+		if vt.Fields.Len() == 1 {
+			someIdx = i
+		} else if vt.Fields.Len() == 0 {
+			noneIdx = i
+		}
+	}
+	if someIdx < 0 || noneIdx < 0 {
+		return refuse("map: Option union missing Some/None variants")
+	}
+	(someIdx, noneIdx)
+}
+
+func emitMapGetOption(pb mut Pb, fb mut Fb, m int, k int, optT int) int fails Refused {
+	let (someIdx, noneIdx) = try optionVariants(pb.tab, optT)
+	let ot = pb.tab.Types[optT]
+	let someRecT = ot.Variants[someIdx]
+	let noneRecT = ot.Variants[noneIdx]
+	let valT = pb.tab.Types[someRecT].Fields[0].T
+	let has = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OMapHas, has, m, k, -1))
+	let th = newLabel(fb)
+	let el = newLabel(fb)
+	let end = newLabel(fb)
+	let d = newLocal(fb, optT)
+	emit(fb, ins(mir.OBranch, -1, has, th, el))
+	label(fb, th)
+	let v = newLocal(fb, valT)
+	emit(fb, ins(mir.OMapGet, v, m, k, -1))
+	let someRec = newLocal(fb, someRecT)
+	emit(fb, mir.Ins{..ins(mir.ORec, someRec, -1, -1, -1), Xs: []int{v}})
+	emit(fb, ins(mir.OVariant, d, someRec, someIdx, -1))
+	jump(fb, end)
+	label(fb, el)
+	let noneRec = newLocal(fb, noneRecT)
+	emit(fb, ins(mir.ORec, noneRec, -1, -1, -1))
+	emit(fb, ins(mir.OVariant, d, noneRec, noneIdx, -1))
+	label(fb, end)
+	d
+}
+
+func emitMapTakeOption(pb mut Pb, fb mut Fb, m int, k int, tupT int) int fails Refused {
+	let tup = pb.tab.Types[tupT]
+	if tup.Kind != mir.KTuple || tup.Fields.Len() != 2 {
+		return refuse("map: Take result is no 2-tuple")
+	}
+	let opt = try emitMapGetOption(pb, fb, m, k, tup.Fields[0].T)
+	let rest = newLocal(fb, tup.Fields[1].T)
+	emit(fb, ins(mir.OMapDelete, rest, m, k, -1))
+	let d = newLocal(fb, tupT)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: []int{opt, rest}})
+	d
+}
+
+func emitMapGetRaw(pb mut Pb, fb mut Fb, m int, k int, tupT int) int fails Refused {
+	let tup = pb.tab.Types[tupT]
+	if tup.Kind != mir.KTuple || tup.Fields.Len() != 2 {
+		return refuse("map: mapGet result is no 2-tuple")
+	}
+	let v = newLocal(fb, tup.Fields[0].T)
+	emit(fb, ins(mir.OMapGet, v, m, k, -1))
+	let ok = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OMapHas, ok, m, k, -1))
+	let d = newLocal(fb, tupT)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: []int{v, ok}})
+	d
+}
+
+func emitMapTakeRaw(pb mut Pb, fb mut Fb, m int, k int, tupT int) int fails Refused {
+	let tup = pb.tab.Types[tupT]
+	if tup.Kind != mir.KTuple || tup.Fields.Len() != 3 {
+		return refuse("map: mapTake result is no 3-tuple")
+	}
+	let v = newLocal(fb, tup.Fields[0].T)
+	emit(fb, ins(mir.OMapGet, v, m, k, -1))
+	let ok = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OMapHas, ok, m, k, -1))
+	let rest = newLocal(fb, tup.Fields[2].T)
+	emit(fb, ins(mir.OMapDelete, rest, m, k, -1))
+	let d = newLocal(fb, tupT)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: []int{v, ok, rest}})
+	d
+}
+
+func mapMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
+	let tr = fb.p.Tree
+	let nargs = syntax.Len(ce.Args)
+	if name == "Len" && nargs == 0 {
+		return try lenOf(pb, fb, se.X)
+	}
+	let m = try lowerExpr(pb, fb, se.X, -1)
+	let mt = pb.tab.Types[fb.locals[m]]
+	if name == "Get" && nargs == 1 {
+		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
+		let optT = try typeOf(pb, *fb, n)
+		return try emitMapGetOption(pb, fb, m, k, optT)
+	}
+	if name == "Put" && nargs == 2 {
+		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
+		let v = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 1), mt.Value)
+		let d = newLocal(fb, fb.locals[m])
+		emit(fb, ins(mir.OMapPut, d, m, k, v))
+		return d
+	}
+	if name == "Delete" && nargs == 1 {
+		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
+		let d = newLocal(fb, fb.locals[m])
+		emit(fb, ins(mir.OMapDelete, d, m, k, -1))
+		return d
+	}
+	if name == "Take" && nargs == 1 {
+		let k = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mt.Elem)
+		let tupT = try typeOf(pb, *fb, n)
+		return try emitMapTakeOption(pb, fb, m, k, tupT)
+	}
+	if name == "Clone" && nargs == 0 {
+		let d = newLocal(fb, fb.locals[m])
+		emit(fb, ins(mir.OMove, d, m, -1, -1))
+		return d
+	}
+	refuse("call: builtin \(pb.tab.Types[rt].Name).\(name)")
+}
+
+func mapIndex(pb mut Pb, fb mut Fb, m int, mt mir.Type, kNode dense.ID[syntax.Node]) int fails Refused {
+	let k = try exprTo(pb, fb, kNode, mt.Elem)
+	let d = newLocal(fb, mt.Value)
+	emit(fb, ins(mir.OMapGet, d, m, k, -1))
+	d
+}
+
+func mapAssignIndex(pb mut Pb, fb mut Fb, base int, bt mir.Type, ie syntax.IndexExpr, rhs dense.ID[syntax.Node], op int) fails Refused {
+	let tr = fb.p.Tree
+	let k = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), bt.Elem)
+	let mut v = try exprTo(pb, fb, rhs, bt.Value)
+	if op != 0 {
+		let cur = newLocal(fb, bt.Value)
+		emit(fb, ins(mir.OMapGet, cur, base, k, -1))
+		let d = newLocal(fb, bt.Value)
+		emit(fb, ins(mir.OBin, d, cur, v, op))
+		v = d
+	}
+	let tmp = newLocal(fb, fb.locals[base])
+	emit(fb, ins(mir.OMapPut, tmp, base, k, v))
+	emit(fb, ins(mir.OMove, base, tmp, -1, -1))
+}
+
+func mapRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int, st mir.Type) fails Refused {
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let cont = newLabel(fb)
+	let end = newLabel(fb)
+	let idx = constInt(fb, mir.TInt, 0)
+	let zero = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	let nxt = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMapNext, nxt, seq, idx, -1))
+	emit(fb, ins(mir.OMove, idx, nxt, -1, -1))
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, idx, zero, mir.BGe))
+	emit(fb, ins(mir.OBranch, -1, c, body, end))
+	label(fb, body)
+	let k = newLocal(fb, st.Elem)
+	emit(fb, ins(mir.OMapKeyAt, k, seq, idx, -1))
+	match dense.Unpack(rs.Key) {
+	case option.Some as kn:
+		try bindName(fb, kn.Value, k)
+		let v = newLocal(fb, st.Value)
+		emit(fb, ins(mir.OMapValAt, v, seq, idx, -1))
+		try bindName(fb, rs.Value, v)
+	case option.None:
+		try bindName(fb, rs.Value, k)
+	}
+	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
+	try stmt(pb, fb, rs.Body)
+	fb.loops = fb.loops[0 : fb.loops.Len()-1]
+	label(fb, cont)
+	emit(fb, ins(mir.OBin, idx, idx, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+}
+
+func mapExtern(pb mut Pb, fb mut Fb, name string, args []int, rt int) int fails Refused {
+	if name == "Get" && args.Len() == 2 {
+		return try emitMapGetOption(pb, fb, args[0], args[1], rt)
+	}
+	if name == "mapGet" && args.Len() == 2 {
+		return try emitMapGetRaw(pb, fb, args[0], args[1], rt)
+	}
+	if (name == "Put" || name == "mapPut") && args.Len() == 3 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OMapPut, d, args[0], args[1], args[2]))
+		return d
+	}
+	if name == "Delete" && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OMapDelete, d, args[0], args[1], -1))
+		return d
+	}
+	if name == "Take" && args.Len() == 2 {
+		return try emitMapTakeOption(pb, fb, args[0], args[1], rt)
+	}
+	if name == "mapTake" && args.Len() == 2 {
+		return try emitMapTakeRaw(pb, fb, args[0], args[1], rt)
+	}
+	if (name == "Clone" || name == "mapClone") && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OMove, d, args[0], -1, -1))
+		return d
+	}
+	refuse("extern: map builtin \(name)")
+}
