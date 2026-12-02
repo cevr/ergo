@@ -50,6 +50,11 @@ func generatorInputs(root string) ([]string, error) {
 		`{{if not .Standard}}{{.Dir}}{{range .GoFiles}} {{.}}{{end}}{{range .CgoFiles}} {{.}}{{end}}{{range .SFiles}} {{.}}{{end}}{{range .EmbedFiles}} {{.}}{{end}}{{end}}`,
 		Module+"/internal/linked")
 	cmd.Dir = root
+	// The closure of the one target, on every host: a host's own GOOS
+	// would select its own platform files, so a stamp written on linux
+	// would never vouch on darwin. Cgo stays on as it is for a native
+	// linux build (a cross GOOS turns it off by default).
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
