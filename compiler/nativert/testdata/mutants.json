@@ -259,6 +259,30 @@
       "to": "        case ERGO_REF_CLOSURE:\n            any |= desc_share_cell(w, NULL);\n            break;",
       "rule": "ERGO_REF_CLOSURE in a descriptor must share the closure via ergo_closure_share so nested captures are marked shared.",
       "killers": ["make:compiler/nativert:test-map-asan"]
+    },
+    {
+      "name": "nativert-set-stop-admits",
+      "origin": "wf10 NB2-EMIT-CORE r4",
+      "file": "compiler/nativert/ergo_task.c",
+      "decl": "ergo_set_stop",
+      "from": "void ergo_set_stop(void *h) { ((ErgoSet *)h)->closed = 1u; }",
+      "to": "void ergo_set_stop(void *h) { (void)h; }",
+      "rule": "Stop closes admission: a later Go on the Set is Closed and runs nothing.",
+      "killers": [
+        "compiler/nb2/emit:TasksAtTheirEdgesRunAsGo"
+      ]
+    },
+    {
+      "name": "nativert-transform-limit-sign-lost",
+      "origin": "wf10 NB2-EMIT-CORE r4",
+      "file": "compiler/nativert/ergo_task.c",
+      "decl": "ergo_tasks_transform",
+      "from": "            msg[n++] = '-';\n",
+      "to": "",
+      "rule": "A negative limit is written with its sign, as the Go route's panic text (strconv.Itoa) does.",
+      "killers": [
+        "compiler/nb2/emit:TransformLimitBelowOneIsGosDefect"
+      ]
     }
   ]
 }
