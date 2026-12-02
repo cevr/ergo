@@ -33,6 +33,25 @@ func WithDeps(k Pkg, deps []Dep) Pkg {
 	Pkg{..k, Deps: out}
 }
 
+// WithReachDeps is k with more, the packages its imports read and it does
+// not import, after its deps (one each by path): the types of these it
+// meets through an import (b.F() of type a.A, types.WithReach) have their
+// fields and functions there. Their lets are not typed for k: k names
+// none of them.
+func WithReachDeps(k Pkg, more []Dep) Pkg {
+	let mut out = k.Deps
+	for d in more {
+		let mut has = false
+		for e in out {
+			has = has || e.Path == d.Path
+		}
+		if !has {
+			out = out.Append(d)
+		}
+	}
+	Pkg{..k, Deps: out}
+}
+
 // whole is whether k still holds its syntax and uses, as Load made it:
 // an Exported one (a streamed dep, whose Lets its art typed) does not.
 func whole(k Pkg) bool { k.Files.Len() > 0 && syntax.NumNodes(k.Files[0].Parsed.Tree) > 0 }

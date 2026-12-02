@@ -80,7 +80,7 @@ func search(args []string) fails os.Exit needs io.Console | domains.Registry {
 // server.Answer, in process, and prints how many bytes they answered and
 // the CRC-32 of each answer's status, headers and body. It is target
 // P11's workload: the hand Go control prints the same line.
-func bench(args []string) fails os.Exit needs io.Console | domains.Registry {
+func bench(args []string) fails os.Exit | http.Started needs io.Console | domains.Registry {
 	if args.Len() != 1 {
 		return usage()
 	}
@@ -89,7 +89,7 @@ func bench(args []string) fails os.Exit needs io.Console | domains.Registry {
 	let mut crc uint32 = 0
 	with context { http.Streaming: http.NewRecorder() } {
 		for i in 0..n {
-			let a = server.Answer(server.ScriptRequest(i))
+			let a = try server.Answer(server.ScriptRequest(i))
 			crc = crc32.Update(crc, "\(a.Status)\n")
 			for h in a.Header {
 				crc = crc32.Update(crc, h.Name+": "+h.Value+"\n")
@@ -113,7 +113,7 @@ func serve(args []string) fails http.ListenFailed | http.InvalidLimits | os.Exit
 	}
 }
 
-func main() fails http.ListenFailed | http.InvalidLimits | os.Exit needs io.Console | os.Ambient {
+func main() fails http.ListenFailed | http.InvalidLimits | os.Exit | http.Started needs io.Console | os.Ambient {
 	let args = os.NewHost().Args()
 	if args.Len() == 0 {
 		return usage()

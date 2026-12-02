@@ -74,7 +74,7 @@ func ergoCLI(t *testing.T, ctx context.Context) string {
 	build.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	build.Cancel = func() error { return syscall.Kill(-build.Process.Pid, syscall.SIGKILL) }
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build ./cmd/ergo: %v\n%s", err, out)
+		t.Fatalf("go build ./cmd/ergo: %v\n%s", atDeadline(ctx, err), out)
 	}
 	return ergo
 }
@@ -101,5 +101,5 @@ func runCompilerUnder(t *testing.T, ctx context.Context, def uint64, prog string
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = proclimit.Run(cmd, limit)
-	return out.String(), err
+	return out.String(), atDeadline(ctx, err)
 }

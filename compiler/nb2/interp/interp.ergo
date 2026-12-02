@@ -28,7 +28,8 @@ let RDefect = 2
 // Files are the host files a host entry read for the program (host.ergo).
 // slots and slotGens (touched for MIR, POLY's captured frame slots) are
 // the pinned locals of the live frames, innermost last; gen counts them.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int }
+// SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
 
@@ -50,7 +51,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }

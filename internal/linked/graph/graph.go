@@ -18367,13 +18367,13 @@ func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []ui
 	if neg {
 		dst = ergo__Append[uint8](dst, uint8(45))
 	}
-	v_1 := ergo.StrconvAppendUint(dst, mant, int(10))
-	v_2 := ergo__Append[uint8](v_1, uint8(112))
+	v_1 := strconv__AppendUint(dst, mant, strconv__Base(10))
+	v_2 := ergo__Append[uint8](slices.Clip(slices.Clone(v_1)), uint8(112))
 	dst = v_2
 	if exp >= int(0) {
 		dst = ergo__Append[uint8](dst, uint8(43))
 	}
-	v_4 := ergo.StrconvAppendInt(dst, int64(exp), int(10))
+	v_4 := strconv__AppendInt(dst, int64(exp), strconv__Base(10))
 	return v_4
 }
 
@@ -18853,6 +18853,18 @@ func (s *json__scan) digitRun() int {
 			return n
 		}
 	}
+}
+
+func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
+	v := ergo.StrconvAppendUint(slices.Clip(out), n, int(base))
+	return v
+}
+
+type strconv__Base int
+
+func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
+	v := ergo.StrconvAppendInt(slices.Clip(out), n, int(base))
+	return v
 }
 
 const strconv__upperHexDigits string = "0123456789ABCDEF"

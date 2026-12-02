@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -490,7 +491,17 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	let k = syntax.Len(vs.Names)
 	if k == 1 {
 		let nm = syntax.Item(tr, vs.Names, 0)
-		let want = optType(pb, fb, nm)
+		// The checker's record of the local (Go's Info.Defs): a written
+		// type, not the value's (let mut t Tree = Leaf is a Tree).
+		let want = match expr.DefType(fb.d.T, pnode(fb, nm)) {
+		case option.Some as dt:
+			typeIn(pb, fb.pkg, dt.Value, fb.subst) catch {
+			case Refused:
+				optType(pb, fb, nm)
+			}
+		case option.None:
+			optType(pb, fb, nm)
+		}
 		let v = try exprTo(pb, fb, value, want)
 		if text(fb, nm) == "_" {
 			return

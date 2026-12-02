@@ -229,9 +229,20 @@ func runDump(t *testing.T, ctx context.Context, bin string, args ...string) []st
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := proclimit.Run(cmd, limit); err != nil {
-		t.Fatalf("%s %v: %v\n%s", filepath.Base(bin), args, err, errOut.String())
+		t.Fatalf("%s %v: %v\n%s", filepath.Base(bin), args, atDeadline(ctx, err), errOut.String())
 	}
 	return lines(out.String())
+}
+
+// atDeadline is err, naming the test's own deadline when that ended the
+// run (End(t), from go test's -timeout; the whole corpus needs a longer
+// one, or ERGO_AGREE_ONLY names the folders): a killed run then does not
+// read as the program's crash.
+func atDeadline(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: the test's deadline ended it (go test -timeout; %s=folder,... narrows the agreement corpus)", err, onlyVariable)
+	}
+	return err
 }
 
 func writeLines(t *testing.T, path string, ls []string) {

@@ -1,0 +1,46 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// DirectBuildAndProbeRefuseSelfHoldingLayout proves that both Direct.Build
+// and SelfScorePair (probeEmitOne) refuse a function touching a self-holding
+// value type via mir.ProgramLayoutErrs before emitting, even when the function
+// never executes ORec/OField/OSetField on the recursive field itself.
+test DirectBuildAndProbeRefuseSelfHoldingLayout {
+	let src = strings.Join([]string{
+		"type parts = NoParts{} | Part{Text string, Before parts}",
+		"func makeEmpty() parts { NoParts{} }",
+		"func Main(argc int) int {",
+		"\tlet p = makeEmpty()",
+		"\tmatch p {",
+		"\tcase NoParts: argc",
+		"\tcase Part: 1",
+		"\t}",
+		"}",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let mut buildWhy = ""
+	let _ = Direct.Build(prog, "p", "") catch {
+	case Refused as r:
+		buildWhy = r.Why
+		""
+	}
+	assert strings.Contains(buildWhy, "emit layout:")
+	assert strings.Contains(buildWhy, "holds itself by value")
+	assert strings.Contains(buildWhy, "[lane MIR]")
+	let cl = BuildClosureOf(prog, "p")
+	let (build, _) = SelfScorePair(prog, "", cl)
+	assert build.Total == 2
+	assert build.Lowered == 2
+	assert build.Emitted == 0
+	assert build.Refusals.Len() == 2
+	for rf in build.Refusals {
+		assert rf.Stage == "emit"
+		assert rf.Node == "layout"
+		assert rf.Lane == "MIR"
+		assert strings.Contains(rf.Why, "holds itself by value")
+	}
+}
