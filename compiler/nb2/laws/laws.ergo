@@ -304,12 +304,13 @@ func callInterp(prog mir.Program, args []interp.V, steps int) interp.Result {
 }
 
 func isInterpRefusal(r interp.Result) bool {
-	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")
+	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") && !strings.HasPrefix(r.Msg, "assert failed at ")
 }
 
 func isInterpDisagree(r interp.Result) bool {
 	if r.Kind == interp.RDefect {
-		return strings.HasPrefix(r.Msg, "panic: ")
+		// A failed assert refutes the law (fromcheck assertStmt).
+		return strings.HasPrefix(r.Msg, "panic: ") || strings.HasPrefix(r.Msg, "assert failed at ")
 	}
 	if r.Kind == interp.RFail {
 		return true
