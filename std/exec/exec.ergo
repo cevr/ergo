@@ -858,10 +858,10 @@ func Run(h Host, c Command) Result fails NotFound | Denied | Failed {
 	if h.root != "" {
 		return try runConfined(h, cmd)
 	}
-	try hostRun(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace)
+	try hostRun(h, cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace)
 }
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecRun func hostRun(name string, args []string, env Map[string, string], dir string, stdin string, grace duration) Result fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecRun func goRun(name string, args []string, env Map[string, string], dir string, stdin string, grace duration) Result fails NotFound | Denied | Failed
 
 // Start starts c on the host, in a process group of its own, with its
 // standard output and standard error going to s's sinks. A file sink that

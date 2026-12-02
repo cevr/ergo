@@ -53,7 +53,7 @@ runtime/v1/http/http_engine.go	engineConn.abortBackgroundRead	no task: the conne
 
 # the host: the clock cannot see a process or an input (rt idle.go), so a
 # wait on one keeps an Advance waiting until the host answers
-runtime/v1/exec/exec.go	execRun	host: the program's exit and output, and a reader's end
+runtime/v1/exec/exec.go	execRunCmd	host: the program's exit and output, and a reader's end
 runtime/v1/host.go	lineReader.take	host: a line of standard input, or the reader's stop
 runtime/v1/exec/exec_start.go	Running.next	host: the next chunk of the program's output
 runtime/v1/exec/exec_start.go	Running.Wait	host: the program's exit

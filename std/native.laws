@@ -188,3 +188,4 @@ github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativ
 github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
 github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
 github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stderr_is_terminal
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_exec_run
