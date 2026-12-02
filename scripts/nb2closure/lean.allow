@@ -10,6 +10,7 @@ std cmp
 std collections
 std core
 std dense
+std embed
 std filepath
 std fs
 std hex

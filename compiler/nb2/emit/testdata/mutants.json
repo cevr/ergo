@@ -186,24 +186,20 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitAppend",
-      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
-      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-sub-cap-as-len-dropped",
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitSub",
-      "from": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, true, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
-      "to": "\t\tcallRtSliceSret(c, e, \"ergo_slice_sub\", ins.D, ins.A, false, []rtArg{RtSym{elemDesc}, loArg, hiArg})\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMemWords{V: ins.A, Offs: []int{0, 8, 8}}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_slice_sub\"), []CArg{ArgMem{V: ins.A, Size: 24}, ArgSym{Sym: elemDesc}, loArg, hiArg}, ThroughSret{D: ins.D})\n",
       "rule": "OSub checks slice bounds against len (not spare cap) so s[lo:hi] with hi > len raises Go's bounds defect.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-slicemake-neg-check-dropped",
@@ -235,12 +231,10 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "TypeDescSymWithMethods",
-      "from": "\t\t\tif r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
-      "to": "\t\t\tif false && r.Kind == RefElems {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
-      "rule": "RefElems entries must relocate their elem descriptor pointer so ergo_rc_drop_elems walks slice elements.",
-      "killers": [
-        "compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero"
-      ]
+      "from": "\t\t\tif tdRefNeedsElem(r.Kind) {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "to": "\t\t\tif false && tdRefNeedsElem(r.Kind) {\n\t\t\t\tc.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: refsOff + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: elemSyms[i], Addend: uint64(0)})\n\t\t\t}\n",
+      "rule": "RefElems and RefUnion entries must relocate their elem descriptor pointer so runtime drop/dup/share walk slice and union payloads.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescSliceAndMapLiveBlocksZero", "compiler/nb2/emit:EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero"]
     },
     {
       "name": "emit-typedesc-hash-eq-skipped",
@@ -256,16 +250,34 @@
       ]
     },
     {
-      "name": "emit-typedesc-union-overlap-accepted",
+      "name": "emit-typedesc-union-tag-wrong",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
-      "decl": "tdCollectRefs",
-      "from": "\t\t\t\tif vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false && vEnd > r.Off {\n\t\t\t\t\treturn refuse(c, \"typedesc\", \"counted union \\(lt.Name) has overlapping non-ref payload in variant \\(vt.Name) at offset \\(r.Off)\")\n\t\t\t\t}\n",
-      "rule": "Counted unions with non-ref variant payloads overlapping a ref offset must be refused with NotEmitted.",
-      "killers": [
-        "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"
-      ]
+      "decl": "tdUnionRefKind",
+      "from": "\tRefUnion | (uint32(tag) << uint32(8)) | (uint32(payOff) << uint32(16))\n",
+      "to": "\tRefUnion | (uint32(0) << uint32(8)) | (uint32(payOff) << uint32(16))\n",
+      "rule": "RefUnion must encode each counted variant's tag in bits 8..15 so runtime walkers check the right variant tag.",
+      "killers": ["compiler/nb2/emit:EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero", "compiler/nb2/emit:law:TypeDescLayoutMatchesRuntime"]
+    },
+    {
+      "name": "emit-rc-drop-closure-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "rule": "ODrop on a mir.KFunc closure cell must free the cell via ergo_rc_drop.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
+    },
+    {
+      "name": "emit-rc-share-closure-skipped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitShareAt",
+      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "rule": "OShare on a mir.KFunc closure cell must mark the cell shared via ergo_rc_share.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
     },
     {
       "name": "emit-typedesc-weak-binding-dropped",
@@ -285,24 +297,20 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitDropAt",
-      "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\tcallRt(c, e, \"ergo_rc_drop_elems\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtSym{elemDesc}})\n",
-      "to": "\t\tcallRt(c, e, \"ergo_rc_drop\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}, RtImm{uint64(0)}})\n",
+      "from": "\t\tlet elemDesc = try TypeDescSym(c, lt.Elem)\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop_elems\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: elemDesc}}, NoResult)\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
       "rule": "ODrop on a slice of counted elements must call ergo_rc_drop_elems so element references are dropped.",
-      "killers": [
-        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"
-      ]
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
     },
     {
       "name": "emit-rc-slice-share-elems-skipped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitShareAt",
-      "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\trcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
-      "to": "\t\tcallRt(c, e, \"ergo_rc_share\", []rtArg{RtLocal{Local: v, Off: baseOff, Width: 8, Signed: false}})\n",
+      "from": "\t\tlet sDesc = try TypeDescSym(c, ty)\n\t\ttry rcCallDescAt(c, e, \"ergo_desc_share\", sDesc, v, baseOff)\n",
+      "to": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
       "rule": "OShare on a slice of counted elements must walk elements through ergo_desc_share.",
-      "killers": [
-        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"
-      ]
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero"]
     },
     {
       "name": "emit-rc-union-tag-check-dropped",
@@ -321,13 +329,10 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "EmitIsUnique",
-      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap {\n",
-      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap) {\n",
-      "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices and maps.",
-      "killers": [
-        "compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero",
-        "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"
-      ]
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc) {\n",
+      "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices, maps and closures.",
+      "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     },
     {
       "name": "emit-iface-make-desc-word-zeroed",
@@ -337,10 +342,7 @@
       "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
-      "killers": [
-        "compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero",
-        "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"
-      ]
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively"]
     },
     {
       "name": "emit-iface-is-inverted",
@@ -350,9 +352,7 @@
       "from": "\te.SetIf(objfmt.CondEq, t0)\n",
       "to": "\te.SetIf(objfmt.CondNe, t0)\n",
       "rule": "IfaceIs must set true iff word 0 equals the concrete type's descriptor address.",
-      "killers": [
-        "compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero"
-      ]
+      "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMirIsDataAndDropThroughFunc"]
     },
     {
       "name": "emit-iface-call-nil-check-dropped",
@@ -374,9 +374,7 @@
       "from": "\te.Load(t0, t0, 48, 8, false)\n",
       "to": "\te.Load(t0, t0, 40, 8, false)\n",
       "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
-      "killers": [
-        "compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"
-      ]
+      "killers": ["compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively", "compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
     },
     {
       "name": "emit-seq-mapget-missing-zero-skipped",
@@ -395,12 +393,10 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitMapPut",
-      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
-      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
-      "killers": [
-        "compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"
-      ]
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
     },
     {
       "name": "emit-seq-maphas-cond-inverted",
@@ -617,6 +613,164 @@
       "rule": "A literal sits behind the runtime's 16-byte header: its pointer is the block plus 16, and the bytes before it are the header.",
       "killers": [
         "compiler/nb2/emit:LiteralsAreStaticBlocks"
+      ]
+    },
+    {
+      "name": "emit-iface-thunk-second-word-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
+      "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
+    },
+    {
+      "name": "emit-iface-call-op-name-ignored",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallOp",
+      "from": "\tif idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
+      "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
+    },
+    {
+      "name": "emit-floatbits-subnormal-shift",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
+      "to": "sign | uint64(scale2(a, e + bias + mbits))",
+      "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
+      ]
+    },
+    {
+      "name": "emit-floatbits-negzero-positive",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
+      "to": "let neg = x < 0.0",
+      "rule": "-0.0's constant keeps its sign bit.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
+      ]
+    },
+    {
+      "name": "emit-ext-argmemwords-ignores-offs",
+      "origin": "wf10 NB2-EMIT-AGG r2",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, o in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "to": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, _ in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "rule": "ArgMemWords must load each stack word from m.Offs[i] (e.g. cap=len at [0,8,8]), never contiguous offsets 8*i.",
+      "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-entry-inits-skipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\t\te.Call(c.fnSyms[fi])\n",
+      "to": "",
+      "rule": "The program's Inits run, in order, before the entry.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-entry-inits-argc-lost",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "callInits",
+      "from": "\te.Load(c.regs.args[0], c.regs.frame, -8, 8, false)\n",
+      "to": "",
+      "rule": "The entry gets C's argc after the Inits ran.",
+      "killers": ["compiler/nb2/emit:InitsRunBeforeMain"]
+    },
+    {
+      "name": "emit-ext-eightbyte-class-flipped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "eightbytes",
+      "from": "let sse = floats[i] && !ints[i]",
+      "to": "let sse = ints[i] && !floats[i]",
+      "rule": "An eightbyte of only floats is SSE; one holding any integer is INTEGER.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-part-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "argsOf",
+      "from": "ArgFloat{V: v, Off: 8 * i, Double: w == 8}",
+      "to": "ArgFloat{V: v, Off: 0, Double: w == 8}",
+      "rule": "Eightbyte i of a record argument is read at byte 8*i.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-ext-sse-result-register",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "callC",
+      "from": "e.FloatToBits(t, uint8(si), w == 8)",
+      "to": "e.FloatToBits(t, uint8(0), w == 8)",
+      "rule": "A result's SSE eightbytes come from xmm0, xmm1 in order.",
+      "killers": ["compiler/nb2/emit:RecordsHoldingAFloatCrossC"]
+    },
+    {
+      "name": "emit-call-mut-writeback-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "writeBack",
+      "from": "\t\t\t\tstoreFrom(c, e, x, off, t, w)\n",
+      "to": "",
+      "rule": "A call copies each mut parameter's final value back into the argument it passed.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-imm-home-kept",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "mutHomes",
+      "from": "out[x] = Stack{Off: k.Off}",
+      "to": "out[x] = Imm{K: k.K, Off: k.Off}",
+      "rule": "A constant passed to a mut parameter lives on the stack: the write-back stores it.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-call-mut-area-offset",
+      "origin": "wf10 NB2-EMIT-CALL r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "retWith",
+      "from": "16+area+bufBytes(s)+o+off",
+      "to": "16+area+o+off",
+      "rule": "The write-back area lies above the result buffer.",
+      "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-global-slot-wrong-size",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "newCtx",
+      "from": "Sec: GSecBss, Size: gt.Size,",
+      "to": "Sec: GSecBss, Size: 8,",
+      "rule": "Each mir global slot gets a .bss symbol of its type's size and alignment.",
+      "killers": [
+        "compiler/nb2/emit:GlobalSlotsHaveBssSymbols"
+      ]
+    },
+    {
+      "name": "emit-opname-not-from-mir",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "opName",
+      "from": "strings.Fields(lines[1])",
+      "to": "strings.Fields(lines[0])",
+      "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
+      "killers": [
+        "compiler/nb2/emit:OpNamesFollowMir"
       ]
     }
   ]

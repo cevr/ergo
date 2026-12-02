@@ -140,6 +140,7 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	}
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
 	e.Enter(uint32(48))
+	try callInits(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
 	}
@@ -172,6 +173,24 @@ func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitte
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
 	e.Leave(uint32(48))
+}
+
+// callInits calls the program's Inits in order, each a function of no
+// parameters, result or failure that fills global slots; C's argc stays
+// at frame register - 8 meanwhile. A defect in one ends the run there.
+func callInits[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
+	if c.P.Inits.Len() == 0 {
+		return
+	}
+	e.Store(c.regs.args[0], c.regs.frame, -8, 8)
+	for fi in c.P.Inits {
+		let f = c.P.Funcs[fi]
+		if f.Params != 0 || f.Fails.Len() > 0 || c.P.Types.Types[f.Result].Kind != mir.KUnit {
+			return refuse(*c, "entry", "init \(f.Name) takes parameters, fails or gives a value")
+		}
+		e.Call(c.fnSyms[fi])
+	}
+	e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
 }
 
 // writeInt writes the integer in RetReg(0), signed or not, in decimal

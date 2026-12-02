@@ -227,7 +227,12 @@ enum {
        cell whose payload is one value of that type. */
     ERGO_REF_IFACE = 2,
     /* A map (ErgoMap). */
-    ERGO_REF_MAP = 3
+    ERGO_REF_MAP = 3,
+    /* A tagged union variant: byte at offset is the uint8 tag; when it
+       equals (kind >> 8) & 0xff, the variant payload at offset +
+       ((kind >> 16) & 0xff) is walked with descriptor elem. Low 8 bits
+       of kind hold ERGO_REF_UNION. */
+    ERGO_REF_UNION = 4
 };
 
 typedef struct ErgoTypeRef {
