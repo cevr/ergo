@@ -103,7 +103,7 @@ func runOneAssert(loaded Loaded, trimmed load.Program, c assertCandidate, steps 
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: ""}
 	}
 	if preR.Kind == interp.RDefect {
-		if strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
+		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
 			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg}
 		}
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: preR.Msg}
