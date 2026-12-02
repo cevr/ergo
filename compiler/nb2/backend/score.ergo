@@ -170,7 +170,7 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	let mut code = []mir.Ins{}
 	let mut changed = false
 	for ins in f.Code {
-		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef) && ins.A >= 0 {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			changed = true
 			let target = match remap.Get(ins.A) {
 			case option.Some as idx:
