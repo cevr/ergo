@@ -5,7 +5,7 @@
       "name": "orch2-skip-command-reused",
       "origin": "wf10/ORCH-2",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{ID: env.ID}\n",
+      "from": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{env.ID}\n",
       "to": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn []Event{}\n",
       "rule": "Reusing an accepted CommandID with a different payload must fail CommandReused: IdempotentCommandID and Store.StoreIdempotentExecute.",
       "killers": [
@@ -85,7 +85,7 @@
       "name": "orch4-scope-omits-receipts",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\tcase AcceptUnit as c:\n\t\tscopeUnit(state, out, c.Unit, option.Some[string]{Value: c.Head})\n",
+      "from": "\tcase AcceptUnit as c:\n\t\tscopeUnit(state, out, c.Unit, option.Some[string]{c.Head})\n",
       "to": "\tcase AcceptUnit as c:\n\t\tscopeUnit(state, out, c.Unit, option.None)\n",
       "rule": "Scope holds every fact Decide reads, the receipts at the head included: DecideReadsOnlyItsScope.",
       "killers": [
@@ -101,7 +101,7 @@
       "name": "orch4-sqlite-scope-omits-receipts",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\tcase orchestrate.AcceptUnit as c:\n\t\ttry scopeUnitTx(out, c.Unit, option.Some[string]{Value: c.Head})\n",
+      "from": "\tcase orchestrate.AcceptUnit as c:\n\t\ttry scopeUnitTx(out, c.Unit, option.Some[string]{c.Head})\n",
       "to": "\tcase orchestrate.AcceptUnit as c:\n\t\ttry scopeUnitTx(out, c.Unit, option.None)\n",
       "rule": "The SQLite store loads the receipts at the head into the scope it decides on, so its verdict agrees with the memory store: PersistenceChecks.SqliteAgreesWithMemory.",
       "killers": [
@@ -133,7 +133,7 @@
       "name": "orch2-mutate-landed-commitment",
       "origin": "wf10/ORCH-2",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\tcase CommitLanded, CommitDecided, CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n",
+      "from": "\tcase CommitLanded | CommitDecided | CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n",
       "to": "\tcase CommitDecided, CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n\tcase CommitLanded:\n",
       "rule": "A landed commitment is monotone terminal and cannot be reassigned, relanded, or decided: CommitmentLandedMonotone.",
       "killers": [
@@ -181,8 +181,8 @@
       "name": "orch3-skip-schema-version-fence",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/schema.ergo",
-      "from": "\t\tif uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
-      "to": "\t\tif false && uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "from": "\t\tif uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{\"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "to": "\t\tif false && uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{\"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
       "rule": "Opening a SQLite DB with user_version > CurrentSchemaVersion must fail before creating or mutating tables: PersistenceChecks.SchemaVersionFenceRefusesFutureVersion.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
@@ -197,8 +197,8 @@
       "name": "orch3-skip-meta-version-fence",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/schema.ergo",
-      "from": "\t\tif ver > CurrentSchemaVersion || ver < 1 {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
-      "to": "\t\tif false && (ver > CurrentSchemaVersion || ver < 1) {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "from": "\t\tif ver > CurrentSchemaVersion || ver < 1 {\n\t\t\treturn orchestrate.StoreFailed{\"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "to": "\t\tif false && (ver > CurrentSchemaVersion || ver < 1) {\n\t\t\treturn orchestrate.StoreFailed{\"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
       "rule": "Opening a SQLite DB whose schema_meta.schema_version is out of range must fail StoreFailed: PersistenceChecks.SchemaVersionFenceRefusesFutureVersion.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
@@ -213,7 +213,7 @@
       "name": "orch4-drop-unit-accept-projection",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\tcase orchestrate.UnitWasAccepted as e:\n\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{S: e.Head}, e.At)\n",
+      "from": "\tcase orchestrate.UnitWasAccepted as e:\n\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{e.Head}, e.At)\n",
       "to": "\tcase orchestrate.UnitWasAccepted:\n",
       "rule": "UnitWasAccepted must update the units projection row in the same SQLite transaction: Store.StoreReplayMatchesSnapshot, Store.StoreQueriesMatchSnapshot, and PersistenceChecks.SqliteAgreesWithMemory.",
       "killers": [
@@ -229,7 +229,7 @@
       "name": "orch3-drop-receipt-projection",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\tcase orchestrate.ReceiptRecorded as e:\n\t\tlet r = e.Receipt\n\t\tlet _ = try execTx(\n\t\t\t\"INSERT INTO receipts (id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\",\n\t\t\t[]sql.Value{\n\t\t\t\tsql.Text{S: r.ID},\n\t\t\t\tsql.Int{N: int64(seq)},\n\t\t\t\tsql.Text{S: r.Unit.Repo},\n\t\t\t\tsql.Text{S: r.Unit.Run},\n\t\t\t\tsql.Text{S: r.Unit.ID},\n\t\t\t\tsql.Text{S: r.Kind},\n\t\t\t\tsql.Text{S: r.Command},\n\t\t\t\tsql.Text{S: r.Head},\n\t\t\t\tsql.Int{N: int64(r.ExitCode)},\n\t\t\t\tsql.Text{S: r.ExitLines},\n\t\t\t\tsql.Text{S: r.RecordedAt},\n\t\t\t\tsql.Text{S: r.RecordedBy},\n\t\t\t},\n\t\t)\n",
+      "from": "\tcase orchestrate.ReceiptRecorded as e:\n\t\tlet r = e.Receipt\n\t\tlet _ = try execTx(\n\t\t\t\"INSERT INTO receipts (id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\",\n\t\t\t[]sql.Value{\n\t\t\t\tsql.Text{r.ID},\n\t\t\t\tsql.Int{int64(seq)},\n\t\t\t\tsql.Text{r.Unit.Repo},\n\t\t\t\tsql.Text{r.Unit.Run},\n\t\t\t\tsql.Text{r.Unit.ID},\n\t\t\t\tsql.Text{r.Kind},\n\t\t\t\tsql.Text{r.Command},\n\t\t\t\tsql.Text{r.Head},\n\t\t\t\tsql.Int{int64(r.ExitCode)},\n\t\t\t\tsql.Text{r.ExitLines},\n\t\t\t\tsql.Text{r.RecordedAt},\n\t\t\t\tsql.Text{r.RecordedBy},\n\t\t\t},\n\t\t)\n",
       "to": "\tcase orchestrate.ReceiptRecorded:\n",
       "rule": "ReceiptRecorded must insert the receipt row in the same SQLite transaction: Store.StoreQueriesMatchSnapshot, PersistenceChecks.SqliteAgreesWithMemory, and PersistenceChecks.ConcurrentMultiWriterWAL.",
       "killers": [
@@ -245,7 +245,7 @@
       "name": "orch3-skip-command-digest-check",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/store.ergo",
-      "from": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n\t\t}\n\t\treturn orchestrate.CommandReused{ID: env.ID}\n",
+      "from": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n\t\t}\n\t\treturn orchestrate.CommandReused{env.ID}\n",
       "to": "\t\tlet _ = storedDigest == digest && storedJSON == payloadJSON\n\t\tlet curSeq = try lastSeqTx()\n\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n",
       "rule": "SQLite Execute must verify payload digest and JSON on duplicate CommandID and fail CommandReused on mismatch: Store.StoreIdempotentExecute and PersistenceChecks.SqliteAgreesWithMemory.",
       "killers": [
@@ -374,8 +374,8 @@
       "name": "orch5-skip-ingest-source-key-dedup",
       "origin": "orchestrate/ledger-pd",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\t\t\t\tif !alreadyInState && seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{Event: LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif (alreadyInState || !alreadyInState) || seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{Event: LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
+      "from": "\t\t\t\tif !alreadyInState && seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif (alreadyInState || !alreadyInState) || seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
       "rule": "IngestPlan must deduplicate events by SourceKey so re-importing the same plan is idempotent.",
       "killers": [
         "modules/orchestrate/orchestrate:law:IngestPlanDeduplicatesEvents"
@@ -406,7 +406,7 @@
       "name": "orch5-api-unit-list-drops-status",
       "origin": "orchestrate/ledger-pd",
       "file": "modules/orchestrate/orchestrate/service_ledger.ergo",
-      "from": "\t\tcase option.Some[UnitStatus] as parsed:\n\t\t\toption.Some[UnitStatus]{Value: parsed.Value}\n",
+      "from": "\t\tcase option.Some[UnitStatus] as parsed:\n\t\t\toption.Some[UnitStatus]{parsed.Value}\n",
       "to": "\t\tcase option.Some[UnitStatus]:\n\t\t\toption.None\n",
       "rule": "parseUnitStatusFilter must forward a parsed UnitStatus filter instead of dropping it to None.",
       "killers": [
@@ -422,8 +422,8 @@
       "name": "orch5-sqlite-corrupt-ledger-event-kind",
       "origin": "orchestrate/ledger-pd",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\t\t\t\tsql.Text{S: entry.Kind},\n",
-      "to": "\t\t\t\tsql.Text{S: \"corrupted\"},\n",
+      "from": "\t\t\t\tsql.Text{entry.Kind},\n",
+      "to": "\t\t\t\tsql.Text{\"corrupted\"},\n",
       "rule": "SQLite projection of LedgerEventAppended must preserve the event kind for Memory parity.",
       "killers": [
         "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
@@ -679,8 +679,8 @@
       "name": "tandem-lane-holder-counts-landed",
       "origin": "wf10/ORCH-TANDEM",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{Value: lane} && !UnitFinal(u.Status)\n",
-      "to": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{Value: lane}\n",
+      "from": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{lane} && !UnitFinal(u.Status)\n",
+      "to": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{lane}\n",
       "rule": "A landed or closed unit frees its lane: LaneHeldAtMostOneLive.",
       "killers": [],
       "anchor": {
@@ -947,6 +947,86 @@
       "rule": "A session report reaches the sessions table, also in a store migrated from schema 5: PersistenceChecks.MigrationV5ToV6PreservesExistingData.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV5ToV6PreservesExistingData"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-met-edge-reopens",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/orchestrate/graph.ergo",
+      "from": "\t\tif cur.Value.MetAt != option.None {\n\t\t\treturn []Event{}\n\t\t}\n\t\tcur.Value.Since\n",
+      "to": "\t\tcur.Value.Since\n",
+      "rule": "Adding an edge again once it is met emits nothing: a met edge never reopens (EdgeMetByTarget).",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:EdgeMetByTarget"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-reconcile-skips-equivalent",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/orchestrate/reconcile.ergo",
+      "from": "\t\t\tcase Equivalent as eq:\n\t\t\t\tlanded = landed.Append(try observe(s, req.Actor, u.Key, head.Value, eq.Commit, \"equivalent\"))\n",
+      "to": "\t\t\tcase Equivalent:\n",
+      "rule": "A head main holds by patch (cherry-pick or rebase) is observed landed at main's tip: ReconcileObservesForeignLands.",
+      "killers": [
+        "modules/orchestrate/memory:law:ReconcileObservesForeignLands"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-sqlite-accept-meets-nothing",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{e.Head}, e.At)\n\t\ttry applyGraphEventSQL(ev)\n",
+      "to": "\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{e.Head}, e.At)\n",
+      "rule": "The SQLite projection meets a unit's accepted edges on acceptance as the pure Apply does: SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-migration-skips-columns",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\ttry migrateOwnersTx()\n\t}\n\ttry graphColumnsTx()\n",
+      "to": "\t\ttry migrateOwnersTx()\n\t}\n",
+      "rule": "Opening a schema 6 store adds the units and run_meta columns of schema 7: MigrationV6ToV7PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV6ToV7PreservesExistingData"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-git-cherry-ignored",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/git/git.ergo",
+      "from": "\t\tif strings.HasPrefix(line, \"+\") {\n",
+      "to": "\t\tif strings.HasPrefix(line, \"++\") {\n",
+      "rule": "A head with a commit whose patch main lacks is NotOnBranch: ContainsReadsAncestryAndPatches.",
+      "killers": [
+        "modules/orchestrate/git:ContainsReadsAncestryAndPatches"
       ],
       "anchor": {
         "tests": [

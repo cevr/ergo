@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity) proved by hand on 200-seed runs against the unmutated interpreter and ready to attach to Head 2's native differential killer, plus package mutants for each law in compiler/nb2/fuzz.",
+  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity) proved by hand on 200-seed runs against the unmutated interpreter; branch-polarity is already killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, while wrong-width-wrap and swapped-sub-operands await OBin in compiler/nb2/emit.",
   "mutants": [
     {
       "name": "nb2-fuzz-interp-wrong-width-wrap",
@@ -29,7 +29,7 @@
       "from": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N != 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
       "to": "\t\t} else if op == mir.OBranch {\n\t\t\tpc = if ls[ins.A].N == 0 { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }\n",
       "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",
-      "killers": []
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
     },
     {
       "name": "nb2-fuzz-gen-skips-defects",
@@ -80,6 +80,36 @@
       "to": "\tlet mirText = \"\"\n",
       "rule": "AgreeAt includes the formatted MIR text of the failing program in its disagreement report.",
       "killers": ["compiler/nb2/fuzz:law:AgreeReportsDisagreementWithMirAndReplay"]
+    },
+    {
+      "name": "nb2-fuzz-refusal-counted-as-ok",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "to": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "rule": "A route refusal (NotEmitted) is counted as not judged and never as agreement.",
+      "killers": ["compiler/nb2/fuzz:law:RefusalNeverCountsAsAgreement"]
+    },
+    {
+      "name": "nb2-fuzz-law-assert-branch-skipped",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "emitAssertLaw",
+      "from": "\temitBranch(fg, ok, lOk, lFail)\n",
+      "to": "\temitJump(fg, lOk)\n",
+      "rule": "Self-asserting law programs must branch to ODefect when LHS != RHS rather than skipping the check.",
+      "killers": ["compiler/nb2/fuzz:law:AdmittedLawViolationTrapsWithDefect"]
+    },
+    {
+      "name": "nb2-fuzz-ledger-ignores-missing-law",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "VerifyAdmittedInLedger",
+      "from": "\t\tif !slices.Contains(admitted, name) {\n",
+      "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
+      "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
+      "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
     }
   ]
 }

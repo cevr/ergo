@@ -286,7 +286,7 @@ func pickInt(have option.Option[int], haveRev int, got option.Option[int], gotRe
 	}
 }
 
-func decideReportSession(state State, c ReportSession) []Event fails InvalidInput {
+func decideReportSession(state State, c ReportSession, at string) []Event fails InvalidInput {
 	try requireText("session", c.Session)
 	if c.Rev < 1 {
 		return InvalidInput{Field: "rev", Why: "must be at least 1"}
@@ -318,7 +318,8 @@ func decideReportSession(state State, c ReportSession) []Event fails InvalidInpu
 	case option.None:
 		SessionOf(c.Session)
 	}
-	[]Event{SessionReported{MergeSession(cur, c)}}
+	let merged = MergeSession(cur, c)
+	[]Event{SessionReported{merged}}.Concat(phaseOnReport(state, cur, merged, at))
 }
 
 // SessionReport executes ReportSession and returns the session row the report merged into.

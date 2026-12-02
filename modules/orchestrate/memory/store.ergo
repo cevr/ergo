@@ -193,12 +193,29 @@ func Session(s Store, id string) option.Option[orchestrate.Session] fails orches
 	s.cell.Get().state.Sessions.Get(id)
 }
 
+// UnitSessions returns the session rows that name the unit, sorted by id.
+func UnitSessions(s Store, key orchestrate.UnitKey) []orchestrate.Session fails orchestrate.StoreFailed {
+	orchestrate.QueryUnitSessions(s.cell.Get().state, key)
+}
+
+// Edges returns the edges filter selects.
+func Edges(s Store, filter orchestrate.EdgeFilter) []orchestrate.Edge fails orchestrate.StoreFailed {
+	orchestrate.QueryEdges(s.cell.Get().state, filter)
+}
+
+// RunPlan reads a run's plan back from its units and edges.
+func RunPlan(s Store, repo string, run string) orchestrate.RunPlanView fails orchestrate.StoreFailed {
+	orchestrate.QueryRunPlan(s.cell.Get().state, repo, run)
+}
+
 // Query is refused: the memory store keeps no SQL tables.
 func Query(_ Store, _ string, _ int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed {
 	orchestrate.QueryUnsupported{"memory"}
 }
 
 let overMemoryStore = context { orchestrate.Store: New() }
+
+let overMemoryGit = context { orchestrate.Git: Point(Commit(NewGit(), "base", []string{}, "p-base"), "main", "base") }
 
 func sampleHost() host.Static fails host.Malformed {
 	try host.NewStatic(

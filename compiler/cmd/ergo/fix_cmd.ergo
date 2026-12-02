@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/modcheck
+import compiler/contentmap
 import compiler/driver
 import compiler/fix
 import compiler/format
@@ -913,7 +914,7 @@ law FixHoistKeepsMeaning(seed int) {
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
 		if (s/16)%2 == 0 { RunFix([]string{}, "/ws", []string{}) } else { RunCheckWith([]string{}, "/ws", []string{}, MemoryTooling("process:check")) }
 	}
-	let rep = with context { fs.Files: mem } {
+	let rep = with context { fs.Files: mem, modcheck.Expander: contentmap.Expanding } {
 		let store = driver.Discover("/ws", []string{}) catch {
 		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 			return false

@@ -88,7 +88,7 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.BlockStmt:
 		try valueOf(pb, fb, n, want)
 	case syntax.FuncLit:
-		refuse("expression: function literal (closure)")
+		try funcLit(pb, fb, n, want)
 	case _:
 		refuse("expression: kind \(syntax.KindOf(tr, n))")
 	}

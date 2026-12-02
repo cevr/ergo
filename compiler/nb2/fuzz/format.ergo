@@ -2,14 +2,19 @@ import compiler/nb2/interp
 import compiler/nb2/mir
 import strings
 
+// RRefused marks an Outcome where a route refused to compile or execute the
+// program (never counted as agreement).
+let RRefused = 3
+
 // Outcome is the observable result of running a mir.Program through a route
 // (either the reference interpreter or a native emitter).
 type Outcome { Kind int, Value string, Fail int, Msg string, Out string }
 
-// SameOutcome reports whether two runs observed the same result kind, value,
-// failure index, defect message, and standard output.
+// SameOutcome reports whether two judged runs observed the same result kind,
+// value, failure index, defect message, and standard output. A refused
+// Outcome never compares equal to anything.
 func SameOutcome(a Outcome, b Outcome) bool {
-	a.Kind == b.Kind && a.Value == b.Value && a.Fail == b.Fail && a.Msg == b.Msg && a.Out == b.Out
+	a.Kind != RRefused && b.Kind != RRefused && a.Kind == b.Kind && a.Value == b.Value && a.Fail == b.Fail && a.Msg == b.Msg && a.Out == b.Out
 }
 
 // IsNamedDefect reports whether a defect message is a named runtime defect
@@ -22,6 +27,9 @@ func IsNamedDefect(msg string) bool {
 // FormatOutcome formats an Outcome as a single readable line.
 func FormatOutcome(o Outcome) string {
 	let outSuffix = if o.Out == "" { "" } else { " stdout=\(o.Out)" }
+	if o.Kind == RRefused {
+		return "refused(\(o.Msg))"
+	}
 	if o.Kind == interp.RValue {
 		return "value(\(o.Value))\(outSuffix)"
 	}
@@ -93,12 +101,14 @@ func formatVal(tab mir.Table, ty int, v interp.V) string {
 }
 
 // RunInterp executes p's entry function on compiler/nb2/interp with a generous
-// step budget and returns its canonical Outcome.
+// step budget (passing argc=1 when the entry takes one parameter, matching
+// compiler/nb2/emit's C-ABI entry) and returns its canonical Outcome.
 func RunInterp(p mir.Program) Outcome {
 	let mut m = interp.New(p, 200000)
-	let r = interp.Call(&m, p.Entry, []interp.V{})
-	let out = m.Out.String()
 	let f = p.Funcs[p.Entry]
+	let args = if f.Params == 1 { []interp.V{interp.IntV(1)} } else { []interp.V{} }
+	let r = interp.Call(&m, p.Entry, args)
+	let out = m.Out.String()
 	if r.Kind == interp.RValue {
 		return Outcome{Kind: interp.RValue, Value: formatVal(p.Types, f.Result, r.V), Fail: -1, Msg: "", Out: out}
 	}
@@ -318,6 +328,13 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	}
 	if op == mir.OSliceGrow {
 		return "\(lhs)slicegrow v\(ins.A), v\(ins.B)"
+	}
+	if op == mir.OFuncRef {
+		let callee = if ins.A >= 0 && ins.A < p.Funcs.Len() { p.Funcs[ins.A].Name } else { "f\(ins.A)" }
+		return "\(lhs)funcref \(callee)"
+	}
+	if op == mir.OCallValue {
+		return "\(lhs)callval v\(ins.A)(\(fmtLocs(ins.Xs)))"
 	}
 	"\(lhs)op\(op) \(ins.A), \(ins.B), \(ins.C)"
 }
