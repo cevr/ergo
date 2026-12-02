@@ -1,0 +1,26 @@
+// fneg: float negation flips the sign bit, as Go's -x does: -(+0.0) is
+// -0.0 and -(-0.0) is +0.0, at both widths. The zero comes from argc, so no
+// folder sees a constant (the Go route folds -zero(2) to +0.0).
+func sign(x float64) int {
+	if x != x {
+		return 1
+	}
+	if x == 0.0 {
+		return if 1.0 / x > 0.0 { 2 } else { 3 }
+	}
+	if x > 0.0 { 4 } else { 5 }
+}
+
+func Main(argc int) int {
+	let z = float64(argc - argc)
+	let nz = -z
+	let z32 = float32(argc - argc)
+	let nz32 = -z32
+	let inf = 1.0 / z
+	let nan = z / z
+	let mut acc = 0
+	for x in []float64{z, nz, -nz, -(-z), float64(nz32), float64(-nz32), -inf, -nan, -(1.5 + z), -(-2.5 + z)} {
+		acc = acc * 6 + sign(x)
+	}
+	acc
+}
