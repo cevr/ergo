@@ -264,8 +264,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitDropAt",
-      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
-      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "from": "\tif k == mir.KFunc {\n\t\tlet dropFn = try closureDropSym(c)\n",
+      "to": "\tif k == mir.KFunc && false {\n\t\tlet dropFn = try closureDropSym(c)\n",
       "rule": "ODrop on a mir.KFunc closure cell must free the cell via ergo_rc_drop.",
       "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
     },
