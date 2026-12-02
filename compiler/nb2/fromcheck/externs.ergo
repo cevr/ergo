@@ -147,7 +147,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		let hres = try typeIn(pb, pkg, ops[n0], targs)
 		let hcode = try handleFunc(pb, target, hps, hres)
 		let mut hlocals = hps
-		if target == "github.com/cevr/ergo/runtime/v1.NewRef" {
+		if handleFuncDesc(target) {
 			hlocals = hlocals.Append(mir.TInt)
 		}
 		hlocals = hlocals.Append(hres)
@@ -327,12 +327,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	}
 	let r = try funcRef(pb, at, fi, []int{})
 	let d = newLocal(fb, rt)
-	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
-	if cfails.Len() > 0 {
-		let h = try handlerFor(pb, fb, n, cfails)
-		i = mir.Ins{..i, B: h.label, C: h.local}
-	}
-	emit(fb, i)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
 	option.Some{Value: d}
 }
 

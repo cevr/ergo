@@ -10,7 +10,18 @@
 // operators, names), control.ergo (blocks, if, loops, assignment),
 // calls.ergo (calls, builtins, generics), records.ergo (records, tuples,
 // slices, strings), match.ergo (unions, match, patterns), failures.ergo
-// (fails rows, try, catch, return).
+// (fails rows, try, catch, return), handles.ergo (runtime handles:
+// sync.Ref, config.Redacted, queue.Queue and queue.OpenQueue).
+//
+// Types the checker owes. fromcheck never infers a type; one named interim
+// does, so the self-build is not held:
+//
+//   - checker ask 13: the checker leaves a call of a generic operation
+//     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
+//     (handles.ergo) gives such a call on a runtime handle the result its
+//     handle type fixes exactly, and refuses by name any other method. Each
+//     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
+//     day the checker types the node, and then handleCallType is deleted.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -50,7 +61,13 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
+	// owed counts the calls handleCallType typed (Types the checker owes).
+	owed    int,
 }
+
+// Owed is how many calls lowering pb typed that the checker left untyped
+// (Types the checker owes): 0 once the checker types them all.
+func Owed(pb Pb) int { pb.owed }
 
 // want is a function to lower: its package, its index in the package's
 // Fns, and the mir types of its type arguments.
@@ -61,21 +78,24 @@ type loop { brk int, cont int }
 
 // Fb is one function's lowering.
 type Fb {
-	pkg      int,
-	d        load.Typed,
-	file     int,
-	p        syntax.Parsed,
-	types    dense.Side[store.PNode, dense.Opt[store.TKey]],
-	callAt   dense.Side[store.PNode, int],
-	instAt   dense.Side[store.PNode, int],
-	subst    []int,
-	code     []mir.Ins,
-	locals   []int,
-	labels   int,
-	vars     Map[int, int],
-	loops    []loop,
-	result   int,
-	failset  []int,
+	pkg     int,
+	d       load.Typed,
+	file    int,
+	p       syntax.Parsed,
+	types   dense.Side[store.PNode, dense.Opt[store.TKey]],
+	callAt  dense.Side[store.PNode, int],
+	instAt  dense.Side[store.PNode, int],
+	subst   []int,
+	code    []mir.Ins,
+	locals  []int,
+	labels  int,
+	vars    Map[int, int],
+	loops   []loop,
+	result  int,
+	failset []int,
+	// open is whether failset is unbounded (a law's, types.md Laws 7): a
+	// failure that escapes the body joins it and refutes the law.
+	open     bool,
 	params   int,
 	handlers []handler,
 	backs    []back,
@@ -104,7 +124,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -216,6 +236,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	try capParams(pb, &fb, ops[n+2])
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
 	let body = match dense.Unpack(f.Body) {
 	case option.Some as b:
 		b.Value
@@ -274,7 +295,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
 }
 
 func newLocal(fb mut Fb, t int) int {

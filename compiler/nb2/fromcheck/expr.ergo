@@ -52,6 +52,23 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 		emit(fb, ins(mir.OMove, d, l, -1, -1))
 		return d
 	}
+	// A failure of the function's fails row where a value is wanted (the
+	// tail of a body or arm, refuse(…) in an int function): the function
+	// fails with it; the value after it is never read.
+	for i, f in fb.failset {
+		if have == f {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			label(fb, newLabel(fb))
+			let d = newLocal(fb, want)
+			emit(fb, ins(mir.OZero, d, -1, -1, -1))
+			return d
+		}
+	}
+	// A value where nothing is wanted (the tail call of a unit body or
+	// arm, whose result the checker lets the statement drop): dropped.
+	if want == mir.TUnit {
+		return unitLocal(fb)
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 
@@ -455,7 +472,10 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
 			-1
 		}
 	case option.None:
-		-1
+		handleCallType(pb, fb, n) catch {
+		case Refused:
+			-1
+		}
 	}
 }
 

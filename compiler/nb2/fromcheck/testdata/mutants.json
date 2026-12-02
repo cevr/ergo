@@ -1,95 +1,17 @@
 {
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
   "mutants": [
-    {
-      "name": "fromcheck-string-range-accepts-overlong",
-      "origin": "wf10 NB2-FRONT-SEQ r3",
-      "file": "compiler/nb2/fromcheck/seqs.ergo",
-      "decl": "decodeAt",
-      "from": "\tlet lo3 = edge(fb, b0, 0xE0, 0xA0, 0x80)\n",
-      "to": "\tlet lo3 = constInt(fb, mir.TInt, 0x80)\n",
-      "rule": "A for over a string decodes as Go's utf8.DecodeRuneInString: an overlong three-byte form (E0 80 AF) is U+FFFD one byte wide; the oracle program strrange (compiler/nb2/testdata/strrange.ergo, nb2agree) decodes it as one rune under this mutant.",
-      "killers": [],
-      "gap": "not-run-crunch"
-    },
-    {
-      "name": "fromcheck-map-range-one-name-binds-key",
-      "origin": "wf10 NB2-FRONT-SEQ r3",
-      "file": "compiler/nb2/fromcheck/maps.ergo",
-      "decl": "mapRange",
-      "from": "\tlet v = newLocal(fb, st.Value)\n\temit(fb, ins(mir.OMapValAt, v, seq, idx, -1))\n\ttry bindName(fb, rs.Value, v)\n",
-      "to": "\tlet v = newLocal(fb, st.Elem)\n\temit(fb, ins(mir.OMapKeyAt, v, seq, idx, -1))\n\ttry bindName(fb, rs.Value, v)\n",
-      "rule": "A for with one name over a Map binds the value, as the checker types it and the Go route runs it; the oracle program mapvalues (compiler/nb2/testdata/mapvalues.ergo, compiler/nb2/nb2agree.sh) prints 15 for 645 under this mutant.",
-      "killers": [],
-      "gap": "not-run-crunch"
-    },
-    {
-      "name": "fromcheck-index-of-uint-refused",
-      "origin": "wf10 NB2-FRONT-SEQ r3",
-      "file": "compiler/nb2/fromcheck/seqs.ergo",
-      "decl": "index",
-      "from": "\tlet i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))\n",
-      "to": "\tlet i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)\n",
-      "rule": "An index of any integer type indexes a slice or a string as Go does; the oracle program uintindex (compiler/nb2/testdata/uintindex.ergo, compiler/nb2/nb2agree.sh) is refused ('coerce: uint32 to int') under this mutant.",
-      "killers": [],
-      "gap": "not-run-crunch"
-    },
-    {
-      "name": "instance-keyed-by-name",
-      "origin": "wf10 NB2-FRONT-POLY r1",
-      "file": "compiler/nb2/fromcheck/calls.ergo",
-      "from": "ks = ks.Append(mir.LayoutKey(tab, t))",
-      "to": "ks = ks.Append(tab.Types[t].Key)",
-      "rule": "A generic instance is keyed by its type arguments' layouts: ten newtypes of one layout share one mir function.",
-      "killers": [
-        "compiler/nb2/fromcheck:law:TenNewtypesOneInstance"
-      ],
-      "anchor": {
-        "tests": [
-          "compiler/nb2/fromcheck:law:TenNewtypesOneInstance"
-        ]
-      }
-    },
-    {
-      "name": "fromcheck-typein-variants-store-not-written-back",
-      "origin": "wf10 NB2-LINK r1",
-      "file": "compiler/nb2/fromcheck/types.ergo",
-      "decl": "variantsIn",
-      "from": "\tif store.TypeCount(sm) != store.TypeCount(d.S) {\n\t\tpb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}\n\t}\n",
-      "to": "",
-      "rule": "VariantsOf interns instantiated generic-union variant TKeys into sm; pb.typed[at] must retain sm before unionOf recurses into typeIn (std/slices panic).",
-      "killers": [
-        "compiler/nb2/fromcheck:TypeInGenericUnionWriteBack"
-      ]
-    },
-    {
-      "name": "fromcheck-globals-init-ignores-reads",
-      "origin": "wf10 NB2-FRONT-CORE r2",
-      "file": "compiler/nb2/fromcheck/globals.ergo",
-      "decl": "initOrder",
-      "from": "ready = ready && (r == k || done[r])",
-      "to": "ready = true",
-      "rule": "A package let's initializer runs after every let it reads, through the functions it calls; declaration order only breaks ties (Go's package initialization order). No corpus program has a let whose initializer reads a later-declared let (the probe /tmp/opencode/nb2p/glob.ergo, outside the repo, does): a corpus kind is owed.",
-      "killers": [],
-      "gap": "no-corpus-kind"
-    },
-    {
-      "name": "cap-reservation-left-unfilled",
-      "origin": "wf10 NB2-FRONT-POLY r3 (DESC's self-run FOUND)",
-      "file": "compiler/nb2/fromcheck/caps.ergo",
-      "decl": "capType",
-      "from": "\t\tlet ft = opType(pb, c.at, op.T) catch {\n\t\tcase Refused as r:\n\t\t\treturn spoil(pb, i, r)\n\t\t}\n",
-      "to": "\t\tlet ft = try opType(pb, c.at, op.T)\n",
-      "rule": "A capability type whose operation's type refuses spoils its reservation: a later function needing the capability refuses too, never lowering with the unfilled placeholder (ifacecall: receiver cap:exec.Runner is not a 16-byte KCap interface).",
-      "killers": [
-        "compiler/nb2/fromcheck:RefusedCapTypeLeavesNoReservation"
-      ],
-      "anchor": {
-        "tests": [
-          "compiler/nb2/fromcheck:RefusedCapTypeLeavesNoReservation"
-        ]
-      }
-    },
+    {"name":"fromcheck-range-always-holds-start","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/seqs.ergo","decl":"rangeOver","from":"\tif use == useNone || use == useNamed && k != mir.KMap {\n","to":"\tif false {\n","rule":"A for whose body only writes elements of the slice it ranges reads that slice in place: no extra share, so no copy on the first write (q311).","killers":["compiler/nb2/rc:IndexWritesInARangeCopyNothing"],"anchor":{"tests":["compiler/nb2/rc:IndexWritesInARangeCopyNothing"]},"gap":"not-run-crunch"},
+    {"name":"fromcheck-range-never-holds-start","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/seqs.ergo","decl":"rangeOver","from":"\tif use == useNone || use == useNamed && k != mir.KMap {\n","to":"\tif true {\n","rule":"A for ranges the value its operand had at the start (Go evaluates it once): the oracle programs slicemutloop (zs = []int{7, z} in the body) and mapmutloop/maprangerule (a Map the body changes; native hung) kill it in nb2agree.","killers":[],"gap":"not-run-crunch"},
+    {"name":"fromcheck-map-range-reads-start-values","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/maps.ergo","decl":"liveVar","from":"\tif use == useNone {\n\t\treturn -1\n\t}\n\tl\n","to":"\t-1\n","rule":"A for over a Map the body changes skips an entry deleted before it is reached and binds an entry's current value (Go's rule, spec/types.md): maprangerule's model in nb2agree fails under this mutant.","killers":[],"gap":"not-run-crunch"},
+    {"name":"fromcheck-string-range-accepts-overlong","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/seqs.ergo","decl":"decodeAt","from":"\tlet lo3 = edge(fb, b0, 0xE0, 0xA0, 0x80)\n","to":"\tlet lo3 = constInt(fb, mir.TInt, 0x80)\n","rule":"A for over a string decodes as Go's utf8.DecodeRuneInString: an overlong three-byte form (E0 80 AF) is U+FFFD one byte wide; the oracle program strrange (compiler/nb2/testdata/strrange.ergo, nb2agree) decodes it as one rune under this mutant.","killers":[],"gap":"not-run-crunch"},
+    {"name":"fromcheck-map-range-one-name-binds-key","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/maps.ergo","decl":"mapRange","from":"\t\temit(fb, ins(mir.OMapValAt, v, seq, idx, -1))\n","to":"\t\temit(fb, ins(mir.OMapKeyAt, v, seq, idx, -1))\n","rule":"A for with one name over a Map binds the value, as the checker types it and the Go route runs it; the oracle program mapvalues (compiler/nb2/testdata/mapvalues.ergo, compiler/nb2/nb2agree.sh) prints 15 for 645 under this mutant.","killers":[],"gap":"not-run-crunch"},
+    {"name":"fromcheck-index-of-uint-refused","origin":"wf10 NB2-FRONT-SEQ r3","file":"compiler/nb2/fromcheck/seqs.ergo","decl":"index","from":"\tlet i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))\n","to":"\tlet i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)\n","rule":"An index of any integer type indexes a slice or a string as Go does; the oracle program uintindex (compiler/nb2/testdata/uintindex.ergo, compiler/nb2/nb2agree.sh) is refused ('coerce: uint32 to int') under this mutant.","killers":[],"gap":"not-run-crunch"},
+    {"name":"instance-keyed-by-name","origin":"wf10 NB2-FRONT-POLY r1","file":"compiler/nb2/fromcheck/calls.ergo","from":"ks = ks.Append(mir.LayoutKey(tab, t))","to":"ks = ks.Append(tab.Types[t].Key)","rule":"A generic instance is keyed by its type arguments' layouts: ten newtypes of one layout share one mir function.","killers":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"],"anchor":{"tests":["compiler/nb2/fromcheck:law:TenNewtypesOneInstance"]}},
+    {"name":"fromcheck-typein-variants-store-not-written-back","origin":"wf10 NB2-LINK r1","file":"compiler/nb2/fromcheck/types.ergo","decl":"variantsIn","from":"\tif store.TypeCount(sm) != store.TypeCount(d.S) {\n\t\tpb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}\n\t}\n","to":"","rule":"VariantsOf interns instantiated generic-union variant TKeys into sm; pb.typed[at] must retain sm before unionOf recurses into typeIn (std/slices panic).","killers":["compiler/nb2/fromcheck:TypeInGenericUnionWriteBack"]},
+    {"name":"fromcheck-globals-init-ignores-reads","origin":"wf10 NB2-FRONT-CORE r2","file":"compiler/nb2/fromcheck/globals.ergo","decl":"initOrder","from":"ready = ready && (r == k || done[r])","to":"ready = true","rule":"A package let's initializer runs after every let it reads, through the functions it calls; declaration order only breaks ties (Go's package initialization order). No corpus program has a let whose initializer reads a later-declared let (the probe /tmp/opencode/nb2p/glob.ergo, outside the repo, does): a corpus kind is owed.","killers":[],"gap":"no-corpus-kind"},
+    {"name":"cap-reservation-left-unfilled","origin":"wf10 NB2-FRONT-POLY r3 (DESC's self-run FOUND)","file":"compiler/nb2/fromcheck/caps.ergo","decl":"capType","from":"\t\tlet ft = opType(pb, c.at, op.T) catch {\n\t\tcase Refused as r:\n\t\t\treturn spoil(pb, i, r)\n\t\t}\n","to":"\t\tlet ft = try opType(pb, c.at, op.T)\n","rule":"A capability type whose operation's type refuses spoils its reservation: a later function needing the capability refuses too, never lowering with the unfilled placeholder (ifacecall: receiver cap:exec.Runner is not a 16-byte KCap interface).","killers":["compiler/nb2/fromcheck:RefusedCapTypeLeavesNoReservation"],"anchor":{"tests":["compiler/nb2/fromcheck:RefusedCapTypeLeavesNoReservation"]}},
+    {"name":"fromcheck-handle-call-type-uncounted","origin":"wf10 NB2-FRONT-CORE r3","file":"compiler/nb2/fromcheck/handles.ergo","decl":"handleCallType","from":"\tpb.owed = pb.owed + 1\n\tt\n","to":"\tt\n","rule":"Each call handleCallType types for the checker (checker ask 13, Types the checker owes) counts in Owed, so the stale-row test notices the day the checker types the call itself and the interim inference is deleted.","killers":["compiler/nb2/fromcheck:CheckerStillOwesHandleCalls"],"anchor":{"tests":["compiler/nb2/fromcheck:CheckerStillOwesHandleCalls"]}},
     {
       "name": "fromcheck-capture-guard-after-ignored",
       "origin": "wf10 NB2-EMIT-CORE r2",

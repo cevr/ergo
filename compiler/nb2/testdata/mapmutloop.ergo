@@ -1,0 +1,56 @@
+import option
+
+// Delete and insert while a for ranges a Map, printing only what Go's rules
+// fix (spec/types.md): each entry present at the start is visited at most
+// once, one deleted before it is reached is not visited, and one inserted
+// may or may not be; the order is not printed.
+func Main(argc int) string {
+	let mut m = Map[int, int]{}
+	for i in 0..20 {
+		m = m.Put(i, i * i + argc)
+	}
+	let mut sum = 0
+	for k, v in m {
+		if k < 1000 {
+			m = m.Delete(k)
+			m = m.Put(k + 1000, v)
+			sum = sum + v
+		}
+	}
+	let mut keys = 0
+	for k, _ in m {
+		keys = keys + k
+	}
+	let has5 = match m.Get(5) {
+	case option.Some:
+		1
+	case option.None:
+		0
+	}
+	let mut d = Map[int, int]{}
+	for i in 0..10 {
+		d = d.Put(i, i + argc)
+	}
+	let mut seen = 0
+	let mut kept = -1
+	for k, _ in d {
+		seen = seen + 1
+		kept = k
+		for j in 0..10 {
+			if j != k {
+				d = d.Delete(j)
+			}
+		}
+	}
+	let mut u = Map[string, int]{"a": 1, "b": 2, "c": 3}
+	let mut total = 0
+	for k, v in u {
+		u = u.Put(k, v * 100)
+		total = total + v
+	}
+	let mut after = 0
+	for _, v in u {
+		after = after + v
+	}
+	"\(sum) \(m.Len()) \(keys) \(has5) \(seen) \(d.Len()) \(kept == d.Len() - 1 || d.Get(kept) != option.None) \(total) \(after)"
+}
