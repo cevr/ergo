@@ -116,6 +116,18 @@ let ODrop = uint8(82)
 let OShare = uint8(83)
 let OIsUnique = uint8(84)
 
+// ops: POLY (numbered from 96; append only)
+
+// OClosure D A Xs: a closure of function A over the locals Xs (its
+// captures, which A takes ahead of its own parameters).
+let OClosure = uint8(96)
+
+// OCallClo D A Xs: a call of the function value A (a closure, or an
+// OFuncRef's function) with Xs after its captures; on a failure, its
+// index into the callee's set and value land in local C as the failure
+// union and control goes to label B (B < 0: the failure is unhandled).
+let OCallClo = uint8(97)
+
 // Binary operators (OBin's C).
 let BAdd = 1
 let BSub = 2

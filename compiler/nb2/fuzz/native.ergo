@@ -1,0 +1,94 @@
+import compiler/nb2/emit
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import os
+import strings
+
+let nativeBinMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+
+// NativeSummary reports the outcome counts of running compiler/nb2/interp
+// against compiler/nb2/emit across a seeded sweep. Refused seeds are never
+// counted as agreement.
+type NativeSummary {
+	Total     int,
+	Judged    int,
+	Agreed    int,
+	Refused   int,
+	Disagreed int,
+	Findings  []string,
+}
+
+// RunNative compiles p in process via compiler/nb2/emit.Executable and runs
+// the resulting x86-64 ELF64 binary under a kernel-enforced memory bound
+// (prlimit --as=268435456). When emit refuses p with NotEmitted, RunNative
+// returns an RRefused Outcome so the caller counts it as not judged.
+func RunNative(p mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
+	let image = emit.Executable(p) catch {
+	case emit.NotEmitted as ne:
+		return Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "\(ne.Func): \(ne.Op): \(ne.Why)", Out: ""}
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: no test home dir", Out: ""}
+	}
+	let binName = "nb2_fuzz_native"
+	fs.Writes.WriteFileMode(binName, image.Text(), nativeBinMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: cannot write executable", Out: ""}
+	}
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + binName}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: failed to execute", Out: ""}
+	}
+	if r.Status == 0 && r.Stderr == "" {
+		let raw = strings.TrimSuffix(r.Stdout, "\n")
+		let f = p.Funcs[p.Entry]
+		let val = if f.Result == mir.TString { "\"\(raw)\"" } else { raw }
+		return Outcome{Kind: interp.RValue, Value: val, Fail: -1, Msg: "", Out: ""}
+	}
+	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
+		let nl = strings.Index(r.Stderr, "\n")
+		let first = if nl >= 0 { r.Stderr[0:nl] } else { r.Stderr }
+		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: first, Out: r.Stdout}
+	}
+	Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native exit \(r.Status): \(strings.TrimSpace(r.Stderr))", Out: r.Stdout}
+}
+
+// CompareNative compares RunInterp against RunNative on seeds 0..count via
+// AgreeAt. Refusals from emit.Executable are counted in Refused (never in
+// Agreed). Every judged disagreement appends one line to Findings with its
+// seed, size, both outcomes, and replay command.
+func CompareNative(count int) NativeSummary needs fs.Writes | exec.Runner | os.Self {
+	let mut judged = 0
+	let mut agreed = 0
+	let mut refused = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	for seed in 0..count {
+		let size = 4 + (seed % 7)
+		let rep = AgreeAt(seed, size, RunInterp, RunNative)
+		if !rep.Judged {
+			refused = refused + 1
+		} else if rep.Ok {
+			judged = judged + 1
+			agreed = agreed + 1
+		} else {
+			judged = judged + 1
+			disagreed = disagreed + 1
+			findings = findings.Append("seed=\(seed) size=\(size) interp=\(FormatOutcome(rep.A)) native=\(FormatOutcome(rep.B)) replay=\"\(rep.Replay)\"")
+		}
+	}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
+}
+
+// RefusalNeverCountsAsAgreement: AgreeAt marks a refused route as Judged ==
+// false and Ok == false so NotEmitted is never counted as agreement.
+law RefusalNeverCountsAsAgreement() {
+	let refusing = func(p mir.Program) Outcome {
+		Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "not emitted", Out: ""}
+	}
+	let rep = Agree(1, RunInterp, refusing)
+	!rep.Judged && !rep.Ok
+}

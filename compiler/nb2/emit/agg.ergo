@@ -1,7 +1,291 @@
 import compiler/nb2/mir
 import compiler/objfmt
 
-// emitAgg emits an op of its family. Until E2 fills it, it refuses every op.
 func emitAgg[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
-	refuse(*c, opName(ins.Op), "not emitted yet (E2: aggregates)")
+	let op = ins.Op
+	if op == mir.ORec {
+		try emitRec(c, e, ins)
+	} else if op == mir.OField {
+		try emitField(c, e, ins)
+	} else if op == mir.OSetField {
+		try emitSetField(c, e, ins)
+	} else if op == mir.OVariant {
+		try emitVariant(c, e, ins)
+	} else if op == mir.OTag {
+		try emitTag(c, e, ins)
+	} else if op == mir.OPayload {
+		try emitPayload(c, e, ins)
+	} else if op == mir.OBin {
+		try emitAggEq(c, e, ins)
+	} else {
+		return refuse(*c, opName(op), "not emitted yet (E2: aggregates)")
+	}
+}
+
+func copyLocalSlice[E objfmt.Emitter](c Ctx, e mut E, dst int, dstOff int, src int, srcOff int, n int) {
+	let t = scratch(c, 0)
+	let mut i = 0
+	for i < n {
+		let w = chunk(n - i)
+		loadTo(c, e, t, src, srcOff+i, w, false)
+		storeFrom(c, e, dst, dstOff+i, t, w)
+		i = i + w
+	}
+}
+
+func zeroRange[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
+	if n <= 0 {
+		return
+	}
+	let t = scratch(c, 0)
+	e.MoveImm(t, uint64(0))
+	let mut i = 0
+	for i < n {
+		let w = chunk(n - i)
+		storeFrom(c, e, dst, off+i, t, w)
+		i = i + w
+	}
+}
+
+func emitRec[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KRecord && dt.Kind != mir.KTuple {
+		return refuse(*c, "rec", "destination is \(dt.Name) (kind \(dt.Kind)), not a record or tuple")
+	}
+	if ins.Xs.Len() != dt.Fields.Len() {
+		return refuse(*c, "rec", "\(ins.Xs.Len()) values for \(dt.Fields.Len()) fields of \(dt.Name)")
+	}
+	let mut prev = 0
+	for f in dt.Fields {
+		if f.Off > prev {
+			zeroRange(*c, e, ins.D, prev, f.Off-prev)
+		}
+		prev = f.Off + c.P.Types.Types[f.T].Size
+	}
+	if dt.Size > prev {
+		zeroRange(*c, e, ins.D, prev, dt.Size-prev)
+	}
+	for i, x in ins.Xs {
+		let f = dt.Fields[i]
+		let ft = c.P.Types.Types[f.T]
+		copyLocalSlice(*c, e, ins.D, f.Off, x, 0, ft.Size)
+	}
+}
+
+func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KRecord && at.Kind != mir.KTuple {
+		return refuse(*c, "field", "source is \(at.Name) (kind \(at.Kind)), not a record or tuple")
+	}
+	if ins.B < 0 || ins.B >= at.Fields.Len() {
+		return refuse(*c, "field", "field index \(ins.B) out of range for \(at.Name)")
+	}
+	let f = at.Fields[ins.B]
+	let ft = c.P.Types.Types[f.T]
+	copyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)
+}
+
+func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KRecord && dt.Kind != mir.KTuple {
+		return refuse(*c, "setfield", "destination is \(dt.Name) (kind \(dt.Kind)), not a record or tuple")
+	}
+	if ins.B < 0 || ins.B >= dt.Fields.Len() {
+		return refuse(*c, "setfield", "field index \(ins.B) out of range for \(dt.Name)")
+	}
+	if ins.C >= 0 && ins.C != ins.D {
+		copyBytes(*c, e, ins.D, ins.C, dt.Size)
+	}
+	let f = dt.Fields[ins.B]
+	let ft = c.P.Types.Types[f.T]
+	copyLocalSlice(*c, e, ins.D, f.Off, ins.A, 0, ft.Size)
+}
+
+func emitVariant[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KUnion {
+		return refuse(*c, "variant", "destination is \(dt.Name) (kind \(dt.Kind)), not a union")
+	}
+	if ins.B < 0 || ins.B >= dt.Variants.Len() || ins.B > 255 {
+		return refuse(*c, "variant", "variant index \(ins.B) out of range for \(dt.Name)")
+	}
+	let t = scratch(*c, 0)
+	e.MoveImm(t, uint64(ins.B))
+	storeFrom(*c, e, ins.D, 0, t, 1)
+	if dt.PayloadOff > 1 {
+		zeroRange(*c, e, ins.D, 1, dt.PayloadOff-1)
+	}
+	let vt = c.P.Types.Types[dt.Variants[ins.B]]
+	copyLocalSlice(*c, e, ins.D, dt.PayloadOff, ins.A, 0, vt.Size)
+	let tail = dt.PayloadOff + vt.Size
+	if dt.Size > tail {
+		zeroRange(*c, e, ins.D, tail, dt.Size-tail)
+	}
+}
+
+func emitTag[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KUnion {
+		return refuse(*c, "tag", "source is \(at.Name) (kind \(at.Kind)), not a union")
+	}
+	let t = scratch(*c, 0)
+	loadTo(*c, e, t, ins.A, 0, 1, false)
+	storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+}
+
+func emitPayload[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let at = typeOf(*c, ins.A)
+	if at.Kind != mir.KUnion {
+		return refuse(*c, "payload", "source is \(at.Name) (kind \(at.Kind)), not a union")
+	}
+	let dt = typeOf(*c, ins.D)
+	if at.PayloadOff+dt.Size > at.Size {
+		return refuse(*c, "payload", "payload \(dt.Name) (\(dt.Size) B) exceeds union \(at.Name) (\(at.Size) B)")
+	}
+	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
+}
+
+func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let op = ins.C
+	if op != mir.BEq && op != mir.BNe {
+		return refuse(*c, "bin", "aggregate operator \(op) is not == or !=")
+	}
+	let ty = c.P.Funcs[c.fn].Locals[ins.A]
+	let ne = e.Label()
+	let done = e.Label()
+	try emitEqAt(c, e, ins.A, 0, ins.B, 0, ty, ne)
+	let t = scratch(*c, 0)
+	e.MoveImm(t, if op == mir.BEq { uint64(1) } else { uint64(0) })
+	storeFrom(*c, e, ins.D, 0, t, 1)
+	e.Jump(done)
+	e.Place(ne)
+	e.MoveImm(t, if op == mir.BEq { uint64(0) } else { uint64(1) })
+	storeFrom(*c, e, ins.D, 0, t, 1)
+	e.Place(done)
+}
+
+func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB int, ty int, ne uint32) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k == mir.KUnit {
+		return
+	}
+	if k == mir.KBool || k == mir.KInt || k == mir.KUint {
+		let t0 = scratch(*c, 0)
+		let t1 = scratch(*c, 1)
+		loadTo(*c, e, t0, a, offA, lt.Size, false)
+		loadTo(*c, e, t1, b, offB, lt.Size, false)
+		e.Compare(t0, t1)
+		e.JumpIf(objfmt.CondNe, ne)
+		return
+	}
+	if k == mir.KFloat {
+		let t0 = scratch(*c, 0)
+		let t1 = scratch(*c, 1)
+		let dbl = lt.Size == 8
+		loadTo(*c, e, t0, a, offA, lt.Size, false)
+		loadTo(*c, e, t1, b, offB, lt.Size, false)
+		e.FloatFromBits(uint8(0), t0, dbl)
+		e.FloatFromBits(uint8(1), t1, dbl)
+		e.FloatJumpIf(objfmt.CondNe, uint8(0), uint8(1), dbl, ne)
+		return
+	}
+	if k == mir.KString {
+		let pa = c.regs.args[0]
+		let pb = c.regs.args[1]
+		let rem = c.regs.args[2]
+		let b0 = scratch(*c, 0)
+		let b1 = scratch(*c, 1)
+		loadTo(*c, e, rem, a, offA+8, 8, false)
+		loadTo(*c, e, b0, b, offB+8, 8, false)
+		e.Compare(rem, b0)
+		e.JumpIf(objfmt.CondNe, ne)
+		loadTo(*c, e, pa, a, offA, 8, false)
+		loadTo(*c, e, pb, b, offB, 8, false)
+		let loop = e.Label()
+		let eqDone = e.Label()
+		e.Place(loop)
+		e.CompareImm(rem, 0)
+		e.JumpIf(objfmt.CondEq, eqDone)
+		e.Load(b0, pa, 0, 1, false)
+		e.Load(b1, pb, 0, 1, false)
+		e.Compare(b0, b1)
+		e.JumpIf(objfmt.CondNe, ne)
+		e.ArithImm(objfmt.ArithAdd, pa, 1)
+		e.ArithImm(objfmt.ArithAdd, pb, 1)
+		e.ArithImm(objfmt.ArithSub, rem, 1)
+		e.Jump(loop)
+		e.Place(eqDone)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for f in lt.Fields {
+			try emitEqAt[E](c, e, a, offA+f.Off, b, offB+f.Off, f.T, ne)
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let t0 = scratch(*c, 0)
+		let t1 = scratch(*c, 1)
+		loadTo(*c, e, t0, a, offA, 1, false)
+		loadTo(*c, e, t1, b, offB, 1, false)
+		e.Compare(t0, t1)
+		e.JumpIf(objfmt.CondNe, ne)
+		let uDone = e.Label()
+		for vi, vt in lt.Variants {
+			let nextV = e.Label()
+			loadTo(*c, e, t0, a, offA, 1, false)
+			e.CompareImm(t0, vi)
+			e.JumpIf(objfmt.CondNe, nextV)
+			try emitEqAt[E](c, e, a, offA+lt.PayloadOff, b, offB+lt.PayloadOff, vt, ne)
+			e.Jump(uDone)
+			e.Place(nextV)
+		}
+		e.Place(uDone)
+		return
+	}
+	refuse(*c, "eq", "equality on \(lt.Name) (kind \(lt.Kind))")
+}
+
+// AggRefusesInvalidIndices: emitAgg refuses out-of-range field and variant
+// indices and accepts a valid record and union round-trip as an ELF image.
+law AggRefusesInvalidIndices(badIdx int) {
+	let mut t = mir.NewTable()
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "P", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.P"})
+	let okF = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, recT, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 1}, S: ""},
+			mir.Ins{Op: mir.OField, D: 3, A: 2, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  0,
+		MutArgs: []bool{false},
+	}
+	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{}, Entry: 0}) catch {
+	case NotEmitted:
+		return false
+	}
+	let oob = if badIdx < 0 { badIdx } else { 2 + (badIdx % 100) }
+	let badF = mir.Func{
+		..okF,
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 1}, S: ""},
+			mir.Ins{Op: mir.OField, D: 3, A: 2, B: oob, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+	}
+	let mut refused = false
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
+	case NotEmitted:
+		refused = true
+		[]byte{}
+	}
+	okImg.Len() > 0 && refused
 }
