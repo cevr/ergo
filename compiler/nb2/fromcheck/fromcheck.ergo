@@ -50,7 +50,6 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
-	root    int,
 }
 
 // want is a function to lower: its package, its index in the package's
@@ -105,7 +104,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, root: -1}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -114,8 +113,6 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
-	// touched for POLY: the root names its own types unqualified.
-	pb.root = at
 	let d = try typedAt(&pb, at)
 	let mut fi = -1
 	for i, f in d.K.Fns {
