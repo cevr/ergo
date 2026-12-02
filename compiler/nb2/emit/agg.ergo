@@ -153,7 +153,7 @@ func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	let ty = c.P.Funcs[c.fn].Locals[ins.A]
 	let ne = e.Label()
 	let done = e.Label()
-	try emitEqAt(c, e, ins.A, 0, ins.B, 0, ty, ne)
+	try emitEqAt(c, e, ins.A, 0, ins.B, 0, ty, ne, []int{})
 	let t = scratch(*c, 0)
 	e.MoveImm(t, if op == mir.BEq { uint64(1) } else { uint64(0) })
 	storeFrom(*c, e, ins.D, 0, t, 1)
@@ -164,10 +164,37 @@ func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	e.Place(done)
 }
 
-func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB int, ty int, ne uint32) fails NotEmitted {
+func inTypes(xs []int, ty int) bool {
+	for x in xs {
+		if x == ty {
+			return true
+		}
+	}
+	false
+}
+
+func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB int, ty int, ne uint32, visiting []int) fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
 	if k == mir.KUnit {
+		return
+	}
+	if k == mir.KSlice || inTypes(visiting, ty) {
+		let eqSym = try ensureEqFn(c, ty)
+		if lt.Size == 0 {
+			return
+		}
+		addrTo(*c, e, c.regs.args[0], a)
+		if offA > 0 {
+			e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
+		}
+		addrTo(*c, e, c.regs.args[1], b)
+		if offB > 0 {
+			e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
+		}
+		e.Call(eqSym)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, ne)
 		return
 	}
 	if k == mir.KBool || k == mir.KInt || k == mir.KUint {
@@ -218,9 +245,10 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 		e.Place(eqDone)
 		return
 	}
+	let nextVisiting = visiting.Append(ty)
 	if k == mir.KRecord || k == mir.KTuple {
 		for f in lt.Fields {
-			try emitEqAt[E](c, e, a, offA+f.Off, b, offB+f.Off, f.T, ne)
+			try emitEqAt[E](c, e, a, offA+f.Off, b, offB+f.Off, f.T, ne, nextVisiting)
 		}
 		return
 	}
@@ -237,26 +265,11 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 			loadTo(*c, e, t0, a, offA, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try emitEqAt[E](c, e, a, offA+lt.PayloadOff, b, offB+lt.PayloadOff, vt, ne)
+			try emitEqAt[E](c, e, a, offA+lt.PayloadOff, b, offB+lt.PayloadOff, vt, ne, nextVisiting)
 			e.Jump(uDone)
 			e.Place(nextV)
 		}
 		e.Place(uDone)
-		return
-	}
-	if k == mir.KSlice {
-		let eqSym = try ensureEqFn(c, ty)
-		addrTo(*c, e, c.regs.args[0], a)
-		if offA > 0 {
-			e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
-		}
-		addrTo(*c, e, c.regs.args[1], b)
-		if offB > 0 {
-			e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
-		}
-		e.Call(eqSym)
-		e.CompareImm(c.regs.rets[0], 0)
-		e.JumpIf(objfmt.CondEq, ne)
 		return
 	}
 	refuse(*c, "eq", "equality on \(lt.Name) (kind \(lt.Kind))")
@@ -312,7 +325,7 @@ func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, retF
 // recursive slice-bearing types without needing external runtime symbols.
 func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	let name = ".L.nb2.eq.t\(ty)"
-	let prev = tdFindSym(c.Obj, name)
+	let prev = tdLookup(*c, name)
 	if prev >= 0 {
 		return uint32(prev)
 	}
@@ -322,6 +335,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 		return refuse(*c, "eq", "equality on \(lt.Name) (kind \(k))")
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)
@@ -487,9 +501,9 @@ law AggRefusesInvalidIndices(badIdx int) {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:

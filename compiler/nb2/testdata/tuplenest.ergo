@@ -1,0 +1,45 @@
+// Tuple patterns over nested unions: a tuple of two Options of a union,
+// matched by variant, by literal and by binder.
+type Shape = Dot | Box{W int} | Pair{a int, b int}
+
+type Dot {}
+
+func shapeOf(n int) Shape {
+	if n % 3 == 0 {
+		Dot
+	} else if n % 3 == 1 {
+		Box{W: n}
+	} else {
+		Pair{a: n, b: n * 2}
+	}
+}
+
+func opt(n int) Option[Shape] {
+	if n % 4 == 0 { None } else { Some{Value: shapeOf(n)} }
+}
+
+func name(t (Option[Shape], int)) string {
+	match t {
+	case (None, 0):
+		"none0"
+	case (None, k):
+		"none\(k)"
+	case (Some as s, k):
+		match s.Value {
+		case Dot:
+			"dot\(k)"
+		case Box as b:
+			"box\(b.W + k)"
+		case Pair as p:
+			"pair\(p.a * p.b - k)"
+		}
+	}
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for i in 0..9 {
+		out = out + " " + name((opt(i + argc), i % 2))
+	}
+	out + "\n"
+}

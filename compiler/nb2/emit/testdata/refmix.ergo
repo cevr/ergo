@@ -1,0 +1,33 @@
+// refmix: adversarial sync.Ref uses (NB2-EXTERN): one Ref captured by two
+// closures and updated through both; a Ref holding a record with a string
+// field whose first handle goes out of scope while a copy and an old Get
+// live; Modify returning a string (two registers). refwide has the wider
+// tuples, which the Go route lowers only on its text fallback.
+import sync
+
+type Rec { name string, n int }
+
+func keep(argc int) (sync.Ref[Rec], Rec) {
+	let r = sync.NewRef(Rec{name: "first-" + "\(argc)", n: argc})
+	let old = r.Get()
+	let c = r
+	r.Set(Rec{name: "second-" + "\(argc * 7)", n: 2})
+	(c, old)
+}
+
+func Main(argc int) string {
+	let cell = sync.NewRef(argc)
+	let inc = func(by int) { cell.Update(func(v int) int { v + by }) }
+	let dbl = func() { cell.Update(func(v int) int { v * 2 }) }
+	inc(3)
+	dbl()
+	inc(argc + 1)
+	dbl()
+	let (c, old) = keep(argc + 2)
+	c.Update(func(x Rec) Rec { Rec{name: x.name + "!", n: x.n + old.n} })
+	let wide = sync.NewRef("w")
+	let s = sync.Modify(wide, func(v string) (string, string) { (v + "-got", v + v) })
+	let (a, b) = (1, 2)
+	let (t0, t1, t2, t3) = (1, "y", 3, s)
+	"\(cell.Get()) \(old.name) \(old.n) \(c.Get().name) \(c.Get().n) \(s) \(a) \(b) \(t0) \(t1) \(t2) \(t3) \(wide.Get())\n"
+}
