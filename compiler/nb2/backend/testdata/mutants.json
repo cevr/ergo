@@ -6,9 +6,9 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/lane.ergo",
       "decl": "LaneOfLower",
-      "from": "\tif strings.HasPrefix(why, \"untyped:\") {\n\t\treturn \"CHECK\"\n\t}\n",
-      "to": "\tif strings.HasPrefix(why, \"untyped:\") {\n\t\treturn \"CORE\"\n\t}\n",
-      "rule": "Untyped checker expressions route to the CHECK lane.",
+      "from": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "to": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Untyped checker expressions route to the CHECKER lane.",
       "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
     },
     {
@@ -16,8 +16,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/lane.ergo",
       "decl": "LaneOfLower",
-      "from": "\tif strings.HasPrefix(why, \"signature: capability row\") {\n\t\treturn \"POLY\"\n\t}\n",
-      "to": "\tif strings.HasPrefix(why, \"signature: capability row\") {\n\t\treturn \"CORE\"\n\t}\n",
+      "from": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"POLY\"\n\t}\n",
+      "to": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"CORE\"\n\t}\n",
       "rule": "Capability-row signature refusals route to the POLY lane.",
       "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
     },

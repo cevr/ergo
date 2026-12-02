@@ -6,24 +6,34 @@ import strings
 type Refusal { Func string, Stage string, Node string, Lane string, Why string }
 
 // LaneOfLower is the owning lane for a fromcheck refusal message:
-// CHECK (untyped expressions), POLY (calls, generics, failures, caps,
-// closures, externs), SEQ (slices, strings, maps), or CORE (everything
-// else in fromcheck).
+// CHECKER (untyped expressions or basic 0), MIR (driver/std package),
+// POLY (calls, generics, failures, caps, closures, externs), SEQ
+// (slices, strings, maps), or CORE (everything else in fromcheck).
 func LaneOfLower(why string) string {
-	if strings.HasPrefix(why, "untyped:") {
-		return "CHECK"
+	let fam = NodeOfLower(why)
+	if fam == "untyped" || why == "type: basic 0" {
+		return "CHECKER"
 	}
-	if strings.HasPrefix(why, "signature: capability row") {
+	if strings.HasPrefix(why, "call: unresolved selector") {
+		return "MIR"
+	}
+	if fam == "signature" && strings.Contains(why, "capability") {
 		return "POLY"
 	}
-	if strings.HasPrefix(why, "call: builtin []") || strings.HasPrefix(why, "call: builtin string") || strings.HasPrefix(why, "call: builtin Map") || strings.HasPrefix(why, "extern: map builtin") {
-		return "SEQ"
-	}
-	if strings.HasPrefix(why, "map:") || strings.HasPrefix(why, "len:") || strings.HasPrefix(why, "index:") || strings.HasPrefix(why, "slice:") || strings.HasPrefix(why, "literal: a keyed slice") || strings.HasPrefix(why, "literal: a non-keyed map") {
-		return "SEQ"
-	}
-	if strings.HasPrefix(why, "call:") || strings.HasPrefix(why, "generic:") || strings.HasPrefix(why, "fails:") || strings.HasPrefix(why, "try:") || strings.HasPrefix(why, "catch:") || strings.HasPrefix(why, "extern:") || strings.HasPrefix(why, "capability:") || strings.HasPrefix(why, "with:") || strings.HasPrefix(why, "closure:") || strings.HasPrefix(why, "expression: function literal") {
+	if fam == "call" || fam == "generic" || fam == "try" || fam == "catch" || fam == "fails" || fam == "extern" || fam == "capability" || fam == "with" || fam == "closure" {
+		if strings.HasPrefix(why, "call: builtin") || strings.HasPrefix(why, "extern: map builtin") {
+			return "SEQ"
+		}
 		return "POLY"
+	}
+	if fam == "index" || fam == "slice" || fam == "map" || fam == "len" || strings.Contains(why, "Map") || why == "type: kind 5" || strings.Contains(why, "slice element") {
+		return "SEQ"
+	}
+	if why == "type: kind 13" || why == "type: kind 16" || strings.HasPrefix(why, "expression: function literal") {
+		return "POLY"
+	}
+	if fam == "std" || fam == "package" {
+		return "MIR"
 	}
 	"CORE"
 }
@@ -60,7 +70,7 @@ func FormatRefusal(r Refusal) string {
 }
 
 func isLowerLane(lane string) bool {
-	lane == "CHECK" || lane == "CORE" || lane == "POLY" || lane == "SEQ"
+	lane == "CHECKER" || lane == "CORE" || lane == "POLY" || lane == "SEQ" || lane == "MIR"
 }
 
 func isEmitLane(lane string) bool {
@@ -80,18 +90,11 @@ law EveryRefusalNamesALane(why string, op string) {
 // LowerLaneMatchesPrefix: each fromcheck refusal family routes to its
 // owning lane.
 law LowerLaneMatchesPrefix(detail string) {
-		LaneOfLower("untyped: "+detail) == "CHECK" &&
-		LaneOfLower("signature: capability row (needs)"+detail) == "POLY" &&
-		LaneOfLower("call: "+detail) == "POLY" &&
-		LaneOfLower("map: "+detail) == "SEQ" &&
-		LaneOfLower("index: "+detail) == "SEQ" &&
-		LaneOfLower("match: "+detail) == "CORE"
+	LaneOfLower("untyped: "+detail) == "CHECKER" && LaneOfLower("signature: capability row (needs)"+detail) == "POLY" && LaneOfLower("call: "+detail) == "POLY" && LaneOfLower("map: "+detail) == "SEQ" && LaneOfLower("index: "+detail) == "SEQ" && LaneOfLower("match: "+detail) == "CORE"
 }
 
 // EmitLaneMatchesOpAndWhy: emit refusals route to E1, E2, or E3 by lane
 // tag and op family.
 law EmitLaneMatchesOpAndWhy(detail string) {
-		LaneOfEmit("bin", "not emitted yet (E1: core) "+detail) == "E1" &&
-		LaneOfEmit("rec", "not emitted yet (E2: aggregates) "+detail) == "E2" &&
-		LaneOfEmit("call", "not emitted yet (E3: calls) "+detail) == "E3"
+	LaneOfEmit("bin", "not emitted yet (E1: core) "+detail) == "E1" && LaneOfEmit("rec", "not emitted yet (E2: aggregates) "+detail) == "E2" && LaneOfEmit("call", "not emitted yet (E3: calls) "+detail) == "E3"
 }

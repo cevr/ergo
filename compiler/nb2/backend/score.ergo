@@ -15,21 +15,38 @@ import strings
 // hit it.
 type CauseRow { Stage string, Cause string, Lane string, Count int }
 
+// PkgScore is one package's per-function lowering and emission counts.
+type PkgScore { Path string, Lowered int, Emitted int, Refusals []Refusal }
+
 // Scoreboard is the per-function lowering and native emission count over
-// a checked program, plus every refusal and the grouped cause table.
+// a checked program, plus every refusal, per-package counts, and the
+// grouped cause table.
 type Scoreboard {
 	Packages  int,
 	Total     int,
 	Lowered   int,
 	Emitted   int,
 	Refusals  []Refusal,
+	ByPkg     []PkgScore,
 	Causes    []CauseRow,
 	PkgErrors []string,
 }
 
-// CauseKey is a refusal's family: its characters with each digit replaced
-// by N, capped at 60 bytes so counts group by form rather than by id.
+// CauseKey is a refusal's family: its form without the names it mentions,
+// so counts group by form; a type kind keeps its number.
 func CauseKey(why string) string {
+	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
+		return why
+	}
+	if strings.HasPrefix(why, "name: ") {
+		return if strings.Contains(why, "(global") { "name: a package-level value (global)" } else { "name: a name the checker typed as no local, function or value" }
+	}
+	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
+		return "type: a named type that is no record or union"
+	}
+	if strings.HasPrefix(why, "try: failure ") {
+		return "try: a failure not in the function's fails row"
+	}
 	let mut out = strings.NewBuilder()
 	for i in 0..why.Len() {
 		let c = why[i]
@@ -80,36 +97,46 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 	let mut lowered = 0
 	let mut emitted = 0
 	let mut refusals = []Refusal{}
+	let mut byPkg = []PkgScore{}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
 		}
 		let dep = p.Loaded[at]
+		let mut pkgLow = 0
+		let mut pkgEmit = 0
+		let mut pkgRefs = []Refusal{}
 		for fi, fnDecl in dep.K.Fns {
 			total = total + 1
 			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
 			case fromcheck.Refused as rf:
-				refusals = refusals.Append(Refusal{
+				let item = Refusal{
 					Func:  dep.Path + "." + name,
 					Stage: "lower",
 					Node:  NodeOfLower(rf.Why),
 					Lane:  LaneOfLower(rf.Why),
 					Why:   rf.Why,
-				})
+				}
+				refusals = refusals.Append(item)
+				pkgRefs = pkgRefs.Append(item)
 				continue
 			}
 			lowered = lowered + 1
+			pkgLow = pkgLow + 1
 			if checkEmit {
-				let snap = fromcheck.Snapshot(pb)
+				let snap = fromcheck.Snapshot(&pb)
 				match probeEmitOne(snap, f) {
 				case option.Some as er:
 					refusals = refusals.Append(er.Value)
+					pkgRefs = pkgRefs.Append(er.Value)
 				case option.None:
 					emitted = emitted + 1
+					pkgEmit = pkgEmit + 1
 				}
 			}
 		}
+		byPkg = byPkg.Append(PkgScore{Path: dep.Path, Lowered: pkgLow, Emitted: pkgEmit, Refusals: pkgRefs})
 	}
 	Scoreboard{
 		Packages:  p.Loaded.Len(),
@@ -117,6 +144,7 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 		Lowered:   lowered,
 		Emitted:   emitted,
 		Refusals:  refusals,
+		ByPkg:     byPkg,
 		Causes:    groupCauses(refusals),
 		PkgErrors: pkgErrs,
 	}
@@ -124,14 +152,18 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 
 func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	let dummy = mir.Func{
-		Name:    "nb2.probe.main",
-		Params:  0,
-		Locals:  []int{},
-		Result:  mir.TUnit,
-		Fails:   []int{},
-		Code:    []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
-		Labels:  0,
-		MutArgs: []bool{},
+		Name:        "nb2.probe.main",
+		Params:      0,
+		Locals:      []int{},
+		Result:      mir.TUnit,
+		Fails:       []int{},
+		Code:        []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let mut fs = []mir.Func{f}
 	let mut remap = Map[int, int]{}

@@ -135,14 +135,18 @@ func declName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
 func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
 	let mut out = []Refusal{}
 	let dummy = mir.Func{
-		Name:    "nb2.probe.main",
-		Params:  0,
-		Locals:  []int{},
-		Result:  mir.TUnit,
-		Fails:   []int{},
-		Code:    []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
-		Labels:  0,
-		MutArgs: []bool{},
+		Name:        "nb2.probe.main",
+		Params:      0,
+		Locals:      []int{},
+		Result:      mir.TUnit,
+		Fails:       []int{},
+		Code:        []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	for fi, f in mp.Funcs {
 		let mut fs = []mir.Func{}
