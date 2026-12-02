@@ -1,1 +1,0 @@
-cloorder CALL/MIR: a function value of type func(int) int fails Miss | Busy bound to functions failing Busy | Miss or Busy reads the callee's own failure index as the type's union tag (Go 10924749, native 10873686); function value types carry no failset (found-iface.md)

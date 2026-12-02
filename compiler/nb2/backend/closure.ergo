@@ -1,0 +1,376 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+type cDecl {
+	file     int,
+	node     dense.ID[syntax.Node],
+	name     string,
+	isFunc   bool,
+	isType   bool,
+	recvType string,
+}
+
+// BuildClosureOf computes the build closure of root over the loaded program
+// p using the same declaration-reach rule as scripts/nb2closure: exported
+// declarations, main, unnamed declarations, methods of reached unexported
+// types, and intra-package / imported-package dependencies they name,
+// excluding laws, tests, and test-only imports.
+func BuildClosureOf(p load.Program, root string) ClosureFilter {
+	let mut pkgAt = Map[string, int]{}
+	for i, dep in p.Loaded {
+		if dep.Path != "prelude" && pkgAt.Get(dep.Path) == option.None {
+			pkgAt = pkgAt.Put(dep.Path, i)
+		}
+	}
+	if pkgAt.Get(root) == option.None {
+		return ClosureFilter{
+			ByFunc:   true,
+			Packages: []string{},
+			PkgSet:   Map[string, bool]{},
+			Funcs:    []string{},
+			FuncWant: Map[string, int]{},
+		}
+	}
+	let mut queue = []string{root}
+	let mut visited = Map[string, bool]{}
+	let mut pkgs = []string{}
+	let mut pkgSet = Map[string, bool]{}
+	let mut funcs = []string{}
+	let mut funcWant = Map[string, int]{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let path = queue[qi]
+		qi = qi + 1
+		if visited.Get(path) != option.None {
+			continue
+		}
+		visited = visited.Put(path, true)
+		let at = match pkgAt.Get(path) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			-1
+		}
+		if at < 0 {
+			continue
+		}
+		let dep = p.Loaded[at]
+		if pkgSet.Get(path) == option.None {
+			pkgSet = pkgSet.Put(path, true)
+			pkgs = pkgs.Append(path)
+		}
+		let (reachedFuncs, nextDeps) = closureReachPkg(dep.K.Parsed, pkgAt)
+		for fnName in reachedFuncs {
+			let key = path + "\t" + fnName
+			let prev = getInt(funcWant, key)
+			if prev == 0 {
+				funcs = funcs.Append(key)
+			}
+			funcWant = funcWant.Put(key, prev+1)
+		}
+		for nextPath in nextDeps {
+			if visited.Get(nextPath) == option.None {
+				queue = queue.Append(nextPath)
+			}
+		}
+	}
+	ClosureFilter{ByFunc: true, Packages: pkgs, PkgSet: pkgSet, Funcs: funcs, FuncWant: funcWant}
+}
+
+func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, []string) {
+	let mut fileImps = []Map[string, string]{}
+	let mut decls = []cDecl{}
+	for fi, pf in parsed {
+		let mut imps = Map[string, string]{}
+		let t = pf.Tree
+		for d in syntax.TopDecls(pf) {
+			let k = syntax.KindOf(t, d)
+			if k == syntax.KLawDecl || k == syntax.KTestDecl {
+				continue
+			}
+			match syntax.ViewOf(t, d) {
+			case syntax.ImportDecl as id:
+				match syntax.ViewOf(t, id.Spec) {
+				case syntax.ImportSpec as is:
+					let (alias, impPath, isGo) = closureImportOf(pf, is)
+					if !isGo && alias != "" && impPath != "" {
+						imps = imps.Put(alias, impPath)
+					}
+				case _:
+				}
+			case syntax.FuncDecl as fd:
+				let name = declName(pf, fd.Name)
+				let isExt = dense.Unpack(fd.Extern) != option.None
+				let recv = if isExt { "" } else { closureRecvType(pf, fd.Type) }
+				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: !isExt, isType: false, recvType: recv})
+			case syntax.TypeDecl as td:
+				let name = declName(pf, td.Name)
+				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: true, recvType: ""})
+			case syntax.VarDecl as vd:
+				let names = closureVarNames(pf, vd.Spec)
+				if names.Len() == 0 {
+					decls = decls.Append(cDecl{file: fi, node: d, name: "", isFunc: false, isType: false, recvType: ""})
+				} else {
+					for nm in names {
+						decls = decls.Append(cDecl{file: fi, node: d, name: nm, isFunc: false, isType: false, recvType: ""})
+					}
+				}
+			case syntax.ContextDecl as cd:
+				let name = declName(pf, cd.Name)
+				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: false, recvType: ""})
+			case _:
+				decls = decls.Append(cDecl{file: fi, node: d, name: "", isFunc: false, isType: false, recvType: ""})
+			}
+		}
+		fileImps = fileImps.Append(imps)
+	}
+	let mut byName = Map[string, []int]{}
+	let mut typeNames = Map[string, bool]{}
+	for i, d in decls {
+		if d.name != "" {
+			let prev = match byName.Get(d.name) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			byName = byName.Put(d.name, prev.Append(i))
+		}
+		if d.isType && d.name != "" {
+			typeNames = typeNames.Put(d.name, true)
+		}
+	}
+	let mut methods = Map[string, []int]{}
+	let mut isMethod = []bool{}
+	let mut reached = []bool{}
+	for _ in decls {
+		isMethod = isMethod.Append(false)
+		reached = reached.Append(false)
+	}
+	let mut q = []int{}
+	for i, d in decls {
+		if d.isFunc && d.recvType != "" && typeNames.Get(d.recvType) != option.None && !closureExported(d.recvType) {
+			isMethod[i] = true
+			let prev = match methods.Get(d.recvType) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			methods = methods.Put(d.recvType, prev.Append(i))
+			continue
+		}
+		if closureExported(d.name) || d.name == "main" || d.name == "" {
+			reached[i] = true
+			q = q.Append(i)
+		}
+	}
+	let mut depSet = Map[string, bool]{}
+	let mut depList = []string{}
+	let mut qi = 0
+	for qi < q.Len() {
+		let di = q[qi]
+		qi = qi + 1
+		let d = decls[di]
+		if d.isType {
+			match methods.Get(d.name) {
+			case option.Some as ms:
+				for j in ms.Value {
+					if !reached[j] {
+						reached[j] = true
+						q = q.Append(j)
+					}
+				}
+			case option.None:
+			}
+		}
+		let pf = parsed[d.file]
+		let t = pf.Tree
+		let imps = fileImps[d.file]
+		let mut stack = []dense.ID[syntax.Node]{d.node}
+		for stack.Len() > 0 {
+			let cur = stack[stack.Len()-1]
+			stack = stack[0 : stack.Len()-1]
+			let ck = syntax.KindOf(t, cur)
+			if ck == syntax.KLawDecl || ck == syntax.KTestDecl {
+				continue
+			}
+			if ck == syntax.KSelectorExpr {
+				match syntax.ViewOf(t, cur) {
+				case syntax.SelectorExpr as se:
+					if syntax.KindOf(t, se.X) == syntax.KIdent {
+						let xn = declName(pf, se.X)
+						match imps.Get(xn) {
+						case option.Some as ip:
+							if pkgAt.Get(ip.Value) != option.None && depSet.Get(ip.Value) == option.None {
+								depSet = depSet.Put(ip.Value, true)
+								depList = depList.Append(ip.Value)
+							}
+						case option.None:
+						}
+					}
+					let sn = declName(pf, se.Sel)
+					match byName.Get(sn) {
+					case option.Some as js:
+						for j in js.Value {
+							if !isMethod[j] && !reached[j] {
+								reached[j] = true
+								q = q.Append(j)
+							}
+						}
+					case option.None:
+					}
+					stack = stack.Append(se.X)
+				case _:
+				}
+				continue
+			}
+			if ck == syntax.KIdent {
+				let nm = declName(pf, cur)
+				match byName.Get(nm) {
+				case option.Some as js:
+					for j in js.Value {
+						if !reached[j] {
+							reached[j] = true
+							q = q.Append(j)
+						}
+					}
+				case option.None:
+				}
+				continue
+			}
+			let kids = syntax.Children(t, cur, []uint32{})
+			for w in kids {
+				stack = stack.Append(syntax.NodeAt(t, int(w)))
+			}
+		}
+	}
+	let mut outFuncs = []string{}
+	for i, d in decls {
+		if d.isFunc && reached[i] {
+			outFuncs = outFuncs.Append(d.name)
+		}
+	}
+	(outFuncs, depList)
+}
+
+func closureExported(name string) bool {
+	name.Len() > 0 && name[0] >= 'A' && name[0] <= 'Z'
+}
+
+func closureNodeText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
+	if j < 0 { "" } else { syntax.TokText(p, j) }
+}
+
+func closureImportOf(p syntax.Parsed, is syntax.ImportSpec) (string, string, bool) {
+	let path = strings.TrimRight(strings.TrimLeft(closureNodeText(p, is.Path), "\""), "\"")
+	let slash = strings.LastIndex(path, "/")
+	let last = if slash >= 0 { path[slash+1 : path.Len()] } else { path }
+	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+	match dense.Unpack(is.Name) {
+	case option.Some as n:
+		let alias = declName(p, n.Value)
+		if alias == "go" { (last, path, true) } else { (alias, path, isGo) }
+	case option.None:
+		(last, path, isGo)
+	}
+}
+
+func closureRecvType(p syntax.Parsed, fnType dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	match syntax.ViewOf(t, fnType) {
+	case syntax.FuncType as ft:
+		match syntax.ViewOf(t, ft.Params) {
+		case syntax.FieldList as fl:
+			if syntax.Len(fl.List) == 0 {
+				return ""
+			}
+			match syntax.ViewOf(t, syntax.Item(t, fl.List, 0)) {
+			case syntax.Field as f0:
+				match dense.Unpack(f0.Type) {
+				case option.Some as ty:
+					let inner = match syntax.ViewOf(t, ty.Value) {
+					case syntax.StarExpr as se:
+						se.X
+					case _:
+						ty.Value
+					}
+					declName(p, inner)
+				case option.None:
+					""
+				}
+			case _:
+				""
+			}
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func closureVarNames(p syntax.Parsed, spec dense.ID[syntax.Node]) []string {
+	let t = p.Tree
+	match syntax.ViewOf(t, spec) {
+	case syntax.VarSpec as vs:
+		let mut out = []string{}
+		for i in 0..syntax.Len(vs.Names) {
+			let nm = declName(p, syntax.Item(t, vs.Names, i))
+			if nm != "" {
+				out = out.Append(nm)
+			}
+		}
+		match dense.Unpack(vs.Pattern) {
+		case option.Some as pat:
+			let nm = declName(p, pat.Value)
+			if nm != "" {
+				out = out.Append(nm)
+			}
+		case option.None:
+		}
+		out
+	case _:
+		[]string{}
+	}
+}
+
+test BuildClosureMatchesReachRule {
+	let appSrc = strings.Join([]string{
+		"import compiler/used",
+		"import compiler/testonly",
+		"type box { n int }",
+		"func val(b box) int { b.n }",
+		"let unusedGlobal = testonly.Only()",
+		"func helper() int { val(box{n: used.Pub()}) }",
+		"func testHelper() int { testonly.Only() }",
+		"func main() int { helper() }",
+		"test T { assert testHelper() == 1 }",
+		"law L(x int) { testHelper() == 1 }",
+	}, "\n") + "\n"
+	let usedSrc = "func Pub() int { priv() }\nfunc priv() int { 1 }\nfunc dead() int { 2 }\n"
+	let testOnlySrc = "func Only() int { 1 }\n"
+	let uUsed = load.UnitOf(load.TablesOf("", "@pkg used compiler/used 1\n"), []bind.File{bind.File{Name: "used.ergo", Parsed: syntax.Parse(usedSrc)}}, []string{"used/used.ergo"})
+	let uTestOnly = load.UnitOf(load.TablesOf("", "@pkg testonly compiler/testonly 1\n"), []bind.File{bind.File{Name: "testonly.ergo", Parsed: syntax.Parse(testOnlySrc)}}, []string{"testonly/testonly.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app compiler/app 1\n"), []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/main.ergo"})
+	let prog = load.LoadAll([]load.Unit{uUsed, uTestOnly, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "compiler/app")
+	assert cl.Packages.Len() == 2
+	assert cl.PkgSet.Get("compiler/app") != option.None
+	assert cl.PkgSet.Get("compiler/used") != option.None
+	assert cl.PkgSet.Get("compiler/testonly") == option.None
+	assert cl.Funcs.Len() == 5
+	assert getInt(cl.FuncWant, "compiler/app\tval") == 1
+	assert getInt(cl.FuncWant, "compiler/app\thelper") == 1
+	assert getInt(cl.FuncWant, "compiler/app\tmain") == 1
+	assert getInt(cl.FuncWant, "compiler/app\ttestHelper") == 0
+	assert getInt(cl.FuncWant, "compiler/used\tPub") == 1
+	assert getInt(cl.FuncWant, "compiler/used\tpriv") == 1
+	assert getInt(cl.FuncWant, "compiler/used\tdead") == 0
+}

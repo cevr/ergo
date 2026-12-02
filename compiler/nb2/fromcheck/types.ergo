@@ -238,7 +238,7 @@ func sliceOfArray(pb mut Pb, t int) int {
 // isHandleType is whether the extern go type q (path.Name) lowers as a
 // mir handle: the runtime types of NB2-EXTERN whose operations nb2 maps
 // to runtime symbols (handles.ergo).
-func isHandleType(q string) bool { q == "sync.Ref" }
+func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" }
 
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when

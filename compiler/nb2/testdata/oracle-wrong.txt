@@ -14,3 +14,5 @@ float12 the Go route folds -zero(2) to the literal 0.0 (+0.0); Go gives -0.0 (go
 float13 the Go route folds -zero(2) to the literal 0.0 (+0.0); Go gives -0.0 (go1.27.4, Signbit true, inlined or not)
 float14 the Go route folds -zero(2) to the literal 0.0 (+0.0); Go gives -0.0 (go1.27.4, Signbit true, inlined or not)
 float15 the Go route folds -zero(2) to the literal 0.0 (+0.0); Go gives -0.0 (go1.27.4, Signbit true, inlined or not)
+slicesubcap a slice is a value (docs/spec/types.md, Slice): s[lo:hi] with hi past the length reads storage that is not part of the value; the Go route leaks Go's capacity extension
+slicesubleak a slice is a value (docs/spec/types.md, Slice): s[lo:hi] with hi past the length reads storage that is not part of the value; the Go route leaks Go's capacity extension

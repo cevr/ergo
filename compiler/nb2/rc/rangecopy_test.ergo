@@ -1,0 +1,55 @@
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import embed
+import exec
+import fs
+import os
+
+let indexWriteSrc = embed.File[string]("testdata/indexwrite.ergo")
+
+let onRangeHost = context needs os.TestAmbient {
+	fs.Files:          fs.NewTestHost(),
+	fs.Writes:         fs.NewTestHost(),
+	exec.Runner:       exec.NewTestHost(),
+	os.Self:           os.NewTestHost(),
+	modcheck.Expander: contentmap.Expanding,
+}
+
+// rangeProgram is src's Main lowered by nb2 and given its counts (rc.Insert).
+func rangeProgram(dir string, src string) mir.Program fails fromcheck.Refused needs fs.Writes | fs.Files | modcheck.Expander {
+	fs.Writes.MkdirAll(dir) catch {
+	case _:
+		return fromcheck.Refused{Why: "mkdir \(dir)"}
+	}
+	fs.Writes.WriteFile(dir + "/ergo.mod", "module prog\n") catch {
+	case _:
+		return fromcheck.Refused{Why: "write \(dir)/ergo.mod"}
+	}
+	fs.Writes.WriteFile(dir + "/prog.ergo", src) catch {
+	case _:
+		return fromcheck.Refused{Why: "write \(dir)/prog.ergo"}
+	}
+	Insert(try nb2.Compile(dir, "", []string{"."}, "prog", "Main"))
+}
+
+// IndexWritesInARangeCopyNothing: a for whose body only writes elements
+// of the slice it ranges reads that slice in place, so the loop allocates
+// nothing (a hold on the start value would copy the slice on the first
+// write).
+test IndexWritesInARangeCopyNothing {
+	with onRangeHost {
+		let p = rangeProgram("indexwrite", indexWriteSrc) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		let (r2, _, s2) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(2)}, 1000000)
+		assert r1.Kind == interp.RValue && r1.V.N == 2016 && r2.Kind == interp.RValue && r2.V.N == 4096
+		assert s2.TotalAllocs == s1.TotalAllocs && s1.Errors.Len() == 0 && s2.Errors.Len() == 0
+	}
+}

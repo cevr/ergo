@@ -6,6 +6,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
+import dense
 import option
 import strings
 
@@ -21,14 +22,124 @@ type PkgScore { Path string, Lowered int, Emitted int, Refusals []Refusal }
 // a checked program, plus every refusal, per-package counts, and the
 // grouped cause table.
 type Scoreboard {
-	Packages  int,
-	Total     int,
-	Lowered   int,
-	Emitted   int,
-	Refusals  []Refusal,
-	ByPkg     []PkgScore,
-	Causes    []CauseRow,
-	PkgErrors []string,
+	Packages       int,
+	Total          int,
+	Lowered        int,
+	Emitted        int,
+	Refusals       []Refusal,
+	ByPkg          []PkgScore,
+	Causes         []CauseRow,
+	PkgErrors      []string,
+	Uninstantiated []string,
+}
+
+// ClosureFilter restricts a scoreboard to the packages and functions listed
+// by a scripts/nb2closure table (scripts/nb2closure/lean.funcs or a
+// Markdown closure report).
+type ClosureFilter {
+	ByFunc   bool,
+	Packages []string,
+	PkgSet   Map[string, bool],
+	Funcs    []string,
+	FuncWant Map[string, int],
+}
+
+type fnOutcome {
+	Pkg       string,
+	Name      string,
+	DeclKey   string,
+	IsFunc    bool,
+	IsGeneric bool,
+	InBuild   bool,
+	Lowered   bool,
+	Emitted   bool,
+	HasRef    bool,
+	Ref       Refusal,
+}
+
+type instOutcome {
+	DeclKey string,
+	Display string,
+	InBuild bool,
+	Lowered bool,
+	Emitted bool,
+	HasRef  bool,
+	Ref     Refusal,
+	Func    mir.Func,
+}
+
+type declMeta {
+	At        int,
+	Fi        int,
+	Pkg       string,
+	Name      string,
+	DeclKey   string,
+	IsFunc    bool,
+	IsGeneric bool,
+	InBuild   bool,
+}
+
+// ParseClosure reads a scripts/nb2closure table: either the tab-separated
+// function table ("pkg\tPATH\tKIND\tN" / "fn\tPATH\tNAME", written by
+// "go run ./scripts/nb2closure -write-lean") or a Markdown closure report
+// ("| PATH | KIND | N / M | ... |").
+func ParseClosure(text string) ClosureFilter {
+	let mut byFunc = false
+	let mut pkgs = []string{}
+	let mut pkgSet = Map[string, bool]{}
+	let mut funcs = []string{}
+	let mut funcWant = Map[string, int]{}
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "fn\t") {
+			let cols = strings.Split(line, "\t")
+			if cols.Len() >= 3 {
+				byFunc = true
+				let pkg = cols[1]
+				let key = pkg + "\t" + cols[2]
+				if pkgSet.Get(pkg) == option.None {
+					pkgSet = pkgSet.Put(pkg, true)
+					pkgs = pkgs.Append(pkg)
+				}
+				let prev = getInt(funcWant, key)
+				if prev == 0 {
+					funcs = funcs.Append(key)
+				}
+				funcWant = funcWant.Put(key, prev+1)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "pkg\t") {
+			let cols = strings.Split(line, "\t")
+			if cols.Len() >= 2 && pkgSet.Get(cols[1]) == option.None {
+				pkgSet = pkgSet.Put(cols[1], true)
+				pkgs = pkgs.Append(cols[1])
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "|") {
+			let cells = strings.Split(line, "|")
+			if cells.Len() >= 5 {
+				let kind = strings.TrimSpace(cells[2])
+				if kind == "compiler" || kind == "std" || kind == "module" {
+					let pkg = strings.TrimSpace(cells[1])
+					if pkg != "" && pkgSet.Get(pkg) == option.None {
+						pkgSet = pkgSet.Put(pkg, true)
+						pkgs = pkgs.Append(pkg)
+					}
+				}
+			}
+		}
+	}
+	ClosureFilter{ByFunc: byFunc, Packages: pkgs, PkgSet: pkgSet, Funcs: funcs, FuncWant: funcWant}
+}
+
+// HasClosure is whether cl names at least one package or function.
+func HasClosure(cl ClosureFilter) bool {
+	cl.Packages.Len() > 0 || cl.Funcs.Len() > 0
 }
 
 // CauseKey is a refusal's family: its form without the names it mentions,
@@ -44,7 +155,7 @@ func CauseKey(why string) string {
 		return "type: a named type that is no record or union"
 	}
 	if strings.HasPrefix(why, "type: an extern go type") || strings.HasPrefix(why, "type: a generic operation type") {
-		return why[0:strings.Index(why[6:why.Len()], ":")+6]
+		return why[0 : strings.Index(why[6:why.Len()], ":")+6]
 	}
 	if strings.HasPrefix(why, "try: failure ") {
 		return "try: a failure not in the function's fails row"
@@ -67,13 +178,17 @@ func CauseKey(why string) string {
 // Gap lowers every function of every non-prelude package in p alone
 // through fromcheck and tallies lowered functions and refusal causes.
 func Gap(p load.Program) Scoreboard {
-	score(p, "", false)
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, "", false, emptyCl, false)
+	s
 }
 
 // GapWithExterns is Gap with std/native.externs text applied to fromcheck
 // when externsText is non-empty.
 func GapWithExterns(p load.Program, externsText string) Scoreboard {
-	score(p, externsText, false)
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, externsText, false, emptyCl, false)
+	s
 }
 
 // SelfScore lowers every function of every non-prelude package in p
@@ -81,11 +196,24 @@ func GapWithExterns(p load.Program, externsText string) Scoreboard {
 // the full scoreboard (Total, Lowered, Emitted, and grouped refusal
 // causes with owning lanes).
 func SelfScore(p load.Program, externsText string) Scoreboard {
-	score(p, externsText, true)
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, externsText, true, emptyCl, false)
+	s
 }
 
-func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
-	let mut pb = fromcheck.NewPb(p, false)
+// SelfScorePair lowers and probes every function in p once, returning both
+// the build-closure scoreboard filtered by cl and the wide scoreboard over
+// all loaded packages.
+func SelfScorePair(p load.Program, externsText string, cl ClosureFilter) (Scoreboard, Scoreboard) {
+	score(p, externsText, true, cl, HasClosure(cl))
+}
+
+func emptyClosure() ClosureFilter {
+	ClosureFilter{ByFunc: false, Packages: []string{}, PkgSet: Map[string, bool]{}, Funcs: []string{}, FuncWant: Map[string, int]{}}
+}
+
+func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
+	let mut pb = fromcheck.NewPb(p, true)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
 		let rows = fromcheck.Rows(externsText) catch {
@@ -95,93 +223,414 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 		}
 		fromcheck.SetRows(&pb, rows)
 	}
-	let mut total = 0
-	let mut lowered = 0
-	let mut emitted = 0
-	let mut refusals = []Refusal{}
-	let mut byPkg = []PkgScore{}
-	let mut pkgPaths = []string{}
-	let mut pkgFuncs = [][]mir.Func{}
-	let mut pkgLowerRefs = [][]Refusal{}
+	let noRef = Refusal{Func: "", Stage: "", Node: "", Lane: "", Why: ""}
+	let mut metas = []declMeta{}
+	let mut metaByKey = Map[string, int]{}
+	let mut seenCl = Map[string, int]{}
+	let mut pkgOrder = []string{}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
 		}
 		let dep = p.Loaded[at]
-		let mut funcs = []mir.Func{}
-		let mut pkgRefs = []Refusal{}
+		pkgOrder = pkgOrder.Append(dep.Path)
 		for fi, fnDecl in dep.K.Fns {
-			total = total + 1
 			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
-			let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
+			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
+			let isGeneric = fnDecl.Params.Len() > 0
+			let mut inBuild = false
+			if hasCl && isFunc {
+				if cl.ByFunc {
+					let key = dep.Path + "\t" + name
+					let want = getInt(cl.FuncWant, key)
+					let seen = getInt(seenCl, key)
+					if seen < want {
+						seenCl = seenCl.Put(key, seen+1)
+						inBuild = true
+					}
+				} else if cl.PkgSet.Get(dep.Path) != option.None {
+					inBuild = true
+				}
+			}
+			let dKey = "\(at)#\(fi)"
+			metaByKey = metaByKey.Put(dKey, metas.Len())
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, InBuild: inBuild})
+		}
+	}
+	let mut outcomes = []fnOutcome{}
+	let mut lowerFuncs = []mir.Func{}
+	let mut lowerOutIdx = []int{}
+	let mut insts = []instOutcome{}
+	let mut seenInst = Map[string, bool]{}
+	for _ in metas {
+		outcomes = outcomes.Append(fnOutcome{Pkg: "", Name: "", DeclKey: "", IsFunc: false, IsGeneric: false, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef})
+	}
+	// Phase 1A/2A: lower non-generic functions (build-closure first so
+	// Phase 1B captures the exact transitive build-closure generic instances).
+	for phase in 0..2 {
+		if phase == 0 && !hasCl {
+			continue
+		}
+		for mi, m in metas {
+			if phase == 0 && !m.InBuild {
+				continue
+			}
+			if phase == 1 && hasCl && m.InBuild {
+				continue
+			}
+			if m.IsGeneric {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				continue
+			}
+			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
 			case fromcheck.Refused as rf:
 				let item = Refusal{
-					Func:  dep.Path + "." + name,
+					Func:  m.Pkg + "." + m.Name,
 					Stage: "lower",
 					Node:  NodeOfLower(rf.Why),
 					Lane:  LaneOfLower(rf.Why),
 					Why:   rf.Why,
 				}
-				refusals = refusals.Append(item)
-				pkgRefs = pkgRefs.Append(item)
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: true, Ref: item}
 				continue
 			}
-			lowered = lowered + 1
+			outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: true, Emitted: false, HasRef: false, Ref: noRef}
 			if checkEmit {
-				funcs = funcs.Append(f)
+				lowerFuncs = lowerFuncs.Append(f)
+				lowerOutIdx = lowerOutIdx.Append(mi)
 			}
 		}
-		if checkEmit {
-			pkgPaths = pkgPaths.Append(dep.Path)
-			pkgFuncs = pkgFuncs.Append(funcs)
-			pkgLowerRefs = pkgLowerRefs.Append(pkgRefs)
-		} else {
-			let pkgLow = dep.K.Fns.Len() - pkgRefs.Len()
-			byPkg = byPkg.Append(PkgScore{Path: dep.Path, Lowered: pkgLow, Emitted: 0, Refusals: pkgRefs})
-		}
-	}
-	if checkEmit {
-		let snap = fromcheck.Snapshot(&pb)
-		for pi, path in pkgPaths {
-			let mut pkgEmit = 0
-			let mut pkgRefs = pkgLowerRefs[pi]
-			for f in pkgFuncs[pi] {
-				match probeEmitOne(snap, f) {
-				case option.Some as er:
-					refusals = refusals.Append(er.Value)
-					pkgRefs = pkgRefs.Append(er.Value)
-				case option.None:
-					emitted = emitted + 1
-					pkgEmit = pkgEmit + 1
+		// Phase 1B/2B: drain generic instances transitively queued in this phase.
+		let inBuildPhase = phase == 0
+		let mut work = fromcheck.DrainPending(&pb)
+		for work.Len() > 0 {
+			let mut nextWork = []fromcheck.Pending{}
+			for w in work {
+				if w.Targs.Len() == 0 {
+					continue
+				}
+				if seenInst.Get(w.Key) != option.None {
+					continue
+				}
+				seenInst = seenInst.Put(w.Key, true)
+				let dKey = "\(w.Pkg)#\(w.Fn)"
+				let disp = instDisplayName(&pb, metas, metaByKey, dKey, w.Targs)
+				let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+				case fromcheck.Refused as rf:
+					let item = Refusal{
+						Func:  disp,
+						Stage: "lower",
+						Node:  NodeOfLower(rf.Why),
+						Lane:  LaneOfLower(rf.Why),
+						Why:   rf.Why,
+					}
+					insts = insts.Append(instOutcome{DeclKey: dKey, Display: disp, InBuild: inBuildPhase, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+					for nw in fromcheck.DrainPending(&pb) {
+						nextWork = nextWork.Append(nw)
+					}
+					continue
+				}
+				insts = insts.Append(instOutcome{DeclKey: dKey, Display: disp, InBuild: inBuildPhase, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
+				for nw in fromcheck.DrainPending(&pb) {
+					nextWork = nextWork.Append(nw)
 				}
 			}
-			byPkg = byPkg.Append(PkgScore{Path: path, Lowered: pkgFuncs[pi].Len(), Emitted: pkgEmit, Refusals: pkgRefs})
+			work = nextWork
+		}
+	}
+	// Phase 3: probe emission for every lowered non-generic function and every
+	// lowered generic instance.
+	if checkEmit {
+		let mut snap = fromcheck.Snapshot(&pb)
+		for li, f in lowerFuncs {
+			let oi = lowerOutIdx[li]
+			match probeEmitOne(&snap, f) {
+			case option.Some as er:
+				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: false, HasRef: true, Ref: er.Value}
+			case option.None:
+				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: true}
+			}
+		}
+		for ii, inst in insts {
+			if !inst.Lowered {
+				continue
+			}
+			match probeEmitOne(&snap, inst.Func) {
+			case option.Some as er:
+				let named = Refusal{..er.Value, Func: inst.Display}
+				insts[ii] = instOutcome{..inst, Emitted: false, HasRef: true, Ref: named}
+			case option.None:
+				insts[ii] = instOutcome{..inst, Emitted: true}
+			}
+		}
+	}
+	// Phase 4: tally wide scoreboard (keeping mutant anchors intact) and build scoreboard.
+	let mut instByDecl = Map[string, []int]{}
+	for ii, inst in insts {
+		let prev = match instByDecl.Get(inst.DeclKey) {
+		case option.Some as xs:
+			xs.Value
+		case option.None:
+			[]int{}
+		}
+		instByDecl = instByDecl.Put(inst.DeclKey, prev.Append(ii))
+	}
+	let mut total = 0
+	let mut lowered = 0
+	let mut emitted = 0
+	let mut refusals = []Refusal{}
+	let mut uninst = []string{}
+	let mut pkgLow = Map[string, int]{}
+	let mut pkgEm = Map[string, int]{}
+	let mut pkgRf = Map[string, []Refusal]{}
+	for o in outcomes {
+		if o.IsGeneric {
+			let is = match instByDecl.Get(o.DeclKey) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			if is.Len() == 0 {
+				uninst = uninst.Append(o.Pkg + "." + o.Name)
+				continue
+			}
+			total = total + 1
+			let mut allLow = true
+			let mut allEm = true
+			for ii in is {
+				let inst = insts[ii]
+				if !inst.Lowered {
+					allLow = false
+				}
+				if !inst.Emitted {
+					allEm = false
+				}
+				if inst.HasRef {
+					refusals = refusals.Append(inst.Ref)
+					pkgRf = appendPkgRef(pkgRf, o.Pkg, inst.Ref)
+				}
+			}
+			if allLow {
+				pkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)
+				lowered = lowered + 1
+			}
+			if allLow && allEm {
+				pkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)
+				emitted = emitted + 1
+			}
+			continue
+		}
+		total = total + 1
+		if o.Lowered {
+			pkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)
+			lowered = lowered + 1
+		}
+		if o.Emitted {
+			pkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)
+			emitted = emitted + 1
+		}
+		if o.HasRef {
+			refusals = refusals.Append(o.Ref)
+			pkgRf = appendPkgRef(pkgRf, o.Pkg, o.Ref)
+		}
+	}
+	let mut byPkg = []PkgScore{}
+	for path in pkgOrder {
+		let rfs = match pkgRf.Get(path) {
+		case option.Some as xs:
+			xs.Value
+		case option.None:
+			[]Refusal{}
+		}
+		byPkg = byPkg.Append(PkgScore{Path: path, Lowered: getInt(pkgLow, path), Emitted: getInt(pkgEm, path), Refusals: rfs})
+	}
+	let wide = Scoreboard{
+		Packages:       p.Loaded.Len(),
+		Total:          total,
+		Lowered:        lowered,
+		Emitted:        emitted,
+		Refusals:       refusals,
+		ByPkg:          byPkg,
+		Causes:         groupCauses(refusals),
+		PkgErrors:      pkgErrs,
+		Uninstantiated: uninst,
+	}
+	let build = if hasCl {
+		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
+	} else {
+		wide
+	}
+	(build, wide)
+}
+
+func appendPkgRef(m Map[string, []Refusal], pkg string, r Refusal) Map[string, []Refusal] {
+	let prev = match m.Get(pkg) {
+	case option.Some as xs:
+		xs.Value
+	case option.None:
+		[]Refusal{}
+	}
+	m.Put(pkg, prev.Append(r))
+}
+
+func emptyMirFunc() mir.Func {
+	mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+}
+
+func instDisplayName(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string, int], dKey string, targs []int) string {
+	let base = match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].Pkg + "." + metas[mi.Value].Name
+	case option.None:
+		dKey
+	}
+	let mut parts = []string{}
+	for t in targs {
+		parts = parts.Append(fromcheck.TypeName(pb, t))
+	}
+	base + "[" + strings.Join(parts, ", ") + "]"
+}
+
+func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string) Scoreboard {
+	let mut bTotal = 0
+	let mut bLowered = 0
+	let mut bEmitted = 0
+	let mut bRefs = []Refusal{}
+	let mut bUninst = []string{}
+	let mut seenFunc = Map[string, int]{}
+	for o in outcomes {
+		if !o.IsFunc {
+			continue
+		}
+		if cl.ByFunc {
+			let key = o.Pkg + "\t" + o.Name
+			let want = getInt(cl.FuncWant, key)
+			let seen = getInt(seenFunc, key)
+			if seen >= want {
+				continue
+			}
+			seenFunc = seenFunc.Put(key, seen+1)
+		} else {
+			if cl.PkgSet.Get(o.Pkg) == option.None {
+				continue
+			}
+		}
+		if o.IsGeneric {
+			let allIs = match instByDecl.Get(o.DeclKey) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			let mut buildIs = []int{}
+			for ii in allIs {
+				if insts[ii].InBuild {
+					buildIs = buildIs.Append(ii)
+				}
+			}
+			if buildIs.Len() == 0 {
+				bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				continue
+			}
+			bTotal = bTotal + 1
+			let mut allLow = true
+			let mut allEm = true
+			for ii in buildIs {
+				let inst = insts[ii]
+				if !inst.Lowered {
+					allLow = false
+				}
+				if !inst.Emitted {
+					allEm = false
+				}
+				if inst.HasRef {
+					bRefs = bRefs.Append(inst.Ref)
+				}
+			}
+			if allLow {
+				bLowered = bLowered + 1
+			}
+			if allLow && allEm {
+				bEmitted = bEmitted + 1
+			}
+			continue
+		}
+		bTotal = bTotal + 1
+		if o.Lowered {
+			bLowered = bLowered + 1
+		}
+		if o.Emitted {
+			bEmitted = bEmitted + 1
+		}
+		if o.HasRef {
+			bRefs = bRefs.Append(o.Ref)
+		}
+	}
+	if cl.ByFunc {
+		for key in cl.Funcs {
+			let want = getInt(cl.FuncWant, key)
+			let seen = getInt(seenFunc, key)
+			for _ in seen..want {
+				bTotal = bTotal + 1
+				let fnName = strings.ReplaceAll(key, "\t", ".")
+				bRefs = bRefs.Append(Refusal{Func: fnName, Stage: "lower", Node: "closure", Lane: "MIR", Why: "closure: function not loaded"})
+			}
 		}
 	}
 	Scoreboard{
-		Packages:  p.Loaded.Len(),
-		Total:     total,
-		Lowered:   lowered,
-		Emitted:   emitted,
-		Refusals:  refusals,
-		ByPkg:     byPkg,
-		Causes:    groupCauses(refusals),
-		PkgErrors: pkgErrs,
+		Packages:       cl.Packages.Len(),
+		Total:          bTotal,
+		Lowered:        bLowered,
+		Emitted:        bEmitted,
+		Refusals:       bRefs,
+		ByPkg:          []PkgScore{},
+		Causes:         groupCauses(bRefs),
+		PkgErrors:      pkgErrs,
+		Uninstantiated: bUninst,
 	}
 }
 
-func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
-	let dummy = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
+func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
+	let prog = buildTrimmedProbe(snap, f)
+	let res = emit.ProbeFuncs(prog, []int{0})
+	if res.Len() == 0 {
+		return option.None
+	}
+	match res[0] {
+	case option.Some as n:
+		option.Some{Refusal{Func: n.Value.Func, Stage: "emit", Node: n.Value.Op, Lane: LaneOfEmit(n.Value.Op, n.Value.Why), Why: n.Value.Why}}
+	case option.None:
+		option.None
+	}
+}
+
+// buildTrimmedProbe constructs a minimal mir.Program for probing f alone:
+// f at index 0, deduplicated callee stubs, only the strings/globals f
+// references, and only the transitive mir.Types f and its stubs reference
+// (so emit's value-passed Ctx clones ~15 types instead of thousands).
+func buildTrimmedProbe(snap mut mir.Program, f mir.Func) mir.Program {
 	let mut fs = []mir.Func{f}
 	let mut strs = []string{}
 	let mut globals = []int{}
+	let mut stubIdx = Map[string, int]{}
+	let ifaceRecv = ifaceRecvTypes(f)
 	let mut code = []mir.Ins{}
 	let mut changed = false
 	for ins in f.Code {
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			changed = true
-			let next = fs.Len()
-			fs = fs.Append(probeStubFor(snap, f, ins))
+			let st = probeStubFor(snap, f, ins, ifaceRecv)
+			let sk = probeStubKey(st)
+			let next = match stubIdx.Get(sk) {
+			case option.Some as at:
+				at.Value
+			case option.None:
+				let idx = fs.Len()
+				fs = fs.Append(st)
+				stubIdx = stubIdx.Put(sk, idx)
+				idx
+			}
 			code = code.Append(mir.Ins{..ins, A: next})
 		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 && ins.A < snap.Strs.Len() {
 			changed = true
@@ -200,17 +649,160 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	if changed {
 		fs[0] = mir.Func{..f, Code: code}
 	}
-	let entryAt = fs.Len()
-	fs = fs.Append(dummy)
-	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: strs, Entry: entryAt, Globals: globals, Inits: []int{}}
-	let _ = emit.Object(probe, true) catch {
-	case emit.NotEmitted as n:
-		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
-	}
-	option.None
+	trimProbeTypes(&snap.Types, fs, strs, globals)
 }
 
-func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
+func trimProbeTypes(full mut mir.Table, fs []mir.Func, strs []string, globals []int) mir.Program {
+	let mut tt = typeTrim{tab: mir.NewTable(), remap: Map[int, int]{}}
+	for i in 0..tt.tab.Types.Len() {
+		if i < full.Types.Len() {
+			tt.remap = tt.remap.Put(i, i)
+		}
+	}
+	let mut newGlobals = []int{}
+	for g in globals {
+		newGlobals = newGlobals.Append(remapType(full, &tt, g))
+	}
+	let mut newFs = []mir.Func{}
+	for fn in fs {
+		let mut newLocals = []int{}
+		for lt in fn.Locals {
+			newLocals = newLocals.Append(remapType(full, &tt, lt))
+		}
+		let newRes = remapType(full, &tt, fn.Result)
+		let mut newFails = []int{}
+		for fl in fn.Fails {
+			newFails = newFails.Append(remapType(full, &tt, fl))
+		}
+		let mut newLP = [][]int{}
+		for lp in fn.LabelParams {
+			let mut row = []int{}
+			for t in lp {
+				row = row.Append(remapType(full, &tt, t))
+			}
+			newLP = newLP.Append(row)
+		}
+		let mut newCode = []mir.Ins{}
+		let mut codeChanged = false
+		for ins in fn.Code {
+			if (ins.Op == mir.OIfaceIs || ins.Op == mir.OTypeDesc) && ins.K >= 0 && ins.K < full.Types.Len() {
+				codeChanged = true
+				let nt = remapType(full, &tt, ins.K)
+				newCode = newCode.Append(mir.Ins{..ins, K: nt})
+			} else {
+				newCode = newCode.Append(ins)
+			}
+		}
+		newFs = newFs.Append(mir.Func{
+			..fn,
+			Locals:      newLocals,
+			Result:      newRes,
+			Fails:       newFails,
+			LabelParams: newLP,
+			Code:        if codeChanged { newCode } else { fn.Code },
+		})
+	}
+	mir.Program{Types: tt.tab, Funcs: newFs, Strs: strs, Entry: 0, Globals: newGlobals, Inits: []int{}}
+}
+
+type typeTrim { tab mir.Table, remap Map[int, int] }
+
+func remapType(full mut mir.Table, tt mut typeTrim, ty int) int {
+	if ty < 0 || ty >= full.Types.Len() {
+		return ty
+	}
+	match tt.remap.Get(ty) {
+	case option.Some as at:
+		return at.Value
+	case option.None:
+	}
+	let orig = full.Types[ty]
+	let id = tt.tab.Types.Len()
+	tt.remap = tt.remap.Put(ty, id)
+	tt.tab.Types = tt.tab.Types.Append(orig)
+	let newElem = remapType(full, tt, orig.Elem)
+	let newVal = remapType(full, tt, orig.Value)
+	let mut newParams = []int{}
+	for p in orig.Params {
+		newParams = newParams.Append(remapType(full, tt, p))
+	}
+	let mut newFields = []mir.Field{}
+	for fl in orig.Fields {
+		newFields = newFields.Append(mir.Field{..fl, T: remapType(full, tt, fl.T)})
+	}
+	let mut newVars = []int{}
+	for v in orig.Variants {
+		newVars = newVars.Append(remapType(full, tt, v))
+	}
+	tt.tab.Types[id] = mir.Type{..orig, Elem: newElem, Value: newVal, Params: newParams, Fields: newFields, Variants: newVars}
+	id
+}
+
+func buildProbeProgram(snap mut mir.Program, funcs []mir.Func) (mir.Program, []int) {
+	let mut fs = []mir.Func{}
+	let mut targets = []int{}
+	let mut stubIdx = Map[string, int]{}
+	for f in funcs {
+		let targetIdx = fs.Len()
+		targets = targets.Append(targetIdx)
+		fs = fs.Append(f)
+		let ifaceRecv = ifaceRecvTypes(f)
+		let mut code = []mir.Ins{}
+		let mut changed = false
+		for ins in f.Code {
+			if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
+				changed = true
+				let st = probeStubFor(snap, f, ins, ifaceRecv)
+				let sk = probeStubKey(st)
+				let next = match stubIdx.Get(sk) {
+				case option.Some as at:
+					at.Value
+				case option.None:
+					let idx = fs.Len()
+					fs = fs.Append(st)
+					stubIdx = stubIdx.Put(sk, idx)
+					idx
+				}
+				code = code.Append(mir.Ins{..ins, A: next})
+			} else {
+				code = code.Append(ins)
+			}
+		}
+		if changed {
+			fs[targetIdx] = mir.Func{..f, Code: code}
+		}
+	}
+	(mir.Program{Types: snap.Types, Funcs: fs, Strs: snap.Strs, Entry: 0, Globals: snap.Globals, Inits: []int{}}, targets)
+}
+
+func probeStubKey(st mir.Func) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(st.Name)
+	b.WriteString("|")
+	for i in 0..st.Params {
+		b.WriteString("\(st.Locals[i]),")
+	}
+	b.WriteString("->\(st.Result)!")
+	for fl in st.Fails {
+		b.WriteString("\(fl),")
+	}
+	b.String()
+}
+
+func ifaceRecvTypes(f mir.Func) Map[int, int] {
+	let mut recv = Map[int, int]{}
+	for ins in f.Code {
+		if ins.Op == mir.OIfaceMake && ins.A >= 0 && ins.A < f.Locals.Len() {
+			let srcTy = f.Locals[ins.A]
+			for m in ins.Xs {
+				recv = recv.Put(m, srcTy)
+			}
+		}
+	}
+	recv
+}
+
+func probeStubFor(snap mut mir.Program, f mir.Func, ins mir.Ins, ifaceRecv Map[int, int]) mir.Func {
 	let name = if ins.A >= 0 && ins.A < snap.Funcs.Len() { snap.Funcs[ins.A].Name } else { "nb2.probe.callee" }
 	let mut locals = []int{}
 	let mut muts = []bool{}
@@ -229,6 +821,14 @@ func probeStubFor(snap mir.Program, f mir.Func, ins mir.Ins) mir.Func {
 			failset = snap.Types.Types[f.Locals[ins.C]].Variants
 		}
 	} else {
+		if ins.Op == mir.OFuncRef {
+			match ifaceRecv.Get(ins.D) {
+			case option.Some as srcTy:
+				locals = locals.Append(srcTy.Value)
+				muts = muts.Append(false)
+			case option.None:
+			}
+		}
 		if ins.D >= 0 && ins.D < f.Locals.Len() {
 			let ft = snap.Types.Types[f.Locals[ins.D]]
 			if ft.Kind == mir.KFunc {
@@ -258,7 +858,7 @@ func groupCauses(refusals []Refusal) []CauseRow {
 	let mut metaCause = Map[string, string]{}
 	let mut metaLane = Map[string, string]{}
 	for r in refusals {
-		let cause = if r.Stage == "emit" { CauseKey(r.Node + ": " + r.Why) } else { CauseKey(r.Why) }
+		let cause = if r.Stage == "emit" { emitCauseKey(r.Node, r.Why) } else { CauseKey(r.Why) }
 		let k = r.Stage + "\t" + r.Lane + "\t" + cause
 		let prev = match counts.Get(k) {
 		case option.Some as n:
@@ -281,6 +881,58 @@ func groupCauses(refusals []Refusal) []CauseRow {
 		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
 	}
 	sortCauses(rows)
+}
+
+// emitCauseKey groups an emit refusal while keeping each MIR op's name
+// distinct ("core op bin: not emitted yet (E1: core)", never collapsing
+// different ops into "core op NN").
+func emitCauseKey(node string, why string) string {
+	let opAt = strings.Index(node, " op ")
+	if opAt >= 0 {
+		let fam = node[0:opAt]
+		let rest = node[opAt+4 : node.Len()]
+		let named = resolveEmitOp(rest)
+		let head = fam + " op " + named
+		if strings.HasPrefix(why, "not emitted yet") {
+			return head + ": " + why
+		}
+		return head + ": " + CauseKey(why)
+	}
+	CauseKey(node + ": " + why)
+}
+
+func resolveEmitOp(rest string) string {
+	let paren = strings.Index(rest, " (")
+	if paren > 0 && strings.HasSuffix(rest, ")") {
+		return rest[0:paren]
+	}
+	let n = parseNonNegInt(rest)
+	if n >= 0 && n <= 255 {
+		return mirOpName(uint8(n))
+	}
+	rest
+}
+
+func parseNonNegInt(s string) int {
+	if s == "" {
+		return -1
+	}
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < '0' || c > '9' {
+			return -1
+		}
+		n = n*10 + int(c-'0')
+	}
+	n
+}
+
+func mirOpName(op uint8) string {
+	let one = mir.Ins{Op: op, D: -1, A: 0, B: 0, C: 0, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let lines = strings.Split(mir.FuncText(mir.NewTable(), mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{one}, 0)), "\n")
+	let words = if lines.Len() > 1 { strings.Fields(lines[1]) } else { []string{} }
+	if words.Len() > 0 { words[0] } else { "op\(op)" }
 }
 
 func causeBefore(a CauseRow, b CauseRow) bool {
@@ -319,9 +971,35 @@ func getStr(m Map[string, string], k string) string {
 	}
 }
 
+func getInt(m Map[string, int], k string) int {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+func isNonExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(t, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as fd:
+		dense.Unpack(fd.Extern) == option.None
+	case _:
+		false
+	}
+}
+
 // SummaryLine is the stable single-line self-build scoreboard summary.
 func SummaryLine(s Scoreboard) string {
 	"self: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
+}
+
+// BuildSummaryLine is the build-closure headline printed ahead of SummaryLine.
+func BuildSummaryLine(s Scoreboard) string {
+	"self build: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
 }
 
 // FormatTable renders a scoreboard's refusal table by stage, count,
@@ -347,11 +1025,50 @@ func FormatByCause(s Scoreboard) string {
 	for e in s.PkgErrors {
 		out.WriteString("\n" + e + "\n")
 	}
-	writeStageTable(&out, "Lowering refusals", "lower", s.Total-s.Lowered, s.Causes)
-	writeStageTable(&out, "Emission refusals", "emit", s.Lowered-s.Emitted, s.Causes)
+	writeStageTable(&out, "Lowering refusals", "lower", stageCount(s.Causes, "lower"), s.Causes)
+	writeStageTable(&out, "Emission refusals", "emit", stageCount(s.Causes, "emit"), s.Causes)
+	writeUninstantiated(&out, "Uninstantiated generics", s.Uninstantiated)
 	out.String()
 }
 
+// FormatByCausePair renders both the build-closure and wide refusal tables
+// in Markdown, with the build-closure headline and tables first.
+func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString("# Self-build refusals by cause\n\n")
+	out.WriteString(BuildSummaryLine(build) + "\n")
+	out.WriteString(SummaryLine(wide) + "\n")
+	for e in wide.PkgErrors {
+		out.WriteString("\n" + e + "\n")
+	}
+	writeStageTable(&out, "Build-closure lowering refusals", "lower", stageCount(build.Causes, "lower"), build.Causes)
+	writeStageTable(&out, "Build-closure emission refusals", "emit", stageCount(build.Causes, "emit"), build.Causes)
+	writeUninstantiated(&out, "Build-closure uninstantiated generics", build.Uninstantiated)
+	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
+	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
+	writeUninstantiated(&out, "Wide uninstantiated generics", wide.Uninstantiated)
+	out.String()
+}
+
+func stageCount(causes []CauseRow, stage string) int {
+	let mut n = 0
+	for row in causes {
+		if row.Stage == stage {
+			n = n + row.Count
+		}
+	}
+	n
+}
+
+func writeUninstantiated(out mut strings.Builder, title string, names []string) {
+	if names.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## \(title) (\(names.Len()) functions)\n\n")
+	for nm in names {
+		out.WriteString("- \(nm)\n")
+	}
+}
 func writeStageTable(out mut strings.Builder, title string, stage string, total int, causes []CauseRow) {
 	out.WriteString("\n## \(title) (\(total) functions)\n\n")
 	out.WriteString("| refusal cause | owning lane | functions |\n")
@@ -413,14 +1130,15 @@ test CausesSortedDescending {
 	assert rows[2].Count == 1
 	assert rows[3].Count == 1
 	let sb = Scoreboard{
-		Packages:  1,
-		Total:     10,
-		Lowered:   6,
-		Emitted:   3,
-		Refusals:  refs,
-		ByPkg:     []PkgScore{},
-		Causes:    rows,
-		PkgErrors: []string{},
+		Packages:       1,
+		Total:          10,
+		Lowered:        6,
+		Emitted:        3,
+		Refusals:       refs,
+		ByPkg:          []PkgScore{},
+		Causes:         rows,
+		PkgErrors:      []string{},
+		Uninstantiated: []string{},
 	}
 	let md = FormatByCause(sb)
 	assert strings.Contains(md, "## Lowering refusals (4 functions)")
@@ -448,4 +1166,105 @@ test SelfScoreBoundsHold {
 	assert s2.Lowered >= 0 && s2.Lowered <= s2.Total
 	assert s2.Emitted >= 0 && s2.Emitted <= s2.Lowered
 	assert strings.HasPrefix(SummaryLine(s2), "self: lowered ")
+}
+
+test BuildClosureFiltersAndMatchesHeadline {
+	let src = "type A { X int }\ntype B { X int }\nfunc Keep(a A) int { a.X + 1 }\nfunc Keep(b B) int { b.X + 2 }\nfunc Drop(x int) int { x + 3 }\ntest KeepTest { assert Keep(A{X: 1}) == 2 }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = ParseClosure("# Build closure\npkg\tp\tcompiler\t2\nfn\tp\tKeep\nfn\tp\tKeep\n")
+	assert HasClosure(cl)
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	assert build.Total == 2 && build.Lowered == 2
+	assert wide.Total == 4
+	assert BuildSummaryLine(build) == "self build: lowered 2 of 2, emitted \(build.Emitted) of 2"
+	let md = FormatByCausePair(build, wide)
+	let iBuild = strings.Index(md, "self build: lowered ")
+	let iWide = strings.Index(md, "\nself: lowered ")
+	let iBuildTbl = strings.Index(md, "## Build-closure lowering refusals")
+	let iWideTbl = strings.Index(md, "## Wide lowering refusals")
+	assert iBuild >= 0 && iWide > iBuild
+	assert iBuildTbl >= 0 && iWideTbl > iBuildTbl
+}
+
+test EmitOpRefusalNamesEachOp {
+	let refs = []Refusal{
+		Refusal{Func: "p.a", Stage: "emit", Node: "core op 3", Lane: "E1", Why: "not emitted yet (E1: core)"},
+		Refusal{Func: "p.b", Stage: "emit", Node: "core op bin (3)", Lane: "E1", Why: "not emitted yet (E1: core)"},
+		Refusal{Func: "p.c", Stage: "emit", Node: "core op 4", Lane: "E1", Why: "not emitted yet (E1: core)"},
+	}
+	let rows = groupCauses(refs)
+	assert rows.Len() == 2
+	assert rows[0].Cause == "core op bin: not emitted yet (E1: core)" && rows[0].Count == 2
+	assert rows[1].Cause == "core op un: not emitted yet (E1: core)" && rows[1].Count == 1
+}
+
+test ProbeStubForIfaceOpIncludesReceiver {
+	let mut tab = mir.NewTable()
+	let zeroArgOp = mir.FuncOf(&tab, []int{}, mir.TInt, false)
+	let ifaceTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "I", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Get", T: zeroArgOp, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:pkg.I"})
+	let dummyCallee = mir.NewFunc("pkg#1", 0, []int{}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
+	let f = mir.NewFunc(
+		"pkg.BoxZeroArg",
+		1,
+		[]int{mir.TInt, zeroArgOp, ifaceTy},
+		mir.TUnit,
+		[]int{},
+		[]mir.Ins{
+			mir.Ins{Op: mir.OFuncRef, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OIfaceMake, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		0,
+	)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{dummyCallee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let res = probeEmitOne(&snap, f)
+	assert res == option.None
+}
+
+test ProbeFuncsSharesContextAndCountsOnce {
+	let tab = mir.NewTable()
+	let fGood = mir.NewFunc("p.Good", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 42, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let fBad = mir.NewFunc("p.Bad", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: uint8(255), D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (prog, targets) = buildProbeProgram(&snap, []mir.Func{fGood, fBad, fGood})
+	assert targets.Len() == 3
+	let res = emit.ProbeFuncs(prog, targets)
+	assert res.Len() == 3
+	assert res[0] == option.None
+	assert res[1] != option.None
+	assert res[2] == option.None
+}
+
+test GenericScoredByInstancesAndUninstantiated {
+	let src = strings.Join([]string{
+		"func id[T](x T) T { x }",
+		"func UseId() int { id(7) }",
+		"func eqOf[T](a T, b T) bool { a == b }",
+		"func UseGood() bool { eqOf(1, 2) }",
+		"func UseBad(m Map[string, int]) bool { eqOf(m, m) }",
+		"func Unused[T](x T) T { x }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	// Non-generic funcs: UseId, UseGood, UseBad (3).
+	// Instantiated generics: id (1 instance: int -> lowers & emits),
+	// eqOf (2 instances: int emits, Map[string, int] refuses emit).
+	// Uninstantiated generic: Unused (0 instances -> leaves denominator).
+	assert build.Total == 5
+	assert build.Lowered == 5
+	assert build.Emitted == 4
+	assert build.Refusals.Len() == 1
+	assert build.Refusals[0].Func == "p.eqOf[Map]"
+	assert build.Refusals[0].Stage == "emit"
+	assert !strings.Contains(build.Refusals[0].Why, "P0")
+	assert build.Uninstantiated.Len() == 1 && build.Uninstantiated[0] == "p.Unused"
+	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.Unused"
 }
