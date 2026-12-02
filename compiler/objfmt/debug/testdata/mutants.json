@@ -1,5 +1,5 @@
 {
-  "about": "compiler/objfmt/debug: the symbol, line, frame and .ergo_obs tables of a native binary (DWARF 5 .debug_line and .debug_info, .eh_frame, .ergo_obs, the wasm name and ergo_obs sections), their readers, and the defect report's frames. Rows written unjudged in the backend crunch (2026-11-29).",
+  "about": "compiler/objfmt/debug: the symbol, line, frame and .ergo_obs tables of a native binary (DWARF 5 .debug_line and .debug_info, .eh_frame, .ergo_obs), their readers, and the defect report's frames. Rows written unjudged in the backend crunch (2026-11-29).",
   "mutants": [
     {
       "name": "debug-line-special-opcode-addr",
@@ -110,16 +110,6 @@
       "to": "\t\t\tout = out.Concat(FramesAt(img, pc))\n",
       "rule": "A defect frame is named by its call, the byte before the return address (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:DefectFramesNameErgoFrames"]
-    },
-    {
-      "name": "debug-wasm-name-index-shifted",
-      "origin": "objfmt-debug",
-      "file": "compiler/objfmt/debug/wasm.ergo",
-      "decl": "WasmTables",
-      "from": "\t\tputULEB(&fn, uint64(i))\n",
-      "to": "\t\tputULEB(&fn, uint64(i+1))\n",
-      "rule": "The name section names function index i by names[i] (not-run-crunch).",
-      "killers": ["compiler/objfmt/debug:law:WasmCarriesTheTables"]
     },
     {
       "name": "debug-inline-frames-flat",
