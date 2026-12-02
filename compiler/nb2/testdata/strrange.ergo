@@ -1,0 +1,18 @@
+// A for over a string binds each rune's byte offset and the rune, decoded
+// as Go decodes it: an invalid sequence (a lone continuation byte, an
+// overlong form, a surrogate, a rune past U+10FFFF, a cut sequence) is
+// U+FFFD, one byte wide.
+func Main(argc int) string {
+	let bad = []byte{0x80, 0xC0, 0xAF, 0xE0, 0x80, 0xAF, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80, 0x80, 0xC3, 0xA9, 0xF0, 0x9F, 0x98}.Text()
+	let s = "aé€😀z" + bad
+	let mut out = ""
+	for i, c in s {
+		out = out + " \(i):\(int(c))"
+	}
+	let mut sum = 0
+	for c in s {
+		sum = sum + int(c) * argc
+	}
+	"\(sum)" + out
+}
+
