@@ -35,6 +35,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 			return d.Value
 		case option.None:
 		}
+		match try paramMemberCall(pb, fb, n, ce) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		if trailing != option.None {
 			return refuse("call: trailing block of an unresolved call (\(kindName(fb, ce.Fun)))")
 		}

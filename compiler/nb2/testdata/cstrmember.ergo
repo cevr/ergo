@@ -1,0 +1,68 @@
+// Constraint members called on a type-parameter value (wf10
+// NB2-FRONT-CORE r6, the stage harness's stop in nb2/emit emitFunc): a
+// generic function over an operation type with two implementing types,
+// called at both, through plain and mut receivers. At each instance the
+// call is the direct call of that type's operation.
+
+type Tally {
+	// Total is the count so far.
+	Total() int,
+	// Name is the tally's kind.
+	Name() string,
+	// Add counts n.
+	mut Add(n int),
+	// Next is a fresh label number.
+	mut Next() uint32,
+}
+
+type Plain { n int, labels uint32 } implements Tally
+
+func Total(p Plain) int { p.n }
+
+func Name(_ Plain) string { "plain" }
+
+func Add(p mut Plain, n int) { p.n = p.n + n }
+
+func Next(p mut Plain) uint32 {
+	p.labels = p.labels + uint32(1)
+	p.labels
+}
+
+type Doubled { xs []int, next uint32 } implements Tally
+
+func Total(d Doubled) int {
+	let mut s = 0
+	for x in d.xs {
+		s = s + x
+	}
+	s
+}
+
+func Name(_ Doubled) string { "doubled" }
+
+func Add(d mut Doubled, n int) { d.xs = d.xs.Append(n * 2) }
+
+func Next(d mut Doubled) uint32 {
+	d.next = d.next + uint32(10)
+	d.next
+}
+
+func show[T Tally](t T) string { "\(t.Name())=\(t.Total())" }
+
+func drive[T Tally](t mut T, k int) string {
+	let mut ls = ""
+	for i in 0..k {
+		t.Add(i + 1)
+		let l = t.Next()
+		ls = ls + " L\(l)"
+	}
+	"\(t.Name())=\(t.Total())" + ls
+}
+
+func Main(argc int) string {
+	let mut p = Plain{n: argc, labels: uint32(0)}
+	let mut d = Doubled{xs: []int{}, next: uint32(0)}
+	let a = drive(&p, 3)
+	let b = drive(&d, 4)
+	"\(a) | \(b) | \(show(p)) \(show(d)) \(p.Total()) \(d.Total())\n"
+}

@@ -15,6 +15,7 @@ celltuple=compiler/nb2/testdata/celltuple.ergo
 cloincl=compiler/nb2/testdata/cloincl.ergo
 capedge=compiler/nb2/testdata/capedge.ergo
 closures=compiler/nb2/emit/testdata/closures.ergo
+cstrmember=compiler/nb2/testdata/cstrmember.ergo
 divzero=compiler/nb2/emit/testdata/divzero.ergo
 emptyseq=compiler/nb2/testdata/emptyseq.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
