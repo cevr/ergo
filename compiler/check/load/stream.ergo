@@ -144,7 +144,11 @@ func artOf(u Unit, l loaded) Art {
 	let mut at = l.bound
 	store.SetPath(&at, u.Path)
 	let iface = types.Interface(at, l.k.Parsed, l.k.Kinds, l.k.Ext, u.Tab.Foreign, l.ifs)
-	Art{Frozen: l.c.Store, Iface: iface, Dep: expr.Dep{Path: l.c.Path, S: l.s, K: expr.Exported(l.k)}}
+	// Its lets are typed while it holds its syntax: an importer reads
+	// them (conf.Total), and Exported drops what typing them reads.
+	let mut ls = l.s
+	let lk = expr.WithLetTypes(&ls, l.k)
+	Art{Frozen: l.c.Store, Iface: iface, Dep: expr.Dep{Path: l.c.Path, S: ls, K: expr.Exported(lk)}}
 }
 
 // prepare is u's Art as Step with keep makes it, binding against arts and

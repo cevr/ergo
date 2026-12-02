@@ -17,7 +17,7 @@ func makeFunc(name string, params int, locals []int, result int, failTys []int, 
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 }
 
@@ -258,7 +258,7 @@ func buildIfaceImplSCheck(tab mir.Table, ts typeset) mir.Func {
 
 func internStepperIface(tab mut mir.Table, ts typeset) (int, int, int, int, int) {
 	let opStepTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
-	let opCheckTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let opCheckTy = mir.FuncFails(tab, []int{mir.TInt}, mir.TInt, tab.Types[ts.failUnion].Variants)
 	let fnAStepTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, false)
 	let fnACheckTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, true)
 	let fnSStepTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, false)
@@ -435,7 +435,7 @@ func GenMutCall(seed int, size int) mir.Program {
 	emitIns(&cg, insOf(mir.OSetField, cBox, newS, 0, -1))
 	markUse(&cg, newN)
 	emitIns(&cg, insOf(mir.OSetField, cBox, newN, 1, -1))
-	let wantFail = emitConst(&cg, mir.TBool, ((seed%2)+2)%2)
+	let wantFail = emitConst(&cg, mir.TBool, (((seed+seed/32)%2)+2)%2)
 	let lFail = newLbl(&cg)
 	let lOk = newLbl(&cg)
 	emitBranch(&cg, wantFail, lFail, lOk)
@@ -509,8 +509,10 @@ func GenMutCall(seed int, size int) mir.Program {
 	emitMoveTo(&fg, out, flSum1)
 	emitLabel(&fg, lJoin)
 
-	markUse(&fg, out)
-	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	let out1 = emitBin(&fg, mir.BAdd, out, kStep)
+	let out2 = emitBin(&fg, mir.BAdd, out1, argc)
+	markUse(&fg, out2)
+	emitIns(&fg, insOf(mir.ORet, -1, out2, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
 	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
@@ -556,21 +558,41 @@ func FindMutCallSSAGap(seed int) (bool, string) {
 }
 
 // MutCallPreSSARCBalances: across 20 seeds (both value and failure exits),
-// GenMutCall passes Verify, has 0 dead locals, runs cleanly through pre-SSA
-// rc.Insert + interp.CallChecked with 0 live cells and 0 RC errors, and
-// produces a strictly different result from a non-mut copy (proving copy-out
-// is observed on both value and failure exits).
+// GenMutCall passes pre-SSA Verify, CLIR liveness, mir.ProgramToSSA +
+// mir.Verify (with Func.Outs), plain-interp vs SSA parity, and both pre-SSA
+// and SSA rc.Insert + interp.CheckRC (0 live cells, 0 RC errors), while
+// strictly differing from a non-mut copy (proving copy-out on both exits).
 law MutCallPreSSARCBalances() {
 	for seed in 0..20 {
 		let p = GenMutCall(seed, 4)
 		if Verify(p).Len() != 0 {
 			return false
 		}
-		if LivenessStats(p).DeadLocals != 0 {
+		if mir.Verify(p, 0).Len() == 0 || mir.Verify(p, 1).Len() == 0 {
 			return false
 		}
-		let (o, st) = rcCheckedOutcome(rc.Insert(p))
-		if o.Kind != interp.RValue || st.LiveCells != 0 || st.Errors.Len() != 0 {
+		let live = LivenessStats(p)
+		if live.DeadLocals != 0 || live.LiveAcrossCalls < 2 {
+			return false
+		}
+		let ssa = mir.ProgramToSSA(p)
+		if VerifySSA(ssa).Len() != 0 {
+			return false
+		}
+		let plainO = RunInterp(p)
+		if !SameOutcome(plainO, RunInterp(ssa)) {
+			return false
+		}
+		let rcPre = rc.Insert(p)
+		if Verify(rcPre).Len() != 0 {
+			return false
+		}
+		let (o, st) = rcCheckedOutcome(rcPre)
+		if o.Kind != interp.RValue || st.LiveCells != 0 || st.Errors.Len() != 0 || !SameOutcome(o, plainO) {
+			return false
+		}
+		let (oSsa, stSsa) = rcCheckedOutcome(rc.Insert(ssa))
+		if stSsa.LiveCells != 0 || stSsa.Errors.Len() != 0 || !SameOutcome(oSsa, plainO) {
 			return false
 		}
 		let noMutCallee = mir.Func{..p.Funcs[0], MutArgs: []bool{false, false}}
@@ -582,8 +604,6 @@ law MutCallPreSSARCBalances() {
 	}
 	true
 }
-
-
 
 // MutCallsAgreeInSSA: across 20 seeds a mut call's SSA form verifies,
 // balances its references and returns what its plain form returns, under

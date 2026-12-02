@@ -4,6 +4,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import strings
 
 // lowerBody lowers a function's body: its statements, and its tail as the
 // result unless the result is unit.
@@ -161,25 +162,153 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		let _ = try lowerExpr(pb, fb, ds.X, -1)
 		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: die"), -1, -1))
 	case syntax.AssertStmt as a:
-		try assertStmt(pb, fb, a.X)
+		try assertStmt(pb, fb, n, a.X)
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
 	}
 }
 
-// assertStmt is assert x (a test's or a law's body): when x is false the
-// run stops with "assert: TEXT", TEXT x's source, as the Go route's
-// harness reports the failed assert (its operands' values aside).
-func assertStmt(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
-	let c = try exprTo(pb, fb, x, mir.TBool)
+// assertStmt is assert x (a test's or a law's body) as the Go route's
+// harness reports it: when x is false the run stops with the defect
+// "assert failed at FILE:LINE:COL: SOURCE" ($Assertion.String), and a
+// comparison of two operands not both constant adds ": left L, right R",
+// each operand's Ergo literal. A multi-line string comparison, whose report
+// adds a line diff, stops with a refusal instead.
+func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
+	let src = syntax.SourceOf(fb.p)
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
+	let file = fb.d.K.Files[fb.file].Name
+	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
+	let head = "assert failed at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
+	let cmp = shownCompare(fb, x)
 	let ok = newLabel(fb)
 	let bad = newLabel(fb)
-	emit(fb, ins(mir.OBranch, -1, c, ok, bad))
-	label(fb, bad)
-	let src = syntax.SourceOf(fb.p)
-	let at = "assert: " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
-	emit(fb, ins(mir.ODefect, -1, strIndex(pb, at), -1, -1))
+	match cmp {
+	case option.Some as b:
+		let c = try binary(pb, fb, unparen(fb, x), b.Value, mir.TBool)
+		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
+		label(fb, bad)
+		// The operands are read again only on the failing path: an
+		// assert's operands are values the checker allows no effect in.
+		let l = try lowerExpr(pb, fb, b.Value.X, -1)
+		let r = try lowerExpr(pb, fb, b.Value.Y, -1)
+		let ls = try litText(pb, fb, l)
+		let rs = try litText(pb, fb, r)
+		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
+			try refuseMultiline(pb, fb, l, r)
+		}
+		let mut msg = constStr(pb, fb, head+": left ")
+		msg = cat(fb, msg, ls)
+		msg = cat(fb, msg, constStr(pb, fb, ", right "))
+		msg = cat(fb, msg, rs)
+		// The message is built at run time: the runtime's assert failure
+		// stops the run with it (the defect after it is never reached).
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
+	case option.None:
+		let c = try exprTo(pb, fb, x, mir.TBool)
+		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
+		label(fb, bad)
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
+	}
 	label(fb, ok)
+}
+
+// shownCompare is x as a comparison whose failure shows its operands (the
+// checker's ShownCompare): ==, !=, <, <=, > or >= with an operand that is
+// not a literal constant.
+func shownCompare(fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.BinaryExpr] {
+	match syntax.ViewOf(fb.p.Tree, unparen(fb, x)) {
+	case syntax.BinaryExpr as b:
+		let tk = syntax.TokKind(fb.p, b.Op)
+		if tk != syntax.Eql && tk != syntax.Neq && tk != syntax.Lss && tk != syntax.Leq && tk != syntax.Gtr && tk != syntax.Geq {
+			return option.None
+		}
+		if literalConst(fb, b.X) && literalConst(fb, b.Y) {
+			return option.None
+		}
+		option.Some{Value: b}
+	case _:
+		option.None
+	}
+}
+
+// literalConst is whether x is built from literals alone (a constant the
+// checker folds).
+func literalConst(fb mut Fb, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(fb.p.Tree, x) {
+	case syntax.BasicLit:
+		true
+	case syntax.ParenExpr as p:
+		literalConst(fb, p.X)
+	case syntax.UnaryExpr as u:
+		literalConst(fb, u.X)
+	case syntax.BinaryExpr as b:
+		literalConst(fb, b.X) && literalConst(fb, b.Y)
+	case _:
+		false
+	}
+}
+
+// cat is a + b of two strings.
+func cat(fb mut Fb, a int, b int) int {
+	let d = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OBin, d, a, b, mir.BAdd))
+	d
+}
+
+// litText is the Ergo literal of the value l, as the Go route's harness
+// writes an operand (literal.go litExpr): an integer's digits, a bool, a
+// string quoted by strconv.Quote, a record as T{F: v, …}.
+func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let t = pb.tab.Types[fb.locals[l]]
+	if t.Name == "duration" {
+		return refuse("assert: a duration operand (its literal is Go's)")
+	}
+	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
+		return try textOf(pb, fb, l)
+	}
+	if t.Kind == mir.KString {
+		let at = try pkgIndex(pb, "strconv")
+		let r = try funcRef(pb, at, try fnNamed(pb, at, "quote"), []int{})
+		let d = newLocal(fb, mir.TString)
+		emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{l}})
+		return d
+	}
+	// A record of this package and no type arguments: the Go route names an
+	// imported or generic one with its package and arguments.
+	if t.Kind == mir.KRecord && t.Name != "" && t.Key == pb.paths[fb.pkg]+"."+t.Name {
+		if t.Fields.Len() == 0 {
+			return constStr(pb, fb, t.Name)
+		}
+		let mut s = constStr(pb, fb, t.Name)
+		for i, f in t.Fields {
+			let v = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, v, l, i, -1))
+			s = cat(fb, s, constStr(pb, fb, (if i == 0 { "{" } else { ", " })+f.Name+": "))
+			s = cat(fb, s, try litText(pb, fb, v))
+		}
+		return cat(fb, s, constStr(pb, fb, "}"))
+	}
+	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// refuseMultiline stops with a refusal when either string holds a newline:
+// the Go route's report then adds a line diff nb2 does not write yet.
+func refuseMultiline(pb mut Pb, fb mut Fb, l int, r int) fails Refused {
+	let nl = constStr(pb, fb, "\n")
+	for s in []int{l, r} {
+		let i = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, i, -1, -1, -1), Xs: []int{s, nl}, S: "ergo_std_find_substring"})
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, i, constInt(fb, mir.TInt, 0), mir.BGe))
+		let yes = newLabel(fb)
+		let no = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, yes, no))
+		label(fb, yes)
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: assert of a multi-line string (the line diff)"), -1, -1))
+		label(fb, no)
+	}
 }
 
 // letStmt binds a let's names to new locals: each a copy (value

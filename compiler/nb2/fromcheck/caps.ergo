@@ -83,16 +83,25 @@ func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 // capType is the record type of the capability c's values.
 func capType(pb mut Pb, c capRef) int fails Refused {
 	let key = "cap:" + c.key
-	match mir.Find(pb.tab, key) {
+	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
 	}
-	// Reserved first: an operation may name its own type.
+	// Reserved first: an operation may name its own type. A refused
+	// operation spoils the reservation: no later read finds it unfilled.
 	let i = mir.Reserve(&pb.tab, key)
 	let mut fs = []mir.Field{}
-	for op in try capOps(pb, c) {
-		fs = fs.Append(mir.Field{Name: op.Name, T: try opType(pb, c.at, op.T), Off: 0})
+	let ops = capOps(pb, c) catch {
+	case Refused as r:
+		return spoil(pb, i, r)
+	}
+	for op in ops {
+		let ft = opType(pb, c.at, op.T) catch {
+		case Refused as r:
+			return spoil(pb, i, r)
+		}
+		fs = fs.Append(mir.Field{Name: op.Name, T: ft, Off: 0})
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KCap, Name: c.name, Fields: fs, Key: key})
 	i
@@ -112,7 +121,7 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 	for i in 0..np {
 		ps = ps.Append(try typeIn(pb, at, ops[i], []int{}))
 	}
-	mir.FuncOf(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), !emptyRow(d.S, ops[np+1]))
+	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), try failsOf(pb, at, ops[np+1], []int{}))
 }
 
 // capParams adds the capabilities of the needs row (of fb's package) as

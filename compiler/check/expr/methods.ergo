@@ -358,6 +358,41 @@ func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Nod
 	}
 }
 
+// importedLet is the type of the import's package let sel names
+// (conf.Total), ported into this package's pool; none when the import's
+// Lets do not hold it.
+func importedLet(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	if k.Deps.Len() == 0 {
+		return option.None
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, sel)) {
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(*s)
+		if i < 0 || i >= paths.Len() {
+			return option.None
+		}
+		let di = depOf(k, paths[i])
+		if di < 0 {
+			return option.None
+		}
+		let d = k.Deps[di]
+		let decl = store.DeclOf(d.S, store.DeclAt(d.S, int(im.Ref.Decl)))
+		if store.KindName(int(decl.Kind)) != "var" {
+			return option.None
+		}
+		let text = store.DeclText(d.S, int(im.Ref.Decl))
+		for l in d.K.Lets {
+			if l.Name == text {
+				return port(s, k, d, l.T)
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
 // preludeBare is the type of the name x when it names a record of the
 // prelude with no fields (None): the foreign type of the name.
 func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {

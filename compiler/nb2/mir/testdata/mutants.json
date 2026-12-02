@@ -9,7 +9,45 @@
       "from": "\tfor j, s in seen {\n\t\tif s == i {\n\t\t\treturn \"@\\(seen.Len()-j)\"\n\t\t}\n\t}\n",
       "to": "",
       "rule": "LayoutKey breaks cycles on recursive records through slices instead of overflowing the stack.",
-      "killers": ["compiler/nb2/mir:LayoutKeyRecursiveRecordThroughSlice"]
+      "killers": [
+        "compiler/nb2/mir:LayoutKeyRecursiveRecordThroughSlice"
+      ]
+    },
+    {
+      "name": "mir-handle-not-dropped",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layout",
+      "from": "\tif k == KHandle {\n\t\treturn Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: true,",
+      "to": "\tif k == KHandle {\n\t\treturn Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: false,",
+      "rule": "A handle is a counted cell: its type's descriptor says it needs a drop, so rc.Insert counts it.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "mir-failtag-first-variant",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "FailTag",
+      "from": "\t\tif v == ft {\n\t\t\treturn i\n\t\t}\n",
+      "to": "\t\tif v == ft {\n\t\t\treturn i - i\n\t\t}\n",
+      "rule": "FailTag is the variant holding the failure's type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-verify-accepts-method-failing-outside-op",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "if !slices.Contains(tys[o.T].Variants, ft) {",
+      "to": "if false {",
+      "rule": "Verify refuses an OIfaceMake whose method fails with a type outside its operation's failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
     }
   ]
 }

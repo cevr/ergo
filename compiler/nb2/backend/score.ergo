@@ -128,6 +128,9 @@ func CauseKey(why string) string {
 	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
 		return "type: a named type that is no record or union"
 	}
+	if strings.HasPrefix(why, "type: an extern go type") || strings.HasPrefix(why, "type: a generic operation type") {
+		return why[0:strings.Index(why[6:why.Len()], ":")+6]
+	}
 	if strings.HasPrefix(why, "try: failure ") {
 		return "try: a failure not in the function's fails row"
 	}
