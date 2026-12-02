@@ -320,7 +320,7 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 		unifyParams(s, ops[np], t.Value, &binds, &set)
 	case option.None:
 	}
-	// A row variable no type binds (the block's needs R, fails E: the
+	// A row variable no type binds (a row of the block's signature: the
 	// checker types no trailing block) is the row the block itself shows:
 	// the capabilities its calls need; an unbound fails row, none.
 	let mut rows = []int{}
