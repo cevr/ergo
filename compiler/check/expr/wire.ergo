@@ -64,6 +64,7 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 	if ops.Len() < 3 {
 		return
 	}
+	wiredNeedsCall(s, k, t, x, ops[ops.Len()-1], targs)
 	let errs = store.OperandsOf(*s, ops[ops.Len()-2])
 	let mut wired = false
 	for e in errs {
@@ -83,6 +84,148 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 	}
 	if w.ok {
 		t.Wired = t.Wired.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
+	}
+}
+
+// wiredNeedsCall records the instantiated needs row of the call x of a
+// generic function whose needs row writes wired[P]: each wired[P] is the
+// needs row of A's wire form, A the argument for P (types.md, Codecs 9;
+// wirecall.go wireNeedsRow); another member is substituted.
+func wiredNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], row dense.ID[store.TKey], targs []dense.ID[store.TKey]) {
+	let members = store.OperandsOf(*s, row)
+	let mut wired = false
+	for e in members {
+		wired = wired || store.KindOfType(*s, e) == store.KWiredNeeds
+	}
+	if !wired {
+		return
+	}
+	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
+	for e in members {
+		if store.KindOfType(*s, e) == store.KWiredNeeds {
+			wireNeedsEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+		} else {
+			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
+		}
+	}
+	if w.ok {
+		t.WiredNeeds = t.WiredNeeds.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
+	}
+}
+
+// WiredNeedsAreTheirArgumentsCapabilities: a call of a generic function
+// whose needs row writes wired[T] records that row instantiated: the
+// capabilities of the by-name pairs T's argument reaches, and wired[U]
+// for the caller's own wire parameter U.
+law WiredNeedsAreTheirArgumentsCapabilities(n int) {
+	let src = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc uses() int needs Clock { generic[Up](\(n)).Len() }\n\nfunc plain() int { generic[[]int](\(n)).Len() }\n\nfunc pass[U wire]() int needs wired[U] { generic[U](\(n)).Len() }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut got = []string{}
+	for r in t.WiredNeeds {
+		let mut kinds = ""
+		for e in r.Errs {
+			kinds = kinds + "\(store.KindOfType(s, e)) "
+		}
+		got = got.Append(kinds)
+	}
+	got == []string{"\(store.KNamed) ", "", "\(store.KWiredNeeds) "}
+}
+
+// wireNeedsEach adds the capabilities of ty's wire form (wirecall.go
+// wireNeedsRow): those of the ParseX and Wire of each by-name pair it
+// reaches, and wired[U] for each type parameter U, walking what it
+// reaches once, as wireEach; a form wireEach does not read ends the walk's
+// trust.
+func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+	if !w.ok {
+		return
+	}
+	for x in w.seen {
+		if x == ty {
+			return
+		}
+	}
+	w.seen = w.seen.Append(ty)
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KBasic {
+		return
+	}
+	if kind == store.KParam {
+		add(w, option.Some[dense.ID[store.TKey]]{Value: store.TWired(s, ty, true)})
+		return
+	}
+	match optionTypeKind(*s, k, ty) {
+	case ("Option", elem):
+		wireNeedsEach(s, k, t, w, elem)
+		return
+	case ("Some", elem):
+		wireNeedsEach(s, k, t, w, elem)
+		return
+	case ("None", _):
+		return
+	case _:
+	}
+	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple {
+		let ops = store.OperandsOf(*s, ty)
+		if kind == store.KMap {
+			wireNeedsEach(s, k, t, w, ops[ops.Len()-1])
+		} else {
+			for o in ops {
+				wireNeedsEach(s, k, t, w, o)
+			}
+		}
+		return
+	}
+	if kind != store.KNamed || fnNamed(*s, k, "WireRead") >= 0 {
+		w.ok = false
+		return
+	}
+	let name = store.TypeNameText(*s, store.ArgOf(*s, ty))
+	for p in k.Parses {
+		if types.NameText(k.Parsed[p.File], p.Name) == name {
+			return
+		}
+	}
+	let pi = fnNamed(*s, k, types.ParseName(name))
+	let wi = wireOf(*s, k, ty)
+	if pi >= 0 || wi >= 0 {
+		match pairOf(*s, k, ty, pi, wi) {
+		case option.Some[Pair] as p:
+			for f in []int{p.Value.parse, wi} {
+				let ops = store.OperandsOf(*s, k.Fns[f].Sig)
+				for e in store.OperandsOf(*s, ops[ops.Len()-1]) {
+					add(w, option.Some[dense.ID[store.TKey]]{Value: e})
+				}
+			}
+			wireNeedsEach(s, k, t, w, p.Value.base)
+		case option.None:
+			w.ok = false
+		}
+		return
+	}
+	let (r, _) = recordOf(*s, k, ty)
+	if r >= 0 {
+		if k.Recs[r].Op || k.Recs[r].Params.Len() > 0 {
+			w.ok = false
+			return
+		}
+		for f in k.Recs[r].Fields {
+			wireNeedsEach(s, k, t, w, f.T)
+		}
+		return
+	}
+	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	if vs.Len() == 0 {
+		w.ok = false
+		return
+	}
+	for v in vs {
+		wireNeedsEach(s, k, t, w, v)
 	}
 }
 
