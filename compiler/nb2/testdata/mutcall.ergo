@@ -1,8 +1,7 @@
 // mutcall is an oracle program for mut parameters: writes through mut
 // arguments (nested places, slice elements, a call that fails after it
-// writes) reach the caller on both exits. nb2agree runs it with
-// -pkg mutcall=compiler/nb2/testdata/mutcall.ergo once mir.ToSSA gives each
-// mut argument a fresh SSA name at its call (wf10 NB2-FRONT-CORE, q11).
+// writes) reach the caller on both exits, in the plain and the SSA form
+// (mir.Func.Outs). nb2agree runs it with -pkg mutcall=….
 // Acc is a counter.
 type Acc { n int, k int }
 
