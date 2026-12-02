@@ -516,7 +516,7 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Absence**: An explicitly selected closed alternative describing a missing value, distinct from an uninitialized field or a bare nil/null value.
 
-**Void**: The no-value type, spelled `void`, describing successful completion without an information-bearing result. Its explicit expression is `void`. It is distinct from absence and from a computation that does not complete successfully.
+**Void**: Superseded 2026-12-02 ([decisions](docs/decisions.md#the-no-value-contract-void)): Ergo has no `void`. A function with no result writes no result type, and the unit type has no spelling in source.
 
 **Option**: A generic closed enum with `None` and `Some(T)` alternatives. `Some` contains an admitted value of `T`, never an unchecked nil host reference.
 
