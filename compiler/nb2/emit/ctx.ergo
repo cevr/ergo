@@ -18,12 +18,16 @@ type Home = Stack{Off int} | Imm{K int, Off int}
 type NotEmitted { Func string, Op string, Why string }
 
 // Ctx is a program's emission: the program, the object it writes, each
-// function's and text's symbol, and the function being emitted: its
-// index, its locals' homes, its frame and its labels.
+// function's, text's and global slot's symbol, and the function being
+// emitted: its index, its locals' homes, its frame and its labels.
+// GlobalSyms[i] is the .bss symbol of mir global slot i (Program.Globals,
+// filled by Program.Inits before the entry); it is empty when the slots
+// could not be placed, and an op on a global then refuses.
 type Ctx {
-	P        mir.Program,
-	Obj      objfmt.Object,
-	fnSyms   []uint32,
+	P          mir.Program,
+	Obj        objfmt.Object,
+	GlobalSyms []uint32,
+	fnSyms     []uint32,
 	strSyms  []int,
 	defectAt uint32,
 	fn       int,
@@ -38,7 +42,32 @@ func newCtx(p mir.Program) Ctx {
 	for _ in p.Strs {
 		strs = strs.Append(-1)
 	}
-	Ctx{P: p, Obj: objfmt.NewObject(objfmt.ArchX86_64), fnSyms: []uint32{}, strSyms: strs, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+	let mut obj = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut specs = []GlobalSpec{}
+	for i, g in p.Globals {
+		let gt = p.Types.Types[g]
+		specs = specs.Append(GlobalSpec{Name: "ergo_global_\(i)", Sec: GSecBss, Size: gt.Size, Align: gt.Align, Init: []byte{}, Deps: []int{}, InitFunc: -1})
+	}
+	let gs = PlaceGlobals(&obj, specs) catch {
+	case NotEmitted:
+		[]uint32{}
+	}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm())}
+}
+
+test GlobalSlotsHaveBssSymbols {
+	let mut t = mir.NewTable()
+	let i8 = mir.Int(&t, 1, true)
+	let c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{mir.TInt, i8, mir.TString}, Inits: []int{}})
+	assert c.GlobalSyms.Len() == 3
+	let mut sizes = []int{}
+	for s in c.GlobalSyms {
+		assert c.Obj.SymSec[int(s)] == objfmt.SecBss
+		sizes = sizes.Append(int(c.Obj.SymSize[int(s)]))
+	}
+	assert sizes == []int{8, 1, mir.StringBytes}
+	assert c.Obj.SymValue[int(c.GlobalSyms[2])] % 8 == 0
+	assert c.GlobalSyms[0] != c.GlobalSyms[1]
 }
 
 // Regs is the target's registers the emitter names, read once from its
