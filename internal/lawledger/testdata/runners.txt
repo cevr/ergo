@@ -327,6 +327,7 @@ exec LookPathFindsTheFirst	TestExecLaws
 exec LookPathSkipsRelative	TestExecLaws
 exec MemoryDetachedOutcomeTransitions	none
 exec ObservedRunnerAccumulatesCallsTimingsAndErrors	none
+exec RunBodyAgreesWithGo	none
 exec Runner.EnvIsExact	none
 exec Runner.LookupUsesChildPath	none
 exec Runner.NotFoundNamesTheProgram	TestExecNotFoundNamesTheProgram
@@ -409,6 +410,7 @@ fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
 fs Scans.ScanAgreesWithReadDir	TestStdFSScanLawsRun
+fs WriteBodiesAgreeWithGo	none
 fs Writes.CrossDeviceMovesNothing	TestFSMemoryAgreesWithHost
 fs Writes.MkdirAllIsIdempotent	TestFSMemoryAgreesWithHost
 fs Writes.MkdirThenExists	TestFSMemoryAgreesWithHost
