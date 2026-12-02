@@ -50,8 +50,8 @@
       "name": "nb2-rc-skip-mut-param-liveout",
       "file": "compiler/nb2/rc/liveness.ergo",
       "decl": "insUsesIn",
-      "from": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tfor p in 0..f.Params {\n\t\t\tif isMutParam(f, p) {\n\t\t\t\tout = out.Append(p)\n\t\t\t}\n\t\t}\n",
-      "to": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tif false {\n\t\t\tfor p in 0..f.Params {\n\t\t\t\tif isMutParam(f, p) {\n\t\t\t\t\tout = out.Append(p)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n",
+      "from": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tif ins.Xs.Len() > 0 {\n\t\t\treturn out.Concat(ins.Xs)\n\t\t}\n\t\tfor p in 0..f.Params {\n\t\t\tif isMutParam(f, p) {\n\t\t\t\tout = out.Append(p)\n\t\t\t}\n\t\t}\n",
+      "to": "func insUsesIn(f mir.Func, ins mir.Ins) []int {\n\tlet op = ins.Op\n\tif op == mir.ORet || op == mir.OFail {\n\t\tlet mut out = addLoc([]int{}, ins.A)\n\t\tif ins.Xs.Len() > 0 {\n\t\t\treturn out.Concat(ins.Xs)\n\t\t}\n\t\tif false {\n\t\t\tfor p in 0..f.Params {\n\t\t\t\tif isMutParam(f, p) {\n\t\t\t\t\tout = out.Append(p)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n",
       "rule": "A mut parameter is live out at return and fail so the callee does not drop it before copy-out.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesMutParams"]
     },
