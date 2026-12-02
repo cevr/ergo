@@ -277,8 +277,8 @@
       "name": "orch4-api-commitment-decide-drops-withdraw",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/api.ergo",
-      "from": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw})\n",
-      "to": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: false})\n",
+      "from": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw, Close: req.Close})\n",
+      "to": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: false, Close: req.Close})\n",
       "rule": "CommitmentDecide must forward req.Withdraw to DecideCommitment: ApiCommitmentLifecycleRoundTrips.",
       "killers": [
         "modules/orchestrate/memory:law:orchestrate.Api.ApiCommitmentLifecycleRoundTrips"
