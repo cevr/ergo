@@ -5,6 +5,11 @@
       "sh",
       "-c",
       "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ],
+    "nb2laws-math": [
+      "sh",
+      "-c",
+      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2laws.sh /tmp/nb2laws-mutant ./std/math"
     ]
   },
   "mutants": [
@@ -259,6 +264,8 @@
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
-    }
+    },
+    {"name":"interp-float64-frombits-off-by-one","origin":"wf10 NB2-SPIKE r11 (LAWS INTERP rows)","file":"compiler/nb2/interp/floatbits.ergo","decl":"float64FromBits","from":"math.Float64frombits(uint64(n))","to":"math.Float64frombits(uint64(n) ^ uint64(1))","rule":"The interpreter's ergo_std_float64_frombits is Go's math.Float64frombits, bit for bit.","killers":["command:nb2laws-math"]},
+    {"name":"interp-float64-bits-off-by-one","origin":"wf10 NB2-SPIKE r11 (LAWS INTERP rows)","file":"compiler/nb2/interp/floatbits.ergo","decl":"float64Bits","from":"int(math.Float64bits(f))","to":"int(math.Float64bits(f) ^ uint64(1))","rule":"The interpreter's ergo_std_float64_bits is Go's math.Float64bits, bit for bit.","killers":["command:nb2laws-math"]}
   ]
 }

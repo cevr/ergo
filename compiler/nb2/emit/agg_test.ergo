@@ -116,9 +116,9 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
@@ -209,9 +209,9 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 		MutArgs:     []bool{false},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ok", "no"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
@@ -262,44 +262,44 @@ test EmitAggSliceEqAgreeWithInterp {
 		Name:   "Main",
 		Params: 1,
 		Locals: []int{
-			mir.TInt,     // 0: argc
-			mir.TInt,     // 1: 1
-			mir.TInt,     // 2: 2
-			mir.TInt,     // 3: 3
-			slInt,        // 4: [1, 2]
-			slInt,        // 5: [1, 2]
-			slInt,        // 6: [1, 3]
-			slInt,        // 7: [1]
-			slInt,        // 8: []
-			slInt,        // 9: []
-			mir.TString,  // 10: "ab" lit
-			mir.TString,  // 11: "ac" lit
-			bsT,          // 12: bytes("ab")
-			mir.TString,  // 13: heap "ab"
-			slStr,        // 14: ["ab", "ac"]
-			slStr,        // 15: [heap "ab", "ac"]
-			slStr,        // 16: ["ab", "ab"]
-			recWithSl,    // 17: Holder{1, ["ab", "ac"]}
-			recWithSl,    // 18: Holder{1, [heap "ab", "ac"]}
-			recWithSl,    // 19: Holder{1, ["ab", "ab"]}
-			f64, // 20: 0.0
-			f64, // 21: -0.0
-			f64, // 22: NaN (0.0 / 0.0)
-			slF64,        // 23: [0.0]
-			slF64,        // 24: [-0.0]
-			slF64,        // 25: [NaN]
-			slTree,       // 26: []EqTree{}
-			treeIdx,      // 27: EqTree{1, []}
-			treeIdx,      // 28: EqTree{2, []}
-			slTree,       // 29: [EqTree{1, []}]
-			slTree,       // 30: [EqTree{2, []}]
-			treeIdx,      // 31: EqTree{3, [EqTree{1, []}]}
-			treeIdx,      // 32: EqTree{3, [EqTree{1, []}]}
-			treeIdx,      // 33: EqTree{3, [EqTree{2, []}]}
-			mir.TBool,    // 34: cmp tmp
-			mir.TInt,     // 35: bit tmp
-			mir.TInt,     // 36: acc
-			mir.TInt,     // 37: bit value
+			mir.TInt,    // 0: argc
+			mir.TInt,    // 1: 1
+			mir.TInt,    // 2: 2
+			mir.TInt,    // 3: 3
+			slInt,       // 4: [1, 2]
+			slInt,       // 5: [1, 2]
+			slInt,       // 6: [1, 3]
+			slInt,       // 7: [1]
+			slInt,       // 8: []
+			slInt,       // 9: []
+			mir.TString, // 10: "ab" lit
+			mir.TString, // 11: "ac" lit
+			bsT,         // 12: bytes("ab")
+			mir.TString, // 13: heap "ab"
+			slStr,       // 14: ["ab", "ac"]
+			slStr,       // 15: [heap "ab", "ac"]
+			slStr,       // 16: ["ab", "ab"]
+			recWithSl,   // 17: Holder{1, ["ab", "ac"]}
+			recWithSl,   // 18: Holder{1, [heap "ab", "ac"]}
+			recWithSl,   // 19: Holder{1, ["ab", "ab"]}
+			f64,         // 20: 0.0
+			f64,         // 21: -0.0
+			f64,         // 22: NaN (0.0 / 0.0)
+			slF64,       // 23: [0.0]
+			slF64,       // 24: [-0.0]
+			slF64,       // 25: [NaN]
+			slTree,      // 26: []EqTree{}
+			treeIdx,     // 27: EqTree{1, []}
+			treeIdx,     // 28: EqTree{2, []}
+			slTree,      // 29: [EqTree{1, []}]
+			slTree,      // 30: [EqTree{2, []}]
+			treeIdx,     // 31: EqTree{3, [EqTree{1, []}]}
+			treeIdx,     // 32: EqTree{3, [EqTree{1, []}]}
+			treeIdx,     // 33: EqTree{3, [EqTree{2, []}]}
+			mir.TBool,   // 34: cmp tmp
+			mir.TInt,    // 35: bit tmp
+			mir.TInt,    // 36: acc
+			mir.TInt,    // 37: bit value
 		},
 		Result: mir.TInt,
 		Fails:  []int{},
@@ -472,3 +472,84 @@ test EmitAggSliceEqAgreeWithInterp {
 	}
 }
 
+test EmitAggCyclicEqDoesNotOverflow {
+	// Direct mutually cyclic KUnion <-> KRecord (as emitted in MIR for recursive
+	// syntax/AST shapes): emitEqAt must break the cycle via ensureEqFn rather
+	// than recursing inline until stack overflow.
+	let mut t = mir.NewTable()
+	let uTy = mir.Reserve(&t, "test.CyclicU")
+	let rTy = mir.Reserve(&t, "test.CyclicR")
+	mir.Fill(&t, rTy, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "CyclicR",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "v", T: mir.TInt, Off: 0}, mir.Field{Name: "next", T: uTy, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "test.CyclicR",
+	})
+	mir.Fill(&t, uTy, mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "CyclicU",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{mir.TUnit, rTy},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "test.CyclicU",
+	})
+	// Main(argc int) int: make two variant-0 CyclicU values, compare == and !=.
+	let f = mir.Func{
+		Name:   "Main",
+		Params: 1,
+		Locals: []int{mir.TInt, uTy, uTy, mir.TBool, mir.TBool, mir.TInt, mir.TUnit},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mkIns(mir.OVariant, 1, 6, 0, -1),
+			mkIns(mir.OVariant, 2, 6, 0, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BEq),
+			mkIns(mir.OBin, 4, 1, 2, mir.BNe),
+			mkIns(mir.OBranch, -1, 3, 0, 2),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBranch, -1, 4, 2, 1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+			mkIns(mir.ORet, -1, 5, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+			mkIns(mir.ORet, -1, 5, -1, -1),
+		},
+		Labels:      3,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(p)
+	assert want == "int:1"
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		let _ = try Executable(p)
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("agg_cyclic_eq", p, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}

@@ -166,6 +166,12 @@ func FreestandingFlags() []string {
 	[]string{"-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common", "-DERGO_FREESTANDING"}
 }
 
+// FreestandingFlagsFor pins deterministic object output for srcName built
+// under dirPrefix (used by scripts/nativert-prebuilt).
+func FreestandingFlagsFor(srcName string, dirPrefix string) []string {
+	FreestandingFlags().Concat([]string{"-frandom-seed=nativert:" + srcName, "-ffile-prefix-map=" + dirPrefix + "=."})
+}
+
 // Extern is one extern the runtime implements: the function an IR body
 // calls (an IR "pcall": the Go package Path and the function Name), the
 // runtime's C symbol for it and its ABI, its parameters' and results'
