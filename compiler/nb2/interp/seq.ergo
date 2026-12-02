@@ -1,8 +1,11 @@
 import compiler/nb2/mir
 import slices
+import strconv
+import strings
+import utf8
 
 func isSeqOp(op uint8) bool {
-	op >= mir.OMapLit && op <= mir.OSliceGrow
+	mir.Family(op) == mir.FRc || (mir.Family(op) == mir.FSeq && op >= mir.OMapLit)
 }
 
 func zeroVal(t mir.Table, ty int) V {
@@ -45,7 +48,7 @@ func mapPutV(m V, k V, v V) V {
 func mapDeleteV(m V, k V) V {
 	for i, e in m.Xs {
 		if deepEq(e.Xs[0], k) {
-			return V{..unit(), Xs: m.Xs[0:i].Concat(m.Xs[i+1:m.Xs.Len()])}
+			return V{..unit(), Xs: m.Xs[0:i].Concat(m.Xs[i+1 : m.Xs.Len()])}
 		}
 	}
 	m
@@ -53,6 +56,12 @@ func mapDeleteV(m V, k V) V {
 
 func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	let op = ins.Op
+	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
+		return unit()
+	}
+	if op == mir.OIsUnique {
+		return boolV(false)
+	}
 	if op == mir.OMapLit {
 		let mut m = V{..unit(), Xs: []V{}}
 		let mut i = 0
@@ -141,7 +150,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
 		}
-		let rest = xs[0:i].Concat(xs[i+1:xs.Len()])
+		let rest = xs[0:i].Concat(xs[i+1 : xs.Len()])
 		return V{..unit(), Xs: []V{xs[i], V{..unit(), Xs: rest}}}
 	}
 	if op == mir.OStringBytes {
@@ -177,13 +186,13 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		}
 		let mut out = slices.Clone(bs)
 		if start+n <= out.Len() {
-			return V{..unit(), Xs: out.Concat(out[start:start+n])}
+			return V{..unit(), Xs: out.Concat(out[start : start+n])}
 		}
 		let mut rem = n
 		for rem > 0 && start < out.Len() {
 			let avail = out.Len() - start
 			let k = if rem < avail { rem } else { avail }
-			out = out.Concat(out[start:start+k])
+			out = out.Concat(out[start : start+k])
 			rem = rem - k
 		}
 		return V{..unit(), Xs: out}
@@ -198,6 +207,2484 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	Defect{Msg: "nb2 interp: unknown seq op \(op)"}
 }
 
+// --- RC-counting interpreter ---
+
+// RCStats summarizes heap reference-counting behavior of a CallChecked run.
+type RCStats {
+	LiveCells   int,
+	PeakCells   int,
+	TotalAllocs int,
+	TotalDups   int,
+	TotalDrops  int,
+	InPlace     int,
+	Errors      []string,
+}
+
+let rcKindNone = uint8(0)
+let rcKindStr = uint8(1)
+let rcKindSlice = uint8(2)
+let rcKindMap = uint8(3)
+let rcKindClosure = uint8(4)
+let rcKindIface = uint8(5)
+
+type rv {
+	n    int,
+	f    float64,
+	cell int,
+	slen int,
+	xs   []rv,
+}
+
+type rcMapEntry {
+	k    rv,
+	v    rv,
+	live bool,
+}
+
+type rcCell {
+	kind    uint8,
+	str     string,
+	elems   []rv,
+	capTys  []int,
+	entries []rcMapEntry,
+	elemTy  int,
+	keyTy   int,
+	valTy   int,
+	rc      int,
+	shared  bool,
+	freed   bool,
+}
+
+type rcHeap {
+	p       mir.Program,
+	labels  [][]int,
+	cells   []rcCell,
+	out     strings.Builder,
+	steps   int,
+	live    int,
+	peak    int,
+	allocs  int,
+	dups    int,
+	drops   int,
+	inPlace int,
+	errors  []string,
+}
+
+type rcResult {
+	kind int,
+	v    rv,
+	fail int,
+	msg  string,
+	muts []rv,
+}
+
+func rvZero() rv       { rv{n: 0, f: 0.0, cell: 0, slen: 0, xs: []rv{}} }
+func rvInt(n int) rv   { rv{n: n, f: 0.0, cell: 0, slen: 0, xs: []rv{}} }
+func rvBool(b bool) rv { rvInt(if b { 1 } else { 0 }) }
+
+func rcErr(h mut rcHeap, msg string) {
+	if h.errors.Len() < 20 {
+		h.errors = h.errors.Append(msg)
+	}
+}
+
+func newRCHeap(p mir.Program, steps int) rcHeap {
+	let mut labels = [][]int{}
+	for f in p.Funcs {
+		let mut at = []int{}
+		for _ in 0..f.Labels {
+			at = at.Append(-1)
+		}
+		for pc, ins in f.Code {
+			if ins.Op == mir.OLabel {
+				at[ins.A] = pc
+			}
+		}
+		labels = labels.Append(at)
+	}
+	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}}
+}
+
+func allocCell(h mut rcHeap, c rcCell) int {
+	h.cells = h.cells.Append(c)
+	h.allocs = h.allocs + 1
+	h.live = h.live + 1
+	if h.live > h.peak {
+		h.peak = h.live
+	}
+	h.cells.Len() - 1
+}
+
+func allocStr(h mut rcHeap, s string) rv {
+	if s == "" {
+		return rvZero()
+	}
+	let id = allocCell(h, rcCell{kind: rcKindStr, str: s, elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), cell: id}
+}
+
+func allocSlice(h mut rcHeap, elemTy int, elems []rv, force bool) rv {
+	if elems.Len() == 0 && !force {
+		return rvZero()
+	}
+	let id = allocCell(h, rcCell{kind: rcKindSlice, str: "", elems: elems, capTys: []int{}, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), cell: id, slen: elems.Len()}
+}
+
+func allocMap(h mut rcHeap, keyTy int, valTy int, entries []rcMapEntry) rv {
+	let id = allocCell(h, rcCell{kind: rcKindMap, str: "", elems: []rv{}, capTys: []int{}, entries: entries, elemTy: -1, keyTy: keyTy, valTy: valTy, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), cell: id}
+}
+
+func allocClosure(h mut rcHeap, fnIdx int, capTys []int, caps []rv) rv {
+	if caps.Len() == 0 {
+		return rvInt(fnIdx)
+	}
+	let id = allocCell(h, rcCell{kind: rcKindClosure, str: "", elems: caps, capTys: capTys, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), n: fnIdx, cell: id}
+}
+
+func allocIface(h mut rcHeap, dynTy int, capTys []int, elems []rv) rv {
+	let id = allocCell(h, rcCell{kind: rcKindIface, str: "", elems: elems, capTys: capTys, entries: []rcMapEntry{}, elemTy: dynTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})
+	rv{..rvZero(), n: dynTy, cell: id}
+}
+
+func checkCellLive(h mut rcHeap, id int, ctx string) bool {
+	if id == 0 {
+		return true
+	}
+	if id < 0 || id >= h.cells.Len() {
+		rcErr(h, "invalid cell \(id) in \(ctx)")
+		return false
+	}
+	let c = h.cells[id]
+	if c.freed || c.rc <= 0 {
+		rcErr(h, "use-after-drop cell \(id) in \(ctx)")
+		return false
+	}
+	true
+}
+
+func checkValLive(h mut rcHeap, ty int, v rv, ctx string) {
+	if ty < 0 || ty >= h.p.Types.Types.Len() {
+		return
+	}
+	let tt = h.p.Types.Types[ty]
+	if !tt.Desc.Drop {
+		return
+	}
+	let k = tt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+		let _ = checkCellLive(h, v.cell, ctx)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for i, fld in tt.Fields {
+			if i < v.xs.Len() {
+				checkValLive(h, fld.T, v.xs[i], ctx)
+			}
+		}
+		return
+	}
+	if k == mir.KUnion {
+		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
+			checkValLive(h, tt.Variants[v.n], v.xs[0], ctx)
+		}
+	}
+}
+
+func dupCell(h mut rcHeap, id int, ctx string) {
+	if id == 0 {
+		return
+	}
+	if !checkCellLive(h, id, "dup:"+ctx) {
+		return
+	}
+	h.cells[id] = rcCell{..h.cells[id], rc: h.cells[id].rc + 1}
+	h.dups = h.dups + 1
+}
+
+func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
+	if ty < 0 || ty >= h.p.Types.Types.Len() {
+		return v
+	}
+	let tt = h.p.Types.Types[ty]
+	if !tt.Desc.Drop {
+		return v
+	}
+	let k = tt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+		dupCell(h, v.cell, ctx)
+		return v
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for i, fld in tt.Fields {
+			if i < v.xs.Len() {
+				let _ = dupVal(h, fld.T, v.xs[i], ctx)
+			}
+		}
+		return v
+	}
+	if k == mir.KUnion {
+		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
+			let _ = dupVal(h, tt.Variants[v.n], v.xs[0], ctx)
+		}
+	}
+	v
+}
+
+func dropCell(h mut rcHeap, id int, ctx string) {
+	if id == 0 {
+		return
+	}
+	if id < 0 || id >= h.cells.Len() {
+		rcErr(h, "drop invalid cell \(id) in \(ctx)")
+		return
+	}
+	let c = h.cells[id]
+	if c.freed || c.rc <= 0 {
+		rcErr(h, "double-drop cell \(id) in \(ctx)")
+		return
+	}
+	h.drops = h.drops + 1
+	let nextRC = c.rc - 1
+	if nextRC > 0 {
+		h.cells[id] = rcCell{..c, rc: nextRC}
+		return
+	}
+	h.cells[id] = rcCell{..c, rc: 0, freed: true}
+	h.live = h.live - 1
+	if c.kind == rcKindSlice {
+		for e in c.elems {
+			dropVal(h, c.elemTy, e, ctx)
+		}
+	} else if c.kind == rcKindMap {
+		for e in c.entries {
+			if e.live {
+				dropVal(h, c.keyTy, e.k, ctx)
+				dropVal(h, c.valTy, e.v, ctx)
+			}
+		}
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
+		for i, e in c.elems {
+			dropVal(h, c.capTys[i], e, ctx)
+		}
+	}
+}
+
+func dropVal(h mut rcHeap, ty int, v rv, ctx string) {
+	if ty < 0 || ty >= h.p.Types.Types.Len() {
+		return
+	}
+	let tt = h.p.Types.Types[ty]
+	if !tt.Desc.Drop {
+		return
+	}
+	let k = tt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+		dropCell(h, v.cell, ctx)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for i, fld in tt.Fields {
+			if i < v.xs.Len() {
+				dropVal(h, fld.T, v.xs[i], ctx)
+			}
+		}
+		return
+	}
+	if k == mir.KUnion {
+		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
+			dropVal(h, tt.Variants[v.n], v.xs[0], ctx)
+		}
+	}
+}
+
+func shareCell(h mut rcHeap, id int, ctx string) {
+	if id == 0 {
+		return
+	}
+	if !checkCellLive(h, id, "share:"+ctx) {
+		return
+	}
+	let c = h.cells[id]
+	if c.shared {
+		return
+	}
+	h.cells[id] = rcCell{..c, shared: true}
+	if c.kind == rcKindSlice {
+		for e in c.elems {
+			shareVal(h, c.elemTy, e, ctx)
+		}
+	} else if c.kind == rcKindMap {
+		for e in c.entries {
+			if e.live {
+				shareVal(h, c.keyTy, e.k, ctx)
+				shareVal(h, c.valTy, e.v, ctx)
+			}
+		}
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface {
+		for i, e in c.elems {
+			shareVal(h, c.capTys[i], e, ctx)
+		}
+	}
+}
+
+func shareVal(h mut rcHeap, ty int, v rv, ctx string) {
+	if ty < 0 || ty >= h.p.Types.Types.Len() {
+		return
+	}
+	let tt = h.p.Types.Types[ty]
+	if !tt.Desc.Share {
+		return
+	}
+	let k = tt.Kind
+	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KCap {
+		shareCell(h, v.cell, ctx)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for i, fld in tt.Fields {
+			if i < v.xs.Len() {
+				shareVal(h, fld.T, v.xs[i], ctx)
+			}
+		}
+		return
+	}
+	if k == mir.KUnion {
+		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
+			shareVal(h, tt.Variants[v.n], v.xs[0], ctx)
+		}
+	}
+}
+
+func isUniqueCell(h rcHeap, id int) bool {
+	if id <= 0 || id >= h.cells.Len() {
+		return false
+	}
+	let c = h.cells[id]
+	!c.freed && !c.shared && c.rc == 1
+}
+
+func zeroRV(t mir.Table, ty int) rv {
+	let tt = t.Types[ty]
+	let k = tt.Kind
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut xs = []rv{}
+		for f in tt.Fields {
+			xs = xs.Append(zeroRV(t, f.T))
+		}
+		return rv{..rvZero(), xs: xs}
+	}
+	if k == mir.KUnion && tt.Variants.Len() > 0 {
+		return rv{..rvZero(), n: 0, xs: []rv{zeroRV(t, tt.Variants[0])}}
+	}
+	rvZero()
+}
+
+func strOfRC(h mut rcHeap, v rv, ctx string) string {
+	if v.cell == 0 {
+		return ""
+	}
+	if !checkCellLive(h, v.cell, ctx) {
+		return ""
+	}
+	h.cells[v.cell].str
+}
+
+func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
+	let tt = h.p.Types.Types[ty]
+	let k = tt.Kind
+	if k == mir.KFloat {
+		return a.f == b.f
+	}
+	if k == mir.KString {
+		return strOfRC(h, a, "eq") == strOfRC(h, b, "eq")
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		for i, fld in tt.Fields {
+			if !deepEqRC(h, fld.T, a.xs[i], b.xs[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KUnion {
+		if a.n != b.n {
+			return false
+		}
+		if a.xs.Len() == 0 && b.xs.Len() == 0 {
+			return true
+		}
+		return deepEqRC(h, tt.Variants[a.n], a.xs[0], b.xs[0])
+	}
+	if k == mir.KSlice {
+		if a.slen != b.slen {
+			return false
+		}
+		for i in 0..a.slen {
+			if !deepEqRC(h, tt.Elem, h.cells[a.cell].elems[i], h.cells[b.cell].elems[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	a.n == b.n
+}
+
+func toRV(h mut rcHeap, ty int, v V) rv {
+	let tt = h.p.Types.Types[ty]
+	let k = tt.Kind
+	if k == mir.KFloat {
+		return rv{..rvZero(), f: v.F}
+	}
+	if k == mir.KString {
+		return allocStr(h, v.S)
+	}
+	if k == mir.KSlice {
+		let mut elems = []rv{}
+		for x in v.Xs {
+			elems = elems.Append(toRV(h, tt.Elem, x))
+		}
+		return allocSlice(h, tt.Elem, elems, false)
+	}
+	if k == mir.KMap {
+		if v.Xs.Len() == 0 {
+			return rvZero()
+		}
+		let mut es = []rcMapEntry{}
+		for e in v.Xs {
+			es = es.Append(rcMapEntry{k: toRV(h, tt.Elem, e.Xs[0]), v: toRV(h, tt.Value, e.Xs[1]), live: true})
+		}
+		return allocMap(h, tt.Elem, tt.Value, es)
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut xs = []rv{}
+		for i, fld in tt.Fields {
+			xs = xs.Append(if i < v.Xs.Len() { toRV(h, fld.T, v.Xs[i]) } else { zeroRV(h.p.Types, fld.T) })
+		}
+		return rv{..rvZero(), xs: xs}
+	}
+	if k == mir.KUnion {
+		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { toRV(h, tt.Variants[v.N], v.Xs[0]) } else { rvZero() }
+		return rv{..rvZero(), n: v.N, xs: []rv{pay}}
+	}
+	rvInt(v.N)
+}
+
+func fromRV(h mut rcHeap, ty int, v rv) V {
+	let tt = h.p.Types.Types[ty]
+	let k = tt.Kind
+	if k == mir.KFloat {
+		return V{..unit(), F: v.f}
+	}
+	if k == mir.KString {
+		return V{..unit(), S: strOfRC(h, v, "fromRV")}
+	}
+	if k == mir.KSlice {
+		if v.cell == 0 || v.slen == 0 {
+			return V{..unit(), Xs: []V{}}
+		}
+		if !checkCellLive(h, v.cell, "fromRV:slice") {
+			return unit()
+		}
+		let mut out = []V{}
+		for i in 0..v.slen {
+			out = out.Append(fromRV(h, tt.Elem, h.cells[v.cell].elems[i]))
+		}
+		return V{..unit(), Xs: out}
+	}
+	if k == mir.KMap {
+		if v.cell == 0 {
+			return V{..unit(), Xs: []V{}}
+		}
+		if !checkCellLive(h, v.cell, "fromRV:map") {
+			return unit()
+		}
+		let mut out = []V{}
+		for e in h.cells[v.cell].entries {
+			if e.live {
+				out = out.Append(V{..unit(), Xs: []V{fromRV(h, tt.Elem, e.k), fromRV(h, tt.Value, e.v)}})
+			}
+		}
+		return V{..unit(), Xs: out}
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut out = []V{}
+		for i, fld in tt.Fields {
+			out = out.Append(if i < v.xs.Len() { fromRV(h, fld.T, v.xs[i]) } else { zeroVal(h.p.Types, fld.T) })
+		}
+		return V{..unit(), Xs: out}
+	}
+	if k == mir.KUnion {
+		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
+			return V{..unit(), N: v.n, Xs: []V{fromRV(h, tt.Variants[v.n], v.xs[0])}}
+		}
+		return V{..unit(), N: v.n, Xs: []V{}}
+	}
+	IntV(v.n)
+}
+
+func mapUniqueRC(h mut rcHeap, m rv, keyTy int, valTy int, ctx string) int {
+	if m.cell == 0 {
+		return allocMap(h, keyTy, valTy, []rcMapEntry{}).cell
+	}
+	if !checkCellLive(h, m.cell, ctx) {
+		return allocMap(h, keyTy, valTy, []rcMapEntry{}).cell
+	}
+	if isUniqueCell(*h, m.cell) {
+		h.inPlace = h.inPlace + 1
+		return m.cell
+	}
+	let old = h.cells[m.cell]
+	let mut copied = []rcMapEntry{}
+	for e in old.entries {
+		if e.live {
+			let dk = dupVal(h, keyTy, e.k, ctx)
+			let dv = dupVal(h, valTy, e.v, ctx)
+			copied = copied.Append(rcMapEntry{k: dk, v: dv, live: true})
+		}
+	}
+	dropCell(h, m.cell, ctx)
+	allocMap(h, keyTy, valTy, copied).cell
+}
+
+func mapPutRC(h mut rcHeap, m rv, keyTy int, valTy int, k rv, v rv, ctx string) rv {
+	let id = mapUniqueRC(h, m, keyTy, valTy, ctx)
+	let es = h.cells[id].entries
+	for i, e in es {
+		if e.live && deepEqRC(h, keyTy, e.k, k) {
+			dropVal(h, keyTy, k, ctx)
+			dropVal(h, valTy, e.v, ctx)
+			let mut next = slices.Clone(h.cells[id].entries)
+			next[i] = rcMapEntry{k: e.k, v: v, live: true}
+			h.cells[id] = rcCell{..h.cells[id], entries: next}
+			return rv{..rvZero(), cell: id}
+		}
+	}
+	h.cells[id] = rcCell{..h.cells[id], entries: h.cells[id].entries.Append(rcMapEntry{k: k, v: v, live: true})}
+	rv{..rvZero(), cell: id}
+}
+
+func mapDeleteRC(h mut rcHeap, m rv, keyTy int, valTy int, k rv, ctx string) rv {
+	if m.cell == 0 {
+		return rvZero()
+	}
+	if !checkCellLive(h, m.cell, ctx) {
+		return m
+	}
+	let mut found = -1
+	for i, e in h.cells[m.cell].entries {
+		if e.live && deepEqRC(h, keyTy, e.k, k) {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		return m
+	}
+	let id = mapUniqueRC(h, m, keyTy, valTy, ctx)
+	let mut idx = -1
+	for i, e in h.cells[id].entries {
+		if e.live && deepEqRC(h, keyTy, e.k, k) {
+			idx = i
+			break
+		}
+	}
+	if idx >= 0 {
+		let e = h.cells[id].entries[idx]
+		dropVal(h, keyTy, e.k, ctx)
+		dropVal(h, valTy, e.v, ctx)
+		let mut next = slices.Clone(h.cells[id].entries)
+		next[idx] = rcMapEntry{k: rvZero(), v: rvZero(), live: false}
+		h.cells[id] = rcCell{..h.cells[id], entries: next}
+	}
+	rv{..rvZero(), cell: id}
+}
+
+func sliceAppendRC(h mut rcHeap, s rv, elemTy int, elem rv, ctx string) rv {
+	if s.cell == 0 {
+		return allocSlice(h, elemTy, []rv{elem}, false)
+	}
+	if !checkCellLive(h, s.cell, ctx) {
+		return allocSlice(h, elemTy, []rv{elem}, false)
+	}
+	if isUniqueCell(*h, s.cell) {
+		h.inPlace = h.inPlace + 1
+		let c = h.cells[s.cell]
+		if s.slen < c.elems.Len() {
+			dropVal(h, elemTy, c.elems[s.slen], ctx)
+			let mut next = slices.Clone(c.elems)
+			next[s.slen] = elem
+			h.cells[s.cell] = rcCell{..c, elems: next}
+		} else {
+			h.cells[s.cell] = rcCell{..c, elems: c.elems.Append(elem)}
+		}
+		return rv{..rvZero(), cell: s.cell, slen: s.slen + 1}
+	}
+	let old = h.cells[s.cell]
+	let mut next = []rv{}
+	for i in 0..s.slen {
+		next = next.Append(dupVal(h, elemTy, old.elems[i], ctx))
+	}
+	next = next.Append(elem)
+	dropCell(h, s.cell, ctx)
+	allocSlice(h, elemTy, next, false)
+}
+
+func sliceSetIndexRC(h mut rcHeap, s rv, elemTy int, idx int, val rv, ctx string) rv fails Defect {
+	if idx < 0 || idx >= s.slen {
+		return Defect{Msg: indexDefect(idx, s.slen)}
+	}
+	if !checkCellLive(h, s.cell, ctx) {
+		return s
+	}
+	if isUniqueCell(*h, s.cell) {
+		h.inPlace = h.inPlace + 1
+		let c = h.cells[s.cell]
+		dropVal(h, elemTy, c.elems[idx], ctx)
+		let mut next = slices.Clone(c.elems)
+		next[idx] = val
+		h.cells[s.cell] = rcCell{..c, elems: next}
+		return s
+	}
+	let old = h.cells[s.cell]
+	let mut next = []rv{}
+	for i in 0..s.slen {
+		if i == idx {
+			next = next.Append(val)
+		} else {
+			next = next.Append(dupVal(h, elemTy, old.elems[i], ctx))
+		}
+	}
+	dropCell(h, s.cell, ctx)
+	allocSlice(h, elemTy, next, false)
+}
+
+func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
+	let t = h.p.Types
+	let k = t.Types[ty].Kind
+	if k == mir.KString {
+		let sa = strOfRC(h, a, "bin")
+		let sb = strOfRC(h, b, "bin")
+		return if op == mir.BAdd {
+			allocStr(h, sa+sb)
+		} else if op == mir.BEq {
+			rvBool(sa == sb)
+		} else if op == mir.BNe {
+			rvBool(sa != sb)
+		} else if op == mir.BLt {
+			rvBool(sa < sb)
+		} else if op == mir.BLe {
+			rvBool(sa <= sb)
+		} else if op == mir.BGt {
+			rvBool(sa > sb)
+		} else {
+			rvBool(sa >= sb)
+		}
+	}
+	if k == mir.KFloat {
+		return if op == mir.BAdd {
+			rv{..rvZero(), f: a.f + b.f}
+		} else if op == mir.BSub {
+			rv{..rvZero(), f: a.f - b.f}
+		} else if op == mir.BMul {
+			rv{..rvZero(), f: a.f * b.f}
+		} else if op == mir.BDiv {
+			rv{..rvZero(), f: a.f / b.f}
+		} else if op == mir.BEq {
+			rvBool(a.f == b.f)
+		} else if op == mir.BNe {
+			rvBool(a.f != b.f)
+		} else if op == mir.BLt {
+			rvBool(a.f < b.f)
+		} else if op == mir.BLe {
+			rvBool(a.f <= b.f)
+		} else if op == mir.BGt {
+			rvBool(a.f > b.f)
+		} else {
+			rvBool(a.f >= b.f)
+		}
+	}
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+		return if op == mir.BEq { rvBool(deepEqRC(h, ty, a, b)) } else { rvBool(!deepEqRC(h, ty, a, b)) }
+	}
+	let x = a.n
+	let y = b.n
+	if isUnsigned64(t, ty) {
+		let ux = uint64(x)
+		let uy = uint64(y)
+		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
+			return Defect{Msg: "panic: runtime error: integer divide by zero"}
+		}
+		return if op == mir.BDiv {
+			rvInt(int(ux / uy))
+		} else if op == mir.BRem {
+			rvInt(int(ux % uy))
+		} else if op == mir.BShr {
+			rvInt(int(ux >> uy))
+		} else if op == mir.BLt {
+			rvBool(ux < uy)
+		} else if op == mir.BLe {
+			rvBool(ux <= uy)
+		} else if op == mir.BGt {
+			rvBool(ux > uy)
+		} else if op == mir.BGe {
+			rvBool(ux >= uy)
+		} else {
+			rvInt(intOp(op, x, y).N)
+		}
+	}
+	if (op == mir.BDiv || op == mir.BRem) && y == 0 {
+		return Defect{Msg: "panic: runtime error: integer divide by zero"}
+	}
+	if (op == mir.BShl || op == mir.BShr) && y < 0 {
+		return Defect{Msg: "panic: runtime error: negative shift amount"}
+	}
+	rvInt(intOp(op, x, y).N)
+}
+
+func convertRC(h mut rcHeap, from int, to int, v rv) rv {
+	let t = h.p.Types
+	let fk = t.Types[from].Kind
+	let tk = t.Types[to].Kind
+	if tk == mir.KFloat {
+		if fk == mir.KFloat {
+			return v
+		}
+		if isUnsigned64(t, from) {
+			return rv{..rvZero(), f: float64(uint64(v.n))}
+		}
+		return rv{..rvZero(), f: float64(v.n)}
+	}
+	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
+		return rvInt(wrap(t, to, int(v.f)))
+	}
+	if tk == mir.KString && (fk == mir.KInt || fk == mir.KUint) {
+		return allocStr(h, utf8.RuneText(rune(v.n)))
+	}
+	if tk == mir.KInt || tk == mir.KUint {
+		return rvInt(wrap(t, to, v.n))
+	}
+	v
+}
+
+func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "print" {
+		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
+		return rvZero()
+	}
+	if name == "println" {
+		h.out.WriteString(strOfRC(h, args[0], "ext:println") + "\n")
+		return rvZero()
+	}
+	if name == "itoa" {
+		return allocStr(h, strconv.Itoa(args[0].n))
+	}
+	if name == "utoa" {
+		let u = uint64(args[0].n)
+		return allocStr(h, "\(u)")
+	}
+	if name == "btoa" {
+		return allocStr(h, if args[0].n != 0 { "true" } else { "false" })
+	}
+	if name == "concat" {
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let a = args[0]
+		let b = args[1]
+		let mut out = []rv{}
+		if a.cell != 0 && checkCellLive(h, a.cell, "ext:concat:a") {
+			for i in 0..a.slen {
+				out = out.Append(dupVal(h, elemTy, h.cells[a.cell].elems[i], "ext:concat"))
+			}
+		}
+		if b.cell != 0 && checkCellLive(h, b.cell, "ext:concat:b") {
+			for i in 0..b.slen {
+				out = out.Append(dupVal(h, elemTy, h.cells[b.cell].elems[i], "ext:concat"))
+			}
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_io_print" {
+		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
+		return rvZero()
+	}
+	if name == "ergo_io_is_terminal" {
+		return rvInt(0)
+	}
+	if name == "ergo_std_find_substring" {
+		return rvInt(strings.Index(strOfRC(h, args[0], "ext:find"), strOfRC(h, args[1], "ext:find")))
+	}
+	if name == "ergo_std_count_substring" {
+		return rvInt(strings.Count(strOfRC(h, args[0], "ext:count"), strOfRC(h, args[1], "ext:count")))
+	}
+	if name == "ergo_std_str_slice" {
+		let s = strOfRC(h, args[0], "ext:str_slice")
+		let lo = args[1].n
+		let hi = args[2].n
+		if lo < 0 || hi > s.Len() || lo > hi {
+			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+		}
+		return allocStr(h, s[lo:hi])
+	}
+	if name == "ergo_std_str_bytes" {
+		let s = strOfRC(h, args[0], "ext:str_bytes")
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		for i in 0..s.Len() {
+			out = out.Append(rvInt(int(s[i])))
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_append_str" {
+		let a = args[0]
+		let s = strOfRC(h, args[1], "ext:append_str")
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		if a.cell != 0 && checkCellLive(h, a.cell, "ext:append_str") {
+			for i in 0..a.slen {
+				out = out.Append(h.cells[a.cell].elems[i])
+			}
+		}
+		for i in 0..s.Len() {
+			out = out.Append(rvInt(int(s[i])))
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_append_bytes" {
+		let a = args[0]
+		let b = args[1]
+		let elemTy = h.p.Types.Types[resTy].Elem
+		let mut out = []rv{}
+		if a.cell != 0 && checkCellLive(h, a.cell, "ext:append_bytes:a") {
+			for i in 0..a.slen {
+				out = out.Append(h.cells[a.cell].elems[i])
+			}
+		}
+		if b.cell != 0 && checkCellLive(h, b.cell, "ext:append_bytes:b") {
+			for i in 0..b.slen {
+				out = out.Append(h.cells[b.cell].elems[i])
+			}
+		}
+		return allocSlice(h, elemTy, out, false)
+	}
+	if name == "ergo_std_bytes_text" {
+		let bs = args[0]
+		let mut b = strings.NewBuilder()
+		if bs.cell != 0 && checkCellLive(h, bs.cell, "ext:bytes_text") {
+			for i in 0..bs.slen {
+				b.WriteByte(byte(h.cells[bs.cell].elems[i].n))
+			}
+		}
+		return allocStr(h, b.String())
+	}
+	if name == "ergo_std_rune_text" {
+		return allocStr(h, utf8.RuneText(rune(args[0].n)))
+	}
+	Defect{Msg: "nb2 interp: the runtime's " + name + " is not modelled"}
+}
+
+func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
+
+func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
+	let mut out = []rv{}
+	for p in 0..f.Params {
+		if p < f.MutArgs.Len() && f.MutArgs[p] {
+			if counted[p] {
+				if (*lrefs)[p] < 0 {
+					rcErr(h, "mut-out-after-drop local \(p) in \(ctx)")
+				} else if (*lrefs)[p] > 0 {
+					checkValLive(h, f.Locals[p], ls[p], ctx)
+					(*lrefs)[p] = (*lrefs)[p] - 1
+					if (*lrefs)[p] == 0 {
+						(*lrefs)[p] = -1
+					}
+				}
+			}
+			out = out.Append(ls[p])
+		} else {
+			out = out.Append(rvZero())
+		}
+	}
+	out
+}
+
+func writeMutOuts(callee mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
+	for i, x in ins.Xs {
+		if i < callee.MutArgs.Len() && callee.MutArgs[i] && i < muts.Len() {
+			(*ls)[x] = muts[i]
+			if counted[x] {
+				(*lrefs)[x] = 1
+			}
+		}
+	}
+}
+
+func enterRC(h mut rcHeap, f mir.Func, ls mut []rv, counted []bool, lrefs mut []int, ps []int, args []int, ctx string) {
+	let mut vs = []rv{}
+	for a in args {
+		if counted[a] {
+			if (*lrefs)[a] < 0 {
+				rcErr(h, "edge-after-drop local \(a) in \(ctx)")
+			} else if (*lrefs)[a] > 0 {
+				checkValLive(h, f.Locals[a], (*ls)[a], ctx)
+				(*lrefs)[a] = (*lrefs)[a] - 1
+				if (*lrefs)[a] == 0 {
+					(*lrefs)[a] = -1
+				}
+			}
+		}
+		vs = vs.Append((*ls)[a])
+	}
+	for j, p in ps {
+		if counted[p] && (*lrefs)[p] > 0 {
+			rcErr(h, "edge-overwrite live param \(p) in \(ctx)")
+		}
+		(*ls)[p] = vs[j]
+		if counted[p] {
+			(*lrefs)[p] = 1
+		}
+	}
+}
+
+func callRC(h mut rcHeap, fi int, args []rv) rcResult {
+	let f = h.p.Funcs[fi]
+	let tab = h.p.Types
+	let nl = f.Locals.Len()
+	let mut counted = []bool{}
+	let mut ls = []rv{}
+	let mut lrefs = []int{}
+	for i in 0..nl {
+		let ty = f.Locals[i]
+		let c = ty >= 0 && ty < tab.Types.Len() && tab.Types[ty].Desc.Drop
+		counted = counted.Append(c)
+		if i < args.Len() {
+			ls = ls.Append(args[i])
+			lrefs = lrefs.Append(if c { 1 } else { 0 })
+		} else {
+			ls = ls.Append(zeroRV(tab, ty))
+			lrefs = lrefs.Append(0)
+		}
+	}
+
+	let mut pc = 0
+	for pc < f.Code.Len() {
+		h.steps = h.steps - 1
+		if h.steps < 0 {
+			return rcDefect("nb2 interp: step budget spent")
+		}
+		let ins = f.Code[pc]
+		let at = pc
+		pc = pc + 1
+		let op = ins.Op
+		let ctx = "\(f.Name)@\(at)"
+
+		if op == mir.OLabel {
+			continue
+		}
+		if op == mir.OZero {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = zeroRV(tab, f.Locals[ins.D])
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.ODup {
+			let a = ins.A
+			if a >= 0 && a < nl && counted[a] {
+				if lrefs[a] < 0 {
+					rcErr(h, "dup-after-drop local \(a) in \(ctx)")
+				} else if lrefs[a] > 0 {
+					let _ = dupVal(h, f.Locals[a], ls[a], ctx)
+					lrefs[a] = lrefs[a] + 1
+				}
+			}
+			continue
+		}
+		if op == mir.ODrop {
+			let a = ins.A
+			if a >= 0 && a < nl && counted[a] {
+				if lrefs[a] < 0 {
+					rcErr(h, "double-drop local \(a) in \(ctx)")
+				} else if lrefs[a] > 0 {
+					dropVal(h, f.Locals[a], ls[a], ctx)
+					lrefs[a] = lrefs[a] - 1
+					if lrefs[a] == 0 {
+						lrefs[a] = -1
+					}
+				}
+			}
+			continue
+		}
+		if op == mir.OShare {
+			let a = ins.A
+			if a >= 0 && a < nl && counted[a] {
+				if lrefs[a] < 0 {
+					rcErr(h, "share-after-drop local \(a) in \(ctx)")
+				} else {
+					shareVal(h, f.Locals[a], ls[a], ctx)
+				}
+			}
+			continue
+		}
+		if op == mir.OIsUnique {
+			let a = ins.A
+			if a >= 0 && a < nl && counted[a] && lrefs[a] < 0 {
+				rcErr(h, "isunique-after-drop local \(a) in \(ctx)")
+			}
+			ls[ins.D] = rvBool(a >= 0 && a < nl && isUniqueCell(*h, ls[a].cell))
+			continue
+		}
+
+		if op == mir.OConst {
+			let k = tab.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if k == mir.KFloat { rv{..rvZero(), f: ins.F} } else { rvInt(ins.K) }
+			continue
+		}
+		if op == mir.OStr {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocStr(h, h.p.Strs[ins.A])
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMove {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "move-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let val = ls[ins.A]
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = val
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OBin {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 { rcErr(h, "use-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
+			}
+			let r = binaryRC(h, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
+			case Defect as d:
+				return rcDefect(d.Msg)
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			let dk = tab.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(tab, f.Locals[ins.D], r.n)) } else { r }
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OUn {
+			let x = ls[ins.A]
+			let ty = f.Locals[ins.D]
+			ls[ins.D] = if ins.C == mir.UNot {
+				rvBool(x.n == 0)
+			} else if tab.Types[ty].Kind == mir.KFloat {
+				rv{..rvZero(), f: -x.f}
+			} else if ins.C == mir.UNeg {
+				rvInt(wrap(tab, ty, 0-x.n))
+			} else {
+				rvInt(wrap(tab, ty, x.n^-1))
+			}
+			continue
+		}
+		if op == mir.OConv {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let res = convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OCall {
+			let mut vs = []rv{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "call-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, ins.A, vs)
+			if r.kind == RDefect {
+				return r
+			}
+			writeMutOuts(h.p.Funcs[ins.A], ins, &ls, counted, &lrefs, r.muts)
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
+			}
+			continue
+		}
+		if op == mir.OExt {
+			let mut vs = []rv{}
+			let mut tys = []int{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 { rcErr(h, "ext-arg-after-drop local \(x) in \(ctx)") } else { checkValLive(h, f.Locals[x], ls[x], ctx) }
+				}
+				vs = vs.Append(ls[x])
+				tys = tys.Append(f.Locals[x])
+			}
+			let resTy = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
+			let r = externalRC(h, ins.S, vs, tys, resTy) catch {
+			case Defect as d:
+				return rcDefect(d.Msg)
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			continue
+		}
+		if op == mir.ORec {
+			let mut xs = []rv{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "rec-field-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				xs = xs.Append(ls[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = rv{..rvZero(), xs: xs}
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OField {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "field-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let fv = dupVal(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = fv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSetField {
+			if ins.C >= 0 {
+				if counted[ins.C] {
+					if lrefs[ins.C] < 0 {
+						rcErr(h, "setfield-after-drop local \(ins.C) in \(ctx)")
+					} else if lrefs[ins.C] > 0 {
+						checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
+						lrefs[ins.C] = lrefs[ins.C] - 1
+						if lrefs[ins.C] == 0 {
+							lrefs[ins.C] = -1
+						}
+					}
+				}
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 {
+						rcErr(h, "setfield-val-after-drop local \(ins.A) in \(ctx)")
+					} else if lrefs[ins.A] > 0 {
+						checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+						lrefs[ins.A] = lrefs[ins.A] - 1
+						if lrefs[ins.A] == 0 {
+							lrefs[ins.A] = -1
+						}
+					}
+				}
+				let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
+				let mut r = ls[ins.C]
+				if r.xs.Len() == 0 {
+					r = zeroRV(tab, f.Locals[ins.C])
+				}
+				dropVal(h, fty, r.xs[ins.B], ctx)
+				let mut fxs = slices.Clone(r.xs)
+				fxs[ins.B] = ls[ins.A]
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = rv{..r, xs: fxs}
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
+			if counted[ins.D] {
+				if lrefs[ins.D] < 0 { rcErr(h, "setfield-after-drop local \(ins.D) in \(ctx)") } else { checkValLive(h, f.Locals[ins.D], ls[ins.D], ctx) }
+			}
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "setfield-val-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
+			let r = ls[ins.D]
+			dropVal(h, fty, r.xs[ins.B], ctx)
+			let mut fxs = slices.Clone(r.xs)
+			fxs[ins.B] = ls[ins.A]
+			ls[ins.D] = rv{..r, xs: fxs}
+			continue
+		}
+		if op == mir.OVariant {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "variant-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let pay = ls[ins.A]
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = rv{..rvZero(), n: ins.B, xs: []rv{pay}}
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OTag {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "tag-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			ls[ins.D] = rvInt(ls[ins.A].n)
+			continue
+		}
+		if op == mir.OPayload {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "payload-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let pv = dupVal(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = pv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSlice {
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut xs = []rv{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "slice-elem-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				xs = xs.Append(ls[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocSlice(h, elemTy, xs, false)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OIndex {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "index-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let x = ls[ins.A]
+			let i = ls[ins.B].n
+			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			if isStr {
+				let s = strOfRC(h, x, ctx)
+				if i < 0 || i >= s.Len() {
+					return rcDefect(indexDefect(i, s.Len()))
+				}
+				ls[ins.D] = rvInt(int(s[i]))
+			} else {
+				if i < 0 || i >= x.slen {
+					return rcDefect(indexDefect(i, x.slen))
+				}
+				let ev = dupVal(h, f.Locals[ins.D], h.cells[x.cell].elems[i], ctx)
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = ev
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			continue
+		}
+		if op == mir.OSetIndex {
+			if ins.C >= 0 {
+				if counted[ins.C] {
+					if lrefs[ins.C] < 0 {
+						rcErr(h, "setindex-after-drop local \(ins.C) in \(ctx)")
+					} else if lrefs[ins.C] > 0 {
+						checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
+						lrefs[ins.C] = lrefs[ins.C] - 1
+						if lrefs[ins.C] == 0 {
+							lrefs[ins.C] = -1
+						}
+					}
+				}
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 {
+						rcErr(h, "setindex-val-after-drop local \(ins.A) in \(ctx)")
+					} else if lrefs[ins.A] > 0 {
+						checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+						lrefs[ins.A] = lrefs[ins.A] - 1
+						if lrefs[ins.A] == 0 {
+							lrefs[ins.A] = -1
+						}
+					}
+				}
+				let elemTy = tab.Types[f.Locals[ins.D]].Elem
+				let ns = sliceSetIndexRC(h, ls[ins.C], elemTy, ls[ins.B].n, ls[ins.A], ctx) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = ns
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
+			if counted[ins.D] {
+				if lrefs[ins.D] < 0 { rcErr(h, "setindex-after-drop local \(ins.D) in \(ctx)") } else { checkValLive(h, f.Locals[ins.D], ls[ins.D], ctx) }
+			}
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "setindex-val-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let ns = sliceSetIndexRC(h, ls[ins.D], elemTy, ls[ins.B].n, ls[ins.A], ctx) catch {
+			case Defect as d:
+				return rcDefect(d.Msg)
+			}
+			ls[ins.D] = ns
+			continue
+		}
+		if op == mir.OLen {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "len-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let x = ls[ins.A]
+			let ak = tab.Types[f.Locals[ins.A]].Kind
+			if ak == mir.KString {
+				ls[ins.D] = rvInt(strOfRC(h, x, ctx).Len())
+			} else if ak == mir.KMap {
+				let mut n = 0
+				if x.cell != 0 && checkCellLive(h, x.cell, ctx) {
+					for e in h.cells[x.cell].entries {
+						if e.live {
+							n = n + 1
+						}
+					}
+				}
+				ls[ins.D] = rvInt(n)
+			} else {
+				ls[ins.D] = rvInt(x.slen)
+			}
+			continue
+		}
+		if op == mir.OAppend {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "append-slice-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "append-elem-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
+					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
+					lrefs[ins.B] = lrefs[ins.B] - 1
+					if lrefs[ins.B] == 0 {
+						lrefs[ins.B] = -1
+					}
+				}
+			}
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let res = sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSub {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "sub-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let x = ls[ins.A]
+			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			if isStr {
+				let s = strOfRC(h, x, ctx)
+				let n = s.Len()
+				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
+				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
+				if lo < 0 || hi > n || lo > hi {
+					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+				}
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = allocStr(h, s[lo:hi])
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			} else {
+				let n = x.slen
+				let lo = if ins.B >= 0 { ls[ins.B].n } else { 0 }
+				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
+				if lo < 0 || hi > n || lo > hi {
+					return rcDefect("panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(n)")
+				}
+				let mut res = rvZero()
+				if lo == hi {
+					res = rvZero()
+				} else if lo == 0 {
+					dupCell(h, x.cell, ctx)
+					res = rv{..rvZero(), cell: x.cell, slen: hi}
+				} else {
+					let elemTy = tab.Types[f.Locals[ins.D]].Elem
+					let mut elems = []rv{}
+					for i in lo..hi {
+						elems = elems.Append(dupVal(h, elemTy, h.cells[x.cell].elems[i], ctx))
+					}
+					res = allocSlice(h, elemTy, elems, false)
+				}
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = res
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			continue
+		}
+		if op == mir.OJump {
+			if f.SSA {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.A], f.EdgeA[at], ctx)
+			}
+			pc = h.labels[fi][ins.A]
+			continue
+		}
+		if op == mir.OBranch {
+			let yes = ls[ins.A].n != 0
+			if f.SSA {
+				if yes {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeA[at], ctx)
+				} else {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.C], f.EdgeB[at], ctx)
+				}
+			}
+			pc = if yes { h.labels[fi][ins.B] } else { h.labels[fi][ins.C] }
+			continue
+		}
+		if op == mir.ORet {
+			let mut retV = rvZero()
+			if ins.A >= 0 {
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 {
+						rcErr(h, "ret-after-drop local \(ins.A) in \(ctx)")
+					} else if lrefs[ins.A] > 0 {
+						checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+						lrefs[ins.A] = lrefs[ins.A] - 1
+						if lrefs[ins.A] == 0 {
+							lrefs[ins.A] = -1
+						}
+					}
+				}
+				retV = ls[ins.A]
+			}
+			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			for i in 0..nl {
+				if counted[i] && lrefs[i] > 0 {
+					rcErr(h, "unreleased local \(i) at return in \(ctx)")
+				}
+			}
+			return rcResult{kind: RValue, v: retV, fail: -1, msg: "", muts: muts}
+		}
+		if op == mir.OFail {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "fail-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let failV = ls[ins.A]
+			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			for i in 0..nl {
+				if counted[i] && lrefs[i] > 0 {
+					rcErr(h, "unreleased local \(i) at fail in \(ctx)")
+				}
+			}
+			return rcResult{kind: RFail, v: failV, fail: ins.B, msg: "", muts: muts}
+		}
+		if op == mir.ODefect {
+			return rcDefect(h.p.Strs[ins.A])
+		}
+		if op == mir.OFuncRef {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = rvInt(ins.A)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OCallValue {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "callvalue-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let target = ls[ins.A].n
+			let mut vs = []rv{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "callvalue-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, target, vs)
+			if r.kind != RValue {
+				return r
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			continue
+		}
+
+		// --- SEQ / Map ops ---
+		if op == mir.OMapLit {
+			let mt = tab.Types[f.Locals[ins.D]]
+			let mut m = rvZero()
+			let mut i = 0
+			for i+1 < ins.Xs.Len() {
+				let kx = ins.Xs[i]
+				let vx = ins.Xs[i+1]
+				if counted[kx] {
+					if lrefs[kx] < 0 {
+						rcErr(h, "maplit-key-after-drop local \(kx) in \(ctx)")
+					} else if lrefs[kx] > 0 {
+						checkValLive(h, f.Locals[kx], ls[kx], ctx)
+						lrefs[kx] = lrefs[kx] - 1
+						if lrefs[kx] == 0 { lrefs[kx] = -1 }
+					}
+				}
+				if counted[vx] {
+					if lrefs[vx] < 0 {
+						rcErr(h, "maplit-val-after-drop local \(vx) in \(ctx)")
+					} else if lrefs[vx] > 0 {
+						checkValLive(h, f.Locals[vx], ls[vx], ctx)
+						lrefs[vx] = lrefs[vx] - 1
+						if lrefs[vx] == 0 { lrefs[vx] = -1 }
+					}
+				}
+				m = mapPutRC(h, m, mt.Elem, mt.Value, ls[kx], ls[vx], ctx)
+				i = i + 2
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = m
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMapHas {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "maphas-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 { rcErr(h, "maphas-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
+			}
+			let mt = tab.Types[f.Locals[ins.A]]
+			let m = ls[ins.A]
+			let mut has = false
+			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
+				for e in h.cells[m.cell].entries {
+					if e.live && deepEqRC(h, mt.Elem, e.k, ls[ins.B]) {
+						has = true
+						break
+					}
+				}
+			}
+			ls[ins.D] = rvBool(has)
+			continue
+		}
+		if op == mir.OMapGet {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "mapget-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 { rcErr(h, "mapget-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
+			}
+			let mt = tab.Types[f.Locals[ins.A]]
+			let m = ls[ins.A]
+			let mut got = zeroRV(tab, f.Locals[ins.D])
+			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
+				for e in h.cells[m.cell].entries {
+					if e.live && deepEqRC(h, mt.Elem, e.k, ls[ins.B]) {
+						got = dupVal(h, mt.Value, e.v, ctx)
+						break
+					}
+				}
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = got
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMapPut {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "mapput-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "mapput-key-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
+					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
+					lrefs[ins.B] = lrefs[ins.B] - 1
+					if lrefs[ins.B] == 0 { lrefs[ins.B] = -1 }
+				}
+			}
+			if counted[ins.C] {
+				if lrefs[ins.C] < 0 {
+					rcErr(h, "mapput-val-after-drop local \(ins.C) in \(ctx)")
+				} else if lrefs[ins.C] > 0 {
+					checkValLive(h, f.Locals[ins.C], ls[ins.C], ctx)
+					lrefs[ins.C] = lrefs[ins.C] - 1
+					if lrefs[ins.C] == 0 { lrefs[ins.C] = -1 }
+				}
+			}
+			let mt = tab.Types[f.Locals[ins.D]]
+			let res = mapPutRC(h, ls[ins.A], mt.Elem, mt.Value, ls[ins.B], ls[ins.C], ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMapDelete {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "mapdel-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 { rcErr(h, "mapdel-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
+			}
+			let mt = tab.Types[f.Locals[ins.D]]
+			let res = mapDeleteRC(h, ls[ins.A], mt.Elem, mt.Value, ls[ins.B], ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMapNext {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "mapnext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let m = ls[ins.A]
+			let i = ls[ins.B].n
+			let start = if i < 0 { 0 } else { i }
+			let mut found = -1
+			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
+				let es = h.cells[m.cell].entries
+				let mut j = start
+				for j < es.Len() {
+					if es[j].live {
+						found = j
+						break
+					}
+					j = j + 1
+				}
+			}
+			ls[ins.D] = rvInt(found)
+			continue
+		}
+		if op == mir.OMapKeyAt {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "mapkeyat-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let m = ls[ins.A]
+			let i = ls[ins.B].n
+			if m.cell == 0 || !checkCellLive(h, m.cell, ctx) || i < 0 || i >= h.cells[m.cell].entries.Len() || !h.cells[m.cell].entries[i].live {
+				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { h.cells[m.cell].entries.Len() }))
+			}
+			let kv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[i].k, ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = kv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OMapValAt {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "mapvalat-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let m = ls[ins.A]
+			let i = ls[ins.B].n
+			if m.cell == 0 || !checkCellLive(h, m.cell, ctx) || i < 0 || i >= h.cells[m.cell].entries.Len() || !h.cells[m.cell].entries[i].live {
+				return rcDefect(indexDefect(i, if m.cell == 0 { 0 } else { h.cells[m.cell].entries.Len() }))
+			}
+			let vv = dupVal(h, f.Locals[ins.D], h.cells[m.cell].entries[i].v, ctx)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = vv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSliceRepeat {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "repeat-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let s = ls[ins.A]
+			let n = ls[ins.B].n
+			if n < 0 {
+				return rcDefect("panic: slices.Repeat: count cannot be negative")
+			}
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut out = []rv{}
+			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
+				for _ in 0..n {
+					for i in 0..s.slen {
+						out = out.Append(dupVal(h, elemTy, h.cells[s.cell].elems[i], ctx))
+					}
+				}
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocSlice(h, elemTy, out, false)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSliceClone {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let s = ls[ins.A]
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut out = []rv{}
+			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
+				for i in 0..s.slen {
+					out = out.Append(dupVal(h, elemTy, h.cells[s.cell].elems[i], ctx))
+				}
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocSlice(h, elemTy, out, false)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSliceMake {
+			let n = ls[ins.A].n
+			if n < 0 {
+				return rcDefect("panic: runtime error: makeslice: cap out of range")
+			}
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocSlice(h, elemTy, []rv{}, n > 0)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSliceTakeAt {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "takeat-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			let s = ls[ins.A]
+			let i = ls[ins.B].n
+			if i < 0 || i >= s.slen {
+				return rcDefect(indexDefect(i, s.slen))
+			}
+			let elemTy = tab.Types[f.Locals[ins.A]].Elem
+			let mut elem = rvZero()
+			let mut restElems = []rv{}
+			if isUniqueCell(*h, s.cell) {
+				let c = h.cells[s.cell]
+				elem = c.elems[i]
+				for j in 0..s.slen {
+					if j != i {
+						restElems = restElems.Append(c.elems[j])
+					}
+				}
+				for j in s.slen..c.elems.Len() {
+					dropVal(h, elemTy, c.elems[j], ctx)
+				}
+				h.cells[s.cell] = rcCell{..c, rc: 0, freed: true}
+				h.live = h.live - 1
+				h.drops = h.drops + 1
+			} else {
+				let c = h.cells[s.cell]
+				elem = dupVal(h, elemTy, c.elems[i], ctx)
+				for j in 0..s.slen {
+					if j != i {
+						restElems = restElems.Append(dupVal(h, elemTy, c.elems[j], ctx))
+					}
+				}
+				dropCell(h, s.cell, ctx)
+			}
+			let rest = allocSlice(h, elemTy, restElems, false)
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = rv{..rvZero(), xs: []rv{elem, rest}}
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OStringBytes {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "strbytes-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let s = strOfRC(h, ls[ins.A], ctx)
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut out = []rv{}
+			for i in 0..s.Len() {
+				out = out.Append(rvInt(int(s[i])))
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocSlice(h, elemTy, out, false)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OBytesText {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let bs = ls[ins.A]
+			let mut raw = []uint8{}
+			if bs.cell != 0 && checkCellLive(h, bs.cell, ctx) {
+				for i in 0..bs.slen {
+					raw = raw.Append(uint8(h.cells[bs.cell].elems[i].n))
+				}
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocStr(h, raw.Text())
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OBytesAppendStr {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "appendstr-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 { rcErr(h, "appendstr-src-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
+			}
+			let a = ls[ins.A]
+			let s = strOfRC(h, ls[ins.B], ctx)
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut res = a
+			if s.Len() > 0 {
+				if a.cell != 0 && isUniqueCell(*h, a.cell) {
+					h.inPlace = h.inPlace + 1
+					let c = h.cells[a.cell]
+					let mut next = slices.Clone(c.elems[0:a.slen])
+					for i in 0..s.Len() {
+						next = next.Append(rvInt(int(s[i])))
+					}
+					h.cells[a.cell] = rcCell{..c, elems: next}
+					res = rv{..rvZero(), cell: a.cell, slen: next.Len()}
+				} else {
+					let mut next = []rv{}
+					if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
+						for i in 0..a.slen {
+							next = next.Append(h.cells[a.cell].elems[i])
+						}
+					}
+					for i in 0..s.Len() {
+						next = next.Append(rvInt(int(s[i])))
+					}
+					if a.cell != 0 {
+						dropCell(h, a.cell, ctx)
+					}
+					res = allocSlice(h, elemTy, next, false)
+				}
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OBytesAppendFrom {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "appendfrom-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			let a = ls[ins.A]
+			let start = ls[ins.B].n
+			let n = ls[ins.C].n
+			if n < 0 || start < 0 || start > a.slen || (start == a.slen && n > 0) {
+				return rcDefect("panic: runtime error: slice bounds out of range")
+			}
+			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let mut out = []rv{}
+			if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
+				for i in 0..a.slen {
+					out = out.Append(h.cells[a.cell].elems[i])
+				}
+			}
+			if n > 0 {
+				if start+n <= out.Len() {
+					out = out.Concat(out[start : start+n])
+				} else {
+					let mut rem = n
+					for rem > 0 && start < out.Len() {
+						let avail = out.Len() - start
+						let k = if rem < avail { rem } else { avail }
+						out = out.Concat(out[start : start+k])
+						rem = rem - k
+					}
+				}
+			}
+			let mut res = rvZero()
+			if a.cell != 0 && isUniqueCell(*h, a.cell) {
+				h.inPlace = h.inPlace + 1
+				let c = h.cells[a.cell]
+				h.cells[a.cell] = rcCell{..c, elems: out}
+				res = rv{..rvZero(), cell: a.cell, slen: out.Len()}
+			} else {
+				if a.cell != 0 {
+					dropCell(h, a.cell, ctx)
+				}
+				res = allocSlice(h, elemTy, out, false)
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = res
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSliceGrow {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "grow-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
+			}
+			if ls[ins.B].n < 0 {
+				return rcDefect("panic: strings.Builder.Grow: negative count")
+			}
+			let val = ls[ins.A]
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = val
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OClosure {
+			let mut caps = []rv{}
+			let mut capTys = []int{}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "closure-cap-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				caps = caps.Append(ls[x])
+				capTys = capTys.Append(f.Locals[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocClosure(h, ins.A, capTys, caps)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OCallClo {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "callclo-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let c = ls[ins.A]
+			let mut vs = []rv{}
+			if c.cell != 0 && checkCellLive(h, c.cell, ctx) {
+				let cc = h.cells[c.cell]
+				for i, e in cc.elems {
+					vs = vs.Append(dupVal(h, cc.capTys[i], e, ctx))
+				}
+			}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "callclo-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, c.n, vs)
+			if r.kind == RDefect {
+				return r
+			}
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
+			}
+			continue
+		}
+		if op == mir.OIfaceMake {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "ifacemake-val-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			}
+			let mut elems = []rv{ls[ins.A]}
+			let mut capTys = []int{f.Locals[ins.A]}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "ifacemake-fn-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				elems = elems.Append(ls[x])
+				capTys = capTys.Append(f.Locals[x])
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = allocIface(h, f.Locals[ins.A], capTys, elems)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OIfaceIs {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifaceis-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			ls[ins.D] = rvBool(ls[ins.A].n == ins.K)
+			continue
+		}
+		if op == mir.OIfaceData {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifacedata-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			let mut dv = zeroRV(tab, f.Locals[ins.D])
+			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
+				dv = dupVal(h, f.Locals[ins.D], h.cells[v.cell].elems[0], ctx)
+			}
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = dv
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OIfaceCall {
+			if counted[ins.A] {
+				if lrefs[ins.A] < 0 { rcErr(h, "ifacecall-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			let v = ls[ins.A]
+			let ops = tab.Types[f.Locals[ins.A]].Fields
+			let mut methodIdx = -1
+			for k, mOp in ops {
+				if mOp.Name == ins.S {
+					methodIdx = k
+					break
+				}
+			}
+			if methodIdx < 0 {
+				return rcDefect("nb2 interp: no operation \(ins.S)")
+			}
+			let mut fnIdx = -1
+			let mut vs = []rv{}
+			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
+				let cc = h.cells[v.cell]
+				fnIdx = cc.elems[methodIdx+1].n
+				vs = vs.Append(dupVal(h, cc.elemTy, cc.elems[0], ctx))
+			}
+			for x in ins.Xs {
+				if counted[x] {
+					if lrefs[x] < 0 {
+						rcErr(h, "ifacecall-arg-after-drop local \(x) in \(ctx)")
+					} else if lrefs[x] > 0 {
+						checkValLive(h, f.Locals[x], ls[x], ctx)
+						lrefs[x] = lrefs[x] - 1
+						if lrefs[x] == 0 {
+							lrefs[x] = -1
+						}
+					}
+				}
+				vs = vs.Append(ls[x])
+			}
+			let r = callRC(h, fnIdx, vs)
+			if r.kind == RDefect {
+				return r
+			}
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			if f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
+			}
+			continue
+		}
+		return rcDefect("nb2 interp rc: unknown op \(op)")
+	}
+	let muts = collectMutOuts(h, f, ls, counted, &lrefs, f.Name)
+	for i in 0..nl {
+		if counted[i] && lrefs[i] > 0 {
+			rcErr(h, "unreleased local \(i) at end of \(f.Name)")
+		}
+	}
+	rcResult{kind: RValue, v: rvZero(), fail: -1, msg: "", muts: muts}
+}
+
+// CallChecked runs function fi of post-RC program p with explicit reference
+// counting, tracking live heap cells and checking for leaks, double-drops
+// and use-after-drop.
+func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
+	let mut h = newRCHeap(p, steps)
+	let f = p.Funcs[fi]
+	let mut rargs = []rv{}
+	for i, a in args {
+		rargs = rargs.Append(toRV(&h, f.Locals[i], a))
+	}
+	let r = callRC(&h, fi, rargs)
+	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg}
+	if r.kind == RValue {
+		if f.Result != mir.TUnit {
+			res = Result{..res, V: fromRV(&h, f.Result, r.v)}
+			dropVal(&h, f.Result, r.v, "entry:ret")
+		}
+	} else if r.kind == RFail {
+		let fty = f.Fails[r.fail]
+		res = Result{..res, V: fromRV(&h, fty, r.v)}
+		dropVal(&h, fty, r.v, "entry:fail")
+	}
+	for pIdx in 0..r.muts.Len() {
+		if pIdx < f.MutArgs.Len() && f.MutArgs[pIdx] {
+			dropVal(&h, f.Locals[pIdx], r.muts[pIdx], "entry:mutout")
+		}
+	}
+	let stats = RCStats{
+		LiveCells:   h.live,
+		PeakCells:   h.peak,
+		TotalAllocs: h.allocs,
+		TotalDups:   h.dups,
+		TotalDrops:  h.drops,
+		InPlace:     h.inPlace,
+		Errors:      h.errors,
+	}
+	(res, h.out.String(), stats)
+}
+
+// CheckRC runs post-RC program p's entry on args and returns "" when its
+// result and stdout equal (want, wantOut), no RC error occurred, and
+// non-defect runs end with 0 live heap cells.
+func CheckRC(p mir.Program, args []V, want Result, wantOut string) string {
+	let (got, gotOut, stats) = CallChecked(p, p.Entry, args, 100000000)
+	if stats.Errors.Len() > 0 {
+		return "rc: " + strings.Join(stats.Errors, "; ")
+	}
+	if got.Kind != want.Kind {
+		return "kind mismatch: rc=\(got.Kind) plain=\(want.Kind) msg=\(got.Msg)"
+	}
+	if gotOut != wantOut {
+		return "stdout mismatch: rc=\(gotOut) plain=\(wantOut)"
+	}
+	if got.Kind == RValue && !deepEq(got.V, want.V) {
+		return "value mismatch: rc=\(got.V.N)/\(got.V.S) plain=\(want.V.N)/\(want.V.S)"
+	}
+	if got.Kind == RFail && (got.Fail != want.Fail || !deepEq(got.V, want.V)) {
+		return "fail mismatch: rc=\(got.Fail) plain=\(want.Fail)"
+	}
+	if got.Kind == RDefect && got.Msg != want.Msg {
+		return "defect mismatch: rc=\(got.Msg) plain=\(want.Msg)"
+	}
+	if got.Kind != RDefect && stats.LiveCells != 0 {
+		return "leak: \(stats.LiveCells) live cells (allocs=\(stats.TotalAllocs) drops=\(stats.TotalDrops))"
+	}
+	""
+}
+
 // MapOpsPreserveOrderAndValueSemantics: map put keeps an overwritten key's
 // place, re-putting a deleted key moves it last, and mutating a copy leaves
 // the original map untouched.
@@ -210,7 +2697,7 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		Locals: []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool},
 		Result: mir.TInt,
 		Fails:  []int{},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 10, F: 0.0, Xs: []int{}, S: ""},
@@ -233,12 +2720,12 @@ law MapOpsPreserveOrderAndValueSemantics() {
 			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 10, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{},
-		SSA: false,
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -259,7 +2746,7 @@ law SeqOpsMatchSemantics() {
 		Locals: []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt},
 		Result: mir.TInt,
 		Fails:  []int{},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStringBytes, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
@@ -278,12 +2765,12 @@ law SeqOpsMatchSemantics() {
 			mir.Ins{Op: mir.OBin, D: 14, A: 13, B: 7, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{},
-		SSA: false,
+		Labels:      0,
+		MutArgs:     []bool{},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
 	let r = Call(&m, 0, []V{})

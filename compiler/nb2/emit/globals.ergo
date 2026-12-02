@@ -1,0 +1,219 @@
+import compiler/objfmt
+
+// GSecRodata places a read-only global (constants, embed.File bytes) in .rodata.
+let GSecRodata uint8 = uint8(0)
+
+// GSecData places an initialized writable global in .data.
+let GSecData uint8 = uint8(1)
+
+// GSecBss places a zero-initialized writable global in .bss.
+let GSecBss uint8 = uint8(2)
+
+// GlobalSpec describes one package-level global to place in the object and
+// initialize before entry: its symbol name, section, byte size and alignment,
+// static initial bytes (for .rodata/.data), dependency indices, and optional
+// initializer function index (-1 when statically initialized).
+type GlobalSpec {
+	Name     string,
+	Sec      uint8,
+	Size     int,
+	Align    int,
+	Init     []byte,
+	Deps     []int,
+	InitFunc int,
+}
+
+// GlobalCycle is a cyclic dependency among global initializers.
+type GlobalCycle { Index int, Name string }
+
+func isPow2Int(a int) bool { a > 0 && (a&(a-1)) == 0 }
+
+// GlobalInitOrder returns a deterministic topological initialization order for
+// specs: every dependency in specs[i].Deps appears before i, independent
+// globals preserve declaration order, and a cycle fails with GlobalCycle.
+func GlobalInitOrder(specs []GlobalSpec) []int fails GlobalCycle {
+	let n = specs.Len()
+	let mut indeg = []int{}
+	let mut rev = [][]int{}
+	for _ in 0..n {
+		indeg = indeg.Append(0)
+		rev = rev.Append([]int{})
+	}
+	for i, g in specs {
+		for d in g.Deps {
+			if d < 0 || d >= n {
+				continue
+			}
+			indeg[i] = indeg[i] + 1
+			rev[d] = rev[d].Append(i)
+		}
+	}
+	let mut done = []bool{}
+	for _ in 0..n {
+		done = done.Append(false)
+	}
+	let mut order = []int{}
+	for order.Len() < n {
+		let mut pick = -1
+		for i in 0..n {
+			if !done[i] && indeg[i] == 0 {
+				pick = i
+				break
+			}
+		}
+		if pick < 0 {
+			for i in 0..n {
+				if !done[i] {
+					return GlobalCycle{Index: i, Name: specs[i].Name}
+				}
+			}
+		}
+		done[pick] = true
+		order = order.Append(pick)
+		for dep in rev[pick] {
+			indeg[dep] = indeg[dep] - 1
+		}
+	}
+	order
+}
+
+// PlaceGlobals places each spec in .rodata, .data or .bss of o at its
+// alignment and returns the parallel symbol IDs.
+func PlaceGlobals(o mut objfmt.Object, specs []GlobalSpec) []uint32 fails NotEmitted {
+	let mut syms = []uint32{}
+	for g in specs {
+		let align = if g.Align <= 0 { 1 } else { g.Align }
+		if g.Size < 0 || !isPow2Int(align) {
+			return NotEmitted{Func: "<globals>", Op: "global", Why: "invalid size \(g.Size) or alignment \(align) for \(g.Name)"}
+		}
+		if g.Sec == GSecBss {
+			let off = o.AllocBss(uint64(g.Size), uint32(align))
+			let sym = o.AddSym(objfmt.SymSpec{Name: g.Name, Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecBss, Value: off, Size: uint64(g.Size)})
+			syms = syms.Append(sym)
+			continue
+		}
+		if g.Init.Len() > g.Size {
+			return NotEmitted{Func: "<globals>", Op: "global", Why: "init bytes (\(g.Init.Len())) exceed size (\(g.Size)) for \(g.Name)"}
+		}
+		let mut raw = g.Init
+		for raw.Len() < g.Size {
+			raw = raw.Append(byte(0))
+		}
+		if g.Sec == GSecRodata {
+			let off = o.AppendRodataBytes(raw, uint32(align))
+			syms = syms.Append(o.AddLocalRodata(g.Name, uint64(off), uint64(g.Size)))
+		} else if g.Sec == GSecData {
+			let off = o.AppendDataBytes(raw, uint32(align))
+			syms = syms.Append(o.AddLocalData(g.Name, uint64(off), uint64(g.Size)))
+		} else {
+			return NotEmitted{Func: "<globals>", Op: "global", Why: "unknown section \(g.Sec) for \(g.Name)"}
+		}
+	}
+	syms
+}
+
+// EmitGlobalAddr writes the address of global symbol sym into local dst.
+func EmitGlobalAddr[E objfmt.Emitter](c Ctx, e mut E, dst int, sym uint32) {
+	let t = scratch(c, 0)
+	e.AddrSym(t, sym, uint64(0))
+	storeFrom(c, e, dst, 0, t, 8)
+}
+
+// EmitGlobalLoad copies size bytes from global symbol sym into local dst.
+func EmitGlobalLoad[E objfmt.Emitter](c Ctx, e mut E, dst int, sym uint32, size int) {
+	if size <= 0 {
+		return
+	}
+	let addr = c.regs.args[0]
+	let t = scratch(c, 0)
+	e.AddrSym(addr, sym, uint64(0))
+	let mut off = 0
+	for off < size {
+		let w = chunk(size - off)
+		e.Load(t, addr, off, w, false)
+		storeFrom(c, e, dst, off, t, w)
+		off = off + w
+	}
+}
+
+// EmitGlobalStore copies size bytes from local src into global symbol sym.
+func EmitGlobalStore[E objfmt.Emitter](c Ctx, e mut E, sym uint32, src int, size int) {
+	if size <= 0 {
+		return
+	}
+	let addr = c.regs.args[0]
+	let t = scratch(c, 0)
+	e.AddrSym(addr, sym, uint64(0))
+	let mut off = 0
+	for off < size {
+		let w = chunk(size - off)
+		loadTo(c, e, t, src, off, w, false)
+		e.Store(t, addr, off, w)
+		off = off + w
+	}
+}
+
+// EmitGlobalInitCalls emits calls to each global's initializer function in
+// dependency order.
+func EmitGlobalInitCalls[E objfmt.Emitter](e mut E, order []int, specs []GlobalSpec, fnSyms []uint32) {
+	for i in order {
+		let fi = specs[i].InitFunc
+		if fi >= 0 {
+			e.Call(fnSyms[fi])
+		}
+	}
+}
+
+// GlobalInitOrderRespectsDeps: topological sort places every dependency before
+// its dependent (including out-of-order cross-package chains) and refuses cycles.
+law GlobalInitOrderRespectsDeps() {
+	// 0: conf.Total (deps 1, 2), 1: conf.Table (dep 2), 2: conf.Base (),
+	// 3: prog.Offset (deps 0, 4), 4: prog.Local (deps 1, 2).
+	let specs = []GlobalSpec{
+		GlobalSpec{Name: "conf.Total", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{1, 2}, InitFunc: 0},
+		GlobalSpec{Name: "conf.Table", Sec: GSecBss, Size: 24, Align: 8, Init: []byte{}, Deps: []int{2}, InitFunc: 1},
+		GlobalSpec{Name: "conf.Base", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{}, InitFunc: 2},
+		GlobalSpec{Name: "prog.Offset", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{0, 4}, InitFunc: 3},
+		GlobalSpec{Name: "prog.Local", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{1, 2}, InitFunc: 4},
+	}
+	let ord = GlobalInitOrder(specs) catch {
+	case GlobalCycle:
+		return false
+	}
+	let mut pos = []int{0, 0, 0, 0, 0}
+	for rank, idx in ord {
+		pos[idx] = rank
+	}
+	let depsOk = pos[2] < pos[1] && pos[1] < pos[0] && pos[2] < pos[0] && pos[0] < pos[3] && pos[4] < pos[3] && pos[1] < pos[4]
+	let cyc = []GlobalSpec{
+		GlobalSpec{Name: "a", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{1}, InitFunc: -1},
+		GlobalSpec{Name: "b", Sec: GSecBss, Size: 8, Align: 8, Init: []byte{}, Deps: []int{0}, InitFunc: -1},
+	}
+	let mut gotCycle = false
+	let _ = GlobalInitOrder(cyc) catch {
+	case GlobalCycle:
+		gotCycle = true
+		[]int{}
+	}
+	depsOk && gotCycle
+}
+
+// PlaceGlobalsUsesMatchingSections: .rodata, .data and .bss globals land in
+// their ELF sections at aligned offsets and pass ValidateObject.
+law PlaceGlobalsUsesMatchingSections() {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let specs = []GlobalSpec{
+		GlobalSpec{Name: ".L.embed", Sec: GSecRodata, Size: 4, Align: 4, Init: []byte{byte(69), byte(82), byte(71), byte(79)}, Deps: []int{}, InitFunc: -1},
+		GlobalSpec{Name: ".L.init", Sec: GSecData, Size: 8, Align: 8, Init: []byte{byte(42)}, Deps: []int{}, InitFunc: -1},
+		GlobalSpec{Name: ".L.zero", Sec: GSecBss, Size: 16, Align: 16, Init: []byte{}, Deps: []int{}, InitFunc: -1},
+	}
+	let syms = PlaceGlobals(&o, specs) catch {
+	case NotEmitted:
+		return false
+	}
+	objfmt.ValidateObject(o) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	syms.Len() == 3 && o.SymSec[int(syms[0])] == objfmt.SecRodata && o.SymSec[int(syms[1])] == objfmt.SecData && o.SymSec[int(syms[2])] == objfmt.SecBss && o.SymValue[int(syms[2])]%uint64(16) == uint64(0)
+}
