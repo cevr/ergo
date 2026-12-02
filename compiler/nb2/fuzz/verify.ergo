@@ -42,7 +42,7 @@ func insReads(ins mir.Ins) []int {
 	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return []int{}
 	}
-	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return []int{ins.A}
 	}
 	if op == mir.ORet {
@@ -72,10 +72,10 @@ func insReads(ins mir.Ins) []int {
 	if op == mir.OMapPut || op == mir.OBytesAppendFrom {
 		return []int{ins.A, ins.B, ins.C}
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		return ins.Xs
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
 		let out = []int{ins.A}
 		return out.Concat(ins.Xs)
 	}
@@ -158,6 +158,12 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	if op == mir.ODefect {
 		if ins.A < 0 || ins.A >= p.Strs.Len() {
 			addErr(errs, "\(where): ODefect string \(ins.A) out of range")
+		}
+		return
+	}
+	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): RC op \(op) invalid local \(ins.A)")
 		}
 		return
 	}
@@ -572,6 +578,30 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 			if !validLocal(f, x) || f.Locals[x] != ft.Params[i] {
 				addErr(errs, "\(where): OCallValue arg \(i) type mismatch")
 			}
+		}
+		return
+	}
+	if op == mir.OIsUnique {
+		if dty != mir.TBool || !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OIsUnique mismatch")
+		}
+		return
+	}
+	if op == mir.OClosure {
+		if dt.Kind != mir.KFunc || ins.A < 0 || ins.A >= p.Funcs.Len() {
+			addErr(errs, "\(where): OClosure invalid dest or callee")
+		}
+		return
+	}
+	if op == mir.OCallClo {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KFunc {
+			addErr(errs, "\(where): OCallClo invalid callee local")
+		}
+		return
+	}
+	if op == mir.OIfaceMake || op == mir.OIfaceIs || op == mir.OIfaceData || op == mir.OIfaceCall {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): iface op \(op) invalid operand local")
 		}
 		return
 	}

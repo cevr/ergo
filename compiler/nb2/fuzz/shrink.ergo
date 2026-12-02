@@ -29,7 +29,7 @@ func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return ins
 	}
-	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return mir.Ins{..ins, A: substLoc(ins.A, oldL, newL)}
 	}
 	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
@@ -44,14 +44,14 @@ func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
 		return mir.Ins{..ins, A: substLoc(ins.A, oldL, newL), B: substLoc(ins.B, oldL, newL), C: substLoc(ins.C, oldL, newL)}
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		let mut xs = []int{}
 		for x in ins.Xs {
 			xs = xs.Append(substLoc(x, oldL, newL))
 		}
 		return mir.Ins{..ins, Xs: xs}
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
 		let mut xs = []int{}
 		for x in ins.Xs {
 			xs = xs.Append(substLoc(x, oldL, newL))

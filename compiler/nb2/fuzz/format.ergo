@@ -342,6 +342,18 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	if op == mir.OSliceGrow {
 		return "\(lhs)slicegrow v\(ins.A), v\(ins.B)"
 	}
+	if op == mir.ODup {
+		return "  dup v\(ins.A)"
+	}
+	if op == mir.ODrop {
+		return "  drop v\(ins.A)"
+	}
+	if op == mir.OShare {
+		return "  share v\(ins.A)"
+	}
+	if op == mir.OIsUnique {
+		return "\(lhs)isunique v\(ins.A)"
+	}
 	if op == mir.OZero {
 		return "\(lhs)zero"
 	}
