@@ -25,7 +25,7 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
 
@@ -47,7 +47,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -153,6 +153,9 @@ func Call(m mut Machine, fi int, args []V) Result {
 				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}
+		} else if op == mir.OTypeDesc {
+			// The interpreter's descriptor of a type is its index.
+			ls[ins.D] = IntV(ins.K)
 		} else if op == mir.OExt {
 			let mut vs = []V{}
 			for x in ins.Xs {
@@ -478,6 +481,9 @@ func convert(t mir.Table, from int, to int, v V) V {
 
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
+	if strings.HasPrefix(name, "ergo_ref_") {
+		return try refExtern(m, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)
 	}

@@ -201,7 +201,17 @@ func zeroConstIns(tab mir.Table, ty int, d int) (mir.Ins, bool) {
 	(insOf(mir.OConst, d, -1, -1, -1), false)
 }
 
-func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R) (mir.Program, bool) needs R {
+func acceptShrinkCandidate[R](cand mir.Program, origTerminates bool, pred func(mir.Program) bool needs R) bool needs R {
+	if Verify(cand).Len() != 0 {
+		return false
+	}
+	if origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {
+		return false
+	}
+	pred(cand)
+}
+
+func tryShrinkFunc[R](p mir.Program, fi int, origTerminates bool, pred func(mir.Program) bool needs R) (mir.Program, bool) needs R {
 	let f = p.Funcs[fi]
 	let n = f.Code.Len()
 
@@ -216,7 +226,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 				let candF = stripUnreachableAndDead(mir.Func{..f, Code: code})
 				if candF.Code.Len() < f.Code.Len() {
 					let cand = replaceFunc(p, fi, candF)
-					if Verify(cand).Len() == 0 && pred(cand) {
+					if acceptShrinkCandidate(cand, origTerminates, pred) {
 						return (cand, true)
 					}
 				}
@@ -236,7 +246,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
 				if candF.Code.Len() < n {
 					let cand = replaceFunc(p, fi, candF)
-					if Verify(cand).Len() == 0 && pred(cand) {
+					if acceptShrinkCandidate(cand, origTerminates, pred) {
 						return (cand, true)
 					}
 				}
@@ -253,7 +263,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
 				if candF.Code.Len() < n {
 					let cand = replaceFunc(p, fi, candF)
-					if Verify(cand).Len() == 0 && pred(cand) {
+					if acceptShrinkCandidate(cand, origTerminates, pred) {
 						return (cand, true)
 					}
 				}
@@ -273,7 +283,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 			let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
 			if candF.Code.Len() < n {
 				let cand = replaceFunc(p, fi, candF)
-				if Verify(cand).Len() == 0 && pred(cand) {
+				if acceptShrinkCandidate(cand, origTerminates, pred) {
 					return (cand, true)
 				}
 			}
@@ -296,7 +306,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 		let directF = stripUnreachableAndDead(mir.Func{..f, Code: removeAt(f.Code, pc)})
 		if directF.Code.Len() < f.Code.Len() {
 			let cand = replaceFunc(p, fi, directF)
-			if Verify(cand).Len() == 0 && pred(cand) {
+			if acceptShrinkCandidate(cand, origTerminates, pred) {
 				return (cand, true)
 			}
 		}
@@ -312,7 +322,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 					let bypF = stripUnreachableAndDead(mir.Func{..f, Code: code})
 					if bypF.Code.Len() < f.Code.Len() {
 						let cand = replaceFunc(p, fi, bypF)
-						if Verify(cand).Len() == 0 && pred(cand) {
+						if acceptShrinkCandidate(cand, origTerminates, pred) {
 							return (cand, true)
 						}
 					}
@@ -326,7 +336,7 @@ func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R
 					let zF = stripUnreachableAndDead(mir.Func{..f, Code: code})
 					if zF.Code.Len() < f.Code.Len() {
 						let cand = replaceFunc(p, fi, zF)
-						if Verify(cand).Len() == 0 && pred(cand) {
+						if acceptShrinkCandidate(cand, origTerminates, pred) {
 							return (cand, true)
 						}
 					}
@@ -345,6 +355,7 @@ func Shrink[R](p mir.Program, pred func(mir.Program) bool needs R) mir.Program n
 	if Verify(p).Len() > 0 || !pred(p) {
 		return p
 	}
+	let origTerminates = !IsStepBudgetExhausted(RunInterp(p))
 	let mut cur = p
 	let mut rounds = 0
 	for rounds < 64 {
@@ -352,7 +363,7 @@ func Shrink[R](p mir.Program, pred func(mir.Program) bool needs R) mir.Program n
 		let mut shrunk = false
 		let mut fi = cur.Funcs.Len() - 1
 		for fi >= 0 {
-			let (next, ok) = tryShrinkFunc(cur, fi, pred)
+			let (next, ok) = tryShrinkFunc(cur, fi, origTerminates, pred)
 			if ok {
 				cur = next
 				shrunk = true
