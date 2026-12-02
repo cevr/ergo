@@ -2628,7 +2628,7 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		rargs = rargs.Append(toRV(&h, f.Locals[i], a))
 	}
 	let r = callRC(&h, fi, rargs)
-	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg}
+	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg, Muts: []V{}}
 	if r.kind == RValue {
 		if f.Result != mir.TUnit {
 			res = Result{..res, V: fromRV(&h, f.Result, r.v)}
@@ -2639,10 +2639,17 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 		res = Result{..res, V: fromRV(&h, fty, r.v)}
 		dropVal(&h, fty, r.v, "entry:fail")
 	}
+	let mut muts = []V{}
 	for pIdx in 0..r.muts.Len() {
 		if pIdx < f.MutArgs.Len() && f.MutArgs[pIdx] {
+			muts = muts.Append(fromRV(&h, f.Locals[pIdx], r.muts[pIdx]))
 			dropVal(&h, f.Locals[pIdx], r.muts[pIdx], "entry:mutout")
+		} else {
+			muts = muts.Append(args[pIdx])
 		}
+	}
+	if mutsOut(f, args).Len() > 0 {
+		res = Result{..res, Muts: muts}
 	}
 	let stats = RCStats{
 		LiveCells:   h.live,
