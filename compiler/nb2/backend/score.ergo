@@ -98,13 +98,15 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 	let mut emitted = 0
 	let mut refusals = []Refusal{}
 	let mut byPkg = []PkgScore{}
+	let mut pkgPaths = []string{}
+	let mut pkgFuncs = [][]mir.Func{}
+	let mut pkgLowerRefs = [][]Refusal{}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
 		}
 		let dep = p.Loaded[at]
-		let mut pkgLow = 0
-		let mut pkgEmit = 0
+		let mut funcs = []mir.Func{}
 		let mut pkgRefs = []Refusal{}
 		for fi, fnDecl in dep.K.Fns {
 			total = total + 1
@@ -123,9 +125,25 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 				continue
 			}
 			lowered = lowered + 1
-			pkgLow = pkgLow + 1
 			if checkEmit {
-				let snap = fromcheck.Snapshot(&pb)
+				funcs = funcs.Append(f)
+			}
+		}
+		if checkEmit {
+			pkgPaths = pkgPaths.Append(dep.Path)
+			pkgFuncs = pkgFuncs.Append(funcs)
+			pkgLowerRefs = pkgLowerRefs.Append(pkgRefs)
+		} else {
+			let pkgLow = dep.K.Fns.Len() - pkgRefs.Len()
+			byPkg = byPkg.Append(PkgScore{Path: dep.Path, Lowered: pkgLow, Emitted: 0, Refusals: pkgRefs})
+		}
+	}
+	if checkEmit {
+		let snap = fromcheck.Snapshot(&pb)
+		for pi, path in pkgPaths {
+			let mut pkgEmit = 0
+			let mut pkgRefs = pkgLowerRefs[pi]
+			for f in pkgFuncs[pi] {
 				match probeEmitOne(snap, f) {
 				case option.Some as er:
 					refusals = refusals.Append(er.Value)
@@ -135,8 +153,8 @@ func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 					pkgEmit = pkgEmit + 1
 				}
 			}
+			byPkg = byPkg.Append(PkgScore{Path: path, Lowered: pkgFuncs[pi].Len(), Emitted: pkgEmit, Refusals: pkgRefs})
 		}
-		byPkg = byPkg.Append(PkgScore{Path: dep.Path, Lowered: pkgLow, Emitted: pkgEmit, Refusals: pkgRefs})
 	}
 	Scoreboard{
 		Packages:  p.Loaded.Len(),
@@ -166,6 +184,8 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 		EdgeB:       [][]int{},
 	}
 	let mut fs = []mir.Func{f}
+	let mut strs = []string{}
+	let mut globals = []int{}
 	let mut code = []mir.Ins{}
 	let mut changed = false
 	for ins in f.Code {
@@ -173,6 +193,16 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 			changed = true
 			let next = fs.Len()
 			fs = fs.Append(probeStubFor(snap, f, ins))
+			code = code.Append(mir.Ins{..ins, A: next})
+		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 && ins.A < snap.Strs.Len() {
+			changed = true
+			let next = strs.Len()
+			strs = strs.Append(snap.Strs[ins.A])
+			code = code.Append(mir.Ins{..ins, A: next})
+		} else if (ins.Op == mir.OGlobal || ins.Op == mir.OSetGlobal) && ins.A >= 0 && ins.A < snap.Globals.Len() {
+			changed = true
+			let next = globals.Len()
+			globals = globals.Append(snap.Globals[ins.A])
 			code = code.Append(mir.Ins{..ins, A: next})
 		} else {
 			code = code.Append(ins)
@@ -183,7 +213,7 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	}
 	let entryAt = fs.Len()
 	fs = fs.Append(dummy)
-	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: snap.Strs, Entry: entryAt}
+	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: strs, Entry: entryAt, Globals: globals, Inits: []int{}}
 	let _ = emit.Executable(probe) catch {
 	case emit.NotEmitted as n:
 		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
