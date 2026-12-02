@@ -63,6 +63,30 @@ func NodeOfLower(why string) string {
 	if why == "" { "unknown" } else { why }
 }
 
+// LaneOfSymbol is the owning lane for an undefined link symbol:
+// E1 (entry/start), E3b (DESC: RC, descriptors, closures, handles, ifaces),
+// E2 (AGG/SEQ: maps, slices, strings, std primitives, concat),
+// E3 (CALL/TASKS: runtime cells, tasks, scopes, or non-ergo_ externs),
+// or RT (nativert freestanding runtime / host fs, os, io, alloc, sys).
+func LaneOfSymbol(sym string) string {
+	if sym == "main" || sym == "_start" {
+		return "E1"
+	}
+	if strings.HasPrefix(sym, "ergo_rc_") || strings.HasPrefix(sym, "ergo_desc_") || strings.HasPrefix(sym, "ergo_closure_") || strings.HasPrefix(sym, "ergo_handle_") || strings.HasPrefix(sym, "ergo_iface_") {
+		return "E3b"
+	}
+	if strings.HasPrefix(sym, "ergo_map_") || strings.HasPrefix(sym, "ergo_slice_") || strings.HasPrefix(sym, "ergo_str_") || strings.HasPrefix(sym, "ergo_std_") || sym == "concat" {
+		return "E2"
+	}
+	if strings.HasPrefix(sym, "ergo_ref_") || strings.HasPrefix(sym, "ergo_queue_") || strings.HasPrefix(sym, "ergo_redacted_") || strings.HasPrefix(sym, "ergo_task_") || strings.HasPrefix(sym, "ergo_scope_") || strings.HasPrefix(sym, "ergo_sched_") || strings.HasPrefix(sym, "ergo_fiber_") || strings.HasPrefix(sym, "ergo_actor_") {
+		return "E3"
+	}
+	if strings.HasPrefix(sym, "ergo_") {
+		return "RT"
+	}
+	"E3"
+}
+
 // FormatRefusal renders a refusal as a single diagnostic naming the
 // function, the refused node/construct, and the owning lane.
 func FormatRefusal(r Refusal) string {

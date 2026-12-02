@@ -1187,30 +1187,6 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostReadDir func rawReadDir(path str
 extern go github.com/cevr/ergo/runtime/v1.FSHostStat func rawStat(path string) (int, int, int, int, int)
 extern go github.com/cevr/ergo/runtime/v1.FSHostLstat func rawLstat(path string) (int, int, int, int, int)
 extern go github.com/cevr/ergo/runtime/v1.FSReadFile func goReadFile(path string) string fails NotFound | Denied | Failed
-
-// readFileBody, readDirBody, statBody and lstatBody are the native bodies
-// of the Go bindings goReadFile, goReadDir, goStat and goLstat (std's
-// native.externs): the same bodies over the host primitives that a host
-// provider runs, which HostBodiesAgreeWithGo holds equal to Go's.
-func readFileBody(path string) string fails NotFound | Denied | Failed {
-	let (t, e) = rawReadFile(path)
-	try readFileOf(path, t, e)
-}
-
-func readDirBody(path string) []string fails NotFound | Denied | Failed {
-	let (ns, e) = rawReadDir(path)
-	try readDirOf(path, ns, e)
-}
-
-func statBody(path string) Info fails NotFound | Denied | Failed {
-	let (size, mode, _, _, e) = rawStat(path)
-	try statOf(path, size, mode, e)
-}
-
-func lstatBody(path string) Info fails NotFound | Denied | Failed {
-	let (size, mode, _, _, e) = rawLstat(path)
-	try statOf(path, size, mode, e)
-}
 extern go github.com/cevr/ergo/runtime/v1.FSReadDir func goReadDir(path string) []string fails NotFound | Denied | Failed
 extern go github.com/cevr/ergo/runtime/v1.FSStat func goStat(path string) Info fails NotFound | Denied | Failed
 extern go github.com/cevr/ergo/runtime/v1.FSLstat func goLstat(path string) Info fails NotFound | Denied | Failed

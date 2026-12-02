@@ -107,6 +107,10 @@ func EmitIfaceData[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int
 		storeFrom(*c, e, dst, off, t, w)
 		off = off + w
 	}
+	if c.rcMode {
+		// touched for NB2-RC-NATIVE: dup counted concrete value borrowed from interface box.
+		try rcEmitDupAt(c, e, dst, dstTy, 0)
+	}
 }
 
 // EmitIfaceCall calls method methodIdx on interface local ifaceLocal
