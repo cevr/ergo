@@ -1,4 +1,6 @@
 import compiler/nb2/mir
+import strings
+import utf8
 
 // step is how one of POLY's ops ended: go on (Jump -1), go to label
 // Jump, or return R (Ret).
@@ -43,4 +45,57 @@ func polyStep(m mut Machine, ins mir.Ins, ls mut []V) step {
 		return goOn()
 	}
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
+}
+
+// runtimeExtern runs the runtime's C symbol name (a c row of a
+// native.externs file, or nativert's own table) on args, as
+// compiler/nativert's ergo_std.c does; a symbol it does not model is a
+// defect that names it (a refusal, never a value).
+func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
+	match name {
+	case "ergo_io_print":
+		m.Out.WriteString(args[0].S)
+		unit()
+	case "ergo_io_is_terminal":
+		// The interpreter's standard output is a buffer, never a terminal.
+		IntV(0)
+	case "ergo_std_find_substring":
+		IntV(strings.Index(args[0].S, args[1].S))
+	case "ergo_std_count_substring":
+		IntV(strings.Count(args[0].S, args[1].S))
+	case "ergo_std_str_slice":
+		let s = args[0].S
+		let lo = args[1].N
+		let hi = args[2].N
+		if lo < 0 || hi > s.Len() || lo > hi {
+			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+		}
+		V{..unit(), S: s[lo:hi]}
+	case "ergo_std_str_bytes":
+		let s = args[0].S
+		let mut xs = []V{}
+		for i in 0..s.Len() {
+			xs = xs.Append(IntV(int(s[i])))
+		}
+		V{..unit(), Xs: xs}
+	case "ergo_std_append_str":
+		let s = args[1].S
+		let mut xs = args[0].Xs
+		for i in 0..s.Len() {
+			xs = xs.Append(IntV(int(s[i])))
+		}
+		V{..unit(), Xs: xs}
+	case "ergo_std_append_bytes":
+		V{..unit(), Xs: args[0].Xs.Concat(args[1].Xs)}
+	case "ergo_std_bytes_text":
+		let mut b = strings.NewBuilder()
+		for x in args[0].Xs {
+			b.WriteByte(byte(x.N))
+		}
+		V{..unit(), S: b.String()}
+	case "ergo_std_rune_text":
+		V{..unit(), S: utf8.RuneText(rune(args[0].N))}
+	case _:
+		Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	}
 }

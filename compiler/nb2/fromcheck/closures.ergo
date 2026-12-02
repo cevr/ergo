@@ -65,8 +65,10 @@ func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Ref
 
 // closureOf lowers body, at the node at, to a function of its own whose
 // first parameters are the enclosing locals the body reads (its
-// captures) and whose next are names, typed by the signature sig (its
-// type parameters standing for sub); the value is a closure of it over
+// captures), whose next are names, typed by the signature sig (its
+// type parameters standing for sub), and whose last are the capabilities
+// sig's needs row lists (the caller's, as for any function that needs
+// them); the value is a closure of it over
 // those locals. A body that writes a captured local is refused: a closure
 // holds a copy.
 func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
@@ -76,9 +78,6 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	let np = ops.Len() - 3
 	if np != names.Len() {
 		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
-	}
-	if !emptyRow(s, ops[np+2]) {
-		return refuse("closure: a function literal that needs capabilities")
 	}
 	let (keys, outer) = try capturesOf(*fb, body)
 	let mut ps = []int{}
@@ -105,6 +104,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 			let l = newLocal(&cfb, ps[j])
 			cfb.vars = cfb.vars.Put(pnodeIx(*fb, nm), l)
 		}
+		try capParams(pb, &cfb, ops[np+2])
 		try lowerBody(pb, &cfb, body)
 		let mut muts = []bool{}
 		for _ in 0..cfb.params {
@@ -203,8 +203,8 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig d
 	let sg = try sigOf(s, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
-	if !emptyRow(s, ops[np+2]) {
-		return refuse("call: a function value that needs capabilities")
+	if at != fb.pkg && !emptyRow(s, ops[np+2]) {
+		return refuse("call: a function value of another package's type that needs capabilities")
 	}
 	if np != argNodes.Len() {
 		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
@@ -214,6 +214,7 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, at int, sig d
 		let pt = try typeIn(pb, at, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
 	}
+	args = args.Concat(try capArgs(pb, fb, ops[np+2]))
 	let rt = try typeIn(pb, at, ops[np], sub)
 	let failset = try failsOf(pb, at, ops[np+1], sub)
 	let d = newLocal(fb, rt)

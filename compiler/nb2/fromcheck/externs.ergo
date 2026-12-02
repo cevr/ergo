@@ -21,25 +21,73 @@ func Rows(text string) []nativert.Row fails Refused {
 // extern's PATH.NAME to the Ergo function or runtime symbol that
 // implements it on the native route.
 func SetRows(pb mut Pb, rows []nativert.Row) {
+	for e in nativert.Externs() {
+		pb.rows = pb.rows.Put(e.Path + "." + e.Name, nativert.Row{Extern: e, Package: "", Function: ""})
+	}
 	for r in rows {
 		pb.rows = pb.rows.Put(r.Extern.Path+"."+r.Extern.Name, r)
 	}
 }
 
-// rowOf is the row of the extern target (PATH.NAME), refused by name when
-// no row holds it or its row is a runtime symbol the interpreter does not
-// run yet.
-func rowOf(pb Pb, target string) (int, string) fails Refused {
+// rowFor is the row of the extern target (PATH.NAME), refused by name
+// when no row holds it.
+func rowFor(pb Pb, target string) nativert.Row fails Refused {
 	match pb.rows.Get(target) {
 	case option.Some as r:
-		if r.Value.Package == "" {
-			return refuse("extern: \(target) is the runtime's \(r.Value.Extern.Symbol) (a c row)")
-		}
-		let at = try pkgIndex(pb, r.Value.Package)
-		(at, r.Value.Function)
+		r.Value
 	case option.None:
 		refuse("extern: no native.externs row for \(target)")
 	}
+}
+
+// rowOf is the package and function of the extern target's Ergo row.
+func rowOf(pb Pb, row nativert.Row) (int, string) fails Refused {
+	(try pkgIndex(pb, row.Package), row.Function)
+}
+
+// irType is the mir type of a c row's type in the IR's spelling.
+func irType(pb mut Pb, t string) int fails Refused {
+	match t {
+	case "string":
+		mir.TString
+	case "int":
+		mir.TInt
+	case "bool":
+		mir.TBool
+	case "int64":
+		mir.Int(&pb.tab, 8, true)
+	case "int32":
+		mir.Int(&pb.tab, 4, true)
+	case "uint8":
+		mir.Int(&pb.tab, 1, false)
+	case "uint64":
+		mir.Int(&pb.tab, 8, false)
+	case "float64":
+		mir.Float(&pb.tab, 8)
+	case "uint32":
+		mir.Int(&pb.tab, 4, false)
+	case "float32":
+		mir.Float(&pb.tab, 4)
+	case "[]uint8":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+	case "[]string":
+		mir.SliceOf(&pb.tab, mir.TString)
+	case _:
+		refuse("extern: a c row's type \(t)")
+	}
+}
+
+// cResult is the mir result type of a c row: unit, its one result, or a
+// tuple of them.
+func cResult(pb mut Pb, row nativert.Row) int fails Refused {
+	let mut ts = []int{}
+	for t in row.Extern.Results {
+		ts = ts.Append(try irType(pb, t))
+	}
+	if ts.Len() == 1 {
+		return ts[0]
+	}
+	mir.TupleOf(&pb.tab, ts)
 }
 
 // fnNamed is the index of the function name in package at.
@@ -86,8 +134,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == "len" {
 		return try lenFunc(pb, pkg, f, ops, targs)
 	}
-	let (at, name) = try rowOf(*pb, target)
-	let fi = try fnNamed(pb, at, name)
+	let row = try rowFor(*pb, target)
 	let n = ops.Len() - 3
 	let mut locals = []int{}
 	let mut args = []int{}
@@ -97,6 +144,21 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	}
 	let result = try typeIn(pb, pkg, ops[n], targs)
 	let failset = try failsOf(pb, pkg, ops[n+1], targs)
+	let name0 = pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name)
+	let mut muts = []bool{}
+	for _ in 0..n {
+		muts = muts.Append(false)
+	}
+	if row.Package == "" {
+		if row.Extern.Params.Len() != n || !sameLayout(*pb, try cResult(pb, row), result) {
+			return refuse("extern: \(target)'s c row does not match its declaration")
+		}
+		locals = locals.Append(result)
+		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { n }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1)}
+		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+	}
+	let (at, name) = try rowOf(*pb, row)
+	let fi = try fnNamed(pb, at, name)
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
 	if ps.Len() != n {
 		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
@@ -111,11 +173,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	locals = locals.Append(result)
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
-	let mut muts = []bool{}
-	for _ in 0..n {
-		muts = muts.Append(false)
-	}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
+	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts}
 }
 
 // sameLayout is whether a value of a passes as one of b unchanged.
@@ -190,10 +248,25 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		return option.None
 	}
 	let target = path + "." + text(*fb, se.Sel)
-	let (at, name) = try rowOf(*pb, target)
+	let row = try rowFor(*pb, target)
+	let tr = fb.p.Tree
+	if row.Package == "" {
+		if row.Extern.Params.Len() != syntax.Len(ce.Args) {
+			return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, its c row takes \(row.Extern.Params.Len())")
+		}
+		let mut cargs = []int{}
+		for i, t in row.Extern.Params {
+			let pt = try irType(pb, t)
+			cargs = cargs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+		}
+		let rt = try cResult(pb, row)
+		let d = if rt == mir.TUnit { -1 } else { newLocal(fb, rt) }
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: cargs, S: row.Extern.Symbol})
+		return option.Some{Value: if d < 0 { unitLocal(fb) } else { d }}
+	}
+	let (at, name) = try rowOf(*pb, row)
 	let fi = try fnNamed(pb, at, name)
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
-	let tr = fb.p.Tree
 	if ps.Len() != syntax.Len(ce.Args) {
 		return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, \(pb.paths[at]).\(name) takes \(ps.Len())")
 	}
