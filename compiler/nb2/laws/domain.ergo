@@ -49,6 +49,28 @@ func refKeyOf(t mir.Type, pr ParamRef) string {
 	t.Key
 }
 
+// arrayLenOf returns N for a fixed-length array type lowered by fromcheck
+// (Kind == KSlice, Key == "[N]..."), or -1 for ordinary slices and other types.
+func arrayLenOf(t mir.Type) int {
+	if t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {
+		return -1
+	}
+	let mut n = 0
+	let mut i = 1
+	for i < t.Key.Len() && t.Key[i] != ']' {
+		let c = t.Key[i]
+		if c < '0' || c > '9' {
+			return -1
+		}
+		n = n*10 + int(c-'0')
+		i = i + 1
+	}
+	if i >= t.Key.Len() || t.Key[i] != ']' {
+		return -1
+	}
+	n
+}
+
 // InputPlan is the concrete sequence of argument tuples to execute a law over,
 // and whether the domain was enumerated exhaustively.
 type InputPlan {
@@ -215,6 +237,46 @@ func FiniteValues(tab mir.Table, refs Map[string, RefinedType], ty int, pr Param
 			return option.Some{Value: vals}
 		}
 		return option.None
+	}
+	if k == mir.KSlice {
+		let an = arrayLenOf(t)
+		if an < 0 {
+			return option.None
+		}
+		if an == 0 {
+			return option.Some{Value: []interp.V{interp.V{..unitV(), Xs: []interp.V{}}}}
+		}
+		let elemVals = match FiniteValues(tab, refs, t.Elem, refAt(pr, 0), depth-1) {
+		case option.Some as ev:
+			ev.Value
+		case option.None:
+			return option.None
+		}
+		if elemVals.Len() == 0 {
+			return option.Some{Value: []interp.V{}}
+		}
+		let mut prod = 1
+		for _ in 0..an {
+			if prod > MaxTypeSize/elemVals.Len() {
+				return option.None
+			}
+			prod = prod * elemVals.Len()
+		}
+		let mut acc = [][]interp.V{[]interp.V{}}
+		for _ in 0..an {
+			let mut next = [][]interp.V{}
+			for cur in acc {
+				for v in elemVals {
+					next = next.Append(cur.Append(v))
+				}
+			}
+			acc = next
+		}
+		let mut out = []interp.V{}
+		for elems in acc {
+			out = out.Append(interp.V{..unitV(), Xs: elems})
+		}
+		return option.Some{Value: out}
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if t.Fields.Len() == 0 {
@@ -540,12 +602,14 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 		return strVal(drawString(r, refs, refKeyOf(t, pr), caseIdx, size))
 	}
 	if k == mir.KSlice {
-		let rk = refKeyOf(t, pr)
 		let elemRef = refAt(pr, 0)
-		let n = if depth <= 0 {
-			if depth < -3 { 0 } else { minRefinedLen(refs, rk) }
+		let an = arrayLenOf(t)
+		let n = if an >= 0 {
+			an
+		} else if depth <= 0 {
+			if depth < -3 { 0 } else { minRefinedLen(refs, refKeyOf(t, pr)) }
 		} else {
-			drawLen(r, refs, rk, size)
+			drawLen(r, refs, refKeyOf(t, pr), size)
 		}
 		let mut xs = []interp.V{}
 		for _ in 0..n {
@@ -796,6 +860,19 @@ func shrinkCandidates(tab mir.Table, refs Map[string, RefinedType], ty int, pr P
 		return out
 	}
 	if k == mir.KSlice {
+		let an = arrayLenOf(t)
+		if an >= 0 {
+			let mut out = []interp.V{}
+			let elemRef = refAt(pr, 0)
+			for i in 0..v.Xs.Len() {
+				for ec in shrinkCandidates(tab, refs, t.Elem, elemRef, v.Xs[i]) {
+					let mut next = slices.Clone(v.Xs)
+					next[i] = ec
+					out = out.Append(interp.V{..unitV(), Xs: next})
+				}
+			}
+			return out
+		}
 		if v.Xs.Len() == 0 {
 			return []interp.V{}
 		}
@@ -1066,4 +1143,40 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 	let patPR = []ParamRef{ParamRef{Key: "flag.ShortName", Children: []ParamRef{}}}
 	let (_, ePat) = PlanInputs(tab, refs, "flag.PatLaw", []int{mir.TString}, patPR, uint64(1), 8)
 	ePat == "input: refined pattern type"
+}
+
+// FixedArrayDomainKeepsExactLength: fixed-length arrays ([N]T lowered to KSlice
+// with Key "[N]...") enumerate exhaustively when finite, generate exact length
+// N in seeded runs, and preserve exact length N while shrinking elements.
+law FixedArrayDomainKeepsExactLength() {
+	let mut tab = mir.NewTable()
+	let bIdx = mir.SliceOf(&tab, mir.TBool)
+	let bSlice = tab.Types[bIdx]
+	let arrBool2 = mir.Intern(&tab, mir.Type{..bSlice, Name: "[2]bool", Key: "[2]bool"})
+	let iIdx = mir.SliceOf(&tab, mir.TInt)
+	let iSlice = tab.Types[iIdx]
+	let arrInt3 = mir.Intern(&tab, mir.Type{..iSlice, Name: "[3]int", Key: "[3]int"})
+	let refs = Map[string, RefinedType]{}
+	let noRefs = []ParamRef{}
+	let (pB, eB) = PlanInputs(tab, refs, "arrBool2", []int{arrBool2}, noRefs, uint64(1), 16)
+	if eB != "" || !pB.Exhaustive || pB.Cases.Len() != 4 {
+		return false
+	}
+	for c in pB.Cases {
+		if c[0].Xs.Len() != 2 {
+			return false
+		}
+	}
+	let (pI, eI) = PlanInputs(tab, refs, "arrInt3", []int{arrInt3}, noRefs, uint64(1), 12)
+	if eI != "" || pI.Exhaustive || pI.Cases.Len() != 12 {
+		return false
+	}
+	for c in pI.Cases {
+		if c[0].Xs.Len() != 3 {
+			return false
+		}
+	}
+	let init = interp.V{..unitV(), Xs: []interp.V{interp.IntV(5), interp.IntV(3), interp.IntV(1)}}
+	let shrunk = ShrinkInput(tab, refs, []int{arrInt3}, noRefs, []interp.V{init}, func(xs []interp.V) bool { true })
+	shrunk.Len() == 1 && shrunk[0].Xs.Len() == 3 && shrunk[0].Xs[0].N == 0 && shrunk[0].Xs[1].N == 0 && shrunk[0].Xs[2].N == 0
 }

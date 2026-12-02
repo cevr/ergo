@@ -261,6 +261,21 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 			errs = errs.Append("\(f.Name): typedesc of type \(x.K) into a local of type \(tyOf(f, x.D)) at \(i) (want a known type, a word)")
 		}
 	}
+	// An interface value's methods fail within their operations' failsets:
+	// a call of the operation reads the method's failure as a variant of
+	// the operation's union (FailTag), so a failure outside it has none.
+	if op == OIfaceMake && x.D >= 0 && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KCap {
+		for k, o in tys[tyOf(f, x.D)].Fields {
+			let g = if k < x.Xs.Len() { funcRefAt(f, x.Xs[k]) } else { -1 }
+			if g >= 0 && g < p.Funcs.Len() {
+				for ft in p.Funcs[g].Fails {
+					if !slices.Contains(tys[o.T].Variants, ft) {
+						errs = errs.Append("\(f.Name): ifacemake at \(i): method \(p.Funcs[g].Name) of operation \(o.Name) fails with type \(ft), outside the operation's failset")
+					}
+				}
+			}
+		}
+	}
 	// A handle is opaque: only runtime operations (OExt) see into it.
 	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {
 		errs = errs.Append("\(f.Name): op \(opName(op)) into the handle \(x.A) at \(i)")
@@ -287,3 +302,14 @@ func OutsAt(f Func, at int) []int { if at < f.Outs.Len() { f.Outs[at] } else { [
 
 // mutArgNames is the locals the call x passes to mut parameters.
 func mutArgNames(p Program, x Ins) []int { mutLocals(p.Funcs, x) }
+
+// funcRefAt is the function the local l holds when an OFuncRef defines it
+// (in SSA, its one definition), else -1.
+func funcRefAt(f Func, l int) int {
+	for x in f.Code {
+		if x.Op == OFuncRef && x.D == l {
+			return x.A
+		}
+	}
+	-1
+}
