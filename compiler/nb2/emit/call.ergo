@@ -359,14 +359,17 @@ func takeResult[E objfmt.Emitter](c mut Ctx, e mut E, d int, off int, size int, 
 }
 
 // A closure is a cell of compiler/nativert's (ergo_rc_alloc): word 0 the
-// address of its function's thunk (thunkOf), then its captures laid out
-// as a record. A function value (OFuncRef) is a closure of none.
+// address of its function's thunk (thunkOf), word 1 the descriptor of
+// its captures (capDesc; 0 when none is counted), then from byte 16 its
+// captures laid out as their tuple. A function value (OFuncRef) is a
+// closure of none.
 
 // capLayout is the byte offset of each capture of types cs in a closure
-// cell, after the code word, and the cell's payload bytes.
+// cell, after the code and descriptor words, and the cell's payload
+// bytes.
 func capLayout(t mir.Table, cs []int) ([]int, int) {
 	let mut offs = []int{}
-	let mut off = 8
+	let mut off = 16
 	for x in cs {
 		let ct = t.Types[x]
 		off = roundTo(off, ct.Align)
@@ -374,6 +377,60 @@ func capLayout(t mir.Table, cs []int) ([]int, int) {
 		off = off + ct.Size
 	}
 	(offs, roundTo(off, 8))
+}
+
+// capDesc is the descriptor symbol of the tuple of capture types cs, the
+// captures' value at byte 16 of a closure's cell, so the runtime can dup
+// and drop them; 0 when no capture is counted, or when the descriptor is
+// refused (a captured function or capability: no descriptor ref kind
+// yet), and the captures are then never dropped.
+func capDesc(c mut Ctx, cs []int) uint32 {
+	if cs.Len() == 0 {
+		return uint32(0)
+	}
+	let tup = mir.TupleOf(&c.P.Types, cs)
+	let refs = TypeDescRefs(*c, tup) catch {
+	case NotEmitted:
+		return uint32(0)
+	}
+	if refs.Len() == 0 {
+		return uint32(0)
+	}
+	TypeDescSym(c, tup) catch {
+	case NotEmitted:
+		uint32(0)
+	}
+}
+
+// closureDropSym is the symbol of the local routine that drops a closure
+// cell's captures (ErgoDropFn, given the cell's payload): by the
+// descriptor in word 1, at byte 16, when word 1 is not 0. Emitted once per
+// object, the first time a drop asks for it.
+func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
+	let name = c.Obj.Names.Intern("nb2.closure.drop")
+	for i in 0..c.Obj.SymNameID.Len() {
+		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
+			return uint32(i)
+		}
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.closure.drop", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	let r = c.regs
+	objfmt.Open(&a, shape)
+	let done = a.Label()
+	a.Load(r.args[1], r.args[0], 8, 8, false)
+	a.CompareImm(r.args[1], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	a.Move(scratch(*c, 0), r.args[0])
+	a.Move(r.args[0], r.args[1])
+	a.Move(r.args[1], scratch(*c, 0))
+	a.ArithImm(objfmt.ArithAdd, r.args[1], 16)
+	a.Call(rtSym(c, "ergo_desc_drop"))
+	a.Place(done)
+	objfmt.Close(&a, shape)
+	try place(c, &a, sym)
+	sym
 }
 
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
@@ -384,6 +441,7 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 		cts = cts.Append(c.P.Funcs[c.fn].Locals[x])
 	}
 	let (offs, bytes) = capLayout(c.P.Types, cts)
+	let desc = capDesc(c, cts)
 	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, InRegs{D: ins.D})
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
@@ -391,6 +449,12 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	loadTo(*c, e, p, ins.D, 0, 8, false)
 	e.AddrSym(t, thunk, uint64(0))
 	e.Store(t, p, 0, 8)
+	if desc == uint32(0) {
+		e.MoveImm(t, uint64(0))
+	} else {
+		e.AddrSym(t, desc, uint64(0))
+	}
+	e.Store(t, p, 8, 8)
 	for i, x in caps {
 		let size = typeOf(*c, x).Size
 		let mut off = 0
@@ -460,6 +524,14 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 				e.Store(c.regs.args[inSlots[i].Reg+w], fr, -spill[i]+8*w, 8)
 			}
 		}
+	}
+	// The cell keeps its captures; fi takes its own: dup them.
+	let desc = capDesc(c, all[0:n])
+	if desc != uint32(0) {
+		e.AddrSym(c.regs.args[0], desc, uint64(0))
+		e.Load(c.regs.args[1], fr, -8, 8, false)
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], 16)
+		e.Call(rtSym(c, "ergo_desc_dup"))
 	}
 	let total = outArea + bufBytes(s)
 	if total > 0 {

@@ -7,7 +7,6 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import option
-import slices
 import strings
 
 // CauseRow is one grouped refusal cause in a scoreboard: stage ("lower"
@@ -201,7 +200,7 @@ func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
 	let entryAt = fs.Len()
 	fs = fs.Append(dummy)
 	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: strs, Entry: entryAt, Globals: globals, Inits: []int{}}
-	let _ = emit.Executable(probe) catch {
+	let _ = emit.Object(probe, true) catch {
 	case emit.NotEmitted as n:
 		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
 	}
@@ -257,7 +256,7 @@ func groupCauses(refusals []Refusal) []CauseRow {
 	let mut metaLane = Map[string, string]{}
 	for r in refusals {
 		let cause = if r.Stage == "emit" { CauseKey(r.Node + ": " + r.Why) } else { CauseKey(r.Why) }
-		let k = r.Stage + "\t" + cause
+		let k = r.Stage + "\t" + r.Lane + "\t" + cause
 		let prev = match counts.Get(k) {
 		case option.Some as n:
 			n.Value
@@ -271,25 +270,41 @@ func groupCauses(refusals []Refusal) []CauseRow {
 			metaLane = metaLane.Put(k, r.Lane)
 		}
 	}
-	let mut keys = []string{}
-	for k, _ in counts {
-		keys = keys.Append(k)
-	}
-	keys = slices.Sort(keys)
 	let mut rows = []CauseRow{}
-	for k in keys {
-		let cnt = match counts.Get(k) {
-		case option.Some as n:
-			n.Value
-		case option.None:
-			0
-		}
+	for k, cnt in counts {
 		let st = getStr(metaStage, k)
 		let cs = getStr(metaCause, k)
 		let ln = getStr(metaLane, k)
 		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
 	}
-	rows
+	sortCauses(rows)
+}
+
+func causeBefore(a CauseRow, b CauseRow) bool {
+	if a.Count != b.Count {
+		return a.Count > b.Count
+	}
+	if a.Stage != b.Stage {
+		return a.Stage < b.Stage
+	}
+	if a.Lane != b.Lane {
+		return a.Lane < b.Lane
+	}
+	a.Cause < b.Cause
+}
+
+func sortCauses(rows []CauseRow) []CauseRow {
+	let mut out = rows
+	for i in 1..out.Len() {
+		let key = out[i]
+		let mut j = i
+		for j > 0 && causeBefore(key, out[j-1]) {
+			out[j] = out[j-1]
+			j = j - 1
+		}
+		out[j] = key
+	}
+	out
 }
 
 func getStr(m Map[string, string], k string) string {
@@ -307,7 +322,7 @@ func SummaryLine(s Scoreboard) string {
 }
 
 // FormatTable renders a scoreboard's refusal table by stage, count,
-// owning lane, and normalized cause.
+// owning lane, and normalized cause, sorted by descending count.
 func FormatTable(s Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	for e in s.PkgErrors {
@@ -317,6 +332,34 @@ func FormatTable(s Scoreboard) string {
 		out.WriteString("\(row.Stage)\t\(row.Count)\t\(row.Lane)\t\(row.Cause)\n")
 	}
 	out.String()
+}
+
+// FormatByCause renders the self-build refusal tables in Markdown for
+// lowering and for emission (refusal cause, owning lane, functions),
+// each sorted by descending function count.
+func FormatByCause(s Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString("# Self-build refusals by cause\n\n")
+	out.WriteString(SummaryLine(s) + "\n")
+	for e in s.PkgErrors {
+		out.WriteString("\n" + e + "\n")
+	}
+	writeStageTable(&out, "Lowering refusals", "lower", s.Total-s.Lowered, s.Causes)
+	writeStageTable(&out, "Emission refusals", "emit", s.Lowered-s.Emitted, s.Causes)
+	out.String()
+}
+
+func writeStageTable(out mut strings.Builder, title string, stage string, total int, causes []CauseRow) {
+	out.WriteString("\n## \(title) (\(total) functions)\n\n")
+	out.WriteString("| refusal cause | owning lane | functions |\n")
+	out.WriteString("|---|---|---|\n")
+	for row in causes {
+		if row.Stage != stage {
+			continue
+		}
+		let cell = strings.ReplaceAll(row.Cause, "|", "\\|")
+		out.WriteString("| \(cell) | \(row.Lane) | \(row.Count) |\n")
+	}
 }
 
 // FormatRefusalList renders a build's refusal diagnostics, one per
@@ -348,6 +391,44 @@ law CauseKeyNormalizesDigits(n int) {
 	let a = if n < 0 { -n } else { n }
 	let k = CauseKey("kind \(a) item")
 	!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") && !strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") && !strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") && !strings.Contains(k, "9") && strings.Contains(k, "N")
+}
+
+test CausesSortedDescending {
+	let refs = []Refusal{
+		Refusal{Func: "p.a", Stage: "lower", Node: "match", Lane: "CORE", Why: "match: small"},
+		Refusal{Func: "p.b", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.c", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.d", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.e", Stage: "emit", Node: "rec", Lane: "E2", Why: "rec op"},
+		Refusal{Func: "p.f", Stage: "emit", Node: "call", Lane: "E3", Why: "call op"},
+		Refusal{Func: "p.g", Stage: "emit", Node: "call", Lane: "E3", Why: "call op"},
+	}
+	let rows = groupCauses(refs)
+	assert rows.Len() == 4
+	assert rows[0].Count == 3 && rows[0].Stage == "lower" && rows[0].Cause == "type: kind 9"
+	assert rows[1].Count == 2 && rows[1].Stage == "emit" && rows[1].Lane == "E3"
+	assert rows[2].Count == 1
+	assert rows[3].Count == 1
+	let sb = Scoreboard{
+		Packages:  1,
+		Total:     10,
+		Lowered:   6,
+		Emitted:   3,
+		Refusals:  refs,
+		ByPkg:     []PkgScore{},
+		Causes:    rows,
+		PkgErrors: []string{},
+	}
+	let md = FormatByCause(sb)
+	assert strings.Contains(md, "## Lowering refusals (4 functions)")
+	assert strings.Contains(md, "## Emission refusals (3 functions)")
+	assert strings.Contains(md, "| refusal cause | owning lane | functions |")
+	let iKind = strings.Index(md, "| type: kind 9 | CORE | 3 |")
+	let iSmall = strings.Index(md, "| match: small | CORE | 1 |")
+	let iCall = strings.Index(md, "| call: call op | E3 | 2 |")
+	let iRec = strings.Index(md, "| rec: rec op | E2 | 1 |")
+	assert iKind >= 0 && iSmall > iKind
+	assert iCall >= 0 && iRec > iCall
 }
 
 test SelfScoreBoundsHold {

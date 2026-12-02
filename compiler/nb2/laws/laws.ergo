@@ -335,7 +335,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 			byPath = byPath.Put(d.Path, i)
 		}
 	}
-	let mut queue = []string{rootPath, "prelude", "option", "collections", "core"}
+	let mut queue = []string{rootPath, "prelude", "option", "collections", "core", "strconv"}
 	for r in loaded.Rows {
 		if r.Package != "" {
 			queue = queue.Append(r.Package)

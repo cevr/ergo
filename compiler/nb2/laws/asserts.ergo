@@ -1,0 +1,223 @@
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import dense
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import fs
+import fstest
+import option
+import strings
+
+// AssertStatus classifies one test body's execution under mir-interp.
+type AssertStatus = AssertPass | AssertFail | AssertRefused | AssertDisagree
+
+// AssertPass marks a test body that completed without a failing assert.
+type AssertPass {}
+
+// AssertFail marks a test body that stopped on a failing assert (defect).
+type AssertFail {}
+
+// AssertRefused marks a test body refused by fromcheck or mir-interp.
+type AssertRefused {}
+
+// AssertDisagree marks an internal SSA verification or pre-SSA/SSA mismatch.
+type AssertDisagree {}
+
+// AssertResult is the outcome of running one top-level test body through
+// fromcheck, mir, and interp.Run.
+type AssertResult {
+	Pkg    string,
+	Name   string,
+	Status AssertStatus,
+	Msg    string,
+}
+
+// AssertSummary aggregates outcomes across all selected top-level tests.
+type AssertSummary {
+	Results  []AssertResult,
+	Passed   int,
+	Failed   int,
+	Refused  int,
+	Disagree int,
+}
+
+type assertCandidate {
+	pkg  string,
+	name string,
+}
+
+func selectTests(d load.Typed, pkgPath string) []assertCandidate {
+	let mut out = []assertCandidate{}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KTestDecl {
+			continue
+		}
+		let td = syntax.TestDeclOf(p.Tree, f.Decl)
+		if dense.Unpack(td.Body) == option.None {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() != 3 {
+			continue
+		}
+		let name = nameText(p, f.Name)
+		if name == "" {
+			continue
+		}
+		out = out.Append(assertCandidate{pkg: pkgPath, name: name})
+	}
+	out
+}
+
+func runOneAssert(loaded Loaded, trimmed load.Program, c assertCandidate, steps int) AssertResult {
+	let prog = fromcheck.Program(trimmed, c.pkg, c.name, loaded.Rows) catch {
+	case fromcheck.Refused as rf:
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why}
+	}
+	let preR = callInterp(prog, []interp.V{}, steps)
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0]}
+		}
+	}
+	let ssaR = callInterp(ssa, []interp.V{}, steps)
+	if ssaR.Kind != preR.Kind || ssaR.Msg != preR.Msg {
+		return AssertResult{
+			Pkg:    c.pkg,
+			Name:   c.name,
+			Status: AssertDisagree,
+			Msg:    "ssa differs from pre-ssa: ssa=\(ssaR.Msg) pre=\(preR.Msg)",
+		}
+	}
+	if preR.Kind == interp.RValue {
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: ""}
+	}
+	if preR.Kind == interp.RDefect {
+		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg}
+		}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: preR.Msg}
+	}
+	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure"}
+}
+
+// RunAsserts runs every zero-argument top-level test body in loaded's target
+// packages through fromcheck, SSA verification, and interp.Run.
+func RunAsserts(loaded Loaded, opts Options) AssertSummary {
+	let mut targetSet = Map[string, bool]{}
+	for t in loaded.Targets {
+		targetSet = targetSet.Put(t, true)
+	}
+	let mut results = []AssertResult{}
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	let mut disagree = 0
+	for i, dep in loaded.Program.Loaded {
+		if targetSet.Get(dep.Path) == option.None {
+			continue
+		}
+		let typed = load.TypeAt(loaded.Program, i)
+		let cands = selectTests(typed, dep.Path)
+		if cands.Len() == 0 {
+			continue
+		}
+		let trimmed = trimProgram(loaded, dep.Path)
+		for c in cands {
+			let r = runOneAssert(loaded, trimmed, c, opts.StepBudget)
+			match r.Status {
+			case AssertPass:
+				passed = passed + 1
+			case AssertFail:
+				failed = failed + 1
+			case AssertRefused:
+				refused = refused + 1
+			case AssertDisagree:
+				disagree = disagree + 1
+			}
+			results = results.Append(r)
+		}
+	}
+	AssertSummary{
+		Results:  results,
+		Passed:   passed,
+		Failed:   failed,
+		Refused:  refused,
+		Disagree: disagree,
+	}
+}
+
+// FormatAssertReport prints each test's outcome in the Go route's harness
+// format ("ok NAME" or "FAIL NAME: MSG"), plus REFUSED / DISAGREE lines.
+func FormatAssertReport(s AssertSummary) string {
+	let mut b = strings.NewBuilder()
+	for r in s.Results {
+		match r.Status {
+		case AssertPass:
+			b.WriteString("ok \(r.Name)\n")
+		case AssertFail:
+			b.WriteString("FAIL \(r.Name): \(r.Msg)\n")
+		case AssertRefused:
+			b.WriteString("REFUSED \(r.Name): \(r.Msg)\n")
+		case AssertDisagree:
+			b.WriteString("DISAGREE \(r.Name): \(r.Msg)\n")
+		}
+	}
+	b.String()
+}
+
+// FailingAssertReportsFailLine: a passing test reports "ok NAME" and a test
+// with a failing assert reports "FAIL NAME: ..." with the assert text.
+law FailingAssertReportsFailLine() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "test Passes {\n\tassert 1 == 1\n}\n\ntest Fails {\n\tassert 1 == 2\n}\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = RunAsserts(loaded, DefaultOptions(""))
+	let rep = FormatAssertReport(sum)
+	if sum.Passed != 1 || sum.Failed != 1 || sum.Refused != 0 || sum.Disagree != 0 {
+		return false
+	}
+	let mut sawPass = false
+	let mut sawFail = false
+	for r in sum.Results {
+		match r.Status {
+		case AssertPass:
+			if r.Name == "Passes" {
+				sawPass = true
+			}
+		case AssertFail:
+			if r.Name == "Fails" && strings.HasPrefix(r.Msg, "assert") && strings.Contains(r.Msg, "1 == 2") {
+				sawFail = true
+			}
+		case AssertRefused | AssertDisagree:
+		}
+	}
+	sawPass && sawFail && strings.Contains(rep, "ok Passes\n") && strings.Contains(rep, "FAIL Fails: assert") && strings.Contains(rep, "1 == 2\n")
+}

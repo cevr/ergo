@@ -90,6 +90,26 @@
       "to": "\t\"score: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
       "rule": "SummaryLine emits the stable 'self: lowered L of N, emitted E of N' scoreboard line.",
       "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-causes-sort-ascending",
+      "origin": "wf10 NB2-LINK r2",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "causeBefore",
+      "from": "\tif a.Count != b.Count {\n\t\treturn a.Count > b.Count\n\t}\n",
+      "to": "\tif a.Count != b.Count {\n\t\treturn a.Count < b.Count\n\t}\n",
+      "rule": "Self-build refusal causes are ordered by descending function count.",
+      "killers": ["compiler/nb2/backend:CausesSortedDescending"]
+    },
+    {
+      "name": "nb2-backend-by-cause-drops-stage-filter",
+      "origin": "wf10 NB2-LINK r2",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "writeStageTable",
+      "from": "\t\tif row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "FormatByCause separates lowering refusals and emission refusals into their own tables.",
+      "killers": ["compiler/nb2/backend:CausesSortedDescending"]
     }
   ]
 }

@@ -2044,9 +2044,16 @@ law ConversionsAreTyped(n int) {
 			if entryAt(t, at) {
 				got = got + 1
 			}
+			if kd == syntax.KCallExpr {
+				// The conversion's type name is typed too (int(x): int).
+				want = want + 1
+				if entryAt(t, bind.PNodeOf(ps, 0, syntax.CallExprOf(tr, x).Fun)) {
+					got = got + 1
+				}
+			}
 		}
 	}
-	want == 3 && got == 3
+	want == 5 && got == 5
 }
 
 // entryAt is whether t keeps a typed entry at the package node at.
