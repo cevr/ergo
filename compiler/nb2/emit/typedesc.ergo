@@ -20,6 +20,11 @@ let RefMap uint32 = uint32(3)
 // elem points to the variant payload's ErgoTypeDesc.
 let RefUnion uint32 = uint32(4)
 
+// RefHandle marks a handle (mir.KHandle): its cell drops what it holds by
+// the routine its payload starts with (ergo_handle_drop; touched for
+// CALL, which owns the handle cells).
+let RefHandle uint32 = uint32(5)
+
 // ErgoTypeDescSize is sizeof(ErgoTypeDesc) in compiler/nativert/ergo_rt.h.
 let ErgoTypeDescSize uint64 = uint64(56)
 
@@ -106,8 +111,10 @@ func tdRefNeedsElem(kind uint32) bool {
 func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k == mir.KString || k == mir.KFunc || k == mir.KHandle {
-		// A handle (mir.KHandle) is one word, a shared counted cell.
+	if k == mir.KHandle {
+		return []TypeRef{TypeRef{Off: baseOff, Kind: RefHandle, ElemTy: -1}}
+	}
+	if k == mir.KString || k == mir.KFunc {
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}
 	}
 	if k == mir.KSlice {

@@ -52,6 +52,9 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	for i, n in caps {
 		syms = syms.Append(if n < 0 { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
 	}
+	for i, n in caps {
+		syms = syms.Append(if !boxable(p.Funcs[i], n) { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).boxed", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
+	}
 	c.fnSyms = syms
 	for fi in 0..p.Funcs.Len() {
 		let mut a = objfmt.NewAmd64Asm()
@@ -64,6 +67,12 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 			let mut a = objfmt.NewAmd64Asm()
 			try thunkOf(&c, &a, fi, n)
 			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
+		}
+		if boxable(p.Funcs[fi], n) {
+			c.fn = fi
+			let mut b = objfmt.NewAmd64Asm()
+			try boxedOf(&c, &b, fi)
+			try place(&c, &b, c.fnSyms[2*p.Funcs.Len()+fi])
 		}
 	}
 	c.fn = p.Entry

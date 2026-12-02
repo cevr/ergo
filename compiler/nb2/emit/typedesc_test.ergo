@@ -921,7 +921,8 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 	// 1. Allocate stub cell (rc == 1), put in rec.H, share rec (cell gets SHARED), drop rec -> cell freed once (live == 0, allocs == 1, frees == 1).
 	a.MoveImm(r.args[0], uint64(16))
 	a.MoveImm(r.args[1], uint64(0))
-	a.MoveImm(r.args[2], uint64(0))
+	// A handle's cell is shared from its birth (touched for CALL: ergo_ref.c).
+	a.MoveImm(r.args[2], uint64(1))
 	a.Call(allocSym)
 	storeFrom(c, &a, 0, 0, r.rets[0], 8)
 	storeFrom(c, &a, 1, 0, r.rets[0], 8)
@@ -954,7 +955,8 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 	// 2. Allocate second stub cell (rc == 1), put into tuple, union, and slice (duping for each), plus direct local h2, then drop all -> live == 0, allocs == frees.
 	a.MoveImm(r.args[0], uint64(16))
 	a.MoveImm(r.args[1], uint64(0))
-	a.MoveImm(r.args[2], uint64(0))
+	// A handle's cell is shared from its birth (touched for CALL: ergo_ref.c).
+	a.MoveImm(r.args[2], uint64(1))
 	a.Call(allocSym)
 	storeFrom(c, &a, 5, 0, r.rets[0], 8)
 	// tuple = (h2, 9); dup tuple
@@ -1106,7 +1108,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		Locals: []int{mir.TString, mir.TString, redHandle, redRec, authErr},
 		Result: mir.TUnit,
 		Fails:  []int{authErr},
-		Code: []mir.Ins{
+		Code:   []mir.Ins{
 			mkIns(mir.OStr, 0, 0, -1, -1),
 			mkIns(mir.OStr, 1, 1, -1, -1),
 			mkIns(mir.OZero, 2, -1, -1, -1),
