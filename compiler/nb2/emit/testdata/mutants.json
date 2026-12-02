@@ -198,8 +198,8 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitSetIndex",
-      "from": "\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n",
-      "to": "\tif false {\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t}\n",
+      "from": "\t\t// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n",
+      "to": "\t\t// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.\n\t\tif false {\n\t\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t\t}\n",
       "rule": "OSetIndex must preserve Ergo value semantics so writing a copy never mutates an aliased slice.",
       "killers": [
         "compiler/nb2/emit:EmitSeqByteAndInt16StrideAgreeWithInterp"
@@ -1189,6 +1189,78 @@
       "rule": "emitEqAt must delegate cyclic aggregate types to ensureEqFn instead of recursing inline until stack overflow.",
       "killers": [
         "compiler/nb2/emit:EmitAggCyclicEqDoesNotOverflow"
+      ]
+    },
+    {
+      "name": "emit-agg-rc-field-missing-dup",
+      "origin": "wf10 NB2-RC-NATIVE head 1 (borrow-read dup under rcMode)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDupAt(c, e, ins.D, f.T, 0)\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitField must dup counted outputs of borrow reads so dropping the container does not free the extracted field.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCGeneratedProgramsAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-agg-rc-setfield-missing-drop",
+      "origin": "wf10 NB2-RC-NATIVE head 1 (overwrite drop under rcMode)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitSetField",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDropAt(c, e, ins.D, f.T, f.Off)\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitSetField must drop the overwritten counted field before storing the new value so the old field does not leak.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCGeneratedProgramsAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-seq-setindex-always-clones",
+      "origin": "wf10 NB2-RC-NATIVE head 2 (emitSetIndex uniqueness guard)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\tif !c.rcMode {\n\t\t// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t} else {\n",
+      "to": "\tif true {\n\t\t// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.\n\t\ttry emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)\n\t} else {\n",
+      "rule": "Under rcMode, emitSetIndex must check ergo_rc_is_unique and write in place on unique slices instead of cloning on every element write.",
+      "killers": [
+        "compiler/nb2/emit:EmitSeqSetIndexUniqueWritesZeroCopies"
+      ]
+    },
+    {
+      "name": "emit-seq-setindex-rc-missing-elem-drop",
+      "origin": "wf10 NB2-RC-NATIVE head 2 (emitSetIndex drops overwritten counted element)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\tif c.rcMode && et.Desc.Drop {\n",
+      "to": "\tif false && et.Desc.Drop {\n",
+      "rule": "Under rcMode, emitSetIndex must drop the overwritten counted element before storing the new element so it does not leak.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCSeqAndMapAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-seq-append-keeps-prerc-dup",
+      "origin": "wf10 NB2-RC-NATIVE head 2 (remove pre-RC extra dup in emitAppend)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitAppend",
+      "from": "\tif !c.rcMode {\n\t\t// Pre-RC value semantics: dup A's block so ergo_slice_append takes its COW\n",
+      "to": "\tif true {\n\t\t// Pre-RC value semantics: dup A's block so ergo_slice_append takes its COW\n",
+      "rule": "Under rcMode, emitAppend must not add pre-RC dups because rc.Insert already supplies owned references for A and B.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCSeqAndMapAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-seq-concat-emptyb-missing-dup",
+      "origin": "wf10 NB2-RC-NATIVE head 2 (dup a on emitSliceConcat emptyB branch)",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\tif c.rcMode {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
+      "to": "",
+      "rule": "Under rcMode, emitSliceConcat borrows a and must dup ins.D on the empty-b branch so dropping a does not free ins.D.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCSeqAndMapAgreeAndLeakZero"
       ]
     }
   ]
