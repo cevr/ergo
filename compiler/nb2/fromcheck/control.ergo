@@ -684,7 +684,7 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 		try localPlace(pb, fb, st.X)
 	case syntax.Name:
 		if isRef(fb, n) {
-			return refuse("mut: &\(text(fb, n)) of a shared slot outside a mut argument")
+			fail refuse("mut: &\(text(fb, n)) of a shared slot outside a mut argument")
 		}
 		try varOf(fb, n)
 	case _:

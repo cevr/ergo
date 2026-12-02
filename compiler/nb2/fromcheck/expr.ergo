@@ -70,7 +70,7 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 		return unitLocal(fb)
 	}
 	if ht.Name == wt.Name {
-		return refuse("coerce: \(ht.Key) to \(wt.Key)")
+		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
 	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }

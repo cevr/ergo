@@ -30,7 +30,7 @@ func taskType(pb mut Pb, t int, e int) int {
 func failOf(pb mut Pb, e int) int fails Refused {
 	let es = rowElems(pb, e)
 	if es.Len() > 1 {
-		return refuse("tasks: a task failing with \(es.Len()) types (the single-task runtime carries one)")
+		fail refuse("tasks: a task failing with \(es.Len()) types (the single-task runtime carries one)")
 	}
 	if es.Len() == 0 { -1 } else { es[0] }
 }
@@ -212,7 +212,7 @@ func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
 func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
 	let ht = pb.tab.Types[rt]
 	if syntax.Len(ce.Args) != 0 {
-		return refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
+		fail refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
 	}
 	let set = ht.Name == "tasks.Set"
 	if set && name == "Len" {
@@ -228,7 +228,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		return unitLocal(fb)
 	}
 	if name != "Wait" {
-		return refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
+		fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
 	}
 	let ef = try failOf(pb, if set { ht.Elem } else { ht.Value })
 	let result = if set { mir.TUnit } else { ht.Elem }

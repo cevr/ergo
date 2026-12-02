@@ -85,7 +85,7 @@ func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[in
 	}
 	let r = (*ls)[ins.A]
 	if r.N < 0 || r.N >= m.slots.Len() || m.slotGens[r.N] != r.Cap {
-		return Defect{Msg: refOutlived}
+		fail Defect{Msg: refOutlived}
 	}
 	if ins.Op == mir.ORefLoad {
 		(*ls)[ins.D] = m.slots[r.N]

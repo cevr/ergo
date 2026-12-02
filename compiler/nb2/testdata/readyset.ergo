@@ -59,20 +59,20 @@ func failing(xs []int) int {
 
 func evenOnly(x int) fails Odd {
 	if x%2 == 1 {
-		return Odd{N: x}
+		fail Odd{N: x}
 	}
 }
 
 func small(k int) int fails Odd {
 	if k > 2 {
-		return Odd{N: k}
+		fail Odd{N: k}
 	}
 	k
 }
 
 func halve(x int) int fails Odd {
 	if x%2 == 1 {
-		return Odd{N: x}
+		fail Odd{N: x}
 	}
 	x / 2
 }

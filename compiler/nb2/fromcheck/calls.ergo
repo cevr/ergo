@@ -378,7 +378,7 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 		markParams(s, ops[np], &inResult)
 		for i, ok in set {
 			if !ok && inResult[i] {
-				return refuse("untyped: the checker left a generic call untyped whose result alone binds its type parameter \(i)")
+				fail refuse("untyped: the checker left a generic call untyped whose result alone binds its type parameter \(i)")
 			}
 		}
 	}

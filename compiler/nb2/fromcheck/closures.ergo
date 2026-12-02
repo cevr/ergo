@@ -374,7 +374,7 @@ func shareSlot(fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.No
 		let os = syntax.NodePos(fb.p, o)
 		let oe = syntax.NodeEnd(fb.p, o)
 		if os <= syntax.NodePos(fb.p, l) && syntax.NodeEnd(fb.p, l) <= oe && !(os <= at && at < oe) && fb.stays.Get(pnodeIx(fb, o)) == option.None {
-			return refuse("closure: a frame nb2 cannot prove non-escaping captures \(text(fb, x)), written after the capture (types.md, Function values 3)")
+			fail refuse("closure: a frame nb2 cannot prove non-escaping captures \(text(fb, x)), written after the capture (types.md, Function values 3)")
 		}
 	}
 	if at == -1 && fb.refs.Get(k) != option.None {
@@ -384,7 +384,7 @@ func shareSlot(fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.No
 		fb.pins = fb.pins.Put(k, true)
 		return
 	}
-	refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name has a slot to share")
+	fail refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name has a slot to share")
 }
 
 // litStays is whether the literal l (or trailing block) cannot outlive
