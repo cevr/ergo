@@ -130,6 +130,12 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		let rs = syntax.ReturnStmtOf(tr, id)
 		match dense.Unpack(rs.Result) {
 		case option.Some{Value: res}:
+			if rs.Fail {
+				// fail e (q106): a failure whatever the result type is.
+				CompileExprNode(prog, ctx, fb, res, fb.FailsType, true)
+				EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				return
+			}
 			CompileExprNode(prog, ctx, fb, res, fb.ReturnType, true)
 			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		case option.None:
