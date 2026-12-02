@@ -301,7 +301,7 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 	let vNum = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Num"})
 	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
 	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})
-	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
+	let f = mir.Func{Name: "F", Params: 0, Locals: []int{mir.TInt, mir.TBool, mir.TString, slStr, mp, ifaceT, ovU}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let (homes, bytes) = frameOf(c.P.Types, f)
 	c.homes = homes

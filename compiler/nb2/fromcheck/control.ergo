@@ -160,9 +160,26 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case syntax.DieStmt as ds:
 		let _ = try lowerExpr(pb, fb, ds.X, -1)
 		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: die"), -1, -1))
+	case syntax.AssertStmt as a:
+		try assertStmt(pb, fb, a.X)
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
 	}
+}
+
+// assertStmt is assert x (a test's or a law's body): when x is false the
+// run stops with "assert: TEXT", TEXT x's source, as the Go route's
+// harness reports the failed assert (its operands' values aside).
+func assertStmt(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) fails Refused {
+	let c = try exprTo(pb, fb, x, mir.TBool)
+	let ok = newLabel(fb)
+	let bad = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, ok, bad))
+	label(fb, bad)
+	let src = syntax.SourceOf(fb.p)
+	let at = "assert: " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, at), -1, -1))
+	label(fb, ok)
 }
 
 // letStmt binds a let's names to new locals: each a copy (value

@@ -27,6 +27,7 @@ test EmitGlobalsDataBssRodataAndInitOrderExecuteNatively {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
+		Outs: [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{fStub}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)

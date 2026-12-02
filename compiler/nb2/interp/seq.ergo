@@ -268,6 +268,7 @@ type rcHeap {
 	drops   int,
 	inPlace int,
 	errors  []string,
+	globals []rv,
 }
 
 type rcResult {
@@ -303,7 +304,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1087,10 +1088,15 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 
 func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
 
-func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
+// collectMutOuts is the mut parameters' values at a return: the
+// parameters in the plain form, the return's Xs (their last names) in SSA.
+func collectMutOuts(h mut rcHeap, f mir.Func, fin []int, ls []rv, counted []bool, lrefs mut []int, ctx string) []rv {
 	let mut out = []rv{}
-	for p in 0..f.Params {
-		if p < f.MutArgs.Len() && f.MutArgs[p] {
+	let mut n = 0
+	for q in 0..f.Params {
+		if q < f.MutArgs.Len() && f.MutArgs[q] {
+			let p = if n < fin.Len() { fin[n] } else { q }
+			n = n + 1
 			if counted[p] {
 				if (*lrefs)[p] < 0 {
 					rcErr(h, "mut-out-after-drop local \(p) in \(ctx)")
@@ -1110,9 +1116,19 @@ func collectMutOuts(h mut rcHeap, f mir.Func, ls []rv, counted []bool, lrefs mut
 	out
 }
 
-func writeMutOuts(callee mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
-	for i, x in ins.Xs {
+// writeMutOuts writes the callee's mut parameters back: into the
+// arguments in the plain form, into the call's new names (dst, mir.OutsAt)
+// in SSA.
+func writeMutOuts(callee mir.Func, ins mir.Ins, dst []int, ls mut []rv, counted []bool, lrefs mut []int, muts []rv) {
+	let mut n = 0
+	for i, a in ins.Xs {
 		if i < callee.MutArgs.Len() && callee.MutArgs[i] && i < muts.Len() {
+			let x = if n < dst.Len() { dst[n] } else { a }
+			n = n + 1
+			// In SSA the old name's reference moved into the call.
+			if x != a && counted[a] {
+				(*lrefs)[a] = 0
+			}
 			(*ls)[x] = muts[i]
 			if counted[x] {
 				(*lrefs)[x] = 1
@@ -1265,6 +1281,32 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			continue
 		}
+		if op == mir.OGlobal {
+			if counted[ins.D] && lrefs[ins.D] > 0 {
+				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+			}
+			ls[ins.D] = dupVal(h, f.Locals[ins.D], h.globals[ins.A], ctx)
+			if counted[ins.D] {
+				lrefs[ins.D] = 1
+			}
+			continue
+		}
+		if op == mir.OSetGlobal {
+			if counted[ins.B] {
+				if lrefs[ins.B] < 0 {
+					rcErr(h, "setglobal-after-drop local \(ins.B) in \(ctx)")
+				} else if lrefs[ins.B] > 0 {
+					checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx)
+					lrefs[ins.B] = lrefs[ins.B] - 1
+					if lrefs[ins.B] == 0 {
+						lrefs[ins.B] = -1
+					}
+				}
+			}
+			dropVal(h, h.p.Globals[ins.A], h.globals[ins.A], ctx)
+			h.globals[ins.A] = ls[ins.B]
+			continue
+		}
 		if op == mir.OMove {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 {
@@ -1356,7 +1398,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 			if r.kind == RDefect {
 				return r
 			}
-			writeMutOuts(h.p.Funcs[ins.A], ins, &ls, counted, &lrefs, r.muts)
+			writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), &ls, counted, &lrefs, r.muts)
 			if r.kind == RFail {
 				if ins.B < 0 {
 					return rcDefect("nb2 interp: unhandled failure")
@@ -1818,7 +1860,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				retV = ls[ins.A]
 			}
-			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			let muts = collectMutOuts(h, f, ins.Xs, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at return in \(ctx)")
@@ -1839,7 +1881,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 			}
 			let failV = ls[ins.A]
-			let muts = collectMutOuts(h, f, ls, counted, &lrefs, ctx)
+			let muts = collectMutOuts(h, f, ins.Xs, ls, counted, &lrefs, ctx)
 			for i in 0..nl {
 				if counted[i] && lrefs[i] > 0 {
 					rcErr(h, "unreleased local \(i) at fail in \(ctx)")
@@ -2618,7 +2660,7 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 		return rcDefect("nb2 interp rc: unknown op \(op)")
 	}
-	let muts = collectMutOuts(h, f, ls, counted, &lrefs, f.Name)
+	let muts = collectMutOuts(h, f, []int{}, ls, counted, &lrefs, f.Name)
 	for i in 0..nl {
 		if counted[i] && lrefs[i] > 0 {
 			rcErr(h, "unreleased local \(i) at end of \(f.Name)")
@@ -2633,11 +2675,25 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
 	let f = p.Funcs[fi]
-	let mut rargs = []rv{}
-	for i, a in args {
-		rargs = rargs.Append(toRV(&h, f.Locals[i], a))
+	for t in p.Globals {
+		h.globals = h.globals.Append(zeroRV(p.Types, t))
 	}
-	let r = callRC(&h, fi, rargs)
+	let mut r = rcResult{kind: RValue, v: rvZero(), fail: -1, msg: "", muts: []rv{}}
+	if fi == p.Entry {
+		for ii in p.Inits {
+			r = callRC(&h, ii, []rv{})
+			if r.kind != RValue {
+				break
+			}
+		}
+	}
+	if r.kind == RValue {
+		let mut rargs = []rv{}
+		for i, a in args {
+			rargs = rargs.Append(toRV(&h, f.Locals[i], a))
+		}
+		r = callRC(&h, fi, rargs)
+	}
 	let mut res = Result{Kind: r.kind, V: unit(), Fail: r.fail, Msg: r.msg, Muts: []V{}}
 	if r.kind == RValue {
 		if f.Result != mir.TUnit {
@@ -2662,6 +2718,11 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 	}
 	if slices.Contains(f.MutArgs, true) {
 		res = Result{..res, Muts: muts}
+	}
+	for k, t in p.Globals {
+		if r.kind != RDefect {
+			dropVal(&h, t, h.globals[k], "exit:global")
+		}
 	}
 	let stats = RCStats{
 		LiveCells:   h.live,
@@ -2743,8 +2804,9 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -2788,8 +2850,9 @@ law SeqOpsMatchSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
+		EdgeA: [][]int{},
+		EdgeB: [][]int{},
+		Outs: [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
