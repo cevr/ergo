@@ -300,6 +300,36 @@
       "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
+      "name": "emit-typedesc-op-addr-zeroed",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "EmitTypeDesc",
+      "from": "\te.AddrSym(t, sym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "rule": "OTypeDesc (op 164) must store the relocated address of Types[K]'s ErgoTypeDesc into D, never zero.",
+      "killers": ["compiler/nb2/emit:EmitOTypeDescLoadsRuntimeAndWeakDescriptors"]
+    },
+    {
+      "name": "emit-typedesc-handle-ref-dropped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\tif k == mir.KString || k == mir.KFunc || k == mir.KHandle {\n",
+      "to": "\tif k == mir.KString || k == mir.KFunc {\n",
+      "rule": "mir.KHandle fields in descriptors must emit RefCell so records/tuples/unions/slices share and drop the handle cell.",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
+      "name": "emit-rc-drop-handle-skipped",
+      "origin": "wf10 NB2-EXTERN DESC r4",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcEmitDropAt",
+      "from": "\tif k == mir.KString || k == mir.KHandle {\n",
+      "to": "\tif k == mir.KString {\n",
+      "rule": "ODrop on a mir.KHandle local must release the handle cell via ergo_rc_drop.",
+      "killers": ["compiler/nb2/emit:EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce"]
+    },
+    {
       "name": "emit-typedesc-weak-binding-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/typedesc.ergo",
@@ -349,8 +379,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "EmitIsUnique",
-      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc {\n",
-      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc) {\n",
+      "from": "\tif k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {\n",
+      "to": "\tif false && (k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle) {\n",
       "rule": "OIsUnique must query ergo_rc_is_unique for strings, slices, maps and closures.",
       "killers": ["compiler/nb2/emit:EmitRcOpsLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcMirOpsDispatchThroughFunc"]
     },

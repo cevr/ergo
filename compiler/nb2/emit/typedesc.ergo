@@ -511,6 +511,20 @@ func TypeDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
 	try TypeDescSymWithMethods(c, ty, []uint32{})
 }
 
+// EmitTypeDesc loads the address of Types[ty]'s ErgoTypeDesc into the
+// 8-byte integer local dst (MIR OTypeDesc, op 164).
+func EmitTypeDesc[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ty int) fails NotEmitted {
+	let dstTy = try rcCheckLocal(*c, "typedesc", dst)
+	let dt = c.P.Types.Types[dstTy]
+	if !(dt.Kind == mir.KInt || dt.Kind == mir.KUint) || dt.Size != 8 {
+		return refuse(*c, "typedesc", "destination \(dt.Name) is not an 8-byte word")
+	}
+	let sym = try TypeDescSym(c, ty)
+	let t = scratch(*c, 0)
+	e.AddrSym(t, sym, uint64(0))
+	storeFrom(*c, e, dst, 0, t, 8)
+}
+
 // TypeDescSymWithMethods emits (or upgrades) the weak ErgoTypeDesc for
 // MIR type ty with an optional interface method table (methods[i] is the
 // function symbol for method slot i).
