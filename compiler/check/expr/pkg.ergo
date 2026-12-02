@@ -432,7 +432,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	for x in types.ExtOf(*s, deps) {
 		ext = ext.Append(x)
 	}
-	let foreign = types.WithAliases(foreign0, *s, deps)
+	let foreign = types.WithReach(types.WithAliases(foreign0, *s, deps), *s, deps)
 	let kinds = types.SolveKinds(*s, parsed, ext)
 	let roles = if parsed.Len() == 0 { []types.Role{} } else { types.Roles(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) }
 	types.ImportClaimLayouts(s, deps)
