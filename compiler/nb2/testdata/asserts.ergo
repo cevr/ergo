@@ -4,6 +4,8 @@
 // ": left L, right R" for a comparison whose operands are not both
 // constants). The laws lane's runner compares the two (nb2asserts.sh).
 
+import option
+
 type Point { X int, Y int }
 
 type Named { Name string, Ok bool, N uint8 }
@@ -46,4 +48,27 @@ test BoolPlain {
 
 test ConstantsOnly {
 	assert 1 + 1 == 3
+}
+
+func pick(n int) option.Option[int] {
+	if n > 0 {
+		return option.Some[int]{Value: n}
+	}
+	option.None
+}
+
+func names(n int) []string { []string{"a", "b\"c"}[0:n] }
+
+func points(n int) []Point { []Point{Point{X: 1, Y: 2}, Point{X: n, Y: 0}} }
+
+test OptionNotShown {
+	assert pick(3) == pick(4)
+}
+
+test SliceOfStrings {
+	assert names(2) == names(1)
+}
+
+test SliceOfRecords {
+	assert points(1) == points(3)
 }

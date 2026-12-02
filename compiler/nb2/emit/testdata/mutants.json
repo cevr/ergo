@@ -271,43 +271,23 @@
     },
     {
       "name": "emit-rc-share-closure-skipped",
-      "origin": "wf10 NB2-EMIT-DESC r1",
+      "origin": "wf10 NB2-EMIT-DESC r8",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitShareAt",
-      "from": "\tif k == mir.KFunc {\n\t\tlet shareFn = try closureShareSym(c)\n",
-      "to": "\tif k == mir.KFunc && false {\n\t\tlet shareFn = try closureShareSym(c)\n",
-      "rule": "OShare on a mir.KFunc closure cell must mark the cell shared via ergo_rc_share.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
+      "from": "\tif k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_closure_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\tif k == mir.KFunc && false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_closure_share\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)\n",
+      "rule": "OShare on a mir.KFunc closure cell must mark the cell and its captures shared via ergo_closure_share.",
+      "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
-      "name": "emit-rc-share-closure-captures-skipped",
-      "origin": "wf10 NB2-EMIT-DESC r3",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "closureShareSym",
-      "from": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], cloCaps)\n\ta.Call(rtSym(c, \"ergo_desc_share\"))\n",
-      "to": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], cloCaps)\n",
-      "rule": "OShare on a closure cell must mark its counted captures shared via ergo_desc_share using the cell's descriptor word.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
-    },
-    {
-      "name": "emit-rc-share-closure-captures-old-offset",
-      "origin": "wf10 NB2-EXTERN CALL r2",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "closureShareSym",
-      "from": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], cloCaps)\n\ta.Call(rtSym(c, \"ergo_desc_share\"))\n",
-      "to": "\ta.ArithImm(objfmt.ArithAdd, r.args[1], 16)\n\ta.Call(rtSym(c, \"ergo_desc_share\"))\n",
-      "rule": "Share reads a closure's captures where call.ergo's layout puts them (cloCaps), not at the old offset 16.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
-    },
-    {
-      "name": "emit-rc-drop-record-with-closure-leaks",
-      "origin": "wf10 NB2-EMIT-DESC r3",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "rcNeedsInlineWalk",
-      "from": "\tif lt.Kind == mir.KUnion || lt.Kind == mir.KFunc {\n",
-      "to": "\tif lt.Kind == mir.KUnion {\n",
-      "rule": "Dropping a record holding a KFunc field must walk the field inline through closureDropSym so the closure's counted captures are freed.",
-      "killers": ["compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
+      "name": "emit-typedesc-closure-ref-plain-bytes",
+      "origin": "wf10 NB2-EMIT-DESC r8",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\tif k == mir.KFunc {\n\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefClosure, ElemTy: -1}}\n",
+      "to": "\tif k == mir.KFunc {\n\t\treturn []TypeRef{TypeRef{Off: baseOff, Kind: RefCell, ElemTy: -1}}\n",
+      "rule": "mir.KFunc fields in descriptors must emit RefClosure (ERGO_REF_CLOSURE) so closures captured inside another closure cell (including coerceClosure), records, or slices drop and share their captures instead of leaking them.",
+      "killers": ["compiler/nb2/emit:EmitRcNestedAndCoercedClosureCapturesLiveZero", "compiler/nb2/emit:EmitRcClosureCapturedStringFreedOnceLiveZero"]
     },
     {
       "name": "emit-typedesc-op-addr-zeroed",
