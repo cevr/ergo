@@ -25,7 +25,7 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}} }
 
@@ -47,7 +47,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -334,7 +334,8 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 			boolV(a.F >= b.F)
 		}
 	}
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion {
+	// A slice compared is an array (fromcheck's arrayOf): elementwise.
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { boolV(deepEq(a, b)) } else { boolV(!deepEq(a, b)) }
 	}
 	let x = a.N
@@ -483,6 +484,12 @@ func convert(t mir.Table, from int, to int, v V) V {
 func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_queue_") {
+		return try queueExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_redacted_") {
+		return try refExtern(m, redactedAsRef(name), args)
 	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)
