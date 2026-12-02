@@ -296,6 +296,15 @@ func CompareNativeLinkedGlobals(count int, rt [][]byte) NativeSummary needs fs.W
 	for seed in 0..count {
 		let p = GenGlobals(seed, 4)
 		let a = RunInterp(p)
+		if IsStepBudgetExhausted(a) {
+			judged = judged + 1
+			disagreed = disagreed + 1
+			if findings.Len() == 0 {
+				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(p)), "\n", " ; ")
+				findings = findings.Append("FOUND NativeLinkedGlobals.StepBudget seed=\(seed) ops=\(CountOps(p)) interp=\(FormatOutcome(a)) native=skipped mir=\"\(oneLine)\"")
+			}
+			continue
+		}
 		let b = RunNativeLinked(p, rt)
 		if a.Kind == RRefused || b.Kind == RRefused {
 			refused = refused + 1
@@ -308,7 +317,7 @@ func CompareNativeLinkedGlobals(count int, rt [][]byte) NativeSummary needs fs.W
 			if findings.Len() == 0 {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					let ca = RunInterp(cand)
-					if ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg) {
+					if IsStepBudgetExhausted(ca) || (ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg)) {
 						return false
 					}
 					let cb = RunNativeLinked(cand, rt)

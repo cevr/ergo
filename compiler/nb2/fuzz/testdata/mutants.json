@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity) proved by hand on 200-seed runs against the unmutated interpreter; branch-polarity is already killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, while wrong-width-wrap and swapped-sub-operands await OBin in compiler/nb2/emit.",
+  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity), all killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, plus generator, verifier, shrinker, SSA, RC, MutArgs, globals, and step-budget termination invariants.",
   "mutants": [
     {
       "name": "nb2-fuzz-interp-wrong-width-wrap",
@@ -76,8 +76,8 @@
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/fuzz/agree.ergo",
       "decl": "AgreeAt",
-      "from": "\tlet mirText = Format(p)\n",
-      "to": "\tlet mirText = \"\"\n",
+      "from": "\tlet mirText = Format(p)\n\tlet msg = \"seed=\\(seed) size=\\(size) disagree",
+      "to": "\tlet mirText = \"\"\n\tlet msg = \"seed=\\(seed) size=\\(size) disagree",
       "rule": "AgreeAt includes the formatted MIR text of the failing program in its disagreement report.",
       "killers": ["compiler/nb2/fuzz:law:AgreeReportsDisagreementWithMirAndReplay"]
     },
@@ -86,8 +86,8 @@
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/fuzz/agree.ergo",
       "decl": "AgreeAt",
-      "from": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
-      "to": "\tif a.Kind == RRefused || b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "from": "\tif b.Kind == RRefused {\n\t\treturn Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "to": "\tif b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
       "rule": "A route refusal (NotEmitted) is counted as not judged and never as agreement.",
       "killers": ["compiler/nb2/fuzz:law:RefusalNeverCountsAsAgreement"]
     },
@@ -170,6 +170,26 @@
       "to": "\tmir.Program{Types: tab, Funcs: []mir.Func{fInit0, fInit1, fHelper, fMain}, Strs: strs, Entry: 3, Globals: globals, Inits: []int{1, 0}}\n",
       "rule": "GenGlobals executes Program.Inits in dependency order [0, 1] so init1 reads values written by init0.",
       "killers": ["compiler/nb2/fuzz:law:GlobalsVerifyAndPreserveToSSA"]
+    },
+    {
+      "name": "nb2-fuzz-agree-calls-routeb-after-step-budget",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tif IsStepBudgetExhausted(a) {\n",
+      "to": "\tif false && IsStepBudgetExhausted(a) {\n",
+      "rule": "AgreeAt never invokes routeB (native execution) when routeA exhausts its interpreter step budget.",
+      "killers": ["compiler/nb2/fuzz:law:StepBudgetExhaustedNeverCallsRouteB"]
+    },
+    {
+      "name": "nb2-fuzz-shrink-accepts-infinite-loop",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/shrink.ergo",
+      "decl": "acceptShrinkCandidate",
+      "from": "\tif origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {\n",
+      "to": "\tif false && origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {\n",
+      "rule": "Shrink never collapses a terminating program (such as seed 78) into a non-terminating loop that exhausts the interpreter step budget.",
+      "killers": ["compiler/nb2/fuzz:law:Seed78TerminatesAndShrinkNeverLoops"]
     }
   ]
 }

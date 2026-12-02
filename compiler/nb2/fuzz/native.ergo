@@ -85,17 +85,6 @@ func RunNative(p mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 	RunNativeLinked(p, [][]byte{})
 }
 
-func programHasMutArgs(p mir.Program) bool {
-	for f in p.Funcs {
-		for m in f.MutArgs {
-			if m {
-				return true
-			}
-		}
-	}
-	false
-}
-
 func isKnownEmptyMapKeyAtSegv(p mir.Program, a Outcome, b Outcome) bool {
 	if a.Kind != interp.RDefect || a.Msg != "panic: runtime error: index out of range [0] with length 0" {
 		return false
@@ -116,10 +105,11 @@ func isKnownEmptyMapKeyAtSegv(p mir.Program, a Outcome, b Outcome) bool {
 // CompareNativeLinked compares RunInterp against RunNativeLinked(p, rt) on
 // seeds 0..count via AgreeAt. Refusals from emit.Linked are counted in Refused
 // (never in Agreed). Every judged disagreement increments Disagreed (never
-// Agreed); the first disagreement overall is shrunk into Findings and the
-// first disagreement outside already-filed upstream bugs (CALL mut-arg
-// write-back and E2/SEQ empty-map OMapKeyAt SIGSEGV) is shrunk into
-// UnexpectedFindings.
+// Agreed); a seed the interpreter cannot finish in its step budget is never
+// run natively and is recorded straight into UnexpectedFindings. The first
+// disagreement overall is shrunk into Findings and the first disagreement
+// outside already-filed upstream bugs (RT/E2 empty-map OMapKeyAt SIGSEGV) is
+// shrunk into UnexpectedFindings.
 func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes | exec.Runner | os.Self {
 	let mut judged = 0
 	let mut agreed = 0
@@ -142,11 +132,22 @@ func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes |
 			judged = judged + 1
 			disagreed = disagreed + 1
 			let p = Gen(seed, size)
-			let known = programHasMutArgs(p) || isKnownEmptyMapKeyAtSegv(p, rep.A, rep.B)
+			if IsStepBudgetExhausted(rep.A) {
+				let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(p)), "\n", " ; ")
+				let line = "FOUND NativeLinked.StepBudget seed=\(seed) size=\(size) ops=\(CountOps(p)) interp=\(FormatOutcome(rep.A)) native=skipped replay=\"\(rep.Replay)\" mir=\"\(oneLine)\""
+				if findings.Len() == 0 {
+					findings = findings.Append(line)
+				}
+				if unexpected.Len() == 0 {
+					unexpected = unexpected.Append(line)
+				}
+				continue
+			}
+			let known = isKnownEmptyMapKeyAtSegv(p, rep.A, rep.B)
 			if findings.Len() == 0 || (!known && unexpected.Len() == 0) {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					let ca = RunInterp(cand)
-					if ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg) {
+					if IsStepBudgetExhausted(ca) || (ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg)) {
 						return false
 					}
 					let cb = RunNativeLinked(cand, rt)
