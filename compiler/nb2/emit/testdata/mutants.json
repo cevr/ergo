@@ -262,6 +262,66 @@
       "killers": ["compiler/nb2/emit:EmitIfaceMethodAndCapCallsExecuteNatively"]
     },
     {
+      "name": "emit-seq-mapget-missing-zero-skipped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapGet",
+      "from": "\te.Place(missing)\n\tzeroRange(*c, e, ins.D, 0, dt.Size)\n",
+      "to": "\te.Place(missing)\n",
+      "rule": "OMapGet zeroes the destination when ergo_map_find returns NULL.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-mapput-cow-dup-dropped",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapPut",
+      "from": "\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n",
+      "to": "\tif false {\n\t\tcallRt(c, e, \"ergo_rc_dup\", []rtArg{RtLocal{Local: ins.A, Off: 0, Width: 8, Signed: false}})\n\t}\n",
+      "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-seq-maphas-cond-inverted",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitMapHas",
+      "from": "\te.SetIf(objfmt.CondNe, t)\n",
+      "to": "\te.SetIf(objfmt.CondEq, t)\n",
+      "rule": "OMapHas returns true iff ergo_map_find returns non-NULL.",
+      "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-globals-init-order-deps-ignored",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/globals.ergo",
+      "decl": "GlobalInitOrder",
+      "from": "\t\t\tindeg[i] = indeg[i] + 1\n\t\t\trev[d] = rev[d].Append(i)\n",
+      "to": "\t\t\trev[d] = rev[d].Append(i)\n",
+      "rule": "GlobalInitOrder runs every dependency before its dependent.",
+      "killers": ["compiler/nb2/emit:law:GlobalInitOrderRespectsDeps", "compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"]
+    },
+    {
+      "name": "emit-globals-bss-wrong-section",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/globals.ergo",
+      "decl": "PlaceGlobals",
+      "from": "\t\t\tlet sym = o.AddSym(objfmt.SymSpec{Name: g.Name, Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecBss, Value: off, Size: uint64(g.Size)})\n",
+      "to": "\t\t\tlet sym = o.AddSym(objfmt.SymSpec{Name: g.Name, Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: off, Size: uint64(g.Size)})\n",
+      "rule": "GSecBss globals must be placed in SecBss, not SecData.",
+      "killers": ["compiler/nb2/emit:law:PlaceGlobalsUsesMatchingSections"]
+    },
+    {
+      "name": "emit-globals-load-offset-zero",
+      "origin": "wf10 NB2-EMIT-AGG r1",
+      "file": "compiler/nb2/emit/globals.ergo",
+      "decl": "EmitGlobalLoad",
+      "from": "\t\te.Load(t, addr, off, w, false)\n\t\tstoreFrom(c, e, dst, off, t, w)\n",
+      "to": "\t\te.Load(t, addr, 0, w, false)\n\t\tstoreFrom(c, e, dst, off, t, w)\n",
+      "rule": "EmitGlobalLoad reads multi-word globals at each chunk offset, not offset 0.",
+      "killers": ["compiler/nb2/emit:EmitGlobalsDataBssRodataAndInitOrderExecuteNatively"]
+    },
+    {
       "name": "emit-ext-sret-pointer-dropped",
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/extern.ergo",

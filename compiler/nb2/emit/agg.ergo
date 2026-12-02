@@ -264,12 +264,12 @@ law AggRefusesInvalidIndices(badIdx int) {
 			mir.Ins{Op: mir.OField, D: 3, A: 2, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:  0,
-		MutArgs: []bool{false},
-		SSA: false,
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
 	}
 	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{}, Entry: 0}) catch {
 	case NotEmitted:
