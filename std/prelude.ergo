@@ -651,14 +651,9 @@ extern go github.com/cevr/ergo/runtime/v1.InForce func InForce[R]() Context[R] n
 // same in every program, not a name in a package's scope, as MoonBit's
 // fn Array::push is called xs.push(x). Their contract laws live in std core.
 
-// Unreachable states that a path cannot run (owner q29, 2026-11-08). When
-// it runs anyway, it raises a defect that holds reason and the call's
-// source position: never a typed failure, so it is in no row and no catch
-// handles it (docs/spec/runtime.md, Exit causes 3). Its result is the
-// bottom type: the checker gives the call the type its position expects (a
-// typed let, an argument, a return, a branch of a value if or match), and
-// as the last statement of a body or branch it yields no value and joins
-// any type, as return does (docs/spec/types.md, Unreachable).
+// Unreachable is kept for the frozen stage 0 only; the Ergo checker
+// refuses it; deleted with stage 0 (NB-7b). A deliberate defect is die
+// (docs/spec/types.md, Defects; Unreachable).
 extern go github.com/cevr/ergo/runtime/v1.Unreachable func Unreachable(reason string)
 
 // AsWritten is v. A call tree inside it is kept as written: a rewrite law

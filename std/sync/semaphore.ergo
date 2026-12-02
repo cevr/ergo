@@ -17,11 +17,14 @@ import time
 // only NewSemaphore makes one.
 type Semaphore { permits queue.OpenQueue[bool], size int }
 
-func NewSemaphore(permits int) Semaphore {
-	if permits < 1 {
-		Unreachable("sync.NewSemaphore: the permit count is 1 or more")
-	}
-	Semaphore{permits: queue.NewOpen[bool](permits), size: permits}
+// Permits is a semaphore's permit count: 1 or more, since a semaphore of
+// none would never run a block. A constant enters it as written; any other
+// count through ParsePermits.
+type Permits int where it >= 1
+
+// NewSemaphore is a semaphore of permits permits, none taken.
+func NewSemaphore(permits Permits) Semaphore {
+	Semaphore{permits: queue.NewOpen[bool](int(permits)), size: int(permits)}
 }
 
 func With[T, E, R](s Semaphore, block func() T fails E needs R) T fails E needs R {
@@ -50,7 +53,10 @@ func Size(s Semaphore) int { s.size }
 // the size, every block ran, and every permit is back at the end.
 law NeverMoreThanN(n int) {
 	let size = 1 + (n%3+3)%3
-	let s = NewSemaphore(size)
+	let s = NewSemaphore(ParsePermits(size) catch {
+	case Unsatisfied:
+		return false
+	})
 	let inside = NewRef[int](0)
 	let most = NewRef[int](0)
 	let done = NewRef[int](0)
@@ -85,7 +91,10 @@ func crowd(s Semaphore, inside Ref[int], most Ref[int], done Ref[int]) {
 // ReleaseOnFailure: a block that fails gives its permit back, and the
 // failure is With's.
 law ReleaseOnFailure(n int) {
-	let s = NewSemaphore(1 + (n%3+3)%3)
+	let s = NewSemaphore(ParsePermits(1 + (n%3+3)%3) catch {
+	case Unsatisfied:
+		return false
+	})
 	let failed = With(s, func() bool fails queue.Closed { queue.Closed }) catch {
 	case queue.Closed:
 		true

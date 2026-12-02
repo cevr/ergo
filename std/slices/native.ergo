@@ -65,12 +65,11 @@ func sortBody[T cmp.Ordered](xs []T) []T {
 }
 
 // deleteBody is Delete: xs without i up to j, in a new array; a bound
-// outside 0..len(xs), or an i after j, is a defect.
+// outside 0..len(xs), or an i after j, is the bounds fault of the deleted
+// window xs.Slice(i, j), as Go's own s[i:j] check is.
 func deleteBody[T](xs []T, i int, j int) []T {
-	if i < 0 || j > xs.Len() || i > j {
-		Unreachable("slice bounds out of range")
-	}
-	let mut out = MakeSlice[T](xs.Len() - (j - i))
+	let gone = xs.Slice(i, j)
+	let mut out = MakeSlice[T](xs.Len() - gone.Len())
 	for k in 0..i {
 		out = out.Append(xs[k])
 	}

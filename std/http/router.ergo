@@ -31,11 +31,12 @@ func Success[T](route Route[T], body string) Response {
 
 // SuccessJSON answers as Success(route, json.Encode(c, v)) does, with
 // v's text written straight to the connection (SendBytes), never made a
-// string: a 204 or a 205 has no body, as Success has none.
-func SuccessJSON[T, V wire](route Route[T], c json.Codec[V], v V) Response needs Streaming | wired[V] {
+// string: a 204 or a 205 has no body, as Success has none. A response
+// that has started fails Started, as SendBytes does.
+func SuccessJSON[T, V wire](route Route[T], c json.Codec[V], v V) Response fails Started needs Streaming | wired[V] {
 	if route.Status == 205 || route.Status == 204 { return Success(route, "") }
-	json.EncodeWith(c, v, func(text []byte) Response needs Streaming {
-		SendBytes(route.Status, []Field{Field{Name: "Content-Type", Value: "application/json"}}, text)
+	try json.EncodeWith(c, v, func(text []byte) Response fails Started needs Streaming {
+		try SendBytes(route.Status, []Field{Field{Name: "Content-Type", Value: "application/json"}}, text)
 	})
 }
 
@@ -47,7 +48,7 @@ law SuccessJSONIsSuccess(pick int, items []string) {
 	let status = statuses[((pick%statuses.Len())+statuses.Len())%statuses.Len()]
 	let route = Route{Value: "reply", Method: "GET", Path: "/", Status: status}
 	let c = json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}
-	let sent = with context { Streaming: NewRecorder() } { SuccessJSON(route, c, items) }
+	let sent = with context { Streaming: NewRecorder() } { try SuccessJSON(route, c, items) }
 	let want = Success(route, json.Encode(c, items))
 	sent.Status == want.Status && sent.Body == want.Body && slices.Equal(sent.Header, want.Header)
 }

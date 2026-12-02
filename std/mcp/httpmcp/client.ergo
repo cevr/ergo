@@ -360,7 +360,7 @@ law SubscriptionAndLastEventIDReplay(subKey string, otherKey string, count int) 
 		MaxBodyBytes:   1048576,
 		Sessions:       Stateful{Store: store},
 	})
-	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming { Handle(ep, r) })
+	let net = http.InMemory(func(r http.Request) http.Response fails http.Started needs http.Streaming { try Handle(ep, r) })
 	let c = NewClient(net, "/mcp")
 	let _ = c.Initialize("c", "1") catch {
 	case _:

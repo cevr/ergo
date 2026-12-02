@@ -238,20 +238,21 @@ func NewDynamic(opts Options, resolve own func(http.Request) Resolved) Endpoint 
 }
 
 // Handler returns an HTTP handler function for server with DefaultOptions.
-func Handler(server mcp.Server) func(http.Request) http.Response needs http.Streaming {
+func Handler(server mcp.Server) func(http.Request) http.Response fails http.Started needs http.Streaming {
 	let e = New(server, DefaultOptions())
-	func(req http.Request) http.Response needs http.Streaming { Handle(e, req) }
+	func(req http.Request) http.Response fails http.Started needs http.Streaming { try Handle(e, req) }
 }
 
 // HandlerFull returns an HTTP handler function for full with DefaultOptions.
-func HandlerFull(full mcp.FullServer) func(http.Request) http.Response needs http.Streaming {
+func HandlerFull(full mcp.FullServer) func(http.Request) http.Response fails http.Started needs http.Streaming {
 	let e = NewFull(full, DefaultOptions())
-	func(req http.Request) http.Response needs http.Streaming { Handle(e, req) }
+	func(req http.Request) http.Response fails http.Started needs http.Streaming { try Handle(e, req) }
 }
 
-// Handle answers one MCP Streamable HTTP request through e.
-func Handle(e Endpoint, req http.Request) http.Response needs http.Streaming {
-	Dispatch(e.opts, req, e.resolve)
+// Handle answers one MCP Streamable HTTP request through e. A request
+// whose response has started fails Started.
+func Handle(e Endpoint, req http.Request) http.Response fails http.Started needs http.Streaming {
+	try Dispatch(e.opts, req, e.resolve)
 }
 
 func resolveFull(r Resolved) option.Option[mcp.FullServer] {
@@ -266,8 +267,9 @@ func resolveFull(r Resolved) option.Option[mcp.FullServer] {
 }
 
 // Dispatch answers one MCP Streamable HTTP request, calling resolve to select
-// or reject the MCP server for req with any caller capability row R.
-func Dispatch[R](opts Options, req http.Request, resolve func(http.Request) Resolved needs R) http.Response needs R | http.Streaming {
+// or reject the MCP server for req with any caller capability row R. A
+// request whose response has started fails http.Started.
+func Dispatch[R](opts Options, req http.Request, resolve func(http.Request) Resolved needs R) http.Response fails http.Started needs R | http.Streaming {
 	if !checkOrigin(opts.AllowedOrigins, req.Header) {
 		return textResponse(403, "origin not allowed", option.None, []http.Field{})
 	}
@@ -306,7 +308,7 @@ func Dispatch[R](opts Options, req http.Request, resolve func(http.Request) Reso
 				http.Field{Name: "Cache-Control", Value: "no-cache"},
 			})
 			let sub, replay = mcp.SubscribeSince(entry.notifier, entry.subs, afterSeq)
-			return http.Stream(200, hdr, func(w http.BodyWriter) fails http.WriteFailed {
+			return try http.Stream(200, hdr, func(w http.BodyWriter) fails http.WriteFailed {
 				scope.OnExit() { mcp.CloseSubscription(sub) }
 				for ev in replay {
 					let chunk = formatSSE(ev)
@@ -666,7 +668,7 @@ law GetStreamSecurityAndLifecycle(seed int) {
 			Reject{Response: http.Response{Status: 401, Header: []http.Field{}, Body: "unauthorized"}}
 		}
 	})
-	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming { Handle(ep, r) })
+	let net = http.InMemory(func(r http.Request) http.Response fails http.Started needs http.Streaming { try Handle(ep, r) })
 	let c = NewClientWithHeaders(net, "/mcp", []http.Field{
 		http.Field{Name: "Origin", Value: "http://localhost:3000"},
 		http.Field{Name: "Authorization", Value: "Bearer ok"},
@@ -690,42 +692,42 @@ law GetStreamSecurityAndLifecycle(seed int) {
 		Body: http.Buffered{Text: ""},
 	}
 	let (badOrigin, unauth, badAccept, badVer, missingSid, unknownSid, badMethod) = with context { http.Streaming: http.NewRecorder() } {
-		let rOrigin = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rOrigin = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://evil-\(seed).test"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: SessionHeader, Value: "does-not-exist"},
 		}})
-		let rUnauth = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rUnauth = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: SessionHeader, Value: "does-not-exist"},
 		}})
-		let rAccept = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rAccept = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "application/json"},
 			http.Field{Name: SessionHeader, Value: "does-not-exist"},
 		}})
-		let rVer = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rVer = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: ProtocolVersionHeader, Value: "1999-01-01"},
 			http.Field{Name: SessionHeader, Value: "does-not-exist"},
 		}})
-		let rNoSid = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rNoSid = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 		}})
-		let rBadSid = Handle(ep, http.Request{..baseGet, Header: []http.Field{
+		let rBadSid = try Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: SessionHeader, Value: "does-not-exist"},
 		}})
-		let rPut = Handle(ep, http.Request{..baseGet, Method: "PUT"})
+		let rPut = try Handle(ep, http.Request{..baseGet, Method: "PUT"})
 		(rOrigin.Status == 403, rUnauth.Status == 401, rAccept.Status == 406, rVer.Status == 400, rNoSid.Status == 400, rBadSid.Status == 404, rPut.Status == 405)
 	}
 	let streamTask = task.Go() {
@@ -750,7 +752,7 @@ law GetStreamSecurityAndLifecycle(seed int) {
 	case _:
 		return false
 	}
-	let afterDel = with context { http.Streaming: http.NewRecorder() } { Handle(ep, baseGet) }
+	let afterDel = with context { http.Streaming: http.NewRecorder() } { try Handle(ep, baseGet) }
 	let ok = badOrigin && unauth && badAccept && badVer && missingSid && unknownSid && badMethod && streamOK && afterDel.Status == 404
 	always ok
 	sometimes streamOK && afterDel.Status == 404
@@ -801,7 +803,7 @@ law TransportsParityForResourcesAndEvents(kinds []int, uriKey string, textBody s
 	let store = NewSessions(rand.NewSeededSecure(9))
 	let opts = Options{AllowedOrigins: []string{}, MaxBodyBytes: 1048576, Sessions: Stateful{Store: store}}
 	let ep = NewFull(full, opts)
-	let net = http.InMemory(func(r http.Request) http.Response needs http.Streaming { Handle(ep, r) })
+	let net = http.InMemory(func(r http.Request) http.Response fails http.Started needs http.Streaming { try Handle(ep, r) })
 	let client = NewClient(net, "/mcp")
 	let init = client.Initialize("parity", "1") catch {
 	case _:
