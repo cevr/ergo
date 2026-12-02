@@ -264,8 +264,8 @@
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcEmitDropAt",
-      "from": "\tif k == mir.KString || k == mir.KFunc {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
-      "to": "\tif k == mir.KString {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_drop\"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)\n",
+      "from": "\tif k == mir.KFunc {\n\t\tlet dropFn = try closureDropSym(c)\n",
+      "to": "\tif k == mir.KFunc && false {\n\t\tlet dropFn = try closureDropSym(c)\n",
       "rule": "ODrop on a mir.KFunc closure cell must free the cell via ergo_rc_drop.",
       "killers": ["compiler/nb2/emit:EmitRcClosureCellLifecycleAndLeakZero", "compiler/nb2/emit:law:RcOpsEmitAndValidateForAllKinds"]
     },
@@ -536,11 +536,47 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "capLayout",
-      "from": "\tlet mut off = 8\n",
-      "to": "\tlet mut off = 0\n",
-      "rule": "A closure's captures start after its code word (byte 8).",
+      "from": "\tlet mut off = 16\n",
+      "to": "\tlet mut off = 8\n",
+      "rule": "A closure's captures start after its code and descriptor words (byte 16).",
       "killers": [
-        "compiler/nb2/emit:InternalCallsAgreeWithInterp"
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-thunk-capture-dup-dropped",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "thunkOf",
+      "from": "\tif desc != uint32(0) {\n\t\te.AddrSym(c.regs.args[0], desc",
+      "to": "\tif desc == uint32(1) {\n\t\te.AddrSym(c.regs.args[0], desc",
+      "rule": "A closure's thunk dups the counted captures it passes: the cell keeps its own.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-closure-desc-word-zeroed",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "capDesc",
+      "from": "\tif refs.Len() == 0 {",
+      "to": "\tif refs.Len() >= 0 {",
+      "rule": "A closure over a counted capture names its captures' descriptor.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
+      ]
+    },
+    {
+      "name": "emit-call-closure-drop-keeps-captures",
+      "origin": "wf10 NB2-EMIT-CALL r4",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "closureDropSym",
+      "from": "\ta.Call(rtSym(c, \"ergo_desc_drop\"))\n",
+      "to": "",
+      "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
+      "killers": [
+        "compiler/nb2/emit:ClosureCellsCountTheirCaptures"
       ]
     },
     {
@@ -584,8 +620,8 @@
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "FuncKey",
-      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))",
-      "to": "\t\th = keyInt(keyInt(h, ins.C), int(math.Float64bits(ins.F)))",
+      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))",
+      "to": "\t\th = keyInt(keyInt(h, ins.C), int(floatBits(ins.F, 11, 52)))",
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
@@ -613,50 +649,6 @@
       "rule": "A literal sits behind the runtime's 16-byte header: its pointer is the block plus 16, and the bytes before it are the header.",
       "killers": [
         "compiler/nb2/emit:LiteralsAreStaticBlocks"
-      ]
-    },
-    {
-      "name": "emit-iface-thunk-second-word-dropped",
-      "origin": "wf10 NB2-EMIT-DESC r1",
-      "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
-      "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
-      "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
-      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
-      "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
-    },
-    {
-      "name": "emit-iface-call-op-name-ignored",
-      "origin": "wf10 NB2-EMIT-DESC r1",
-      "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "emitIfaceCallOp",
-      "from": "\tif idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
-      "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
-      "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
-      "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
-    },
-    {
-      "name": "emit-floatbits-subnormal-shift",
-      "origin": "wf10 NB2-EMIT-CORE r2",
-      "file": "compiler/nb2/emit/float.ergo",
-      "decl": "floatBits",
-      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
-      "to": "sign | uint64(scale2(a, e + bias + mbits))",
-      "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
-      "killers": [
-        "compiler/nb2/emit:law:FloatBitsAreGos"
-      ]
-    },
-    {
-      "name": "emit-floatbits-negzero-positive",
-      "origin": "wf10 NB2-EMIT-CORE r2",
-      "file": "compiler/nb2/emit/float.ergo",
-      "decl": "floatBits",
-      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
-      "to": "let neg = x < 0.0",
-      "rule": "-0.0's constant keeps its sign bit.",
-      "killers": [
-        "compiler/nb2/emit:law:FloatBitsAreGos"
       ]
     },
     {
@@ -771,6 +763,50 @@
       "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
       "killers": [
         "compiler/nb2/emit:OpNamesFollowMir"
+      ]
+    },
+    {
+      "name": "emit-iface-thunk-second-word-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
+      "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
+      "killers": ["compiler/nb2/emit:EmitIfaceTestdataCompilesAndRunsNatively"]
+    },
+    {
+      "name": "emit-iface-call-op-name-ignored",
+      "origin": "wf10 NB2-EMIT-DESC r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallOp",
+      "from": "\tif idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
+      "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
+      "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
+    },
+    {
+      "name": "emit-floatbits-subnormal-shift",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "sign | uint64(scale2(a, e + bias - 1 + mbits))",
+      "to": "sign | uint64(scale2(a, e + bias + mbits))",
+      "rule": "A subnormal constant's mantissa is its value in units of the smallest subnormal.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
+      ]
+    },
+    {
+      "name": "emit-floatbits-negzero-positive",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatBits",
+      "from": "let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)",
+      "to": "let neg = x < 0.0",
+      "rule": "-0.0's constant keeps its sign bit.",
+      "killers": [
+        "compiler/nb2/emit:law:FloatBitsAreGos"
       ]
     }
   ]

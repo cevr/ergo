@@ -1,0 +1,56 @@
+// Command nb2stage is B*'s program: it checks a small program in memory
+// (nb2.Check), builds it with compiler/nb2/backend's Direct provider (the
+// one ergo-nb2 uses) and prints the executable's length and FNV-1a hash.
+// The Go route runs it (ergo run), and so does the nb2 interpreter (nb2
+// stage). nb2stage.sh compares the two lines: equal means mir and the
+// interpreter carry nb2's own compiler.
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/backend
+import compiler/nb2/fromcheck
+import fs
+import fstest
+
+// hello is the program nb2stage builds.
+let hello = "func Main(argc int) int {\n\tlet mut s = 0\n\tfor i in 0..argc+3 {\n\t\ts = s + i * i\n\t}\n\ts\n}\n"
+
+// fnv64 is the 64-bit FNV-1a hash of s's bytes.
+func fnv64(s string) uint64 {
+	let mut h uint64 = 14695981039346656037
+	for i in 0..s.Len() {
+		h = (h ^ uint64(s[i])) * uint64(1099511628211)
+	}
+	h
+}
+
+func main() needs Console {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/hello") catch {
+	case fs.Denied | fs.Failed:
+		Console.Println("nb2stage: cannot make /ws/hello")
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module hello\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		Console.Println("nb2stage: cannot write ergo.mod")
+		return
+	}
+	mem.WriteFile("/ws/hello/hello.ergo", hello) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		Console.Println("nb2stage: cannot write hello.ergo")
+		return
+	}
+	let bs = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let p = nb2.Check("/ws", "", []string{"./hello"}) catch {
+		case fromcheck.Refused as r:
+			Console.Println("nb2stage: refused: " + r.Why)
+			return
+		}
+		backend.Direct.Build(p, "hello/hello") catch {
+		case backend.Refused as r:
+			Console.Println("nb2stage: refused: " + r.Why)
+			return
+		}
+	}
+	Console.Println("nb2stage bytes \(bs.Len()) fnv \(fnv64(bs))")
+}

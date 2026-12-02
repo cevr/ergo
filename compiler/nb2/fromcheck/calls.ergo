@@ -71,6 +71,14 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		}
 	}
 	let tparams = typeParamCount(cd, cf)
+	if ii == 0 && tparams > 0 {
+		// The checker recorded no instance (a call with a trailing block):
+		// infer the arguments from the types it recorded around the call.
+		inst = try inferInst(pb, fb, n, ops, argNodes, trailing, tparams)
+		for a in inst {
+			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+		}
+	}
 	if tparams != targs.Len() {
 		return refuse("generic: \(tparams) type parameters, \(targs.Len()) inferred arguments")
 	}
@@ -274,4 +282,190 @@ func funcField(pb mut Pb, t int, name string) bool {
 		}
 	}
 	false
+}
+
+// inferInst is the type arguments of a call of a generic callee whose
+// signature (ops, in the caller's pool, naming the callee's type
+// parameters Param(i)) the checker recorded no instance for: each
+// parameter bound by matching the signature's parameters against the
+// checker's types of the arguments (and of a trailing block) and its result
+// against the call's type. A parameter left unbound is refused.
+func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[store.TKey], argNodes []dense.ID[syntax.Node], trailing option.Option[dense.ID[syntax.Node]], tparams int) []dense.ID[store.TKey] fails Refused {
+	let s = fb.d.S
+	let np = ops.Len() - 3
+	let mut binds = []dense.ID[store.TKey]{}
+	let mut set = []bool{}
+	for _ in 0..tparams {
+		binds = binds.Append(ops[0])
+		set = set.Append(false)
+	}
+	for i, an in argNodes {
+		match checkedType(fb, an) {
+		case option.Some as t:
+			unifyParams(s, ops[i], t.Value, &binds, &set)
+		case option.None:
+		}
+	}
+	match trailing {
+	case option.Some as b:
+		match checkedType(fb, b.Value) {
+		case option.Some as t:
+			unifyParams(s, ops[np-1], t.Value, &binds, &set)
+		case option.None:
+		}
+	case option.None:
+	}
+	match checkedType(fb, n) {
+	case option.Some as t:
+		unifyParams(s, ops[np], t.Value, &binds, &set)
+	case option.None:
+	}
+	// A row variable no type binds (a row of the block's signature: the
+	// checker types no trailing block) is the row the block itself shows:
+	// the capabilities its calls need; an unbound fails row, none.
+	let mut rows = []int{}
+	for i, ok in set {
+		if !ok && rowParam(s, ops, i) {
+			rows = rows.Append(i)
+		}
+	}
+	if rows.Len() > 0 {
+		let mut members = []dense.ID[store.TKey]{}
+		match trailing {
+		case option.Some as b:
+			members = blockNeeds(fb, b.Value)
+		case option.None:
+		}
+		let mut d = fb.d
+		for i in rows {
+			binds[i] = store.TRow(&d.S, if needsParam(s, ops, i) { members } else { []dense.ID[store.TKey]{} })
+			set[i] = true
+		}
+		// The rows are interned in the package's pool: every reader of
+		// it (typedAt, fb.d) sees them.
+		pb.typed[fb.pkg] = option.Some[load.Typed]{Value: d}
+		fb.d = d
+	}
+	for i, ok in set {
+		if !ok {
+			return refuse("generic: type parameter \(i) of \(tparams) not inferred (no instance recorded)")
+		}
+	}
+	binds
+}
+
+// unifyParams binds, in binds, each type parameter Param(i) of the
+// pattern p to the part of t at its place, walking both alike; a part
+// whose shape differs binds nothing.
+func unifyParams(s store.Store, p dense.ID[store.TKey], t dense.ID[store.TKey], binds mut []dense.ID[store.TKey], set mut []bool) {
+	let pk = store.KindOfType(s, p)
+	if pk == store.KParam {
+		let i = store.ArgOf(s, p)
+		if i < (*set).Len() && !(*set)[i] {
+			(*binds)[i] = t
+			(*set)[i] = true
+		}
+		return
+	}
+	let tk = store.KindOfType(s, t)
+	if pk == store.KOwn || pk == store.KEntry {
+		unifyParams(s, store.OperandsOf(s, p)[0], if tk == pk { store.OperandsOf(s, t)[0] } else { t }, binds, set)
+		return
+	}
+	if tk == store.KOwn || tk == store.KEntry {
+		unifyParams(s, p, store.OperandsOf(s, t)[0], binds, set)
+		return
+	}
+	if pk != tk {
+		return
+	}
+	let po = store.OperandsOf(s, p)
+	let to = store.OperandsOf(s, t)
+	if pk == store.KRow {
+		// A row of one row variable takes the whole row.
+		if po.Len() == 1 && store.KindOfType(s, po[0]) == store.KParam {
+			unifyParams(s, po[0], t, binds, set)
+			return
+		}
+		return
+	}
+	if po.Len() != to.Len() {
+		return
+	}
+	if pk == store.KInstance && store.OriginOfType(s, p) != store.OriginOfType(s, t) {
+		return
+	}
+	for i, x in po {
+		unifyParams(s, x, to[i], binds, set)
+	}
+}
+
+// rowParam is whether Param(i) stands alone in a fails or needs row of
+// the signature ops or of a function type among its parameters.
+func rowParam(s store.Store, ops []dense.ID[store.TKey], i int) bool {
+	inRow(s, ops, i, false) || inRow(s, ops, i, true)
+}
+
+// needsParam is whether Param(i) stands in a needs row of ops (or of a
+// function type among its parameters).
+func needsParam(s store.Store, ops []dense.ID[store.TKey], i int) bool { inRow(s, ops, i, true) }
+
+func inRow(s store.Store, ops []dense.ID[store.TKey], i int, capRow bool) bool {
+	let np = ops.Len() - 3
+	let row = if capRow { ops[np+2] } else { ops[np+1] }
+	for m in capMembers(s, row) {
+		if store.KindOfType(s, m) == store.KParam && store.ArgOf(s, m) == i {
+			return true
+		}
+	}
+	for j in 0..np {
+		let mut t = ops[j]
+		if store.KindOfType(s, t) == store.KOwn {
+			t = store.OperandsOf(s, t)[0]
+		}
+		if store.KindOfType(s, t) == store.KSig && inRow(s, store.OperandsOf(s, t), i, capRow) {
+			return true
+		}
+	}
+	false
+}
+
+// blockNeeds is the capabilities the calls inside the block need, each
+// once: the needs rows of the functions they call (their concrete
+// members) and the capability each operation call is charged to.
+func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+	let s = fb.d.S
+	let tr = fb.p.Tree
+	let mut out = []dense.ID[store.TKey]{}
+	let mut stack = []dense.ID[syntax.Node]{block}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let mut found = []dense.ID[store.TKey]{}
+			match capCallOf(fb, x) {
+			case option.Some as t:
+				found = found.Append(t.Value)
+			case option.None:
+			}
+			let ix = dense.SideOf(fb.callAt, pnode(fb, x))
+			if ix > 0 {
+				let sg = fb.d.T.Calls[ix-1].Callee.Sig
+				if store.KindOfType(s, sg) == store.KSig {
+					let ops = store.OperandsOf(s, sg)
+					found = found.Concat(capMembers(s, ops[ops.Len()-1]))
+				}
+			}
+			for t in found {
+				let k = store.KindOfType(s, t)
+				if k != store.KParam && k != store.KWiredNeeds && !slices.Contains(out, t) {
+					out = out.Append(t)
+				}
+			}
+		}
+		for c in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+	out
 }
