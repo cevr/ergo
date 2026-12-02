@@ -262,7 +262,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	}
 	let write = c.Obj.EnsureUndefSym("write")
 	if f.Fails.Len() > 0 {
-		try failReport(c, e, f, s, write, frame)
+		try failReport(c, e, f, s, write, frame, checkLeak) // touched for DESC
 	}
 	if isStr {
 		e.Move(c.regs.args[2], c.regs.rets[1])
@@ -397,7 +397,7 @@ func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32, fd int, newline b
 // other failure "error: Name{Label:value ...}" on standard error and
 // status 1. It falls through when the tag in RetReg(0) is 0. The payload
 // is in RetReg(1) or, for a buffer shape, at the stack register.
-func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32) fails NotEmitted {
+func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32, checkLeak bool) fails NotEmitted { // touched for DESC
 	let r = c.regs
 	let ok = e.Label()
 	e.CompareImm(r.rets[0], 0)
@@ -431,6 +431,13 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 			}
 			writeText(c, e, 2, "}\n", write)
 			e.MoveImm(r.rets[0], uint64(1))
+		}
+		if c.rcMode {
+			// touched for DESC: drop main's failure payload and counted globals, then check live_blocks == 0.
+			e.Store(r.rets[0], r.frame, -40, 8)
+			try rcEmitDropAtBase(c, e, ft, base, at)
+			try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
+			e.Load(r.rets[0], r.frame, -40, 8, false)
 		}
 		e.Leave(frame)
 		e.Place(next)
