@@ -45,14 +45,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(trees) == 0 {
 		trees = []string{"std", "compiler", "modules", "examples"}
 	}
+	// Every tree is classified before any file is written: a package
+	// checked later reads its imports as the trees hold them.
 	cache := stage0front.NewCheckCache()
+	writes := map[string]string{}
 	for _, tree := range trees {
-		c, err := rewriteTree(cache, tree, *dry, stderr)
+		c, err := rewriteTree(cache, tree, writes, stderr)
 		if err != nil {
 			fmt.Fprintln(stderr, "failexplicit:", err)
 			return 2
 		}
 		fmt.Fprintf(stdout, "%s: %d sites (%d return, %d tail) in %d files; %d packages kept (do not check)\n", tree, c.returns+c.tails, c.returns, c.tails, c.files, c.kept)
+	}
+	if *dry {
+		return 0
+	}
+	for path, text := range writes {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			fmt.Fprintln(stderr, "failexplicit:", err)
+			return 2
+		}
 	}
 	return 0
 }
@@ -67,7 +79,9 @@ type edit struct {
 	tail bool
 }
 
-func rewriteTree(cache *stage0front.CheckCache, tree string, dry bool, stderr io.Writer) (count, error) {
+// rewriteTree classifies the packages of tree and adds the text of each
+// file with a site to writes, by path.
+func rewriteTree(cache *stage0front.CheckCache, tree string, writes map[string]string, stderr io.Writer) (count, error) {
 	var c count
 	mods, err := modules(tree)
 	if err != nil {
@@ -109,13 +123,7 @@ func rewriteTree(cache *stage0front.CheckCache, tree string, dry bool, stderr io
 						c.returns++
 					}
 				}
-				if dry {
-					continue
-				}
-				path := filepath.Join(dir, filepath.FromSlash(f.Name))
-				if err := os.WriteFile(path, []byte(apply(f.Src, edits)), 0o644); err != nil {
-					return c, err
-				}
+				writes[filepath.Join(dir, filepath.FromSlash(f.Name))] = apply(f.Src, edits)
 			}
 		}
 	}
