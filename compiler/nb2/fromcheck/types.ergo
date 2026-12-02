@@ -5,6 +5,7 @@ import compiler/check/store
 import compiler/nb2/mir
 import dense
 import option
+import slices
 import strings
 
 // basicType is the mir type of the checker's basic type n
@@ -65,17 +66,14 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	// whose members are no value types (capabilities) is only a marker.
 	if kind == store.KRow {
 		let mut ms = []int{}
-		let mut ks = []string{}
 		for o in store.OperandsOf(s, t) {
 			let m = typeIn(pb, at, o, subst) catch {
 			case Refused:
 				return mir.Intern(&pb.tab, mir.Type{..unitType(), Name: "row?", Key: "row?"})
 			}
-			ms = ms.Append(m)
-			ks = ks.Append(pb.tab.Types[m].Key)
+			ms = ms.Concat(rowMembers(pb, m))
 		}
-		let key = "row{" + strings.Join(ks, "|") + "}"
-		return mir.Intern(&pb.tab, mir.Type{..unitType(), Name: key, Params: ms, Key: key})
+		return rowType(pb, ms)
 	}
 	if kind == store.KTuple {
 		let mut ts = []int{}
@@ -154,6 +152,38 @@ func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey
 		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
 	}
 	vs
+}
+
+// rowMembers is m's failure types: a row's members, else m itself.
+func rowMembers(pb mut Pb, m int) []int {
+	let k = pb.tab.Types[m].Key
+	if k.Len() > 4 && k[0:4] == "row{" { pb.tab.Types[m].Params } else { []int{m} }
+}
+
+// rowType is the row of the types ms as a set: flat, without duplicates,
+// ordered by key, so a row that names a row it already holds (E | X bound
+// again to E) is the same type and generic recursion over rows ends.
+func rowType(pb mut Pb, ms []int) int {
+	let mut ks = []string{}
+	let mut byKey = Map[string, int]{}
+	for m in ms {
+		let k = pb.tab.Types[m].Key
+		if !slices.Contains(ks, k) {
+			ks = ks.Append(k)
+			byKey = byKey.Put(k, m)
+		}
+	}
+	let sorted = slices.Sort(ks)
+	let mut out = []int{}
+	for k in sorted {
+		match byKey.Get(k) {
+		case option.Some as v:
+			out = out.Append(v.Value)
+		case option.None:
+		}
+	}
+	let key = "row{" + strings.Join(sorted, "|") + "}"
+	mir.Intern(&pb.tab, mir.Type{..unitType(), Name: key, Params: out, Key: key})
 }
 
 func unitType() mir.Type { mir.Type{Kind: mir.KUnit, Name: "", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: ""} }
