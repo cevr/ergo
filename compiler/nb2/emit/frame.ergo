@@ -1,0 +1,76 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// frameOf lays out function f's locals below the frame register, each at
+// its type's alignment, packed by bytes, and gives the frame's bytes (a
+// multiple of 16). A local that is not a parameter, is a scalar of at
+// most 8 bytes, and whose one write is an OConst is an Imm: that
+// instruction stores nothing.
+func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
+	let mut writes = []int{}
+	let mut konst = []int{}
+	for _ in f.Locals {
+		writes = writes.Append(0)
+		konst = konst.Append(-1)
+	}
+	for i, ins in f.Code {
+		if ins.D >= 0 {
+			writes[ins.D] = writes[ins.D] + 1
+			if ins.Op == mir.OConst {
+				konst[ins.D] = i
+			}
+		}
+		if ins.Op == mir.OCall && ins.B >= 0 && ins.C >= 0 {
+			writes[ins.C] = writes[ins.C] + 1
+		}
+	}
+	let mut homes = []Home{}
+	let mut off = 0
+	for v, ty in f.Locals {
+		let lt = t.Types[ty]
+		off = roundTo(off+lt.Size, lt.Align)
+		let k = lt.Kind
+		let scalar = k == mir.KInt || k == mir.KUint || k == mir.KBool
+		if v >= f.Params && scalar && writes[v] == 1 && konst[v] >= 0 {
+			homes = homes.Append(Imm{K: f.Code[konst[v]].K, Off: off})
+		} else {
+			homes = homes.Append(Stack{Off: off})
+		}
+	}
+	(homes, roundTo(off, 16))
+}
+
+func roundTo(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
+
+// words is how a value of size bytes travels in integer registers: one
+// register for 1, 2, 4 or 8 bytes, two 8-byte words for 16, none for 0;
+// -1 for any other size (the call ABI for those is E3's).
+func words(size int) int {
+	if size == 0 {
+		return 0
+	}
+	if size == 1 || size == 2 || size == 4 || size == 8 {
+		return 1
+	}
+	if size == 16 { 2 } else { -1 }
+}
+
+// widthOf is the bytes of word w of a value of size bytes.
+func widthOf(size int, w int) int { if size == 16 { 8 } else { size } }
+
+// arrive stores the function's parameters, which arrive in the argument
+// registers in order, into their homes.
+func arrive[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmitted {
+	let mut r = 0
+	for v in 0..f.Params {
+		let lt = typeOf(*c, v)
+		let n = words(lt.Size)
+		if n < 0 || r+n > c.regs.args.Len() {
+			return refuse(*c, "param", "a parameter of \(lt.Size) bytes past the registers (the call ABI, E3)")
+		}
+		for w in 0..n {
+			storeFrom(*c, e, v, 8*w, c.regs.args[r], widthOf(lt.Size, w))
+			r = r + 1
+		}
+	}
+}

@@ -2,19 +2,35 @@
 # nb2agree.sh OUT: the oracle for nb2's interpreter. Builds compiler/nb2/cmd/nb2
 # and the Go route's corpus binary with the tree's bin/ergo, runs every program
 # of the corpus on the Go route and compares its observation, whole values, with
-# the interpreter's (OUT/corpus/NAME.nb2). Prints one line per program that does
-# not agree, then "agree A refused R disagree D of N (oracle GOVERSION
-# GOEXPERIMENT=X)", naming the Go the oracle ran on; exit 1 when any
-# disagrees, 0 otherwise (a refusal is never agreement).
+# the interpreter's (OUT/corpus/NAME.nb2) and with the native executable's
+# (OUT/corpus/NAME.native, compiler/nb2/emit's, run under a 1 GiB memory
+# bound). Prints one line per program that does not agree, then "agree A
+# refused R disagree D of N (oracle GOVERSION GOEXPERIMENT=X)" for the
+# interpreter and "native agree A refused R disagree D of N (oracle ...)",
+# naming the Go the oracle ran on; exit 1 when either disagrees, 0 otherwise (a refusal is
+# never agreement).
 # Run from the repository root.
 set -e
 out=${1:?usage: nb2agree.sh OUT}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
-"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -pkg hello=examples/native-hello/hello/hello.ergo
+"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -pkg hello=examples/native-hello/hello/hello.ergo -pkg retconst=compiler/nb2/emit/testdata/const.ergo
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
+# observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
+observation() {
+	first=$(head -n 1 "$4")
+	stdout=$(cat "$3")
+	if [ "$1" = main ]; then
+		echo "exit $2 $first|$stdout"
+	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
+		echo "defect"
+	else
+		echo "value $stdout"
+	fi
+}
 agree=0; refused=0; disagree=0; n=0
+nagree=0; nrefused=0; ndisagree=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
@@ -22,15 +38,7 @@ while read -r name kind seed result; do
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
 	status=$?
 	set -e
-	first=$(head -n 1 "$out/stderr")
-	stdout=$(cat "$out/stdout")
-	if [ "$result" = main ]; then
-		goobs="exit $status $first|$stdout"
-	elif [ "$status" = 2 ] && grep -q '^panic: ' "$out/stderr"; then
-		goobs="defect"
-	else
-		goobs="value $stdout"
-	fi
+	goobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
 	nb=$(cat "$out/corpus/$name.nb2")
 	case "$nb" in
 	refused*) refused=$((refused+1)); echo "REFUSED $name: $nb" ;;
@@ -42,6 +50,23 @@ while read -r name kind seed result; do
 			echo "DISAGREE $name: nb2 [$nb] go [$goobs]"
 		fi ;;
 	esac
+	if [ -f "$out/corpus/$name.native" ]; then
+		set +e
+		(ulimit -v 1048576; exec "$out/corpus/$name.native") >"$out/stdout" 2>"$out/stderr"
+		status=$?
+		set -e
+		nobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
+		if [ "$nobs" = "$goobs" ]; then
+			nagree=$((nagree+1))
+		else
+			ndisagree=$((ndisagree+1))
+			echo "NATIVE DISAGREE $name: native [$nobs] go [$goobs]"
+		fi
+	else
+		nrefused=$((nrefused+1))
+	fi
 done <"$out/corpus/manifest.txt"
-echo "agree $agree refused $refused disagree $disagree of $n (oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT))"
-[ "$disagree" = 0 ]
+oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
+echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
+echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
+[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ]
