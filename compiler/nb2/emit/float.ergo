@@ -202,14 +202,14 @@ func floatBits(x float64, ebits int, mbits int) uint64 {
 	if x != x {
 		return if mbits == 52 { uint64(0x7FF8000000000001) } else { uint64(0x7FC00000) }
 	}
-	let neg = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)
+	let neg = x < 0.0 || (x == 0.0 && 1.0/x < 0.0)
 	let sign = if neg { top } else { uint64(0) }
 	let mut a = if x < 0.0 { 0.0 - x } else { x }
 	if a == 0.0 {
 		return sign
 	}
-	if a - a != 0.0 {
-		return sign | uint64(maxE) << uint64(mbits)
+	if a-a != 0.0 {
+		return sign | uint64(maxE)<<uint64(mbits)
 	}
 	let mut e = 0
 	for a >= 2.0 {
@@ -220,10 +220,10 @@ func floatBits(x float64, ebits int, mbits int) uint64 {
 		a = a * 2.0
 		e = e - 1
 	}
-	if e + bias >= 1 {
-		return sign | uint64(e + bias) << uint64(mbits) | uint64(scale2(a - 1.0, mbits))
+	if e+bias >= 1 {
+		return sign | uint64(e+bias)<<uint64(mbits) | uint64(scale2(a-1.0, mbits))
 	}
-	sign | uint64(scale2(a, e + bias - 1 + mbits))
+	sign | uint64(scale2(a, e+bias-1+mbits))
 }
 
 // scale2 is x times two to the k, one exact doubling or halving at a time.
