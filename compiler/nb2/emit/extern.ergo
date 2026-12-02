@@ -519,7 +519,7 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 }
 // byAddress is whether extern row s is a handle's (sync.Ref, std/queue,
 // config.Redacted), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -531,6 +531,8 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try refCall(c, e, ins, "ergo_ref_get")
 	} else if strings.HasPrefix(s, "ergo_ref_") {
 		try refCall(c, e, ins, s)
+	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
+		try taskCall(c, e, ins)
 	} else {
 		try queueCall(c, e, ins)
 	}
@@ -580,5 +582,53 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		} else {
 			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: off}}, NoResult)
 		}
+	}
+}
+// taskCall calls a std/tasks or std/task row on the single-task runtime
+// (ergo_task.c; NB2-TASKS/call-abi.md): a handle, a closure and a descriptor go as
+// words, the policy kind and Transform's limit as signed words, Transform's
+// slice by its local's address; a status comes back in a register, and
+// Wait's and exit's pair (int, E), Transform's triple (int, []B, E) and a
+// Task's value are written at their local's address, with the offsets of
+// the fields and E's size.
+func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" { 1 } else if s == "ergo_task_go" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
+	if want < 0 || x.Len() != want {
+		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_set_stop" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+	if s == "ergo_set_new" {
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, InRegs{D: ins.D})
+	} else if s == "ergo_set_go" {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1])}, InRegs{D: ins.D})
+	} else if s == "ergo_task_go" {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2])}, InRegs{D: ins.D})
+	} else if s == "ergo_task_value" {
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
+	} else if s == "ergo_set_len" {
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+	} else if s == "ergo_set_wait" || s == "ergo_task_exit" {
+		if dt.Fields.Len() != 2 {
+			return refuse(*c, "ext", "\(s) gives no (int, E) pair")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: dt.Fields[1].Off}}, NoResult)
+	} else {
+		if dt.Fields.Len() != 3 {
+			return refuse(*c, "ext", "\(s) gives no (int, []B, E) triple")
+		}
+		let es = c.P.Types.Types[dt.Fields[2].T].Size
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}}, NoResult)
 	}
 }

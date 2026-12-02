@@ -345,10 +345,35 @@ void ergo_redacted_reveal(void *out, void *h);
    handle's payload starts with the ErgoDropFn of what it holds. */
 void ergo_handle_drop(void *h);
 
-/* Calls the Ergo closure clo (a cell compiler/nb2/emit makes) on the
-   one argument at arg, writing its result at out: through the cell's
-   boxed entry (word 1). The argument is taken over by the closure. */
+/* Calls the Ergo closure clo (a cell compiler/nb2/emit makes, of at most
+   one own parameter) on the argument at arg (none: unused), writing its
+   value or failure at out, through the cell's boxed entry (word 1): the
+   failure tag, 0 for the value, i+1 for failure i. The argument is taken
+   over by the closure. ergo_call_closure1 is it for a closure that cannot
+   fail. */
+int64_t ergo_call_closure(void *clo, const void *arg, void *out);
 void ergo_call_closure1(void *clo, const void *arg, void *out);
+
+/* std/tasks on the single-task runtime (ergo_task.c): a member runs
+   inline where Go starts it. A Set (FailFast; kind 0) keeps its first
+   member failure (of descriptor fail): go is 0 run, 1 Closed; wait writes
+   the pair (int, E) at out: 0, or 1 and the failure at e_off. transform
+   writes (int, []B, E) at out: 0 and the slice at s_off, or f's failure
+   tag and the failure (fail_size bytes) at e_off. */
+void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind);
+int64_t ergo_set_go(void *h, void *body);
+void ergo_set_wait(void *out, void *h, uint64_t e_off);
+void ergo_set_stop(void *h);
+int64_t ergo_set_len(void *h);
+void ergo_set_drop_payload(void *h);
+/* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
+   exit writes (int, E) at out: 0 done, or 1 and the failure at e_off;
+   value moves the value (of descriptor t) out. */
+void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e);
+void ergo_task_exit(void *out, void *h, uint64_t e_off);
+void ergo_task_value(void *out, void *h);
+void ergo_task_drop_payload(void *h);
+void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
    byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
