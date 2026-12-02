@@ -1,0 +1,57 @@
+// cloorder: a function value of type func(int) int fails Miss | Busy
+// bound to functions whose failure sets differ from it: the reverse order
+// (rev), a subset (some), and the same (same), called through the value
+// (OCallClo), both exits. A failure must reach the handler as the failure
+// it is, whatever its index in the function's own set.
+type Miss { Key string, Code int }
+
+type Busy { N int }
+
+func rev(k int) int fails Busy | Miss {
+	if k < 0 {
+		return Miss{Key: "rev", Code: k}
+	}
+	if k > 100 {
+		return Busy{N: k}
+	}
+	k + 5
+}
+
+func some(k int) int fails Busy {
+	if k > 100 {
+		return Busy{N: k * 2}
+	}
+	9 - k
+}
+
+func same(k int) int fails Miss | Busy {
+	if k < 0 {
+		return Miss{Key: "same", Code: k * 3}
+	}
+	if k > 100 {
+		return Busy{N: k + 1}
+	}
+	k * 4
+}
+
+func look(f func(int) int fails Miss | Busy, k int) int {
+	let v = f(k) catch {
+	case Miss as m:
+		return 1000 + m.Code * 7 + (if m.Key == "rev" { 1 } else { 2 })
+	case Busy as b:
+		return 2000 + b.N
+	}
+	v
+}
+
+func run(f func(int) int fails Miss | Busy, argc int) int {
+	let mut acc = 0
+	for k in []int{3, -2, 200, argc} {
+		acc = acc * 31 + look(f, k)
+	}
+	acc
+}
+
+func Main(argc int) int {
+	run(rev, argc) * 7 + run(some, argc) * 3 + run(same, argc)
+}

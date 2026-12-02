@@ -687,6 +687,40 @@ func isBoolType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool
 	basicOrdOf(*s, u) == bBool
 }
 
+// foreignUnder is the underlying type of the foreign table's entry f, read
+// from the declaring dependency's facts and ported into k: none when k
+// does not hold that dependency or the declaration has none.
+func foreignUnder(s mut store.Store, k Pkg, f int) option.Option[dense.ID[store.TKey]] {
+	if f < 0 || f >= k.Foreign.Len() {
+		return option.None
+	}
+	let entry = k.Foreign[f]
+	let di = depIdxForPath(k, entry.Path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	match store.Lookup(d.S, entry.Name) {
+	case option.Some{Value: dd}:
+		let ddi = dense.Index(dd)
+		if ddi >= 0 && ddi < d.K.facts.decls.Len() {
+			match dense.Unpack(d.K.facts.decls[ddi].underT) {
+			case option.Some{Value: dut}:
+				match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
+				case option.Some{Value: ported}:
+					if !isInvalidT(*s, ported) {
+						return option.Some{Value: ported}
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	option.None
+}
+
 func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let mut cur = t
 	for _ in 0..25 {
@@ -695,35 +729,37 @@ func underType(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]
 		if kind == store.KForeign {
 			let f = foreignIdxOf(*s, u)
 			if f >= 0 && f < k.Foreign.Len() {
-				let entry = k.Foreign[f]
-				let di = depIdxForPath(k, entry.Path)
-				if di >= 0 {
-					let d = k.Deps[di]
-					match store.Lookup(d.S, entry.Name) {
-					case option.Some{Value: dd}:
-						let ddi = dense.Index(dd)
-						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
-							match dense.Unpack(d.K.facts.decls[ddi].underT) {
-							case option.Some{Value: dut}:
-								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
-								case option.Some{Value: ported}:
-									if !isInvalidT(*s, ported) && ported != u {
-										cur = ported
-										continue
-									}
-								case option.None:
-								}
-							case option.None:
-							}
-						}
-					case option.None:
+				match foreignUnder(s, k, f) {
+				case option.Some{Value: ported}:
+					if ported != u {
+						cur = ported
+						continue
 					}
+				case option.None:
 				}
 			}
 			return u
 		}
 		if kind != store.KNamed && kind != store.KInstance {
 			return u
+		}
+		// A foreign generic's instance (core.Seq[T] read through an alias
+		// directive, the prelude's Seq) has its declaration's underlying
+		// type with the instance's arguments.
+		if kind == store.KInstance {
+			let o = store.OriginOfType(*s, u)
+			if int(o.Import) == store.ForeignBit {
+				match foreignUnder(s, k, int(o.Decl)) {
+				case option.Some{Value: ported}:
+					let next = store.TSubst(s, ported, store.OperandsOf(*s, u))
+					if !isInvalidT(*s, next) && next != u {
+						cur = next
+						continue
+					}
+				case option.None:
+				}
+				return u
+			}
 		}
 		let mut nextCur = cur
 		let mut advanced = false
@@ -1165,7 +1201,10 @@ func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[s
 					case option.None:
 					}
 				}
-				if out.Len() == 7 {
+				// A variant the package's foreign table lacks (the Go
+				// checker's table names no prelude Done beside a local
+				// Done) is left out; the others are the union's.
+				if out.Len() > 0 {
 					return out
 				}
 			}
@@ -1644,7 +1683,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	if store.KindOfType(*s, want) == store.KEntry && store.KindOfType(*s, got) != store.KEntry {
 		return "cannot use \(typePrint(*s, k, t, got)) as \(typePrint(*s, k, t, want)) in \(assignWhat(t)): only an entry's send is one"
 	}
-	if identicalType(*s, k, ug0, uw0) {
+	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
 		return ""
 	}
 	if !isBodyLaw(k, t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, t, ug0) || isErrorReturnType(s, k, ug0)) {
@@ -4500,6 +4539,28 @@ func isNeverType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	}
 }
 
+// hasImportAlias is whether an import's alias stands in t, at its top or
+// as a type argument, a slice's element or a map's key or value. Such an
+// alias is its target's text (types.AliasEntries), so a type that
+// prints as that text is the alias's type.
+func hasImportAlias(s store.Store, k Pkg, t dense.ID[store.TKey], depth int) bool {
+	let u = infer.Unmarked(s, t)
+	let kind = store.KindOfType(s, u)
+	if kind == store.KForeign {
+		let f = foreignIdxOf(s, u)
+		return f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Qual != "-" && isAliasType(s, k, u)
+	}
+	if depth > 20 || (kind != store.KInstance && kind != store.KSlice && kind != store.KMap) {
+		return false
+	}
+	for o in store.OperandsOf(s, u) {
+		if hasImportAlias(s, k, o, depth+1) {
+			return true
+		}
+	}
+	false
+}
+
 func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let mut cur = infer.Unmarked(*s, t)
 	for _ in 0..25 {
@@ -4614,7 +4675,7 @@ func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 				let df = k.facts.decls[di]
 				return !df.isStruct && !df.isOp && !df.isUnion && !df.isMachine && isSome(dense.Unpack(df.underT))
 			}
-		} else if int(ref.Import) <= k.Ifaces.Len() {
+		} else if int(ref.Import) <= k.Ifaces.Len() && int(ref.Decl) < k.Ifaces[int(ref.Import)-1].Decls.Len() {
 			return k.Ifaces[int(ref.Import)-1].Decls[int(ref.Decl)].Alias
 		}
 	case option.None:

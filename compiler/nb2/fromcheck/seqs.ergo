@@ -276,7 +276,7 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 	if xt.Kind == mir.KMap {
 		return try mapIndex(pb, fb, x, xt, syntax.Item(tr, ie.Indices, 0))
 	}
-	let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+	let i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))
 	if xt.Kind == mir.KSlice {
 		let d = newLocal(fb, xt.Elem)
 		emit(fb, ins(mir.OIndex, d, x, i, -1))
@@ -301,17 +301,165 @@ func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExp
 	}
 	let lo = match dense.Unpack(se.Low) {
 	case option.Some as l:
-		try exprTo(pb, fb, l.Value, mir.TInt)
+		try indexTo(pb, fb, l.Value)
 	case option.None:
 		-1
 	}
 	let hi = match dense.Unpack(se.High) {
 	case option.Some as h:
-		try exprTo(pb, fb, h.Value, mir.TInt)
+		try indexTo(pb, fb, h.Value)
 	case option.None:
 		-1
 	}
 	let d = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
 	emit(fb, ins(mir.OSub, d, x, lo, hi))
 	d
+}
+
+// stringRange lowers a for over a string as the Go route ranges one: the
+// key is the byte offset of each rune, the value the rune, decoded as
+// utf8.DecodeRuneInString does (an invalid byte is U+FFFD, one byte wide).
+func stringRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused {
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let cont = newLabel(fb)
+	let end = newLabel(fb)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, seq, -1, -1))
+	let i = constInt(fb, mir.TInt, 0)
+	let w = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	let c = cmpTo(fb, i, n, mir.BLt)
+	emit(fb, ins(mir.OBranch, -1, c, body, end))
+	label(fb, body)
+	let r = decodeAt(pb, fb, seq, i, n, w)
+	match dense.Unpack(rs.Key) {
+	case option.Some as k:
+		try bindName(fb, k.Value, i)
+	case option.None:
+	}
+	try bindName(fb, rs.Value, r)
+	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
+	try stmt(pb, fb, rs.Body)
+	fb.loops = fb.loops[0 : fb.loops.Len()-1]
+	label(fb, cont)
+	emit(fb, ins(mir.OBin, i, i, w, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+}
+
+// decodeAt emits the decoding of the rune of s at byte offset i (i < n,
+// the length of s): it sets w to its width and is a local holding the rune.
+func decodeAt(pb mut Pb, fb mut Fb, s int, i int, n int, w int) int {
+	let done = newLabel(fb)
+	let r = newLocal(fb, mir.TInt)
+	let b0 = byteAt(pb, fb, s, i)
+	emit(fb, ins(mir.OMove, r, b0, -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 1), -1, -1))
+	exitIf(fb, cmpK(fb, b0, 0x80, mir.BLt), done)
+	emit(fb, ins(mir.OMove, r, constInt(fb, mir.TInt, 0xFFFD), -1, -1))
+	exitIf(fb, cmpK(fb, b0, 0xC2, mir.BLt), done)
+	let three = newLabel(fb)
+	let four = newLabel(fb)
+	let two = cmpK(fb, b0, 0xE0, mir.BLt)
+	let notTwo = newLabel(fb)
+	let isTwo = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, two, isTwo, notTwo))
+	label(fb, isTwo)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 1), n, mir.BGe), done)
+	let b1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitUnless(fb, b1, 0x80, 0xBF, done)
+	emit(fb, ins(mir.OMove, r, orOf(fb, shlK(fb, andK(fb, b0, 0x1F), 6), andK(fb, b1, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 2), -1, -1))
+	jump(fb, done)
+	label(fb, notTwo)
+	emit(fb, ins(mir.OBranch, -1, cmpK(fb, b0, 0xF0, mir.BLt), three, four))
+	label(fb, three)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 2), n, mir.BGe), done)
+	let lo3 = edge(fb, b0, 0xE0, 0xA0, 0x80)
+	let hi3 = edge(fb, b0, 0xED, 0x9F, 0xBF)
+	let c1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitOutside(fb, c1, lo3, hi3, done)
+	let c2 = byteAt(pb, fb, s, plusK(fb, i, 2))
+	exitUnless(fb, c2, 0x80, 0xBF, done)
+	emit(fb, ins(mir.OMove, r, orOf(fb, orOf(fb, shlK(fb, andK(fb, b0, 0x0F), 12), shlK(fb, andK(fb, c1, 0x3F), 6)), andK(fb, c2, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 3), -1, -1))
+	jump(fb, done)
+	label(fb, four)
+	exitIf(fb, cmpK(fb, b0, 0xF5, mir.BGe), done)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 3), n, mir.BGe), done)
+	let lo4 = edge(fb, b0, 0xF0, 0x90, 0x80)
+	let hi4 = edge(fb, b0, 0xF4, 0x8F, 0xBF)
+	let d1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitOutside(fb, d1, lo4, hi4, done)
+	let d2 = byteAt(pb, fb, s, plusK(fb, i, 2))
+	exitUnless(fb, d2, 0x80, 0xBF, done)
+	let d3 = byteAt(pb, fb, s, plusK(fb, i, 3))
+	exitUnless(fb, d3, 0x80, 0xBF, done)
+	let hi = orOf(fb, shlK(fb, andK(fb, b0, 0x07), 18), shlK(fb, andK(fb, d1, 0x3F), 12))
+	emit(fb, ins(mir.OMove, r, orOf(fb, orOf(fb, hi, shlK(fb, andK(fb, d2, 0x3F), 6)), andK(fb, d3, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 4), -1, -1))
+	label(fb, done)
+	let rt = mir.Int(&pb.tab, 4, true)
+	let d = newLocal(fb, rt)
+	emit(fb, ins(mir.OConv, d, r, -1, -1))
+	d
+}
+
+// byteAt is s[i] as an int.
+func byteAt(pb mut Pb, fb mut Fb, s int, i int) int {
+	let b = newLocal(fb, mir.Int(&pb.tab, 1, false))
+	emit(fb, ins(mir.OIndex, b, s, i, -1))
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OConv, d, b, -1, -1))
+	d
+}
+
+func binOf(fb mut Fb, t int, a int, b int, op int) int {
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, d, a, b, op))
+	d
+}
+
+func cmpTo(fb mut Fb, a int, b int, op int) int { binOf(fb, mir.TBool, a, b, op) }
+
+func cmpK(fb mut Fb, a int, k int, op int) int { cmpTo(fb, a, constInt(fb, mir.TInt, k), op) }
+
+func plusK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BAdd) }
+
+func andK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BAnd) }
+
+func shlK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BShl) }
+
+func orOf(fb mut Fb, a int, b int) int { binOf(fb, mir.TInt, a, b, mir.BOr) }
+
+// edge is a local holding yes when b0 is k, else no.
+func edge(fb mut Fb, b0 int, k int, yes int, no int) int {
+	let d = constInt(fb, mir.TInt, no)
+	let set = newLabel(fb)
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, cmpK(fb, b0, k, mir.BEq), set, next))
+	label(fb, set)
+	emit(fb, ins(mir.OMove, d, constInt(fb, mir.TInt, yes), -1, -1))
+	label(fb, next)
+	d
+}
+
+// exitIf goes to out when c holds.
+func exitIf(fb mut Fb, c int, out int) {
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, out, next))
+	label(fb, next)
+}
+
+// exitUnless goes to out unless lo <= b <= hi.
+func exitUnless(fb mut Fb, b int, lo int, hi int, out int) {
+	exitIf(fb, cmpK(fb, b, lo, mir.BLt), out)
+	exitIf(fb, cmpK(fb, b, hi, mir.BGt), out)
+}
+
+// exitOutside goes to out unless lo <= b <= hi, bounds in locals.
+func exitOutside(fb mut Fb, b int, lo int, hi int, out int) {
+	exitIf(fb, cmpTo(fb, b, lo, mir.BLt), out)
+	exitIf(fb, cmpTo(fb, b, hi, mir.BGt), out)
 }

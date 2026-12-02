@@ -143,7 +143,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: result, Fails: failset, Code: cfb.code, Labels: cfb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
 		i
 	}
-	let d = newLocal(fb, mir.FuncOf(&pb.tab, ps, result, failset.Len() > 0))
+	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))
 	emit(fb, mir.Ins{..ins(mir.OClosure, d, fi, -1, -1), Xs: outer})
 	d
 }
