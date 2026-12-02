@@ -266,7 +266,7 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
 # bodies' C half, over direct system calls; host_test.c gives the
 # arguments and environment it reads through ergo_rt_init.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c
 
 .PHONY: test-host
 
