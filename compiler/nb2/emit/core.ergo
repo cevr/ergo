@@ -3,7 +3,8 @@ import compiler/objfmt
 import go math
 
 // emitCore emits a core op: constants, zero values, moves, labels, jumps, branches,
-// returns and defects.
+// returns, defects and global slot loads and stores (through E2's
+// globals.ergo, at Ctx.GlobalSyms).
 func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
 	if op == mir.OLabel {
@@ -53,6 +54,17 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try emitConv(c, e, ins)
 	} else if op == mir.ODefect {
 		defect(c, e, c.P.Strs[ins.A])
+	} else if op == mir.OGlobal || op == mir.OSetGlobal {
+		if ins.A < 0 || ins.A >= c.GlobalSyms.Len() {
+			return refuse(*c, opName(op), "global slot \(ins.A) has no symbol (\(c.GlobalSyms.Len()) placed)")
+		}
+		let sym = c.GlobalSyms[ins.A]
+		let size = c.P.Types.Types[c.P.Globals[ins.A]].Size
+		if op == mir.OGlobal {
+			EmitGlobalLoad(*c, e, ins.D, sym, size)
+		} else {
+			EmitGlobalStore(*c, e, sym, ins.B, size)
+		}
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E1: core)")
 	}

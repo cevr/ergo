@@ -724,6 +724,30 @@
       "to": "16+area+o+off",
       "rule": "The write-back area lies above the result buffer.",
       "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
+    },
+    {
+      "name": "emit-global-slot-wrong-size",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "newCtx",
+      "from": "Sec: GSecBss, Size: gt.Size,",
+      "to": "Sec: GSecBss, Size: 8,",
+      "rule": "Each mir global slot gets a .bss symbol of its type's size and alignment.",
+      "killers": [
+        "compiler/nb2/emit:GlobalSlotsHaveBssSymbols"
+      ]
+    },
+    {
+      "name": "emit-opname-not-from-mir",
+      "origin": "wf10 NB2-EMIT-CORE r2",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "opName",
+      "from": "strings.Fields(lines[1])",
+      "to": "strings.Fields(lines[0])",
+      "rule": "A refusal names the op as mir.FuncText does, so the name follows mir's op table.",
+      "killers": [
+        "compiler/nb2/emit:OpNamesFollowMir"
+      ]
     }
   ]
 }
