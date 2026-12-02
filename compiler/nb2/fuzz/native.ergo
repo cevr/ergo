@@ -4,6 +4,7 @@ import compiler/nb2/interp
 import compiler/nb2/mir
 import exec
 import fs
+import option
 import os
 import strings
 
@@ -85,18 +86,40 @@ func RunNative(p mir.Program) Outcome needs fs.Writes | exec.Runner | os.Self {
 	RunNativeLinked(p, [][]byte{})
 }
 
-func isKnownEmptyMapKeyAtSegv(p mir.Program, a Outcome, b Outcome) bool {
-	if a.Kind != interp.RDefect || a.Msg != "panic: runtime error: index out of range [0] with length 0" {
-		return false
-	}
-	if b.Kind != interp.RDefect || !strings.HasPrefix(b.Msg, "native exit 139:") {
+// isKnownMapMutLoopCursorDivergence identifies the filed NB2-FUZZ found-1.md
+// upstream bug (owner=SEQ/E2+RT): plain interp (mapDeleteV) compacts entries on
+// OMapDelete while nativert/ergo_map.c leaves tombstones until map_unique
+// compacts on COW OMapPut (forced by pre-RC emitMapPut dup), shifting OMapNext
+// cursor indices differently across an aliased map mutated inside its loop.
+func isKnownMapMutLoopCursorDivergence(p mir.Program, a Outcome, b Outcome) bool {
+	if a.Kind != interp.RValue || b.Kind != interp.RValue {
 		return false
 	}
 	for f in p.Funcs {
+		let mut sawNext = false
+		let mut sawDel = false
+		let mut sawPut = false
+		let mut sawLoop = false
+		let mut seenLbl = Map[int, bool]{}
 		for ins in f.Code {
-			if ins.Op == mir.OMapKeyAt {
-				return true
+			if ins.Op == mir.OLabel {
+				seenLbl = seenLbl.Put(ins.A, true)
+			} else if ins.Op == mir.OMapNext {
+				sawNext = true
+			} else if ins.Op == mir.OMapDelete {
+				sawDel = true
+			} else if ins.Op == mir.OMapPut {
+				sawPut = true
+			} else if ins.Op == mir.OJump && sawNext {
+				match seenLbl.Get(ins.A) {
+				case option.Some:
+					sawLoop = true
+				case option.None:
+				}
 			}
+		}
+		if sawNext && sawDel && sawPut && sawLoop {
+			return true
 		}
 	}
 	false
@@ -106,10 +129,10 @@ func isKnownEmptyMapKeyAtSegv(p mir.Program, a Outcome, b Outcome) bool {
 // seeds 0..count via AgreeAt. Refusals from emit.Linked are counted in Refused
 // (never in Agreed). Every judged disagreement increments Disagreed (never
 // Agreed); a seed the interpreter cannot finish in its step budget is never
-// run natively and is recorded straight into UnexpectedFindings. The first
-// disagreement overall is shrunk into Findings and the first disagreement
-// outside already-filed upstream bugs (RT/E2 empty-map OMapKeyAt SIGSEGV) is
-// shrunk into UnexpectedFindings.
+// run natively and is recorded straight into Findings and UnexpectedFindings.
+// The first disagreement overall is shrunk into Findings and the first
+// disagreement outside filed upstream findings (found-1.md) is shrunk into
+// UnexpectedFindings.
 func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes | exec.Runner | os.Self {
 	let mut judged = 0
 	let mut agreed = 0
@@ -143,7 +166,7 @@ func CompareNativeLinked(count int, rt [][]byte) NativeSummary needs fs.Writes |
 				}
 				continue
 			}
-			let known = isKnownEmptyMapKeyAtSegv(p, rep.A, rep.B)
+			let known = isKnownMapMutLoopCursorDivergence(p, rep.A, rep.B)
 			if findings.Len() == 0 || (!known && unexpected.Len() == 0) {
 				let shrunk = Shrink(p, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
 					let ca = RunInterp(cand)

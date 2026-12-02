@@ -1,0 +1,57 @@
+// qwrap: a queue.Queue of records with strings, pushed and popped past
+// its capacity many times (the ring wraps), shared by copies in a record
+// and a slice, drained with Poll after End; values left in a queue that
+// is dropped. (Values is refused by nb2: no runtime operation yet.)
+import queue
+
+type Job { name string, n int }
+
+type Pool { q queue.Queue[Job], label string }
+
+func fill(p Pool, from int, count int) int {
+	let mut ok = 0
+	for i in from..from + count {
+		p.q.Offer(Job{name: "job-" + "\(i)", n: i}) catch {
+		case queue.Full:
+			continue
+		case queue.Closed:
+			return -1
+		}
+		ok = ok + 1
+	}
+	ok
+}
+
+func take(q queue.Queue[Job]) string {
+	let j = q.Pop() catch {
+	case queue.Closed:
+		return "closed"
+	}
+	j.name + ":" + "\(j.n)"
+}
+
+func Main(argc int) string {
+	let p = Pool{q: queue.New[Job](3), label: "p"}
+	let copies = []Pool{p, p}
+	let mut log = ""
+	for round in 0..7 {
+		let got = fill(copies[round % 2], round * 10, 2 + argc)
+		log = log + "\(got)" + take(p.q) + ","
+	}
+	let left = queue.New[Job](4)
+	left.Push(Job{name: "kept-" + "\(argc)", n: 1}) catch {
+	case queue.Closed:
+		return "closed"
+	}
+	p.q.End()
+	let mut tail = ""
+	for _ in 0..5 {
+		match p.q.Poll() {
+		case Some as s:
+			tail = tail + s.Value.name + ";"
+		case None:
+			tail = tail + "-"
+		}
+	}
+	"\(log) \(tail) \(p.q.Len()) \(left.Len())\n"
+}
