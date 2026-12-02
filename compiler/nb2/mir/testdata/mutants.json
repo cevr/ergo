@@ -96,6 +96,8 @@
       "killers": [
         "compiler/nb2/mir:law:ShownNameTakesAnyEntry"
       ]
-    }
+    },
+    {"name":"mir-layout-ignores-self-holding","origin":"wf10 NB2-SPIKE r12 (layout invariant)","file":"compiler/nb2/mir/verify.ergo","decl":"LayoutErrs","from":"if slices.Contains(holding, i) {","to":"if false && slices.Contains(holding, i) {","rule":"Verify refuses a type that holds itself by value, even when its placeholder size happens to fit (a record holding itself).","killers":["compiler/nb2/mir:law:LayoutRefusesSelfHoldingTypes"]},
+    {"name":"mir-layout-ignores-overflow","origin":"wf10 NB2-SPIKE r12 (layout invariant)","file":"compiler/nb2/mir/verify.ergo","decl":"LayoutErrs","from":"(fl.Off < 0 || fl.Off+t.Types[fl.T].Size > ty.Size)","to":"fl.Off < 0","rule":"Verify refuses a field laid past its record's end (laid against a reservation's placeholder).","killers":["compiler/nb2/mir:law:LayoutRefusesSelfHoldingTypes"]}
   ]
 }
