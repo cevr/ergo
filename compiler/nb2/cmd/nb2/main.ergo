@@ -407,11 +407,14 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
+			try drop(dir + "/" + e.name + ".native.rc")
+			try write(dir+"/"+e.name+".native.rc.why", "refused "+r.Why+"\n")
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
 		}
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
+		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	try write(dir+"/manifest.txt", manifest.String())
@@ -494,6 +497,30 @@ func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs 
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
+	}
+	true
+}
+
+// nativeRC writes prog's counted executable (emit.LinkedRC(rc.Insert(prog),
+// rt, true)) to out, or why layout or emit refuses it to out.why; whether it
+// wrote the executable.
+func nativeRC(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
+	let bad = mir.ProgramLayoutErrs(prog)
+	if bad.Len() > 0 {
+		try drop(out)
+		try write(out+".why", "refused layout: "+bad[0]+"\n")
+		return false
+	}
+	let image = emit.LinkedRC(rc.Insert(prog), rt, true) catch {
+	case emit.NotEmitted as n:
+		try drop(out)
+		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+		return false
+	}
+	try drop(out + ".why")
+	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
 	}
 	true
 }
