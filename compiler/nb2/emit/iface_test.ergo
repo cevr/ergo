@@ -518,3 +518,114 @@ test EmitIfaceNilCallDefects {
 		assert res.Status == 2 && strings.HasPrefix(res.Stderr, "panic: runtime error: invalid memory address or nil pointer dereference")
 	}
 }
+
+// EmitIfaceFallibleOpsExecuteNatively compiles a program with fallible
+// interface operations (both register-sized and stack-buffer-sized results
+// and multi-variant failures) through nb2.Compile -> emit -> native binary
+// and proves native execution agrees with interp on success and every
+// failure variant.
+test EmitIfaceFallibleOpsExecuteNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let src = "type Bad { Code int }\n" +
+		"type NotFound { Path string }\n" +
+		"type Denied { Path string, Why string }\n" +
+		"type Store {\n" +
+		"\tCheck(n int) int fails Bad,\n" +
+		"\tRead(key string) string fails NotFound | Denied,\n" +
+		"}\n" +
+		"type SmallStore { Bias int } implements Store\n" +
+		"func Check(s SmallStore, n int) int fails Bad {\n" +
+		"\tif n < 0 {\n" +
+		"\t\treturn Bad{Code: s.Bias - n}\n" +
+		"\t}\n" +
+		"\ts.Bias + n\n" +
+		"}\n" +
+		"func Read(s SmallStore, key string) string fails NotFound | Denied {\n" +
+		"\tif key == \"missing\" {\n" +
+		"\t\treturn NotFound{Path: key}\n" +
+		"\t}\n" +
+		"\tif key == \"secret\" {\n" +
+		"\t\treturn Denied{Path: key, Why: \"locked\"}\n" +
+		"\t}\n" +
+		"\tkey + \":ok\"\n" +
+		"}\n" +
+		"type NamedStore { Prefix string, Bias int } implements Store\n" +
+		"func Check(s NamedStore, n int) int fails Bad {\n" +
+		"\tif n == 0 {\n" +
+		"\t\treturn Bad{Code: s.Bias + 11}\n" +
+		"\t}\n" +
+		"\ts.Bias + n + 13\n" +
+		"}\n" +
+		"func Read(s NamedStore, key string) string fails NotFound | Denied {\n" +
+		"\tif key == \"missing\" {\n" +
+		"\t\treturn NotFound{Path: s.Prefix + key}\n" +
+		"\t}\n" +
+		"\tif key == \"secret\" {\n" +
+		"\t\treturn Denied{Path: s.Prefix + key, Why: \"no-perm\"}\n" +
+		"\t}\n" +
+		"\ts.Prefix + key\n" +
+		"}\n" +
+		"func probe(x int) int needs Store {\n" +
+		"\tlet a = Store.Check(x) catch {\n" +
+		"\tcase Bad as e:\n" +
+		"\t\te.Code * 10\n" +
+		"\t}\n" +
+		"\tlet b = Store.Check(0 - x) catch {\n" +
+		"\tcase Bad as e:\n" +
+		"\t\te.Code * 100\n" +
+		"\t}\n" +
+		"\tlet r1 = Store.Read(\"good\") catch {\n" +
+		"\tcase NotFound:\n" +
+		"\t\t\"nf\"\n" +
+		"\tcase Denied:\n" +
+		"\t\t\"dn\"\n" +
+		"\t}\n" +
+		"\tlet r2 = Store.Read(\"missing\") catch {\n" +
+		"\tcase NotFound as e:\n" +
+		"\t\t\"N:\" + e.Path\n" +
+		"\tcase Denied:\n" +
+		"\t\t\"wrong\"\n" +
+		"\t}\n" +
+		"\tlet r3 = Store.Read(\"secret\") catch {\n" +
+		"\tcase NotFound:\n" +
+		"\t\t\"wrong\"\n" +
+		"\tcase Denied as e:\n" +
+		"\t\te.Path + \"/\" + e.Why\n" +
+		"\t}\n" +
+		"\tlet mut m = 0\n" +
+		"\tif r1 == \"good:ok\" { m = m + 1 }\n" +
+		"\tif r1 == \"pre:good\" { m = m + 2 }\n" +
+		"\tif r2 == \"N:missing\" { m = m + 4 }\n" +
+		"\tif r2 == \"N:pre:missing\" { m = m + 8 }\n" +
+		"\tif r3 == \"secret/locked\" { m = m + 16 }\n" +
+		"\tif r3 == \"pre:secret/no-perm\" { m = m + 32 }\n" +
+		"\ta + b + m * 1000\n" +
+		"}\n" +
+		"func Main(argc int) int {\n" +
+		"\tlet p1 = with context { Store: SmallStore{Bias: 5} } { probe(argc + 2) }\n" +
+		"\tlet p2 = with context { Store: NamedStore{Prefix: \"pre:\", Bias: 7} } { probe(argc - 1) }\n" +
+		"\tp1 + p2 * 3\n" +
+		"}\n"
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("ifacefail")
+		try fs.Writes.WriteFile("ifacefail/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ifacefail/prog.ergo", src)
+		let prog = try nb2.Compile("ifacefail", "", []string{"."}, "prog", "Main")
+		let mut sawFallibleCall = false
+		for f in prog.Funcs {
+			for ins in f.Code {
+				if ins.Op == mir.OIfaceCall && ins.B >= 0 {
+					sawFallibleCall = true
+				}
+			}
+		}
+		assert sawFallibleCall
+		let want = interpObs(prog)
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("iface_fallible", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}

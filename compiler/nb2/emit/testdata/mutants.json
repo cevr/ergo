@@ -370,7 +370,7 @@
       "name": "emit-iface-call-methods-offset-wrong",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "EmitIfaceCall",
+      "decl": "emitIfaceCallWithFail",
       "from": "\te.Load(t0, t0, 48, 8, false)\n",
       "to": "\te.Load(t0, t0, 40, 8, false)\n",
       "rule": "IfaceCall must load ErgoTypeDesc.methods from byte offset 48.",
@@ -584,8 +584,8 @@
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "FuncKey",
-      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(math.Float64bits(ins.F)))",
-      "to": "\t\th = keyInt(keyInt(h, ins.C), int(math.Float64bits(ins.F)))",
+      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))",
+      "to": "\t\th = keyInt(keyInt(h, ins.C), int(floatBits(ins.F, 11, 52)))",
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
@@ -634,6 +634,26 @@
       "to": "\tif false && idx < 0 {\n\t\treturn refuse(*c, \"ifacecall\", \"interface \\(it.Name) has no operation \\(ins.S)\")\n\t}\n",
       "rule": "OIfaceCall must refuse an operation name S that is not in the interface type's Fields.",
       "killers": ["compiler/nb2/emit:law:IfaceOpsValidateAndRefuseInvalid"]
+    },
+    {
+      "name": "emit-iface-call-fail-tag-not-decremented",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallWithFail",
+      "from": "\t\te.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)\n",
+      "to": "\t\te.ArithImm(objfmt.ArithSub, c.regs.rets[0], 0)\n",
+      "rule": "A fallible OIfaceCall must convert the callee's 1-based failure tag in rets[0] to a 0-based union variant tag.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
+    },
+    {
+      "name": "emit-iface-call-fail-branch-dropped",
+      "origin": "wf10 NB2-EMIT-DESC r3",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "emitIfaceCallWithFail",
+      "from": "\t\te.CompareImm(c.regs.rets[0], 0)\n\t\te.JumpIf(objfmt.CondNe, failAt)\n",
+      "to": "\t\te.CompareImm(c.regs.rets[0], 0)\n",
+      "rule": "A fallible OIfaceCall must branch to the failure handler when rets[0] is non-zero.",
+      "killers": ["compiler/nb2/emit:EmitIfaceFallibleOpsExecuteNatively"]
     },
     {
       "name": "emit-floatbits-subnormal-shift",
