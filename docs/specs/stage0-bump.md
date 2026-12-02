@@ -11,6 +11,8 @@ A **stage0 bump** regenerates the pin from the tree. It is one command, run at t
 
     go run ./scripts/linked            # -bootstrap when the pinned parser cannot read the tree
 
+The stamp's generator digest hashes the generator's closure for linux/amd64, the one target, on every host, so the same tree has the same digest on linux and macOS. `go run ./scripts/linked -digest` prints it and changes nothing.
+
 A bump is required when any of these holds:
 
 1. **The generator's Go changed.** This covers the stage0 checker and lowering, `internal/linked`, a linked module kept under `internal/linked/<name>/ergo`, std's Go source, `go.mod` and the Go version. `TestLinkedGoIsFresh` fails until the bump.

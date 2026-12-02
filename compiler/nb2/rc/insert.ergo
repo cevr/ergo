@@ -433,7 +433,7 @@ law PerceusBalancesBranchLoopAndMap() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
 	let ssa = mir.ProgramToSSA(p)
 	let rcSSA = Insert(ssa)
@@ -501,7 +501,7 @@ law PerceusBalancesFallibleCalls() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
 	let rcSSA = Insert(mir.ProgramToSSA(p))
 	let mut mOk = interp.New(p, 1000)
@@ -649,7 +649,7 @@ func seededProgram(rawSeed int) mir.Program {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0}
+	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
 // PerceusPreservesValueAndBalancesSeeded: for seeded functions exercising
@@ -728,7 +728,7 @@ law PerceusBalancesMutParams() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
 	let (rOk, _, stOk) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(0)}, 1000)
 	let (rFl, _, stFl) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(1)}, 1000)

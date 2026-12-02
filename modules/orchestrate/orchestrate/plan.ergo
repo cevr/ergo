@@ -130,6 +130,9 @@ func decidePlanUnit(state State, c PlanUnit, actor string, at string) []Event fa
 	}
 	let phase = match c.Phase {
 	case option.Some[UnitPhase] as p:
+		if u.Kind == KindPlanning {
+			return InvalidInput{Field: "phase", Why: "\(UnitKeyText(u.Key)) is a planning unit: it has no implement -> verify phase"}
+		}
 		p.Value
 	case option.None:
 		u.Phase
@@ -179,7 +182,7 @@ func phaseOnReport(state State, cur Session, merged Session, at string) []Event 
 	case option.None:
 		return []Event{}
 	}
-	if UnitFinal(u.Status) {
+	if UnitFinal(u.Status) || u.Kind == KindPlanning {
 		return []Event{}
 	}
 	let reportRound = match merged.Round {

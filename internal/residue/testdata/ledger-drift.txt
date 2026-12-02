@@ -174,8 +174,6 @@ row	internal/stage0/stdlib	st2-reserve-before-ready	from	3ae7851eec
 row	internal/stage0/stdlib	st3-file-delete-not-logged	from	3ae7851eec
 row	internal/stage0/stdlib	st3-file-torn-kept	from	3ae7851eec
 row	internal/stage0/stdlib	st3-file-value-unquoted	from	3ae7851eec
-row	internal/stage0/stdlib	supervise-skips-backoff-sleep	from	3ae7851eec
-row	internal/stage0/stdlib	supervise-starts-reversed	from	3ae7851eec
 row	internal/stage0/stdlib	t2-gap-before-after-swapped	from	3ae7851eec
 row	internal/stage0/stdlib	t5-round-half-down	from	3ae7851eec
 row	internal/stage0/stdlib	wf-claim-keeps-epoch	from	3ae7851eec
