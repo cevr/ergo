@@ -187,14 +187,17 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 						continue
 					}
 					match dense.Unpack(td.Extern) {
-					case option.Some:
-						return refuse("type: an extern go type (a host value)")
+					case option.Some as ex:
+						let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+						let src = syntax.SourceOf(p)
+						let target = src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
 					case option.None:
 					}
 					match dense.Unpack(td.Spec) {
 					case option.Some as sp:
 						if syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType {
-							return refuse("type: a generic operation type as a value")
+							return refuse("type: a generic operation type as a value: \(pb.paths[at]).\(name)")
 						}
 					case option.None:
 					}
