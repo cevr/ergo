@@ -1,0 +1,29 @@
+import go math
+
+// FloatBitsAreGos: floatBits gives the bits Go's math.Float64bits and
+// math.Float32bits give, so a float constant's bytes are the oracle's: on
+// both zeros, the smallest and largest subnormals, the smallest normal,
+// the largest finite value, both infinities and a NaN, at both widths, and
+// on every pattern drawn (NaN patterns but the one above skipped: a
+// constant NaN is Go's math.NaN()).
+law FloatBitsAreGos(bs []uint64) {
+	let negZero uint64 = 0x8000000000000000
+	let edges = []uint64{0, negZero, 1, 0x000FFFFFFFFFFFFF, 0x0010000000000000, 0x7FEFFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000, 0x3FF0000000000000, 0xBFB999999999999A}
+	let mut ok = floatBits(math.NaN(), 11, 52) == math.Float64bits(math.NaN()) && floatBits(float64(float32(math.NaN())), 8, 23) == uint64(math.Float32bits(float32(math.NaN())))
+	let mut all = edges
+	for b in bs {
+		all = all.Append(b)
+	}
+	for b in all {
+		let x = math.Float64frombits(b)
+		if x != x {
+			continue
+		}
+		ok = ok && floatBits(x, 11, 52) == b && floatBits(float64(float32(x)), 8, 23) == uint64(math.Float32bits(float32(x)))
+	}
+	let e32 = []uint32{0, 0x80000000, 1, 0x007FFFFF, 0x00800000, 0x7F7FFFFF, 0x7F800000, 0xFF800000}
+	for w in e32 {
+		ok = ok && floatBits(float64(math.Float32frombits(w)), 8, 23) == uint64(w)
+	}
+	ok
+}
