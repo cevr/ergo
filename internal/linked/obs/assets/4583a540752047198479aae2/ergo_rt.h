@@ -227,7 +227,21 @@ enum {
        cell whose payload is one value of that type. */
     ERGO_REF_IFACE = 2,
     /* A map (ErgoMap). */
-    ERGO_REF_MAP = 3
+    ERGO_REF_MAP = 3,
+    /* A tagged union variant: byte at offset is the uint8 tag; when it
+       equals (kind >> 8) & 0xff, the variant payload at offset +
+       ((kind >> 16) & 0xff) is walked with descriptor elem. Low 8 bits
+       of kind hold ERGO_REF_UNION. */
+    ERGO_REF_UNION = 4,
+    /* A handle (sync.Ref, a queue: ergo_ref.c, ergo_queue.c): a shared
+       cell whose payload starts with the drop routine of what it holds
+       (ergo_handle_drop). */
+    ERGO_REF_HANDLE = 5,
+    /* A closure cell (compiler/nb2/emit/call.ergo: cloThunk, cloBoxed,
+       cloDesc, cloCaps): word 2 holds the captures' ErgoTypeDesc* (NULL
+       when no capture is counted), bytes 24+ hold the captures tuple
+       (ergo_closure_drop, ergo_closure_share). */
+    ERGO_REF_CLOSURE = 6
 };
 
 typedef struct ErgoTypeRef {
@@ -243,6 +257,15 @@ _Static_assert(offsetof(ErgoTypeRef, elem) == 8, "ErgoTypeRef.elem offset");
 
 typedef uint64_t (*ErgoHashFn)(const void *v, uint64_t seed);
 typedef bool (*ErgoEqualFn)(const void *a, const void *b);
+
+enum {
+    /* The value is a config.Redacted secret: no descriptor-driven
+       printer or formatter may render its payload; it writes
+       ERGO_REDACTED_TEXT ("<redacted>"). */
+    ERGO_DESC_FLAG_REDACTED = 1u << 0
+};
+
+#define ERGO_REDACTED_TEXT "<redacted>"
 
 struct ErgoTypeDesc {
     uint64_t id;
@@ -282,6 +305,69 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
+   descriptor. T crosses by address: init and v are borrowed (the cell
+   dups what it keeps), Get's out is the caller's (dup'd). Update and
+   Modify call the closure f under the lock (ergo_call_closure1), giving
+   it the held value and keeping f's result; Modify's f gives a pair
+   (R, T) of pair_size bytes, T at byte t_off, and Modify gives R (r_size
+   bytes) at out. A poisoned cell (a defect in f) raises a defect on every
+   operation. */
+void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init);
+void ergo_ref_get(void *out, void *ref);
+void ergo_ref_set(void *ref, const void *v);
+void ergo_ref_update(void *ref, void *clo);
+void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size);
+void ergo_ref_drop_payload(void *ref);
+
+/* std/queue's Queue[T] (ergo_queue.c): a shared cell of up to cap values
+   of T. A value going in is borrowed (the cell dups it); one coming out
+   moves to the caller. Failures are status words: push 0 in / 1 Closed;
+   offer 0 / 1 Closed / 2 Full; pop and poll write the pair (int, T) at
+   out, the status at byte 0 (pop 0 a value / 1 Closed; poll 0 / 1 none)
+   and T at t_off (zero when none); slide likewise with 0 none evicted /
+   1 the evicted T / 2 Closed. drain ends the queue and gives its values.
+   Push on a full queue and Pop on an open, empty one are defects while
+   one task runs (an interim limit). */
+void *ergo_queue_new(const ErgoTypeDesc *desc, int64_t cap);
+int64_t ergo_queue_push(void *h, const void *v);
+int64_t ergo_queue_offer(void *h, const void *v);
+void ergo_queue_pop(void *out, void *h, uint64_t t_off);
+void ergo_queue_poll(void *out, void *h, uint64_t t_off);
+void ergo_queue_slide(void *out, void *h, const void *v, uint64_t t_off);
+void ergo_queue_end(void *h);
+int64_t ergo_queue_cap(void *h);
+int64_t ergo_queue_len(void *h);
+void ergo_queue_drain(ErgoSlice *out, void *h);
+void ergo_queue_drop_payload(void *h);
+
+/* std/config's Redacted[T]: a sync.Ref cell nothing writes after new. */
+void *ergo_redacted_new(const ErgoTypeDesc *desc, const void *v);
+void ergo_redacted_reveal(void *out, void *h);
+
+/* Drops one reference to the handle cell h (a sync.Ref, a queue): every
+   handle's payload starts with the ErgoDropFn of what it holds. */
+void ergo_handle_drop(void *h);
+
+/* Drops one reference to the closure cell clo: when the count hits zero,
+   drops its captures (at byte 24) by the descriptor in word 2 when
+   non-NULL, then frees the cell. */
+void ergo_closure_drop(void *clo);
+
+/* Marks the closure cell clo shared and, when it was not yet and word 2
+   holds a captures descriptor, marks its captures shared too. */
+uint32_t ergo_closure_share(void *clo);
+
+/* Calls the Ergo closure clo (a cell compiler/nb2/emit makes) on the
+   one argument at arg, writing its result at out: through the cell's
+   boxed entry (word 1). The argument is taken over by the closure. */
+void ergo_call_closure1(void *clo, const void *arg, void *out);
+
+/* Descriptor-driven formatting into buf (cap bytes), returning the full
+   byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
+   writes ERGO_REDACTED_TEXT ("<redacted>") without reading v's payload. */
+int64_t ergo_desc_format(const ErgoTypeDesc *d, const void *v, uint8_t *buf, int64_t cap);
 
 /* Drops one reference to the cell p whose payload holds values of type
    elem (elem NULL: plain bytes); the last one drops each value, then
@@ -326,6 +412,8 @@ ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDe
 ErgoMap *ergo_map_delete(ErgoMap *m, const void *key);
 /* Iteration: the first live entry at or after i, or -1; its key and
    value, borrowed. */
+/* ergo_map_key_at and ergo_map_val_at return NULL when m is NULL or i is
+   out of range or refers to a deleted slot. */
 int64_t ergo_map_next(const ErgoMap *m, int64_t i);
 void *ergo_map_key_at(const ErgoMap *m, int64_t i);
 void *ergo_map_val_at(const ErgoMap *m, int64_t i);
