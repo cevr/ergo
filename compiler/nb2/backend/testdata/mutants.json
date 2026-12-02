@@ -60,6 +60,36 @@
       "to": "\tif at < 0 {\n\t\treturn Refused{\"\"}\n\t}\n",
       "rule": "Direct.Build always attaches a non-empty refusal diagnostic naming the owning lane.",
       "killers": ["compiler/nb2/backend:law:Backend.RefusesWithAReason"]
+    },
+    {
+      "name": "nb2-backend-self-lowered-over-total",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tlowered = lowered + 1\n",
+      "to": "\t\t\tlowered = lowered + 2\n",
+      "rule": "SelfScore never reports more lowered functions than total functions (L <= N).",
+      "killers": ["compiler/nb2/backend:test:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-self-emitted-over-lowered",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\t\t\temitted = emitted + 1\n",
+      "to": "\t\t\t\t\temitted = emitted + 2\n",
+      "rule": "SelfScore never reports more emitted functions than lowered functions (E <= L).",
+      "killers": ["compiler/nb2/backend:test:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-summary-line-prefix",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "SummaryLine",
+      "from": "\t\"self: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "to": "\t\"score: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "rule": "SummaryLine emits the stable 'self: lowered L of N, emitted E of N' scoreboard line.",
+      "killers": ["compiler/nb2/backend:test:SelfScoreBoundsHold"]
     }
   ]
 }

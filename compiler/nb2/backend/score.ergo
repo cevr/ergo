@@ -1,6 +1,11 @@
+import compiler/check/bind
 import compiler/check/load
+import compiler/check/types
 import compiler/nativert
+import compiler/nb2/emit
 import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/syntax
 import option
 import slices
 import strings
@@ -43,12 +48,24 @@ func CauseKey(why string) string {
 // Gap lowers every function of every non-prelude package in p alone
 // through fromcheck and tallies lowered functions and refusal causes.
 func Gap(p load.Program) Scoreboard {
-	GapWithExterns(p, "")
+	score(p, "", false)
 }
 
 // GapWithExterns is Gap with std/native.externs text applied to fromcheck
 // when externsText is non-empty.
 func GapWithExterns(p load.Program, externsText string) Scoreboard {
+	score(p, externsText, false)
+}
+
+// SelfScore lowers every function of every non-prelude package in p
+// through fromcheck and probes native emission through emit, returning
+// the full scoreboard (Total, Lowered, Emitted, and grouped refusal
+// causes with owning lanes).
+func SelfScore(p load.Program, externsText string) Scoreboard {
+	score(p, externsText, true)
+}
+
+func score(p load.Program, externsText string, checkEmit bool) Scoreboard {
 	let mut pb = fromcheck.NewPb(p, false)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
@@ -61,40 +78,94 @@ func GapWithExterns(p load.Program, externsText string) Scoreboard {
 	}
 	let mut total = 0
 	let mut lowered = 0
+	let mut emitted = 0
 	let mut refusals = []Refusal{}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
 		}
-		let c = fromcheck.Package(&pb, at) catch {
-		case fromcheck.Refused as rf:
-			pkgErrs = pkgErrs.Append("package \(p.Loaded[at].Path): \(rf.Why)")
-			continue
-		}
-		total = total + c.Lowered + c.Refusals.Len()
-		lowered = lowered + c.Lowered
-		for line in c.Refusals {
-			let tab = strings.Index(line, "\t")
-			let fnName = if tab >= 0 { line[0:tab] } else { p.Loaded[at].Path }
-			let why = if tab >= 0 { line[tab+1 : line.Len()] } else { line }
-			refusals = refusals.Append(Refusal{
-				Func:  fnName,
-				Stage: "lower",
-				Node:  NodeOfLower(why),
-				Lane:  LaneOfLower(why),
-				Why:   why,
-			})
+		let dep = p.Loaded[at]
+		for fi, fnDecl in dep.K.Fns {
+			total = total + 1
+			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
+			let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
+			case fromcheck.Refused as rf:
+				refusals = refusals.Append(Refusal{
+					Func:  dep.Path + "." + name,
+					Stage: "lower",
+					Node:  NodeOfLower(rf.Why),
+					Lane:  LaneOfLower(rf.Why),
+					Why:   rf.Why,
+				})
+				continue
+			}
+			lowered = lowered + 1
+			if checkEmit {
+				let snap = fromcheck.Snapshot(pb)
+				match probeEmitOne(snap, f) {
+				case option.Some as er:
+					refusals = refusals.Append(er.Value)
+				case option.None:
+					emitted = emitted + 1
+				}
+			}
 		}
 	}
 	Scoreboard{
 		Packages:  p.Loaded.Len(),
 		Total:     total,
 		Lowered:   lowered,
-		Emitted:   0,
+		Emitted:   emitted,
 		Refusals:  refusals,
 		Causes:    groupCauses(refusals),
 		PkgErrors: pkgErrs,
 	}
+}
+
+func probeEmitOne(snap mir.Program, f mir.Func) option.Option[Refusal] {
+	let dummy = mir.Func{
+		Name:    "nb2.probe.main",
+		Params:  0,
+		Locals:  []int{},
+		Result:  mir.TUnit,
+		Fails:   []int{},
+		Code:    []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:  0,
+		MutArgs: []bool{},
+	}
+	let mut fs = []mir.Func{f}
+	let mut remap = Map[int, int]{}
+	let mut code = []mir.Ins{}
+	let mut changed = false
+	for ins in f.Code {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef) && ins.A >= 0 {
+			changed = true
+			let target = match remap.Get(ins.A) {
+			case option.Some as idx:
+				idx.Value
+			case option.None:
+				let next = fs.Len()
+				let stub = if ins.A < snap.Funcs.Len() { snap.Funcs[ins.A] } else { dummy }
+				fs = fs.Append(stub)
+				remap = remap.Put(ins.A, next)
+				next
+			}
+			code = code.Append(mir.Ins{..ins, A: target})
+		} else {
+			code = code.Append(ins)
+		}
+	}
+	if changed {
+		fs[0] = mir.Func{..f, Code: code}
+	}
+	let entryAt = fs.Len()
+	fs = fs.Append(dummy)
+	let probe = mir.Program{Types: snap.Types, Funcs: fs, Strs: snap.Strs, Entry: entryAt}
+	let _ = emit.Executable(probe) catch {
+	case emit.NotEmitted as n:
+		return option.Some{Refusal{Func: n.Func, Stage: "emit", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}}
+	}
+	option.None
 }
 
 func groupCauses(refusals []Refusal) []CauseRow {
@@ -194,8 +265,21 @@ func FormatRefusalList(extra []Refusal, s Scoreboard) string {
 law CauseKeyNormalizesDigits(n int) {
 	let a = if n < 0 { -n } else { n }
 	let k = CauseKey("kind \(a) item")
-		!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") &&
-		!strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") &&
-		!strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") &&
-		!strings.Contains(k, "9") && strings.Contains(k, "N")
+	!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") && !strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") && !strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") && !strings.Contains(k, "9") && strings.Contains(k, "N")
+}
+
+test SelfScoreBoundsHold {
+	let one = "func Main(argc int) int { 42 }\n"
+	let u1 = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(one)}}, []string{"p/p.ergo"})
+	let s1 = SelfScore(load.LoadAll([]load.Unit{u1}, []types.Iface{}, 1), "")
+	assert s1.Lowered >= 0 && s1.Lowered <= s1.Total
+	assert s1.Emitted >= 0 && s1.Emitted <= s1.Lowered
+	assert strings.HasPrefix(SummaryLine(s1), "self: lowered ")
+
+	let multi = "func Const(x int) int { 42 }\nfunc Add(a int, b int) int { a + b }\nfunc Main(argc int) int { Const(argc) }\n"
+	let u2 = load.UnitOf(load.TablesOf("", "@pkg q q 1\n"), []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse(multi)}}, []string{"q/q.ergo"})
+	let s2 = SelfScore(load.LoadAll([]load.Unit{u2}, []types.Iface{}, 1), "")
+	assert s2.Lowered >= 0 && s2.Lowered <= s2.Total
+	assert s2.Emitted >= 0 && s2.Emitted <= s2.Lowered
+	assert strings.HasPrefix(SummaryLine(s2), "self: lowered ")
 }

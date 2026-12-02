@@ -6,11 +6,14 @@
 //	ergo-nb2 check [paths...]
 //	ergo-nb2 build [-o OUT] [path]
 //	ergo-nb2 test [path]
+//	ergo-nb2 self [path]
 //
 // check type-checks the packages as ergo check does and prints each
 // finding as ergo check does. build checks, lowers with fromcheck, emits
 // with emit, and writes the native executable; a construct nb2 refuses is
-// reported with its owning lane. Exit status: 0 done, 1 a finding or a
+// reported with its owning lane. self scores compiler/cmd/ergo-nb2 itself
+// through fromcheck and emit and prints "self: lowered L of N, emitted E
+// of N" plus the refusal table. Exit status: 0 done, 1 a finding or a
 // refusal, 2 usage or a read failure.
 
 import compiler/check/load
@@ -65,19 +68,22 @@ func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdo
 		runBuild(rest, workDir)
 	case "test":
 		runTest(rest, workDir)
+	case "self":
+		runSelf(rest, workDir)
 	case _:
 		usage()
 	}
 }
 
 func usage() int needs io.Stderr {
-	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path]")
+	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [path]")
 	2
 }
 
 // checked is the check of targets in workDir: the report, the program the
-// checker loaded, and the import path of the first target's package.
-type checked { Report modcheck.Report, Program load.Program, Root string }
+// checker loaded, the import path of the first target's package, and the
+// std directory used.
+type checked { Report modcheck.Report, Program load.Program, Root string, StdDir string }
 
 // Unchecked is a check that could not run: what ergo check prints for it,
 // and the exit status.
@@ -118,7 +124,7 @@ func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.
 	if root == "" && driver.PackageCount(st) > uint32(0) {
 		root = driver.PackagePath(st, uint32(0))
 	}
-	checked{Report: r, Program: prog, Root: root}
+	checked{Report: r, Program: prog, Root: root, StdDir: stdDir}
 }
 
 // stdDirOf is the std folder ergo check reads: the first "std" folder at
@@ -228,4 +234,58 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 	}
 	io.Stdout.Print(run.Output)
 	if run.Passed { 0 } else { 1 }
+}
+
+func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+	if args.Len() > 1 {
+		return usage()
+	}
+	if args.Len() == 1 && strings.HasPrefix(args[0], "-") {
+		return usage()
+	}
+	let target = if args.Len() == 1 { args[0] } else { selfTargetOf(workDir) }
+	let c = checkOf([]string{target}, workDir) catch {
+	case Unchecked as u:
+		io.Stderr.Eprintln("ergo-nb2 self: " + u.Message)
+		return u.Code
+	}
+	if !c.Report.Checked {
+		reported(c)
+		return 1
+	}
+	let externsText = if c.StdDir != "" {
+		fs.Files.ReadFile(filepath.Join([]string{c.StdDir, "native.externs"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+	} else {
+		""
+	}
+	let s = backend.SelfScore(c.Program, externsText)
+	io.Stdout.Println(backend.SummaryLine(s))
+	io.Stdout.Print(backend.FormatTable(s))
+	0
+}
+
+func selfTargetOf(workDir string) string needs fs.Files {
+	let mut cur = filepath.Clean(workDir)
+	for true {
+		for rel in []string{"compiler/cmd/ergo-nb2", "cmd/ergo-nb2"} {
+			let dir = filepath.Join([]string{cur, rel})
+			let probe = filepath.Join([]string{dir, "main.ergo"})
+			let st = fs.Files.Stat(probe) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+			}
+			if st.Name != "" && !st.Dir {
+				return dir
+			}
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	"compiler/cmd/ergo-nb2"
 }
