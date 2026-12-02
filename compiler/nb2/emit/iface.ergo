@@ -235,15 +235,96 @@ func ifaceResolveFuncRef(f mir.Func, local int) int {
 	found
 }
 
+// emitAdaptReturn adapts a callee's return value and failure tag from
+// (sFrom, have) to the caller's expected (sTo, want) right after a
+// thunk's call instruction. The callee's result buffer (when !sFrom.Regs)
+// sits at sp+outArea; the caller's (when !sTo.Regs) sits at fr+16+inArea.
+// Shared by ifaceMethodThunk (iface.ergo) and closure thunks thunkOf and
+// coerceThunk (call.ergo).
+func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetShape, have []int, want []int, outArea int, inArea int) {
+	let fr = c.regs.frame
+	let sp = stackOf(*e)
+	let t = scratch(c, 0)
+	if !sTo.Fails {
+		if !sFrom.Regs {
+			let mut off = 0
+			for off < sFrom.Size {
+				let w = chunk(sFrom.Size - off)
+				e.Load(t, sp, outArea+off, w, false)
+				e.Store(t, fr, 16+inArea+off, w)
+				off = off + w
+			}
+		}
+		return
+	}
+	if !sFrom.Fails {
+		// Infallible callee under a fallible caller: always succeeds (tag 0).
+		if sTo.Regs {
+			if sFrom.Size > 0 {
+				e.Move(c.regs.rets[1], c.regs.rets[0])
+			}
+		} else if sFrom.Regs {
+			for w in 0..words(sFrom.Size) {
+				e.Store(c.regs.rets[w], fr, 16+inArea+8*w, widthOf(sFrom.Size, w))
+			}
+		} else {
+			let mut off = 0
+			for off < sFrom.Size {
+				let w = chunk(sFrom.Size - off)
+				e.Load(t, sp, outArea+off, w, false)
+				e.Store(t, fr, 16+inArea+off, w)
+				off = off + w
+			}
+		}
+		e.MoveImm(c.regs.rets[0], uint64(0))
+		return
+	}
+	// Fallible callee under a fallible caller: widen/copy payload and remap tags.
+	if sFrom.Regs && !sTo.Regs {
+		if sFrom.Size > 0 {
+			e.Store(c.regs.rets[1], fr, 16+inArea, 8)
+		}
+	} else if !sFrom.Regs {
+		let mut off = 0
+		for off < sFrom.Size {
+			let w = chunk(sFrom.Size - off)
+			e.Load(t, sp, outArea+off, w, false)
+			e.Store(t, fr, 16+inArea+off, w)
+			off = off + w
+		}
+	}
+	let mut needTagMap = false
+	for i, x in have {
+		if indexOf(want, x) != i {
+			needTagMap = true
+		}
+	}
+	if needTagMap {
+		let tagDone = e.Label()
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, tagDone)
+		for i, x in have {
+			let j = indexOf(want, x)
+			if j >= 0 && j != i {
+				let nextTag = e.Label()
+				e.CompareImm(c.regs.rets[0], i+1)
+				e.JumpIf(objfmt.CondNe, nextTag)
+				e.MoveImm(c.regs.rets[0], uint64(j+1))
+				e.Jump(tagDone)
+				e.Place(nextTag)
+			}
+		}
+		e.Place(tagDone)
+	}
+}
+
 // ifaceMethodThunk emits (once per object) a wrapper taking (box*, own...)
 // under call.ergo's internal call convention, unboxing the concrete
 // receiver of type srcTy from box+0 into its register or stack slot,
 // forwarding own parameters (register or stack), calling c.P.Funcs[fi],
-// translating any failure tag via tagMap into the operation's failset
-// opFails, and adapting the callee's return shape into the operation's
-// result registers or stack buffer (including widening a narrower method's
-// register answer or adapting an infallible method under a fallible op).
-func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int, tagMap []int) uint32 fails NotEmitted {
+// and adapting the callee's return shape and failure tags into opFails via
+// emitAdaptReturn.
+func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) uint32 fails NotEmitted {
 	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
 		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
 	}
@@ -268,7 +349,6 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int, 
 	let nregs = c.regs.args.Len()
 	let (inSlots, inArea) = planOf(tab, own, 1, nregs)
 	let (outSlots, outArea) = planOf(tab, all, 0, nregs)
-	let resSize = tab.Types[callee.Result].Size
 	let sCallee = shapeOf(tab, callee.Result, callee.Fails)
 	let sOp = shapeOf(tab, callee.Result, opFails)
 	let mut spill = []int{}
@@ -330,72 +410,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int, 
 		}
 	}
 	a.Call(c.fnSyms[fi])
-	if !sOp.Fails {
-		if !sOp.Regs {
-			let mut off = 0
-			for off < sOp.Size {
-				let w = chunk(sOp.Size - off)
-				a.Load(t, sp, outArea+off, w, false)
-				a.Store(t, fr, 16+inArea+off, w)
-				off = off + w
-			}
-		}
-	} else if !sCallee.Fails {
-		// Infallible method under a fallible operation: always succeeds (tag 0).
-		if sOp.Regs {
-			if resSize > 0 {
-				a.Move(c.regs.rets[1], c.regs.rets[0])
-			}
-		} else if sCallee.Regs {
-			for w in 0..words(resSize) {
-				a.Store(c.regs.rets[w], fr, 16+inArea+8*w, widthOf(resSize, w))
-			}
-		} else {
-			let mut off = 0
-			for off < resSize {
-				let w = chunk(resSize - off)
-				a.Load(t, sp, outArea+off, w, false)
-				a.Store(t, fr, 16+inArea+off, w)
-				off = off + w
-			}
-		}
-		a.MoveImm(c.regs.rets[0], uint64(0))
-	} else {
-		// Fallible method under a fallible operation: widen/copy payload and translate tag.
-		if sCallee.Regs && !sOp.Regs {
-			if sCallee.Size > 0 {
-				a.Store(c.regs.rets[1], fr, 16+inArea, 8)
-			}
-		} else if !sCallee.Regs {
-			let mut off = 0
-			for off < sCallee.Size {
-				let w = chunk(sCallee.Size - off)
-				a.Load(t, sp, outArea+off, w, false)
-				a.Store(t, fr, 16+inArea+off, w)
-				off = off + w
-			}
-		}
-		let mut needTagMap = false
-		for i, dstIdx in tagMap {
-			if dstIdx != i {
-				needTagMap = true
-			}
-		}
-		if needTagMap {
-			let tagDone = a.Label()
-			a.CompareImm(c.regs.rets[0], 0)
-			a.JumpIf(objfmt.CondEq, tagDone)
-			for i, dstIdx in tagMap {
-				let nextTag = a.Label()
-				a.CompareImm(c.regs.rets[0], i+1)
-				a.JumpIf(objfmt.CondNe, nextTag)
-				a.MoveImm(c.regs.rets[0], uint64(dstIdx+1))
-				a.Jump(tagDone)
-				a.Place(nextTag)
-			}
-			a.Place(tagDone)
-		}
-	}
+	emitAdaptReturn[objfmt.Amd64Asm](*c, &a, sCallee, sOp, callee.Fails, opFails, outArea, inArea)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithAdd, sp, total)
 	}
@@ -421,8 +436,8 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 			return refuse(*c, "ifacemake", "method function index \(fi) out of range")
 		}
 		let opTyIdx = if k < dt.Fields.Len() { dt.Fields[k].T } else { -1 }
-		let (opFails, tagMap) = try ifaceMapFailTags(*c, dstTy, k, c.P.Funcs[fi])
-		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails, tagMap))
+		let (opFails, _) = try ifaceMapFailTags(*c, dstTy, k, c.P.Funcs[fi])
+		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
 }

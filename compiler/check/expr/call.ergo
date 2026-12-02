@@ -1002,7 +1002,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				if !ok && !t.deferLitDiag && i+m < params.Len() {
 					let pt = params[i+m]
 					let gt = at.Value
-					if !hasInvalidT(*s, gt, 0) && !hasInvalidT(*s, pt, 0) && !anyGoForeign(*s, k, gt, 0) && !anyGoForeign(*s, k, pt, 0) && !anyRoleInType(*s, k, gt, 0) && !anyRoleInType(*s, k, pt, 0) && !hasParamCheck(*s, f.Rows, pt, true, 0) {
+					if !hasInvalidT(*s, gt, 0) && !hasInvalidT(*s, pt, 0) && !anyGoForeign(*s, k, gt, 0) && !anyGoForeign(*s, k, pt, 0) && !anyRoleInType(*s, k, gt, 0) && !anyRoleInType(*s, k, pt, 0) && !hasParamCheck(*s, f.Rows, pt, true, 0) && !machineView(s, k, gt, pt) {
 						let mut substArgs = []dense.ID[store.TKey]{}
 						for pi in 0..f.Params.Len() {
 							match infer.Binding(t.frame, frame, pi) {
@@ -1149,6 +1149,15 @@ func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[st
 		}
 	}
 	(-1, []dense.ID[store.TKey]{})
+}
+
+// machineView is whether arg is a machine declaration's value and param
+// the prelude Machine (or InputMachine): Go's unify matches them through
+// the Machine the value converts to (unify.go, README Gap 46), a view
+// infer does not read yet, so the argument is admitted as assignRefusal
+// admits it, never refused.
+func machineView(s mut store.Store, k Pkg, arg dense.ID[store.TKey], param dense.ID[store.TKey]) bool {
+	isMachineDeclType(*s, k, k.facts, infer.Unmarked(*s, arg)) && isPreludeMachineType(*s, k, param)
 }
 
 func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {

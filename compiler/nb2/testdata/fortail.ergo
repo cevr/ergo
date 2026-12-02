@@ -1,0 +1,55 @@
+// A for with no condition as the valued tail: of a function, of a
+// generic function, of a closure, and nested in a match arm; each ends by
+// return.
+func firstSquareOver(k int) int {
+	let mut i = 0
+	for {
+		if i * i > k {
+			return i
+		}
+		i = i + 1
+	}
+}
+
+func findIn[T comparable](xs []T, want T) int {
+	let mut i = 0
+	for {
+		if i >= xs.Len() {
+			return -1
+		}
+		if xs[i] == want {
+			return i
+		}
+		i = i + 1
+	}
+}
+
+func classify(n int) string {
+	match n % 2 {
+	case 0:
+		let mut j = n
+		for {
+			if j <= 1 {
+				return "even\(n)"
+			}
+			j = j / 2
+		}
+	case _:
+		"odd"
+	}
+}
+
+func Main(argc int) string {
+	let collatz = func(n0 int) int {
+		let mut n = n0
+		let mut steps = 0
+		for {
+			if n == 1 {
+				return steps
+			}
+			n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+			steps = steps + 1
+		}
+	}
+	"\(firstSquareOver(50 + argc)) \(findIn([]string{"a", "b", "c"}, "c")) \(findIn([]int{4, 5}, 9)) \(classify(8)) \(classify(argc)) \(collatz(27))\n"
+}
