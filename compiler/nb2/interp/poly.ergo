@@ -106,6 +106,16 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_io_is_terminal":
 		// The interpreter's standard output is a buffer, never a terminal.
 		IntV(0)
+	case "ergo_fs_read_file":
+		let a = try hostFile(m.Files, name, args[0].S)
+		V{..unit(), Xs: []V{V{..unit(), S: a.Text}, IntV(a.Errno)}}
+	case "ergo_fs_read_dir":
+		let a = try hostFile(m.Files, name, args[0].S)
+		let mut ns = []V{}
+		for s in a.Names {
+			ns = ns.Append(V{..unit(), S: s})
+		}
+		V{..unit(), Xs: []V{V{..unit(), Xs: ns}, IntV(a.Errno)}}
 	case "ergo_std_find_substring":
 		IntV(strings.Index(args[0].S, args[1].S))
 	case "ergo_std_count_substring":
@@ -115,7 +125,7 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		let lo = args[1].N
 		let hi = args[2].N
 		if lo < 0 || hi > s.Len() || lo > hi {
-			return Defect{Msg: "panic: runtime error: slice bounds out of range [\(lo):\(hi)] with length \(s.Len())"}
+			return Defect{Msg: boundsText(lo, hi, s.Len(), true)}
 		}
 		V{..unit(), S: s[lo:hi]}
 	case "ergo_std_str_bytes":
@@ -233,6 +243,21 @@ func pairExtern(name string, ns []int) option.Option[(int, int)] fails Defect {
 	case _:
 		option.None
 	}
+}
+
+// boundsText is Go's panic text of s[lo:hi] out of range on a value of
+// length n (runtime/error.go boundsError, as nativert's std_bounds): the
+// high bound against the length (a string) or capacity (a slice; nb2's
+// slices hold no room beyond their length) when it is out, else the pair.
+func boundsText(lo int, hi int, n int, str bool) string {
+	let head = "panic: runtime error: slice bounds out of range "
+	if hi < 0 || hi > n {
+		return head + "[:\(hi)] with " + (if str { "length" } else { "capacity" }) + " \(n)"
+	}
+	if lo < 0 {
+		return head + "[\(lo):]"
+	}
+	head + "[\(lo):\(hi)]"
 }
 
 // failTag is the variant of the failure local ins.C that holds failure i
