@@ -117,11 +117,16 @@ void ergo_ref_drop_payload(void *ref) {
 
 /* A closure is a cell (compiler/nb2/emit/call.ergo, its layout constants
    cloThunk, cloBoxed, cloDesc, cloCaps): word 0 its thunk, word 1
-   (cloBoxed) its boxed entry, which takes the closure, the address of its one
-   argument and the address its result is written at. */
-typedef void (*ErgoBoxedFn)(void *clo, const void *arg, void *out);
+   (cloBoxed) its boxed entry, made for a closure of at most one own
+   parameter: it takes the closure, the address of the argument (unused
+   with none) and the address the value or failure is written at, and
+   returns the failure tag (0 the value, i+1 failure i of the closure's
+   failure set). */
+typedef int64_t (*ErgoBoxedFn)(void *clo, const void *arg, void *out);
 
-void ergo_call_closure1(void *clo, const void *arg, void *out) {
+int64_t ergo_call_closure(void *clo, const void *arg, void *out) {
     ErgoBoxedFn f = ((ErgoBoxedFn *)clo)[1];
-    f(clo, arg, out);
+    return f(clo, arg, out);
 }
+
+void ergo_call_closure1(void *clo, const void *arg, void *out) { (void)ergo_call_closure(clo, arg, out); }

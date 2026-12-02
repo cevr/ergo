@@ -94,7 +94,7 @@ func CheckToSSA(count int) PassSummary {
 law ToSSAVerifiesAndPreservesInterpOn1000Seeds() {
 	let sum = CheckToSSA(1000)
 	if sum.Findings.Len() > 0 {
-		Unreachable("ToSSA disagreement (\(sum.VerifyFailed) verify, \(sum.Disagreed) interp): \(sum.Findings[0])")
+		return false
 	}
 	sum.Total == 1000 && sum.Verified == 1000 && sum.Agreed == 1000 && sum.VerifyFailed == 0 && sum.Disagreed == 0
 }
@@ -154,7 +154,7 @@ func CheckToSSAOnLaws(seedsPerLaw int) PassSummary {
 law ToSSAVerifiesAndPreservesAdmittedLaws() {
 	let sum = CheckToSSAOnLaws(40)
 	if sum.Findings.Len() > 0 {
-		Unreachable("ToSSA law disagreement (\(sum.VerifyFailed) verify, \(sum.Disagreed) interp): \(sum.Findings[0])")
+		return false
 	}
 	sum.Total == 200 && sum.Verified == 200 && sum.Agreed == 200 && sum.VerifyFailed == 0 && sum.Disagreed == 0
 }
