@@ -113,6 +113,12 @@ type Typer {
 	// row of decode[A], A the argument for P (wirecall.go wireRow), when A's
 	// wire form is one Decodes reads.
 	Wired []DecodeRow,
+	// WiredNeeds is each call of a generic function whose needs row writes
+	// wired[P], with that row instantiated: each wired[P] replaced by the
+	// capabilities of the by-name pairs A's wire form reaches and wired[U]
+	// for each type parameter U it reaches, A the argument for P
+	// (wirecall.go wireNeedsRow), when A's wire form is one Decodes reads.
+	WiredNeeds []DecodeRow,
 	// Builds is each with try C of a named context C whose header lists
 	// failures, with that fails row: the build's failures escape at the
 	// try (rows.md, With 6; contextneeds.go withBuildFails).
@@ -331,7 +337,9 @@ func fusedShape(m int) bool {
 // and instances, as a checker that only accepts or rejects does (S3d5).
 func CheckFused(s mut store.Store, k Pkg) Typer { checkAll(s, k, false) }
 
-func checkAll(s mut store.Store, k Pkg, record bool) Typer {
+// newTyper is a typer of k before any function: its tables sized, its
+// package lets not typed yet.
+func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 	// Each table is sized once from the package's rows, so typing a
 	// function allocates the same bytes however large the package is: a
 	// row holds at most one entry and one local, a call at most one
@@ -348,7 +356,11 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+}
+
+func checkAll(s mut store.Store, k Pkg, record bool) Typer {
+	let mut t = newTyper(s, k, record)
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -1876,6 +1888,38 @@ law BorrowsReadTheirValue(n int) {
 		}
 	}
 	stars == 4 && typed == 4
+}
+
+// FuncSlicesAreTyped: a slice literal of a func type, an element
+// indexed and called (fs[1](1), no generic instance) are typed
+// (nb2 closures).
+law FuncSlicesAreTyped(n int) {
+	let src = "func triple(x int) int { x * 3 }\n\nfunc inc(x int) int { x + \(n) }\n\nfunc Main(argc int) int {\n\tlet fs = []func(int) int{triple, inc}\n\tlet mut acc = argc\n\tfor f in fs {\n\t\tacc = acc * 31 + f(acc % 1000)\n\t}\n\tacc + fs[1](1)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want = 0
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KCompositeLit || kd == syntax.KCallExpr || kd == syntax.KIndexExpr || kd == syntax.KFuncLit {
+			want = want + 1
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Entries {
+				found = found || e.At == at
+			}
+			if found {
+				typed = typed + 1
+			}
+		}
+	}
+	want == 4 && typed == want
 }
 
 // index types a slice's index: a constant takes int; a typed index is of
