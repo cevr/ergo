@@ -1,6 +1,7 @@
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import exec
 import fs
 import os
@@ -1089,5 +1090,240 @@ test EmitSeqRuneConvAgreeWithInterp {
 		assert want == "str:Aé€😀���Z"
 	}
 }
+
+// buildCapSeriesProg constructs a Main(argc int) int program that makes a slice
+// with MakeSlice(start), runs a deterministic seeded series of Append, OSub(lo, -1),
+// OSub(0, hi), and OSub(1, len), folding every OCap into acc = acc*31 + cap.
+func buildCapSeriesProg(start int, seed int, steps int) mir.Program {
+	let mut t = mir.NewTable()
+	let slI = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0 argc, 1 s, 2 tmpVal/n, 3 cap, 4 acc, 5 mult(31), 6 lo, 7 hi
+	let mut code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: start},
+		mkIns(mir.OSliceMake, 1, 2, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 31},
+		mkIns(mir.OCap, 3, 1, -1, -1),
+		mkIns(mir.OBin, 4, 4, 5, mir.BMul),
+		mkIns(mir.OBin, 4, 4, 3, mir.BAdd),
+	}
+	let mut n = 0
+	let mut state = seed * 1103515245 + 12345
+	for i in 0..steps {
+		state = (state * 1103515245 + 12345) & 0x7fffffff
+		let kind = state % 5
+		if kind == 3 && n > 0 {
+			// s[1:] -> cap - 1
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 1})
+			code = code.Append(mkIns(mir.OSub, 1, 1, 6, -1))
+			n = n - 1
+		} else if kind == 4 && n > 1 {
+			// s[0:n-1] -> cap unchanged
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 0})
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: n - 1})
+			code = code.Append(mkIns(mir.OSub, 1, 1, 6, 7))
+			n = n - 1
+		} else {
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: i + 1})
+			code = code.Append(mkIns(mir.OAppend, 1, 1, 2, -1))
+			n = n + 1
+		}
+		code = code.Append(mkIns(mir.OCap, 3, 1, -1, -1))
+		code = code.Append(mkIns(mir.OBin, 4, 4, 5, mir.BMul))
+		code = code.Append(mkIns(mir.OBin, 4, 4, 3, mir.BAdd))
+	}
+	code = code.Append(mkIns(mir.ORet, -1, 4, -1, -1))
+	let f = mir.Func{
+		Name:        "Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, slI, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        code,
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitSeqCapAgreesWithInterpAndRC {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	// Verify OCap refuses non-slice operands.
+	let tBad = mir.NewTable()
+	let badF = mir.Func{
+		Name:        "Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, mir.TString, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{mkIns(mir.OStr, 1, 0, -1, -1), mkIns(mir.OCap, 2, 1, -1, -1), mkIns(mir.ORet, -1, 2, -1, -1)},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let mut refused = false
+	let _ = Executable(mir.Program{Types: tBad, Funcs: []mir.Func{badF}, Strs: []string{"hi"}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
+	case NotEmitted:
+		refused = true
+		[]byte{}
+	}
+	assert refused
+
+	// Law: interp == RC interp (plain & SSA) == native across generated MakeSlice/Append/Sub/Cap series.
+	let starts = []int{0, 1, 5, 12, 260}
+	let seeds = []int{1, 7, 42, 99, 314}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for i, st in starts {
+			let p = buildCapSeriesProg(st, seeds[i], 35)
+			let mut m = interp.New(p, 1000000)
+			let r = interp.Call(&m, 0, []interp.V{interp.IntV(1)})
+			assert r.Kind == interp.RValue
+			let rcErr = interp.CheckRC(rc.Insert(p), []interp.V{interp.IntV(1)}, r, "")
+			assert rcErr == ""
+			let ssa = mir.ProgramToSSA(p)
+			let ssaErr = interp.CheckRC(rc.Insert(ssa), []interp.V{interp.IntV(1)}, r, "")
+			assert ssaErr == ""
+			let (code, out, err) = try runNativeRt("seq_cap_\(i)", p, rt)
+			assert nativeObs(code, out, err, false) == "int:\(r.V.N)"
+		}
+	}
+}
+
+// buildCapGrowthElemProg mirrors compiler/nb2/testdata/capgrowth.ergo for one
+// slice element type elemTy over iters appends: returns below*1000000 + moved*1000 + changes.
+func buildCapGrowthElemProg(t mut mir.Table, elemTy int, iters int) mir.Program {
+	let slT = mir.SliceOf(t, elemTy)
+	let elemValIns = func(dst int) []mir.Ins {
+		let et = (*t).Types[elemTy]
+		if et.Kind == mir.KUint || et.Kind == mir.KInt {
+			return []mir.Ins{mir.Ins{..mkIns(mir.OConst, dst, -1, -1, -1), K: 7}}
+		}
+		if et.Kind == mir.KString {
+			return []mir.Ins{mkIns(mir.OStr, dst, 0, -1, -1)}
+		}
+		if et.Kind == mir.KRecord && et.Fields.Len() == 0 {
+			return []mir.Ins{mkIns(mir.ORec, dst, -1, -1, -1)}
+		}
+		// wide {a, b, c int} using local 12 (const 1)
+		[]mir.Ins{mir.Ins{..mkIns(mir.ORec, dst, -1, -1, -1), Xs: []int{12, 12, 12}}}
+	}
+	// Locals:
+	// 0: argc, 1: s (slT), 2: elem (elemTy), 3: i, 4: lim, 5: cond,
+	// 6: beforeCap, 7: afterCap, 8: afterLen, 9: below, 10: moved, 11: changes,
+	// 12: one (1), 13: c1000, 14: c1000000, 15: tmp
+	// Labels: 0=loop, 1=body, 2=end, 3=incBelow, 4=chkMoved, 5=chkMoved2, 6=incMoved, 7=chkChg, 8=incChg, 9=next
+	let code = []mir.Ins{
+		mkIns(mir.OSlice, 1, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: iters},
+		mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 12, -1, -1, -1), K: 1},
+		mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 1000},
+		mir.Ins{..mkIns(mir.OConst, 14, -1, -1, -1), K: 1000000},
+	}.Concat(elemValIns(2)).Concat([]mir.Ins{
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OBin, 5, 3, 4, mir.BLt),
+		mkIns(mir.OBranch, -1, 5, 1, 2),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OCap, 6, 1, -1, -1),
+		mkIns(mir.OAppend, 1, 1, 2, -1),
+		mkIns(mir.OCap, 7, 1, -1, -1),
+		mkIns(mir.OBin, 8, 3, 12, mir.BAdd),
+		// below: afterCap < afterLen
+		mkIns(mir.OBin, 5, 7, 8, mir.BLt),
+		mkIns(mir.OBranch, -1, 5, 3, 4),
+		mkIns(mir.OLabel, -1, 3, -1, -1),
+		mkIns(mir.OBin, 9, 9, 12, mir.BAdd),
+		mkIns(mir.OLabel, -1, 4, -1, -1),
+		// moved: i < beforeCap && afterCap != beforeCap
+		mkIns(mir.OBin, 5, 3, 6, mir.BLt),
+		mkIns(mir.OBranch, -1, 5, 5, 7),
+		mkIns(mir.OLabel, -1, 5, -1, -1),
+		mkIns(mir.OBin, 5, 7, 6, mir.BNe),
+		mkIns(mir.OBranch, -1, 5, 6, 7),
+		mkIns(mir.OLabel, -1, 6, -1, -1),
+		mkIns(mir.OBin, 10, 10, 12, mir.BAdd),
+		mkIns(mir.OLabel, -1, 7, -1, -1),
+		// changes: afterCap != beforeCap
+		mkIns(mir.OBin, 5, 7, 6, mir.BNe),
+		mkIns(mir.OBranch, -1, 5, 8, 9),
+		mkIns(mir.OLabel, -1, 8, -1, -1),
+		mkIns(mir.OBin, 11, 11, 12, mir.BAdd),
+		mkIns(mir.OLabel, -1, 9, -1, -1),
+		mkIns(mir.OBin, 3, 3, 12, mir.BAdd),
+		mkIns(mir.OJump, -1, 0, -1, -1),
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OBin, 15, 9, 14, mir.BMul),
+		mkIns(mir.OBin, 10, 10, 13, mir.BMul),
+		mkIns(mir.OBin, 15, 15, 10, mir.BAdd),
+		mkIns(mir.OBin, 15, 15, 11, mir.BAdd),
+		mkIns(mir.ORet, -1, 15, -1, -1),
+	})
+	let f = mir.Func{
+		Name:        "Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, slT, elemTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        code,
+		Labels:      10,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	mir.Program{Types: *t, Funcs: []mir.Func{f}, Strs: []string{"x"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+test EmitSeqCapGrowthNative {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let wideT = mkRecType(&t, "CapWide", []mir.Field{
+		mir.Field{Name: "a", T: mir.TInt, Off: 0},
+		mir.Field{Name: "b", T: mir.TInt, Off: 0},
+		mir.Field{Name: "c", T: mir.TInt, Off: 0},
+	})
+	let flatT = mkRecType(&t, "CapFlat", []mir.Field{})
+	let names = []string{"uint8", "int", "string", "wide", "flat"}
+	let elemTys = []int{u8, mir.TInt, mir.TString, wideT, flatT}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for i, name in names {
+			let p = buildCapGrowthElemProg(&t, elemTys[i], 1100)
+			let mut m = interp.New(p, 500000)
+			let r = interp.Call(&m, 0, []interp.V{interp.IntV(1)})
+			assert r.Kind == interp.RValue
+			// below == 0, moved == 0, changes <= 16 (exact count matches mir.Grown)
+			assert r.V.N / 1000000 == 0
+			assert (r.V.N / 1000) % 1000 == 0
+			assert r.V.N % 1000 <= 16
+			let (code, out, err) = try runNativeRt("seq_capgrowth_" + name, p, rt)
+			assert nativeObs(code, out, err, false) == "int:\(r.V.N)"
+		}
+	}
+}
+
+
 
 
