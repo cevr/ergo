@@ -1,0 +1,44 @@
+// tuplepat is an oracle program for tuple patterns in a match (a string
+// literal and a binder per element) and a for with no condition as the
+// valued tail of a function (it ends by return), and int(b - '0') of a
+// byte (the operand is a byte subtraction, converted after).
+func kindOf(n int) (string, int) {
+	if n % 3 == 0 {
+		("fizz", n)
+	} else if n % 3 == 1 {
+		("one", n * 10)
+	} else {
+		("other", -n)
+	}
+}
+
+func describe(n int) string {
+	match kindOf(n) {
+	case ("fizz", v):
+		"f\(v)"
+	case ("one", _):
+		"o"
+	case (_, w):
+		"x\(w)"
+	}
+}
+
+func firstAbove(xs []int, k int) bool {
+	let mut i = 0
+	for {
+		if i >= xs.Len() {
+			return false
+		}
+		if xs[i] > k {
+			return true
+		}
+		i = i + 1
+	}
+}
+
+func digit(s string, i int) int { int(s[i] - '0') * 2 }
+
+// Main writes each description, two searches and a digit.
+func Main(argc int) string {
+	"\(describe(argc)) \(describe(argc + 1)) \(describe(argc + 2)) \(firstAbove([]int{1, 5}, argc + 3)) \(firstAbove([]int{1, 5}, 9)) \(digit("x7", argc))\n"
+}
