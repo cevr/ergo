@@ -22,7 +22,7 @@ func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo || i.Op == OIfaceC
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OCap || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).

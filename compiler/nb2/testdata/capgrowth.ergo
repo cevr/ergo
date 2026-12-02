@@ -1,0 +1,60 @@
+// capgrowth is an oracle program for the cap builtin (mir.OCap) that
+// prints only facts true under any growth policy: nb2's capacities differ
+// from Go's on purpose (mir.md, Differs from Go on purpose: Go's are its
+// allocator's size classes). For slices of elements of 1, 8, 16 and 24
+// bytes and of no size, over 1100 appends: cap is never below len; cap
+// does not change while an append has room; and, but for the elements of
+// no size (Go gives them cap == len), cap changes a logarithmic number of
+// times (at most 16).
+
+extern go cap func room[T](xs []T) int
+
+type wide { a int, b int, c int }
+
+type flat {}
+
+// facts is what one series of appends shows: cap below len, cap changes
+// while there was room, and how many times cap changed.
+type facts { below int, moved int, changes int }
+
+func step(f facts, before int, beforeLen int, after int, afterLen int) facts {
+	facts{
+		below: f.below + (if after < afterLen { 1 } else { 0 }),
+		moved: f.moved + (if beforeLen < before && after != before { 1 } else { 0 }),
+		changes: f.changes + (if after != before { 1 } else { 0 }),
+	}
+}
+
+func show(name string, f facts, bounded bool) string {
+	let few = if !bounded { "" } else if f.changes <= 16 { " changes<=16" } else { " changes>16" }
+	"\(name): below \(f.below) moved \(f.moved)\(few)\n"
+}
+
+// Main writes the facts of each slice.
+func Main(argc int) string {
+	let mut bs = []uint8{}
+	let mut is = []int{}
+	let mut ss = []string{}
+	let mut ws = []wide{}
+	let mut fs = []flat{}
+	let zero = facts{below: 0, moved: 0, changes: 0}
+	let mut fb = zero
+	let mut fi = zero
+	let mut fstr = zero
+	let mut fw = zero
+	let mut ff = zero
+	for i in 0..argc + 1099 {
+		let (cb, ci, cs, cw, cf) = (room(bs), room(is), room(ss), room(ws), room(fs))
+		bs = bs.Append(uint8(i))
+		is = is.Append(i)
+		ss = ss.Append("x")
+		ws = ws.Append(wide{a: i, b: i, c: i})
+		fs = fs.Append(flat)
+		fb = step(fb, cb, i, room(bs), i+1)
+		fi = step(fi, ci, i, room(is), i+1)
+		fstr = step(fstr, cs, i, room(ss), i+1)
+		fw = step(fw, cw, i, room(ws), i+1)
+		ff = step(ff, cf, i, room(fs), i+1)
+	}
+	show("uint8", fb, true) + show("int", fi, true) + show("string", fstr, true) + show("wide", fw, true) + show("flat", ff, false)
+}
