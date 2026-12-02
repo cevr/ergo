@@ -219,8 +219,6 @@ let OBytesAppendStr = uint8(134)
 let OBytesAppendFrom = uint8(135)
 let OSliceGrow = uint8(136)
 
-
-
 // Binary operators (OBin's C).
 let BAdd = 1
 let BSub = 2
@@ -394,12 +392,15 @@ func layout(t Table, ty Type) Type {
 			drop = drop || vt.Desc.Drop
 		}
 		let pay = roundUp(1, al)
-		return Type{..ty, PayloadOff: pay, Size: roundUp(pay + size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
+		return Type{..ty, PayloadOff: pay, Size: roundUp(pay+size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
 	}
 	if k == KSlice {
 		return Type{..ty, Size: SliceBytes, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
 	}
-	if k == KMap || k == KFunc || k == KCap || k == KParam {
+	if k == KCap {
+		return Type{..ty, Size: 16, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
+	if k == KMap || k == KFunc || k == KParam {
 		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: k != KParam, Share: k != KParam, Hash: hashOf(ty.Key)}}
 	}
 	Type{..ty, Desc: Desc{..ty.Desc, Hash: hashOf(ty.Key)}}
@@ -430,7 +431,7 @@ func Float(t mut Table, width int) int {
 
 // SliceOf is the slice type of elements e.
 func SliceOf(t mut Table, e int) int {
-	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+	Intern(t, Type{..scalar(KSlice, "[]"+t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
 }
 
 // MapOf is the map type of keys k and values v.
