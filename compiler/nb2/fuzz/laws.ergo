@@ -760,7 +760,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
 		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
-		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fFilter, fP, fQ, fPQ, fMain}, Strs: []string{errMsg}, Entry: 5}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fFilter, fP, fQ, fPQ, fMain}, Strs: []string{errMsg}, Entry: 5, Globals: []int{}, Inits: []int{}}
 	}
 
 	if lawName == "slices.TransformFuses" {
@@ -802,7 +802,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
 		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
-		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fF, fG, fGF, fMain}, Strs: []string{errMsg}, Entry: 5}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fF, fG, fGF, fMain}, Strs: []string{errMsg}, Entry: 5, Globals: []int{}, Inits: []int{}}
 	}
 
 	if lawName == "slices.TransformThenFilter" {
@@ -844,7 +844,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
 		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
-		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fFilter, fTF, fF, fP, fMain}, Strs: []string{errMsg}, Entry: 6}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fEq, fTrans, fFilter, fTF, fF, fP, fMain}, Strs: []string{errMsg}, Entry: 6, Globals: []int{}, Inits: []int{}}
 	}
 
 	if lawName == "strings.TrimSpaceIsIdempotent" {
@@ -866,7 +866,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 		markUse(&fg, res)
 		emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
 		let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
-		return mir.Program{Types: tab, Funcs: []mir.Func{fSp, fTrim, fMain}, Strs: pool.Append(errMsg), Entry: 2}
+		return mir.Program{Types: tab, Funcs: []mir.Func{fSp, fTrim, fMain}, Strs: pool.Append(errMsg), Entry: 2, Globals: []int{}, Inits: []int{}}
 	}
 
 	let pool = []string{"", "ABC", "xyz", "ErGo-42!", "Hello WORLD", "AZaz09", "  MixED  "}
@@ -886,7 +886,7 @@ func GenLaw(seed int, lawName string) mir.Program {
 	markUse(&fg, res)
 	emitIns(&fg, insOf(mir.ORet, -1, res, -1, -1))
 	let fMain = mir.Func{Name: "fuzz.main", Params: 1, Locals: fg.locals, Result: mir.TInt, Fails: []int{}, Code: fg.code, Labels: fg.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}}
-	mir.Program{Types: tab, Funcs: []mir.Func{fLow, fMain}, Strs: pool.Append(errMsg), Entry: 1}
+	mir.Program{Types: tab, Funcs: []mir.Func{fLow, fMain}, Strs: pool.Append(errMsg), Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 // LawSweepSummary records how many self-asserting law programs passed on the

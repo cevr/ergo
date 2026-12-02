@@ -35,7 +35,7 @@ func stackAndBuffer() mir.Program {
 	}
 	code = code.Concat([]mir.Ins{xsIns(mir.OCall, 7, 0, []int{0, 1, 2, 3, 4, 5, 6}), xsIns(mir.OCall, 8, 1, []int{7}), mkIns(mir.OField, 9, 8, 0, -1), mkIns(mir.ORet, -1, 9, -1, -1)})
 	let main = fn("Main", 1, ints(8).Concat([]int{rec3, mir.TInt}), mir.TInt, []int{}, 0, code)
-	mir.Program{Types: t, Funcs: []mir.Func{seventh, triple, main}, Strs: []string{}, Entry: 2}
+	mir.Program{Types: t, Funcs: []mir.Func{seventh, triple, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
 }
 
 // failing: pick fails with Big (24 bytes: the buffer) or, with small,
@@ -50,7 +50,7 @@ func failing(small bool) mir.Program {
 	let pick = fn("pick", 1, []int{mir.TBool, big, mir.TInt, mir.TInt, mir.TInt, bad}, mir.TInt, []int{bad, big}, 2, []mir.Ins{kIns(2, 7), kIns(3, 8), kIns(4, 99), xsIns(mir.ORec, 1, -1, []int{2, 3, 4}), xsIns(mir.ORec, 5, -1, []int{2}), kIns(2, 55), xsIns(mir.ORec, 5, -1, []int{2}), mkIns(mir.OBranch, -1, 0, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OFail, -1, if small { 5 } else { 1 }, which, -1), mkIns(mir.OLabel, -1, 1, -1, -1), mkIns(mir.ORet, -1, 3, -1, -1)})
 	let code = []mir.Ins{kIns(1, 1), mir.Ins{..xsIns(mir.OCall, 2, 0, []int{1}), B: 0, C: 3}, mkIns(mir.ORet, -1, 2, -1, -1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.OPayload, if small { 6 } else { 4 }, 3, -1, -1), mkIns(mir.OField, 5, if small { 6 } else { 4 }, if small { 0 } else { 2 }, -1), mkIns(mir.ORet, -1, 5, -1, -1)}
 	let main = fn("Main", 1, []int{mir.TInt, mir.TBool, mir.TInt, u, big, mir.TInt, bad}, mir.TInt, []int{}, 1, code)
-	mir.Program{Types: t, Funcs: []mir.Func{pick, main}, Strs: []string{}, Entry: 1}
+	mir.Program{Types: t, Funcs: []mir.Func{pick, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 // closures: a closure over k (41) of a function of seven own parameters
@@ -66,7 +66,7 @@ func closures(last bool) mir.Program {
 	}
 	code = code.Concat([]mir.Ins{xsIns(mir.OClosure, 9, 0, []int{1}), xsIns(mir.OCallClo, 10, 9, []int{2, 3, 4, 5, 6, 7, 8}), mkIns(mir.ORet, -1, 10, -1, -1)})
 	let main = fn("Main", 1, ints(9).Concat([]int{ft, mir.TInt}), mir.TInt, []int{}, 0, code)
-	mir.Program{Types: t, Funcs: []mir.Func{lam, main}, Strs: []string{}, Entry: 1}
+	mir.Program{Types: t, Funcs: []mir.Func{lam, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 // InternalCallsAgreeWithInterp runs programs of internal calls (stack

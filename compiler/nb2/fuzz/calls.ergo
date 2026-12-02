@@ -1,0 +1,583 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import strings
+
+func makeFunc(name string, params int, locals []int, result int, failTys []int, code []mir.Ins, labels int, mutArgs []bool) mir.Func {
+	mir.Func{
+		Name:        name,
+		Params:      params,
+		Locals:      locals,
+		Result:      result,
+		Fails:       failTys,
+		Code:        code,
+		Labels:      labels,
+		MutArgs:     mutArgs,
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+	}
+}
+
+func buildCloPureFunc(tab mir.Table, ts typeset, r mut rng) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let capS = addParam(&fg, mir.TString)
+	let capK = addParam(&fg, mir.TInt)
+	let x = addParam(&fg, mir.TInt)
+	let slen = addLocal(&fg, mir.TInt)
+	markUse(&fg, capS)
+	emitIns(&fg, insOf(mir.OLen, slen, capS, -1, -1))
+	let sum = emitBin(&fg, mir.BAdd, slen, capK)
+	let dia = emitDiamondBranch(&fg, r, sum, x)
+	let out = emitBin(&fg, mir.BSub, dia, x)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	makeFunc("fuzz.clo_pure", 3, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false, false, false})
+}
+
+func buildCloFailFunc(tab mir.Table, ts typeset, r mut rng) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let capRec = addParam(&fg, ts.recVarS)
+	let x = addParam(&fg, mir.TInt)
+	let cs = addLocal(&fg, mir.TString)
+	markUse(&fg, capRec)
+	emitIns(&fg, insOf(mir.OField, cs, capRec, 0, -1))
+	let cn = addLocal(&fg, mir.TInt)
+	markUse(&fg, capRec)
+	emitIns(&fg, insOf(mir.OField, cn, capRec, 1, -1))
+	let slen = addLocal(&fg, mir.TInt)
+	markUse(&fg, cs)
+	emitIns(&fg, insOf(mir.OLen, slen, cs, -1, -1))
+	let comb = emitBin(&fg, mir.BAdd, slen, cn)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let zero = emitConst(&fg, mir.TInt, 0)
+	let bit = emitBin(&fg, mir.BAnd, x, one)
+	let wantFail = emitBin(&fg, mir.BEq, bit, zero)
+	let lFail = newLbl(&fg)
+	let lOk = newLbl(&fg)
+	emitBranch(&fg, wantFail, lFail, lOk)
+
+	emitLabel(&fg, lFail)
+	let code = emitBin(&fg, mir.BAdd, comb, x)
+	let errRec = addLocal(&fg, ts.recErr)
+	markUse(&fg, code)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, errRec, -1, -1, -1), Xs: []int{code}})
+	markUse(&fg, errRec)
+	emitIns(&fg, insOf(mir.OFail, -1, errRec, 0, -1))
+
+	emitLabel(&fg, lOk)
+	let mix = emitDiamondBranch(&fg, r, comb, x)
+	markUse(&fg, mix)
+	emitIns(&fg, insOf(mir.ORet, -1, mix, -1, -1))
+	makeFunc("fuzz.clo_fail", 2, fg.locals, mir.TInt, []int{ts.recErr}, fg.code, fg.labels, []bool{false, false})
+}
+
+func buildCallsClosuresProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, size int, allowDefect bool) mir.Program {
+	let cloPureTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
+	let cloFailTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let (fLeaf, leafP1Ty) = buildScalarLeafFunc(*tab, ts, r, size)
+	let fCloPure = buildCloPureFunc(*tab, ts, r)
+	let fCloFail = buildCloFailFunc(*tab, ts, r)
+
+	let mut fg = newFgen(*tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	let widths = allIntWidths(ts)
+	let kA = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let seedA = emitBin(&fg, mir.BAdd, kA, argc)
+	let seedB = emitConst(&fg, mir.TInt, nextSigned(r, 50000))
+	let chain0 = emitWidthChain(&fg, r, widths[nextN(r, widths.Len())], seedA, size/2+2)
+	let live0 = emitBin(&fg, mir.BSub, chain0, seedB)
+	let live1 = emitDiamondBranch(&fg, r, live0, seedA)
+
+	// Internal call with values live across call.
+	let arg1 = emitConv(&fg, live1, leafP1Ty)
+	let rLeaf = addLocal(&fg, mir.TInt)
+	markUse(&fg, live0)
+	markUse(&fg, arg1)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, rLeaf, 0, -1, -1), Xs: []int{live0, arg1}})
+
+	// Pure closure capturing a counted string and an int, invoked twice.
+	let capS = emitStr(&fg, nextN(r, 6))
+	let cloPure = addLocal(&fg, cloPureTy)
+	markUse(&fg, capS)
+	markUse(&fg, live0)
+	emitIns(&fg, mir.Ins{..insOf(mir.OClosure, cloPure, 1, -1, -1), Xs: []int{capS, live0}})
+	let c1 = addLocal(&fg, mir.TInt)
+	markUse(&fg, cloPure)
+	markUse(&fg, rLeaf)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallClo, c1, cloPure, -1, -1), Xs: []int{rLeaf}})
+	let c2 = addLocal(&fg, mir.TInt)
+	markUse(&fg, cloPure)
+	markUse(&fg, live1)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallClo, c2, cloPure, -1, -1), Xs: []int{live1}})
+
+	// Fallible closure capturing a counted VarS record, caught via B/C.
+	let capRec = addLocal(&fg, ts.recVarS)
+	let s2 = emitStr(&fg, nextN(r, 6))
+	markUse(&fg, s2)
+	markUse(&fg, c1)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, capRec, -1, -1, -1), Xs: []int{s2, c1}})
+	let cloFail = addLocal(&fg, cloFailTy)
+	markUse(&fg, capRec)
+	emitIns(&fg, mir.Ins{..insOf(mir.OClosure, cloFail, 2, -1, -1), Xs: []int{capRec}})
+
+	let cloOut = addLocal(&fg, mir.TInt)
+	let failU = addLocal(&fg, ts.failUnion)
+	let lFail = newLbl(&fg)
+	let lJoin = newLbl(&fg)
+	let cloRes = addLocal(&fg, mir.TInt)
+	markUse(&fg, cloFail)
+	markUse(&fg, c2)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCallClo, cloRes, cloFail, lFail, failU), Xs: []int{c2}})
+	emitMoveTo(&fg, cloOut, cloRes)
+	emitJump(&fg, lJoin)
+
+	emitLabel(&fg, lFail)
+	let fTag = addLocal(&fg, mir.TInt)
+	markUse(&fg, failU)
+	emitIns(&fg, insOf(mir.OTag, fTag, failU, -1, -1))
+	let fPay = addLocal(&fg, ts.recErr)
+	markUse(&fg, failU)
+	emitIns(&fg, insOf(mir.OPayload, fPay, failU, -1, -1))
+	let fCode = addLocal(&fg, mir.TInt)
+	markUse(&fg, fPay)
+	emitIns(&fg, insOf(mir.OField, fCode, fPay, 0, -1))
+	let fMix = emitBin(&fg, mir.BAdd, fCode, fTag)
+	emitMoveTo(&fg, cloOut, fMix)
+	emitLabel(&fg, lJoin)
+
+	let cross0 = emitBin(&fg, mir.BSub, cloOut, live0)
+	let cross1 = emitBin(&fg, mir.BXor, cross0, live1)
+	let mut sink = emitBoundedLoop(&fg, r, cross1, rLeaf, 5)
+	if allowDefect {
+		let defVal = emitControlledDefect(&fg, r, sink)
+		sink = emitBin(&fg, mir.BXor, sink, defVal)
+	}
+	let finalSink = foldUnusedIntoSink(&fg, sink)
+	markUse(&fg, finalSink)
+	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
+	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
+	mir.Program{Types: *tab, Funcs: []mir.Func{fLeaf, fCloPure, fCloFail, fMain}, Strs: strs, Entry: 3, Globals: []int{}, Inits: []int{}}
+}
+
+func buildIfaceImplAStep(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let self = addParam(&fg, ts.recVarA)
+	let delta = addParam(&fg, mir.TInt)
+	let v = addLocal(&fg, mir.TInt)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, v, self, 0, -1))
+	let out = emitBin(&fg, mir.BAdd, v, delta)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	makeFunc("fuzz.implA_step", 2, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false, false})
+}
+
+func buildIfaceImplACheck(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let self = addParam(&fg, ts.recVarA)
+	let delta = addParam(&fg, mir.TInt)
+	let v = addLocal(&fg, mir.TInt)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, v, self, 0, -1))
+	let sum = emitBin(&fg, mir.BAdd, v, delta)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let zero = emitConst(&fg, mir.TInt, 0)
+	let bit = emitBin(&fg, mir.BAnd, sum, one)
+	let wantFail = emitBin(&fg, mir.BEq, bit, zero)
+	let lFail = newLbl(&fg)
+	let lOk = newLbl(&fg)
+	emitBranch(&fg, wantFail, lFail, lOk)
+	emitLabel(&fg, lFail)
+	let errRec = addLocal(&fg, ts.recErr)
+	markUse(&fg, sum)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, errRec, -1, -1, -1), Xs: []int{sum}})
+	markUse(&fg, errRec)
+	emitIns(&fg, insOf(mir.OFail, -1, errRec, 0, -1))
+	emitLabel(&fg, lOk)
+	markUse(&fg, sum)
+	emitIns(&fg, insOf(mir.ORet, -1, sum, -1, -1))
+	makeFunc("fuzz.implA_check", 2, fg.locals, mir.TInt, []int{ts.recErr}, fg.code, fg.labels, []bool{false, false})
+}
+
+func buildIfaceImplSStep(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let self = addParam(&fg, ts.recVarS)
+	let delta = addParam(&fg, mir.TInt)
+	let s = addLocal(&fg, mir.TString)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, s, self, 0, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, n, self, 1, -1))
+	let slen = addLocal(&fg, mir.TInt)
+	markUse(&fg, s)
+	emitIns(&fg, insOf(mir.OLen, slen, s, -1, -1))
+	let s1 = emitBin(&fg, mir.BAdd, slen, n)
+	let out = emitBin(&fg, mir.BSub, s1, delta)
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	makeFunc("fuzz.implS_step", 2, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false, false})
+}
+
+func buildIfaceImplSCheck(tab mir.Table, ts typeset) mir.Func {
+	let mut fg = newFgen(tab, ts)
+	let self = addParam(&fg, ts.recVarS)
+	let delta = addParam(&fg, mir.TInt)
+	let s = addLocal(&fg, mir.TString)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, s, self, 0, -1))
+	let n = addLocal(&fg, mir.TInt)
+	markUse(&fg, self)
+	emitIns(&fg, insOf(mir.OField, n, self, 1, -1))
+	let slen = addLocal(&fg, mir.TInt)
+	markUse(&fg, s)
+	emitIns(&fg, insOf(mir.OLen, slen, s, -1, -1))
+	let sum = emitBin(&fg, mir.BAdd, slen, n)
+	let comb = emitBin(&fg, mir.BXor, sum, delta)
+	let one = emitConst(&fg, mir.TInt, 1)
+	let zero = emitConst(&fg, mir.TInt, 0)
+	let bit = emitBin(&fg, mir.BAnd, comb, one)
+	let wantFail = emitBin(&fg, mir.BEq, bit, zero)
+	let lFail = newLbl(&fg)
+	let lOk = newLbl(&fg)
+	emitBranch(&fg, wantFail, lFail, lOk)
+	emitLabel(&fg, lFail)
+	let errRec = addLocal(&fg, ts.recErr)
+	markUse(&fg, comb)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, errRec, -1, -1, -1), Xs: []int{comb}})
+	markUse(&fg, errRec)
+	emitIns(&fg, insOf(mir.OFail, -1, errRec, 0, -1))
+	emitLabel(&fg, lOk)
+	markUse(&fg, comb)
+	emitIns(&fg, insOf(mir.ORet, -1, comb, -1, -1))
+	makeFunc("fuzz.implS_check", 2, fg.locals, mir.TInt, []int{ts.recErr}, fg.code, fg.labels, []bool{false, false})
+}
+
+func internStepperIface(tab mut mir.Table, ts typeset) (int, int, int, int, int) {
+	let opStepTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, false)
+	let opCheckTy = mir.FuncOf(tab, []int{mir.TInt}, mir.TInt, true)
+	let fnAStepTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, false)
+	let fnACheckTy = mir.FuncOf(tab, []int{ts.recVarA, mir.TInt}, mir.TInt, true)
+	let fnSStepTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, false)
+	let fnSCheckTy = mir.FuncOf(tab, []int{ts.recVarS, mir.TInt}, mir.TInt, true)
+	let capTy = mir.Intern(tab, mir.Type{
+		Kind:       mir.KCap,
+		Name:       "Stepper",
+		Size:       0,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "step", T: opStepTy, Off: 0}, mir.Field{Name: "check", T: opCheckTy, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "fuzz.Stepper",
+	})
+	(capTy, fnAStepTy, fnACheckTy, fnSStepTy, fnSCheckTy)
+}
+
+func buildIfaceProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, size int, allowDefect bool) mir.Program {
+	let (capTy, fnAStepTy, fnACheckTy, fnSStepTy, fnSCheckTy) = internStepperIface(tab, ts)
+	let fAStep = buildIfaceImplAStep(*tab, ts)
+	let fACheck = buildIfaceImplACheck(*tab, ts)
+	let fSStep = buildIfaceImplSStep(*tab, ts)
+	let fSCheck = buildIfaceImplSCheck(*tab, ts)
+
+	let mut fg = newFgen(*tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	let k0 = emitConst(&fg, mir.TInt, nextSigned(r, 10000))
+	let v0 = emitBin(&fg, mir.BAdd, k0, argc)
+	let k1 = emitConst(&fg, mir.TInt, nextSigned(r, 10000))
+	let s0 = emitStr(&fg, nextN(r, 6))
+
+	let recA = addLocal(&fg, ts.recVarA)
+	markUse(&fg, v0)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, recA, -1, -1, -1), Xs: []int{v0}})
+	let recS = addLocal(&fg, ts.recVarS)
+	markUse(&fg, s0)
+	markUse(&fg, k1)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, recS, -1, -1, -1), Xs: []int{s0, k1}})
+
+	let refAStep = addLocal(&fg, fnAStepTy)
+	emitIns(&fg, insOf(mir.OFuncRef, refAStep, 0, -1, -1))
+	let refACheck = addLocal(&fg, fnACheckTy)
+	emitIns(&fg, insOf(mir.OFuncRef, refACheck, 1, -1, -1))
+	let refSStep = addLocal(&fg, fnSStepTy)
+	emitIns(&fg, insOf(mir.OFuncRef, refSStep, 2, -1, -1))
+	let refSCheck = addLocal(&fg, fnSCheckTy)
+	emitIns(&fg, insOf(mir.OFuncRef, refSCheck, 3, -1, -1))
+
+	let ifA = addLocal(&fg, capTy)
+	markUse(&fg, recA)
+	markUse(&fg, refAStep)
+	markUse(&fg, refACheck)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceMake, ifA, recA, -1, -1), Xs: []int{refAStep, refACheck}})
+
+	let ifS = addLocal(&fg, capTy)
+	markUse(&fg, recS)
+	markUse(&fg, refSStep)
+	markUse(&fg, refSCheck)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceMake, ifS, recS, -1, -1), Xs: []int{refSStep, refSCheck}})
+
+	// Pick which interface goes into dyn0 vs dyn1 via seeded branch.
+	let pickA = emitConst(&fg, mir.TBool, nextN(r, 2))
+	let dyn0 = emitSelect(&fg, pickA, ifA, ifS, capTy)
+	let dyn1 = emitSelect(&fg, pickA, ifS, ifA, capTy)
+
+	// Test OIfaceIs + OIfaceData extraction on dyn0.
+	let isA = addLocal(&fg, mir.TBool)
+	markUse(&fg, dyn0)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceIs, isA, dyn0, -1, -1), K: ts.recVarA})
+	let dataVal = addLocal(&fg, mir.TInt)
+	let lIsA = newLbl(&fg)
+	let lIsS = newLbl(&fg)
+	let lDataEnd = newLbl(&fg)
+	emitBranch(&fg, isA, lIsA, lIsS)
+
+	emitLabel(&fg, lIsA)
+	let dA = addLocal(&fg, ts.recVarA)
+	markUse(&fg, dyn0)
+	emitIns(&fg, insOf(mir.OIfaceData, dA, dyn0, -1, -1))
+	let dAv = addLocal(&fg, mir.TInt)
+	markUse(&fg, dA)
+	emitIns(&fg, insOf(mir.OField, dAv, dA, 0, -1))
+	emitMoveTo(&fg, dataVal, dAv)
+	emitJump(&fg, lDataEnd)
+
+	emitLabel(&fg, lIsS)
+	let dS = addLocal(&fg, ts.recVarS)
+	markUse(&fg, dyn0)
+	emitIns(&fg, insOf(mir.OIfaceData, dS, dyn0, -1, -1))
+	let dSs = addLocal(&fg, mir.TString)
+	markUse(&fg, dS)
+	emitIns(&fg, insOf(mir.OField, dSs, dS, 0, -1))
+	let dSn = addLocal(&fg, mir.TInt)
+	markUse(&fg, dS)
+	emitIns(&fg, insOf(mir.OField, dSn, dS, 1, -1))
+	let dSl = addLocal(&fg, mir.TInt)
+	markUse(&fg, dSs)
+	emitIns(&fg, insOf(mir.OLen, dSl, dSs, -1, -1))
+	let dSmix = emitBin(&fg, mir.BAdd, dSl, dSn)
+	emitMoveTo(&fg, dataVal, dSmix)
+	emitLabel(&fg, lDataEnd)
+
+	// Infallible OIfaceCall twice on dyn0 (values live across calls + RC reuse).
+	let step1 = addLocal(&fg, mir.TInt)
+	markUse(&fg, dyn0)
+	markUse(&fg, dataVal)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceCall, step1, dyn0, -1, -1), Xs: []int{dataVal}, S: "step"})
+	let step2 = addLocal(&fg, mir.TInt)
+	markUse(&fg, dyn0)
+	markUse(&fg, step1)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceCall, step2, dyn0, -1, -1), Xs: []int{step1}, S: "step"})
+
+	// Fallible OIfaceCall on dyn1 caught via B/C.
+	let chkOut = addLocal(&fg, mir.TInt)
+	let failU = addLocal(&fg, ts.failUnion)
+	let lFail = newLbl(&fg)
+	let lJoin = newLbl(&fg)
+	let chkRes = addLocal(&fg, mir.TInt)
+	markUse(&fg, dyn1)
+	markUse(&fg, step2)
+	emitIns(&fg, mir.Ins{..insOf(mir.OIfaceCall, chkRes, dyn1, lFail, failU), Xs: []int{step2}, S: "check"})
+	emitMoveTo(&fg, chkOut, chkRes)
+	emitJump(&fg, lJoin)
+
+	emitLabel(&fg, lFail)
+	let fPay = addLocal(&fg, ts.recErr)
+	markUse(&fg, failU)
+	emitIns(&fg, insOf(mir.OPayload, fPay, failU, -1, -1))
+	let fCode = addLocal(&fg, mir.TInt)
+	markUse(&fg, fPay)
+	emitIns(&fg, insOf(mir.OField, fCode, fPay, 0, -1))
+	emitMoveTo(&fg, chkOut, fCode)
+	emitLabel(&fg, lJoin)
+
+	let cross = emitBin(&fg, mir.BSub, chkOut, step1)
+	let seqMap = emitSeqAndMap(&fg, r, cross, dataVal)
+	let mut sink = emitBin(&fg, mir.BXor, seqMap, step2)
+	if allowDefect {
+		let defVal = emitControlledDefect(&fg, r, sink)
+		sink = emitBin(&fg, mir.BXor, sink, defVal)
+	}
+	let finalSink = foldUnusedIntoSink(&fg, sink)
+	markUse(&fg, finalSink)
+	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
+	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
+	mir.Program{Types: *tab, Funcs: []mir.Func{fAStep, fACheck, fSStep, fSCheck, fMain}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
+}
+
+// GenMutCall builds a deterministic multi-function mir.Program exercising
+// Func.MutArgs copy-in/copy-out on both normal return and OFail exit, updating
+// both a counted string field and an integer field of a mut record argument.
+func GenMutCall(seed int, size int) mir.Program {
+	let _ = size
+	let mut r = newRng(seed)
+	let mut tab = mir.NewTable()
+	let ts = buildTypes(&tab)
+	let strs = []string{"init", "updated", "alt", "done"}
+
+	// Callee: fuzz.mut_step(mut box VarS, x int) int fails Err
+	let mut cg = newFgen(tab, ts)
+	let cBox = addParam(&cg, ts.recVarS)
+	let cX = addParam(&cg, mir.TInt)
+	let oldN = addLocal(&cg, mir.TInt)
+	markUse(&cg, cBox)
+	emitIns(&cg, insOf(mir.OField, oldN, cBox, 1, -1))
+	let newN = emitBin(&cg, mir.BAdd, oldN, cX)
+	let newS = emitStr(&cg, 1+nextN(&r, 3))
+	markUse(&cg, newS)
+	emitIns(&cg, insOf(mir.OSetField, cBox, newS, 0, -1))
+	markUse(&cg, newN)
+	emitIns(&cg, insOf(mir.OSetField, cBox, newN, 1, -1))
+	let wantFail = emitConst(&cg, mir.TBool, ((seed%2)+2)%2)
+	let lFail = newLbl(&cg)
+	let lOk = newLbl(&cg)
+	emitBranch(&cg, wantFail, lFail, lOk)
+
+	emitLabel(&cg, lFail)
+	let errRec = addLocal(&cg, ts.recErr)
+	markUse(&cg, newN)
+	emitIns(&cg, mir.Ins{..insOf(mir.ORec, errRec, -1, -1, -1), Xs: []int{newN}})
+	markUse(&cg, errRec)
+	emitIns(&cg, insOf(mir.OFail, -1, errRec, 0, -1))
+
+	emitLabel(&cg, lOk)
+	let sl = addLocal(&cg, mir.TInt)
+	markUse(&cg, newS)
+	emitIns(&cg, insOf(mir.OLen, sl, newS, -1, -1))
+	let retV = emitBin(&cg, mir.BAdd, sl, newN)
+	markUse(&cg, retV)
+	emitIns(&cg, insOf(mir.ORet, -1, retV, -1, -1))
+	let fCallee = makeFunc("fuzz.mut_step", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{true, false})
+
+	// Caller: fuzz.main(argc int) int
+	let mut fg = newFgen(tab, ts)
+	let argc = addParam(&fg, mir.TInt)
+	let s0 = emitStr(&fg, 0)
+	let kStep = emitConst(&fg, mir.TInt, nextN(&r, 40)+7)
+	let box = addLocal(&fg, ts.recVarS)
+	markUse(&fg, s0)
+	markUse(&fg, argc)
+	emitIns(&fg, mir.Ins{..insOf(mir.ORec, box, -1, -1, -1), Xs: []int{s0, argc}})
+
+	let out = addLocal(&fg, mir.TInt)
+	let callRes = addLocal(&fg, mir.TInt)
+	let failU = addLocal(&fg, ts.failUnion)
+	let lCatch = newLbl(&fg)
+	let lJoin = newLbl(&fg)
+	markUse(&fg, box)
+	markUse(&fg, kStep)
+	emitIns(&fg, mir.Ins{..insOf(mir.OCall, callRes, 0, lCatch, failU), Xs: []int{box, kStep}})
+	let okS = addLocal(&fg, mir.TString)
+	markUse(&fg, box)
+	emitIns(&fg, insOf(mir.OField, okS, box, 0, -1))
+	let okLen = addLocal(&fg, mir.TInt)
+	markUse(&fg, okS)
+	emitIns(&fg, insOf(mir.OLen, okLen, okS, -1, -1))
+	let okN = addLocal(&fg, mir.TInt)
+	markUse(&fg, box)
+	emitIns(&fg, insOf(mir.OField, okN, box, 1, -1))
+	let okSum0 = emitBin(&fg, mir.BAdd, callRes, okN)
+	let okSum1 = emitBin(&fg, mir.BAdd, okSum0, okLen)
+	emitMoveTo(&fg, out, okSum1)
+	emitJump(&fg, lJoin)
+
+	emitLabel(&fg, lCatch)
+	let fPay = addLocal(&fg, ts.recErr)
+	markUse(&fg, failU)
+	emitIns(&fg, insOf(mir.OPayload, fPay, failU, -1, -1))
+	let fCode = addLocal(&fg, mir.TInt)
+	markUse(&fg, fPay)
+	emitIns(&fg, insOf(mir.OField, fCode, fPay, 0, -1))
+	let flS = addLocal(&fg, mir.TString)
+	markUse(&fg, box)
+	emitIns(&fg, insOf(mir.OField, flS, box, 0, -1))
+	let flLen = addLocal(&fg, mir.TInt)
+	markUse(&fg, flS)
+	emitIns(&fg, insOf(mir.OLen, flLen, flS, -1, -1))
+	let flN = addLocal(&fg, mir.TInt)
+	markUse(&fg, box)
+	emitIns(&fg, insOf(mir.OField, flN, box, 1, -1))
+	let flSum0 = emitBin(&fg, mir.BAdd, fCode, flN)
+	let flSum1 = emitBin(&fg, mir.BAdd, flSum0, flLen)
+	emitMoveTo(&fg, out, flSum1)
+	emitLabel(&fg, lJoin)
+
+	markUse(&fg, out)
+	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
+	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
+	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func rcCheckedOutcome(p mir.Program) (Outcome, interp.RCStats) {
+	let (r, out, stats) = interp.CallChecked(p, p.Entry, entryArgs(p), 50000)
+	let f = p.Funcs[p.Entry]
+	let val = if r.Kind == interp.RValue {
+		formatVal(p.Types, f.Result, r.V)
+	} else if r.Kind == interp.RFail && r.Fail >= 0 && r.Fail < f.Fails.Len() {
+		formatVal(p.Types, f.Fails[r.Fail], r.V)
+	} else {
+		""
+	}
+	(Outcome{Kind: r.Kind, Value: val, Fail: r.Fail, Msg: r.Msg, Out: out}, stats)
+}
+
+// FindMutCallSSAGap checks whether GenMutCall(seed, 4) exposes a ToSSA or
+// plain-interp disagreement on Func.MutArgs copy-out (comparing pre-SSA RC
+// CallChecked against SSA RC CallChecked and plain RunInterp). On
+// disagreement it returns (true, oneLineFound) with the shrunk mir.Text.
+func FindMutCallSSAGap(seed int) (bool, string) {
+	let p = GenMutCall(seed, 4)
+	let (preO, _) = rcCheckedOutcome(rc.Insert(p))
+	let (ssaO, ssaSt) = rcCheckedOutcome(rc.Insert(mir.ProgramToSSA(p)))
+	let plainO = RunInterp(p)
+	let ssaV = VerifySSA(mir.ProgramToSSA(p))
+	if ssaV.Len() == 0 && ssaSt.Errors.Len() == 0 && ssaSt.LiveCells == 0 && SameOutcome(preO, ssaO) && SameOutcome(preO, plainO) {
+		return (false, "")
+	}
+	let shrunk = Shrink(p, func(cand mir.Program) bool {
+		let (coPre, _) = rcCheckedOutcome(rc.Insert(cand))
+		let (coSsa, stSsa) = rcCheckedOutcome(rc.Insert(mir.ProgramToSSA(cand)))
+		let coPlain = RunInterp(cand)
+		VerifySSA(mir.ProgramToSSA(cand)).Len() > 0 || stSsa.Errors.Len() > 0 || stSsa.LiveCells != 0 || !SameOutcome(coPre, coSsa) || !SameOutcome(coPre, coPlain)
+	})
+	let (sPre, _) = rcCheckedOutcome(rc.Insert(shrunk))
+	let (sSsa, sSt) = rcCheckedOutcome(rc.Insert(mir.ProgramToSSA(shrunk)))
+	let sPlain = RunInterp(shrunk)
+	let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(mir.ProgramToSSA(shrunk))), "\n", " ; ")
+	let why = "preRC=\(FormatOutcome(sPre)) ssaRC=\(FormatOutcome(sSsa))(live=\(sSt.LiveCells),errs=\(sSt.Errors.Len())) plain=\(FormatOutcome(sPlain))"
+	(true, "FOUND MutArgs.ToSSA seed=\(seed) why=\(why) owner=MIR shrunk_ops=\(CountOps(shrunk)) mir=\"\(oneLine)\"")
+}
+
+// MutCallPreSSARCBalances: across 20 seeds (both value and failure exits),
+// GenMutCall passes Verify, has 0 dead locals, runs cleanly through pre-SSA
+// rc.Insert + interp.CallChecked with 0 live cells and 0 RC errors, and
+// produces a strictly different result from a non-mut copy (proving copy-out
+// is observed on both value and failure exits).
+law MutCallPreSSARCBalances() {
+	for seed in 0..20 {
+		let p = GenMutCall(seed, 4)
+		if Verify(p).Len() != 0 {
+			return false
+		}
+		if LivenessStats(p).DeadLocals != 0 {
+			return false
+		}
+		let (o, st) = rcCheckedOutcome(rc.Insert(p))
+		if o.Kind != interp.RValue || st.LiveCells != 0 || st.Errors.Len() != 0 {
+			return false
+		}
+		let noMutCallee = mir.Func{..p.Funcs[0], MutArgs: []bool{false, false}}
+		let pNoMut = mir.Program{..p, Funcs: []mir.Func{noMutCallee, p.Funcs[1]}}
+		let (oNoMut, _) = rcCheckedOutcome(rc.Insert(pNoMut))
+		if SameOutcome(o, oNoMut) {
+			return false
+		}
+	}
+	true
+}

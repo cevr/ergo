@@ -29,7 +29,7 @@ func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return ins
 	}
-	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.ORet || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return mir.Ins{..ins, A: substLoc(ins.A, oldL, newL)}
 	}
 	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
@@ -44,14 +44,14 @@ func substReads(ins mir.Ins, oldL int, newL int) mir.Ins {
 	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
 		return mir.Ins{..ins, A: substLoc(ins.A, oldL, newL), B: substLoc(ins.B, oldL, newL), C: substLoc(ins.C, oldL, newL)}
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		let mut xs = []int{}
 		for x in ins.Xs {
 			xs = xs.Append(substLoc(x, oldL, newL))
 		}
 		return mir.Ins{..ins, Xs: xs}
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
 		let mut xs = []int{}
 		for x in ins.Xs {
 			xs = xs.Append(substLoc(x, oldL, newL))
@@ -102,7 +102,7 @@ func stripUnreachableAndDead(f mir.Func) mir.Func {
 					queue = queue.Append(t2)
 				}
 			} else if op != mir.ORet && op != mir.OFail && op != mir.ODefect {
-				if op == mir.OCall && ins.B >= 0 {
+				if isFallibleCall(ins) {
 					let ft = at[ins.B]
 					if ft >= 0 && !reach[ft] {
 						reach[ft] = true
@@ -133,7 +133,7 @@ func stripUnreachableAndDead(f mir.Func) mir.Func {
 				if ins.C >= 0 && ins.C < f.Labels {
 					lblUsed[ins.C] = true
 				}
-			} else if op == mir.OCall && ins.B >= 0 && ins.B < f.Labels {
+			} else if isFallibleCall(ins) && ins.B < f.Labels {
 				lblUsed[ins.B] = true
 			}
 			for r in insReads(ins) {
@@ -158,7 +158,7 @@ func stripUnreachableAndDead(f mir.Func) mir.Func {
 				changed = true
 				continue
 			}
-			let isPureDef = op != mir.OLabel && !isTerminator(op) && op != mir.OCall && op != mir.OExt && op != mir.OCallValue
+			let isPureDef = op != mir.OLabel && !isTerminator(op) && !isCallOp(op) && op != mir.OExt && op != mir.ODup && op != mir.ODrop && op != mir.OShare
 			if isPureDef && ins.D >= 0 && ins.D < nLoc && readCount[ins.D] == 0 {
 				changed = true
 				continue
@@ -180,7 +180,7 @@ func defCounts(f mir.Func) []int {
 		if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < defs.Len() {
 			defs[ins.D] = defs[ins.D] + 1
 		}
-		if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < defs.Len() {
+		if isFallibleCall(ins) && ins.C >= 0 && ins.C < defs.Len() {
 			defs[ins.C] = defs[ins.C] + 1
 		}
 	}
@@ -198,7 +198,7 @@ func zeroConstIns(tab mir.Table, ty int, d int) (mir.Ins, bool) {
 	(insOf(mir.OConst, d, -1, -1, -1), false)
 }
 
-func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Program, bool) {
+func tryShrinkFunc[R](p mir.Program, fi int, pred func(mir.Program) bool needs R) (mir.Program, bool) needs R {
 	let f = p.Funcs[fi]
 	let n = f.Code.Len()
 
@@ -219,6 +219,64 @@ func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Prog
 				}
 			}
 		}
+	}
+
+	// Pass 1b: if the function ends with ORet, try returning an earlier same-typed local
+	// defined in the first half so stripUnreachableAndDead drops the whole trailing suffix.
+	if n > 6 && f.Code[n-1].Op == mir.ORet && f.Code[n-1].A >= 0 {
+		let retTy = f.Locals[f.Code[n-1].A]
+		let mut probe = n / 2
+		for probe >= 1 {
+			let ins = f.Code[probe]
+			if ins.D >= 0 && ins.D != f.Code[n-1].A && f.Locals[ins.D] == retTy {
+				let cut = f.Code[0 : probe+1].Append(insOf(mir.ORet, -1, ins.D, -1, -1))
+				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+				if candF.Code.Len() < n {
+					let cand = replaceFunc(p, fi, candF)
+					if Verify(cand).Len() == 0 && pred(cand) {
+						return (cand, true)
+					}
+				}
+				break
+			}
+			probe = probe - 1
+		}
+		// Also try just after the second half midpoint (3n/4) if the failure is late.
+		let mut probe2 = (n * 3) / 4
+		for probe2 > n/2 {
+			let ins = f.Code[probe2]
+			if ins.D >= 0 && ins.D != f.Code[n-1].A && f.Locals[ins.D] == retTy {
+				let cut = f.Code[0 : probe2+1].Append(insOf(mir.ORet, -1, ins.D, -1, -1))
+				let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+				if candF.Code.Len() < n {
+					let cand = replaceFunc(p, fi, candF)
+					if Verify(cand).Len() == 0 && pred(cand) {
+						return (cand, true)
+					}
+				}
+				break
+			}
+			probe2 = probe2 - 1
+		}
+	}
+
+	// Pass 1c: coarse chunk deletion (delta-debugging halves/quarters) for fast shrinking.
+	let mut chunkSz = n / 2
+	for chunkSz >= 4 {
+		let mut start = 0
+		for start < n {
+			let end = if start+chunkSz > n { n } else { start + chunkSz }
+			let cut = f.Code[0:start].Concat(f.Code[end:n])
+			let candF = stripUnreachableAndDead(mir.Func{..f, Code: cut})
+			if candF.Code.Len() < n {
+				let cand = replaceFunc(p, fi, candF)
+				if Verify(cand).Len() == 0 && pred(cand) {
+					return (cand, true)
+				}
+			}
+			start = start + chunkSz
+		}
+		chunkSz = chunkSz / 2
 	}
 
 	// Pass 2: remove an op directly, or bypass single-def ops with a same-typed operand,
@@ -280,7 +338,7 @@ func tryShrinkFunc(p mir.Program, fi int, pred func(mir.Program) bool) (mir.Prog
 // Shrink reduces a failing mir.Program by op removal, branch collapse, and
 // dead-code stripping while preserving both Verify(cand) == empty and
 // pred(cand) == true at every step.
-func Shrink(p mir.Program, pred func(mir.Program) bool) mir.Program {
+func Shrink[R](p mir.Program, pred func(mir.Program) bool needs R) mir.Program needs R {
 	if Verify(p).Len() > 0 || !pred(p) {
 		return p
 	}

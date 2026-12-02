@@ -1092,7 +1092,7 @@ law SeqRefusesInvalidTargets() {
 		EdgeB:       [][]int{},
 	}
 	let mut refused = false
-	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0}) catch {
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:
 		refused = true
 		[]byte{}
@@ -1115,7 +1115,7 @@ law SeqRefusesInvalidTargets() {
 		EdgeB:       [][]int{},
 	}
 	let mut mapRefused = false
-	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badMapF}, Strs: []string{}, Entry: 0}) catch {
+	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badMapF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:
 		mapRefused = true
 		[]byte{}
@@ -1140,7 +1140,7 @@ law SeqRefusesInvalidTargets() {
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
 	}
-	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0}) catch {
+	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:
 		return false
 	}

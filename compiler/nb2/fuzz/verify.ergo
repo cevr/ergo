@@ -42,7 +42,7 @@ func insReads(ins mir.Ins) []int {
 	if op == mir.OConst || op == mir.OStr || op == mir.OZero || op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OFuncRef {
 		return []int{}
 	}
-	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText {
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OBranch || op == mir.OFail || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return []int{ins.A}
 	}
 	if op == mir.ORet {
@@ -72,10 +72,10 @@ func insReads(ins mir.Ins) []int {
 	if op == mir.OMapPut || op == mir.OBytesAppendFrom {
 		return []int{ins.A, ins.B, ins.C}
 	}
-	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit {
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
 		return ins.Xs
 	}
-	if op == mir.OCallValue {
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
 		let out = []int{ins.A}
 		return out.Concat(ins.Xs)
 	}
@@ -84,6 +84,14 @@ func insReads(ins mir.Ins) []int {
 
 func isTerminator(op uint8) bool {
 	op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
+func isFallibleCall(ins mir.Ins) bool {
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+}
+
+func isCallOp(op uint8) bool {
+	op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OCallValue
 }
 
 func labelTable(f mir.Func) ([]int, []string) {
@@ -158,6 +166,12 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	if op == mir.ODefect {
 		if ins.A < 0 || ins.A >= p.Strs.Len() {
 			addErr(errs, "\(where): ODefect string \(ins.A) out of range")
+		}
+		return
+	}
+	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): RC op \(op) invalid local \(ins.A)")
 		}
 		return
 	}
@@ -575,6 +589,42 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		}
 		return
 	}
+	if op == mir.OIsUnique {
+		if dty != mir.TBool || !validLocal(f, ins.A) {
+			addErr(errs, "\(where): OIsUnique mismatch")
+		}
+		return
+	}
+	if op == mir.OClosure {
+		if dt.Kind != mir.KFunc || ins.A < 0 || ins.A >= p.Funcs.Len() {
+			addErr(errs, "\(where): OClosure invalid dest or callee")
+		}
+		return
+	}
+	if op == mir.OCallClo {
+		if !validLocal(f, ins.A) || tab.Types[f.Locals[ins.A]].Kind != mir.KFunc {
+			addErr(errs, "\(where): OCallClo invalid callee local")
+		}
+		if ins.B >= 0 {
+			checkLabelRef(f.Name, pc, ins.B, at, errs)
+			if !validLocal(f, ins.C) {
+				addErr(errs, "\(where): fallible OCallClo invalid failure local")
+			}
+		}
+		return
+	}
+	if op == mir.OIfaceMake || op == mir.OIfaceIs || op == mir.OIfaceData || op == mir.OIfaceCall {
+		if !validLocal(f, ins.A) {
+			addErr(errs, "\(where): iface op \(op) invalid operand local")
+		}
+		if op == mir.OIfaceCall && ins.B >= 0 {
+			checkLabelRef(f.Name, pc, ins.B, at, errs)
+			if !validLocal(f, ins.C) {
+				addErr(errs, "\(where): fallible OIfaceCall invalid failure local")
+			}
+		}
+		return
+	}
 	addErr(errs, "\(where): unknown op \(op)")
 }
 
@@ -690,7 +740,7 @@ func checkDefiniteInit(f mir.Func, at []int, errs mut errBag) {
 				}
 			} else if op == mir.ORet || op == mir.OFail || op == mir.ODefect {
 			} else {
-				if op == mir.OCall && ins.B >= 0 {
+				if isFallibleCall(ins) {
 					let mut failSet = st.sets[pc]
 					if ins.C >= 0 && ins.C < nLoc {
 						failSet = bitSet(failSet, ins.C)
@@ -896,7 +946,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 				queue = queue.Append(t2)
 			}
 		} else if op != mir.ORet && op != mir.OFail && op != mir.ODefect {
-			if op == mir.OCall && ins.B >= 0 {
+			if isFallibleCall(ins) {
 				let ft = at[ins.B]
 				if ft >= 0 && !reach[ft] {
 					reach[ft] = true
@@ -918,6 +968,11 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		}
 	}
 	let mut reachesSink = []bool{false}.Repeat(nLoc)
+	for i in 0..f.Params {
+		if i < f.MutArgs.Len() && f.MutArgs[i] {
+			reachesSink[i] = true
+		}
+	}
 	for pc in 0..nCode {
 		if !reach[pc] {
 			continue
@@ -927,7 +982,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		if op != mir.OLabel && !isTerminator(op) && ins.D >= 0 && ins.D < nLoc {
 			defined[ins.D] = true
 		}
-		if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+		if isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc {
 			defined[ins.C] = true
 		}
 		if op == mir.ORet && ins.A >= 0 {
@@ -952,8 +1007,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 		for pc >= 0 {
 			if reach[pc] {
 				let ins = f.Code[pc]
-				let op = ins.Op
-				let writesSink = (ins.D >= 0 && ins.D < nLoc && reachesSink[ins.D]) || (op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc && reachesSink[ins.C])
+				let writesSink = (ins.D >= 0 && ins.D < nLoc && reachesSink[ins.D]) || (isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc && reachesSink[ins.C])
 				if writesSink {
 					for r in insReads(ins) {
 						if r >= 0 && r < nLoc && !reachesSink[r] {
@@ -1040,7 +1094,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 				if pc+1 < nCode {
 					outB = bitOr(outB, liveIn[pc+1])
 				}
-				if op == mir.OCall && ins.B >= 0 {
+				if isFallibleCall(ins) {
 					outB = bitOr(outB, liveIn[at[ins.B]])
 				}
 			}
@@ -1048,7 +1102,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 			if op != mir.OLabel && !isTerminator(op) && op != mir.OSetField && op != mir.OSetIndex && ins.D >= 0 && ins.D < nLoc {
 				inB = bitClear(inB, ins.D)
 			}
-			if op == mir.OCall && ins.B >= 0 && ins.C >= 0 && ins.C < nLoc {
+			if isFallibleCall(ins) && ins.C >= 0 && ins.C < nLoc {
 				inB = bitClear(inB, ins.C)
 			}
 			for r in insReads(ins) {
@@ -1067,7 +1121,7 @@ func livenessOfFunc(f mir.Func) LivenessInfo {
 
 	let mut across = 0
 	for pc in 0..nCode {
-		if !reach[pc] || f.Code[pc].Op != mir.OCall {
+		if !reach[pc] || !isCallOp(f.Code[pc].Op) {
 			continue
 		}
 		let ins = f.Code[pc]

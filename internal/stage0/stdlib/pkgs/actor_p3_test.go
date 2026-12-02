@@ -76,9 +76,9 @@ import io
 import machines
 import option
 import schedule
+import supervise
 import sync
 import task
-import tasks
 import time
 
 type testErr { Code int }
@@ -412,9 +412,9 @@ func testDynamicSupervisorStrategies() bool {
 		let addrA = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
 		let addrB = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
 		let addrC = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
-		let polRest = tasks.Supervision{
-			Strategy:  tasks.RestForOne,
-			Intensity: tasks.Intensity{Max: 5, Period: 60s},
+		let polRest = supervise.Supervision{
+			Strategy:  supervise.RestForOne,
+			Intensity: supervise.Intensity{Max: 5, Period: 60s},
 			Backoff:   schedule.Spaced(0s),
 		}
 		let supRest = actor.SuperviseSet(
@@ -467,9 +467,9 @@ func testDynamicSupervisorStrategies() bool {
 		let aA = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
 		let aB = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
 		let aC = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
-		let polAll = tasks.Supervision{
-			Strategy:  tasks.AllForOne,
-			Intensity: tasks.Intensity{Max: 5, Period: 60s},
+		let polAll = supervise.Supervision{
+			Strategy:  supervise.AllForOne,
+			Intensity: supervise.Intensity{Max: 5, Period: 60s},
 			Backoff:   schedule.Spaced(0s),
 		}
 		let supAll = actor.SuperviseSet(
@@ -517,9 +517,9 @@ func testDynamicSupervisorStrategies() bool {
 		let oneLog = sync.NewRef[[]string]([]string{})
 		let oA = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
 		let oB = sync.NewRef[option.Option[actor.Address[supMsg]]](option.None)
-		let supOne = actor.StartDynamicSupervisor(tasks.Supervision{
-			Strategy:  tasks.OneForOne,
-			Intensity: tasks.Intensity{Max: 1, Period: 10s},
+		let supOne = actor.StartDynamicSupervisor(supervise.Supervision{
+			Strategy:  supervise.OneForOne,
+			Intensity: supervise.Intensity{Max: 1, Period: 10s},
 			Backoff:   schedule.Spaced(2s),
 		})
 		let idA = actor.AddChild(supOne, actor.TransientChild("A", func() actor.Target needs time.Scheduler { spawnWorker("A", oneLog, oA) })) catch {
@@ -690,7 +690,7 @@ func testDurableOutboxAndTimerAnchor() bool {
 			spec,
 			16,
 			func(o int) { sinkLog.Update(func(xs []int) []int { xs.Append(o) }) },
-			tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Spaced(0s)},
+			supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Spaced(0s)},
 			func() option.Option[int] fails testErr { committedState.Get() },
 			func(prev int, next int, sig int, outbox []int) fails testErr {
 				let _ = prev

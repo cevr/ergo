@@ -1027,6 +1027,86 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-first-start-moves",
+      "file": "modules/orchestrate/orchestrate/session.ergo",
+      "from": "\t\tFirstStart: earliest(cur.FirstStart, r.Started),\n",
+      "to": "\t\tFirstStart: if r.Started != option.None { r.Started } else { cur.FirstStart },\n",
+      "rule": "A session's first start is the earliest start any report carried; a later start never moves it: FirstStartIsWriteOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:FirstStartIsWriteOnce"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-v7-session-no-first-start",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "from": "\t\t\tFirstStart: old.Started,\n",
+      "to": "\t\t\tFirstStart: option.None,\n",
+      "rule": "A session written at schema 7 reads with its start as first start: MigrationV7ToV8PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV7ToV8PreservesExistingData"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-planning-takes-machine",
+      "file": "modules/orchestrate/orchestrate/planning.ergo",
+      "from": "\tif u.Kind == KindPlanning {\n",
+      "to": "\tif false {\n",
+      "rule": "A planning unit takes no receipt, accept or land: PlanningStaysOutsideTheMachine.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:PlanningStaysOutsideTheMachine"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-work-takes-result",
+      "file": "modules/orchestrate/orchestrate/planning.ergo",
+      "from": "\tif u.Kind == KindWork {\n",
+      "to": "\tif false {\n",
+      "rule": "Only a planning unit records a result: PlanningStaysOutsideTheMachine.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:PlanningStaysOutsideTheMachine"
+      ]
+    },
+    {
+      "origin": "wf10/ORCH-GRAPH",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      },
+      "name": "orchgraph-sqlite-planning-as-work",
+      "file": "modules/orchestrate/sqlite/graph.ergo",
+      "from": "'open', NULL, ?, ?, 'planning')",
+      "to": "'open', NULL, ?, ?, 'work')",
+      "rule": "SQLite stores a planning unit's kind as memory does: PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ]
     }
   ]
 }

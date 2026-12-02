@@ -5,7 +5,7 @@ import dense
 import option
 
 // fieldIndex is the index of field name of the record or tuple type t.
-func fieldIndex(pb mut Pb, fb Fb, t int, name string) int fails Refused {
+func fieldIndex(pb mut Pb, fb mut Fb, t int, name string) int fails Refused {
 	for i, f in pb.tab.Types[t].Fields {
 		if f.Name == name {
 			return i
@@ -17,15 +17,20 @@ func fieldIndex(pb mut Pb, fb Fb, t int, name string) int fails Refused {
 // selector is x.F: a field of a record value, or a package's member
 // (a function value, or a variant of no fields such as option.None).
 func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorExpr) int fails Refused {
-	let name = text(*fb, se.Sel)
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, se.Sel)) {
-	case bind.Imported:
+	let name = text(fb, se.Sel)
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.Sel)) {
+	case bind.Imported as im:
+		match try importedLet(pb, fb, im.Ref) {
+		case option.Some as g:
+			return try globalOf(pb, fb, g.Value)
+		case option.None:
+		}
 		return try unitValue(pb, fb, n, name)
 	case _:
 	}
 	match syntax.ViewOf(fb.p.Tree, se.X) {
 	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, se.X)) {
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.X)) {
 		case bind.Imported:
 			return try unitValue(pb, fb, n, name)
 		case _:
@@ -37,7 +42,7 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 	if xt.Kind != mir.KRecord && xt.Kind != mir.KTuple {
 		return refuse("selector: .\(name) of a \(xt.Name)")
 	}
-	let fi = try fieldIndex(pb, *fb, fb.locals[x], name)
+	let fi = try fieldIndex(pb, fb, fb.locals[x], name)
 	let d = newLocal(fb, xt.Fields[fi].T)
 	emit(fb, ins(mir.OField, d, x, fi, -1))
 	d
@@ -47,7 +52,7 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 // T{..base, F: v}) or a slice's.
 func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.CompositeLit, want int) int fails Refused {
 	let tr = fb.p.Tree
-	let t = typeOf(pb, *fb, n) catch {
+	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
 		if want < 0 {
 			return r
@@ -73,7 +78,7 @@ func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.Composit
 		let e = syntax.Item(tr, cl.Elts, i)
 		match syntax.ViewOf(tr, e) {
 		case syntax.KeyValueExpr as kv:
-			let fi = try fieldIndex(pb, *fb, t, text(*fb, kv.Key))
+			let fi = try fieldIndex(pb, fb, t, text(fb, kv.Key))
 			vals[fi] = try exprTo(pb, fb, kv.Value, tt.Fields[fi].T)
 		case _:
 			if i >= vals.Len() {
@@ -135,7 +140,7 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 // tuple is (a, b, …).
 func tuple(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TupleExpr, want int) int fails Refused {
 	let tr = fb.p.Tree
-	let t = typeOf(pb, *fb, n) catch {
+	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
 		if want < 0 {
 			return r
