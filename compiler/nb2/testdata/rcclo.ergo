@@ -1,0 +1,54 @@
+// rcclo: closures that capture counted values, kept in a slice, a Map
+// and a record, replaced and dropped; a closure capturing a closure; an
+// infallible function value widened to a fallible type.
+type Gone { at string }
+
+type Tools { f func(int) string, name string }
+
+func mk(prefix string, xs []int) func(int) string {
+	func(i int) string { prefix + "\(xs[i % xs.Len()])" }
+}
+
+func twice(g own func(int) string) func(int) string {
+	func(i int) string { g(i) + g(i + 1) }
+}
+
+func lift(f func(int) string fails Gone, i int) string {
+	f(i) catch {
+	case Gone as g:
+		return "gone:" + g.at
+	}
+}
+
+func Main(argc int) string {
+	let base = []int{argc, 20, 30}
+	let mut fs = []func(int) string{}
+	for i in 0..4 {
+		let p = "p\(i)-"
+		fs = fs.Append(mk(p, base))
+		if i == 2 {
+			fs[0] = twice(fs[1])
+		}
+	}
+	let m = Map[string, func(int) string]{}.Put("x", fs[2]).Put("y", twice(fs[3]))
+	let mut t = Tools{f: fs[0], name: "t"}
+	t = Tools{f: mk("q-", []int{7, 8}), name: t.name + "2"}
+	let w = lift(fs[1], 2)
+	let gone = lift(func(i int) string fails Gone {
+		if i > 1 {
+			return Gone{at: "g\(i)"}
+		}
+		"ok"
+	}, argc + 1)
+	let mut acc = ""
+	for k in []string{"x", "y"} {
+		match m.Get(k) {
+		case Some as f:
+			acc = acc + k + "=" + f.Value(1) + ";"
+		case None:
+			acc = acc + k + "?;"
+		}
+	}
+	fs = []func(int) string{}
+	"\(acc) \(t.f(1)) \(t.name) \(w) \(gone) \(fs.Len())\n"
+}
