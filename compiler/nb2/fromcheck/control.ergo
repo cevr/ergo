@@ -60,6 +60,21 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	case syntax.BranchStmt:
 		try stmt(pb, fb, n)
 		deadLocal(fb, want)
+	case syntax.ForStmt as fs:
+		// A for with no condition as a valued tail: the checker admits it
+		// only when nothing breaks out of it (it ends by return), so the
+		// value after it is never read.
+		try stmt(pb, fb, n)
+		let endless = match dense.Unpack(fs.Cond) {
+		case option.Some:
+			false
+		case option.None:
+			true
+		}
+		if want >= 0 && want != mir.TUnit && endless {
+			return deadLocal(fb, want)
+		}
+		unitLocal(fb)
 	case _:
 		try stmt(pb, fb, n)
 		unitLocal(fb)

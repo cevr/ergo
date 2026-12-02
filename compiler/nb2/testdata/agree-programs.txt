@@ -65,6 +65,7 @@ strooblen=compiler/nb2/emit/testdata/strooblen.ergo
 strret=compiler/nb2/emit/testdata/strret.ergo
 strslice=compiler/nb2/emit/testdata/strslice.ergo
 trynocall=compiler/nb2/testdata/trynocall.ergo
+tuplepat=compiler/nb2/testdata/tuplepat.ergo
 uintindex=compiler/nb2/testdata/uintindex.ergo
 unioneq=compiler/nb2/testdata/unioneq.ergo
 unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo
