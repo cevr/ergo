@@ -698,13 +698,25 @@
       ]
     },
     {
-      "name": "emit-closure-widening-move-unguarded",
+      "name": "emit-closure-widening-move-not-wrapped",
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "moveKeepsFails",
       "from": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants\n",
       "to": "\ttrue\n",
-      "rule": "A function value moved into a function type of another failset is refused until a wrapping adapter exists.",
+      "rule": "A function value moved into a function type of another failset is wrapped (coerceClosure), its tags mapped by type.",
+      "killers": [
+        "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
+      ]
+    },
+    {
+      "name": "emit-coerce-tag-unmapped",
+      "origin": "wf10 NB2-EMIT-CALL r8",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "coerceThunk",
+      "from": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(j+1))\n",
+      "to": "\t\t\ta.MoveImm(c.regs.rets[0], uint64(i+1))\n",
+      "rule": "The coerce thunk maps the wrapped closure's failure tag to the tag of that failure in the wider set.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
       ]

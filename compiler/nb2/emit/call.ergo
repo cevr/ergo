@@ -788,11 +788,124 @@ func thunkFails(p mir.Program, fi int) []int {
 // moveKeepsFails is whether OMove ins keeps a function value's failure
 // convention: a value moved into a function type of another failset
 // (mir.FailsWithin, fromcheck's widening) would answer by its own set's
-// tags and shape where the new type's are expected, so until a wrapping
-// adapter is emitted there, such a move is refused (core.ergo's OMove,
-// touched for CALL).
+// tags and shape where the new type's are expected, so core.ergo's OMove
+// (touched for CALL) wraps it instead (coerceClosure).
 func moveKeepsFails(c Ctx, ins mir.Ins) bool {
 	let d = typeOf(c, ins.D)
 	let a = typeOf(c, ins.A)
 	d.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants
+}
+// coerceClosure moves the closure in ins.A, of a function type failing
+// with one set, into ins.D, of one failing with another that holds each
+// of its failures (mir.FailsWithin): a new closure cell whose one capture
+// is the moved closure and whose thunk (coerceThunk) calls it and answers
+// by ins.D's set, its tags mapped by type and a register answer widened
+// into the caller's buffer when ins.D's set needs one.
+func coerceClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let from = c.P.Funcs[c.fn].Locals[ins.A]
+	let to = c.P.Funcs[c.fn].Locals[ins.D]
+	if !adapts(c.P.Types.Types[from].Variants, c.P.Types.Types[to].Variants) {
+		return refuse(*c, "closure", "function failset differs from the value's type")
+	}
+	let thunk = try coerceThunk(c, from, to)
+	let desc = capDesc(c, []int{from})
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: cloCaps + 8}, ArgK{K: 0}, ArgK{K: 0}}, InRegs{D: ins.D})
+	let t = scratch(*c, 0)
+	let p = scratch(*c, 1)
+	loadTo(*c, e, p, ins.D, 0, 8, false)
+	e.AddrSym(t, thunk, uint64(0))
+	e.Store(t, p, cloThunk, 8)
+	e.MoveImm(t, uint64(0))
+	e.Store(t, p, cloBoxed, 8)
+	if desc == uint32(0) {
+		e.MoveImm(t, uint64(0))
+	} else {
+		e.AddrSym(t, desc, uint64(0))
+	}
+	e.Store(t, p, cloDesc, 8)
+	loadTo(*c, e, t, ins.A, 0, 8, false)
+	e.Store(t, p, cloCaps, 8)
+}
+
+// coerceThunk is the symbol of the thunk of coerceClosure's cells from
+// function type from to function type to, emitted once per object: the
+// arguments stay where they came (both types take the same parameters,
+// the closure first), the closure argument becomes the captured one, and
+// the captured one's thunk is called.
+func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
+	let nm = "nb2.coerce.\(from).\(to)"
+	let name = c.Obj.Names.Intern(nm)
+	for i in 0..c.Obj.SymNameID.Len() {
+		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
+			return uint32(i)
+		}
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: nm, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let tab = c.P.Types
+	let ft = tab.Types[to]
+	let have = tab.Types[from].Variants
+	let want = ft.Variants
+	let (_, area) = planOf(tab, ft.Params, 1, c.regs.args.Len())
+	let s = shapeOf(tab, ft.Elem, have)
+	let ws = shapeOf(tab, ft.Elem, want)
+	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	let fr = c.regs.frame
+	let sp = stackOf(a)
+	let t = scratch(*c, 0)
+	objfmt.Open(&a, shape)
+	let total = area + bufBytes(s)
+	if total > 0 {
+		a.ArithImm(objfmt.ArithSub, sp, total)
+	}
+	let mut off = 0
+	for off < area {
+		a.Load(t, fr, 16+off, 8, false)
+		a.Store(t, sp, off, 8)
+		off = off + 8
+	}
+	a.Load(c.regs.args[0], c.regs.args[0], cloCaps, 8, false)
+	a.Load(t, c.regs.args[0], cloThunk, 8, false)
+	a.CallReg(t)
+	let done = a.Label()
+	for i, x in have {
+		let j = indexOf(want, x)
+		if j != i {
+			let next = a.Label()
+			a.CompareImm(c.regs.rets[0], i+1)
+			a.JumpIf(objfmt.CondNe, next)
+			a.MoveImm(c.regs.rets[0], uint64(j+1))
+			a.Jump(done)
+			a.Place(next)
+		}
+	}
+	a.Place(done)
+	if !s.Regs {
+		let mut o = 0
+		for o < s.Size {
+			let w = chunk(s.Size - o)
+			a.Load(t, sp, area+o, w, false)
+			a.Store(t, fr, 16+area+o, w)
+			o = o + w
+		}
+	} else if !ws.Regs {
+		if s.Fails {
+			a.Store(c.regs.rets[1], fr, 16+area, 8)
+		} else {
+			for w in 0..words(s.Size) {
+				a.Store(c.regs.rets[w], fr, 16+area+8*w, 8)
+			}
+		}
+	} else if !s.Fails && ws.Fails {
+		a.Move(c.regs.rets[1], c.regs.rets[0])
+	}
+	if !s.Fails && ws.Fails {
+		a.MoveImm(c.regs.rets[0], uint64(0))
+	}
+	if total > 0 {
+		a.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	objfmt.Close(&a, shape)
+	try place(c, &a, sym)
+	sym
 }

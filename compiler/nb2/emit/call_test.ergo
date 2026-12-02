@@ -343,9 +343,11 @@ test QueueOpsRunNatively {
 // a register's; 2 Other, which Miss | Busy does not name): Busy{x} above
 // 100, Miss{x, x} below 0 when it can, else x + 1. A Miss answers its A
 // - 1000, a Busy its N + 1000; Main sums the three answers.
-func cloFails(order []int) mir.Program { cloFailsOn(order, []int{200, -3, 5}) }
+func cloFails(order []int) mir.Program { cloFailsOn(order, []int{200, -3, 5}, false) }
 
-func cloFailsOn(order []int, ks []int) mir.Program {
+// cloFailsOn is cloFails on ks; with widen, g is bound to a value of its
+// own failset and moved into the Miss | Busy one (fromcheck's widening).
+func cloFailsOn(order []int, ks []int, widen bool) mir.Program {
 	let mut t = mir.NewTable()
 	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 8}})
 	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
@@ -375,6 +377,10 @@ func cloFailsOn(order []int, ks []int) mir.Program {
 	let g = fn("g", 1, []int{mir.TInt, mir.TInt, mir.TBool, bigTy, mir.TInt, mir.TBool, miss, mir.TInt, mir.TInt}, mir.TInt, fset, 4, gc)
 	let mut code = []mir.Ins{mkIns(mir.OFuncRef, 1, 0, -1, -1)}
 	let mut locals = []int{mir.TInt, ft}
+	if widen {
+		code = []mir.Ins{mkIns(mir.OFuncRef, 2, 0, -1, -1), mkIns(mir.OMove, 1, 2, -1, -1)}
+		locals = locals.Append(mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, fset))
+	}
 	let mut outs = []int{}
 	for i, k in ks {
 		let b = locals.Len()
@@ -395,19 +401,6 @@ func cloFailsOn(order []int, ks []int) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
-// cloWiden binds g, failing with Busy, to a value of its own type and
-// moves it into one failing with Miss | Busy (fromcheck's widening).
-func cloWiden() mir.Program {
-	let mut t = mir.NewTable()
-	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}})
-	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
-	let narrow = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{busy})
-	let wide = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{miss, busy})
-	let g = fn("g", 1, []int{mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)})
-	let main = fn("Main", 1, []int{mir.TInt, narrow, wide}, mir.TInt, []int{}, 0, []mir.Ins{mkIns(mir.OFuncRef, 1, 0, -1, -1), mkIns(mir.OMove, 2, 1, -1, -1), mkIns(mir.ORet, -1, 0, -1, -1)})
-	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
-}
-
 func cloFailsWhy(order []int) string { whyNot(cloFails(order)) }
 
 // whyNot is why p is not emitted, "" when it is.
@@ -424,12 +417,12 @@ func whyNot(p mir.Program) string {
 // called through the value and each failure reaches the handler as the
 // failure it is, its payload widened into the caller's buffer
 // (cloorder.ergo's wrong answer): natively as by mir's interpreter. A
-// function failing with a type the value's set does not name, and a
-// value moved into a function type of another failset (no wrapping
-// adapter yet), are refused by name.
+// value bound to its own failset and moved into the wider one (OMove,
+// fromcheck's widening) is wrapped in a closure that maps the same way. A
+// function failing with a type the value's set does not name is refused
+// by name.
 test ClosureFailuresReachTheirHandler {
 	assert cloFailsWhy([]int{2}) == "function failset differs from the value's type"
-	assert whyNot(cloWiden()) == "function failset differs from the value's type"
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
@@ -437,9 +430,11 @@ test ClosureFailuresReachTheirHandler {
 	with onEmitHost {
 		let rt = try compileFreestandingRuntime()
 		for i, order in [][]int{[]int{1, 0}, []int{1}, []int{0, 1}} {
-			let p = cloFails(order)
-			let (st, out, err) = try runNativeRt("clofails\(i)", p, rt)
-			assert nativeObs(st, out, err, false) == interpObs(p)
+			for widen in []bool{false, true} {
+				let p = cloFailsOn(order, []int{200, -3, 5}, widen)
+				let (st, out, err) = try runNativeRt("clofails\(i)", p, rt)
+				assert nativeObs(st, out, err, false) == interpObs(p)
+			}
 		}
 	}
 }
