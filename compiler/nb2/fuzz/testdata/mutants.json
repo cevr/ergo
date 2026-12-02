@@ -140,6 +140,16 @@
       "to": "\tif true || f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
       "rule": "compiler/nb2/rc.Insert must insert Perceus ODup/ODrop ops so interp.CheckRC ends with 0 live heap cells and 0 RC errors.",
       "killers": ["compiler/nb2/fuzz:law:RCBalancesAndPreservesInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-mutcall-skips-mutargs-flag",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/calls.ergo",
+      "decl": "GenMutCall",
+      "from": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{true, false})\n",
+      "to": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{false, false})\n",
+      "rule": "GenMutCall marks parameter 0 in MutArgs so copy-in/copy-out mutates the caller's record on both normal return and OFail exit.",
+      "killers": ["compiler/nb2/fuzz:law:MutCallPreSSARCBalances"]
     }
   ]
 }

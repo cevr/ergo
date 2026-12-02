@@ -364,6 +364,27 @@ func fmtIns(p mir.Program, f mir.Func, ins mir.Ins) string {
 	if op == mir.OCallValue {
 		return "\(lhs)callval v\(ins.A)(\(fmtLocs(ins.Xs)))"
 	}
+	if op == mir.OClosure {
+		let callee = if ins.A >= 0 && ins.A < p.Funcs.Len() { p.Funcs[ins.A].Name } else { "f\(ins.A)" }
+		return "\(lhs)closure \(callee)[\(fmtLocs(ins.Xs))]"
+	}
+	if op == mir.OCallClo {
+		let fPart = if ins.B >= 0 { " fail->L\(ins.B)(v\(ins.C))" } else { "" }
+		return "\(lhs)callclo v\(ins.A)(\(fmtLocs(ins.Xs)))\(fPart)"
+	}
+	if op == mir.OIfaceMake {
+		return "\(lhs)ifacemake v\(ins.A)[\(fmtLocs(ins.Xs))]"
+	}
+	if op == mir.OIfaceIs {
+		return "\(lhs)ifaceis v\(ins.A), t\(ins.K)"
+	}
+	if op == mir.OIfaceData {
+		return "\(lhs)ifacedata v\(ins.A)"
+	}
+	if op == mir.OIfaceCall {
+		let fPart = if ins.B >= 0 { " fail->L\(ins.B)(v\(ins.C))" } else { "" }
+		return "\(lhs)ifacecall v\(ins.A).\(ins.S)(\(fmtLocs(ins.Xs)))\(fPart)"
+	}
 	"\(lhs)op\(op) \(ins.A), \(ins.B), \(ins.C)"
 }
 
