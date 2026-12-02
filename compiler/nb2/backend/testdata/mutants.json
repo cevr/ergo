@@ -26,8 +26,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/lane.ergo",
       "decl": "LaneOfEmit",
-      "from": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" {\n\t\treturn \"E2\"\n\t}\n",
-      "to": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" {\n\t\treturn \"E1\"\n\t}\n",
+      "from": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E2\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E1\"\n\t}\n",
       "rule": "Aggregate and sequence emitter refusals route to the E2 lane.",
       "killers": ["compiler/nb2/backend:law:EmitLaneMatchesOpAndWhy"]
     },

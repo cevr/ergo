@@ -41,10 +41,10 @@ func LaneOfLower(why string) string {
 // LaneOfEmit is the owning lane for an emit refusal: E1 (frame and core),
 // E2 (aggregates and sequences), or E3 (calls, ABI, entry and link).
 func LaneOfEmit(op string, why string) string {
-	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" {
+	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" || op == "typedesc" || op == "rc" || op == "iface" {
 		return "E3"
 	}
-	if strings.Contains(why, "E2") || op == "rec" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" {
+	if strings.Contains(why, "E2") || op == "rec" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" || op == "map" || op == "maplit" || op == "global" {
 		return "E2"
 	}
 	"E1"
