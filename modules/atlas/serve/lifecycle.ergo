@@ -1,6 +1,6 @@
 import github.com/cevr/ergo/modules/atlas/handle
 import machines
-import tasks
+import supervise
 
 // TreeNode is the lifecycle of one node of the recursive Root -> Child -> Grandchild agent tree the daemon hosts.
 type TreeNode = TreeIdle{} | TreeRunning{} | TreeParked{} | TreeDone{}
@@ -109,9 +109,9 @@ func hasOpenDescendant(w DaemonWorld) bool {
 	w.Grand == TreeRunning || w.Grand == TreeParked || w.DurableJobOpen || w.VolatileCallOpen || w.ChildWakeOwed
 }
 
-func coreStrategy(fault DaemonFault) tasks.Strategy {
+func coreStrategy(fault DaemonFault) supervise.Strategy {
 	if fault == FaultOneForOneCore {
-		return tasks.OneForOne
+		return supervise.OneForOne
 	}
 	DefaultCorePolicy().Strategy
 }
@@ -149,7 +149,7 @@ func crashSubsystem(w DaemonWorld, failed int, fault DaemonFault) machines.Decis
 	let strategy = coreStrategy(fault)
 	let mut gens = []int{}
 	for j, g in w.Generations {
-		if tasks.Restarted(strategy, failed, j) {
+		if supervise.Restarted(strategy, failed, j) {
 			gens = gens.Append(g + 1)
 		} else {
 			gens = gens.Append(g)

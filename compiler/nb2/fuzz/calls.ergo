@@ -158,7 +158,7 @@ func buildCallsClosuresProgram(tab mut mir.Table, ts typeset, strs []string, r m
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fLeaf, fCloPure, fCloFail, fMain}, Strs: strs, Entry: 3}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fLeaf, fCloPure, fCloFail, fMain}, Strs: strs, Entry: 3, Globals: []int{}, Inits: []int{}}
 }
 
 func buildIfaceImplAStep(tab mir.Table, ts typeset) mir.Func {
@@ -408,7 +408,7 @@ func buildIfaceProgram(tab mut mir.Table, ts typeset, strs []string, r mut rng, 
 	markUse(&fg, finalSink)
 	emitIns(&fg, insOf(mir.ORet, -1, finalSink, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: *tab, Funcs: []mir.Func{fAStep, fACheck, fSStep, fSCheck, fMain}, Strs: strs, Entry: 4}
+	mir.Program{Types: *tab, Funcs: []mir.Func{fAStep, fACheck, fSStep, fSCheck, fMain}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
 }
 
 // GenMutCall builds a deterministic multi-function mir.Program exercising
@@ -511,7 +511,7 @@ func GenMutCall(seed int, size int) mir.Program {
 	markUse(&fg, out)
 	emitIns(&fg, insOf(mir.ORet, -1, out, -1, -1))
 	let fMain = makeFunc("fuzz.main", 1, fg.locals, mir.TInt, []int{}, fg.code, fg.labels, []bool{false})
-	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1}
+	mir.Program{Types: tab, Funcs: []mir.Func{fCallee, fMain}, Strs: strs, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 func rcCheckedOutcome(p mir.Program) (Outcome, interp.RCStats) {

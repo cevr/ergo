@@ -6,22 +6,18 @@
 
 std base64
 std bits
-std civil
 std cmp
 std collections
 std core
-std cron
 std dense
 std filepath
 std fs
 std hex
 std io
 std maps
-std math
 std option
 std os
 std queue
-std schedule
 std scope
 std sha256
 std slices
@@ -31,5 +27,4 @@ std sync
 std task
 std tasks
 std time
-std tz
 std utf8
