@@ -418,6 +418,59 @@ law PreludeReturnsTypedOptions(n int) {
 	r.Checked && calls > 0
 }
 
+// ImportedNewtypesHaveTheirUnderlyingType: expr.Underlying answers the
+// declared type of a dependency's newtype and of its extern refined type
+// (os.Code's shape) in the importer.
+law ImportedNewtypesHaveTheirUnderlyingType(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/os", "/ws/lib", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/os/os.ergo", "/ws/lib/lib.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Code type Code int where 1 <= it && it <= 125\n",
+		"// case \(n)\ntype Id string\n\ntype Box[T] []T\n",
+		"import os\nimport sample/lib\n\nfunc F(i lib.Id, c os.Code, b lib.Box[bool]) (lib.Id, os.Code, lib.Box[bool]) {\n\t(i, c, b)\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut kinds = []int{}
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let typed = load.TypeAt(p, i)
+		let mut ts = typed.S
+		for e in typed.T.Entries {
+			let ek = store.KindOfType(ts, e.T)
+			if ek == store.KNamed || ek == store.KInstance || ek == store.KForeign {
+				match expr.Underlying(&ts, typed.K, e.T) {
+				case option.Some as ut:
+					kinds = kinds.Append(store.KindOfType(ts, ut.Value))
+				case option.None:
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && kinds == []int{store.KBasic, store.KBasic, store.KSlice}
+}
+
 // PkgName is the name of the package at pkgPath: its last element, main
 // for a root.
 func PkgName(pkgPath string) string {
