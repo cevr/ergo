@@ -1,0 +1,16 @@
+import compiler/nb2/mir
+
+// A slice's capacity (mir.OCap) in both interpreters: V's Cap and a slice
+// rv's n hold it, 0 meaning exact (cap == len), as a literal, a clone or a
+// fresh slice of SEQ's ops makes. Append grows a full slice by mir.Grown,
+// MakeSlice(n) has n, and s[lo:hi] has cap - lo, as natively.
+
+// capOf is the capacity of a slice of length n whose cap field is c.
+func capOf(c int, n int) int { if c > n { c } else { n } }
+
+// grownCap is the capacity after appending one value to a slice of
+// length n whose cap field is c.
+func grownCap(c int, n int) int {
+	let cur = capOf(c, n)
+	if n < cur { cur } else { mir.Grown(cur, n+1) }
+}

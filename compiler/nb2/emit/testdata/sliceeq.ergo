@@ -1,0 +1,48 @@
+// Oracle: slice equality (== and !=) for scalar, string, float (NaN/-0.0), record-with-slice, and recursive slice types.
+type Holder {
+	Tag   int,
+	Items []string,
+}
+
+type Tree {
+	V    int,
+	Kids []Tree,
+}
+
+func Main(argc int) int {
+	let a = []int{argc, 2, 3}
+	let b = []int{1, 2, 3}
+	let c = []int{1, 2, 4}
+	let d = []int{1, 2}
+	let e1 = []int{}
+	let e2 = []int{}
+	let s1 = []string{"hi", "go"}
+	let s2 = []string{"h" + "i", "go"}
+	let s3 = []string{"hi", "no"}
+	let h1 = Holder{Tag: 7, Items: s1}
+	let h2 = Holder{Tag: 7, Items: s2}
+	let h3 = Holder{Tag: 7, Items: s3}
+	let z = float64(argc - 1)
+	let f1 = []float64{z, 1.5}
+	let f2 = []float64{-z, 1.5}
+	let nan = z / z
+	let fn1 = []float64{nan}
+	let t1 = Tree{V: 10, Kids: []Tree{Tree{V: 1, Kids: []Tree{}}, Tree{V: 2, Kids: []Tree{}}}}
+	let t2 = Tree{V: 10, Kids: []Tree{Tree{V: 1, Kids: []Tree{}}, Tree{V: 2, Kids: []Tree{}}}}
+	let t3 = Tree{V: 10, Kids: []Tree{Tree{V: 1, Kids: []Tree{}}, Tree{V: 9, Kids: []Tree{}}}}
+	let mut acc = 0
+	if a == b { acc = acc + 1 }
+	if a != c { acc = acc + 2 }
+	if d == a { acc = acc + 4 }
+	if e1 == e2 { acc = acc + 8 }
+	if s1 == s2 { acc = acc + 16 }
+	if s1 != s3 { acc = acc + 32 }
+	if h1 == h2 { acc = acc + 64 }
+	if h1 == h3 { acc = acc + 128 }
+	if f1 == f2 { acc = acc + 256 }
+	if fn1 == fn1 { acc = acc + 512 }
+	if fn1 != fn1 { acc = acc + 1024 }
+	if t1 == t2 { acc = acc + 2048 }
+	if t1 != t3 { acc = acc + 4096 }
+	acc
+}

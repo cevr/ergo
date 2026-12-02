@@ -48,6 +48,54 @@
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
+    },
+    {
+      "name": "mir-grown-doubles-past-256",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Grown",
+      "from": "\tif cap < 256 {\n\t\treturn dbl\n",
+      "to": "\tif cap < 512 {\n\t\treturn dbl\n",
+      "rule": "Grown doubles below 256 and then grows by a quarter plus 192, as nativert's ergo_std_grown.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "mir-failswithin-ignores-failsets",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "FailsWithin",
+      "from": "\t\tif !slices.Contains(b.Variants, f) {\n",
+      "to": "\t\tif !slices.Contains(b.Variants, f) && false {\n",
+      "rule": "A function value moves to a function type only when its failures are within that type's failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-verify-closure-type-unchecked",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "if (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "to": "if false && (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "rule": "Verify refuses a function value whose type omits a failure of its function.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-shownname-assumes-a-package",
+      "origin": "wf10 NB2-SPIKE r11 (Landing 371 defect)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "ShownName",
+      "from": "\tlet root = if dot < 0 { \"\" } else { entry[0:dot] }\n",
+      "to": "\tlet root = entry[0:dot]\n",
+      "rule": "ShownName takes an entry with no package (a hand-built main) as having none, instead of slicing at -1.",
+      "killers": [
+        "compiler/nb2/mir:law:ShownNameTakesAnyEntry"
+      ]
     }
   ]
 }
