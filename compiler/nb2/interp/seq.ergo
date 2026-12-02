@@ -1027,6 +1027,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		}
 		return allocSlice(h, elemTy, out, false)
 	}
+	if name == "ergo_unreachable" {
+		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
+	}
 	if name == "ergo_assert_failed" {
 		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}

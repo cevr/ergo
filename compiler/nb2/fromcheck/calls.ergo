@@ -254,6 +254,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return try valueCall(pb, fb, n, ce)
 			}
 		case _:
+			if name == "Unreachable" && nargs == 1 {
+				return try unreachable(pb, fb, n, syntax.Item(tr, ce.Args, 0), want)
+			}
 		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
@@ -491,4 +494,58 @@ func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
 		}
 	}
 	out
+}
+
+// unreachable is the prelude's Unreachable(reason) at the call n: the
+// defect "panic: unreachable at FILE:LINE:COL: REASON" the Go route's
+// UnreachableAt raises (runtime/v1 data.go; the file's base name). A
+// literal reason is the constant defect; any other builds the text at run
+// time and stops through the runtime's ergo_unreachable. The call's value
+// (the bottom type: want, or none) is a zero no path reaches.
+func unreachable(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], reason dense.ID[syntax.Node], want int) int fails Refused {
+	let src = syntax.SourceOf(fb.p)
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
+	let file = fb.d.K.Files[fb.file].Name
+	let at = file[strings.LastIndex(file, "/")+1:file.Len()] + ":\(pos.Line):\(pos.Column)"
+	let head = "panic: unreachable at " + at + ": "
+	match syntax.ViewOf(fb.p.Tree, reason) {
+	case syntax.BasicLit:
+		let r = try lowerExpr(pb, fb, reason, mir.TString)
+		match constText(pb, fb, r) {
+		case option.Some as s:
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, head+s.Value), -1, -1))
+		case option.None:
+			try dynamicUnreachable(pb, fb, r, at, head)
+		}
+	case _:
+		let r = try exprTo(pb, fb, reason, mir.TString)
+		try dynamicUnreachable(pb, fb, r, at, head)
+	}
+	label(fb, newLabel(fb))
+	let t = if want >= 0 { want } else { mir.TUnit }
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OZero, d, -1, -1, -1))
+	d
+}
+
+// constText is the text of the string local r when the instruction that
+// made it is a constant (OStr), None otherwise.
+func constText(pb mut Pb, fb mut Fb, r int) option.Option[string] {
+	let mut i = fb.code.Len() - 1
+	for i >= 0 {
+		let c = fb.code[i]
+		if c.D == r {
+			if c.Op == mir.OStr {
+				return option.Some{Value: pb.strs[c.A]}
+			}
+			return option.None
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+func dynamicUnreachable(pb mut Pb, fb mut Fb, r int, at string, head string) fails Refused {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{r, constStr(pb, fb, at)}, S: "ergo_unreachable"})
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 }
