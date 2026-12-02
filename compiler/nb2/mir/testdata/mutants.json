@@ -60,6 +60,30 @@
       "killers": [
         "compiler/nb2/rc:law:CapacityIsOnePolicy"
       ]
+    },
+    {
+      "name": "mir-failswithin-ignores-failsets",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "FailsWithin",
+      "from": "\t\tif !slices.Contains(b.Variants, f) {\n",
+      "to": "\t\tif !slices.Contains(b.Variants, f) && false {\n",
+      "rule": "A function value moves to a function type only when its failures are within that type's failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-verify-closure-type-unchecked",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "if (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "to": "if false && (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "rule": "Verify refuses a function value whose type omits a failure of its function.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
     }
   ]
 }

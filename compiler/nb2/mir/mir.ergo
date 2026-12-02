@@ -10,6 +10,7 @@
 // mut, a local's updates) ride on the function.
 
 import option
+import slices
 import strings
 
 // Kind is what a type is.
@@ -527,6 +528,30 @@ func Grown(cap int, need int) int {
 		c = c + (c+3*256)/4
 	}
 	c
+}
+
+// FailsWithin is whether a function value of type from can be used as
+// one of type to: both function types of the same parameters and result,
+// every failure of from in to's failset (in any order). A call through
+// the value maps the failure by type (FailTag), so the value is moved as
+// it is.
+func FailsWithin(t Table, from int, to int) bool {
+	let a = t.Types[from]
+	let b = t.Types[to]
+	if a.Kind != KFunc || b.Kind != KFunc || a.Elem != b.Elem || a.Params.Len() != b.Params.Len() {
+		return false
+	}
+	for i, p in a.Params {
+		if p != b.Params[i] {
+			return false
+		}
+	}
+	for f in a.Variants {
+		if !slices.Contains(b.Variants, f) {
+			return false
+		}
+	}
+	true
 }
 
 // FailTag is the variant of the failure union u that holds a failure of
