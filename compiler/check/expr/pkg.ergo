@@ -93,6 +93,9 @@ type Pkg {
 	FunctionClaimIssues []types.ClaimIssue,
 	Roles               []types.Role,
 	Deps                []Dep,
+	// Lets is the types of the package's lets, in its pool, once an
+	// importer reads them (WithLetTypes); empty before.
+	Lets []LetType,
 	// Unions is the unions a call's inference may meet, the package's
 	// and its imports' (types.UnionsOf).
 	Unions infer.Unions,
@@ -614,7 +617,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	// union argument, not per declaration.
 	let unions = if parsed.Len() > 0 { types.UnionsOf(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) } else { infer.NoUnions() }
 	let facts = buildTypeFacts(s, parsed, kinds, ext, foreign, deps, roles, fns)
-	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy, facts: facts}
+	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Lets: []LetType{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy, facts: facts}
 }
 
 // Exported is k with only the tables an importer reads: file names

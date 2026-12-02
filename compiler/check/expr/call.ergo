@@ -1509,6 +1509,11 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 		return some(b.Value)
 	case option.None:
 	}
+	match importedLet(s, k, t, se.Sel) {
+	case option.Some[dense.ID[store.TKey]] as l:
+		return some(l.Value)
+	case option.None:
+	}
 	match expr(s, k, t, se.X, Free) {
 	case option.Some[dense.ID[store.TKey]] as xt:
 		let name = types.NameText(k.Parsed[t.file], se.Sel)

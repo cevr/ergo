@@ -54,6 +54,32 @@ func packageLets(k Pkg) ([]pkgLet, Map[int, int]) {
 	(out, at)
 }
 
+// LetType is a package let's name and its type, in its package's pool.
+type LetType { Name string, T dense.ID[store.TKey] }
+
+// WithLetTypes is k with Lets, the types of its package lets as Check
+// types them (a written type or the value's); a let it cannot type is
+// left out. An importer reads them (importedLet: conf.Total).
+func WithLetTypes(s mut store.Store, k Pkg) Pkg {
+	let mut t = newTyper(s, k, false)
+	let mut out = []LetType{}
+	for i in 0..t.lets.Len() {
+		packageLet(s, k, &t, i)
+		let l = t.lets[i]
+		let p = k.Parsed[l.file]
+		let names = syntax.VarSpecOf(p.Tree, l.spec).Names
+		for j in 0..syntax.Len(names) {
+			let x = syntax.Item(p.Tree, names, j)
+			match dense.Unpack(dense.Of(t.defs, pnode(k, l.file, x))) {
+			case option.Some[dense.ID[store.TKey]] as ty:
+				out = out.Append(LetType{Name: types.NameText(p, x), T: ty.Value})
+			case option.None:
+			}
+		}
+	}
+	Pkg{..k, Lets: out}
+}
+
 // packageLet types the package's let i once, outside any function: its
 // written type, or its value's. A let its own value uses (a cycle, which
 // the Go checker refuses) is left untyped.
