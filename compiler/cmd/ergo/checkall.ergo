@@ -1,6 +1,7 @@
 import compiler/cachekey
 import compiler/check/bind
 import compiler/check/modcheck
+import compiler/contentmap
 import compiler/driver
 import compiler/evict
 import compiler/fix
@@ -659,7 +660,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	}
 	if pkgs.Len() > 0 {
 		(*counts).Loaded = (*counts).Loaded + pkgs.Len()
-		let d = modcheck.Diagnose(pkgs, diagnose, workDir, stdDir, run.Workers, false)
+		let d = with context { modcheck.Expander: contentmap.Expanding } { modcheck.Diagnose(pkgs, diagnose, workDir, stdDir, run.Workers, false) }
 		for k, oi in slot {
 			if !diagnose[k] {
 				continue
@@ -1288,7 +1289,7 @@ func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 	let lintCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: lintOut, io.Stderr: io.NewRecorder() } {
 		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
 	}
-	let rep = with context { fs.Files: mem } {
+	let rep = with context { fs.Files: mem, modcheck.Expander: contentmap.Expanding } {
 		let store = driver.Discover("/ws", []string{}) catch {
 		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 			return ("failed: discover", false)

@@ -3,7 +3,6 @@ import compiler/check/diag
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/types
-import compiler/contentmap
 import compiler/driver
 import compiler/evict
 import compiler/gen
@@ -630,7 +629,7 @@ func loadLintWorkspace(
 					miss = miss.Append(imp)
 				}
 			}
-			let ds = modcheck.Diags(typed, contentmap.Expanded{Unit: units[uIdx], Srcs: allSrcs[uIdx], Orig: allSrcs[uIdx].Len(), Gen: []contentmap.GeneratedFileInfo{}, Diags: []contentmap.ContentDiagnostic{}}, miss, deps)
+			let ds = modcheck.Diags(typed, modcheck.Unexpanded(units[uIdx], allSrcs[uIdx]), miss, deps)
 			let mut lines = []syntax.Lines{}
 			for s in allSrcs[uIdx] {
 				lines = lines.Append(syntax.LinesOf(s))

@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/syntax
+import compiler/check/modcheck
 import fs
 import fstest
 import strings
@@ -50,12 +51,12 @@ test ExpandUnitIsDeterministicAndPointsAtTheDerive {
 	let m = testStd()
 	let (a, b) = with context { fs.Files: m } { (ExpandUnit(patternUnit(src), []string{src}, "/std"), ExpandUnit(patternUnit(src), []string{src}, "/std")) }
 	assert a.Diags.Len() == 0 && a.Gen.Len() == 1 && a.Orig == 1
-	assert a.Gen[0].File.Src == b.Gen[0].File.Src
-	assert strings.HasPrefix(a.Gen[0].File.Src, "type User { Name string }") && strings.Contains(a.Gen[0].File.Src, "func ParseUser(")
+	assert a.Gen[0].Source == b.Gen[0].Source
+	assert strings.HasPrefix(a.Gen[0].Source, "type User { Name string }") && strings.Contains(a.Gen[0].Source, "func ParseUser(")
 	assert a.Srcs[0].Len() == src.Len() && a.Unit.Files.Len() == 2 && strings.Contains(a.Srcs[0], "let _ = ")
 	let at = strings.Index(src, "\"Name\"") + 1
-	let (f, off, n, _) = RemapOf(a, 1, 12, 4, "S104", "gen")
+	let (f, off, n, _) = modcheck.RemapOf(a, 1, 12, 4, "S104", "gen")
 	assert f == 0 && off == at && n == 4
-	let (f0, off0, n0, m0) = RemapOf(a, 0, 7, 2, "S104", "own")
+	let (f0, off0, n0, m0) = modcheck.RemapOf(a, 0, 7, 2, "S104", "own")
 	assert f0 == 0 && off0 == 7 && n0 == 2 && m0 == "own"
 }
