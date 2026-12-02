@@ -1,4 +1,5 @@
 import compiler/check/load
+import compiler/nativert
 import compiler/nb2/fromcheck
 import option
 import slices
@@ -42,11 +43,25 @@ func CauseKey(why string) string {
 // Gap lowers every function of every non-prelude package in p alone
 // through fromcheck and tallies lowered functions and refusal causes.
 func Gap(p load.Program) Scoreboard {
+	GapWithExterns(p, "")
+}
+
+// GapWithExterns is Gap with std/native.externs text applied to fromcheck
+// when externsText is non-empty.
+func GapWithExterns(p load.Program, externsText string) Scoreboard {
 	let mut pb = fromcheck.NewPb(p, false)
+	let mut pkgErrs = []string{}
+	if externsText != "" {
+		let rows = fromcheck.Rows(externsText) catch {
+		case fromcheck.Refused as bad:
+			pkgErrs = pkgErrs.Append("externs: " + bad.Why)
+			[]nativert.Row{}
+		}
+		fromcheck.SetRows(&pb, rows)
+	}
 	let mut total = 0
 	let mut lowered = 0
 	let mut refusals = []Refusal{}
-	let mut pkgErrs = []string{}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
