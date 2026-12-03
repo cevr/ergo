@@ -64,6 +64,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
+	// A refined type's parse function has no body: parse.ergo makes one.
+	let parsed = try parseCall(pb, fb, n, to.Callee, argNodes)
+	if parsed >= 0 {
+		return parsed
+	}
 	let (pkg, fi) = try calleeOf(pb, fb, to.Callee)
 	let cd = try typedAt(pb, pkg)
 	let cf = cd.K.Fns[fi]
@@ -189,7 +194,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -369,6 +374,18 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	case option.Some as t:
 		unifyParams(s, ops[np], t.Value, &binds, &set)
 	case option.None:
+		// Only the call's type can bind a parameter its result alone
+		// names: a row of none in its place would be another type.
+		let mut inResult = []bool{}
+		for _ in 0..tparams {
+			inResult = inResult.Append(false)
+		}
+		markParams(s, ops[np], &inResult)
+		for i, ok in set {
+			if !ok && inResult[i] {
+				fail refuse("untyped: the checker left a generic call untyped whose result alone binds its type parameter \(i)")
+			}
+		}
 	}
 	// A row variable no type binds (a row of the block's signature: the
 	// checker types no trailing block) is the row the block itself shows:
@@ -452,6 +469,20 @@ func unifyParams(s store.Store, p dense.ID[store.TKey], t dense.ID[store.TKey], 
 
 // rowParam is whether Param(i) stands alone in a fails or needs row of
 // the signature ops or of a function type among its parameters.
+// markParams marks in seen each type parameter t names.
+func markParams(s store.Store, t dense.ID[store.TKey], seen mut []bool) {
+	if store.KindOfType(s, t) == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i < (*seen).Len() {
+			(*seen)[i] = true
+		}
+		return
+	}
+	for o in store.OperandsOf(s, t) {
+		markParams(s, o, seen)
+	}
+}
+
 func rowParam(s store.Store, ops []dense.ID[store.TKey], i int) bool {
 	inRow(s, ops, i, false) || inRow(s, ops, i, true)
 }

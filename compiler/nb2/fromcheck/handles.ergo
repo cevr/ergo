@@ -44,6 +44,9 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	if ht.Name == "queue.Queue" || ht.Name == "queue.OpenQueue" {
 		return try queueMethod(pb, fb, n, ce, h, rt, name)
 	}
+	if ht.Name == "tasks.Set" || ht.Name == "prelude.Task" {
+		return try taskMethod(pb, fb, n, ce, h, rt, name)
+	}
 	refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
 }
 
