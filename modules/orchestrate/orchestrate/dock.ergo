@@ -28,6 +28,7 @@ type DockRow {
 
 // DockInput lists the dock's rows, optionally of one repo and run.
 type DockInput {
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
 	Run  json.Optional[string],
 }
@@ -128,8 +129,9 @@ func dockStatus(state State, s Session) string {
 }
 
 // Dock reads the dock's rows from the store's state: what is left over now first (of the repo and run asked, and the things of none), then DockRows.
-func Dock(s Service, req DockInput) []DockRow fails InvalidInput | StoreFailed {
-	let repo = try optTextFilter("repo", req.Repo)
+func Dock(s Service, req DockInput) []DockRow fails InvalidInput | NoProject | StoreFailed {
+	let _ = try optTextFilter("repo", req.Repo)
+	let repo = try readProject(s, req.Repo)
 	let run = try optTextFilter("run", req.Run)
 	let state = try s.store.Snapshot()
 	let now = try unixAt(s.clock.Now().Format(time.RFC3339))

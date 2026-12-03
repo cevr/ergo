@@ -110,7 +110,7 @@ func decideRecordStart(c RecordStart, actor string, at string) []Event fails Inv
 }
 
 // StartRecord executes RecordStart and returns the start's routing fact.
-func StartRecord(s Service, req StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func StartRecord(s Service, req StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let outcome = match ParseStartOutcome(req.Outcome) {
 	case option.Some[StartOutcome] as o:
 		o.Value
@@ -118,7 +118,7 @@ func StartRecord(s Service, req StartRecordInput) Start fails NotFound | Already
 		return InvalidInput{Field: "outcome", Why: "must be started, held, denied or lowered"}
 	}
 	let cmd = RecordStart{CallID: req.CallID, Session: req.Session, Child: json.OptionOf(req.Child), Agent: req.Agent, Asked: json.OptionOf(req.Asked), Model: json.OptionOf(req.Model), Outcome: outcome, Why: json.OptionOf(req.Why), Until: json.OptionOf(req.Until)}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {
 		match ev {
 		case StartRecorded as e:

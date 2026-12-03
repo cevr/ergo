@@ -166,7 +166,8 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 			out = out.Append(RunHeadUpdated{Repo: c.Repo, Run: c.Run, Head: c.ExpectedHead, UpdatedAt: env.At})
 		}
 		let until = time.Unix(now+int64(c.LifetimeSeconds), 0).Format(time.RFC3339)
-		out.Append(LandingLeaseTaken{LandingLease{Repo: c.Repo, Run: c.Run, Actor: env.Actor, BaseHead: c.ExpectedHead, Since: env.At, Until: until}})
+		let taken = try beginLandingHeads(state, c.Repo, c.Heads, c.LandingNumber, env)
+		out.Append(LandingLeaseTaken{LandingLease{Repo: c.Repo, Run: c.Run, Actor: env.Actor, BaseHead: c.ExpectedHead, Since: env.At, Until: until}}).Concat(taken)
 	case EndLanding as c:
 		try requireText("repo", c.Repo)
 		try requireText("run", c.Run)
@@ -225,6 +226,14 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireOptionalWire("session", c.Session)
 		try requireMeta("meta", c.Meta)
 		try requireRefs("refs", c.Refs)
+		let repo = try requireRepo(c.Repo)
+		match state.Queue.Get(c.Key) {
+		case option.Some[QueueItem] as held:
+			if held.Value.Repo != c.Repo && held.Value.Repo != json.Absent {
+				return AlreadyExists{Kind: "queue", ID: c.Key + " (project " + optionalOr(held.Value.Repo, "") + ", not " + repo + ")"}
+			}
+		case option.None:
+		}
 		[]Event{QueueUpserted{
 			QueueItem{
 				Key:       c.Key,
@@ -237,6 +246,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Session:   c.Session,
 				Meta:      c.Meta,
 				Refs:      c.Refs,
+				Repo:      c.Repo,
 			},
 		}}
 	case RemoveQueueItem as c:
@@ -253,6 +263,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireOptionalWire("target", c.Target)
 		try requireMeta("meta", c.Meta)
 		try requireRefs("refs", c.Refs)
+		let _ = try requireRepo(c.Repo)
 		let id = match c.ID {
 		case option.Some[int] as explicit:
 			if explicit.Value < state.NextQuestionID {
@@ -279,6 +290,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Target:         c.Target,
 				Meta:           c.Meta,
 				Refs:           c.Refs,
+				Repo:           c.Repo,
 			},
 		}}
 	case AnswerQuestion as c:
@@ -485,6 +497,14 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try decideReportLane(state, c, env)
 	case MarkLaneLanded as c:
 		try decideMarkLaneLanded(state, c, env)
+	case SetProject as c:
+		try decideSetProject(state, c)
+	case PutDocument as c:
+		try decidePutDocument(state, c, env)
+	case QueueHead as c:
+		try decideQueueHead(state, c, env)
+	case SetQueuedHead as c:
+		try decideSetQueuedHead(state, c, env)
 	}
 }
 
@@ -645,7 +665,7 @@ func scopeCommand(state State, env Envelope) State {
 	case RecordResult as c:
 		scopeUnit(state, out, c.Unit, option.None)
 	case BeginLanding as c:
-		scopeRun(state, out, c.Repo, c.Run)
+		scopeQueuedHeads(state, scopeRun(state, out, c.Repo, c.Run), c.Repo)
 	case EndLanding as c:
 		scopeRun(state, out, c.Repo, c.Run)
 	case AddCommitment as c:
@@ -759,6 +779,24 @@ func scopeCommand(state State, env Envelope) State {
 		scopeHandBack(state, out, c.Key)
 	case RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded:
 		out
+	case SetProject as c:
+		let mut ps = out.Projects
+		for k, p in state.Projects {
+			ps = ps.Put(k, p)
+		}
+		let _ = c
+		State{..out, Projects: ps}
+	case PutDocument as c:
+		match state.Documents.Get(c.Key) {
+		case option.Some[[]DocRevision] as r:
+			State{..out, Documents: out.Documents.Put(c.Key, r.Value)}
+		case option.None:
+			out
+		}
+	case QueueHead as c:
+		scopeQueuedHeads(state, out, c.Repo)
+	case SetQueuedHead as c:
+		scopeQueuedHeads(state, out, c.Repo)
 	}
 }
 
@@ -1029,7 +1067,7 @@ law LandNeedsTheAcceptedHead(tag int, landSame bool, laterRed bool) {
 		return false
 	}
 	s = lawStep(s, "accept", AcceptUnit{Unit: key, Head: "h1"}) catch { case _: return false }
-	s = lawStep(s, "lease", BeginLanding{Repo: "repo", Run: "law", ExpectedHead: "main", LifetimeSeconds: 600}) catch {
+	s = lawStep(s, "lease", BeginLanding{Repo: "repo", Run: "law", ExpectedHead: "main", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}) catch {
 	case _:
 		return false
 	}
@@ -1156,7 +1194,7 @@ law CommitmentLandedMonotone(tag int) {
 // QueueUpsertRemoveRoundTrip verifies that upserting a queue item makes it listable with exact fields and removing it deletes it cleanly.
 law QueueUpsertRemoveRoundTrip(tag int, priority int) {
 	let key = "qk-\(tag)"
-	let s1 = lawStep(EmptyState(), "qu", UpsertQueueItem{Key: key, Priority: priority, Title: "Item \(tag)", Body: "details", Status: "open", Tags: []string{"orch", "v1"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+	let s1 = lawStep(EmptyState(), "qu", UpsertQueueItem{Key: key, Priority: priority, Title: "Item \(tag)", Body: "details", Status: "open", Tags: []string{"orch", "v1"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}) catch {
 	case _:
 		return false
 	}
@@ -1169,11 +1207,11 @@ law QueueUpsertRemoveRoundTrip(tag int, priority int) {
 
 // QuestionAnsweredOnce verifies that questions receive monotonic IDs and can be answered or withdrawn at most once.
 law QuestionAnsweredOnce(tag int, withdraw bool) {
-	let mut s = lawStep(EmptyState(), "qa1-\(tag)", AskQuestion{ID: option.None, Prompt: "Ship now?", Assumption: "wait for gate", ConcreteAction: "reply yes or no", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+	let mut s = lawStep(EmptyState(), "qa1-\(tag)", AskQuestion{ID: option.None, Prompt: "Ship now?", Assumption: "wait for gate", ConcreteAction: "reply yes or no", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}) catch {
 	case _:
 		return false
 	}
-	s = lawStep(s, "qa2-\(tag)", AskQuestion{ID: option.None, Prompt: "Second?", Assumption: "default", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+	s = lawStep(s, "qa2-\(tag)", AskQuestion{ID: option.None, Prompt: "Second?", Assumption: "default", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}) catch {
 	case _:
 		return false
 	}
@@ -1275,7 +1313,7 @@ law ImportPlanSetsOnlyAnEmptyRunHead(tag int, landedFirst bool) {
 	let mut want = "aabbccdd"
 	if landedFirst {
 		want = "h-\(tag)"
-		s = lawApply(s, lawEnv("begin-\(tag)", "law", 0, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: want, LifetimeSeconds: 600}))
+		s = lawApply(s, lawEnv("begin-\(tag)", "law", 0, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: want, LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}))
 	}
 	let after = lawApply(s, lawEnv("imp-\(tag)", "law", 1, IngestPlan{Repo: "repo", Run: "run", Text: plan}))
 	RunHead(after, "repo", "run") == option.Some[string]{want}
@@ -1361,7 +1399,7 @@ law LaneHeldAtMostOneLive(steps []int) {
 			case option.None:
 				"h0"
 			}
-			s = lawApply(s, lawEnv("lb-\(i)", owner, i, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: head, LifetimeSeconds: 60}))
+			s = lawApply(s, lawEnv("lb-\(i)", owner, i, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: head, LifetimeSeconds: 60, Heads: json.Absent, LandingNumber: json.Absent}))
 			s = lawApply(s, lawEnv("land-\(i)", owner, i, LandUnit{Unit: target, Head: "h"}))
 			s = lawApply(s, lawEnv("le-\(i)", owner, i, EndLanding{Repo: "repo", Run: "run", NewHead: head}))
 		case _:
@@ -1430,7 +1468,7 @@ func leaseStep(s State, actor string, view string, act int, step int, clock int,
 	let unit = if actor == "a" { uA } else { uB }
 	match act {
 	case 0:
-		lawEnv("lb-\(step)", actor, clock, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: view, LifetimeSeconds: 600})
+		lawEnv("lb-\(step)", actor, clock, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: view, LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent})
 	case 1:
 		lawEnv("le-\(step)", actor, clock, EndLanding{Repo: "repo", Run: "run", NewHead: "h-\(step)-\(actor)"})
 	case _:
