@@ -696,7 +696,7 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 	if op == OBranch && tyOf(f, x.A) != TBool {
 		errs = errs.Append("\(f.Name): branch on a local of type \(tyOf(f, x.A)) at \(i)")
 	}
-	if op == OMove && tyOf(f, x.A) != tyOf(f, x.D) && !(tyOf(f, x.A) >= 0 && tyOf(f, x.D) >= 0 && (FailsWithin(p.Types, tyOf(f, x.A), tyOf(f, x.D)) || SameHandle(p.Types, tyOf(f, x.A), tyOf(f, x.D)))) {
+	if op == OMove && tyOf(f, x.A) != tyOf(f, x.D) && !(tyOf(f, x.A) >= 0 && tyOf(f, x.D) >= 0 && FailsWithin(p.Types, tyOf(f, x.A), tyOf(f, x.D))) {
 		errs = errs.Append("\(f.Name): move of type \(tyOf(f, x.A)) into type \(tyOf(f, x.D)) at \(i)")
 	}
 	if op == ORet && x.A >= 0 && tyOf(f, x.A) != f.Result {
