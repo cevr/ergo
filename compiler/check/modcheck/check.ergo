@@ -623,6 +623,63 @@ law ReachedTypesCheckAsDeclared(n int) {
 	r.Checked && r.Diagnostics.Len() == 0
 }
 
+// PatternBoundArgumentsInfer: a local a match arm binds from an
+// imported generic union (case opt.Some{Value: d}, case opt.Some as s with
+// s.Value), passed to an imported generic function, records the call's
+// instance, as it does for a parameter written with the same type.
+law PatternBoundArgumentsInfer(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/opt", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/opt/opt.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype ID[T] { n int }\n\nfunc Index[T](d ID[T]) int { d.n }\n",
+		"import sample/opt\n\ntype Decl { n int }\n\nfunc Q(o opt.Opt[opt.ID[Decl]]) int {\n\tmatch o {\n\tcase opt.Some{Value: d}:\n\t\topt.Index(d) + \(n % 3)\n\tcase opt.None:\n\t\t0\n\t}\n}\n\nfunc R(o opt.Opt[opt.ID[Decl]]) int {\n\tmatch o {\n\tcase opt.Some as s:\n\t\topt.Index(s.Value)\n\tcase opt.None:\n\t\t0\n\t}\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// Each opt.Index call has its instance.
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Insts {
+					found = found || e.Call == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 2
+}
+
 // ImportedLetsAreTyped: an import's package let read in a package let
 // or a function (conf.Total * 2 + len(conf.Table)) is typed, and so is
 // each expression built on it.
