@@ -3,6 +3,7 @@
 // PatchIsOneFrame reads: a seed picks a tree of rows and columns, with
 // gaps and padding of any number of points, over every kind of control.
 
+import bits
 import io
 import machines
 import option
@@ -86,7 +87,7 @@ func SampleMachine(seed int) machines.Machine[Sample, int, int] {
 // SampleView shows a count, a "more" button that adds a row of a text
 // and a button, the rows, and the seed's tree.
 func SampleView(f mut ui.Frame[int], s Sample) {
-	let mut r = rand.SplitMix(uint64(s.Seed))
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(s.Seed)))
 	let (tree, _) = pieces(&r, 0, 0)
 	ui.Column(f, ui.Plain()) {
 		ui.Text(f, "taps \(s.Taps)")

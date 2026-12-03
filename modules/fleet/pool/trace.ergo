@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/infra
@@ -165,7 +166,7 @@ func Trace(seed int) []string fails objstore.Unavailable {
 	let rs = runners.NewRunners()
 	let clock = time.NewManual(0)
 	with context { owner.Ownership: bucket.New(store), infra.Runner: rs, time.Clock: clock } {
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let mut w = try newWalk(store, rs, clock)
 		let mut was = false
 		let mut out = []string{}

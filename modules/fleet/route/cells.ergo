@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/fleet/owner
 import option
 import rand
@@ -101,7 +102,7 @@ func Lost(c Cells, cell owner.Cell) Cells {
 // and then reaches the handle of that epoch; at most MaxOpenCells are
 // open (the least recently used closes), each cell once.
 law NoWriteReachesASupersededEpoch(seed int) {
-	let r = rand.Seeded(uint64(seed))
+	let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 	let names = []owner.Cell{"u", "v", "w", "x", "y", "z"}
 	let mut c = NewCells()
 	let mut latest = Map[owner.Cell, int]{}

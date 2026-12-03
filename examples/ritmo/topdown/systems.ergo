@@ -3,6 +3,7 @@
 // signature is its access: no system needs Random or a clock, so none
 // can read one (ritmo's lint rules, checked here by the rows).
 
+import bits
 import machines
 import option
 import rand
@@ -263,7 +264,7 @@ func Play(inputs []Controls) []World {
 
 // Run is the worlds of 400 ticks of fuzzed input from seed.
 func Run(seed int) []World {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		Play(Fuzz(400))
 	}
 }

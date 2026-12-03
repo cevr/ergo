@@ -2856,6 +2856,13 @@ func (c *checker) funcSigLocked(f *Func) *Signature {
 	sig.TParams = tparams
 	f.Sig = sig
 	f.state = 2
+	if intBitsDirective(d.Doc) {
+		if intBitsSig(sig) {
+			f.IntBits = true
+		} else {
+			c.errorf(d.Name, CodeType, "ergo:builtin intbits declares a same-width sign change: the function takes one integer and gives the integer of the same width and the other sign, such as func Unsigned32(x int32) uint32 (types.md, Conversions 6)")
+		}
+	}
 	markSlotParams(sig)
 	c.closeTakes(f)
 	if c.pkg.Host() && d.Extern != nil {

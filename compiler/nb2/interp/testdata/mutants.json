@@ -270,8 +270,8 @@
       "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
       "file": "compiler/nb2/interp/floatbits.ergo",
       "decl": "float64FromBits",
-      "from": "math.Float64frombits(uint64(n))",
-      "to": "math.Float64frombits(uint64(n) ^ uint64(1))",
+      "from": "math.Float64frombits(bits.Unsigned64(int64(n)))",
+      "to": "math.Float64frombits(bits.Unsigned64(int64(n)) ^ uint64(1))",
       "rule": "The interpreter's ergo_std_float64_frombits is Go's math.Float64frombits, bit for bit.",
       "killers": [
         "command:nb2laws-math"
@@ -282,8 +282,8 @@
       "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
       "file": "compiler/nb2/interp/floatbits.ergo",
       "decl": "float64Bits",
-      "from": "int(math.Float64bits(f))",
-      "to": "int(math.Float64bits(f) ^ uint64(1))",
+      "from": "int(bits.Signed64(math.Float64bits(f)))",
+      "to": "int(bits.Signed64(math.Float64bits(f) ^ uint64(1)))",
       "rule": "The interpreter's ergo_std_float64_bits is Go's math.Float64bits, bit for bit.",
       "killers": [
         "command:nb2laws-math"

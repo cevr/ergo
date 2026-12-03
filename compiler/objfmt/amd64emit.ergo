@@ -1,3 +1,6 @@
+import bits
+import option
+
 // Amd64Asm's Emitter forms. Each form that names an existing encoder
 // (MovRR, MovImm64, AddRR, LoadMem, Jcc, CallSym, Prologue, …) is that
 // encoder, so its bytes are the ones the lowering already emits; the
@@ -13,12 +16,16 @@ func x64Ok(a mut Amd64Asm, op string, field string, r uint8) bool {
 	true
 }
 
-func x64Fits(a mut Amd64Asm, op string, field string, v int) bool {
-	if v < -2147483648 || v > 2147483647 {
+// x64Disp32 is v as a 32-bit displacement or immediate, or none when v
+// takes more bits (a recorded Unencodable). The fit test is the narrowing:
+// v's low 32 bits read signed, kept when they are v.
+func x64Disp32(a mut Amd64Asm, op string, field string, v int) option.Option[int32] {
+	let n = bits.Signed32(uint32(v & 0xffffffff))
+	if int(n) != v {
 		a.Refused = a.Refused.Append(Unencodable{Op: op, Field: field, Value: v})
-		return false
+		return option.None
 	}
-	true
+	option.Some[int32]{Value: n}
 }
 
 func x64Refuse(a mut Amd64Asm, op string, field string, v int) {
@@ -83,17 +90,25 @@ func MoveImm(a mut Amd64Asm, dst uint8, v uint64) {
 }
 
 func Load(a mut Amd64Asm, dst uint8, base uint8, disp int, width int, signed bool) {
-	if !a.x64Ok("Load", "dst", dst) || !a.x64Ok("Load", "base", base) || !a.x64Fits("Load", "disp", disp) {
+	if !a.x64Ok("Load", "dst", dst) || !a.x64Ok("Load", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("Load", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
 		return
 	}
 	if width == 8 {
-		a.LoadMem(dst, base, disp)
+		emitRex(&a.Code, true, dst, uint8(0), base)
+		a.Code.U8(uint32(0x8B))
+		emitMemDisp32(&a.Code, dst, base, d)
 		return
 	}
 	if width == 4 {
 		emitRex(&a.Code, signed, dst, uint8(0), base)
 		a.Code.U8(if signed { uint32(0x63) } else { uint32(0x8B) })
-		emitMemDisp32(&a.Code, dst, base, disp)
+		emitMemDisp32(&a.Code, dst, base, d)
 		return
 	}
 	if width != 1 && width != 2 {
@@ -103,15 +118,23 @@ func Load(a mut Amd64Asm, dst uint8, base uint8, disp int, width int, signed boo
 	emitRex(&a.Code, true, dst, uint8(0), base)
 	a.Code.U8(uint32(0x0F))
 	a.Code.U8(if width == 1 { if signed { uint32(0xBE) } else { uint32(0xB6) } } else { if signed { uint32(0xBF) } else { uint32(0xB7) } })
-	emitMemDisp32(&a.Code, dst, base, disp)
+	emitMemDisp32(&a.Code, dst, base, d)
 }
 
 func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
-	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) || !a.x64Fits("Store", "disp", disp) {
+	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("Store", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
 		return
 	}
 	if width == 8 {
-		a.StoreMem(src, base, disp)
+		emitRex(&a.Code, true, src, uint8(0), base)
+		a.Code.U8(uint32(0x89))
+		emitMemDisp32(&a.Code, src, base, d)
 		return
 	}
 	if width == 1 {
@@ -120,7 +143,7 @@ func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
 			a.Code.U8(rex)
 		}
 		a.Code.U8(uint32(0x88))
-		emitMemDisp32(&a.Code, src, base, disp)
+		emitMemDisp32(&a.Code, src, base, d)
 		return
 	}
 	if width != 2 && width != 4 {
@@ -132,7 +155,7 @@ func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
 	}
 	emitRex(&a.Code, false, src, uint8(0), base)
 	a.Code.U8(uint32(0x89))
-	emitMemDisp32(&a.Code, src, base, disp)
+	emitMemDisp32(&a.Code, src, base, d)
 }
 
 func LoadIndex(a mut Amd64Asm, dst uint8, base uint8, idx uint8, width int) {
@@ -167,7 +190,13 @@ func LoadIndex(a mut Amd64Asm, dst uint8, base uint8, idx uint8, width int) {
 // MOV reg, [...]) or reg to it (store: MOV [...], reg), disp a 32-bit
 // displacement.
 func WordAtIndex(a mut Amd64Asm, store bool, reg uint8, base uint8, idx uint8, disp int) {
-	if !a.x64Ok("WordAtIndex", "reg", reg) || !a.x64Ok("WordAtIndex", "base", base) || !a.x64Ok("WordAtIndex", "idx", idx) || !a.x64Fits("WordAtIndex", "disp", disp) {
+	if !a.x64Ok("WordAtIndex", "reg", reg) || !a.x64Ok("WordAtIndex", "base", base) || !a.x64Ok("WordAtIndex", "idx", idx) {
+		return
+	}
+	let d = match a.x64Disp32("WordAtIndex", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
 		return
 	}
 	if idx == X64Rsp {
@@ -178,16 +207,22 @@ func WordAtIndex(a mut Amd64Asm, store bool, reg uint8, base uint8, idx uint8, d
 	a.Code.U8(if store { uint32(0x89) } else { uint32(0x8B) })
 	emitModRM(&a.Code, uint32(2), reg, uint8(4))
 	a.Code.U8((uint32(3) << uint32(6)) | ((uint32(idx) & uint32(7)) << uint32(3)) | (uint32(base) & uint32(7)))
-	a.Code.U32(uint32(disp))
+	a.Code.U32(bits.Unsigned32(d))
 }
 
 func AddrOf(a mut Amd64Asm, dst uint8, base uint8, disp int) {
-	if !a.x64Ok("AddrOf", "dst", dst) || !a.x64Ok("AddrOf", "base", base) || !a.x64Fits("AddrOf", "disp", disp) {
+	if !a.x64Ok("AddrOf", "dst", dst) || !a.x64Ok("AddrOf", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("AddrOf", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
 		return
 	}
 	emitRex(&a.Code, true, dst, uint8(0), base)
 	a.Code.U8(uint32(0x8D))
-	emitMemDisp32(&a.Code, dst, base, disp)
+	emitMemDisp32(&a.Code, dst, base, d)
 }
 
 func AddrSym(a mut Amd64Asm, dst uint8, sym uint32, addend uint64) {
@@ -218,13 +253,19 @@ func Arith(a mut Amd64Asm, op int, dst uint8, src uint8) {
 }
 
 func ArithImm(a mut Amd64Asm, op int, dst uint8, imm int) {
-	if !a.x64Ok("ArithImm", "dst", dst) || !a.x64Fits("ArithImm", "imm", imm) {
+	if !a.x64Ok("ArithImm", "dst", dst) {
+		return
+	}
+	let n = match a.x64Disp32("ArithImm", "imm", imm) {
+	case option.Some as s:
+		s.Value
+	case option.None:
 		return
 	}
 	if op == ArithAdd {
-		a.AddImm32(dst, imm)
+		emitAluImm32(a, uint8(0), dst, n)
 	} else if op == ArithSub {
-		a.SubImm32(dst, imm)
+		emitAluImm32(a, uint8(5), dst, n)
 	} else {
 		a.x64Refuse("ArithImm", "op", op)
 	}
@@ -341,8 +382,12 @@ func Compare(a mut Amd64Asm, lhs uint8, rhs uint8) {
 }
 
 func CompareImm(a mut Amd64Asm, lhs uint8, imm int) {
-	if a.x64Ok("CompareImm", "lhs", lhs) && a.x64Fits("CompareImm", "imm", imm) {
-		a.CmpImm32(lhs, imm)
+	if a.x64Ok("CompareImm", "lhs", lhs) {
+		match a.x64Disp32("CompareImm", "imm", imm) {
+		case option.Some as n:
+			emitAluImm32(a, uint8(7), lhs, n.Value)
+		case option.None:
+		}
 	}
 }
 
@@ -433,8 +478,18 @@ func x64Scalar(double bool) uint32 { if double { uint32(0xF2) } else { uint32(0x
 // x64SseMem is x64Sse with its rm operand the memory at base + disp
 // (disp32), or, when sym >= 0, the RIP-relative word of symbol sym.
 func x64SseMem(a mut Amd64Asm, op string, pfx uint32, code []uint32, reg uint8, base uint8, disp int, sym int) {
-	if !a.x64Ok(op, "reg", reg) || sym < 0 && (!a.x64Ok(op, "base", base) || !a.x64Fits(op, "disp", disp)) {
+	if !a.x64Ok(op, "reg", reg) || sym < 0 && !a.x64Ok(op, "base", base) {
 		return
+	}
+	let d = if sym >= 0 {
+		int32(0)
+	} else {
+		match a.x64Disp32(op, "disp", disp) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			return
+		}
 	}
 	a.Code.U8(pfx)
 	let rb = if sym >= 0 { uint32(0) } else { (uint32(base) >> uint32(3)) & uint32(1) }
@@ -448,7 +503,7 @@ func x64SseMem(a mut Amd64Asm, op string, pfx uint32, code []uint32, reg uint8, 
 		a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocPCRel32, Sym: uint32(sym), Addend: uint64(0)})
 		a.Code.U32(uint32(0))
 	} else {
-		emitMemDisp32(&a.Code, reg, base, disp)
+		emitMemDisp32(&a.Code, reg, base, d)
 	}
 }
 

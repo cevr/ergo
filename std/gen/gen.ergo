@@ -7,6 +7,7 @@
 // on it. Prior art: Hypothesis and Go rapid shrink the choice sequence,
 // not the value; Hegel draws inside the test body.
 
+import bits
 import slices
 import strings
 import sync
@@ -196,8 +197,8 @@ func IntIn(lo int, hi int) int needs Draws {
 		return lo
 	}
 	let o = if lo > 0 { lo } else if hi < 0 { hi } else { 0 }
-	let k = Draws.Draw(uint64(hi) - uint64(lo) + uint64(1))
-	ranked(o, uint64(hi)-uint64(o), uint64(o)-uint64(lo), k)
+	let k = Draws.Draw(wordOf(hi) - wordOf(lo) + uint64(1))
+	ranked(o, wordOf(hi)-wordOf(o), wordOf(o)-wordOf(lo), k)
 }
 
 // ranked is the k-th value from o by distance, with up values above o
@@ -210,16 +211,22 @@ func ranked(o int, up uint64, down uint64, k uint64) int {
 			return o
 		}
 		if k%uint64(2) == uint64(1) {
-			return int(uint64(o) + step)
+			return intOf(wordOf(o) + step)
 		}
-		return int(uint64(o) - step)
+		return intOf(wordOf(o) - step)
 	}
 	let rest = k - m - m
 	if up > down {
-		return int(uint64(o) + m + rest)
+		return intOf(wordOf(o) + m + rest)
 	}
-	int(uint64(o) - m - rest)
+	intOf(wordOf(o) - m - rest)
 }
+
+// wordOf is x's bits as a uint64, and intOf the int of a word's bits: the
+// distances of a range of ints are taken mod 2^64.
+func wordOf(x int) uint64 { bits.Unsigned64(int64(x)) }
+
+func intOf(w uint64) int { int(bits.Signed64(w)) }
 
 // OneOf is a drawn element of xs; the first is the simplest. An empty xs
 // is a defect.
@@ -316,8 +323,8 @@ law IntInRanksByDistance(lo int8, width uint8) {
 	let mut seen = []int{}
 	let o = if l > 0 { l } else if h < 0 { h } else { 0 }
 	for k in 0..(h - l + 1) {
-		let v = Replay(Tape{Size: 0, Draws: []uint64{uint64(k)}}, func() bool fails Rejected needs Draws { IntIn(l, h) == ranked(o, uint64(h)-uint64(o), uint64(o)-uint64(l), uint64(k)) }).Fails
-		let x = ranked(o, uint64(h)-uint64(o), uint64(o)-uint64(l), uint64(k))
+		let v = Replay(Tape{Size: 0, Draws: []uint64{uint64(k)}}, func() bool fails Rejected needs Draws { IntIn(l, h) == ranked(o, wordOf(h)-wordOf(o), wordOf(o)-wordOf(l), uint64(k)) }).Fails
+		let x = ranked(o, wordOf(h)-wordOf(o), wordOf(o)-wordOf(l), uint64(k))
 		let d = if x > o { x - o } else { o - x }
 		ok = ok && !v && x >= l && x <= h && d >= prev && !slices.Contains(seen, x)
 		seen = seen.Append(x)
