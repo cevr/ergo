@@ -172,6 +172,8 @@ github.com/cevr/ergo/runtime/v1.OSHomeDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSCacheDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
+github.com/cevr/ergo/runtime/v1.TimeTruncate	time.RoundAndTruncateAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
@@ -185,6 +187,8 @@ github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
 github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
+github.com/cevr/ergo/runtime/v1.TimeHostNow	time.HostClocksMoveForward	ergo_time_host_now
+github.com/cevr/ergo/runtime/v1.TimeHostMono	time.HostClocksMoveForward	ergo_time_host_mono
 github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
 github.com/cevr/ergo/runtime/v1.OSHasEnv	os.EnvironAgreesWithGo	ergo_os_has_env
 github.com/cevr/ergo/runtime/v1.OSGetenv	os.EnvironAgreesWithGo	ergo_os_getenv

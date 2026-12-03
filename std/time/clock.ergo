@@ -103,6 +103,17 @@ extern go github.com/cevr/ergo/runtime/v1.TimeHostNow func hostNow() Reading
 
 extern go github.com/cevr/ergo/runtime/v1.TimeHostMono func hostMono() int64
 
+// HostClocksMoveForward: reads of the host's clocks give a wall
+// nanosecond within its second and a monotonic reading that never falls,
+// between two reads as within one (hostNow's and hostMono's law: the host
+// clock has no value to agree with, only these relations).
+law HostClocksMoveForward() {
+	let a = hostNow()
+	let m = hostMono()
+	let b = hostNow()
+	a.Mono <= m && m <= b.Mono && a.Nsec >= int64(0) && a.Nsec < int64(1000000000) && b.Nsec >= int64(0) && b.Nsec < int64(1000000000)
+}
+
 // Manual is a test provider of both Clock and Scheduler (Effect TestClock,
 // Go testing/synctest): its time moves only when Advance moves it, and a
 // Sleep returns when Advance reaches its deadline. Every copy of a Manual

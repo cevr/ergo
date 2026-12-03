@@ -1,0 +1,57 @@
+{
+  "about": "Mutants of std time, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "time-round-half-down",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "roundBody",
+      "from": "\tif uint64(r)+uint64(r) < uint64(dd) {\n",
+      "to": "\tif uint64(r)+uint64(r) <= uint64(dd) {\n",
+      "rule": "Round takes halfway values up, as Go's t.Round.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "time-div-negative-remainder-kept",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "divRem",
+      "from": "\tif neg && r != 0 {\n\t\tr = d - r\n\t}\n",
+      "to": "",
+      "rule": "Before the zero time the remainder is d - r of the instant's absolute value, as Go's div.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "time-div-general-carry-dropped",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "rem128",
+      "from": "\tu0 = u0 + nsec\n\tif u0 < u0x {\n\t\tu1 = u1 + 1\n\t}\n",
+      "to": "\tu0 = u0 + nsec\n",
+      "rule": "The 128-bit nanosecond count carries from its low word, as Go's div's general case.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "time-add-no-saturation",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "addNanos",
+      "from": "if (sum > ext) == (dsec > 0) { sum } else if dsec > 0 { maxInt64 } else { -maxInt64 }",
+      "to": "sum",
+      "rule": "t.Add saturates Go's internal seconds at the ends of the range.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

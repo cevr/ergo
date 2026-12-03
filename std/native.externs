@@ -154,6 +154,8 @@ github.com/cevr/ergo/runtime/v1.OSHomeDir	os	homeDirBody
 github.com/cevr/ergo/runtime/v1.OSCacheDir	os	cacheDirBody
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
 github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
+github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
+github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
 strings.Index	c	ergo_std_find_substring	string,string	int
 strings.Count	c	ergo_std_count_substring	string,string	int
 math/bits.OnesCount64	c	ergo_std_ones_count64	uint64	int
@@ -191,6 +193,8 @@ github.com/cevr/ergo/runtime/v1.OSEnvEntries	c	ergo_os_env_entries		[]string
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	c	ergo_os_getcwd		string,int
 github.com/cevr/ergo/runtime/v1.OSPid	c	ergo_os_getpid		int
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
+github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
+github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	c	ergo_io_stdin_is_terminal		bool
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	c	ergo_io_is_terminal		bool

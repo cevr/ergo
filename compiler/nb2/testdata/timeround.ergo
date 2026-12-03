@@ -1,0 +1,24 @@
+// timeround: std time's Round and Truncate on the native route (wf10
+// NB2-FRONT-POLY r4: their Ergo bodies, Go's div): instants on both sides
+// of 1970 and near the ends of the range, against a divisor of a second,
+// whole seconds, a duration of neither kind, a halfway instant, zero and
+// a negative duration.
+import strings
+import time
+
+func show(t time.Time) string { "\(t.UnixSeconds()).\(t.Nanosecond())" }
+
+func Main(argc int) string {
+	let a = int64(argc)
+	let ds = []duration{duration(250000000 * a), duration(a * 3600000000000), duration(a * 7000000001), duration(a * 1500000000), duration(int64(0)), duration(-a), duration(a * 86400000000000)}
+	let ts = []time.Time{time.Unix(1700000000*a, 123456789), time.Unix(-a, 999999999), time.Unix(0, 0), time.Unix(-62135596800, 500000000), time.Unix(253402300799, 750000000*a), time.Unix(9000000000000000000, 1), time.Unix(-9000000000000000000, 1)}
+	let mut out = []string{}
+	for t in ts {
+		let mut row = []string{}
+		for d in ds {
+			row = row.Append(show(time.Truncate(t, d)) + "/" + show(time.Round(t, d)))
+		}
+		out = out.Append(strings.Join(row, " "))
+	}
+	strings.Join(out, "\n") + "\n"
+}

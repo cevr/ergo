@@ -622,3 +622,40 @@ ErgoHostText ergo_os_executable(void) {
     r.err = 0;
     return r;
 }
+
+/* time.Host's clocks (runtime/v1 TimeHostNow and TimeHostMono; touched for
+   CALL: POLY's rows). A Reading is the wall clock's Unix seconds and
+   nanoseconds and the monotonic nanoseconds since the program's first
+   read: Go's are since its start (hostStart), and a Mono is only ever
+   compared with another of the same run, so the two starts read alike. */
+typedef struct ErgoReading {
+    int64_t sec;
+    int64_t nsec;
+    int64_t mono;
+} ErgoReading;
+
+uint64_t ergo_os_mono_ns(void);
+
+static struct {
+    bool made;
+    uint64_t start;
+} mono0;
+
+int64_t ergo_time_host_mono(void) {
+    uint64_t now = ergo_os_mono_ns();
+    if (!mono0.made) {
+        mono0.made = true;
+        mono0.start = now;
+    }
+    return (int64_t)(now - mono0.start);
+}
+
+ErgoReading ergo_time_host_now(void) {
+    int64_t ts[2] = {0, 0};
+    (void)ergo_sys_call6(ERGO_NR_CLOCK_GETTIME, 0 /* CLOCK_REALTIME */, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
+    ErgoReading r;
+    r.mono = ergo_time_host_mono();
+    r.sec = ts[0];
+    r.nsec = ts[1];
+    return r;
+}

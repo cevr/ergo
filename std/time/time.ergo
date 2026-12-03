@@ -441,3 +441,148 @@ extern go github.com/cevr/ergo/runtime/v1.TimeFormat func format(sec int64, nsec
 extern go github.com/cevr/ergo/runtime/v1.TimeParse func parse(layout string, value string) Reading fails ParseError
 extern go github.com/cevr/ergo/runtime/v1.TimeTruncate func truncate(sec int64, nsec int64, d duration) Reading
 extern go github.com/cevr/ergo/runtime/v1.TimeRound func round(sec int64, nsec int64, d duration) Reading
+
+// truncateBody is truncate's body on the native route (std/
+// native.externs): Go's time.Unix(sec, nsec).Truncate(d), by Go's div.
+func truncateBody(sec int64, nsec int64, d duration) Reading {
+	let (s, n) = unixNorm(sec, nsec)
+	let dd = int64(d)
+	if dd <= 0 {
+		return Reading{Sec: s, Nsec: n, Mono: 0}
+	}
+	addNanos(s, n, -divRem(s, n, dd))
+}
+
+// roundBody is round's body on the native route: Go's
+// time.Unix(sec, nsec).Round(d), halfway values up.
+func roundBody(sec int64, nsec int64, d duration) Reading {
+	let (s, n) = unixNorm(sec, nsec)
+	let dd = int64(d)
+	if dd <= 0 {
+		return Reading{Sec: s, Nsec: n, Mono: 0}
+	}
+	let r = divRem(s, n, dd)
+	if uint64(r)+uint64(r) < uint64(dd) {
+		return addNanos(s, n, -r)
+	}
+	addNanos(s, n, dd-r)
+}
+
+// unixNorm is Go's time.Unix's normalisation: nsec moved into 0..1e9-1,
+// its whole seconds into sec, wrapping as Go's int64 sums do.
+func unixNorm(sec int64, nsec int64) (int64, int64) {
+	if nsec >= 0 && nsec < 1000000000 {
+		return (sec, nsec)
+	}
+	let q = nsec / 1000000000
+	let mut s = sec + q
+	let mut n = nsec - q*1000000000
+	if n < 0 {
+		n = n + 1000000000
+		s = s - 1
+	}
+	(s, n)
+}
+
+// divRem is the remainder of Go's div(t, d) for the instant sec, nsec
+// (Unix, nsec in 0..1e9-1): t's nanoseconds since the zero time modulo d,
+// d above zero, by its two special cases and its 128-bit general case.
+func divRem(unixSec int64, nsec0 int64, d int64) int64 {
+	let mut sec = unixSec + unixToInternal
+	let mut nsec = nsec0
+	let neg = sec < 0
+	if neg {
+		sec = -sec
+		nsec = -nsec
+		if nsec < 0 {
+			nsec = nsec + 1000000000
+			sec = sec - 1
+		}
+	}
+	let mut r = int64(0)
+	if d < 1000000000 && 1000000000%(d+d) == 0 {
+		r = nsec % d
+	} else if d%1000000000 == 0 {
+		r = sec%(d/1000000000)*1000000000 + nsec
+	} else {
+		r = int64(rem128(uint64(sec), uint64(nsec), uint64(d)))
+	}
+	if neg && r != 0 {
+		r = d - r
+	}
+	r
+}
+
+// rem128 is (sec*1e9 + nsec) mod d over 128 bits, as Go's div's general
+// case: subtract d shifted left for decreasing shifts.
+func rem128(sec uint64, nsec uint64, d uint64) uint64 {
+	let mut tmp = (sec >> 32) * uint64(1000000000)
+	let mut u1 = tmp >> 32
+	let mut u0 = tmp << 32
+	tmp = (sec & uint64(0xFFFFFFFF)) * uint64(1000000000)
+	let mut u0x = u0
+	u0 = u0 + tmp
+	if u0 < u0x {
+		u1 = u1 + 1
+	}
+	u0x = u0
+	u0 = u0 + nsec
+	if u0 < u0x {
+		u1 = u1 + 1
+	}
+	let mut d1 = d
+	for d1>>63 != uint64(1) {
+		d1 = d1 << 1
+	}
+	let mut d0 = uint64(0)
+	for {
+		if u1 > d1 || u1 == d1 && u0 >= d0 {
+			u0x = u0
+			u0 = u0 - d0
+			if u0 > u0x {
+				u1 = u1 - 1
+			}
+			u1 = u1 - d1
+		}
+		if d1 == uint64(0) && d0 == d {
+			break
+		}
+		d0 = d0 >> 1
+		d0 = d0 | (d1&uint64(1))<<63
+		d1 = d1 >> 1
+	}
+	u0
+}
+
+// addNanos is Go's t.Add(x) on the instant sec, nsec with no monotonic
+// reading, as a Reading: the seconds saturate where Go's do.
+func addNanos(sec int64, nsec int64, x int64) Reading {
+	let mut dsec = x / 1000000000
+	let mut n = nsec + x%1000000000
+	if n >= 1000000000 {
+		n = n - 1000000000
+		dsec = dsec + 1
+	} else if n < 0 {
+		n = n + 1000000000
+		dsec = dsec - 1
+	}
+	let ext = sec + unixToInternal
+	let sum = ext + dsec
+	let out = if (sum > ext) == (dsec > 0) { sum } else if dsec > 0 { maxInt64 } else { -maxInt64 }
+	Reading{Sec: out - unixToInternal, Nsec: n, Mono: 0}
+}
+
+// maxInt64 is 1<<63 - 1.
+let maxInt64 = int64(9223372036854775807)
+
+// RoundAndTruncateAgreeWithGo: the native route's bodies give Go's
+// Round and Truncate for any instant, near the ends of the range too, and
+// for every kind of d: a divisor of a second, whole seconds, any other
+// duration, zero and below.
+law RoundAndTruncateAgreeWithGo(sec int64, nsec int64, n int64, kind uint8) {
+	let k = int(kind) % 5
+	let dn = if k == 0 { int64(1000000000) / (int64(1) << uint64(within(n, 0, 9))) } else if k == 1 { within(n, 1, 9000000000) * 1000000000 } else if k == 2 { n } else if k == 3 { -n } else { within(n, 1, 999999999) }
+	let d = duration(dn)
+	let s = if int(kind)%7 == 0 { sec } else { anyYear(sec) }
+	truncateBody(s, nsec, d) == truncate(s, nsec, d) && roundBody(s, nsec, d) == round(s, nsec, d)
+}
