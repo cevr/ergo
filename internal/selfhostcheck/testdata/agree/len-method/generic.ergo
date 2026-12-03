@@ -3,6 +3,9 @@ import core
 type Box { n int } implements core.Lengthed
 
 func Len(b Box) int {
+	if b.n < 0 {
+		return 0
+	}
 	b.n
 }
 

@@ -50,11 +50,25 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		}
 		localVariant(s, e, l, ref, int(o.Decl), args)
 	case HImport as hi:
-		// An import's generic type, where an instance of it is expected.
-		// A variant of an import's union is not elided yet: its interface
-		// does not say which variants take the union's parameters in order.
+		// An import's generic type, where an instance of it is expected;
+		// or a variant of an import's generic union: as for a foreign one,
+		// a variant of the union's arity takes the union's arguments
+		// (case opt.Some{Value: d} against an opt.Opt[T]).
 		if hi.Ref.Import == o.Import && hi.Ref.Decl == o.Decl {
 			return option.Some{Value: ctx}
+		}
+		let imp = int(o.Import)
+		if hi.Ref.Import != o.Import || imp < 1 || imp > e.deps.Len() {
+			return option.None
+		}
+		let ds = e.deps[imp-1].Decls
+		let ui = int(o.Decl)
+		let vi = int(hi.Ref.Decl)
+		if ui >= ds.Len() || vi >= ds.Len() {
+			return option.None
+		}
+		if ds[ui].Kinds.Len() == args.Len() && ds[vi].Kinds.Len() == args.Len() && hasInt(ds[ui].Variants, vi) {
+			return option.Some{Value: store.TInstance(s, hi.Ref, args)}
 		}
 		option.None
 	case _:

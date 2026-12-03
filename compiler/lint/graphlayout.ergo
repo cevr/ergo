@@ -216,6 +216,7 @@ func fileReaches(adj [][]int, seenGen mut []int, work mut []int, gen mut int, fr
 }
 
 type cycleEdgeRec {
+	met  int,
 	to   int,
 	off  uint32,
 	ei   int,
@@ -223,7 +224,13 @@ type cycleEdgeRec {
 	b    int,
 }
 
+// cmpCycleEdge orders a file's uses as the Go rule meets them: by the
+// target in the order its package's walk first met it (its declaration
+// or its first use, by file and offset), then by offset.
 func cmpCycleEdge(a cycleEdgeRec, b cycleEdgeRec) int {
+	if a.met != b.met {
+		return if a.met < b.met { -1 } else { 1 }
+	}
 	if a.to != b.to {
 		return if a.to < b.to { -1 } else { 1 }
 	}
@@ -231,6 +238,48 @@ func cmpCycleEdge(a cycleEdgeRec, b cycleEdgeRec) int {
 		return if a.off < b.off { -1 } else { 1 }
 	}
 	if a.ei < b.ei { -1 } else if a.ei > b.ei { 1 } else { 0 }
+}
+
+// firstMet is, for each node, the order in which the facts walk gives its
+// symbol an id, which orders a file's uses in the Go rule: every top-level
+// declaration first, by file and offset (the walk declares them before it
+// reads a body), then each member of a declaration (a field) where the
+// walk first meets it, its declaration or a use in its own package's
+// files. A key holds the member bit, the file index and the offset.
+func firstMet(g ProgramGraph) []int {
+	let n = g.Rows.Nodes.Len()
+	let none = 1 << 62
+	let member = 1 << 61
+	let mut met = slices.Repeat([]int{none}, n)
+	let key = func(fileNode uint32, off uint32) int {
+		if fileNode == NoID || int(fileNode) >= g.FileIndexOfNode.Len() {
+			return none
+		}
+		let fi = g.FileIndexOfNode[int(fileNode)]
+		if fi == NoID { none } else { int(fi)*(1<<32) + int(off) }
+	}
+	let mut isMember = slices.Repeat([]bool{false}, n)
+	for i, nd in g.Rows.Nodes {
+		isMember[i] = nd.Kind == "decl" && nd.Parent >= 0 && nd.Parent < n && g.Rows.Nodes[nd.Parent].Kind == "decl"
+		if i < g.NodeAtFile.Len() {
+			let k = key(g.NodeAtFile[i], g.NodeAtOff[i])
+			met[i] = if isMember[i] && k != none { member + k } else { k }
+		}
+	}
+	for ei, e in g.Rows.Edges {
+		if e.Kind != "uses" || e.To < 0 || e.To >= n || !isMember[e.To] {
+			continue
+		}
+		let f = g.EdgeFile[ei]
+		if f == NoID || g.NodePkg[int(f)] != g.NodePkg[e.To] {
+			continue
+		}
+		let k = key(f, g.EdgeOff[ei])
+		if k != none && member+k < met[e.To] {
+			met[e.To] = member + k
+		}
+	}
+	met
 }
 
 // CheckFileCycle emits file-cycle (L155) findings for cyclic intra-package file use dependencies.
@@ -261,6 +310,7 @@ func CheckFileCycle(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 			adj[ai] = adj[ai].Append(bi)
 		}
 	}
+	let met = firstMet(g)
 	let mut bfsSeen = slices.Repeat([]int{0}, nFiles)
 	let mut bfsWork = slices.WithCapacity[int](16)
 	let mut bfsGen = 0
@@ -291,7 +341,7 @@ func CheckFileCycle(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 			if bIdx < 0 {
 				continue
 			}
-			cands = cands.Append(cycleEdgeRec{to: e.To, off: g.EdgeOff[ei], ei: ei, bIdx: bIdx, b: int(bNode)})
+			cands = cands.Append(cycleEdgeRec{met: met[e.To], to: e.To, off: g.EdgeOff[ei], ei: ei, bIdx: bIdx, b: int(bNode)})
 		}
 		cands = slices.SortFunc(cands, cmpCycleEdge)
 		for ce in cands {
@@ -526,16 +576,29 @@ func CheckForeignRecordFieldWrite(inp Input, g ProgramGraph, sev uint8, out mut 
 	let writes = codegraph.ForeignRecordFieldWrites(g.Rows, g.ModuleIDs)
 	let nNodes = g.Rows.Nodes.Len()
 	for w in writes.Writes {
-		if w.Sites.Len() == 0 || w.Record < 0 || w.Record >= nNodes || w.Field < 0 || w.Field >= nNodes {
+		if w.Record < 0 || w.Record >= nNodes || w.Field < 0 || w.Field >= nNodes {
 			continue
 		}
-		let span = edgeSiteSpan(inp, g, w.Sites[0])
+		// The finding sits on the field's declaration, as the Go rule
+		// places it: one finding per field, however many write it.
+		let span = nodeSiteSpanLen1(inp, g, w.Field)
 		if !span.ok {
 			continue
 		}
+		let mut callerPkgs = Map[uint32, bool]{}
+		for s in w.Sites {
+			if s >= 0 && s < g.Rows.Edges.Len() {
+				let from = g.Rows.Edges[s].From
+				if from >= 0 && from < nNodes && g.NodePkg[from] != NoID {
+					callerPkgs[g.NodePkg[from]] = true
+				}
+			}
+		}
 		let recPkg = g.NodePkg[w.Record]
 		let pkgPrefix = if recPkg != NoID { g.Rows.Nodes[int(recPkg)].Name + "." } else { "" }
-		let msg = "package writes exported field \(pkgPrefix)\(g.Rows.Nodes[w.Field].Name) of encapsulated record \(g.Rows.Nodes[w.Record].Name)"
+		let callerWord = if w.Callers.Len() == 1 { "caller" } else { "callers" }
+		let pkgWord = if callerPkgs.Len() == 1 { "package" } else { "packages" }
+		let msg = "outside updates of \(pkgPrefix)\(g.Rows.Nodes[w.Field].Name) reach a representation field of a record with a private field (\(w.Callers.Len()) \(callerWord) in \(callerPkgs.Len()) \(pkgWord))"
 		*out = (*out).Append(graphFinding("foreign-record-field-write", sev, span, msg, []Related{}))
 	}
 }

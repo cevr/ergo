@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -214,6 +215,24 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		case _:
 			return refuse("catch: arm kind")
 		}
+		if catchRest(fb, arm) {
+			// case err: the arm runs once for each failure the call can
+			// still fail with, err bound to that failure at its own type
+			// (as a type switch's arm per type), so fail err and return
+			// err are the failure they are.
+			let at = pnodeIx(fb, syntax.Item(tr, arm.Types, 0))
+			for i, ft in h.failset {
+				let miss = newLabel(fb)
+				try tagIs(fb, tag, i, miss)
+				let b = newLocal(fb, ft)
+				emit(fb, ins(mir.OPayload, b, h.local, -1, -1))
+				fb.vars = fb.vars.Put(at, b)
+				try armList(pb, fb, d, arm.Body)
+				jump(fb, end)
+				label(fb, miss)
+			}
+			continue
+		}
 		let body = newLabel(fb)
 		let next = newLabel(fb)
 		let k = syntax.Len(arm.Types)
@@ -234,6 +253,25 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
 	label(fb, end)
 	d
+}
+
+// catchRest is whether arm is case err: one name that binds the
+// failure, not a failure type's name (the binder defines it, so it is no
+// use).
+func catchRest(fb mut Fb, arm syntax.CatchArm) bool {
+	if syntax.Len(arm.Types) != 1 {
+		return false
+	}
+	let p = syntax.Item(fb.p.Tree, arm.Types, 0)
+	if syntax.KindOf(fb.p.Tree, p) != syntax.KIdent || text(fb, p) == "_" {
+		return false
+	}
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, p)) {
+	case bind.NotUse:
+		true
+	case _:
+		false
+	}
 }
 
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
