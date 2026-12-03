@@ -14,6 +14,7 @@
 // checker, whose model is compiled host code; P's PEx keeps hashes of
 // visited states.
 
+import bits
 import go math
 import codec
 import dense
@@ -100,7 +101,7 @@ func Number(h mut hasher, text string) {
 func Bool(h mut hasher, b bool) { absorb(h, if b { uint64(4) } else { uint64(3) }) }
 func Int(h mut hasher, n int64) {
 	absorb(h, uint64(5))
-	absorb(h, uint64(n))
+	absorb(h, bits.Unsigned64(n))
 }
 func Uint(h mut hasher, n uint64) {
 	absorb(h, uint64(6))

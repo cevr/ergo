@@ -1,3 +1,4 @@
+import bits
 import codec
 import machines
 import option
@@ -66,7 +67,7 @@ func Bool(w mut canonWriter, b bool) {
 func Int(w mut canonWriter, n int64) {
 	w.events = w.events + 1
 	w.buf.WriteByte(byte(5))
-	writeU64(&w.buf, uint64(n))
+	writeU64(&w.buf, bits.Unsigned64(n))
 	w.h.Int(n)
 }
 
@@ -208,7 +209,7 @@ func satAdd(a int, b int) int {
 	a + b
 }
 
-func bucketOf(h Hash, mask int) int { int(h.Lo) & mask }
+func bucketOf(h Hash, mask int) int { int(bits.Signed64(h.Lo)) & mask }
 
 func growKeyTable(t mut KeyTable) {
 	let n = if t.head.Len() < 8 { 16 } else { t.head.Len() * 2 }
