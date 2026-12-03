@@ -37,7 +37,7 @@ func same(k int) int fails Miss | Busy {
 func look(f func(int) int fails Miss | Busy, k int) int {
 	let v = f(k) catch {
 	case Miss as m:
-		return 1000 + m.Code * 7 + (if m.Key == "rev" { 1 } else { 2 })
+		return 1000 + m.Code*7 + (if m.Key == "rev" { 1 } else { 2 })
 	case Busy as b:
 		return 2000 + b.N
 	}
@@ -47,11 +47,11 @@ func look(f func(int) int fails Miss | Busy, k int) int {
 func run(f func(int) int fails Miss | Busy, argc int) int {
 	let mut acc = 0
 	for k in []int{3, -2, 200, argc} {
-		acc = acc * 31 + look(f, k)
+		acc = acc*31 + look(f, k)
 	}
 	acc
 }
 
 func Main(argc int) int {
-	run(rev, argc) * 7 + run(some, argc) * 3 + run(same, argc)
+	run(rev, argc)*7 + run(some, argc)*3 + run(same, argc)
 }

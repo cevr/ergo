@@ -1245,7 +1245,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
 	}
 	if name == "ergo_fs_read_file" || name == "ergo_fs_read_dir" {
-		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:" + name))
+		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:"+name))
 		if name == "ergo_fs_read_dir" {
 			let mut ns = []rv{}
 			for s in a.Names {
@@ -3066,9 +3066,9 @@ law MapOpsPreserveOrderAndValueSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -3112,9 +3112,9 @@ law SeqOpsMatchSemantics() {
 		MutArgs:     []bool{},
 		SSA:         false,
 		LabelParams: [][]int{},
-		EdgeA: [][]int{},
-		EdgeB: [][]int{},
-		Outs: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})

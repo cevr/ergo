@@ -10,7 +10,7 @@ func grow(n int, k int) Tree {
 	if n == 0 {
 		Tree{name: "leaf", kids: []Node{}}
 	} else {
-		Tree{name: "t\(n)", kids: []Node{Node{weight: n * k, t: grow(n - 1, k)}, Node{weight: 1, t: Tree{name: "x\(n)", kids: []Node{}}}}}
+		Tree{name: "t\(n)", kids: []Node{Node{weight: n * k, t: grow(n-1, k)}, Node{weight: 1, t: Tree{name: "x\(n)", kids: []Node{}}}}}
 	}
 }
 
