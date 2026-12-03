@@ -112,7 +112,7 @@ func PlanOf(paths []string, imports [][]string) Plan {
 // Art is what the packages that read a checked package take from it: its
 // frozen store (binding), its interface (loading) and the package as
 // loaded (typing).
-type Art { Frozen store.Frozen, Dep expr.Dep }
+type Art { Frozen store.Frozen, Iface types.Iface, Dep expr.Dep }
 
 // Stepped is one package after Step: typed, and its Art when keep is
 // true.
@@ -182,7 +182,7 @@ func artOf(u Unit, l loaded) Art {
 	// them (conf.Total), and Exported drops what typing them reads.
 	let mut ls = l.s
 	let lk = expr.WithLetTypes(&ls, l.k)
-	Art{Frozen: l.c.Store, Dep: expr.Dep{Path: l.c.Path, S: ls, K: expr.Exported(lk), Iface: iface}}
+	Art{Frozen: l.c.Store, Iface: iface, Dep: expr.Dep{Path: l.c.Path, S: ls, K: expr.Exported(lk)}}
 }
 
 // prepare is u's Art as Step with keep makes it, binding against arts and
@@ -253,7 +253,7 @@ func ifacesOf(paths []string, arts Map[string, option.Option[Art]], have0 []type
 		case option.Some{Value: inner}:
 			match inner {
 			case option.Some{Value: a}:
-				acc = acc.Append(a.Dep.Iface)
+				acc = acc.Append(a.Iface)
 			case option.None:
 				acc = acc.Append(types.EmptyIface(path))
 			}

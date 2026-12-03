@@ -10,12 +10,10 @@ import dense
 import option
 
 // Dep is an imported package as typing reads it: its import path, its
-// bound store (whose interface the importer's binding read, frozen),
+// bound store (whose interface the importer's binding read, frozen) and
 // what Load made of it, its functions' signatures and its records' fields
-// in its own pool, and Iface, its interface as an importer binds against
-// it (types.Interface; types.EmptyIface(Path) where no importer binds
-// against this Dep).
-type Dep { Path string, S store.Store, K Pkg, Iface types.Iface }
+// in its own pool.
+type Dep { Path string, S store.Store, K Pkg }
 
 // WithDeps is k reading deps, the program's imported packages, by path:
 // an import the list does not hold has no members to type. A dep whose
@@ -27,7 +25,7 @@ func WithDeps(k Pkg, deps []Dep) Pkg {
 		if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
 			let mut ds = d.S
 			let dk = WithLetTypes(&ds, d.K)
-			out = out.Append(Dep{..d, S: ds, K: dk})
+			out = out.Append(Dep{Path: d.Path, S: ds, K: dk})
 		} else {
 			out = out.Append(d)
 		}
