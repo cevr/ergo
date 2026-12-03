@@ -23,7 +23,8 @@ func Decide(state State, env Envelope) []Event fails Refusal {
 	try requireText("actor", env.Actor)
 	try requireText("at", env.At)
 	let domainEvents = try decideCommands(state, env)
-	slices.Concat([]Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: env.Command}}, domainEvents)
+	let life = try lifecycle(state, env, domainEvents)
+	slices.Concat(slices.Concat([]Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: env.Command}}, domainEvents), life)
 }
 
 func decideCommands(state State, env Envelope) []Event fails Refusal {
@@ -476,6 +477,14 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try decideRecordStart(c, env.Actor, env.At)
 	case RecordRunReceipt as c:
 		try decideRecordRunReceipt(c, env.ID, env.Actor, env.At)
+	case SetReview as c:
+		try decideSetReview(state, c, env)
+	case CloseRun as c:
+		try decideCloseRun(state, c, env)
+	case ReportLane as c:
+		try decideReportLane(state, c, env)
+	case MarkLaneLanded as c:
+		try decideMarkLaneLanded(state, c, env)
 	}
 }
 
@@ -596,6 +605,10 @@ func existingQuestion(state State, id int) Question fails Refusal {
 
 // Scope is the part of state Decide reads for env: the command's own record, the unit, commitment, queue item or question it names, a verdict's receipts at its head, event source keys, and the monotonic counters. A store loads only this before Decide.
 func Scope(state State, env Envelope) State {
+	scopeLife(state, scopeCommand(state, env), env)
+}
+
+func scopeCommand(state State, env Envelope) State {
 	let mut out = State{..EmptyState(), NextQuestionID: state.NextQuestionID, NextEventID: state.NextEventID}
 	match state.Commands.Get(env.ID) {
 	case option.Some[Command] as prev:
@@ -744,7 +757,7 @@ func Scope(state State, env Envelope) State {
 		scopeHandBack(state, out, c.Key)
 	case RouteHandBack as c:
 		scopeHandBack(state, out, c.Key)
-	case RecordStart | RecordRunReceipt:
+	case RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded:
 		out
 	}
 }
@@ -1129,7 +1142,7 @@ law CommitmentLandedMonotone(tag int) {
 	}
 	let from = InvalidTransition{Kind: "commitment", ID: cid, From: "landed", Action: ""}
 	let assign = decideOutcome(s, Envelope{ID: CommandID("ca2"), Actor: "root", At: "2026-11-24T03:03:00Z", Command: AssignCommitment{ID: cid, Owner: "other", Lane: "lane-2"}})
-	let decide = decideOutcome(s, Envelope{ID: CommandID("cd"), Actor: "root", At: "2026-11-24T03:04:00Z", Command: DecideCommitment{ID: cid, Note: "undo", Withdraw: false}})
+	let decide = decideOutcome(s, Envelope{ID: CommandID("cd"), Actor: "root", At: "2026-11-24T03:04:00Z", Command: DecideCommitment{ID: cid, Note: "undo", Withdraw: false, Close: json.Present[string]{"done"}}})
 	let reland = decideOutcome(s, Envelope{ID: CommandID("cl2"), Actor: "root", At: "2026-11-24T03:05:00Z", Command: LandCommitment{ID: cid, LandedSHA: "99998888"}})
 	let kept = match CommitmentByID(s, cid) {
 	case option.Some[Commitment] as c:
@@ -1148,9 +1161,9 @@ law QueueUpsertRemoveRoundTrip(tag int, priority int) {
 		return false
 	}
 	let listed1 = ListQueue(s1, option.Some{"open"})
-	let s2 = lawStep(s1, "qr", RemoveQueueItem{key}) catch { case _: return false }
+	let s2 = lawStep(s1, "qr", RemoveQueueItem{Key: key, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}) catch { case _: return false }
 	let listed2 = ListQueue(s2, option.None)
-	let second = decideOutcome(s2, Envelope{ID: CommandID("qr2"), Actor: "root", At: "2026-11-24T04:02:00Z", Command: RemoveQueueItem{key}})
+	let second = decideOutcome(s2, Envelope{ID: CommandID("qr2"), Actor: "root", At: "2026-11-24T04:02:00Z", Command: RemoveQueueItem{Key: key, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}})
 	listed1.Len() == 1 && listed1[0].Key == key && listed1[0].Priority == priority && listed2.Len() == 0 && second == decidedRefused{NotFound{Kind: "queue", ID: key}}
 }
 
@@ -1164,12 +1177,12 @@ law QuestionAnsweredOnce(tag int, withdraw bool) {
 	case _:
 		return false
 	}
-	s = lawStep(s, "qans-\(tag)", AnswerQuestion{ID: 1, Answer: "yes, ship", Withdraw: withdraw}) catch {
+	s = lawStep(s, "qans-\(tag)", AnswerQuestion{ID: 1, Answer: "yes, ship", Withdraw: withdraw, Close: json.Present[string]{"dropped"}}) catch {
 	case _:
 		return false
 	}
 	let from = if withdraw { "withdrawn" } else { "answered" }
-	let second = decideOutcome(s, Envelope{ID: CommandID("qans2-\(tag)"), Actor: "owner", At: "2026-11-24T05:03:00Z", Command: AnswerQuestion{ID: 1, Answer: "changed mind", Withdraw: false}})
+	let second = decideOutcome(s, Envelope{ID: CommandID("qans2-\(tag)"), Actor: "owner", At: "2026-11-24T05:03:00Z", Command: AnswerQuestion{ID: 1, Answer: "changed mind", Withdraw: false, Close: json.Present[string]{"dropped"}}})
 	let expectedStatus QuestionStatus = if withdraw { QuestionWithdrawn } else { QuestionAnswered }
 	let q1Ok = match QuestionByID(s, 1) {
 	case option.Some[Question] as q:
@@ -1338,7 +1351,7 @@ law LaneHeldAtMostOneLive(steps []int) {
 			}
 			s = lawApply(s, env)
 		case 1:
-			s = lawApply(s, lawEnv("close-\(i)", owner, i, CloseUnit{target}))
+			s = lawApply(s, lawEnv("close-\(i)", owner, i, CloseUnit{Unit: target, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}))
 		case 2:
 			s = lawApply(s, lawEnv("rec-\(i)", owner, i, RecordReceipt{Unit: target, Kind: "acceptance", Command: "t", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}))
 			s = lawApply(s, lawEnv("acc-\(i)", owner, i, AcceptUnit{Unit: target, Head: "h"}))

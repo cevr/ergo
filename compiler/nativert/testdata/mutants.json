@@ -292,6 +292,17 @@
       "killers": [
         "compiler/nb2/emit:TaskProgramsLeakNothingCounted"
       ]
+    },
+    {
+      "name": "nativert-fs-cpath-no-length-check",
+      "origin": "wf10 NB2-EMIT-CORE r4 (host writes at their edges)",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (n >= HOST_PATH_MAX) {\n        return -H_ENAMETOOLONG;\n    }\n",
+      "to": "",
+      "rule": "A path of PATH_MAX bytes or more is ENAMETOOLONG before any copy, as the kernel and Go give it, never a write past the name buffer.",
+      "killers": [
+        "compiler/nb2/emit:HostWritesRefuseOverlongPaths"
+      ]
     }
   ]
 }

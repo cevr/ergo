@@ -1,0 +1,1032 @@
+import json
+import option
+import slices
+import strconv
+import strings
+import time
+
+// ThingRef names one thing that can be left open: its kind (unit, commitment, queue, question, run, verification or decision) and its key in text (a unit's repo/run/id, a run's repo/run, a question's number).
+type ThingRef { Kind string, Key string }
+
+// UnitThing is the thing of a unit.
+func UnitThing(k UnitKey) ThingRef { ThingRef{Kind: "unit", Key: UnitKeyText(k)} }
+
+// CommitmentThing is the thing of a commitment.
+func CommitmentThing(id string) ThingRef { ThingRef{Kind: "commitment", Key: id} }
+
+// QueueThing is the thing of a queue entry.
+func QueueThing(key string) ThingRef { ThingRef{Kind: "queue", Key: key} }
+
+// QuestionThing is the thing of a question.
+func QuestionThing(id int) ThingRef { ThingRef{Kind: "question", Key: strconv.Itoa(id)} }
+
+// RunThing is the thing of a run's plan.
+func RunThing(repo string, run string) ThingRef { ThingRef{Kind: "run", Key: repo + "/" + run} }
+
+// VerificationThing is the thing of a batch verification.
+func VerificationThing(k VerificationKey) ThingRef { ThingRef{Kind: "verification", Key: verificationText(k)} }
+
+// DecisionThing is the thing of a decision.
+func DecisionThing(k DecisionKey) ThingRef { ThingRef{Kind: "decision", Key: k.Repo + "/" + k.Run + "/" + k.ID} }
+
+// ThingKinds are the kinds of thing a ThingRef names.
+let ThingKinds = []string{"unit", "commitment", "queue", "question", "run", "verification", "decision"}
+
+// Review is who answers for an open thing and when it is next looked at, and who set that and why.
+type Review {
+	Thing    ThingRef,
+	Owner    string,
+	ReviewBy string,
+	SetBy    string,
+	SetAt    string,
+	Why      string,
+}
+
+// CloseDone is a thing ended because its work is done.
+type CloseDone {}
+
+// CloseCovered is a thing ended because other work covers it.
+type CloseCovered {}
+
+// CloseSuperseded is a thing ended because a newer one replaces it.
+type CloseSuperseded {}
+
+// CloseDuplicate is a thing ended because it repeats another.
+type CloseDuplicate {}
+
+// CloseDropped is a thing ended without its work: no longer wanted.
+type CloseDropped {}
+
+// CloseKind is how a thing ended other than by landing.
+type CloseKind = CloseDone | CloseCovered | CloseSuperseded | CloseDuplicate | CloseDropped
+
+let closeKindWire = wireNames[CloseKind]{
+	Values: []CloseKind{CloseDone, CloseCovered, CloseSuperseded, CloseDuplicate, CloseDropped},
+	Names:  []string{"done", "covered", "superseded", "duplicate", "dropped"},
+}
+
+// CloseKindName is the canonical external name of a CloseKind.
+func CloseKindName(k CloseKind) string { wireName(closeKindWire, k) }
+
+// ParseCloseKind parses a canonical external close kind name.
+func ParseCloseKind(text string) option.Option[CloseKind] { parseWire(closeKindWire, text) }
+
+// CloseKindNameRoundTrips verifies that every CloseKind survives formatting and parsing.
+law CloseKindNameRoundTrips(k CloseKind) {
+	ParseCloseKind(CloseKindName(k)) == option.Some[CloseKind]{k}
+}
+
+// Closed is how a thing ended other than by landing: its kind and reason, who closed it and when.
+type Closed {
+	Thing  ThingRef,
+	Kind   CloseKind,
+	Reason string,
+	By     string,
+	At     string,
+}
+
+// ReviewWasSet records a thing's owner and review time: when it opens (its opener, seven days on), when its owner changes, and by SetReview.
+type ReviewWasSet { Review Review }
+
+// ThingWasClosed records that a thing ended other than by landing, with its kind and reason.
+type ThingWasClosed { Closed Closed }
+
+// SetReview moves an open thing's review time, and its owner when given; it records who and why.
+type SetReview { Thing ThingRef, Owner option.Option[string], ReviewBy string, Why string }
+
+// CloseRun closes a run's plan with a kind and reason; it is refused while the run has an open unit.
+type CloseRun { Repo string, Run string, Kind CloseKind, Reason string }
+
+// LaneKey names a lane: the host it is on and its path there.
+type LaneKey { Host string, Path string }
+
+// Lane is a checkout a harness reported: its repository, branch and head, commits ahead of main, uncommitted files, the unit and session working in it, its last activity, and the main commit that holds its head once reconcile finds one.
+type Lane {
+	Key         LaneKey,
+	Repo        string,
+	Branch      string,
+	Head        string,
+	Ahead       int,
+	Uncommitted int,
+	Run         option.Option[string],
+	Unit        option.Option[string],
+	Session     option.Option[string],
+	Activity    string,
+	ReportedBy  string,
+	ReportedAt  string,
+	OnMain      option.Option[string],
+}
+
+// ReportLane records a lane as a harness sees it now; a new head clears what reconcile found.
+type ReportLane {
+	Host        string,
+	Path        string,
+	Repo        string,
+	Branch      string,
+	Head        string,
+	Ahead       int,
+	Uncommitted int,
+	Run         option.Option[string],
+	Unit        option.Option[string],
+	Session     option.Option[string],
+	Activity    string,
+}
+
+// LaneReported records a lane as reported.
+type LaneReported { Lane Lane }
+
+// MarkLaneLanded records that main holds a lane's head, by the main commit that holds it.
+type MarkLaneLanded { Host string, Path string, Head string, Commit string }
+
+// LaneWasLanded records that main holds a lane's head.
+type LaneWasLanded { Key LaneKey, Head string, Commit string, At string }
+
+// ReviewDefault is the review time of a thing opened at: ReviewDays later.
+func ReviewDefault(at string) string fails InvalidInput {
+	time.Format(time.Unix((try unixAt(at))+int64(ReviewDays*86400), 0), time.RFC3339)
+}
+
+func openReview(thing ThingRef, owner string, by string, at string, why string) Review fails InvalidInput {
+	Review{Thing: thing, Owner: owner, ReviewBy: try ReviewDefault(at), SetBy: by, SetAt: at, Why: why}
+}
+
+func ownerReview(state State, thing ThingRef, owner string, by string, at string, why string) Review fails InvalidInput {
+	match state.Reviews.Get(thing) {
+	case option.Some[Review] as r:
+		Review{..r.Value, Owner: owner, SetBy: by, SetAt: at, Why: why}
+	case option.None:
+		try openReview(thing, owner, by, at, why)
+	}
+}
+
+// closeOf reads a close command's kind and reason: both are required.
+func closeOf(kind json.Optional[string], reason string) (CloseKind, string) fails InvalidInput {
+	let k = match kind {
+	case json.Present[string] as t:
+		match ParseCloseKind(t.Value) {
+		case option.Some[CloseKind] as ck:
+			ck.Value
+		case option.None:
+			return InvalidInput{Field: "close", Why: "must be done, covered, superseded, duplicate or dropped"}
+		}
+	case json.Absent:
+		return InvalidInput{Field: "close", Why: "a thing ends landed or closed with a kind: done, covered, superseded, duplicate or dropped"}
+	}
+	if strings.TrimSpace(reason) == "" {
+		return InvalidInput{Field: "reason", Why: "a thing closes with its reason"}
+	}
+	(k, reason)
+}
+
+func closedEvent(thing ThingRef, kind CloseKind, reason string, env Envelope) Event {
+	ThingWasClosed{Closed{Thing: thing, Kind: kind, Reason: reason, By: env.Actor, At: env.At}}
+}
+
+// lifecycle is the review and close events a command's events imply: an opened thing gets its opener as owner and a review seven days on, a changed owner moves to its review, and a thing closed other than by landing gets its kind and reason, which the command must give.
+func lifecycle(state State, env Envelope, evs []Event) []Event fails InvalidInput {
+	let mut out = []Event{}
+	for ev in evs {
+		match ev {
+		case UnitOpened as e:
+			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened")})
+		case PlanningOpened as e:
+			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened")})
+		case CommitmentAdded as e:
+			out = out.Append(ReviewWasSet{try openReview(CommitmentThing(e.ID), env.Actor, env.Actor, env.At, "opened")})
+		case QueueUpserted as e:
+			if state.Queue.Get(e.Item.Key) == option.None {
+				out = out.Append(ReviewWasSet{try openReview(QueueThing(e.Item.Key), env.Actor, env.Actor, env.At, "opened")})
+			}
+		case QuestionAsked as e:
+			out = out.Append(ReviewWasSet{try openReview(QuestionThing(e.Question.ID), env.Actor, env.Actor, env.At, "opened")})
+		case RunWasSet as e:
+			let run = RunThing(e.Repo, e.Run)
+			if state.Reviews.Get(run) == option.None || state.Closes.Get(run) != option.None {
+				out = out.Append(ReviewWasSet{try openReview(run, env.Actor, env.Actor, env.At, "opened")})
+			}
+		case VerificationRecorded as e:
+			if state.Verifications.Get(e.Verification.Key) == option.None {
+				out = out.Append(ReviewWasSet{try openReview(VerificationThing(e.Verification.Key), e.Verification.Owner, env.Actor, env.At, "opened")})
+			}
+		case UnitOwnerChanged as e:
+			if e.From == UnknownOwner {
+				continue
+			}
+			out = out.Append(ReviewWasSet{try ownerReview(state, UnitThing(e.Unit), e.To, env.Actor, env.At, "transferred")})
+		case CommitmentWasAssigned as e:
+			out = out.Append(ReviewWasSet{try ownerReview(state, CommitmentThing(e.ID), e.Owner, env.Actor, env.At, "assigned")})
+		case UnitWasClosed as e:
+			match env.Command {
+			case CloseUnit as c:
+				let (k, why) = try closeOf(c.Close, optionalOr(c.Reason, ""))
+				out = out.Append(closedEvent(UnitThing(e.Unit), k, why, env))
+			case _:
+			}
+		case CommitmentWasDecided as e:
+			out = out.Append(try commitmentClosed(env, e.ID, e.Note))
+		case CommitmentWasWithdrawn as e:
+			out = out.Append(try commitmentClosed(env, e.ID, e.Note))
+		case QueueRemoved as e:
+			match env.Command {
+			case RemoveQueueItem as c:
+				let (k, why) = try closeOf(c.Close, optionalOr(c.Reason, ""))
+				out = out.Append(closedEvent(QueueThing(e.Key), k, why, env))
+			case _:
+			}
+		case QuestionWasWithdrawn as e:
+			match env.Command {
+			case AnswerQuestion as c:
+				let (k, why) = try closeOf(c.Close, c.Answer)
+				out = out.Append(closedEvent(QuestionThing(e.ID), k, why, env))
+			case _:
+			}
+		case QuestionWasAnswered as e:
+			out = out.Append(closedEvent(QuestionThing(e.ID), CloseDone, e.Answer, env))
+		case _:
+		}
+	}
+	out
+}
+
+func commitmentClosed(env Envelope, id string, note string) Event fails InvalidInput {
+	match env.Command {
+	case DecideCommitment as c:
+		let (k, why) = try closeOf(c.Close, note)
+		closedEvent(CommitmentThing(id), k, why, env)
+	case _:
+		closedEvent(CommitmentThing(id), CloseDone, note, env)
+	}
+}
+
+func decideSetReview(state State, c SetReview, env Envelope) []Event fails Refusal {
+	try requireText("kind", c.Thing.Kind)
+	try requireText("key", c.Thing.Key)
+	try requireText("why", c.Why)
+	try requireOptionalText("owner", c.Owner)
+	let _ = unixAt(c.ReviewBy) catch { case InvalidInput: return InvalidInput{Field: "reviewBy", Why: "must be an RFC 3339 time"} }
+	let thing = match openThing(state, c.Thing) {
+	case option.Some[OpenThing] as t:
+		t.Value
+	case option.None:
+		return NotFound{Kind: c.Thing.Kind, ID: c.Thing.Key}
+	}
+	let owner = match c.Owner {
+	case option.Some[string] as o:
+		o.Value
+	case option.None:
+		match thing.Owner {
+		case option.Some[string] as o:
+			o.Value
+		case option.None:
+			env.Actor
+		}
+	}
+	[]Event{ReviewWasSet{Review{Thing: c.Thing, Owner: owner, ReviewBy: c.ReviewBy, SetBy: env.Actor, SetAt: env.At, Why: c.Why}}}
+}
+
+func decideCloseRun(state State, c CloseRun, env Envelope) []Event fails Refusal {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("reason", c.Reason)
+	let thing = RunThing(c.Repo, c.Run)
+	if openThing(state, thing) == option.None {
+		return NotFound{Kind: "run", ID: thing.Key}
+	}
+	let mut open = []string{}
+	for _, u in state.Units {
+		if u.Key.Repo == c.Repo && u.Key.Run == c.Run && !UnitFinal(u.Status) {
+			open = open.Append(u.Key.ID)
+		}
+	}
+	if open.Len() > 0 {
+		return InvalidTransition{Kind: "run", ID: thing.Key, From: "open units " + strings.Join(slices.Sorted(slices.Values(open)), ", "), Action: "close"}
+	}
+	[]Event{closedEvent(thing, c.Kind, c.Reason, env)}
+}
+
+func decideReportLane(state State, c ReportLane, env Envelope) []Event fails Refusal {
+	try requireText("host", c.Host)
+	try requireText("path", c.Path)
+	try requireText("repo", c.Repo)
+	try requireText("branch", c.Branch)
+	try requireText("head", c.Head)
+	try requireOptionalText("run", c.Run)
+	try requireOptionalText("unit", c.Unit)
+	try requireOptionalText("session", c.Session)
+	let _ = unixAt(c.Activity) catch { case InvalidInput: return InvalidInput{Field: "activity", Why: "must be an RFC 3339 time"} }
+	if c.Ahead < 0 || c.Uncommitted < 0 {
+		return InvalidInput{Field: "ahead", Why: "counts are not negative"}
+	}
+	let key = LaneKey{Host: c.Host, Path: c.Path}
+	let onMain = match state.Lanes.Get(key) {
+	case option.Some[Lane] as cur:
+		if cur.Value.Head == c.Head { cur.Value.OnMain } else { option.None }
+	case option.None:
+		option.None
+	}
+	[]Event{LaneReported{Lane{Key: key, Repo: c.Repo, Branch: c.Branch, Head: c.Head, Ahead: c.Ahead, Uncommitted: c.Uncommitted, Run: c.Run, Unit: c.Unit, Session: c.Session, Activity: c.Activity, ReportedBy: env.Actor, ReportedAt: env.At, OnMain: onMain}}}
+}
+
+func decideMarkLaneLanded(state State, c MarkLaneLanded, env Envelope) []Event fails Refusal {
+	try requireText("host", c.Host)
+	try requireText("path", c.Path)
+	try requireText("head", c.Head)
+	try requireText("commit", c.Commit)
+	let key = LaneKey{Host: c.Host, Path: c.Path}
+	let lane = match state.Lanes.Get(key) {
+	case option.Some[Lane] as l:
+		l.Value
+	case option.None:
+		return NotFound{Kind: "lane", ID: c.Host + ":" + c.Path}
+	}
+	if lane.Head != c.Head {
+		return InvalidInput{Field: "head", Why: "the lane is at \(lane.Head) now"}
+	}
+	if lane.OnMain != option.None {
+		return []Event{}
+	}
+	[]Event{LaneWasLanded{Key: key, Head: c.Head, Commit: c.Commit, At: env.At}}
+}
+
+func applyLaneLanded(state State, e LaneWasLanded) State {
+	match state.Lanes.Get(e.Key) {
+	case option.Some[Lane] as l:
+		if l.Value.Head == e.Head {
+			State{..state, Lanes: state.Lanes.Put(e.Key, Lane{..l.Value, OnMain: option.Some[string]{e.Commit}})}
+		} else {
+			state
+		}
+	case option.None:
+		state
+	}
+}
+
+// OpenThing is one open thing, with its repository and run ("" when it has none), its title and the owner and review time it carries itself (a decision's, a verification's owner).
+type OpenThing { Thing ThingRef, Repo string, Run string, Title string, Owner option.Option[string], ReviewBy option.Option[string] }
+
+// OpenThings is every open thing of state: units not landed or closed, commitments open or assigned, queue entries, open questions, run plans not closed, verifications without a verdict and open decisions.
+func OpenThings(state State) []OpenThing {
+	let mut out = []OpenThing{}
+	for _, u in state.Units {
+		if !UnitFinal(u.Status) {
+			out = out.Append(OpenThing{Thing: UnitThing(u.Key), Repo: u.Key.Repo, Run: u.Key.Run, Title: u.Title, Owner: option.Some[string]{u.Owner}, ReviewBy: option.None})
+		}
+	}
+	for _, c in state.Commitments {
+		if c.Status == CommitOpen || c.Status == CommitAssigned {
+			out = out.Append(OpenThing{Thing: CommitmentThing(c.ID), Repo: option.GetOr(c.Repo, ""), Run: option.GetOr(c.Run, ""), Title: c.Title, Owner: c.Owner, ReviewBy: option.None})
+		}
+	}
+	for _, q in state.Queue {
+		out = out.Append(OpenThing{Thing: QueueThing(q.Key), Repo: "", Run: "", Title: q.Title, Owner: option.None, ReviewBy: option.None})
+	}
+	for _, q in state.Questions {
+		if q.Status == QuestionOpen {
+			out = out.Append(OpenThing{Thing: QuestionThing(q.ID), Repo: "", Run: "", Title: q.Prompt, Owner: option.Some[string]{q.AskedBy}, ReviewBy: option.None})
+		}
+	}
+	for _, m in state.RunMetas {
+		let thing = RunThing(m.Repo, m.Run)
+		match m.Goal {
+		case option.Some[string] as g:
+			if state.Closes.Get(thing) == option.None {
+				out = out.Append(OpenThing{Thing: thing, Repo: m.Repo, Run: m.Run, Title: g.Value, Owner: option.None, ReviewBy: option.None})
+			}
+		case option.None:
+		}
+	}
+	for _, v in state.Verifications {
+		if v.Verdict == option.None {
+			out = out.Append(OpenThing{Thing: VerificationThing(v.Key), Repo: v.Key.Repo, Run: v.Key.Run, Title: "round \(v.Round) of " + strings.Join(v.Units, ", "), Owner: option.Some[string]{v.Owner}, ReviewBy: option.None})
+		}
+	}
+	for k, d in state.Decisions {
+		if d.Status == DecisionOpen {
+			out = out.Append(OpenThing{Thing: DecisionThing(k), Repo: k.Repo, Run: k.Run, Title: d.Title, Owner: json.OptionOf(d.Owner), ReviewBy: json.OptionOf(d.ReviewBy)})
+		}
+	}
+	out
+}
+
+func openThing(state State, thing ThingRef) option.Option[OpenThing] {
+	for t in OpenThings(state) {
+		if t.Thing == thing {
+			return option.Some[OpenThing]{t}
+		}
+	}
+	option.None
+}
+
+// LeftoverRow is one thing left over: an open thing with no owner, no review time or a review time past, or a lane holding work with no open unit.
+type LeftoverRow {
+	Kind     string,
+	Key      string,
+	Repo     string,
+	Run      string,
+	Title    string,
+	Owner    option.Option[string],
+	ReviewBy option.Option[string],
+	Why      string,
+}
+
+// LeftoverRows is every thing left over at the unix second now, by kind then key: an open thing whose review names no owner or no review time or a time not after now, and a lane not on main that holds commits or uncommitted files with no open unit.
+func LeftoverRows(state State, now int64) []LeftoverRow {
+	let mut out = []LeftoverRow{}
+	for t in OpenThings(state) {
+		let (owner, reviewBy) (option.Option[string], option.Option[string]) = match state.Reviews.Get(t.Thing) {
+		case option.Some[Review] as r:
+			(option.Some[string]{r.Value.Owner}, option.Some[string]{r.Value.ReviewBy})
+		case option.None:
+			(t.Owner, t.ReviewBy)
+		}
+		let why = leftoverWhy(owner, reviewBy, now)
+		if why != "" {
+			out = out.Append(LeftoverRow{Kind: t.Thing.Kind, Key: t.Thing.Key, Repo: t.Repo, Run: t.Run, Title: t.Title, Owner: owner, ReviewBy: reviewBy, Why: why})
+		}
+	}
+	for _, l in state.Lanes {
+		if laneLeftOver(state, l) {
+			out = out.Append(LeftoverRow{Kind: "lane", Key: l.Key.Host + ":" + l.Key.Path, Repo: l.Repo, Run: option.GetOr(l.Run, ""), Title: l.Repo + " " + l.Branch + " at " + l.Head, Owner: option.None, ReviewBy: option.None, Why: "work with no open unit"})
+		}
+	}
+	slices.SortFunc(out, func(a LeftoverRow, b LeftoverRow) int {
+		if a.Kind != b.Kind {
+			return strings.Compare(a.Kind, b.Kind)
+		}
+		strings.Compare(a.Key, b.Key)
+	})
+}
+
+func leftoverWhy(owner option.Option[string], reviewBy option.Option[string], now int64) string {
+	match owner {
+	case option.Some[string] as o:
+		if strings.TrimSpace(o.Value) == "" {
+			return "no owner"
+		}
+	case option.None:
+		return "no owner"
+	}
+	match reviewBy {
+	case option.Some[string] as r:
+		let at = time.Parse(time.RFC3339, r.Value) catch { case _: return "no review time" }
+		if time.UnixSeconds(at) <= now { "past review" } else { "" }
+	case option.None:
+		"no review time"
+	}
+}
+
+func laneLeftOver(state State, l Lane) bool {
+	if l.OnMain != option.None || (l.Ahead == 0 && l.Uncommitted == 0) {
+		return false
+	}
+	match l.Unit {
+	case option.Some[string] as id:
+		for _, u in state.Units {
+			let runMatches = match l.Run {
+			case option.Some[string] as r:
+				u.Key.Run == r.Value
+			case option.None:
+				true
+			}
+			if u.Key.Repo == l.Repo && runMatches && u.Key.ID == id.Value && !UnitFinal(u.Status) {
+				return false
+			}
+		}
+		true
+	case option.None:
+		true
+	}
+}
+
+// CommandThings are the things whose review and close a command reads: the thing whose owner it changes, the run it sets or closes, the thing whose review it moves.
+func CommandThings(cmd Command) []ThingRef {
+	match cmd {
+	case TransferUnit as c:
+		[]ThingRef{UnitThing(c.Unit)}
+	case AssignCommitment as c:
+		[]ThingRef{CommitmentThing(c.ID)}
+	case SetRun as c:
+		[]ThingRef{RunThing(c.Repo, c.Run)}
+	case CloseRun as c:
+		[]ThingRef{RunThing(c.Repo, c.Run)}
+	case SetReview as c:
+		[]ThingRef{c.Thing}
+	case _:
+		[]ThingRef{}
+	}
+}
+
+func scopeLife(state State, scoped State, env Envelope) State {
+	let mut out = scoped
+	for t in CommandThings(env.Command) {
+		match state.Reviews.Get(t) {
+		case option.Some[Review] as r:
+			out = State{..out, Reviews: out.Reviews.Put(t, r.Value)}
+		case option.None:
+		}
+		match state.Closes.Get(t) {
+		case option.Some[Closed] as c:
+			out = State{..out, Closes: out.Closes.Put(t, c.Value)}
+		case option.None:
+		}
+	}
+	match env.Command {
+	case UpsertQueueItem as c:
+		match state.Queue.Get(c.Key) {
+		case option.Some[QueueItem] as item:
+			State{..out, Queue: out.Queue.Put(c.Key, item.Value)}
+		case option.None:
+			out
+		}
+	case SetReview as c:
+		scopeThing(state, out, c.Thing)
+	case CloseRun as c:
+		let mut units = out.Units
+		for k, u in state.Units {
+			if k.Repo == c.Repo && k.Run == c.Run && !UnitFinal(u.Status) {
+				units = units.Put(k, u)
+			}
+		}
+		scopeRun(state, State{..out, Units: units}, c.Repo, c.Run)
+	case ReportLane as c:
+		scopeLane(state, out, LaneKey{Host: c.Host, Path: c.Path})
+	case MarkLaneLanded as c:
+		scopeLane(state, out, LaneKey{Host: c.Host, Path: c.Path})
+	case _:
+		out
+	}
+}
+
+func scopeLane(state State, out State, key LaneKey) State {
+	match state.Lanes.Get(key) {
+	case option.Some[Lane] as l:
+		State{..out, Lanes: out.Lanes.Put(key, l.Value)}
+	case option.None:
+		out
+	}
+}
+
+// scopeThing is out with the one thing thing names, read from state, and what OpenThings needs to see it open (a run plan's close).
+func scopeThing(state State, out State, thing ThingRef) State {
+	match thing.Kind {
+	case "unit":
+		let mut units = out.Units
+		for k, u in state.Units {
+			if UnitThing(k) == thing {
+				units = units.Put(k, u)
+			}
+		}
+		State{..out, Units: units}
+	case "commitment":
+		scopeCommitment(state, out, thing.Key)
+	case "queue":
+		match state.Queue.Get(thing.Key) {
+		case option.Some[QueueItem] as item:
+			State{..out, Queue: out.Queue.Put(thing.Key, item.Value)}
+		case option.None:
+			out
+		}
+	case "question":
+		let mut qs = out.Questions
+		for id, q in state.Questions {
+			if QuestionThing(id) == thing {
+				qs = qs.Put(id, q)
+			}
+		}
+		State{..out, Questions: qs}
+	case "run":
+		let mut metas = out.RunMetas
+		for k, m in state.RunMetas {
+			if RunThing(k.Repo, k.Run) == thing {
+				metas = metas.Put(k, m)
+			}
+		}
+		State{..out, RunMetas: metas}
+	case "verification":
+		let mut vs = out.Verifications
+		for k, v in state.Verifications {
+			if VerificationThing(k) == thing {
+				vs = vs.Put(k, v)
+			}
+		}
+		State{..out, Verifications: vs}
+	case "decision":
+		let mut ds = out.Decisions
+		for k, d in state.Decisions {
+			if DecisionThing(k) == thing {
+				ds = ds.Put(k, d)
+			}
+		}
+		State{..out, Decisions: ds}
+	case _:
+		out
+	}
+}
+
+// NothingIsLeftOverUnseen verifies over generated command sequences, against a reference model folded from the events alone, that each command that opens a thing gives it its opener as owner and a review time, and closes a run's plan only with no open unit in it; that every open thing is left over or has an owner and a review time still ahead; that the open things and what is left over (units, commitments, queue entries, questions, run plans, verifications and lanes) are the model's; that at a time far ahead every open thing is left over; and that every thing closed other than by landing has its kind and a reason.
+law NothingIsLeftOverUnseen(steps []int) {
+	let mut state = EmptyState()
+	let mut evs = []Event{}
+	let mut last int64 = 0
+	let mut opened = true
+	for i, code in steps {
+		let env = generatedEnvelope(i, code)
+		let out = Decide(state, env) catch { case _: []Event{} }
+		opened = opened && opensReviewed(state, env, out)
+		state = ApplyAll(state, out)
+		evs = evs.Concat(out)
+		last = unixAt(env.At) catch { case _: return false }
+	}
+	let now = last + 1
+	let model = foldLeftoverModel(evs)
+	let left = LeftoverRows(state, now)
+	let mut leftKeys = []string{}
+	let mut leftModeled = []string{}
+	for row in left {
+		leftKeys = leftKeys.Append(row.Kind + " " + row.Key)
+		if row.Kind != "decision" {
+			leftModeled = leftModeled.Append(row.Kind + " " + row.Key)
+		}
+	}
+	let mut seen = true
+	let mut open = []string{}
+	for t in OpenThings(state) {
+		let key = t.Thing.Kind + " " + t.Thing.Key
+		if t.Thing.Kind != "decision" {
+			open = open.Append(key)
+		}
+		let reviewed = match state.Reviews.Get(t.Thing) {
+		case option.Some[Review] as r:
+			r.Value.Owner != "" && leftoverWhy(option.Some[string]{r.Value.Owner}, option.Some[string]{r.Value.ReviewBy}, now) == ""
+		case option.None:
+			leftoverWhy(t.Owner, t.ReviewBy, now) == ""
+		}
+		seen = seen && (reviewed || slices.Contains(leftKeys, key))
+	}
+	let mut far = []string{}
+	for row in LeftoverRows(state, now+int64(400*86400)) {
+		far = far.Append(row.Kind + " " + row.Key)
+	}
+	let mut allFar = true
+	for t in OpenThings(state) {
+		allFar = allFar && slices.Contains(far, t.Thing.Kind+" "+t.Thing.Key)
+	}
+	let mut reasons = true
+	for _, c in state.Closes {
+		reasons = reasons && strings.TrimSpace(c.Reason) != ""
+	}
+	for t in model.EndedNotLanded {
+		reasons = reasons && state.Closes.Get(t) != option.None
+	}
+		opened && seen && allFar && reasons &&
+		sortedText(open) == sortedText(modelOpenKeys(model)) &&
+		sortedText(leftModeled) == sortedText(modelLeftover(model, now))
+}
+
+func sortedText(xs []string) []string { slices.Sorted(slices.Values(xs)) }
+
+type modelThing { Open bool, Owner string, ReviewBy string, Reviewed bool }
+
+type modelLane { Lane Lane, Landed bool }
+
+type leftoverModel { Things Map[ThingRef, modelThing], Lanes Map[LaneKey, modelLane], EndedNotLanded []ThingRef }
+
+func modelOpen(m leftoverModel, t ThingRef) leftoverModel {
+	let cur = match m.Things.Get(t) {
+	case option.Some[modelThing] as c:
+		c.Value
+	case option.None:
+		modelThing{Open: false, Owner: "", ReviewBy: "", Reviewed: false}
+	}
+	leftoverModel{..m, Things: m.Things.Put(t, modelThing{..cur, Open: true})}
+}
+
+func modelEnd(m leftoverModel, t ThingRef, landed bool) leftoverModel {
+	let ended = if landed { m.EndedNotLanded } else { m.EndedNotLanded.Append(t) }
+	match m.Things.Get(t) {
+	case option.Some[modelThing] as c:
+		leftoverModel{..m, Things: m.Things.Put(t, modelThing{..c.Value, Open: false}), EndedNotLanded: ended}
+	case option.None:
+		leftoverModel{..m, EndedNotLanded: ended}
+	}
+}
+
+func foldLeftoverModel(evs []Event) leftoverModel {
+	let mut m = leftoverModel{Things: Map[ThingRef, modelThing]{}, Lanes: Map[LaneKey, modelLane]{}, EndedNotLanded: []ThingRef{}}
+	for ev in evs {
+		match openedThing(ev) {
+		case option.Some[ThingRef] as t:
+			m = modelOpen(m, t.Value)
+		case option.None:
+		}
+		match ev {
+		case UnitWasLanded as e:
+			m = modelEnd(m, UnitThing(e.Unit), true)
+		case UnitLandObserved as e:
+			m = modelEnd(m, UnitThing(e.Unit), true)
+		case UnitWasClosed as e:
+			m = modelEnd(m, UnitThing(e.Unit), false)
+		case CommitmentWasLanded as e:
+			m = modelEnd(m, CommitmentThing(e.ID), true)
+		case CommitmentWasDecided as e:
+			m = modelEnd(m, CommitmentThing(e.ID), false)
+		case CommitmentWasWithdrawn as e:
+			m = modelEnd(m, CommitmentThing(e.ID), false)
+		case QueueRemoved as e:
+			m = modelEnd(m, QueueThing(e.Key), false)
+		case QuestionWasAnswered as e:
+			m = modelEnd(m, QuestionThing(e.ID), false)
+		case QuestionWasWithdrawn as e:
+			m = modelEnd(m, QuestionThing(e.ID), false)
+		case ThingWasClosed as e:
+			if e.Closed.Thing.Kind == "run" {
+				m = modelEnd(m, e.Closed.Thing, false)
+			}
+		case VerificationRecorded as e:
+			if e.Verification.Verdict != option.None {
+				m = modelEnd(m, VerificationThing(e.Verification.Key), true)
+			}
+		case ReviewWasSet as e:
+			let r = e.Review
+			let cur = match m.Things.Get(r.Thing) {
+			case option.Some[modelThing] as c:
+				c.Value
+			case option.None:
+				modelThing{Open: false, Owner: "", ReviewBy: "", Reviewed: false}
+			}
+			m = leftoverModel{..m, Things: m.Things.Put(r.Thing, modelThing{..cur, Owner: r.Owner, ReviewBy: r.ReviewBy, Reviewed: true})}
+		case LaneReported as e:
+			m = leftoverModel{..m, Lanes: m.Lanes.Put(e.Lane.Key, modelLane{Lane: e.Lane, Landed: e.Lane.OnMain != option.None})}
+		case LaneWasLanded as e:
+			match m.Lanes.Get(e.Key) {
+			case option.Some[modelLane] as l:
+				if l.Value.Lane.Head == e.Head {
+					m = leftoverModel{..m, Lanes: m.Lanes.Put(e.Key, modelLane{..l.Value, Landed: true})}
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	m
+}
+
+func modelOpenKeys(m leftoverModel) []string {
+	let mut out = []string{}
+	for t, th in m.Things {
+		if th.Open {
+			out = out.Append(t.Kind + " " + t.Key)
+		}
+	}
+	out
+}
+
+func modelLeftover(m leftoverModel, now int64) []string {
+	let mut out = []string{}
+	for t, th in m.Things {
+		if th.Open && (!th.Reviewed || th.Owner == "" || modelPast(th.ReviewBy, now)) {
+			out = out.Append(t.Kind + " " + t.Key)
+		}
+	}
+	for k, l in m.Lanes {
+		let busy = l.Lane.Ahead > 0 || l.Lane.Uncommitted > 0
+		let held = match (l.Lane.Run, l.Lane.Unit) {
+		case (option.Some[string] as run, option.Some[string] as unit):
+			match m.Things.Get(UnitThing(UnitKey{Repo: l.Lane.Repo, Run: run.Value, ID: unit.Value})) {
+			case option.Some[modelThing] as th:
+				th.Value.Open
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+		if !l.Landed && busy && !held {
+			out = out.Append("lane " + k.Host + ":" + k.Path)
+		}
+	}
+	out
+}
+
+func modelPast(at string, now int64) bool {
+	let t = time.Parse(time.RFC3339, at) catch { case _: return true }
+	time.UnixSeconds(t) <= now
+}
+
+// ReviewSetInput moves the review of the thing (Kind, Key) to ReviewBy (RFC 3339), and its owner to Owner when given, saying Why.
+type ReviewSetInput {
+	CommandID CommandID,
+	Actor     string,
+	Kind      string,
+	Key       string,
+	Owner     json.Optional[string],
+	ReviewBy  string,
+	Why       string,
+}
+
+// RunCloseInput closes the plan of the run (Repo, Run) with a kind and a reason.
+type RunCloseInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	Close     string,
+	Reason    string,
+}
+
+// LaneReportInput reports a lane: where it is (Host, Path), what it holds, and what works in it.
+type LaneReportInput {
+	CommandID   CommandID,
+	Actor       string,
+	Host        string,
+	Path        string,
+	Repo        string,
+	Branch      string,
+	Head        string,
+	Ahead       int,
+	Uncommitted int,
+	Run         json.Optional[string],
+	Unit        json.Optional[string],
+	Session     json.Optional[string],
+	Activity    json.Optional[string],
+}
+
+// LaneListInput filters lanes optionally by repository.
+type LaneListInput { Repo json.Optional[string] }
+
+// LeftoverInput reads what is left over at At (RFC 3339; default: now).
+type LeftoverInput { At json.Optional[string] }
+
+// ReviewSet executes SetReview and returns the thing's review.
+func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let thing = ThingRef{Kind: req.Kind, Key: req.Key}
+	if !slices.Contains(ThingKinds, req.Kind) {
+		return InvalidInput{Field: "kind", Why: "must be one of " + strings.Join(ThingKinds, ", ")}
+	}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, SetReview{Thing: thing, Owner: json.OptionOf(req.Owner), ReviewBy: req.ReviewBy, Why: req.Why}))
+	for ev in done.Events {
+		match ev {
+		case ReviewWasSet as e:
+			return e.Review
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Reviews.Get(thing) {
+	case option.Some[Review] as r:
+		r.Value
+	case option.None:
+		StoreFailed{"review missing after execute"}
+	}
+}
+
+// RunClose executes CloseRun and returns how the run's plan ended.
+func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let kind = match ParseCloseKind(req.Close) {
+	case option.Some[CloseKind] as k:
+		k.Value
+	case option.None:
+		return InvalidInput{Field: "close", Why: "must be done, covered, superseded, duplicate or dropped"}
+	}
+	let thing = RunThing(req.Repo, req.Run)
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, CloseRun{Repo: req.Repo, Run: req.Run, Kind: kind, Reason: req.Reason}))
+	for ev in done.Events {
+		match ev {
+		case ThingWasClosed as e:
+			return e.Closed
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Closes.Get(thing) {
+	case option.Some[Closed] as c:
+		c.Value
+	case option.None:
+		StoreFailed{"close missing after execute"}
+	}
+}
+
+// LaneReport executes ReportLane and returns the lane.
+func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let at = s.clock.Now().Format(time.RFC3339)
+	let cmd = ReportLane{Host: req.Host, Path: req.Path, Repo: req.Repo, Branch: req.Branch, Head: req.Head, Ahead: req.Ahead, Uncommitted: req.Uncommitted, Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit), Session: json.OptionOf(req.Session), Activity: optionalOr(req.Activity, at)}
+	let done = try s.store.Execute(Envelope{ID: req.CommandID, Actor: req.Actor, At: at, Command: cmd})
+	for ev in done.Events {
+		match ev {
+		case LaneReported as e:
+			return e.Lane
+		case _:
+		}
+	}
+	match (try s.store.Snapshot()).Lanes.Get(LaneKey{Host: req.Host, Path: req.Path}) {
+	case option.Some[Lane] as l:
+		l.Value
+	case option.None:
+		StoreFailed{"lane missing after execute"}
+	}
+}
+
+// LaneList reads the lanes from the store's state.
+func LaneList(s Service, req LaneListInput) []Lane fails InvalidInput | StoreFailed {
+	let repo = try optTextFilter("repo", req.Repo)
+	let mut out = []Lane{}
+	for _, l in (try s.store.Snapshot()).Lanes {
+		if repo == option.None || repo == (option.Some[string]{l.Repo}) {
+			out = out.Append(l)
+		}
+	}
+	slices.SortFunc(out, func(a Lane, b Lane) int {
+		if a.Key.Host != b.Key.Host {
+			return strings.Compare(a.Key.Host, b.Key.Host)
+		}
+		strings.Compare(a.Key.Path, b.Key.Path)
+	})
+}
+
+// Leftover reads what is left over from the store's state.
+func Leftover(s Service, req LeftoverInput) []LeftoverRow fails InvalidInput | StoreFailed {
+	let at = optionalOr(req.At, s.clock.Now().Format(time.RFC3339))
+	LeftoverRows(try s.store.Snapshot(), try unixAt(at))
+}
+
+// LeftoverFirst is items with the entries left (a queue row of left) first, each part in its order.
+func LeftoverFirst(items []QueueItem, left []LeftoverRow) []QueueItem {
+	let mut keys = []string{}
+	for l in left {
+		if l.Kind == "queue" {
+			keys = keys.Append(l.Key)
+		}
+	}
+	let mut first = []QueueItem{}
+	let mut rest = []QueueItem{}
+	for item in items {
+		if slices.Contains(keys, item.Key) {
+			first = first.Append(item)
+		} else {
+			rest = rest.Append(item)
+		}
+	}
+	slices.Concat(first, rest)
+}
+
+// openedThing is the thing an event opens, if it opens one.
+func openedThing(ev Event) option.Option[ThingRef] {
+	match ev {
+	case UnitOpened as e:
+		option.Some[ThingRef]{UnitThing(e.Key)}
+	case PlanningOpened as e:
+		option.Some[ThingRef]{UnitThing(e.Key)}
+	case CommitmentAdded as e:
+		option.Some[ThingRef]{CommitmentThing(e.ID)}
+	case QueueUpserted as e:
+		option.Some[ThingRef]{QueueThing(e.Item.Key)}
+	case QuestionAsked as e:
+		option.Some[ThingRef]{QuestionThing(e.Question.ID)}
+	case RunWasSet as e:
+		option.Some[ThingRef]{RunThing(e.Repo, e.Run)}
+	case VerificationRecorded as e:
+		if e.Verification.Verdict == option.None { option.Some[ThingRef]{VerificationThing(e.Verification.Key)} } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+func opensReviewed(before State, env Envelope, out []Event) bool {
+	let mut reviews = Map[ThingRef, Review]{}
+	for ev in out {
+		match ev {
+		case ReviewWasSet as e:
+			reviews = reviews.Put(e.Review.Thing, e.Review)
+		case ThingWasClosed as e:
+			if e.Closed.Thing.Kind == "run" {
+				for _, u in before.Units {
+					if RunThing(u.Key.Repo, u.Key.Run) == e.Closed.Thing && !UnitFinal(u.Status) {
+						return false
+					}
+				}
+			}
+		case _:
+		}
+	}
+	for ev in out {
+		match openedThing(ev) {
+		case option.Some[ThingRef] as t:
+			if openThing(before, t.Value) == option.None {
+				let want = match ev {
+				case VerificationRecorded as e:
+					e.Verification.Owner
+				case _:
+					env.Actor
+				}
+				match reviews.Get(t.Value) {
+				case option.Some[Review] as r:
+					if r.Value.Owner != want || modelPast(r.Value.ReviewBy, (unixAt(env.At) catch { case _: return false })) {
+						return false
+					}
+				case option.None:
+					return false
+				}
+			}
+		case option.None:
+		}
+	}
+	true
+}

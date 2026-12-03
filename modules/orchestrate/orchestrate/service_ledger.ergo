@@ -461,7 +461,7 @@ func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | Al
 			if matched {
 				head = option.Some[string]{h.Head}
 			}
-		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded:
+		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
@@ -492,7 +492,7 @@ func reportFromEvents(repo string, run string, parsed ParsedPlan, evs []Event) I
 			added = added + 1
 		case RunHeadUpdated as h:
 			head = option.Some[string]{h.Head}
-		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded:
+		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
