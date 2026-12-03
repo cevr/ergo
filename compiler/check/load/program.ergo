@@ -339,7 +339,7 @@ law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
 // loadDeps is Deps(s, have) where have is have0 and then the interfaces of
 // the loaded units of ins, in their order, without building have. The
 // list is a slices.Transform, not appends to a let mut: an element
-// entering a mut root is copied (types.md, Value semantics 2), and an
+// entering a mut root is copied (types.md, Bindings 2), and an
 // interface is read by every importer, so a copy per import held each
 // package's interface once per importer (330 MB of the Expr corpus's
 // 822 MB live; FOUND-exprdump-memory (i)). Each importer shares it.
