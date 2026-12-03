@@ -47,7 +47,7 @@ var stdGoShareCeiling = map[string]int{
 	"language":    12,  // I22: +2; NO-PRELUDE core map/slice ops: +9
 	"computation": 46,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1; STD-FLOAT-TEXT json.appendFloat -1
 	"oracle":      19,  // NB2-EMIT-CALL host rows: +10 (fs.go{WriteFile,WriteFileMode,AppendFile,Mkdir,MkdirAll,MkdirAllMode,Chmod,Rename,Remove} for WriteBodiesAgreeWithGo, exec.goRun for RunBodyAgreesWithGo); HOST-EXTERNS-NATIVE: Go bindings only a law calls, the reference an Ergo body is held to (fs.go{ReadFile,ReadDir,Stat,Lstat,Confine,ConfineLast}, os.goEnviron, goGetwd, goErrnoText); no program reaches them, so they are not std binding Go
-	"type":        127, // NB-PROFILER: +6 (profile.Failed, NoCounter, NotOnThisOs, Off, Reading, Run: the values those leaves return); NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
+	"type":        128, // NO-UNREACHABLE: +1 (http.Started: the second answer's typed failure, from runtime/v1/http HTTPStarted); NB-PROFILER: +6 (profile.Failed, NoCounter, NotOnThisOs, Off, Reading, Run: the values those leaves return); NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a
