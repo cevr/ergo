@@ -66,12 +66,14 @@ observation() {
 # tier TIER KIND DETAIL: one line of OUT/outcomes.txt for $name.
 outcomes="$out/outcomes.txt"
 tier() {
-	printf '%s %s %s ' "$name" "$1" "$2" >>"$outcomes"
-	printf '%s' "$3" | awk 'NR > 1 { printf "%s", "\\n" } { printf "%s", $0 }' >>"$outcomes"
-	echo >>"$outcomes"
+	{
+		printf '%s %s %s ' "$name" "$1" "$2"
+		printf '%s' "$3" | awk 'NR > 1 { printf "%s", "\\n" } { printf "%s", $0 }'
+		echo
+	} >>"$outcomes"
 }
 : >"$outcomes"
-while read -r name kind seed result; do
+while read -r name _ _ result; do
 	[ -n "$name" ] || continue
 	set +e
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
