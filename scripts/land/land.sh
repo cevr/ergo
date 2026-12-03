@@ -546,7 +546,9 @@ prebuilt_make() {
   tool go run ./scripts/nativert-prebuilt -check
 }
 
-# do_landing builds the candidate in the clean lane and lands it.
+# do_landing builds the candidate in the clean lane and lands it. Every
+# derived tool runs in the candidate, from the candidate's own copy, so the
+# candidate's tools make the candidate's files.
 do_landing() {
   cd "$LANE" || exit 9
   export GOMAXPROCS="$PROCS" GOTOOLCHAIN=local ERGO_FALLBACK=off
@@ -562,7 +564,7 @@ do_landing() {
   mark merged
   prebuilt_make
   tool go run ./scripts/exportgen
-  tool sh "$HERE/update-bodies.sh"
+  tool sh scripts/land/update-bodies.sh
   if [ "$MODE" = bump ]; then
     tool go run ./scripts/linked
     tool go build -o bin/ergo ./cmd/ergo

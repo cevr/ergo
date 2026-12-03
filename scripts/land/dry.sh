@@ -33,10 +33,16 @@
 #      own copy as the host wrapper runs it, finishes once and correctly
 #  12  a head held because the hub's branch is behind gets the one command
 #      that fixes it, fetching from the branch's lane
+#  13  (--tools only) the real generator in a landing: a head that adds a
+#      function to a freestanding unit, without the prebuilt file, lands with
+#      the file made again in the candidate (its unit's object changed,
+#      -check passes, the file in the regenerate commit); a comment-only head
+#      leaves the unit's object as it was; LAND_PREBUILT=check fails the same
+#      head and lands nothing
 #
 # By default the derived-file tools and Go checks are logged, not run
-# (LAND_TOOLS=skip); --tools runs them for real in cases 1 and 2 (the deep
-# runner's: two regenerations of the whole tree). The scratch origin is the
+# (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
+# deep runner's: four regenerations of the whole tree). The scratch origin is the
 # lane's HEAD. The run refuses to start when the hub's origin is not a path
 # under its own temporary directory, so it can never push to a real remote.
 set -u
@@ -49,7 +55,7 @@ if [ "${1:-}" = --tools ]; then
   shift
 fi
 cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12}
-[ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2"
+[ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
 setup_fail() {
@@ -433,9 +439,48 @@ case12() {
   report 12 ok "the HOLD line gives the fetch from the branch's lane, which clears it"
 }
 
+# unit_obj prints the prebuilt file's object line of ergo_profile.c at $1.
+unit_obj() { git -C "$T/hub" show "$1:compiler/nativert/prebuilt_linux_amd64.ergo" | grep '^func prebuiltObjErgoProfile()'; }
+
+case13() {
+  [ "$tools" = run ] || { report 13 fail 'case 13 runs the real generator: dry.sh --tools 13'; return; }
+  pb=compiler/nativert/prebuilt_linux_amd64.ergo
+  in=compiler/nativert/ergo_profile.c
+  before=$(main_of)
+  text=$(git -C "$T/hub" show "$before:$in") || { report 13 fail "no $in"; return; }
+  fn=$(mkhead dry-13-fn "$before" "$in" "$text
+int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; return; }
+  b=$(three)
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
+  [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
+  grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
+    { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
+  out=$(sh "$LAND" run --group d13 --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 13 fail "$got"; return; }
+  grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
+  [ "$(unit_obj "$got")" != "$(unit_obj "$before")" ] || { report 13 fail "the unit's object did not change with a new function"; return; }
+  git -C "$T/hub" show --name-only --format= "$got" | grep -qx "$pb" || { report 13 fail 'the prebuilt file is not in the regenerate commit'; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
+    { report 13 fail "-check fails at the landed $got"; return; }
+  before=$got
+  text=$(git -C "$T/hub" show "$before:$in")
+  cm=$(mkhead dry-13-comment "$before" "$in" "$text
+/* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
+  out=$(sh "$LAND" run --group d13m --mode ordinary --head "dry-13-comment=$cm" 2>&1)
+  [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
+  got=$(landed_once "$before") || { report 13 fail "$got"; return; }
+  [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
+    { report 13 fail "-check fails at the landed $got"; return; }
+  rest=$(git -C "$T/hub" diff -U0 "$before" "$got" -- "$pb" | grep -c '^[-+][^-+]')
+  report 13 ok "the generator ran in the candidate: a new function changed the unit's object and the commit holds the file; a comment left the object equal ($rest changed lines of the file: the sources hash); LAND_PREBUILT=check landed nothing"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

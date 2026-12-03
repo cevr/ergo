@@ -55,6 +55,12 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "12"
+    ],
+    "dry-13": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "--tools",
+      "13"
     ]
   },
   "mutants": [
@@ -299,6 +305,17 @@
       "rule": "A head held because the hub's branch is behind gets the fetch from its lane that fixes it.",
       "killers": [
         "command:dry-12"
+      ]
+    },
+    {
+      "name": "land-prebuilt-in-hub",
+      "origin": "wf10 HOST-SCRIPTS r2 (orchestrator: the generator run in the hub's checkout instead of the candidate)",
+      "file": "scripts/land/land.sh",
+      "from": "  tool go run ./scripts/nativert-prebuilt\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "to": "  tool sh -c \"cd '$HUB' && go run ./scripts/nativert-prebuilt\"\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
+      "killers": [
+        "command:dry-13"
       ]
     }
   ]
