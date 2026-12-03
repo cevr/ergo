@@ -181,20 +181,32 @@ func maskFolds(p mir.Program, f mir.Func) ([]mir.Ins, []bool) {
 func isInt(t mir.Type) bool { t.Kind == mir.KInt || t.Kind == mir.KUint }
 
 // holdsMask is whether local k is written once, by a constant whose low
-// size bytes are all ones.
+// size bytes are all ones, or by an unchecked conversion of such a local
+// (a typed constant such as uint32(0xff) is a constant then a conversion).
 func holdsMask(p mir.Program, f mir.Func, defs []int, at []int, k int, size int) bool {
-	if k < 0 || k >= defs.Len() || defs[k] != 1 || at[k] < 0 {
-		return false
+	let mut x = k
+	for _ in 0..4 {
+		if x < 0 || x >= defs.Len() || defs[x] != 1 || at[x] < 0 {
+			return false
+		}
+		let c = f.Code[at[x]]
+		if c.D != x {
+			return false
+		}
+		if c.Op == mir.OConv && c.B != 1 {
+			x = c.A
+			continue
+		}
+		if c.Op != mir.OConst {
+			return false
+		}
+		if size >= 8 {
+			return c.K == -1
+		}
+		let m = (1 << (8 * size)) - 1
+		return c.K&m == m
 	}
-	let c = f.Code[at[k]]
-	if c.Op != mir.OConst || c.D != k {
-		return false
-	}
-	if size >= 8 {
-		return c.K == -1
-	}
-	let m = (1 << (8 * size)) - 1
-	c.K&m == m
+	false
 }
 
 // untouched is whether no instruction from i to j writes x or is a label.
