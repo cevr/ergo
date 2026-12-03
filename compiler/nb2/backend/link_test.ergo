@@ -1,8 +1,41 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/mir
+import compiler/objfmt
 import compiler/syntax
 import strings
+
+// ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol: one emitted function's
+// object links with the start object and the prebuilt runtime; without the
+// runtime it only lacks symbols, which the undefined table counts, so no
+// link error; an input the linker refuses for another reason is named.
+test ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol {
+	let t = mir.NewTable()
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		prebuiltConst(1, 16),
+		prebuiltConst(2, 0),
+		prebuiltExt(3, "ergo_rc_alloc", []int{1, 2, 2}),
+		prebuiltExt(-1, "ergo_rc_drop", []int{3, 2}),
+		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	let mp = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let start = try objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init"))
+	let obj = try emit.Object(mp, true)
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let linked = try objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, obj}.Concat(rt), objfmt.DevStartSym)
+	assert linked.Image.Len() >= 64
+	assert probeLinkError([][]byte{start, obj}.Concat(rt)) == ""
+	assert probeLinkError([][]byte{start, obj}) == ""
+	let mut bad = obj
+	bad[18] = byte(3)
+	bad[19] = byte(0)
+	assert strings.HasPrefix(probeLinkError([][]byte{start, bad}.Concat(rt)), "decode: input 1: unsupported ELF e_machine")
+}
 
 test LaneOfSymbolRoutesByOwner {
 	assert LaneOfSymbol("main") == "E1"
@@ -98,4 +131,7 @@ test SelfScorePartialClosureReportsUndefinedSymbols {
 	assert build.Link.Undefined.Len() == 1
 	assert build.Link.Undefined[0].Lane == "E3b" && build.Link.Undefined[0].Symbol == "ergo_rc_missing_desc"
 	assert BuildLinkLine(build) == "self build: links no, undefined symbols 1"
+	assert build.Link.LinkError == ""
+	let md = FormatByCausePair(build, build)
+	assert strings.Contains(md, "## Build-closure refusals by function (1 functions)\n\n- p.Broken: ")
 }

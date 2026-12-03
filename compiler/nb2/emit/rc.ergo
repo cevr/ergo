@@ -30,7 +30,7 @@ func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint
 		return
 	}
 	e.AddrSym(c.regs.args[0], descSym, uint64(0))
-	addrTo(*c, e, c.regs.args[1], v)
+	addrTo(c, e, c.regs.args[1], v)
 	e.ArithImm(objfmt.ArithAdd, c.regs.args[1], baseOff)
 	e.Call(rtSym(c, sym))
 }
@@ -716,10 +716,10 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	sym
 }
 
-func rcCheckLocal(c Ctx, op string, v int) int fails NotEmitted {
+func rcCheckLocal(c mut Ctx, op string, v int) int fails NotEmitted {
 	let f = c.P.Funcs[c.fn]
 	if v < 0 || v >= f.Locals.Len() {
-		return refuse(c, op, "local index \(v) out of range")
+		return refuse(*c, op, "local index \(v) out of range")
 	}
 	f.Locals[v]
 }
@@ -727,29 +727,29 @@ func rcCheckLocal(c Ctx, op string, v int) int fails NotEmitted {
 // EmitDup emits an ODup on local v: increments reference counts of every
 // counted word in v (no-op for uncounted types).
 func EmitDup[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
-	let ty = try rcCheckLocal(*c, "dup", v)
+	let ty = try rcCheckLocal(c, "dup", v)
 	try rcEmitDupAt[E](c, e, v, ty, 0)
 }
 
 // EmitDrop emits an ODrop on local v: decrements reference counts of every
 // counted word in v and frees any whose count reaches zero.
 func EmitDrop[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
-	let ty = try rcCheckLocal(*c, "drop", v)
+	let ty = try rcCheckLocal(c, "drop", v)
 	try rcEmitDropAt[E](c, e, v, ty, 0)
 }
 
 // EmitShare emits an OShare on local v: marks every reachable cell of v
 // shared (ERGO_RC_FLAG_SHARED) before a cross-thread hand-over.
 func EmitShare[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
-	let ty = try rcCheckLocal(*c, "share", v)
+	let ty = try rcCheckLocal(c, "share", v)
 	try rcEmitShareAt[E](c, e, v, ty, 0)
 }
 
 // EmitIsUnique emits an OIsUnique: stores 1 into bool local dst iff local
 // v's backing RC cell has rc == 1 and is neither NULL nor static, else 0.
 func EmitIsUnique[E objfmt.Emitter](c mut Ctx, e mut E, dst int, v int) fails NotEmitted {
-	let _ = try rcCheckLocal(*c, "isunique", dst)
-	let ty = try rcCheckLocal(*c, "isunique", v)
+	let _ = try rcCheckLocal(c, "isunique", dst)
+	let ty = try rcCheckLocal(c, "isunique", v)
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
 	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {

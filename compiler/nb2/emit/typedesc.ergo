@@ -114,7 +114,7 @@ func tdRefNeedsElem(kind uint32) bool {
 	k == RefElems || k == RefUnion
 }
 
-func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
+func tdCollectRefs(c mut Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
 	if k == mir.KHandle {
@@ -134,13 +134,13 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 	}
 	if tdIsIface(lt) {
 		if lt.Size != 16 {
-			return refuse(c, "typedesc", "interface \(lt.Name) is \(lt.Size) bytes, want 16-byte {ErgoTypeDesc*, box*}")
+			return refuse(*c, "typedesc", "interface \(lt.Name) is \(lt.Size) bytes, want 16-byte {ErgoTypeDesc*, box*}")
 		}
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefIface, ElemTy: -1}}
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		if tdHasInt(seen, ty) {
-			return refuse(c, "typedesc", "inline recursive type \(lt.Name)")
+			return refuse(*c, "typedesc", "inline recursive type \(lt.Name)")
 		}
 		let nextSeen = seen.Append(ty)
 		let mut out = []TypeRef{}
@@ -164,10 +164,10 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 			return []TypeRef{}
 		}
 		if tdHasInt(seen, ty) {
-			return refuse(c, "typedesc", "inline recursive union \(lt.Name)")
+			return refuse(*c, "typedesc", "inline recursive union \(lt.Name)")
 		}
 		if lt.Variants.Len() > 256 || lt.PayloadOff > 255 {
-			return refuse(c, "typedesc", "union \(lt.Name) tag or payload offset out of range")
+			return refuse(*c, "typedesc", "union \(lt.Name) tag or payload offset out of range")
 		}
 		let mut out = []TypeRef{}
 		for vi, v in lt.Variants {
@@ -189,7 +189,7 @@ func tdCollectRefs(c Ctx, ty int, baseOff uint32, seen []int) []TypeRef fails No
 }
 
 // TypeDescRefs computes the flat list of ErgoTypeRef entries for MIR type ty.
-func TypeDescRefs(c Ctx, ty int) []TypeRef fails NotEmitted {
+func TypeDescRefs(c mut Ctx, ty int) []TypeRef fails NotEmitted {
 	try tdCollectRefs(c, ty, uint32(0), []int{})
 }
 
@@ -675,7 +675,7 @@ func TypeDescSym(c mut Ctx, ty int) uint32 fails NotEmitted {
 // EmitTypeDesc loads the address of Types[ty]'s ErgoTypeDesc into the
 // 8-byte integer local dst (MIR OTypeDesc, op 164).
 func EmitTypeDesc[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ty int) fails NotEmitted {
-	let dstTy = try rcCheckLocal(*c, "typedesc", dst)
+	let dstTy = try rcCheckLocal(c, "typedesc", dst)
 	let dt = c.P.Types.Types[dstTy]
 	if !(dt.Kind == mir.KInt || dt.Kind == mir.KUint) || dt.Size != 8 {
 		return refuse(*c, "typedesc", "destination \(dt.Name) is not an 8-byte word")
@@ -729,7 +729,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	if !(c.probing && methods.Len() > 0) {
 		tdRemember(c, name, sym)
 	}
-	let refs = try TypeDescRefs(*c, ty)
+	let refs = try TypeDescRefs(c, ty)
 	let mut elemSyms = []uint32{}
 	for r in refs {
 		if tdRefNeedsElem(r.Kind) {
@@ -834,7 +834,7 @@ law TypeDescLayoutMatchesRuntime() {
 	let sPad = TypeDescSym(&c, padded) catch { case NotEmitted: return false }
 	let sNode = TypeDescSym(&c, nodeIdx) catch { case NotEmitted: return false }
 	let sOv = TypeDescSym(&c, ovUnion) catch { case NotEmitted: return false }
-	let ovRefs = TypeDescRefs(c, ovUnion) catch { case NotEmitted: return false }
+	let ovRefs = TypeDescRefs(&c, ovUnion) catch { case NotEmitted: return false }
 	let mut badRefused = false
 	let _ = TypeDescSym(&c, 99999) catch {
 	case NotEmitted:

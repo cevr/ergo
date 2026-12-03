@@ -299,12 +299,13 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		store.SetPath(&at, units[i].Path)
 		unitLoad{s: s, k: k, iface: types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps)}
 	})
-	let mut loaded = []expr.Dep{}
 	let mut of = []int{}
-	for i, c in checked {
-		loaded = loaded.Append(expr.Dep{Path: c.Path, S: out[i].s, K: out[i].k})
+	for i in 0..checked.Len() {
 		of = of.Append(i)
 	}
+	// A Transform, not appends to a let mut, so each package's Pkg (its
+	// Ifaces shared with its importers' by loadDeps) is not copied.
+	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
 	Program{Loaded: loaded, Units: of}
 }
 
@@ -336,14 +337,14 @@ law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
 }
 
 // loadDeps is Deps(s, have) where have is have0 and then the interfaces of
-// the loaded units of ins, in their order, without building have: an
-// interface is copied once per import, not once per input as well.
+// the loaded units of ins, in their order, without building have. The
+// list is a slices.Transform, not appends to a let mut: an element
+// entering a mut root is copied (types.md, Bindings 2), and an
+// interface is read by every importer, so a copy per import held each
+// package's interface once per importer (330 MB of the Expr corpus's
+// 822 MB live; FOUND-exprdump-memory (i)). Each importer shares it.
 func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad]) []types.Iface {
-	let mut out = []types.Iface{}
-	for path in store.ImportPaths(s) {
-		out = out.Append(ifaceAt(path, have0, ins))
-	}
-	out
+	slices.Transform(store.ImportPaths(s), func(path string) types.Iface { ifaceAt(path, have0, ins) })
 }
 
 // ifaceAt is the first interface of path in have0 and then in ins, or
@@ -517,7 +518,10 @@ func TypeAt(p Program, i int) Typed {
 			}
 			for f in p.Loaded {
 				if f.Path == path {
-					reach = reach.Append(f)
+					// What k reads of it (facts, functions, roles), not
+					// its uses, bound files or deps: every package's typing
+					// holds its whole closure, each with its own.
+					reach = reach.Append(expr.Dep{..f, K: expr.Reached(f.K)})
 					break
 				}
 			}

@@ -124,11 +124,12 @@ test CheckerStillOwesHandleCalls {
 	}
 }
 
-test CheckerStillOwesPatternBoundTypes {
-	// Stale-row test for checker ask 10 (Types the checker owes,
-	// fromcheck.ergo): the checker records no type at the use of a local a
-	// generic variant's pattern bound, so lowering G types r itself (Owed > 0). When
-	// this fails, the checker types it: delete localType and this test.
+test CheckerTypesPatternBoundLocals {
+	// Checker ask 10, closed (compiler/check/types elide.ergo): a local an
+	// imported generic variant's pattern binds (case opt.Some{Value: r}
+	// against opt.Opt[[]int]) is typed at the variant's instance, so
+	// lowering G types nothing itself (Owed == 0). The module mounts no
+	// std, so r is read by index, not by a prelude method.
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch {
 	case fs.Denied, fs.Failed:
@@ -146,7 +147,7 @@ test CheckerStillOwesPatternBoundTypes {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
-	mem.WriteFile("/m/p.ergo", "import m/opt\n\nfunc G(x opt.Opt[[]int]) int {\n\tmatch x {\n\tcase opt.Some{Value: r}:\n\t\tr.Len()\n\tcase opt.None:\n\t\t0\n\t}\n}\n") catch {
+	mem.WriteFile("/m/p.ergo", "import m/opt\n\nfunc G(x opt.Opt[[]int]) int {\n\tmatch x {\n\tcase opt.Some{Value: r}:\n\t\tr[0]\n\tcase opt.None:\n\t\t0\n\t}\n}\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
@@ -177,7 +178,7 @@ test CheckerStillOwesPatternBoundTypes {
 			assert rf.Why == ""
 			return
 		}
-		assert Owed(pb) > 0
+		assert Owed(pb) == 0
 	}
 }
 
