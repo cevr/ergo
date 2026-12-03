@@ -11,6 +11,7 @@
 // This binary is the only place that chooses the providers: the host's
 // files for the catalogue, a seeded generator for gen.
 
+import bits
 import actor
 import flag
 import fs
@@ -53,7 +54,7 @@ func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "stars-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seedFlag.Get(v)))) } {
 			io.Stdout.Print(catalog.Format(catalog.Generate(n)))
 		}
 	case "run":

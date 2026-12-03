@@ -1,6 +1,7 @@
 // Gen builds configurations from Random; Sample binds Random to
 // rand.Seeded(seed), so the laws that take a seed replay from it.
 
+import bits
 import rand
 
 let hosts = []string{"127.0.0.1", "0.0.0.0", "::", "proxy.local", "with \"quote\"", ""}
@@ -31,7 +32,7 @@ func Gen() Config needs rand.Random {
 
 // Sample is the Valid configuration Gen builds from seed.
 func Sample(seed int) Config {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		Gen()
 	}
 }
