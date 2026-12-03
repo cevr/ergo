@@ -167,6 +167,8 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo
 ./bin/ergo run examples/lookup/cmd/lookup   # prints: 192.0.2.1
 ```
 
+`bin/ergo` reads a module's Go requirements from the module cache and does not download them. On a clean Go module cache, run `go mod download` in each module root that requires a third-party Go module before its first `bin/ergo build`: `modules/sqlite`, `modules/orchestrate`, `modules/board`, `modules/atlas`, `modules/image`, `examples/orchestrate`, `examples/board`, `examples/atlas`, `examples/fleet`, `examples/thumbnail`, `hosts/mygo`, `hosts/mygo/drawing`, `hosts/opentui` and `tools/provenance`. Building `bin/ergo` and the example above need none.
+
 ## Learn more
 
 [Why Ergo](docs/why.md) · [Specification](docs/spec/README.md) · [Tooling](docs/tooling.md) · [Examples](examples/README.md) · [North star](NORTH_STAR.md) · [Prior art](PRIOR_ART.md) · [Glossary](GLOSSARY.md)
