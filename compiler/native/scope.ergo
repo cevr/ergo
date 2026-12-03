@@ -264,7 +264,7 @@ func scopePcall(st mut fstate, form string, id uint32, dsts []int) int fails nat
 
 // goForm lowers task.Go (GoWith(&fs, span, captures, block)): the block
 // as a task's body behind a wrapper of the ABI's ErgoTaskFn
-// (taskWrapper), the captures as the body's one-word env, ergo_task_go.
+// (taskWrapper), the captures as the body's one-word env, ergo_sched_go.
 // A NULL task is a raise (law R9).
 func goForm(st mut fstate, id uint32, args []uint32, d0 int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
 	if args.Len() != 4 || kindName(st, args[3]) != "func" {
@@ -304,7 +304,7 @@ func goForm(st mut fstate, id uint32, args []uint32, d0 int, at pos) int fails n
 	let fa = temp(st, try intT(st))
 	emit(st, nativeobj.FuncAddr{Dst: fa, Target: wrapper}, at)
 	let t = temp(st, (*st).slots[d0])
-	emit(st, nativeobj.Call{Dsts: []int{t}, Target: "ergo_task_go", Args: []int{s, spanp, fa, envArg}}, at)
+	emit(st, nativeobj.Call{Dsts: []int{t}, Target: "ergo_sched_go", Args: []int{s, spanp, fa, envArg}}, at)
 	let z = temp(st, (*st).slots[d0])
 	emit(st, nativeobj.Zero{Dst: z}, at)
 	emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: t, B: z, To: raiseLabel(st)}, at)

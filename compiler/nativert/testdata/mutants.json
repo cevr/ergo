@@ -392,6 +392,17 @@
       "killers": [
         "command:nb2agree"
       ]
+    },
+    {
+      "name": "nativert-sched-go-takes-task-go-name",
+      "origin": "wf10 NB2-EMIT-CALL r13 (U2: conflicting types for ergo_task_go)",
+      "file": "compiler/nativert/scope.h",
+      "from": "ErgoTask *ergo_sched_go(ErgoScope *s,",
+      "to": "ErgoTask *ergo_task_go(ErgoScope *s,",
+      "rule": "The scheduler's task start and the single-task runtime's (ergo_rt.h, ergo_task.c) are two symbols: scope.c sees both headers (sched.h includes ergo_os.h, which includes ergo_rt.h), so one name for two signatures is a C constraint violation, an error in every gcc and clang.",
+      "killers": [
+        "make:compiler/nativert:test-scope"
+      ]
     }
   ]
 }
