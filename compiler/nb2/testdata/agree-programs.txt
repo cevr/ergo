@@ -198,3 +198,6 @@ fillappend=compiler/nb2/testdata/fillappend.ergo
 fillstore=compiler/nb2/testdata/fillstore.ergo
 rangeend=compiler/nb2/testdata/rangeend.ergo
 rangeorder=compiler/nb2/testdata/rangeorder.ergo
+initlitlater=compiler/nb2/testdata/initlitlater.ergo
+inittable=compiler/nb2/testdata/inittable.ergo
+initlitslice=compiler/nb2/testdata/initlitslice.ergo

@@ -1,0 +1,54 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+
+let litReadsLaterSrc = "func seed(n int) int { n*5 + 3 }\n\nlet a = (func() int { return later + 1 })()\n\nlet later = seed(4)\n\nfunc Main(argc int) int { a }\n"
+
+// InitFollowsAFuncLiteralsBody: 2026-12-04, a package-level let whose
+// initializer calls a func literal reading a later let read its zero
+// value (nb2 1, Go 24; SWARM-W1 F1): initOrder did not follow the
+// literal's lifted function (OClosure), so it kept declaration order.
+test InitFollowsAFuncLiteralsBody {
+	assert mainRunsTo(litReadsLaterSrc, 24)
+}
+
+// mainRunsTo is whether the package src lowers and its Main(1) gives the
+// int want on the interpreter.
+func mainRunsTo(src string, want int) bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/p.ergo", src) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused:
+			return false
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == want
+	}
+}

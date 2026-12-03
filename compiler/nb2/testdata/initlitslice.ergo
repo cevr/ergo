@@ -1,0 +1,21 @@
+// package prog
+// initlitslice (swarm finding m16p10):
+// a package-level func literal reads a global slice declared after it.
+// This program is allowed as a defect: on a correct init order it prints a
+// number, and on one that does not follow the OClosure body it reads the
+// global before its initializer and the read is an index-out-of-range panic.
+func build(n int) []int {
+	let mut xs = []int{}
+	for i in 0..n {
+		xs = xs.Append(i * 3)
+	}
+	xs
+}
+
+let picked = (func() int { return data[2] })()
+
+let data = build(4)
+
+func Main(argc int) string {
+	"\(picked) \(data.Len()) \(picked*2 + argc)"
+}

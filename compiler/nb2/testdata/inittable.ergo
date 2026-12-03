@@ -1,0 +1,35 @@
+// package prog
+// inittable (swarm finding m16p03):
+// package-level slices and Maps of func literals whose bodies read later
+// computed globals: the native init order cannot see through OClosure, so the
+// table may be built before the values its literals read exist.
+func late1(n int) int { n*7 + 1 }
+
+func late2(n int) int { n*3 + 2 }
+
+let fs = []func(int) int{func(x int) int { x + lateA }, func(x int) int { x * (lateB + 1) }}
+
+let fm = Map[string, func(int) int]{"p": func(x int) int { x + lateA + lateB }}
+
+let p = fs[0](3)
+
+let q = fs[1](2)
+
+let r = fs.Len() + fm.Len()
+
+let lateA = late1(2)
+
+let lateB = late2(5)
+
+func pick(m Map[string, func(int) int], k string, x int) int {
+	match m.Get(k) {
+	case Some as s:
+		s.Value(x)
+	case None:
+		-1
+	}
+}
+
+func Main(argc int) string {
+	"\(p) \(q) \(r) \(lateA) \(lateB) \(pick(fm, "p", 10)) \(p*100 + q*10 + argc)"
+}

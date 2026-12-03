@@ -249,7 +249,9 @@ func declBefore(a letDecl, b letDecl) bool {
 }
 
 // globalsRead is the slots function fi reads, itself or through the
-// functions it calls or names.
+// functions it calls, names or makes a closure of (a func literal's body
+// is its own function, which Go's initialization order follows as the
+// literal's references).
 func globalsRead(pb mut Pb, fi int) []int {
 	let mut seen = Map[int, bool]{}
 	let mut stack = []int{fi}
@@ -267,7 +269,7 @@ func globalsRead(pb mut Pb, fi int) []int {
 				got = got.Put(i.A, true)
 				out = out.Append(i.A)
 			}
-			if i.Op == mir.OCall || i.Op == mir.OFuncRef {
+			if i.Op == mir.OCall || i.Op == mir.OFuncRef || i.Op == mir.OClosure {
 				stack = stack.Append(i.A)
 			}
 		}
