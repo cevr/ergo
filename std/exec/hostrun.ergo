@@ -1,0 +1,135 @@
+import option
+import os
+import slices
+import strings
+
+// Run's host half (Host's Run) is Ergo over one primitive: rawRun below,
+// compiler/nativert's ergo_exec.c on the native route and runtime/v1/exec's
+// ExecHostRun on the Go route (internal/selfhostcheck
+// TestNativeHostPrimitivesAgreeWithGo holds the two equal). The body takes
+// the Host, the authority; RunBodyAgreesWithGo holds it equal to its Go
+// binding, goRun.
+
+// hostRun is runtime/v1/exec's ExecRun: the empty name is NotFound and an
+// environment entry with an empty key, a key holding "=" or NUL, or a value
+// holding NUL is Failed "invalid environment entry"; then the directory,
+// the lookup on env's PATH and the start, each failure as Go's names it.
+// With one task the call has no stop, so the command's grace (which serves
+// only a stop) is not used.
+func hostRun(_ Host, name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
+	try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
+}
+
+// runVia is hostRun's body over the primitive run, which it reaches only
+// through that function value: the law, which holds no Host, gives it
+// rawRun itself.
+func runVia(name string, args []string, env Map[string, string], dir string, stdin string, run func(string) (int, string, string, int, int)) Result fails NotFound | Denied | Failed {
+	if name == "" {
+		fail NotFound{Name: name}
+	}
+	let mut keys = []string{}
+	for k, v in env {
+		if k == "" || strings.Contains(k, "=") || strings.Contains(k, "\x00") || strings.Contains(v, "\x00") {
+			fail Failed{Name: name, Reason: "invalid environment entry"}
+		}
+		keys = keys.Append(k)
+	}
+	let path = match env.Get("PATH") {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		""
+	}
+	let mut req = strings.NewBuilder()
+	for f in []string{name, dir, stdin, path, "\(args.Len())"} {
+		req.WriteString("\(f.Len()):" + f)
+	}
+	for a in args {
+		req.WriteString("\(a.Len()):" + a)
+	}
+	for k in slices.Sort(keys) {
+		match env.Get(k) {
+		case option.Some[string] as v:
+			let kv = k + "=" + v.Value
+			req.WriteString("\(kv.Len()):" + kv)
+		case option.None:
+		}
+	}
+	let (status, out, errText, kind, e) = run(req.String())
+	if kind == 1 {
+		fail NotFound{Name: name}
+	}
+	if kind == 2 {
+		fail Denied{Name: name}
+	}
+	if kind == 3 {
+		let why = if e == 0 { "not a directory" } else { os.ErrnoText(e) }
+		fail Failed{Name: name, Reason: "dir " + dir + ": " + why}
+	}
+	if kind == 4 {
+		if e == 2 {
+			fail NotFound{Name: name}
+		}
+		if e == 1 || e == 13 {
+			fail Denied{Name: name}
+		}
+		fail Failed{Name: name, Reason: os.ErrnoText(e)}
+	}
+	Result{Status: status, Stdout: out, Stderr: errText}
+}
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRun func rawRun(req string) (int, string, string, int, int)
+
+// RunBodyAgreesWithGo: hostRun gives what Go's binding gives, the failure
+// included, over commands that cover each of its answers: output on both
+// streams and a status, input read and not read, a signal's status, a
+// program found on PATH, none found, one that may not run, a missing or
+// non-folder directory, a bad environment entry and a NUL in an argument
+// (k picks the case and the texts). A law holds no Host, so it gives the
+// body rawRun itself.
+law RunBodyAgreesWithGo(k int) {
+	let i = ((k % 12) + 12) % 12
+	let t = "t\(k)"
+	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let (name, args, env, dir, stdin) = match i {
+	case 0:
+		("/bin/sh", []string{"-c", "echo out " + t + "; echo err >&2; exit 3"}, base, "", "")
+	case 1:
+		("cat", []string{}, base, "", "in " + t + "\n")
+	case 2:
+		("sh", []string{"-c", "exit 0"}, base, "", strings.Repeat("x", 200000))
+	case 3:
+		("sh", []string{"-c", "kill -9 $$"}, base, "", "")
+	case 4:
+		("no-such-program-" + t, []string{}, base, "", "")
+	case 5:
+		("/etc/hostname", []string{}, base, "", "")
+	case 6:
+		("pwd", []string{}, base, "/tmp", "")
+	case 7:
+		("pwd", []string{}, base, "/no/such/dir", "")
+	case 8:
+		("pwd", []string{}, base, "/etc/hostname", "")
+	case 9:
+		("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "B": t, "A": "a=b"}, "", "")
+	case 10:
+		("env", []string{}, Map[string, string]{"PATH": "/usr/bin:/bin", "A=B": t}, "", "")
+	case _:
+		("echo", []string{"a\x00b"}, base, "", "")
+	}
+	let viaBody = runText(func() Result fails NotFound | Denied | Failed { try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) }) })
+	viaBody == runText(func() Result fails NotFound | Denied | Failed { try goRun(name, args, env, dir, stdin, 0s) })
+}
+
+// runText is f's answer as text.
+func runText(f func() Result fails NotFound | Denied | Failed) string {
+	let r = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Name)"
+	case Denied as d:
+		return "Denied \(d.Name)"
+	case Failed as x:
+		return "Failed \(x.Name) \(x.Reason)"
+	}
+	"ran \(r.Status) \(r.Stdout.Len()):\(r.Stdout) \(r.Stderr)"
+}

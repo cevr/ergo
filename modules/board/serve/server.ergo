@@ -159,7 +159,7 @@ func unauthenticated(s Server) http.Response {
 	}
 }
 
-func dispatchRequest(s Server, req http.Request) http.Response needs http.Streaming {
+func dispatchRequest(s Server, req http.Request) http.Response fails http.Started needs http.Streaming {
 	if req.Path == "/healthz" && req.Method == "GET" {
 		if WriterActive(s.writer) {
 			return http.JSON(200, "{\"ok\":true}")
@@ -202,7 +202,10 @@ func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
 	}
 	process.Run(limits, func() http.Response {
 		with context { http.Streaming: http.NewRecorder() } {
-			dispatchRequest(s, req)
+			dispatchRequest(s, req) catch {
+			case http.Started:
+				http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
+			}
 		}
 	}) catch {
 	case process.OverSteps:

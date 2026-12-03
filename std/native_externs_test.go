@@ -142,7 +142,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 
 // nativeCFiles are compiler/nativert's files whose symbols a c row names:
 // std's primitives and the host's.
-var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_ref.c", "ergo_queue.c"}
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_ref.c", "ergo_queue.c"}
 
 // goTestExists reports whether a _test.go file of dir declares the Go test
 // name.

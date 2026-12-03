@@ -346,6 +346,17 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 	case HandBackWasRouted as e:
 		let h = e.HandBack
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, h.Key.Repo, h.Key.Run, "hand-back-routed", option.Some[string]{h.Key.Unit}, "\(h.Key.Role) r\(h.Key.Round): \(HandBackRoutingName(h.Routing))", "ledger", "")}
+	case ReviewWasSet as e:
+		let r = e.Review
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "review-set", option.None, "\(r.Thing.Kind) \(r.Thing.Key): \(r.Owner) by \(r.ReviewBy) (\(r.Why))", r.SetBy, r.SetAt)}
+	case ThingWasClosed as e:
+		let c = e.Closed
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "thing-closed", option.None, "\(c.Thing.Kind) \(c.Thing.Key) \(CloseKindName(c.Kind)): \(c.Reason)", c.By, c.At)}
+	case LaneReported as e:
+		let l = e.Lane
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, l.Repo, option.GetOr(l.Run, "global"), "lane-reported", l.Unit, "\(l.Key.Host):\(l.Key.Path) \(l.Branch) at \(l.Head)", l.ReportedBy, l.ReportedAt)}
+	case LaneWasLanded as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "lane-landed", option.None, "\(e.Key.Host):\(e.Key.Path) at \(e.Head) on main in \(e.Commit)", "ledger", e.At)}
 	case StartRecorded as e:
 		let st = e.Start
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "start-recorded", option.None, "\(st.CallID) \(StartOutcomeName(st.Outcome))", st.RecordedBy, st.At)}
@@ -562,7 +573,7 @@ law ProjectStoredEventCoversDomainTransitions(tag int) {
 		case option.None:
 		}
 	}
-	let mut ordered = projected.Len() == 5
+	let mut ordered = projected.Len() == 6
 	let mut prev = 0
 	for p in projected {
 		if p.Cursor <= prev {
@@ -573,7 +584,8 @@ law ProjectStoredEventCoversDomainTransitions(tag int) {
 		ordered &&
 		projected[0].Kind == "unit-opened" &&
 		projected[1].Kind == "unit-owner-changed" &&
-		projected[2].Kind == "receipt-recorded" &&
-		projected[3].Kind == "unit-accepted" &&
-		projected[4].Kind == "hand-back"
+		projected[2].Kind == "review-set" &&
+		projected[3].Kind == "receipt-recorded" &&
+		projected[4].Kind == "unit-accepted" &&
+		projected[5].Kind == "hand-back"
 }

@@ -9,7 +9,9 @@
                       stat, lstat, readdir, confine, confinelast, and the
                       writes: mkdir and chmod (PATH, octal PERM), remove,
                       rename (FROM, TO), write, writemode (perm 0640) and
-                      append (PATH, TEXT), perm (lstat's mode bits); each
+                      append (PATH, TEXT), perm (lstat's mode bits), exec
+                      (REQUEST, ergo_exec_run's: status, kind, errno, out,
+                      err); each
                       argument hex-encoded (a path may hold any byte)
      args A...        the arguments after "args"
      has ENVHEX KEYHEX   get ENVHEX KEYHEX   environ ENVHEX
@@ -29,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "ergo_rt.h"
@@ -161,6 +164,16 @@ static int batch(void) {
         } else if (strcmp(op, "write") == 0 || strcmp(op, "writemode") == 0 || strcmp(op, "append") == 0) {
             int64_t how = op[0] == 'a' ? 2 : op[5] == 'm' ? 1 : 0;
             printf("E %lld\n", (long long)ergo_fs_write_file(a1, n1, a2, n2, 0640, how));
+        } else if (strcmp(op, "exec") == 0) {
+            ErgoExecRun r = ergo_exec_run(a1, n1);
+            printf("X %lld %lld %lld ", (long long)r.status, (long long)r.kind, (long long)r.errnum);
+            put_text(r.out);
+            printf(" ");
+            put_text(r.err);
+            printf("\n");
+            drop_text(r.out);
+            drop_text(r.err);
+            printf("Z %d\n", waitpid(-1, NULL, WNOHANG) < 0 ? errno : 0);
         } else if (strcmp(op, "perm") == 0) {
             ErgoHostStat s = ergo_fs_lstat(a1, n1);
             printf("P %lld %llo\n", (long long)s.err, (unsigned long long)(s.mode & 07777));

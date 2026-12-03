@@ -1,0 +1,453 @@
+import compiler/nb2/emit
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import exec
+import fs
+import option
+import strconv
+import strings
+
+// SometimesSite records one static sometimes statement in a law body in source
+// order: its file:line:col site text and source expression text (matching the
+// Go route's $SometimesCheck in internal/stage0/lower/tests.go).
+type SometimesSite {
+	Site string,
+	Expr string,
+}
+
+// SometimesTracker counts how many times each static sometimes site evaluated
+// to true across all cases of one law run.
+type SometimesTracker {
+	Sites []SometimesSite,
+	Hits  []int,
+}
+
+func baseFileName(path string) string {
+	let idx = strings.LastIndex(path, "/")
+	if idx < 0 {
+		return path
+	}
+	path[idx+1 : path.Len()]
+}
+
+func collectSometimesInto(p syntax.Parsed, base string, src string, lines syntax.Lines, n dense.ID[syntax.Node], out mut []SometimesSite) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.SometimesStmt as ss:
+		let pos = syntax.PositionOf(lines, syntax.NodePos(p, n))
+		let site = "\(base):\(pos.Line):\(pos.Column)"
+		let exprText = src[syntax.NodePos(p, ss.X):syntax.NodeEnd(p, ss.X)]
+		*out = (*out).Append(SometimesSite{Site: site, Expr: exprText})
+	case _:
+	}
+	let kids = syntax.Children(tr, n, []uint32{})
+	for kid in kids {
+		collectSometimesInto(p, base, src, lines, syntax.NodeAt(tr, int(kid)), out)
+	}
+}
+
+func collectSometimesSites(p syntax.Parsed, filePath string, root dense.ID[syntax.Node]) []SometimesSite {
+	let mut out = []SometimesSite{}
+	if p.Failed {
+		return out
+	}
+	let src = syntax.SourceOf(p)
+	let lines = syntax.LinesOf(src)
+	collectSometimesInto(p, baseFileName(filePath), src, lines, root, &out)
+	out
+}
+
+// NewSometimesTracker resets per-site witness counters for one law run.
+func NewSometimesTracker(sites []SometimesSite) SometimesTracker {
+	let mut hits = []int{}
+	for _ in sites {
+		hits = hits.Append(0)
+	}
+	SometimesTracker{Sites: sites, Hits: hits}
+}
+
+// RecordSometimesHits folds one case's per-site hit counts into tr.
+func RecordSometimesHits(tr mut SometimesTracker, caseHits []int) {
+	for i, h in caseHits {
+		for tr.Hits.Len() <= i {
+			tr.Hits = tr.Hits.Append(0)
+		}
+		tr.Hits[i] = tr.Hits[i] + h
+	}
+}
+
+// CheckSometimes verifies that every registered sometimes site held at least
+// once across casesRun cases. When any site has zero hits, it returns the
+// Go-route $SometimesCheck message for the first unhit site and false.
+func CheckSometimes(tr SometimesTracker, casesRun int) (string, bool) {
+	for i, s in tr.Sites {
+		let h = if i < tr.Hits.Len() { tr.Hits[i] } else { 0 }
+		if h == 0 {
+			return ("\(s.Site): sometimes \(s.Expr) was never true across \(casesRun) cases", false)
+		}
+	}
+	("", true)
+}
+
+// FormatSometimesFailure formats a missed sometimes site in the Go route's
+// $SometimesCheck line format ("FAIL <label>: <msg>").
+func FormatSometimesFailure(label string, msg string) string {
+	"FAIL \(label): \(msg)"
+}
+
+// JudgeProgramWithSometimes runs prog on every case through mir-interp,
+// accumulating OExt ergo_law_sometimes(site, cond) hits across cases, and
+// refutes with the Go-route message if any registered site never held.
+func JudgeProgramWithSometimes(prog mir.Program, sites []SometimesSite, cases [][]interp.V, steps int) (bool, string, []int) {
+	let mut tr = NewSometimesTracker(sites)
+	let mut ran = 0
+	for args in cases {
+		ran = ran + 1
+		let mut m = interp.New(prog, steps)
+		let r = interp.Run(&m, args)
+		if isInterpDisagree(r) {
+			return (false, interpDisagreeWhy(r), tr.Hits)
+		}
+		if isInterpRefusal(r) {
+			return (false, r.Msg, tr.Hits)
+		}
+		RecordSometimesHits(&tr, m.SometimesHits)
+	}
+	let (msg, ok) = CheckSometimes(tr, ran)
+	(ok, msg, tr.Hits)
+}
+
+func hasSometimesExt(p mir.Program) bool {
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OExt && ins.S == "ergo_law_sometimes" {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func rewriteSometimesFunc(f mir.Func, baseSlot int, siteCount int) mir.Func {
+	let mut has = false
+	for ins in f.Code {
+		if ins.Op == mir.OExt && ins.S == "ergo_law_sometimes" {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return f
+	}
+	let mut locals = f.Locals
+	let mut labels = f.Labels
+	let mut code = []mir.Ins{}
+	for ins in f.Code {
+		if ins.Op != mir.OExt || ins.S != "ergo_law_sometimes" || ins.Xs.Len() < 2 {
+			code = code.Append(ins)
+			continue
+		}
+		let siteL = ins.Xs[0]
+		let condL = ins.Xs[1]
+		let lHit = labels
+		labels = labels + 1
+		let lDone = labels
+		labels = labels + 1
+		code = code.Append(wbIns(mir.OBranch, -1, condL, lHit, lDone))
+		code = code.Append(wbIns(mir.OLabel, -1, lHit, -1, -1))
+		for s in 0..siteCount {
+			let lInc = labels
+			labels = labels + 1
+			let lNext = labels
+			labels = labels + 1
+			let sk = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let eq = locals.Len()
+			locals = locals.Append(mir.TBool)
+			code = code.Append(mir.Ins{..wbIns(mir.OConst, sk, -1, -1, -1), K: s})
+			code = code.Append(wbIns(mir.OBin, eq, siteL, sk, mir.BEq))
+			code = code.Append(wbIns(mir.OBranch, -1, eq, lInc, lNext))
+			code = code.Append(wbIns(mir.OLabel, -1, lInc, -1, -1))
+			let cur = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let one = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let nxt = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(wbIns(mir.OGlobal, cur, baseSlot+s, -1, -1))
+			code = code.Append(mir.Ins{..wbIns(mir.OConst, one, -1, -1, -1), K: 1})
+			code = code.Append(wbIns(mir.OBin, nxt, cur, one, mir.BAdd))
+			code = code.Append(wbIns(mir.OSetGlobal, -1, baseSlot+s, nxt, -1))
+			code = code.Append(wbIns(mir.OJump, -1, lDone, -1, -1))
+			code = code.Append(wbIns(mir.OLabel, -1, lNext, -1, -1))
+		}
+		code = code.Append(wbIns(mir.OLabel, -1, lDone, -1, -1))
+	}
+	mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+}
+
+// WrapForNativeWithSometimes extends WrapForNative for laws with static
+// sometimes sites: it lowers OExt ergo_law_sometimes(site, cond) to mir.TInt
+// global witness counters, initializes them before case 0, and returns -(s + 1)
+// if site s still has 0 hits after all cases hold.
+func WrapForNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, siteCount int) (mir.Program, string) {
+	if siteCount <= 0 && !hasSometimesExt(p) {
+		return WrapForNative(p, lawFi, cases)
+	}
+	let baseSlot = p.Globals.Len()
+	let mut globals = p.Globals
+	for _ in 0..siteCount {
+		globals = globals.Append(mir.TInt)
+	}
+	let mut rwFuncs = []mir.Func{}
+	for f in p.Funcs {
+		rwFuncs = rwFuncs.Append(rewriteSometimesFunc(f, baseSlot, siteCount))
+	}
+	let p2 = mir.Program{..p, Funcs: rwFuncs, Globals: globals}
+	let (wrapped, err) = WrapForNative(p2, lawFi, cases)
+	if err != "" {
+		return (wrapped, err)
+	}
+	let mf = wrapped.Funcs[wrapped.Entry]
+	let mut locals = mf.Locals
+	let mut labels = mf.Labels
+	let mut initCode = []mir.Ins{}
+	for s in 0..siteCount {
+		let z = locals.Len()
+		locals = locals.Append(mir.TInt)
+		initCode = initCode.Append(mir.Ins{..wbIns(mir.OConst, z, -1, -1, -1), K: 0})
+		initCode = initCode.Append(wbIns(mir.OSetGlobal, -1, baseSlot+s, z, -1))
+	}
+	let bodyEnd = if mf.Code.Len() >= 2 { mf.Code.Len() - 2 } else { mf.Code.Len() }
+	let mut code = initCode.Concat(mf.Code[0:bodyEnd])
+	for s in 0..siteCount {
+		let cur = locals.Len()
+		locals = locals.Append(mir.TInt)
+		let z = locals.Len()
+		locals = locals.Append(mir.TInt)
+		let missed = locals.Len()
+		locals = locals.Append(mir.TBool)
+		let lMiss = labels
+		labels = labels + 1
+		let lOk = labels
+		labels = labels + 1
+		code = code.Append(wbIns(mir.OGlobal, cur, baseSlot+s, -1, -1))
+		code = code.Append(mir.Ins{..wbIns(mir.OConst, z, -1, -1, -1), K: 0})
+		code = code.Append(wbIns(mir.OBin, missed, cur, z, mir.BEq))
+		code = code.Append(wbIns(mir.OBranch, -1, missed, lMiss, lOk))
+		code = code.Append(wbIns(mir.OLabel, -1, lMiss, -1, -1))
+		let ret = locals.Len()
+		locals = locals.Append(mir.TInt)
+		code = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: -(s + 1)})
+		code = code.Append(wbIns(mir.ORet, -1, ret, -1, -1))
+		code = code.Append(wbIns(mir.OLabel, -1, lOk, -1, -1))
+	}
+	let zero = locals.Len()
+	locals = locals.Append(mir.TInt)
+	code = code.Append(mir.Ins{..wbIns(mir.OConst, zero, -1, -1, -1), K: 0})
+	code = code.Append(wbIns(mir.ORet, -1, zero, -1, -1))
+	let mut funcs = wrapped.Funcs
+	funcs[wrapped.Entry] = mir.Func{..mf, Locals: locals, Code: code, Labels: labels}
+	(mir.Program{..wrapped, Funcs: funcs}, "")
+}
+
+// RunNativeWithSometimes compiles and executes p's law lawFi over cases,
+// verifying static sometimes sites natively when present.
+func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	if sites.Len() == 0 && !hasSometimesExt(p) {
+		return RunNative(p, lawFi, cases, rt, tmpDir, binTag)
+	}
+	let (wrapped, wrapErr) = WrapForNativeWithSometimes(p, lawFi, cases, sites.Len())
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	let image = emit.Linked(wrapped, rt) catch {
+	case emit.NotEmitted as ne:
+		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
+	}
+	if tmpDir == "" {
+		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
+	}
+	fs.Writes.MkdirAll(tmpDir) catch {
+	case fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot make \(tmpDir)", FailCase: -1}
+	}
+	let binPath = tmpDir + "/" + binTag
+	fs.Writes.WriteFileMode(binPath, image.Text(), nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
+	}
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", binPath}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
+	}
+	if r.Status == 0 && r.Stderr == "" {
+		let raw = strings.TrimSpace(r.Stdout)
+		if raw == "0" {
+			return NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
+		}
+		let k = strconv.Atoi(raw) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return NativeResult{Status: NativeDisagree, Why: "native returned unexpected output: \(raw)", FailCase: -1}
+		}
+		if k >= 1 && k <= cases.Len() {
+			return NativeResult{Status: NativeDisagree, Why: "native returned false while interp returned true", FailCase: k - 1}
+		}
+		if k < 0 {
+			let sIdx = -k - 1
+			if sIdx >= 0 && sIdx < sites.Len() {
+				let s = sites[sIdx]
+				return NativeResult{Status: NativeDisagree, Why: "\(s.Site): sometimes \(s.Expr) was never true across \(cases.Len()) cases", FailCase: -1}
+			}
+			return NativeResult{Status: NativeDisagree, Why: "native sometimes site \(sIdx) was never true across \(cases.Len()) cases", FailCase: -1}
+		}
+		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
+	}
+	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
+		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
+	}
+	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
+}
+
+// RunNativeRCWithSometimes compiles and executes p's law lawFi over cases
+// through rc.Insert and emit.LinkedRC(..., rt, true), verifying static
+// sometimes sites and live_blocks == 0 natively.
+func RunNativeRCWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	if sites.Len() == 0 && !hasSometimesExt(p) {
+		return RunNativeRC(p, lawFi, cases, rt, tmpDir, binTag)
+	}
+	let (wrapped, wrapErr) = WrapForNativeWithSometimes(p, lawFi, cases, sites.Len())
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	execAndJudgeRC(wrapped, cases.Len(), sites, rt, tmpDir, binTag)
+}
+
+func makeSometimesTestProg(threshold int) mir.Program {
+	let tab = mir.NewTable()
+	let lawFn = mir.Func{
+		Name:   "test.Some",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TBool, mir.TBool},
+		Result: mir.TBool,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 0},
+			mir.Ins{..wbIns(mir.OConst, 2, -1, -1, -1), K: 0},
+			wbIns(mir.OBin, 3, 0, 2, mir.BGt),
+			mir.Ins{..wbIns(mir.OExt, -1, -1, -1, -1), Xs: []int{1, 3}, S: "ergo_law_sometimes"},
+			mir.Ins{..wbIns(mir.OConst, 4, -1, -1, -1), K: 1},
+			mir.Ins{..wbIns(mir.OConst, 5, -1, -1, -1), K: threshold},
+			wbIns(mir.OBin, 6, 0, 5, mir.BGt),
+			mir.Ins{..wbIns(mir.OExt, -1, -1, -1, -1), Xs: []int{4, 6}, S: "ergo_law_sometimes"},
+			mir.Ins{..wbIns(mir.OConst, 7, -1, -1, -1), K: 1},
+			wbIns(mir.ORet, -1, 7, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	mir.Program{Types: tab, Funcs: []mir.Func{lawFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// SometimesPassesWhenEverySiteHolds: when every OExt ergo_law_sometimes site
+// evaluates true on at least one case, pre-SSA interp, SSA interp, and
+// WrapForNativeWithSometimes all pass and record exact per-site witness counts.
+law SometimesPassesWhenEverySiteHolds() {
+	let prog = makeSometimesTestProg(2)
+	let ssa = mir.ProgramToSSA(prog)
+	let sites = []SometimesSite{
+		SometimesSite{Site: "demo.ergo:4:2", Expr: "x > 0"},
+		SometimesSite{Site: "demo.ergo:5:2", Expr: "x > 2"},
+	}
+	let cases = [][]interp.V{[]interp.V{interp.IntV(-1)}, []interp.V{interp.IntV(1)}, []interp.V{interp.IntV(5)}}
+	let (okPre, msgPre, hitsPre) = JudgeProgramWithSometimes(prog, sites, cases, 100000)
+	let (okSsa, msgSsa, hitsSsa) = JudgeProgramWithSometimes(ssa, sites, cases, 100000)
+	if !okPre || msgPre != "" || !okSsa || msgSsa != "" {
+		return false
+	}
+	if hitsPre.Len() != 2 || hitsPre[0] != 2 || hitsPre[1] != 1 {
+		return false
+	}
+	if hitsSsa.Len() != 2 || hitsSsa[0] != 2 || hitsSsa[1] != 1 {
+		return false
+	}
+	let (wrapped, err) = WrapForNativeWithSometimes(prog, 0, cases, sites.Len())
+	if err != "" {
+		return false
+	}
+	let wSsa = mir.ProgramToSSA(wrapped)
+	for fi in 0..wSsa.Funcs.Len() {
+		if mir.Verify(wSsa, fi).Len() > 0 {
+			return false
+		}
+	}
+	let mut m = interp.New(wSsa, 100000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	r.Kind == interp.RValue && r.V.N == 0
+}
+
+// SometimesRefutesWhenSiteNeverHolds: when any registered sometimes site never
+// holds across all cases, pre-SSA interp, SSA interp, and WrapForNativeWithSometimes
+// refute the run with the Go-route $SometimesCheck message.
+law SometimesRefutesWhenSiteNeverHolds() {
+	let prog = makeSometimesTestProg(100)
+	let ssa = mir.ProgramToSSA(prog)
+	let sites = []SometimesSite{
+		SometimesSite{Site: "demo.ergo:4:2", Expr: "x > 0"},
+		SometimesSite{Site: "demo.ergo:5:2", Expr: "x > 100"},
+	}
+	let cases = [][]interp.V{[]interp.V{interp.IntV(-1)}, []interp.V{interp.IntV(1)}, []interp.V{interp.IntV(5)}}
+	let wantMsg = "demo.ergo:5:2: sometimes x > 100 was never true across 3 cases"
+	let (okPre, msgPre, hitsPre) = JudgeProgramWithSometimes(prog, sites, cases, 100000)
+	let (okSsa, msgSsa, hitsSsa) = JudgeProgramWithSometimes(ssa, sites, cases, 100000)
+	if okPre || msgPre != wantMsg || okSsa || msgSsa != wantMsg {
+		return false
+	}
+	if hitsPre.Len() != 2 || hitsPre[0] != 2 || hitsPre[1] != 0 || hitsSsa[1] != 0 {
+		return false
+	}
+	let (wrapped, err) = WrapForNativeWithSometimes(prog, 0, cases, sites.Len())
+	if err != "" {
+		return false
+	}
+	let wSsa = mir.ProgramToSSA(wrapped)
+	for fi in 0..wSsa.Funcs.Len() {
+		if mir.Verify(wSsa, fi).Len() > 0 {
+			return false
+		}
+	}
+	let mut m = interp.New(wSsa, 100000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	r.Kind == interp.RValue && r.V.N == -2 && FormatSometimesFailure("law Some", msgPre) == "FAIL law Some: "+wantMsg
+}
+
+// SometimesCollectsSitesInSourceOrder: collectSometimesSites gathers every
+// sometimes statement in a law body in source order with file:line:col and
+// expression text.
+law SometimesCollectsSitesInSourceOrder() {
+	let src = "law Check(x int) {\n\tsometimes x > 0\n\tif x < 0 {\n\t\tsometimes x == -1\n\t}\n\ttrue\n}\n"
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let decls = syntax.TopDecls(parsed)
+	if decls.Len() != 1 || syntax.KindOf(parsed.Tree, decls[0]) != syntax.KLawDecl {
+		return false
+	}
+	let ld = syntax.LawDeclOf(parsed.Tree, decls[0])
+	let body = match dense.Unpack(ld.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	let sites = collectSometimesSites(parsed, "/ws/demo/demo.ergo", body)
+	sites.Len() == 2 && sites[0].Site == "demo.ergo:2:2" && sites[0].Expr == "x > 0" && sites[1].Site == "demo.ergo:4:3" && sites[1].Expr == "x == -1"
+}

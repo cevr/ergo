@@ -188,16 +188,16 @@ extern go github.com/cevr/ergo/runtime/v1/http.HTTPDo func send(origin string, l
 // Handler is a Net with no socket: Send calls handle under a Recorder, as
 // Serve would call it, and never fails. A test binds it so a client is
 // checked against its server in memory.
-type Handler { handle func(Request) Response needs Streaming, credentials []Credential } implements Net
+type Handler { handle func(Request) Response fails Started needs Streaming, credentials []Credential } implements Net
 
 // InMemory is a Net that answers with handle.
-func InMemory(handle own func(Request) Response needs Streaming) Handler { Handler{handle: handle, credentials: []Credential{}} }
+func InMemory(handle own func(Request) Response fails Started needs Streaming) Handler { Handler{handle: handle, credentials: []Credential{}} }
 
 // InMemoryAt is a Net of origin that answers with handle and sends it each
 // credential, as NewClient's Client sends them: handle reads the request's
 // own header and then each credential's field. A credential of another
 // origin is InvalidClient.
-func InMemoryAt(origin string, credentials []Credential, handle own func(Request) Response needs Streaming) Handler fails InvalidClient {
+func InMemoryAt(origin string, credentials []Credential, handle own func(Request) Response fails Started needs Streaming) Handler fails InvalidClient {
 	Handler{handle: handle, credentials: try bound(origin, credentials)}
 }
 
@@ -319,13 +319,23 @@ law InMemorySendIntoIsSend(status int, body string, long bool, explicit bool, li
 }
 
 func Send(h Handler, r Request) Response fails RequestFailed {
-	with context { Streaming: NewRecorder() } { h.handle(Request{..r, Header: sent(r.Header, h.credentials)}) }
+	with context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }
+}
+
+// answeredOnce is handle's answer to r, or, when handle answers r twice
+// (it fails Started), a 500 that says so: in memory there is no
+// connection that already carries the first answer, as Serve's does.
+func answeredOnce(handle func(Request) Response fails Started needs Streaming, r Request) Response needs Streaming {
+	handle(r) catch {
+	case Started:
+		Response{Status: 500, Header: []Field{}, Body: "http: the handler answered one request twice"}
+	}
 }
 
 // SendInto answers as Send, then gives an accepted body to put in one
 // part (none when it is empty).
 func SendInto(h Handler, r Request, accept Accept, put func(part string) fails SinkFailed) Response fails RequestFailed | StatusRefused | SinkFailed {
-	let response = with context { Streaming: NewRecorder() } { h.handle(Request{..r, Header: sent(r.Header, h.credentials)}) }
+	let response = with context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }
 	if !Accepts(accept, response.Status) {
 		return StatusRefused{Status: response.Status, Prefix: refusedPrefix(response.Body)}
 	}
