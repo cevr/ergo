@@ -17,8 +17,7 @@ let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n
 // WritesAfterCaptureShareASlot lowers each function of captureSrc: a
 // let mut whose write can follow a staying capture gets a slot
 // (mir.OLocalRef), shared by its ref with a literal that stays, never
-// with one that leaves; the mut parameter is refused by
-// name; the rest keep copies (found-closure.md). A literal that escapes
+// with one that leaves, and so does a mut parameter; the rest keep copies (found-closure.md). A literal that escapes
 // and is written after its capture is the checker's error (S108).
 test WritesAfterCaptureShareASlot {
 	let mem = fstest.NewMemory()
@@ -86,6 +85,6 @@ test WritesAfterCaptureShareASlot {
 				}
 			}
 		}
-		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam captured local x is written after its capture, and only a let mut name has a slot to share; leaves slot; leaves shares"
+		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam slot; viaParam shares; leaves slot; leaves shares"
 	}
 }

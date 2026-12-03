@@ -1175,7 +1175,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		h.out.WriteString(strOfRC(h, args[0], "ext:ergo_io_print"))
 		return rvZero()
 	}
-	if name == "ergo_io_is_terminal" {
+	if name == "ergo_io_is_terminal" || name == "ergo_io_stdin_is_terminal" || name == "ergo_io_stderr_is_terminal" {
+		// touched for MIR: POLY's stdin and stderr rows, buffers as
+		// stdout is.
 		return rvInt(0)
 	}
 	if name == "ergo_std_find_substring" {

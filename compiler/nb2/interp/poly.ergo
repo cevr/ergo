@@ -157,7 +157,12 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		unit()
 	case "ergo_io_is_terminal":
-		// The interpreter's standard output is a buffer, never a terminal.
+		// The interpreter's standard streams are buffers, never a
+		// terminal.
+		IntV(0)
+	case "ergo_io_stdin_is_terminal":
+		IntV(0)
+	case "ergo_io_stderr_is_terminal":
 		IntV(0)
 	case "ergo_fs_read_file":
 		let a = try hostFile(m.Files, name, args[0].S)
