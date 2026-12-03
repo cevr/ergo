@@ -171,7 +171,7 @@ func TestTasksLaws(t *testing.T) {
 		return xs, 1 + (k%4+4)%4
 	}
 	laws := map[string]lawledger.Law{
-		"tasks EarliestWins": {Statement: `EarliestWins(ds []int) { let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let mut blocks = []func() int needs Scheduler{} let mut best = 0 let mut sleeps = []int{} for d in ds.Append(0) { let i = len(sleeps) let s = 1 + (d%5+5)%5 sleeps = sleeps.Append(s) if s < sleeps[best] { best = i } blocks = blocks.Append(func() int needs Scheduler { Scheduler.Sleep(duration(int64(s))) i }) } let start = time.Clock.Now() let won = Race(blocks) won == best && time.Clock.Now().Sub(start) == duration(int64(sleeps[best])) } }`, Check: func(t *testing.T) {
+		"tasks EarliestWins": {Statement: `EarliestWins(ds []int) { let c = testing.NewVirtualClock(0) with context { time.Scheduler: c, time.Clock: c } { let mut blocks = []func() int needs time.Scheduler{} let mut best = 0 let mut sleeps = []int{} for d in ds.Append(0) { let i = sleeps.Len() let s = 1 + (d%5+5)%5 sleeps = sleeps.Append(s) if s < sleeps[best] { best = i } blocks = blocks.Append(func() int needs time.Scheduler { time.Scheduler.Sleep(duration(int64(s))) i }) } let start = time.Clock.Now() let won = Race(blocks) won == best && time.Clock.Now().Sub(start) == duration(int64(sleeps[best])) } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 25))
 			for range 200 {
 				ds, _ := draw(r)
@@ -195,7 +195,7 @@ func TestTasksLaws(t *testing.T) {
 				}
 			}
 		}},
-		"tasks TransformEqualsLoop": {Statement: `TransformEqualsLoop(xs []int, k int) { let got = Transform(xs, limitOf(k), func(x int) int { x*3 - 1 }) let mut ok = len(got) == len(xs) for i in 0..len(xs) { ok = ok && got[i] == xs[i]*3-1 } ok }`, Check: func(t *testing.T) {
+		"tasks TransformEqualsLoop": {Statement: `TransformEqualsLoop(xs []int, k int) { let got = Transform(xs, limitOf(k), func(x int) int { x*3 - 1 }) let mut ok = got.Len() == xs.Len() for i in 0..xs.Len() { ok = ok && got[i] == xs[i]*3-1 } ok }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 22))
 			for range 200 {
 				xs, limit := draw(r)
@@ -210,7 +210,7 @@ func TestTasksLaws(t *testing.T) {
 				}
 			}
 		}},
-		"tasks TransformKeepsOrder": {Statement: `TransformKeepsOrder(xs []int, k int) { let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let n = len(xs) let mut idx = []int{} for i in 0..n { idx = idx.Append(i) } let got = Transform(idx, limitOf(k), func(i int) int needs Scheduler { Scheduler.Sleep(duration(int64(n - i))) xs[i] }) let mut ok = len(got) == n for i in 0..n { ok = ok && got[i] == xs[i] } ok } }`, Check: func(t *testing.T) {
+		"tasks TransformKeepsOrder": {Statement: `TransformKeepsOrder(xs []int, k int) { let c = testing.NewVirtualClock(0) with context { time.Scheduler: c, time.Clock: c } { let n = xs.Len() let mut idx = []int{} for i in 0..n { idx = idx.Append(i) } let got = Transform(idx, limitOf(k), func(i int) int needs time.Scheduler { time.Scheduler.Sleep(duration(int64(n - i))) xs[i] }) let mut ok = got.Len() == n for i in 0..n { ok = ok && got[i] == xs[i] } ok } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 23))
 			for range 200 {
 				xs, limit := draw(r)
@@ -229,7 +229,7 @@ func TestTasksLaws(t *testing.T) {
 				}
 			}
 		}},
-		"tasks LimitHolds": {Statement: `LimitHolds(xs []int, k int) { let limit = limitOf(k) let c = testing.NewVirtualClock(0) let running = sync.NewRef[int](0) let most = sync.NewRef[int](0) with context { Scheduler: c, time.Clock: c } { let got = Transform(xs, limit, func(x int) int needs Scheduler { let now = sync.Modify(running, func(v int) (int, int) { (v + 1, v + 1) }) most.Update(func(m int) int { if now > m { return now } m }) Scheduler.Sleep(1s) running.Update(func(v int) int { v - 1 }) x }) let want = if len(xs) < limit { len(xs) } else { limit } len(got) == len(xs) && most.Get() == want && running.Get() == 0 } }`, Check: func(t *testing.T) {
+		"tasks LimitHolds": {Statement: `LimitHolds(xs []int, k int) { let limit = limitOf(k) let c = testing.NewVirtualClock(0) let running = sync.NewRef[int](0) let most = sync.NewRef[int](0) with context { time.Scheduler: c, time.Clock: c } { let got = Transform(xs, limit, func(x int) int needs time.Scheduler { let now = sync.Modify(running, func(v int) (int, int) { (v + 1, v + 1) }) most.Update(func(m int) int { if now > m { return now } m }) time.Scheduler.Sleep(1s) running.Update(func(v int) int { v - 1 }) x }) let want = if xs.Len() < limit { xs.Len() } else { limit } got.Len() == xs.Len() && most.Get() == want && running.Get() == 0 } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 24))
 			for range 200 {
 				xs, limit := draw(r)
