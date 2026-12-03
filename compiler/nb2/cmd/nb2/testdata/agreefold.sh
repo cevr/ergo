@@ -51,11 +51,11 @@ jobs)
 	grep -q 'NB2AGREE_JOBS=0: not a count from 1' "$t/o.err" || fail "stderr: $(cat "$t/o.err")"
 	;;
 died)
-	printf '#!/bin/sh\n"%s" "$@"\ncase " $* " in *" -shard 1/2 "*) kill -9 $$ ;; esac\n' "$NB2AGREE_NB2" >"$t/dying"
+	printf '#!/bin/sh\n"%s" "$@"\ncase " $* " in *" -shard 1/"*) kill -9 $$ ;; esac\n' "$NB2AGREE_NB2" >"$t/dying"
 	chmod +x "$t/dying"
 	NB2AGREE_NB2="$t/dying" run 2 o
 	[ "$rc" = 2 ] || fail "exit $rc, want 2"
-	grep -q 'shard 1 of 2 died (exit 137)' "$t/o.err" || fail "stderr: $(cat "$t/o.err")"
+	grep -q 'shard 1 of 8 died (exit 137)' "$t/o.err" || fail "stderr: $(cat "$t/o.err")"
 	! grep -q ' of 3' "$t/o.txt" || fail "a count line after a dead shard"
 	;;
 split)

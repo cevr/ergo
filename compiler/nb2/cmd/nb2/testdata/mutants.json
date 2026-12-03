@@ -78,9 +78,9 @@
       "name": "nb2agree-job-off-by-one",
       "origin": "wf10 NB2AGREE-SHARDS",
       "file": "compiler/nb2/nb2agree.sh",
-      "from": "-shard \"$i/$jobs\"",
-      "to": "-shard \"$((i+1))/$jobs\"",
-      "rule": "The run starts shards 0 to K-1, each once.",
+      "from": "-shard \"$i/$k\"",
+      "to": "-shard \"$((i+1))/$k\"",
+      "rule": "The run starts shards 0 to 4J-1, each once.",
       "killers": [
         "command:agreefold-split"
       ]
@@ -144,7 +144,7 @@
       "name": "nb2agree-dead-shard-ignored",
       "origin": "wf10 NB2AGREE-SHARDS",
       "file": "compiler/nb2/nb2agree.sh",
-      "from": "[ \"$s\" = 0 ] || die \"shard $i of $jobs died (exit $s)\"",
+      "from": "[ \"$s\" = 0 ] || die \"shard $i of $shards died (exit $s)\"",
       "to": "[ \"$s\" = 0 ] || true",
       "rule": "A shard that does not exit 0 fails the run with a line naming it.",
       "killers": [

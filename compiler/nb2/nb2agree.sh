@@ -9,13 +9,15 @@
 # interpreter and "native agree A refused R disagree D of N (oracle ...)",
 # naming the Go the oracle ran on; exit 1 when either disagrees, 0 otherwise (a refusal is
 # never agreement).
-# The work runs in K jobs, NB2AGREE_JOBS (default: half the CPUs this process
-# may run on, at most 8; K changes no output): nb2 corpus -manifest writes
+# The work runs in J jobs, NB2AGREE_JOBS (default: half the CPUs this process
+# may run on, at most 8; J changes no output): nb2 corpus -manifest writes
 # OUT/corpus/manifest.txt and the Go route's module, every program; the Go
-# route builds once while K shards (nb2 corpus -shard I/K) lower, interpret and
-# compile their programs; K jobs then run shard I's programs (manifest-I.txt),
-# each program's lines and counts in OUT/res/NAME; the fold reads those in the
-# manifest's order and prints what one serial loop prints. A shard or the Go
+# route builds once while 4J shards (nb2 corpus -shard I/4J, J at a time, each
+# started when one ends: one slow program does not hold back the others of its
+# shard's turn) lower, interpret and compile their programs; J jobs then run
+# the shards' programs (manifest-I.txt), each program's lines and counts in
+# OUT/res/NAME; the fold reads those in the manifest's order and prints what
+# one serial loop prints. A shard or the Go
 # route's build that does not exit 0, shards that do not split the manifest
 # exactly once, a manifest whose listed programs are not the list's, or a
 # missing or truncated result fails the run with exit 2 and a line naming it.
@@ -65,7 +67,7 @@ while read -r spec; do
 done <"$list"
 [ "${NB2AGREE_ONLY_LIST:-}" != 1 ] || set -- "$@" -kind pkg
 if [ -n "$fold_only" ]; then
-	jobs=$(cat "$out/jobs") || die "$out/jobs: no job count"
+	jobs=1
 else
 	jobs=${NB2AGREE_JOBS:-}
 	if [ -z "$jobs" ]; then
@@ -75,6 +77,11 @@ else
 	fi
 fi
 case $jobs in '' | *[!0-9]* | 0*) die "NB2AGREE_JOBS=$jobs: not a count from 1" ;; esac
+if [ -n "$fold_only" ]; then
+	shards=$(cat "$out/shards") || die "$out/shards: no shard count"
+else
+	shards=$((jobs * 4))
+fi
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
 observation() {
 	first=$(head -n 1 "$4")
@@ -174,31 +181,36 @@ judge() {
 	printf '= %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' $agree $refused $disagree $nagree $nrefused $ndisagree \
 		$rcagree $rcleak $rccrash $rcdisagree $rcrefused $owrong $kfound $stale
 }
-# runjob I: judge shard I's programs, each result written whole (a rename).
+# runjob J: judge the programs of shards J, J+jobs, ..., each result
+# written whole (a rename).
 runjob() {
 	d=$out/run/$1
 	mkdir -p "$d"
-	while read -r name kind seed result; do
-		[ -n "$name" ] || continue
-		judge "$name" "$result" "$d" >"$d/result"
-		mv "$d/result" "$out/res/$name"
-	done <"$c/manifest-$1.txt"
+	s=$1
+	while [ "$s" -lt "$shards" ]; do
+		while read -r name kind seed result; do
+			[ -n "$name" ] || continue
+			judge "$name" "$result" "$d" >"$d/result"
+			mv "$d/result" "$out/res/$name"
+		done <"$c/manifest-$s.txt"
+		s=$((s + jobs))
+	done
 }
 # built: every shard and the Go route's build exited 0.
 built() {
 	[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
 	i=0
-	while [ "$i" -lt "$jobs" ]; do
+	while [ "$i" -lt "$shards" ]; do
 		s=$(cat "$out/shard-$i.status" 2>/dev/null) || s=none
-		[ "$s" = 0 ] || die "shard $i of $jobs died (exit $s)"
+		[ "$s" = 0 ] || die "shard $i of $shards died (exit $s)"
 		i=$((i+1))
 	done
 }
 if [ -z "$fold_only" ]; then
 	rm -rf "$out/res" "$out/run"
-	rm -f "$out/jobs" "$out/goroute.status" "$out"/shard-*.status "$c"/manifest*.txt
+	rm -f "$out/shards" "$out/goroute.status" "$out"/shard-*.status "$c"/manifest*.txt
 	mkdir -p "$out/res" "$out/run"
-	printf '%s\n' "$jobs" >"$out/jobs"
+	printf '%s\n' "$shards" >"$out/shards"
 	nb2=${NB2AGREE_NB2:-$out/nb2}
 	# The builds print their output's path: to stderr, so OUT changes no line of stdout.
 	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
@@ -209,14 +221,15 @@ if [ -z "$fold_only" ]; then
 		echo $? >"$out/goroute.status"
 	) &
 	i=0
-	while [ "$i" -lt "$jobs" ]; do
-		(
-			set +e
-			"$nb2" corpus -o "$c" -std "$root/std" -shard "$i/$jobs" "$@"
-			echo $? >"$out/shard-$i.status"
-		) &
+	while [ "$i" -lt "$shards" ]; do
+		echo "$i"
 		i=$((i+1))
-	done
+	done | xargs -P "$jobs" -I '{}' sh -c '
+		out=$1 nb2=$2 c=$3 std=$4 i=$5 k=$6
+		shift 6
+		date +%s.%N >"$out/shard-$i.start"
+		"$nb2" corpus -o "$c" -std "$std" -shard "$i/$k" "$@"
+		echo $? >"$out/shard-$i.status"' sh "$out" "$nb2" "$c" "$root/std" '{}' "$shards" "$@" || true
 	wait
 	built
 	i=0
@@ -225,6 +238,19 @@ if [ -z "$fold_only" ]; then
 		i=$((i+1))
 	done
 	wait
+	# The five slowest programs of the corpus step (information on stderr,
+	# never compared): each one's seconds from the end of its shard's previous
+	# program, read from the times its files were written.
+	i=0
+	while [ "$i" -lt "$shards" ]; do
+		t=$(cat "$out/shard-$i.start")
+		while read -r name rest; do
+			e=$(stat -c %.3Y "$c/$name.native.rc" "$c/$name.native.rc.why" 2>/dev/null | head -n 1)
+			printf '%s %s %s\n' "$name" "$t" "$e"
+			t=$e
+		done <"$c/manifest-$i.txt"
+		i=$((i+1))
+	done | awk '{ printf "%s %.1f\n", $1, $3 - $2 }' | sort -k2 -rn | head -n 5 | awk '{ s = s sep $1 " " $2 "s"; sep = ", " } END { print "nb2agree: slowest programs: " s }' >&2
 else
 	built
 fi
@@ -235,14 +261,14 @@ sed -n 's/^\([^ ]*\) pkg .*/\1/p' "$c/manifest.txt" >"$out/fold.listed"
 cmp -s "$out/fold.listed" "$out/list.txt" || die "the manifest's listed programs are not $list's"
 i=0
 : >"$out/fold.shards"
-while [ "$i" -lt "$jobs" ]; do
+while [ "$i" -lt "$shards" ]; do
 	[ ! -f "$c/manifest-$i.txt" ] || cat "$c/manifest-$i.txt" >>"$out/fold.shards"
 	i=$((i+1))
 done
 LC_ALL=C sort "$out/fold.shards" >"$out/fold.a"
 LC_ALL=C sort "$c/manifest.txt" >"$out/fold.b"
 miss=$(LC_ALL=C comm -3 "$out/fold.a" "$out/fold.b" | head -n 1)
-[ -z "$miss" ] && cmp -s "$out/fold.a" "$out/fold.b" || die "the $jobs shards do not split the manifest once: $miss"
+[ -z "$miss" ] && cmp -s "$out/fold.a" "$out/fold.b" || die "the $shards shards do not split the manifest once: $miss"
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
 rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
