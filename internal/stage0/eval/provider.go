@@ -81,7 +81,7 @@ func (in *interp) wrapProviderConv(fr *frame, x *syntax.CallExpr, inner Value, n
 	for i, f := range s.Fields {
 		pc := f.ProviderCalls()
 		if pc == nil || !pc.Wrapping {
-			return nil, fr.unsupported(x, "a wrapping provider field %s of %s", f.Name, n)
+			return nil, fr.unsupported(x, "a wrapping provider field %s of %s", f.Name, typeStringWithRoot(in.root, n))
 		}
 		op := f.Type.(*check.Named)
 		sig, ok := op.TArgs[1].(*check.Signature)

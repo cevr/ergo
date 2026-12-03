@@ -30,14 +30,14 @@ func NewSpec(binary string) Spec {
 }
 
 // StartFailed is returned when a child OS process cannot be launched.
-extern go github.com/cevr/ergo/runtime/v1.ProcessStartFailed type StartFailed { Reason string }
+extern go github.com/cevr/ergo/runtime/v1/process.ProcessStartFailed type StartFailed { Reason string }
 
-extern go github.com/cevr/ergo/runtime/v1.ChildLine type childLine { Text string, Open bool }
+extern go github.com/cevr/ergo/runtime/v1/process.ChildLine type childLine { Text string, Open bool }
 
-extern go github.com/cevr/ergo/runtime/v1.ChildStatus type childStatus { Pid int, Status int, Signal int, Stderr string, KillFailed bool }
+extern go github.com/cevr/ergo/runtime/v1/process.ChildStatus type childStatus { Pid int, Status int, Signal int, Stderr string, KillFailed bool }
 
 // law-exempt: only hostStartProc makes a childProc, from a started OS process, so a law cannot draw one; the Runner laws (Runner.ModelAgrees, Runner.TimeIsExpired) hold its reads through ChildRunner.
-extern go github.com/cevr/ergo/runtime/v1.ChildProc type childProc {
+extern go github.com/cevr/ergo/runtime/v1/process.ChildProc type childProc {
 	runtimeOnly(),
 	..core.Closer,
 	WriteLine(line string) bool,
@@ -48,7 +48,7 @@ extern go github.com/cevr/ergo/runtime/v1.ChildProc type childProc {
 	Wait() childStatus,
 }
 
-extern go github.com/cevr/ergo/runtime/v1.ProcessStart func hostStartProc(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration) childProc fails StartFailed
+extern go github.com/cevr/ergo/runtime/v1/process.ProcessStart func hostStartProc(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration) childProc fails StartFailed
 
 type childOnly {}
 
