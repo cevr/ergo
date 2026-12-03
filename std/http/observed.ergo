@@ -1,3 +1,4 @@
+import bits
 import option
 import strconv
 import sync
@@ -32,7 +33,7 @@ func serviceSeed(serviceName string, now time.Time) uint64 {
 	for i in 0..bs.Len() {
 		h = (h ^ uint64(bs[i])) * uint64(1099511628211)
 	}
-	h ^ uint64(now.UnixSeconds()) ^ (uint64(now.Nanosecond()) << uint64(17))
+	h ^ bits.Unsigned64(now.UnixSeconds()) ^ (uint64(now.Nanosecond()) << uint64(17))
 }
 
 func echoTraceparent(resp Response, tp option.Option[string]) Response {

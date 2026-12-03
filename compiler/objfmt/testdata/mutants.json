@@ -206,8 +206,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/amd64.ergo",
       "decl": "FinishAmd64",
-      "from": "\t\ta.Code.Put32(pc, uint32(target-(pc+4)))\n",
-      "to": "\t\ta.Code.Put32(pc, uint32(target-pc))\n",
+      "from": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-(pc+4))))\n",
+      "to": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-pc)))\n",
       "rule": "FinishAmd64 must patch 32-bit branch displacements relative to pc + 4.",
       "killers": ["compiler/objfmt:Amd64UndefinedLabelAndEncodingExact", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
     },
@@ -296,8 +296,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
       "decl": "A64Resolve",
-      "from": "Imm: int(target - place)})",
-      "to": "Imm: int(target - place) - 4})",
+      "from": "Imm: int(bits.Signed64(target - place))})",
+      "to": "Imm: int(bits.Signed64(target - place)) - 4})",
       "rule": "A resolved CALL26/JUMP26 or BRANCH26 is the distance from the branch word to its target (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
     },

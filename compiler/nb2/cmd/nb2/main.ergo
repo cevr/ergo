@@ -11,12 +11,15 @@
 // (compiler/nativelower/agree, the 337 of TestNativeAgreesWithGoRoute),
 // DIR/NAME.ergo, DIR/NAME.nb2 (the interpreter's observation, one line:
 // "value TEXT", "defect", "exit STATUS FIRSTLINE|STDOUT", or "refused
-// WHY"), DIR/NAME.native (compiler/nb2/emit's executable) or
-// DIR/NAME.native.why (its refusal), and a line "NAME KIND SEED RESULT" of DIR/manifest.txt; and the Go
+// WHY"), DIR/NAME.native.rc (the counted native executable, as build
+// writes it, with the leak check) and DIR/NAME.native (the uncounted
+// executable: it copies on every write and frees nothing; removed with the
+// tier), each or its .why (its refusal), and a line "NAME KIND SEED RESULT" of DIR/manifest.txt; and the Go
 // route's module DIR/goroute, one package per program and a main that runs
 // the one its argument names (nb2agree.sh builds and compares it). build
-// writes the executable compiler/nb2/emit makes of the one-file program
-// FILE, or OUT.why with emit's refusal. gap checks the program rooted at
+// writes the counted native executable of the one-file program FILE
+// (emit.Native: it frees what it allocates and writes in place a block it
+// alone holds), or OUT.why with emit's refusal. gap checks the program rooted at
 // the package PATH in the module at DIR, as
 // ergo check does, lowers every function of every package it loads, one
 // at a time, and prints how many lower and why the others are refused.
@@ -68,8 +71,10 @@ type Source { Path string, Text string }
 
 // checkSources is the program compiler/check loads for pkgs, written to
 // the folder root in a module named for the shortest path, with std read
-// from std, as ergo check loads one.
-func checkSources(root string, std string, pkgs []Source) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+// from std, as ergo check loads one. The root package's file is named
+// file, as the Go route names it (a defect's position names the file);
+// each other package's is prog.ergo.
+func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -92,7 +97,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 		case fs.Denied | fs.Failed:
 			return fromcheck.Refused{Why: "cannot make \(dir)"}
 		}
-		fs.Writes.WriteFile(filepath.Join([]string{dir, "prog.ergo"}), s.Text) catch {
+		fs.Writes.WriteFile(filepath.Join([]string{dir, if rel == "." { file } else { "prog.ergo" }}), s.Text) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return fromcheck.Refused{Why: "cannot write \(dir)"}
 		}
@@ -102,9 +107,10 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 }
 
 // lowered is the program pkgs checked and lowered from its root "prog"'s
-// Main for an int or string result, its func main otherwise.
-func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
-	let p = try checkSources(root, std, pkgs)
+// Main for an int or string result, its func main otherwise; the root
+// package's source is the file named file.
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
@@ -428,7 +434,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
+		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
 		case fromcheck.Refused as r:
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
@@ -510,8 +516,9 @@ func drop(path string) fails os.Exit needs fs.Writes {
 	}
 }
 
-// native writes prog's executable (compiler/nb2/emit) to out, or why emit
-// refuses it to out.why; whether it wrote the executable.
+// native writes prog's uncounted executable (emit.Linked: it copies on
+// every write and frees nothing; removed in the next head) to out, or why
+// emit refuses it to out.why; whether it wrote the executable.
 func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
 	let image = emit.Linked(prog, rt) catch {
 	case emit.NotEmitted as n:
@@ -523,6 +530,24 @@ func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs 
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
+	}
+	true
+}
+
+// nativeDefault writes prog's native executable (emit.Native: the counted
+// tier, no leak check) to out, or why emit refuses it to out.why; whether
+// it wrote the executable.
+func nativeDefault(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
+	let image = emit.Native(prog, rt) catch {
+	case emit.NotEmitted as n:
+		try drop(out)
+		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+		return false
+	}
+	try drop(out + ".why")
+	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
 	}
 	true
 }
@@ -564,12 +589,12 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
-	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result) catch {
+	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try native(out, prog, nativert.PrebuiltLinuxAmd64()) {
-		return os.Exit{Code: 1, Message: "nb2: emit refused it: see \(out).why"}
+	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64()) {
+		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }
 

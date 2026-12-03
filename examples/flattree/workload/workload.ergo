@@ -4,6 +4,7 @@
 // array, so the parser's every path runs. The seed draws the values, so
 // two seeds give two documents of one shape.
 
+import bits
 import rand
 import strings
 import flattree/tree
@@ -12,7 +13,7 @@ let words = []string{"alpha", "beta", "gamma", "delta", "tab\\there", "quote \\\
 
 // Document is the workload of n records for seed.
 func Document(seed int, n int) string {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		write(n)
 	}
 }

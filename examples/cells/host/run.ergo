@@ -1,6 +1,7 @@
 // The host on a terminal: Run reads a key, feeds it, and writes the
 // frames it drew, one write a frame, until the input ends.
 
+import bits
 import actor
 import github.com/cevr/ergo/examples/cells/grid
 import io
@@ -47,7 +48,7 @@ law PatchIsOneFrame(seed int) {
 }
 
 func oneFramePerPatch(seed int) bool needs time.Scheduler {
-	let mut r = rand.SplitMix(uint64(seed))
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
 	let choices = []term.Key{term.Tab, term.Return, term.Char{Text: " "}, term.Char{Text: "q"}, term.Backspace, term.Up}
 	// Tab, Return press "more" first: a patch of several ops
 	let mut keys = []term.Key{term.Tab, term.Return}

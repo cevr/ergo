@@ -34,11 +34,12 @@ func main() {}
 
 // denseFlatCallees are the only callees a promised dense operation's
 // lowered body may name: conversions, len, the prelude's Append (Go's
-// append), the defect of a full store, and ergo.Let, the identity that
+// append), the defect of a full store, ergo.Narrow (the conversion
+// check of types.md, Conversions 5, which gc inlines), and ergo.Let, the identity that
 // reads a let lowered as a Go constant (decls.go, letRead), which gc
 // inlines. Any other call (a dictionary
 // call, a Map read, a helper the body reaches through) breaks the promise.
-var denseFlatCallees = map[string]bool{"int": true, "uint32": true, "len": true, "cap": true, "append": true, "Append": true, "panic": true, "ergo.UnreachableAt": true, "ergo.Let": true}
+var denseFlatCallees = map[string]bool{"int": true, "uint32": true, "len": true, "cap": true, "append": true, "Append": true, "panic": true, "ergo.UnreachableAt": true, "ergo.Narrow": true, "ergo.Let": true}
 
 // denseFlatOnce is the call Put makes once for a table of rows of no size
 // (Dense stores 4, SL2b): it takes room for every id.

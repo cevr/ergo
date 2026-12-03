@@ -127,6 +127,10 @@ let OConst = uint8(1)
 let OMove = uint8(2)
 let OBin = uint8(3)
 let OUn = uint8(4)
+// OConv D A: D is A converted to D's type. B 1 marks an integer
+// conversion the checker left unproven: a value outside D's type is the
+// defect S, the value's decimal, then Strs[K] (types.md, Conversions 5);
+// B -1 converts with no check.
 let OConv = uint8(5)
 // OZero D: D holds the zero value (SSA form: a local read before any
 // assignment).
@@ -322,13 +326,19 @@ type Func {
 	// Outs[at]: the new names a call gives the locals it passes to its
 	// callee's mut parameters (SSA form; parallel to Code).
 	Outs [][]int,
+	// ByLayout: the signature is read up to layout: a caller passes any
+	// value whose layout equals the parameter's (SameLayout) and takes a
+	// result of the result's layout; set for a function registered under a
+	// layout key (fromcheck's instanceKey), whose one body serves every
+	// instantiation of that layout.
+	ByLayout bool,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false}
 }
 
 // Program is a lowered program: its types, functions and texts, and the

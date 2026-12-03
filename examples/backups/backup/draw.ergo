@@ -3,13 +3,14 @@
 // three elements (G-ex-d-9), too few for a backup's life, so the laws
 // draw their own.
 
+import bits
 import rand
 
 // Script is n commands for the backups "a" and "b", drawn from a Random
 // seeded with seed. Most are accepted: a store is for the backup's total
 // one time in two, and one file in ten is invalid.
 func Script(seed int, n int) []Command {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut a State = Absent
 		let mut b State = Absent
 		let mut script = []Command{}

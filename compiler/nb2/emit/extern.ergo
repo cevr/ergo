@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import option
@@ -287,7 +288,7 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 	case ArgWord as w:
 		loadTo(*c, e, reg, w.V, w.Off, w.Width, w.Signed)
 	case ArgK as k:
-		e.MoveImm(reg, uint64(k.K))
+		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 	case ArgAddr as d:
 		addrTo(c, e, reg, d.V)
 	case ArgSym as s:
@@ -509,9 +510,11 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 
 // extBytesOpRC emits an OExt call to ergo_std_append_str, ergo_std_append_bytes,
 // ergo_std_append_from or ergo_std_grow_bytes under rcMode: OExt borrows its
-// []byte argument, so cap is passed as len (preventing in-place mutation of a
-// borrowed buffer) and if the runtime returns the same pointer (e.g. 0-byte
-// append/grow) the result is dup'd so it owns its own reference.
+// []byte argument, so a shared buffer goes with cap = len (no in-place
+// write into a block another value holds) and a unique one with its
+// capacity, written past its length only, which the borrower does not see
+// (touched for SEQ-LINEAR); if the runtime returns the same pointer the
+// result is dup'd so it owns its own reference.
 func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	if ins.Xs.Len() < 2 || ins.D < 0 {
 		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
@@ -522,15 +525,24 @@ func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	e.ArithImm(objfmt.ArithSub, sp, 16)
 	loadTo(*c, e, t0, a, 0, 8, false)
 	e.Store(t0, sp, 0, 8)
-	let mut args = []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}}
+	let mut rest = []CArg{}
 	let mut i = 1
 	for i < ins.Xs.Len() {
 		let x = ins.Xs[i]
 		let parts = try argsOf(c, x)
-		args = args.Concat(parts)
+		rest = rest.Concat(parts)
 		i = i + 1
 	}
-	try callC(c, e, rtSym(c, ins.S), args, ThroughSret{D: ins.D})
+	let shared = e.Label()
+	let called = e.Label()
+	try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, shared)
+	try callC(c, e, rtSym(c, ins.S), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 16, Width: 8, Signed: false}}.Concat(rest), ThroughSret{D: ins.D})
+	e.Jump(called)
+	e.Place(shared)
+	try callC(c, e, rtSym(c, ins.S), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}}.Concat(rest), ThroughSret{D: ins.D})
+	e.Place(called)
 	e.Load(c.regs.args[0], sp, 0, 8, false)
 	e.ArithImm(objfmt.ArithAdd, sp, 16)
 	loadTo(*c, e, t0, ins.D, 0, 8, false)

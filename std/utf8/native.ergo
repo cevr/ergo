@@ -158,12 +158,12 @@ func appendRune(p []byte, r0 rune) []byte {
 		return p.Append(byte(r))
 	}
 	if r <= rune(0x7FF) {
-		return p.Append(byte(0xC0) | byte(r>>rune(6))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+		return p.Append(byte(0xC0) | byte(r>>rune(6))).Append(byte(0x80) | byte(r&rune(0x3F)))
 	}
 	if r <= rune(0xFFFF) {
-		return p.Append(byte(0xE0) | byte(r>>rune(12))).Append(byte(0x80) | (byte(r>>rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+		return p.Append(byte(0xE0) | byte(r>>rune(12))).Append(byte(0x80) | byte((r>>rune(6))&rune(0x3F))).Append(byte(0x80) | byte(r&rune(0x3F)))
 	}
-	p.Append(byte(0xF0) | byte(r>>rune(18))).Append(byte(0x80) | (byte(r>>rune(12)) & byte(0x3F))).Append(byte(0x80) | (byte(r>>rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+	p.Append(byte(0xF0) | byte(r>>rune(18))).Append(byte(0x80) | byte((r>>rune(12))&rune(0x3F))).Append(byte(0x80) | byte((r>>rune(6))&rune(0x3F))).Append(byte(0x80) | byte(r&rune(0x3F)))
 }
 
 // edgeRunes are the boundaries of UTF-8's encoding lengths and of the

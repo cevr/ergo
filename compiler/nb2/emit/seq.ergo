@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -13,7 +14,7 @@ func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
 	for arg in args {
 		match arg {
 		case RtImm as im:
-			cargs = cargs.Append(ArgK{K: int(im.V)})
+			cargs = cargs.Append(ArgK{K: int(bits.Signed64(im.V))})
 		case RtLocal as lc:
 			cargs = cargs.Append(ArgWord{V: lc.Local, Off: lc.Off, Width: lc.Width, Signed: lc.Signed})
 		case RtAddr as ad:
@@ -235,7 +236,14 @@ func emitBufAppendLit[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff
 	e.Store(pDst, fp, dstSlotOff, 8)
 }
 
-func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+func emitBufAppendInt[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+	emitBufAppendNum(c, e, fp, dstSlotOff, valSlotOff, true)
+}
+
+// emitBufAppendNum appends the decimal of the integer at valSlotOff, read
+// as signed or unsigned, to the buffer whose end is at dstSlotOff. Its
+// digits go below fp-161 first.
+func emitBufAppendNum[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int, signed bool) {
 	let x = c.regs.rets[0]
 	let neg = c.regs.tmps[0]
 	let p = c.regs.tmps[1]
@@ -244,12 +252,14 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let q = c.regs.args[4]
 	e.Load(x, fp, valSlotOff, 8, true)
 	e.MoveImm(neg, uint64(0))
-	e.CompareImm(x, 0)
-	let pos = e.Label()
-	e.JumpIf(objfmt.CondGe, pos)
-	e.MoveImm(neg, uint64(1))
-	e.Unary(objfmt.UnaryNeg, x)
-	e.Place(pos)
+	if signed {
+		e.CompareImm(x, 0)
+		let pos = e.Label()
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
 	e.AddrOf(p, fp, -161)
 	e.MoveImm(ten, uint64(10))
 	let loop = e.Label()
@@ -274,7 +284,7 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let pDst = c.regs.args[0]
 	let pSrc = c.regs.args[1]
 	let rem = c.regs.args[2]
-	let t = scratch(c, 0)
+	let t = scratch(*c, 0)
 	e.Move(pSrc, p)
 	e.AddrOf(rem, fp, -161)
 	e.Arith(objfmt.ArithSub, rem, pSrc)
@@ -303,7 +313,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.AddrOf(t, fp, -160)
 	a.Store(t, fp, -24, 8)
 	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
-	emitBufAppendInt(*c, &a, fp, -24, -8)
+	emitBufAppendInt(c, &a, fp, -24, -8)
 	let nonNeg = a.Label()
 	let emitExit = a.Label()
 	a.Load(t, fp, -8, 8, true)
@@ -313,7 +323,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Jump(emitExit)
 	a.Place(nonNeg)
 	emitBufAppendLit(c, &a, fp, -24, "] with length ")
-	emitBufAppendInt(*c, &a, fp, -24, -16)
+	emitBufAppendInt(c, &a, fp, -24, -16)
 	emitBufAppendLit(c, &a, fp, -24, "\n")
 	a.Place(emitExit)
 	a.AddrOf(c.regs.args[0], fp, -160)
@@ -713,8 +723,47 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	loadTo(*c, e, t, b, 8, 8, false)
 	e.CompareImm(t, 0)
 	e.JumpIf(objfmt.CondEq, emptyB)
+	if c.rcMode {
+		// touched for SEQ-LINEAR: a unique left operand whose capacity holds
+		// b appends in place; the result shares a's block, so it takes a
+		// reference of its own (a is borrowed and keeps its one).
+		let shared = e.Label()
+		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, shared)
+		let t1 = scratch(*c, 1)
+		loadTo(*c, e, t, a, 16, 8, true)
+		loadTo(*c, e, t1, a, 8, 8, true)
+		e.Arith(objfmt.ArithSub, t, t1)
+		loadTo(*c, e, t1, b, 8, 8, true)
+		e.Compare(t1, t)
+		e.JumpIf(objfmt.CondGt, shared)
+		try concatAppend(c, e, ins, et, elemDesc)
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+		e.Jump(done)
+		e.Place(shared)
+	}
 	try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+	try concatAppend(c, e, ins, et, elemDesc)
+	e.Jump(done)
+	e.Place(emptyB)
+	if ins.D != a {
+		copyBytes(*c, e, ins.D, a, at.Size)
+	}
+	if c.rcMode {
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+	}
+	e.Place(done)
+}
+
+// concatAppend dups b's elements when they are counted (b is borrowed) and
+// appends them to a's slice into D (touched for SEQ-LINEAR: shared by both
+// paths of emitSliceConcat).
+func concatAppend[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, et mir.Type, elemDesc uint32) fails NotEmitted {
+	let a = ins.Xs[0]
+	let b = ins.Xs[1]
 	if et.Desc.Drop {
+		let t = scratch(*c, 0)
 		let sp = stackOf(*e)
 		e.ArithImm(objfmt.ArithSub, sp, 16)
 		loadTo(*c, e, t, b, 0, 8, false)
@@ -725,15 +774,6 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		e.ArithImm(objfmt.ArithAdd, sp, 16)
 	}
 	try callC(c, e, rtSym(c, "ergo_slice_append"), []CArg{ArgMem{V: a, Size: 24}, ArgSym{Sym: elemDesc}, ArgWord{V: b, Off: 0, Width: 8, Signed: false}, ArgWord{V: b, Off: 8, Width: 8, Signed: false}}, ThroughSret{D: ins.D})
-	e.Jump(done)
-	e.Place(emptyB)
-	if ins.D != a {
-		copyBytes(*c, e, ins.D, a, at.Size)
-	}
-	if c.rcMode {
-		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
-	}
-	e.Place(done)
 }
 
 func emitStringBytes[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

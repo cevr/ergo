@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/route
@@ -74,7 +75,7 @@ func keepsLease(seed int) bool fails owner.StillLeased | objstore.Unavailable {
 		let h = try owner.Start(name, c)
 		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
 		let tick = duration(int64(c.TTL) / 12)
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
 		let count = sync.NewRef[int](0)
 		let slow = func() (int, int) needs time.Scheduler {

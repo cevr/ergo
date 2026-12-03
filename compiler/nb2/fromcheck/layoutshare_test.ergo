@@ -1,0 +1,70 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/mir
+import fs
+import fstest
+import strings
+
+// touched for NB2-FRONT-CORE: a test of NB2-SPIKE's (mir.Func.ByLayout).
+
+// denseShare is the laws runner's repro dense_total_layout_share.ergo (it
+// left compiler/nb2/laws/testdata/disagree with this fix), with std/dense's
+// Count cut to what it calls.
+let denseShare = "import m/dense\n\ntype A {}\n\ntype B {}\n\nlaw DenseTotalLayoutShare() {\n\tlet a = dense.NewCount[A]()\n\tlet b = dense.NewCount[B]()\n\tdense.Total(a)+dense.Total(b) == 0\n}\n"
+
+let denseCount = "type Count[K] { n uint32 }\n\nfunc NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }\n\nfunc Total[K](c Count[K]) int { int(c.n) }\n"
+
+// SecondInstanceOfOneLayoutVerifies: 2026-12-03, a second instantiation of
+// the same layout (Count[B] after Count[A], both empty records) called the
+// first one's body, and mir.Verify refused the call ("argument 0 of type 21
+// to dense.Total's parameter of type 15"): ten compiler/syntax laws read
+// FOUND in nb2laws. The instance fromcheck registers under a layout key
+// reads its signature up to layout (mir.Func.ByLayout), so every function
+// of the lowered law verifies in SSA.
+test SecondInstanceOfOneLayoutVerifies {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/dense") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", denseShare) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/dense/dense.ergo", denseCount) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./dense"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let prog = Program(p, "m", "DenseTotalLayoutShare", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		let mut errs = []string{}
+		for fi in 0..ssa.Funcs.Len() {
+			errs = errs.Concat(mir.Verify(ssa, fi))
+		}
+		assert strings.Join(errs, "\n") == ""
+		assert prog.Funcs.Len() >= 3
+	}
+}

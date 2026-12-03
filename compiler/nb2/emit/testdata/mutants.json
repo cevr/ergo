@@ -814,8 +814,8 @@
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "FuncKey",
-      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))",
-      "to": "\t\th = keyInt(keyInt(h, ins.C), int(floatBits(ins.F, 11, 52)))",
+      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(bits.Signed64(floatBits(ins.F, 11, 52))))",
+      "to": "\t\th = keyInt(keyInt(h, ins.C), int(bits.Signed64(floatBits(ins.F, 11, 52))))",
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
@@ -1525,6 +1525,30 @@
       "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction (TestNb2EmitCopiesNoContext).",
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
+      ]
+    },
+    {
+      "name": "emit-concat-dups-left-unconditionally",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\tif c.rcMode {\n\t\t// touched for SEQ-LINEAR: a unique left",
+      "to": "\tif false {\n\t\t// touched for SEQ-LINEAR: a unique left",
+      "rule": "On the counted tier a concat or AppendBytes onto a unique buffer with room appends in place, so appending n blocks onto one buffer moves it O(log n) times, not n.",
+      "killers": [
+        "compiler/nb2/emit:ConcatOntoOneBufferIsLinear"
+      ]
+    },
+    {
+      "name": "emit-default-build-uncounted",
+      "origin": "wf10 EMIT-PLAIN-TIER r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "Native",
+      "from": "\ttry LinkedRC(rc.Insert(p), rt, false)\n",
+      "to": "\ttry linkedWith(rc.Insert(p), rt, false, false)\n",
+      "rule": "The default build is the counted executable: it writes in place the block it alone holds and frees the old one, so a fill of 40,000 ints by Append or by index store runs in 64 MiB (units/NB2-FRONT-SEQ/found-7.md).",
+      "killers": [
+        "compiler/nb2/emit:NativeFillsInPlace"
       ]
     },
     {

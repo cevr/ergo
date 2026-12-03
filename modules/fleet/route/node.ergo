@@ -1,3 +1,4 @@
+import bits
 import atomic
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
@@ -104,7 +105,7 @@ func keeps(seed int) bool fails owner.StillLeased | owner.LeaseExpired | objstor
 		}
 		let c = owner.Config{TTL: 3s, Skew: 1s}
 		let n = NewNode(try owner.Start(name, c), NewRouter([]owner.Cell{}))
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let tick = duration(int64(c.TTL) / 12)
 		let mut begun = int64(0)
 		let mut left = 0

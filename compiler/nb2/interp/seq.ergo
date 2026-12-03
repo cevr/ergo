@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import option
 import slices
@@ -1077,17 +1078,17 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 	let x = a.n
 	let y = b.n
 	if isUnsigned64(t, ty) {
-		let ux = uint64(x)
-		let uy = uint64(y)
+		let ux = bits.Unsigned64(int64(x))
+		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
 			return Defect{Msg: "panic: runtime error: integer divide by zero"}
 		}
 		return if op == mir.BDiv {
-			rvInt(int(ux / uy))
+			rvInt(int(bits.Signed64(ux / uy)))
 		} else if op == mir.BRem {
-			rvInt(int(ux % uy))
+			rvInt(int(bits.Signed64(ux % uy)))
 		} else if op == mir.BShr {
-			rvInt(int(ux >> uy))
+			rvInt(int(bits.Signed64(ux >> uy)))
 		} else if op == mir.BLt {
 			rvBool(ux < uy)
 		} else if op == mir.BLe {
@@ -1118,7 +1119,7 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 			return v
 		}
 		if isUnsigned64(t, from) {
-			return rv{..rvZero(), f: float64(uint64(v.n))}
+			return rv{..rvZero(), f: float64(bits.Unsigned64(int64(v.n)))}
 		}
 		return rv{..rvZero(), f: float64(v.n)}
 	}
@@ -1169,7 +1170,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return allocStr(h, strconv.Itoa(args[0].n))
 	}
 	if name == "utoa" {
-		let u = uint64(args[0].n)
+		let u = bits.Unsigned64(int64(args[0].n))
 		return allocStr(h, "\(u)")
 	}
 	if name == "btoa" {
@@ -1649,6 +1650,11 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 		if op == mir.OConv {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+			}
+			match convDefect(tab, h.p.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].n) {
+			case option.Some as msg:
+				return rcDefect(msg.Value)
+			case option.None:
 			}
 			let res = narrowRC(tab, f.Locals[ins.D], convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A]))
 			if counted[ins.D] && lrefs[ins.D] > 0 {
