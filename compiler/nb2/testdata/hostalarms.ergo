@@ -1,7 +1,7 @@
 // hostalarms: the host's AlarmClock (HostAlarms, the t row kind alarms),
 // the Alarms of the LiveScheduler a context binds, held and dropped. It
-// holds native.laws' HostAlarms row (agree:hostalarms): a LiveScheduler
-// needs Ambient, so no law can make one. Native refuses it by name until
+// holds native.laws' HostAlarms row (agree:hostalarms): only code that
+// holds Ambient makes a LiveScheduler, so no law can make one. Native refuses it by name until
 // the checker resolves time.NewLiveScheduler to the prelude's (checker
 // ask 31; lowered as the checker resolves it, it calls itself).
 import io
