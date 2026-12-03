@@ -66,6 +66,40 @@ func funcArg(s store.Store, targs []dense.ID[store.TKey]) bool {
 	false
 }
 
+// builtinArgs drops the S108 an argument of a builtin wrapper's call got
+// from its parameter's type since mark: the builtin checks its operands by
+// its own rule (the Go checker's encodeCall and decodeCall: a Writer or
+// Reader by its operations, json.Text included), not by the wrapper's
+// signature (misfit's S108 and its type error, from mark and misfits on).
+// Any other diagnostic stays.
+func builtinArgs(k Pkg, t mut Typer, c syntax.CallExpr, mark int, misfits int) {
+	let tr = tree(k, t.file)
+	let mut keptMisfits = t.Diags.Slice(0, misfits)
+	for i in misfits..t.Diags.Len() {
+		let d = t.Diags[i]
+		let mut arg = false
+		for j in 0..syntax.Len(c.Args) {
+			arg = arg || d.At == pnode(k, t.file, syntax.Item(tr, c.Args, j)) || d.At == pnode(k, t.file, unparen(tr, syntax.Item(tr, c.Args, j)))
+		}
+		if !arg {
+			keptMisfits = keptMisfits.Append(d)
+		}
+	}
+	t.Diags = keptMisfits
+	let mut kept = t.LookupDiags.Slice(0, mark)
+	for i in mark..t.LookupDiags.Len() {
+		let d = t.LookupDiags[i]
+		let mut arg = false
+		for j in 0..syntax.Len(c.Args) {
+			arg = arg || d.At == syntax.Item(tr, c.Args, j) || d.At == unparen(tr, syntax.Item(tr, c.Args, j))
+		}
+		if !(arg && d.Code == "S108" && d.File == t.file) {
+			kept = kept.Append(d)
+		}
+	}
+	t.LookupDiags = kept
+}
+
 // hasWired is whether t holds wired[P]: an instance's wired[T] of a
 // concrete T is the codec rows of what T reaches (wirecall.go wireRow),
 // which this pass does not expand, so such a type is not recorded.
@@ -971,6 +1005,8 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		ins = ins.Append(infer.Unknown)
 	case option.None:
 	}
+	let diagMark = t.LookupDiags.Len()
+	let misfitMark = t.Diags.Len()
 	for i in 0..n {
 		let a = syntax.Item(tr, c.Args, i)
 		if isConst(k, t.file, a) {
@@ -1072,6 +1108,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 		}
 		ins = ins.Append(infer.Unknown)
+	}
+	if f.Builtin != "" {
+		builtinArgs(k, t, c, diagMark, misfitMark)
 	}
 	let fromWant = if ok && !all { resultRows(s, k, t, frame, f, r, rename, callWant) } else { []bool{} }
 	let mut unbound = -1
