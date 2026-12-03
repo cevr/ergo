@@ -230,6 +230,26 @@
       "to": "\tif false && (!(*inited) || !reuseInits) {\n\t\tlet r = interp.Run(m, args)\n",
       "rule": "runInterpCase must run package Inits via interp.Run before reusing the machine with interp.Call across subsequent cases.",
       "killers": ["compiler/nb2/laws:law:ReusedInterpMachineMatchesFreshAndKeepsGlobals"]
+    },
+    {
+      "name": "nb2-laws-bare-op-provider-param-omitted",
+      "origin": "wf10 NB2-LAWS r7",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "makeMemberCandidate",
+      "from": "\tif bareSelf {\n\t\tmatch ctor {\n",
+      "to": "\tif false && bareSelf {\n\t\tmatch ctor {\n",
+      "rule": "makeMemberCandidate must prepend the provider (or New<P> constructor) parameters ahead of law parameters for bare-op member laws naming no Self.",
+      "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
+    },
+    {
+      "name": "nb2-laws-bare-op-ctor-wrapper-skipped",
+      "origin": "wf10 NB2-LAWS r7",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "lowerMemberProgram",
+      "from": "\tif mb.bareSelf {\n\t\tmatch mb.ctor {\n",
+      "to": "\tif false && mb.bareSelf {\n\t\tmatch mb.ctor {\n",
+      "rule": "lowerMemberProgram must lower and wrap a provider's New<P> constructor for bare-op member laws.",
+      "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
     }
   ]
 }

@@ -1,6 +1,10 @@
 // capinclude: an operation type that includes another (..Base): a
 // provider of it is called through both its own operation and the
-// included one.
+// included one, and an operation type that includes another package's
+// (..io.Source), whose operation's signature is that package's.
+import io
+import option
+
 type Base {
 	Get(k int) int,
 }
@@ -20,8 +24,37 @@ func both(k int) int needs Wide {
 	Wide.Get(k) + Wide.Put(k, 3)
 }
 
+type Feed {
+	..io.Source,
+	Left() int,
+}
+
+type Chunks { s string } implements Feed
+
+func Read(c Chunks) option.Option[string] fails io.ReadFailed { option.Some{Value: c.s} }
+
+func Left(c Chunks) int { c.s.Len() }
+
+func fed() int needs Feed {
+	let got = Feed.Read() catch {
+	case io.ReadFailed:
+		return -1
+	}
+	let n = match got {
+	case option.Some as t:
+		t.Value.Len()
+	case option.None:
+		0
+	}
+	n*100 + Feed.Left()
+}
+
 func Main(argc int) int {
-	with context { Wide: Mem{n: argc + 4} } {
+	let a = with context { Wide: Mem{n: argc + 4} } {
 		both(7)
 	}
+	let b = with context { Feed: Chunks{s: "abcd"} } {
+		fed()
+	}
+	a*1000 + b
 }

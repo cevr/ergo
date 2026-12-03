@@ -1502,9 +1502,12 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 						fi:        fi,
 						off:       off,
 						spanLen:   vname.Len(),
-						exported:  isExportedShapeName(uname) && isExportedShapeName(vname),
-						declPN:    pi,
-						built:     false,
+						// The variant's own name decides, as the Go rule reads it:
+						// an exported variant of an unexported union is built
+						// outside the run as well.
+						exported: isExportedShapeName(vname),
+						declPN:   pi,
+						built:    false,
 					}
 					variants = variants.Append(rec)
 					varKeyMap[uPath+"\x00"+vname] = vIdx

@@ -93,6 +93,8 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			let termIdx = blk.End - 1
 			let term = f.Code[termIdx]
 			let two = isTwoExit(term)
+			// A two-exit call names its mut arguments anew on both edges.
+			let termOuts = if two { mir.OutsAt(f, termIdx) } else { []int{} }
 			let mut outV = newBoolVec(nl)
 			let ss = mir.Succs(term)
 			for k, l in ss {
@@ -101,7 +103,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				if sb >= 0 {
 					for x in 0..nl {
 						if freeIn[sb][x] {
-							let killed = two && (k == 0 && x == term.D || k == 1 && x == term.C)
+							let killed = two && (k == 0 && x == term.D || k == 1 && x == term.C) || containsInt(termOuts, x)
 							if !killed {
 								outV[x] = true
 							}
@@ -110,7 +112,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				}
 				for a in eargs {
 					if a >= 0 && a < nl && counted[a] {
-						let killed = two && (k == 0 && a == term.D || k == 1 && a == term.C)
+						let killed = two && (k == 0 && a == term.D || k == 1 && a == term.C) || containsInt(termOuts, a)
 						if !killed {
 							outV[a] = true
 						}

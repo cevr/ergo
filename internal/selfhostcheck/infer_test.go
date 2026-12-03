@@ -77,7 +77,7 @@ func TestCompilerInferAgreesWithChecker(t *testing.T) {
 // TestCompilerInferProperty is S3d's seeded property, the Go checker the
 // reference model. Each case is a package of generic functions whose
 // parameters take their type parameters in every form unification walks
-// (a bare parameter, a slice, an array, a map, a pointer, an instance, a
+// (a bare parameter, a slice, an array, a map, a borrow (mut T), an instance, a
 // function with or without a result and with an error row), and of
 // callers that call them with arguments of known types: their own
 // parameters, a generic caller's parameter type among them, and literals,
@@ -151,7 +151,7 @@ func inferForms() map[string]*regexp.Regexp {
 		"slice":            regexp.MustCompile(`\(a\d \[\]T`),
 		"array":            regexp.MustCompile(`a\d \[3\]T`),
 		"map":              regexp.MustCompile(`a\d Map\[string, T\]`),
-		"pointer":          regexp.MustCompile(`a\d \*T`),
+		"borrow":           regexp.MustCompile(`a\d mut T`),
 		"instance":         regexp.MustCompile(`a\d Pair\[T, U\]`),
 		"row instance":     regexp.MustCompile(`a\d Job\[T, F\]`),
 		"func result":      regexp.MustCompile(`a\d func\(T\) U`),
@@ -176,7 +176,7 @@ func genInfer(seed uint32) string {
 		name   string
 		params []string // the parameters' types, over T, U and F
 	}
-	forms := []string{"T", "T", "[]T", "[3]T", "Map[string, T]", "*T", "Pair[T, U]", "Box[T]", "func(T) U", "func(T)", "func() T", "func() T fails F", "func() fails F", "Job[T, F]"}
+	forms := []string{"T", "T", "[]T", "[3]T", "Map[string, T]", "mut T", "Pair[T, U]", "Box[T]", "func(T) U", "func(T)", "func() T", "func() T fails F", "func() fails F", "Job[T, F]"}
 	var gs []callee
 	lines := []string{
 		"type E0 { Why string }",

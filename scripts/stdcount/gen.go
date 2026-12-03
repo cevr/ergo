@@ -35,8 +35,17 @@ func usedKinds(cs []Case) []string {
 	if slices.Contains(kinds, "blob") {
 		kinds = slices.DeleteFunc(kinds, func(k string) bool { return k == "line" })
 	}
+	// A mib64 is the encoding of the mib text: the mib functions come with it.
+	if slices.Contains(kinds, "mib64") {
+		kinds = slices.DeleteFunc(kinds, func(k string) bool { return k == "mib" })
+	}
 	slices.Sort(kinds)
 	return kinds
+}
+
+// needsStrings reports whether an input function of kinds calls strings.
+func needsStrings(kinds []string) bool {
+	return slices.ContainsFunc(kinds, func(k string) bool { return k == "blob" || k == "mib" || k == "mib64" })
 }
 
 func union(sets ...[]string) []string {
@@ -59,7 +68,7 @@ func ergoProgram(cs []Case) string {
 	for _, c := range cs {
 		imports = append(imports, c.ErgoImports)
 	}
-	if slices.Contains(kinds, "blob") {
+	if needsStrings(kinds) {
 		imports = append(imports, []string{"strings"})
 	}
 	var b strings.Builder
@@ -105,7 +114,7 @@ func goProgram(cs []Case) string {
 			imports = append(imports, c.HandImports)
 		}
 	}
-	if slices.Contains(kinds, "blob") {
+	if needsStrings(kinds) {
 		imports = append(imports, []string{"strings"})
 	}
 	var b strings.Builder
