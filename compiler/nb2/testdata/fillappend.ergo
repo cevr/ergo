@@ -1,0 +1,12 @@
+// fillappend: a slice of 2,000 * argc ints filled by Append in a loop, the
+// program of units/NB2-FRONT-SEQ/found-7.md at a size the interpreter runs
+// in about a second (it copies on every Append: 40,000 would cost it
+// minutes). At 40,000 the native executable nb2 build writes runs it in
+// 64 MiB (emit test NativeFillsInPlace).
+func Main(argc int) string {
+	let mut out = []int{}
+	for i in 0..2000 * argc {
+		out = out.Append(i)
+	}
+	"\(out.Len()) \(out[out.Len()-1])\n"
+}
