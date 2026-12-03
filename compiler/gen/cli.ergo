@@ -360,7 +360,7 @@ func cliOptionalJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName 
 	let elem = TupleExpr(tp, ft, pkgPath, om.elem, impPaths, impNames)
 	let presentExpr = TupleExpr(tp, ft, pkgPath, om.present, impPaths, impNames)
 	let absentExpr = TupleExpr(tp, ft, pkgPath, om.absent, impPaths, impNames)
-	c.decls = c.decls.Append("let " + f + " = flag.OptionalString(" + Quote(name) + ", " + Quote(path + " (" + elem + ", as JSON)") + ")")
+	c.decls = c.decls.Append("let " + f + " = flag.OptionalString(" + Quote(name) + ", " + Quote(path+" ("+elem+", as JSON)") + ")")
 	let u = cliLocal(c, "u")
 	let escapedType = strings.ReplaceAll(elem, "\"", "'")
 	c.build = c.build.Append("let " + u + " = match " + f + ".Get(v) {\ncase option.Some[string] as s:\n" + presentExpr + "{" + om.field + ": json.Decode(json.Codec[" + elem + "]{MaxBytes: " + strconv.Itoa(cliJsonMaxBytes) + ", MaxDepth: " + strconv.Itoa(cliJsonMaxDepth) + "}, s.Value) catch {\ncase _:\nreturn flag.Invalid{Name: " + Quote(name) + ", Text: s.Value, Reason: \"not the JSON of a " + escapedType + "\"}\n}}\ncase option.None:\n" + absentExpr + "\n}")
