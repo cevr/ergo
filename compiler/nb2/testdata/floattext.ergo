@@ -1,0 +1,21 @@
+// Float interpolation (wf10 NB2-FRONT-CORE r6; nb2/mir.FuncText refused
+// "interpolation: a value of float64"): the Go route's text,
+// strconv.FormatFloat(f, 'g', -1, 64 or 32), through its native.externs
+// row to std's strconv on every tier. Shortest digits, exponent forms,
+// negative zero, infinities, NaN and a float32.
+import math
+import strconv
+
+func Main(argc int) string {
+	let a = float64(argc) / 4.0
+	let b = 1.0e21 * float64(argc)
+	let c = 0.1 + 0.2
+	let d = -0.0 * float64(argc)
+	let e = 1.0 / (float64(argc) - float64(argc))
+	let f = float32(argc) / float32(3)
+	let g = 123456789.0 * float64(argc)
+	let h = 0.000012 / float64(argc)
+	// -0.0 is a constant (zero); negating a zero at run time is -0.
+	let z = 0.0 * float64(argc)
+	"\(a) \(b) \(c) \(d) \(e) \(-e) \(math.NaN()) \(f) \(g) \(h) \(-z) \(strconv.Itoa(argc))\n"
+}

@@ -30,7 +30,7 @@ type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, Alias bool
 // declarations in the store's order. Reexports is its type names that an
 // `// ergo:alias T` directive makes the prelude's T, which its store does
 // not declare (decl.go aliasDirective): io.Console is Console.
-type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Roles []Role, Claims [][]store.ClaimLayout, Foreign []Foreign, Refs []RoleRef, Reexports []Reexport, Reach []Foreign }
+type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Roles []Role, Claims [][]store.ClaimLayout, Foreign []Foreign, Refs []RoleRef, Reexports []Reexport, Reach []Foreign, ReachRoles []string }
 
 // Reexport is a type name Name of a package that is the prelude's Target.
 type Reexport { Name string, Target string }
@@ -67,7 +67,7 @@ func reexports(files []syntax.Parsed) []Reexport {
 
 // EmptyIface is the interface of an import the program does not hold.
 func EmptyIface(path string) Iface {
-	Iface{Path: path, Name: lastOf(path), Decls: []IfaceDecl{}, Types: store.New(path, []string{}), Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}}
+	Iface{Path: path, Name: lastOf(path), Decls: []IfaceDecl{}, Types: store.New(path, []string{}), Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}}
 }
 
 // IdentityIfaces is ifaces keeping only Path, Name and each declaration's
@@ -80,7 +80,7 @@ func IdentityIfaces(ifaces []Iface) []Iface {
 		for d in ifc.Decls {
 			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
 		}
-		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}})
+		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}})
 	}
 	out
 }
@@ -137,7 +137,7 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
 		}
 	}
-	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexports(files), Reach: reachOf(deps)}
+	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexports(files), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps)}
 }
 
 // variantDecls is the variants of the non-generic union d as decl
@@ -258,6 +258,31 @@ func WithAliases(foreign []Foreign, s store.Store, deps []Iface) []Foreign {
 // package that does not import those packages names their types by
 // these rows (WithReach), as the Go checker types b.F() of type a.A in a
 // package that imports b and not a, at any depth.
+// reachRolesOf is the keys (path.Name) of the operation types in the
+// closure below this package: a reached row (reachOf) names no role, and
+// an importer that meets one only through its imports' imports reads it
+// as an operation type by its key (expr isRoleType).
+func reachRolesOf(deps []Iface) []string {
+	let mut out = []string{}
+	for d in deps {
+		if d.Path == "prelude" {
+			continue
+		}
+		for r in d.Roles {
+			let key = d.Path + "." + r.Name
+			if !slices.Contains(out, key) {
+				out = out.Append(key)
+			}
+		}
+		for key in d.ReachRoles {
+			if !slices.Contains(out, key) {
+				out = out.Append(key)
+			}
+		}
+	}
+	out
+}
+
 func reachOf(deps []Iface) []Foreign {
 	let mut out = []Foreign{}
 	for d in deps {

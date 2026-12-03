@@ -2,6 +2,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Tasks (NB2-TASKS, units/NB2-TASKS/call-abi.md): std/tasks' Set and
 // Transform and std/task's Task on the single-task runtime, where a body
@@ -219,7 +220,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if syntax.Len(ce.Args) != 0 {
 		fail refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
 	}
-	let set = ht.Name == "tasks.Set"
+	let set = strings.HasPrefix(ht.Name, "taskset:")
 	if set && name == "Len" {
 		let d = newLocal(fb, mir.TInt)
 		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_set_len"})

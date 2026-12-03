@@ -585,6 +585,44 @@ law ReachedTypesAreTyped(n int) {
 	r.Checked && seen > 0
 }
 
+// ReachedTypesCheckAsDeclared: a type the importer meets only through an
+// import's imports is checked as its package declares it: an operation
+// type is one (b.Use(b.New(n), 1) with Use's parameter a.Dr[P] and New's
+// type implementing it reports no D6 mismatch) and a newtype converts to
+// the type it is defined over (string(c.Id) with Id an a.ID), as the Go
+// checker checks them.
+law ReachedTypesCheckAsDeclared(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/a", "/ws/b", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type ID string\n\ntype Dr[P comparable] {\n\tGet(p P) int,\n}\n",
+		"import sample/a\n\ntype Impl { n int } implements a.Dr[int]\n\nfunc Get(d Impl, p int) int { d.n + p }\n\nfunc New(n int) Impl { Impl{n: n} }\n\nfunc Use[P comparable](d a.Dr[P], p P) int { d.Get(p) }\n\ntype C { Id a.ID }\n\nfunc MakeC(s string) C { C{Id: a.ID(s)} }\n",
+		"import sample/b\n\nfunc Main(argc int) int {\n\tlet c = b.MakeC(\"x\")\n\tlet s = string(c.Id)\n\tlet m = if s == \"\" { 0 } else { 1 }\n\tb.Use(b.New(argc), \(n % 5)) + m\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let r = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let (rep, _) = CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		rep
+	}
+	r.Checked && r.Diagnostics.Len() == 0
+}
+
 // ImportedLetsAreTyped: an import's package let read in a package let
 // or a function (conf.Total * 2 + len(conf.Table)) is typed, and so is
 // each expression built on it.

@@ -102,8 +102,8 @@
       "origin": "wf10 NB2-EXTERN r1",
       "file": "compiler/nb2/interp/seq.ergo",
       "decl": "dropCell",
-      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {",
-      "to": "if c.kind == rcKindSlice || c.kind == rcKindQueue {",
+      "from": "if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue || c.kind == rcKindBox {",
+      "to": "if c.kind == rcKindSlice || c.kind == rcKindQueue || c.kind == rcKindBox {",
       "rule": "Freeing a Ref's cell drops the value it holds.",
       "killers": [
         "compiler/nb2/rc:law:RefCellsBalance"
@@ -174,8 +174,8 @@
       "origin": "wf10 NB2-EXTERN r1",
       "file": "compiler/nb2/interp/seq.ergo",
       "decl": "dropCell",
-      "from": " || c.kind == rcKindQueue {",
-      "to": " {",
+      "from": " || c.kind == rcKindQueue || c.kind == rcKindBox {",
+      "to": " || c.kind == rcKindBox {",
       "rule": "Freeing a queue's cell drops the values left in it.",
       "killers": [
         "compiler/nb2/rc:law:QueueCellsBalance"
@@ -265,9 +265,66 @@
         "compiler/nb2/rc:law:MethodFailuresMapByType"
       ]
     },
-    {"name":"interp-float64-frombits-off-by-one","origin":"wf10 NB2-SPIKE r11 (LAWS INTERP rows)","file":"compiler/nb2/interp/floatbits.ergo","decl":"float64FromBits","from":"math.Float64frombits(uint64(n))","to":"math.Float64frombits(uint64(n) ^ uint64(1))","rule":"The interpreter's ergo_std_float64_frombits is Go's math.Float64frombits, bit for bit.","killers":["command:nb2laws-math"]},
-    {"name":"interp-float64-bits-off-by-one","origin":"wf10 NB2-SPIKE r11 (LAWS INTERP rows)","file":"compiler/nb2/interp/floatbits.ergo","decl":"float64Bits","from":"int(math.Float64bits(f))","to":"int(math.Float64bits(f) ^ uint64(1))","rule":"The interpreter's ergo_std_float64_bits is Go's math.Float64bits, bit for bit.","killers":["command:nb2laws-math"]},
-    {"name":"interp-rc-field-read-no-dup","origin":"wf10 NB2-SPIKE r12 (RC contract)","file":"compiler/nb2/interp/seq.ergo","decl":"callRCFrame","from":"let fv = dupVal(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx)","to":"let fv = ls[ins.A].xs[ins.B]","rule":"Under reference counting a field read returns a reference its destination owns (the RC contract's borrow class): the record may die before the value.","killers":["compiler/nb2/rc:law:TheContractBalances"]},
+    {
+      "name": "interp-float64-frombits-off-by-one",
+      "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
+      "file": "compiler/nb2/interp/floatbits.ergo",
+      "decl": "float64FromBits",
+      "from": "math.Float64frombits(uint64(n))",
+      "to": "math.Float64frombits(uint64(n) ^ uint64(1))",
+      "rule": "The interpreter's ergo_std_float64_frombits is Go's math.Float64frombits, bit for bit.",
+      "killers": [
+        "command:nb2laws-math"
+      ]
+    },
+    {
+      "name": "interp-float64-bits-off-by-one",
+      "origin": "wf10 NB2-SPIKE r11 (LAWS INTERP rows)",
+      "file": "compiler/nb2/interp/floatbits.ergo",
+      "decl": "float64Bits",
+      "from": "int(math.Float64bits(f))",
+      "to": "int(math.Float64bits(f) ^ uint64(1))",
+      "rule": "The interpreter's ergo_std_float64_bits is Go's math.Float64bits, bit for bit.",
+      "killers": [
+        "command:nb2laws-math"
+      ]
+    },
+    {
+      "name": "interp-rc-field-read-no-dup",
+      "origin": "wf10 NB2-SPIKE r12 (RC contract)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRCFrame",
+      "from": "let fv = dupVal(h, f.Locals[ins.D], held, ctx)",
+      "to": "let fv = held",
+      "rule": "Under reference counting a field read returns a reference its destination owns (the RC contract's borrow class): the record may die before the value.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
+    {
+      "name": "interp-rc-box-write-shared",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "setPart",
+      "from": "if old.cell != 0 && isUniqueCell(*h, old.cell) {",
+      "to": "if old.cell != 0 {",
+      "rule": "A store into a shared box gives a new cell: the other value sharing it never changes.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
+    {
+      "name": "interp-rc-box-read-not-through",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRCFrame",
+      "from": "let held = if mir.Boxed(tab, f.Locals[ins.A], ins.B) {",
+      "to": "let held = if false && mir.Boxed(tab, f.Locals[ins.A], ins.B) {",
+      "rule": "A field read on a boxed edge reads the value its cell holds.",
+      "killers": [
+        "compiler/nb2/rc:law:TheContractBalances"
+      ]
+    },
     {"name":"interp-exit-defect-runs-no-actions","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/interp.ergo","decl":"Call","from":"\tif r.Kind == RDefect {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","to":"\tif false {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","rule":"A frame that ends by a defect runs its pending exit actions, innermost first, before its slots end (Go's panic runs deferred calls).","killers":["command:nb2agree"]},
     {"name":"interp-exit-last-defect-reported","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/exits.ergo","decl":"leaveExits","from":"\t\tif r.Kind == RDefect && msg == \"\" {","to":"\t\tif r.Kind == RDefect {","rule":"Among the defects of one frame's exit actions, the first is reported.","killers":["command:nb2agree"]},
     {"name":"interp-exit-defect-no-in-action","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/exits.ergo","decl":"leaveExits","from":"\t\t\tmsg = r.Msg + inAction","to":"\t\t\tmsg = r.Msg","rule":"The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.","killers":["command:nb2agree"]}

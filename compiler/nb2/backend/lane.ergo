@@ -51,7 +51,7 @@ func LaneOfEmit(op string, why string) string {
 	if strings.Contains(why, "E3") || op == "entry" || op == "link" || op == "param" || op == "func" || op == "ret" || op == "call" || op == "ext" || op == "funcref" || op == "callvalue" || op == "isfail" || op == "fail" {
 		return "E3"
 	}
-	if strings.Contains(why, "E2") || op == "rec" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" || op == "map" || op == "maplit" || op == "global" {
+	if strings.Contains(why, "E2") || op == "rec" || op == "box" || op == "field" || op == "setfield" || op == "variant" || op == "tag" || op == "payload" || op == "eq" || op == "slice" || op == "index" || op == "setindex" || op == "len" || op == "append" || op == "sub" || op == "map" || op == "maplit" || op == "global" {
 		return "E2"
 	}
 	"E1"

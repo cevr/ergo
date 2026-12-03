@@ -179,7 +179,7 @@ func run(prog mir.Program, result string) string needs fs.Files {
 	}
 	let f = prog.Funcs[prog.Entry]
 	let ft = prog.Types.Types[f.Fails[r.Fail]]
-	if ft.Key == "os.Exit" {
+	if strings.HasPrefix(ft.Key, "exit:") {
 		let code = r.V.Xs[0].N
 		let msg = r.V.Xs[1].S
 		if code >= 1 && code <= 125 || code >= 129 && code <= 192 {

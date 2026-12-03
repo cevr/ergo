@@ -192,3 +192,38 @@ github.com/cevr/ergo/runtime/v1.FSHostRemove	c	ergo_fs_remove	string	int
 github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string	
 github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal		bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	c	ergo_exec_run	string	int,string,string,int,int
+# Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
+# operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
+# handles.ergo): a c row keyed by a handle type's Go target and an
+# operation, its parameters spelled h (the handle), desc (the held type's
+# descriptor) or the next argument, and its result a value or
+# status:S0/S1/… (status k means Sk: ok, Some, None or a failure's name).
+github.com/cevr/ergo/runtime/v1.Ref	t	cell
+github.com/cevr/ergo/runtime/v1/redacted.Redacted	t	secret
+github.com/cevr/ergo/runtime/v1.Queue	t	queue
+github.com/cevr/ergo/runtime/v1.OpenQueue	t	openqueue
+github.com/cevr/ergo/runtime/v1.Exit	t	exit
+github.com/cevr/ergo/runtime/v1.Set	t	taskset
+github.com/cevr/ergo/runtime/v1.NewRef	c	ergo_ref_new	desc,T	h
+github.com/cevr/ergo/runtime/v1.RefModify	c	ergo_ref_modify	h,func	R
+github.com/cevr/ergo/runtime/v1.Ref.Get	c	ergo_ref_get	h	T
+github.com/cevr/ergo/runtime/v1.Ref.Set	c	ergo_ref_set	h,T	
+github.com/cevr/ergo/runtime/v1.Ref.Update	c	ergo_ref_update	h,func(T)T	
+github.com/cevr/ergo/runtime/v1/redacted.NewRedacted	c	ergo_redacted_new	desc,T	h
+github.com/cevr/ergo/runtime/v1/redacted.Redacted.Reveal	c	ergo_redacted_reveal	h	T
+github.com/cevr/ergo/runtime/v1.New	c	ergo_queue_new	desc,int	h
+github.com/cevr/ergo/runtime/v1.NewOpen	c	ergo_queue_new	desc,int	h
+github.com/cevr/ergo/runtime/v1.Queue.Push	c	ergo_queue_push	h,T	status:ok/Closed
+github.com/cevr/ergo/runtime/v1.Queue.Offer	c	ergo_queue_offer	h,T	status:ok/Closed/Full
+github.com/cevr/ergo/runtime/v1.Queue.Pop	c	ergo_queue_pop	h	status:ok/Closed,T
+github.com/cevr/ergo/runtime/v1.Queue.Poll	c	ergo_queue_poll	h	status:Some/None,T
+github.com/cevr/ergo/runtime/v1.Queue.Len	c	ergo_queue_len	h	int
+github.com/cevr/ergo/runtime/v1.Queue.Cap	c	ergo_queue_cap	h	int
+github.com/cevr/ergo/runtime/v1.Queue.Slide	c	ergo_queue_slide	h,T	status:None/Some/Closed,T
+github.com/cevr/ergo/runtime/v1.Queue.End	c	ergo_queue_end	h	
+github.com/cevr/ergo/runtime/v1.OpenQueue.Push	c	ergo_queue_push	h,T	status:ok
+github.com/cevr/ergo/runtime/v1.OpenQueue.Offer	c	ergo_queue_offer	h,T	status:ok/-/Full
+github.com/cevr/ergo/runtime/v1.OpenQueue.Pop	c	ergo_queue_pop	h	status:ok,T
+github.com/cevr/ergo/runtime/v1.OpenQueue.Poll	c	ergo_queue_poll	h	status:Some/None,T
+github.com/cevr/ergo/runtime/v1.OpenQueue.Len	c	ergo_queue_len	h	int
+github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	c	ergo_queue_cap	h	int

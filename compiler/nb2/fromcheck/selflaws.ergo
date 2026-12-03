@@ -3,6 +3,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Member laws (self-laws-contract.md): a law of an operation type over
 // x Self runs once per provider. The law runner binds Self to the
@@ -59,4 +60,98 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
+}
+
+// paramMemberCall lowers x.name(args) where x's checked type is a type
+// parameter of the function lowered at an instance (a constraint member,
+// e.Label() of e mut E with [E objfmt.Emitter]): the direct call of the
+// operation's function for the instance's type argument. It is found as
+// the language finds x.f for a named x (types.md, Methods): f of the
+// package that declares x's type, whose first parameter is x's type. A
+// substitution and a lookup, no inference and no interface value. None
+// for any other call.
+func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	let tr = fb.p.Tree
+	let se = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return option.None
+	}
+	let s = fb.d.S
+	let mut u = match checkedType(fb, se.X) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return option.None
+	}
+	for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KEntry {
+		u = store.OperandsOf(s, u)[0]
+	}
+	if store.KindOfType(s, u) != store.KParam {
+		return option.None
+	}
+	let name = text(fb, se.Sel)
+	let i = store.ArgOf(s, u)
+	if i >= fb.subst.Len() {
+		return refuse("generic: constraint member \(name) of a type parameter lowered at no instance")
+	}
+	let ct = fb.subst[i]
+	let (at, fi) = try memberFunc(pb, ct, name)
+	let cd = try typedAt(pb, at)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs+1 {
+		return refuse("call: \(nargs + 1) arguments for \(name)'s \(np) parameters")
+	}
+	if store.KindOfType(cd.S, ops[np+2]) == store.KRow && store.OperandsOf(cd.S, ops[np+2]).Len() > 0 {
+		return refuse("call: constraint member \(name) whose function needs capabilities")
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{}
+	for j in 0..np {
+		let an = if j == 0 { se.X } else { syntax.Item(tr, ce.Args, j-1) }
+		let pt = try typeIn(pb, at, ops[j], []int{})
+		args = args.Append(if store.KindOfType(cd.S, ops[j]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
+	}
+	let rt = try typeIn(pb, at, ops[np], []int{})
+	let failset = try failsOf(pb, at, ops[np+1], []int{})
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}
+
+// memberFunc is the function name of the package that declares the mir
+// type ct whose first parameter is ct (or mut ct): its package and index.
+func memberFunc(pb mut Pb, ct int, name string) (int, int) fails Refused {
+	let ty = pb.tab.Types[ct]
+	let key = if strings.HasPrefix(ty.Key, "exit:") { ty.Key[5:ty.Key.Len()] } else { ty.Key }
+	let dot = strings.LastIndex(key, ".")
+	if dot < 0 || strings.Contains(key, "[") {
+		return refuse("call: constraint member \(name) of \(ty.Name), a type no package declares as a plain named type")
+	}
+	let at = try pkgIndex(pb, key[0:dot])
+	let cd = try typedAt(pb, at)
+	for fi, cf in cd.K.Fns {
+		if nameText(cd.K.Parsed[cf.File], cf.Name) != name || typeParamCount(cd, cf) > 0 {
+			continue
+		}
+		if store.KindOfType(cd.S, cf.Sig) != store.KSig {
+			continue
+		}
+		let ops = store.OperandsOf(cd.S, cf.Sig)
+		if ops.Len() < 4 {
+			continue
+		}
+		let p0 = typeIn(pb, at, ops[0], []int{}) catch {
+		case Refused:
+			continue
+		}
+		if p0 == ct {
+			return (at, fi)
+		}
+	}
+	refuse("call: \(ty.Name) has no function \(name) taking it first")
 }

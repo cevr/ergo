@@ -78,6 +78,8 @@ type UpsertQueueItem {
 	Meta     json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project of the entry; required of a new command, absent in commands written before schema 11. A key another project holds is refused.
+	Repo json.Optional[string],
 }
 
 // RemoveQueueItem deletes an existing queue entry by key.
@@ -100,6 +102,8 @@ type AskQuestion {
 	Meta           json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project of the question; required of a new command, absent in commands written before schema 11.
+	Repo json.Optional[string],
 }
 
 // AnswerQuestion answers or withdraws an open async question.
@@ -115,7 +119,16 @@ type AnswerQuestion {
 type TransferUnit { Unit UnitKey, To string }
 
 // BeginLanding takes the run's landing lease for LifetimeSeconds from ExpectedHead, which must be the run head.
-type BeginLanding { Repo string, Run string, ExpectedHead string, LifetimeSeconds int }
+type BeginLanding {
+	Repo            string,
+	Run             string,
+	ExpectedHead    string,
+	LifetimeSeconds int,
+	// Heads are queued heads of the project this landing takes, moved to landing LandingNumber; absent in commands written before schema 11.
+	Heads json.Optional[[]string],
+	// LandingNumber is the landing the taken heads enter; required with Heads.
+	LandingNumber json.Optional[int],
+}
 
 // EndLanding moves the run head to NewHead and frees the caller's live landing lease.
 type EndLanding { Repo string, Run string, NewHead string }
@@ -171,7 +184,7 @@ type RecordLedgerEvent {
 type IngestPlan { Repo string, Run string, Text string }
 
 // Command is the closed union of all pure orchestrate state-changing commands.
-type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult | RecordVerification | RecordHandBack | RouteHandBack | RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded
+type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult | RecordVerification | RecordHandBack | RouteHandBack | RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded | SetProject | PutDocument | QueueHead | SetQueuedHead
 
 // Envelope carries a Command together with all explicit caller context required for zero-I/O decisions.
 type Envelope { ID CommandID, Actor string, At string, Command Command }
@@ -266,7 +279,7 @@ type LandingRecorded { Landing Landing }
 type LedgerEventAppended { Event LedgerEvent }
 
 // Event is the closed union of all immutable domain events persisted by orchestrate.
-type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded
+type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet
 
 // Apply evolves State purely by one Event.
 func Apply(state State, ev Event) State {
@@ -480,6 +493,14 @@ func Apply(state State, ev Event) State {
 		State{..state, Lanes: state.Lanes.Put(e.Lane.Key, e.Lane)}
 	case LaneWasLanded as e:
 		applyLaneLanded(state, e)
+	case ProjectWasSet as e:
+		State{..state, Projects: state.Projects.Put(e.Project.Key, e.Project)}
+	case ProjectRowsPlaced as e:
+		applyRowsPlaced(state, e)
+	case DocumentWasPut as e:
+		applyDocumentPut(state, e)
+	case QueuedHeadWasSet as e:
+		State{..state, LandQueue: state.LandQueue.Put(e.Head.Key, e.Head)}
 	case UnitPlanned as e:
 		match state.Units.Get(e.Unit) {
 		case option.Some[Unit] as cur:
@@ -614,15 +635,15 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 9:
 		DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2, Close: json.Present[string]{"done"}}
 	case 10:
-		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}, Session: if slot == 1 { json.Present[string]{"ses-\(slot)"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"owner\":\"mine\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
+		UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1"}, Session: if slot == 1 { json.Present[string]{"ses-\(slot)"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"owner\":\"mine\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Repo: json.Present[string]{"repo"}}
 	case 11:
 		RemoveQueueItem{Key: queueKey, Close: if ((code/87)%4+4)%4 == 3 { json.Absent } else { json.Present[string]{"dropped"} }, Reason: json.Present[string]{"law"}}
 	case 12:
-		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: if slot == 1 { json.Present[string]{"ses-sub"} } else { json.Absent }, Target: if slot == 1 { json.Present[string]{"ses-root"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"header\":\"Storage\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }}
+		AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: if slot == 1 { json.Present[string]{"ses-sub"} } else { json.Absent }, Target: if slot == 1 { json.Present[string]{"ses-root"} } else { json.Absent }, Meta: if slot == 1 { json.Present[string]{"{\"header\":\"Storage\"}"} } else { json.Absent }, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Repo: json.Present[string]{"repo"}}
 	case 13:
 		AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2, Close: json.Present[string]{"dropped"}}
 	case 14:
-		BeginLanding{Repo: "repo", Run: runName, ExpectedHead: head, LifetimeSeconds: 60}
+		BeginLanding{Repo: "repo", Run: runName, ExpectedHead: head, LifetimeSeconds: 60, Heads: json.Absent, LandingNumber: json.Absent}
 	case 15:
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
 		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: if slot == 1 { NoteCategory } else { "ruling" }, Scope: if slot == 1 { "host" } else { "run" }, UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: if slot == 2 { json.Present[string]{"2027-01-01T00:00:00Z"} } else { json.Absent }}

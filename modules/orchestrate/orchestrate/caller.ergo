@@ -1,0 +1,210 @@
+import json
+import option
+
+// Caller is where a call comes from: the directory whose git origin remote names its project ("" when unknown), whether the caller named it (--cwd) or it is only the process's working directory, and whether its reads show every project (--all-projects).
+type Caller { Dir string, Explicit bool, AllProjects bool }
+
+// WithCaller is s answering for a caller in dir; explicit when the caller named dir (--cwd), so every repo it gives must be dir's project.
+func WithCaller(s Service, dir string, explicit bool) Service {
+	Service{..s, caller: Caller{..s.caller, Dir: dir, Explicit: explicit}}
+}
+
+// WithAllProjects is s whose reads (queue-list, question-list, commitment-list, dock, leftover, doc-list, land-queue-list) show every project, as --all-projects asks.
+func WithAllProjects(s Service) Service {
+	Service{..s, caller: Caller{..s.caller, AllProjects: true}}
+}
+
+// callerProject is the project of the caller's directory: its origin remote through the projects table.
+func callerProject(s Service) string fails NoProject | StoreFailed {
+	let dir = s.caller.Dir
+	if dir == "" {
+		return NoProject{Dir: "", Why: "no directory to tell the project from: pass --cwd or --repo"}
+	}
+	let remote = s.git.Remote(dir) catch {
+	case GitFailed as g:
+		return NoProject{Dir: dir, Why: "git cannot read its origin remote: " + g.Reason}
+	}
+	match remote {
+	case option.Some[string] as r:
+		match ResolveProject(remote, try s.store.Projects()) {
+		case option.Some[string] as key:
+			key.Value
+		case option.None:
+			NoProject{Dir: dir, Why: "its origin remote " + NormalizeRemote(r.Value) + " names no project (project-set --key <key> --remote " + r.Value + ")"}
+		}
+	case option.None:
+		NoProject{Dir: dir, Why: "it has no origin remote"}
+	}
+}
+
+// projectFor is the project a call names: repo when given (a project row must name it, and when the caller named its directory, it must be that directory's project), else the caller's directory's.
+func projectFor(s Service, repo json.Optional[string]) string fails NoProject | StoreFailed {
+	match repo {
+	case json.Present[string] as r:
+		let mut known = false
+		for p in try s.store.Projects() {
+			known = known || p.Key == r.Value
+		}
+		if !known {
+			return NoProject{Dir: s.caller.Dir, Why: "no project is named " + r.Value + " (project-set --key " + r.Value + ")"}
+		}
+		if s.caller.Explicit {
+			let here = try callerProject(s)
+			if here != r.Value {
+				return NoProject{Dir: s.caller.Dir, Why: "--repo " + r.Value + " is not this directory's project " + here}
+			}
+		}
+		r.Value
+	case json.Absent:
+		try callerProject(s)
+	}
+}
+
+// readProject is the project a read shows: none (every project) for a caller of all projects, else the call's project.
+func readProject(s Service, repo json.Optional[string]) option.Option[string] fails NoProject | StoreFailed {
+	if s.caller.AllProjects {
+		return option.None
+	}
+	option.Some[string]{try projectFor(s, repo)}
+}
+
+// execute checks the projects a command names, then executes it: each must be a project row, and the caller's directory's project when the caller named one; a command that names none needs the named directory to have a project. A refused check writes nothing.
+func execute(s Service, env Envelope) ExecuteResult fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	match env.Command {
+	case SetProject:
+	case _:
+		let repos = CommandRepos(env.Command)
+		for r in repos {
+			let _ = try projectFor(s, json.Present[string]{r})
+		}
+		if repos.Len() == 0 && s.caller.Explicit {
+			let _ = try callerProject(s)
+		}
+	}
+	try s.store.Execute(env)
+}
+
+// CommandRepos are the projects a command names.
+func CommandRepos(cmd Command) []string {
+	match cmd {
+	case OpenUnit as c:
+		[]string{c.Key.Repo}
+	case RecordReceipt as c:
+		[]string{c.Unit.Repo}
+	case AcceptUnit as c:
+		[]string{c.Unit.Repo}
+	case LandUnit as c:
+		[]string{c.Unit.Repo}
+	case CloseUnit as c:
+		[]string{c.Unit.Repo}
+	case TransferUnit as c:
+		[]string{c.Unit.Repo}
+	case OpenPlanning as c:
+		[]string{c.Key.Repo}
+	case RecordResult as c:
+		[]string{c.Unit.Repo}
+	case PlanUnit as c:
+		[]string{c.Unit.Repo}
+	case ObserveLand as c:
+		[]string{c.Unit.Repo}
+	case BeginLanding as c:
+		[]string{c.Repo}
+	case EndLanding as c:
+		[]string{c.Repo}
+	case RecordDecision as c:
+		[]string{c.Repo}
+	case RecordLanding as c:
+		[]string{c.Repo}
+	case RecordLedgerEvent as c:
+		[]string{c.Repo}
+	case IngestPlan as c:
+		[]string{c.Repo}
+	case SetRun as c:
+		[]string{c.Repo}
+	case AddEdge as c:
+		[]string{c.Repo}
+	case MeetEdge as c:
+		[]string{c.Repo}
+	case MeetDueEdges as c:
+		[]string{c.Repo}
+	case RecordVerification as c:
+		[]string{c.Key.Repo}
+	case RecordHandBack as c:
+		[]string{c.Key.Repo}
+	case RouteHandBack as c:
+		[]string{c.Key.Repo}
+	case RecordRunReceipt as c:
+		[]string{c.Repo}
+	case CloseRun as c:
+		[]string{c.Repo}
+	case ReportLane as c:
+		[]string{c.Repo}
+	case PutDocument as c:
+		[]string{c.Key.Repo}
+	case QueueHead as c:
+		[]string{c.Repo}
+	case SetQueuedHead as c:
+		[]string{c.Repo}
+	case AddCommitment as c:
+		optionalList(c.Repo)
+	case UpsertQueueItem as c:
+		optionalList(c.Repo)
+	case AskQuestion as c:
+		optionalList(c.Repo)
+	case ReportSession as c:
+		match c.Repo {
+		case option.Some[string] as r:
+			[]string{r.Value}
+		case option.None:
+			[]string{}
+		}
+	case _:
+		[]string{}
+	}
+}
+
+func optionalList(v json.Optional[string]) []string {
+	match v {
+	case json.Present[string] as r:
+		[]string{r.Value}
+	case json.Absent:
+		[]string{}
+	}
+}
+
+// ProjectSetInput creates or updates the project Key: its origin remote (any form; stored normalized) and a checkout path on a host.
+type ProjectSetInput {
+	CommandID CommandID,
+	Actor     string,
+	Key       string,
+	Remote    json.Optional[string],
+	Host      json.Optional[string],
+	Path      json.Optional[string],
+}
+
+// ProjectListInput lists the projects.
+type ProjectListInput {}
+
+// ProjectResolveInput tells the project of the caller's directory (--cwd, else the working directory).
+type ProjectResolveInput {}
+
+// ProjectSet executes SetProject and returns the project.
+func ProjectSet(s Service, req ProjectSetInput) Project fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, SetProject{Key: req.Key, Remote: json.OptionOf(req.Remote), Host: json.OptionOf(req.Host), Path: json.OptionOf(req.Path)}))
+	for p in try s.store.Projects() {
+		if p.Key == req.Key {
+			return p
+		}
+	}
+	StoreFailed{"project missing after execute"}
+}
+
+// ProjectList reads the projects by key.
+func ProjectList(s Service, _ ProjectListInput) []Project fails StoreFailed {
+	try s.store.Projects()
+}
+
+// ProjectResolve is the key of the caller's project, or the NoProject refusal naming the directory.
+func ProjectResolve(s Service, _ ProjectResolveInput) string fails NoProject | StoreFailed {
+	try callerProject(s)
+}
