@@ -3,12 +3,13 @@
 // over records in a list, and a string built from a list. The seed draws
 // the constants, so two seeds give two programs of the same shape.
 
+import bits
 import rand
 import strings
 
 // Program is the workload of n rounds for seed.
 func Program(seed int, n int) string {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		write(seed, n)
 	}
 }

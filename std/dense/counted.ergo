@@ -44,7 +44,7 @@ func Use[T comparable](c mut Counted[T], id ID[T]) { UseN(c, id, 1) }
 // UseN counts n more holders of id at once: a run of cells taking one
 // value is one UseN, not n Uses. An id past the end is a defect.
 func UseN[T comparable](c mut Counted[T], id ID[T], n int) {
-	c.counts[int(id.n)] = c.counts[int(id.n)] + uint32(n)
+	c.counts[int(id.n)] = uint32(int(c.counts[int(id.n)]) + n)
 }
 
 // Release counts one holder of id less; at 0 the value leaves the set and
@@ -55,10 +55,8 @@ func Release[T comparable](c mut Counted[T], id ID[T]) { ReleaseN(c, id, 1) }
 // ReleaseN of more holders than id has is a defect.
 func ReleaseN[T comparable](c mut Counted[T], id ID[T], n int) {
 	let i = int(id.n)
-	if int(c.counts[i]) < n {
-		Unreachable("dense: Release of an id that no holder holds")
-	}
-	c.counts[i] = c.counts[i] - uint32(n)
+	// More holders than id has, or a negative n, is a conversion defect.
+	c.counts[i] = uint32(int(c.counts[i]) - n)
 	if c.counts[i] == 0 {
 		c.ids = c.ids.Delete(c.rows[i])
 		c.free = c.free.Append(id)

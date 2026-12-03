@@ -2,6 +2,7 @@
 // test cannot choose its generator (G-ex-d-4), so a test takes an int
 // and makes its tree from it here, the same tree for the same seed.
 
+import bits
 import rand
 import strings
 
@@ -10,7 +11,7 @@ import strings
 let alphabet = "ab*"
 
 // seeded is the stream of seed.
-func seeded(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed) * 2654435761) }
+func seeded(seed int) rand.SplitMix64 { rand.SplitMix(bits.Unsigned64(int64(seed)) * 2654435761) }
 
 // Sample is a tree of seed, at most four levels deep. Each of its Cat
 // nodes has two or three parts, so it prints and parses back to itself.

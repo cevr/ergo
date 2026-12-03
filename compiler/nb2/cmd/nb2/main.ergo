@@ -74,8 +74,10 @@ type Source { Path string, Text string }
 
 // checkSources is the program compiler/check loads for pkgs, written to
 // the folder root in a module named for the shortest path, with std read
-// from std, as ergo check loads one.
-func checkSources(root string, std string, pkgs []Source) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+// from std, as ergo check loads one. The root package's file is named
+// file, as the Go route names it (a defect's position names the file);
+// each other package's is prog.ergo.
+func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -98,7 +100,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 		case fs.Denied | fs.Failed:
 			return fromcheck.Refused{Why: "cannot make \(dir)"}
 		}
-		fs.Writes.WriteFile(filepath.Join([]string{dir, "prog.ergo"}), s.Text) catch {
+		fs.Writes.WriteFile(filepath.Join([]string{dir, if rel == "." { file } else { "prog.ergo" }}), s.Text) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return fromcheck.Refused{Why: "cannot write \(dir)"}
 		}
@@ -108,9 +110,10 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 }
 
 // lowered is the program pkgs checked and lowered from its root "prog"'s
-// Main for an int or string result, its func main otherwise.
-func lowered(root string, std string, pkgs []Source, result string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
-	let p = try checkSources(root, std, pkgs)
+// Main for an int or string result, its func main otherwise; the root
+// package's source is the file named file.
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
@@ -451,7 +454,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result) catch {
+		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
 		case fromcheck.Refused as r:
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
@@ -611,7 +614,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
-	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result) catch {
+	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}

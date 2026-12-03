@@ -3,6 +3,7 @@
 // tree walk is the reference: the law CompiledAgrees holds the compiler
 // and the vm to it.
 
+import bits
 import rand
 import stackvm/vm
 
@@ -39,7 +40,7 @@ func gen(d mut rand.SplitMix64, depth int) Expr {
 
 // of is an expression drawn from seed, at most 5 levels deep.
 func of(seed int) Expr {
-	let mut d = rand.SplitMix(uint64(seed))
+	let mut d = rand.SplitMix(bits.Unsigned64(int64(seed)))
 	gen(&d, 5)
 }
 
