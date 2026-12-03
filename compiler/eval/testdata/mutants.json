@@ -2,6 +2,17 @@
   "about": "Mutants for compiler/eval (Tier-0 pure-Ergo SoA bytecode evaluator), killed by compiler/eval unit tests and laws.",
   "mutants": [
     {
+      "name": "conv-eval-bits-draw-int-bits",
+      "origin": "wf10 CONV-EVAL-BITS",
+      "file": "compiler/eval/cases.ergo",
+      "decl": "StreamInteger",
+      "from": "\tlet n = bits.Unsigned64(StreamI64(r)) & mask",
+      "to": "\tlet n = uint64(StreamI64(r)) & mask",
+      "rule": "A drawn int64 is kept as its bits (a Val int kept through uint64(x) faults on every negative draw).",
+      "killers": ["compiler/eval:StreamIntegerDrawsNegativeInt64"],
+      "anchor": {"tests": ["compiler/eval:StreamIntegerDrawsNegativeInt64"]}
+    },
+    {
       "name": "selfhost-eval-core-signed-div-sign",
       "origin": "wf10 SELFHOST-EVAL-CORE",
       "file": "compiler/eval/ops.ergo",

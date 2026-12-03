@@ -1,3 +1,4 @@
+import bits
 import compiler/check/facts
 import go strconv
 import option
@@ -326,7 +327,7 @@ func StreamInteger(r mut GenStream, width uint32, signed bool) uint64 {
 		return magnitude
 	}
 	let start = r.Tape.Len()
-	let n = uint64(StreamI64(r)) & mask
+	let n = bits.Unsigned64(StreamI64(r)) & mask
 	r.Tape = r.Tape[:start]
 	let mut magnitude = n
 	if signed {
@@ -443,9 +444,9 @@ func StreamIn(r mut GenStream, lo []int64, hi []int64) int64 {
 	if choice == 1 {
 		return b
 	}
-	let w = uint64(b) - uint64(a) + uint64(1)
+	let w = bits.Unsigned64(b) - bits.Unsigned64(a) + uint64(1)
 	if w == uint64(0) {
-		return int64(StreamNext(r))
+		return bits.Signed64(StreamNext(r))
 	}
 	a + int64(StreamNext(r)%w)
 }
@@ -541,12 +542,12 @@ func finSpansFiniteValues(pool mut FinPool, tab RefinementTable, refIdx uint32, 
 		if tab.SpanLoInf[si] || tab.SpanHiInf[si] {
 			return ([]uint32{}, false)
 		}
-		let lo = if tab.SpanLoNeg[si] { int64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
-		let hi = if tab.SpanHiNeg[si] { int64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
+		let lo = if tab.SpanLoNeg[si] { bits.Signed64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
+		let hi = if tab.SpanHiNeg[si] { bits.Signed64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
 		if hi < lo {
 			continue
 		}
-		let diff = uint64(hi) - uint64(lo) + uint64(1)
+		let diff = bits.Unsigned64(hi) - bits.Unsigned64(lo) + uint64(1)
 		if total+diff > uint64(TestPlanTypeCap) || diff > uint64(TestPlanTypeCap) {
 			return ([]uint32{}, false)
 		}
@@ -558,12 +559,12 @@ func finSpansFiniteValues(pool mut FinPool, tab RefinementTable, refIdx uint32, 
 	let mut out = slices.WithCapacity[uint32](int(total))
 	for i in 0..cnt {
 		let si = start + i
-		let lo = if tab.SpanLoNeg[si] { int64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
-		let hi = if tab.SpanHiNeg[si] { int64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
+		let lo = if tab.SpanLoNeg[si] { bits.Signed64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
+		let hi = if tab.SpanHiNeg[si] { bits.Signed64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
 		let mut cur = lo
 		for cur <= hi {
 			let neg = cur < int64(0)
-			let mag = if neg { uint64(0) - uint64(cur) } else { uint64(cur) }
+			let mag = if neg { uint64(0) - bits.Unsigned64(cur) } else { uint64(cur) }
 			let txt = strconv.FormatInt(cur, 10)
 			out = out.Append(addFinNum(pool, typeIdx, neg, mag, txt))
 			if cur == hi {
@@ -1193,7 +1194,7 @@ func generateRefinedVal(prog Program, tab RefinementTable, refIdx uint32, arena 
 		for i in 0..cnt {
 			let si = start + i
 			let a = if !tab.SpanLoInf[si] {
-				if tab.SpanLoNeg[si] { int64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
+				if tab.SpanLoNeg[si] { bits.Signed64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
 			} else if !signed {
 				int64(0)
 			} else if w == uint32(8) {
@@ -1206,7 +1207,7 @@ func generateRefinedVal(prog Program, tab RefinementTable, refIdx uint32, arena 
 				minI64
 			}
 			let b = if !tab.SpanHiInf[si] {
-				if tab.SpanHiNeg[si] { int64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
+				if tab.SpanHiNeg[si] { bits.Signed64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
 			} else if !signed && w < uint32(64) {
 				int64((uint64(1) << uint64(w)) - uint64(1))
 			} else if signed && w == uint32(8) {
@@ -1227,16 +1228,16 @@ func generateRefinedVal(prog Program, tab RefinementTable, refIdx uint32, arena 
 			return (UnitVal(), false)
 		}
 		let n = StreamIn(r, lo, hi)
-		return (MakeIntVal(prog.Types, typeIdx, uint64(n)), true)
+		return (MakeIntVal(prog.Types, typeIdx, bits.Unsigned64(n)), true)
 	}
 	let mut lo = []int64{}
 	let mut hi = []int64{}
 	for i in 0..cnt {
 		let si = start + i
 		if !tab.SpanLoInf[si] {
-			let a = if tab.SpanLoNeg[si] { int64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
+			let a = if tab.SpanLoNeg[si] { bits.Signed64(uint64(0) - tab.SpanLoMag[si]) } else { int64(tab.SpanLoMag[si]) }
 			let mut b = if !tab.SpanHiInf[si] {
-				if tab.SpanHiNeg[si] { int64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
+				if tab.SpanHiNeg[si] { bits.Signed64(uint64(0) - tab.SpanHiMag[si]) } else { int64(tab.SpanHiMag[si]) }
 			} else {
 				a + int64(32)
 			}
@@ -1419,7 +1420,7 @@ law SignedIntegerReplayClampsMonotonically(seed uint64, mag uint64) {
 	StreamReplay(&r, []uint64{uint64(1), mag})
 	let v = StreamInteger(&r, uint32(8), true)
 	StreamEndReplay(&r)
-	let s = int64(int8(uint8(v)))
+	let s = int64(bits.Signed8(uint8(v & 0xff)))
 	assert s >= int64(-128) && s <= int64(0)
 	true
 }
@@ -1439,6 +1440,19 @@ test PlanAtEnumeratesCartesianProductLastInputFastest {
 	assert c1[0].Data == uint64(0) && c1[1].Data == uint64(1)
 	assert c2[0].Data == uint64(1) && c2[1].Data == uint64(0)
 	assert c3[0].Data == uint64(1) && c3[1].Data == uint64(1)
+}
+
+test StreamIntegerDrawsNegativeInt64 {
+	let mut neg = false
+	let mut r = NewGenStream(uint64(7), "neg", uint64(0))
+	for k in 0..64 {
+		StreamStart(&r, uint32(k))
+		StreamRecord(&r)
+		if bits.Signed64(StreamInteger(&r, uint32(64), true)) < int64(0) {
+			neg = true
+		}
+	}
+	assert neg
 }
 
 test NearVariantsFlipsBitsAndDropsDoublesBytes {
