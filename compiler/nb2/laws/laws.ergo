@@ -18,10 +18,12 @@ import option
 import slices
 import strings
 
-// VHolds, VRefused, and VDisagree are the per-law oracle verdict kinds.
+// VHolds, VRefused, VDisagree, VLeak, and VCrash are the per-law oracle verdict kinds.
 let VHolds = 0
 let VRefused = 1
 let VDisagree = 2
+let VLeak = 3
+let VCrash = 4
 
 // DefaultStepBudget is the interpreter instruction cap per law case.
 let DefaultStepBudget = 2000000
@@ -63,6 +65,10 @@ type LawResult {
 	NativeWhy    string,
 	NativeLane   string,
 	NativeInput  string,
+	RCStatus     int,
+	RCWhy        string,
+	RCLane       string,
+	RCInput      string,
 }
 
 // CauseCount is one grouped refusal cause, its owning lane, and how many laws
@@ -83,6 +89,10 @@ type Summary {
 	NativeRefused     int,
 	NativeDisagree    int,
 	NativeOnlyRefused int,
+	RCHolds           int,
+	RCLeak            int,
+	RCCrash           int,
+	RCRefused         int,
 	RefusalCauses     []CauseCount,
 	NativeOnlyCauses  []CauseCount,
 	NativeCauses      []CauseCount,
@@ -616,11 +626,15 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		NativeWhy:    "no link",
 		NativeLane:   LaneOfCause("no link"),
 		NativeInput:  "",
+		RCStatus:     VRefused,
+		RCWhy:        "no link",
+		RCLane:       LaneOfCause("no link"),
+		RCInput:      "",
 	}
 	if cand.hasParamWhere {
 		let w = "law: parameter where clause"
 		let ln = LaneOfCause(w)
-		return (LawResult{..base, InterpWhy: w, InterpLane: ln, NativeWhy: w, NativeLane: ln}, option.None)
+		return (LawResult{..base, InterpWhy: w, InterpLane: ln, NativeWhy: w, NativeLane: ln, RCWhy: w, RCLane: ln}, option.None)
 	}
 	let prog = match cand.member {
 	case option.Some as mb:
@@ -628,7 +642,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
-			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 	case option.None:
 		// Pre-screen the law body once against the shared Pb typing cache so
@@ -637,20 +651,20 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
-			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 		fromcheck.Program(trimmed, cand.pkg, cand.name, loaded.Rows) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
-			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 	}
 	let ssa = mir.ProgramToSSA(prog)
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
 		if errs.Len() > 0 {
-			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid")}, option.None)
+			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid"), RCWhy: "ssa invalid", RCLane: LaneOfCause("ssa invalid")}, option.None)
 		}
 	}
 	let entry = prog.Funcs[prog.Entry]
@@ -662,7 +676,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	if planErr != "" {
 		let k = CauseKey(planErr)
 		let ln = LaneOfCause(planErr)
-		return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+		return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 	}
 	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
 	let mut ran = 0
@@ -674,7 +688,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
-			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln}, option.None)
+			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 		if isInterpDisagree(r) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -691,6 +705,8 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "interp disagreed",
 					NativeLane:   LaneOfCause("interp disagreed"),
+					RCWhy:        "interp disagreed",
+					RCLane:       LaneOfCause("interp disagreed"),
 				},
 				option.None,
 			)
@@ -712,6 +728,8 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "ssa disagreed",
 					NativeLane:   LaneOfCause("ssa disagreed"),
+					RCWhy:        "ssa disagreed",
+					RCLane:       LaneOfCause("ssa disagreed"),
 				},
 				option.None,
 			)
@@ -729,6 +747,8 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 				InterpWhy:    preSomeMsg,
 				NativeWhy:    "interp disagreed",
 				NativeLane:   LaneOfCause("interp disagreed"),
+				RCWhy:        "interp disagreed",
+				RCLane:       LaneOfCause("interp disagreed"),
 			},
 			option.None,
 		)
@@ -744,6 +764,8 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 				InterpWhy:    "ssa differs from pre-ssa: " + ssaSomeMsg,
 				NativeWhy:    "ssa disagreed",
 				NativeLane:   LaneOfCause("ssa disagreed"),
+				RCWhy:        "ssa disagreed",
+				RCLane:       LaneOfCause("ssa disagreed"),
 			},
 			option.None,
 		)
@@ -827,6 +849,10 @@ func summarize(results []LawResult) Summary {
 	let mut nRefused = 0
 	let mut nDisagree = 0
 	let mut nOnlyRefused = 0
+	let mut rcHolds = 0
+	let mut rcLeak = 0
+	let mut rcCrash = 0
+	let mut rcRefused = 0
 	let mut causes = newTally()
 	let mut nOnlyCauses = newTally()
 	let mut nCauses = newTally()
@@ -851,6 +877,15 @@ func summarize(results []LawResult) Summary {
 		} else {
 			nDisagree = nDisagree + 1
 		}
+		if r.RCStatus == VHolds {
+			rcHolds = rcHolds + 1
+		} else if r.RCStatus == VLeak {
+			rcLeak = rcLeak + 1
+		} else if r.RCStatus == VCrash {
+			rcCrash = rcCrash + 1
+		} else {
+			rcRefused = rcRefused + 1
+		}
 	}
 	Summary{
 		Total:             results.Len(),
@@ -861,6 +896,10 @@ func summarize(results []LawResult) Summary {
 		NativeRefused:     nRefused,
 		NativeDisagree:    nDisagree,
 		NativeOnlyRefused: nOnlyRefused,
+		RCHolds:           rcHolds,
+		RCLeak:            rcLeak,
+		RCCrash:           rcCrash,
+		RCRefused:         rcRefused,
 		RefusalCauses:     sortedTally(causes),
 		NativeOnlyCauses:  sortedTally(nOnlyCauses),
 		NativeCauses:      sortedTally(nCauses),
@@ -901,6 +940,25 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 					r.NativeWhy = nr.Why
 					if nr.FailCase >= 0 && nr.FailCase < jp.Value.plan.Cases.Len() {
 						r.NativeInput = FormatArgs(jp.Value.prog.Types, c.pnames, jp.Value.paramTypes, jp.Value.plan.Cases[nr.FailCase])
+					}
+				}
+				let rcr = RunNativeRCWithSometimes(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, c.sometimesSites, opts.RuntimeObjs, opts.NativeDir, "law_rc_\(i)")
+				if rcr.Status == NativeHolds {
+					r.RCStatus = VHolds
+					r.RCWhy = ""
+					r.RCLane = ""
+				} else if rcr.Status == NativeRefused {
+					r.RCStatus = VRefused
+					r.RCLane = LaneOfCause(rcr.Why)
+					r.RCWhy = CauseKey(rcr.Why)
+				} else if rcr.Status == NativeLeak {
+					r.RCStatus = VLeak
+					r.RCWhy = rcr.Why
+				} else {
+					r.RCStatus = VCrash
+					r.RCWhy = rcr.Why
+					if rcr.FailCase >= 0 && rcr.FailCase < jp.Value.plan.Cases.Len() {
+						r.RCInput = FormatArgs(jp.Value.prog.Types, c.pnames, jp.Value.paramTypes, jp.Value.plan.Cases[rcr.FailCase])
 					}
 				}
 			case option.None:
@@ -956,17 +1014,20 @@ func FormatFound(s Summary) string {
 		if r.NativeStatus == VDisagree {
 			b.WriteString("FOUND \(r.Pkg).\(r.Name) native: \(r.NativeWhy) input=\(r.NativeInput)\n")
 		}
+		if r.RCStatus == VLeak || r.RCStatus == VCrash {
+			b.WriteString("FOUND \(r.Pkg).\(r.Name) rc-native: \(r.RCWhy) input=\(r.RCInput)\n")
+		}
 	}
 	b.String()
 }
 
 // ScoreboardLine formats the scoreboard line carried in NOTICE messages.
 func ScoreboardLine(s Summary) string {
-	"holds \(s.Holds) of \(s.Total) (interp), \(s.NativeHolds) of \(s.Total) (native)"
+	"holds \(s.Holds) of \(s.Total) (interp), \(s.NativeHolds) of \(s.Total) (native), rc \(s.RCHolds) leak \(s.RCLeak) crash \(s.RCCrash) of \(s.Total)"
 }
 
 // FormatReport renders FOUND lines, refusal counts by cause, and the summary
-// lines ("laws holds H refused R disagree D of N" and native).
+// lines ("laws holds H refused R disagree D of N", native, and rc native).
 func FormatReport(s Summary) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString(FormatFound(s))
@@ -978,6 +1039,7 @@ func FormatReport(s Summary) string {
 	}
 	b.WriteString("laws holds \(s.Holds) refused \(s.Refused) disagree \(s.Disagree) of \(s.Total)\n")
 	b.WriteString("native laws holds \(s.NativeHolds) refused \(s.NativeRefused) disagree \(s.NativeDisagree) of \(s.Total)\n")
+	b.WriteString("rc native laws holds \(s.RCHolds) leak \(s.RCLeak) crash \(s.RCCrash) refused \(s.RCRefused) of \(s.Total)\n")
 	b.String()
 }
 
@@ -999,6 +1061,7 @@ func FormatByCause(s Summary) string {
 	b.WriteString(FormatFound(s))
 	b.WriteString("laws holds \(s.Holds) refused \(s.Refused) disagree \(s.Disagree) of \(s.Total)\n")
 	b.WriteString("native laws holds \(s.NativeHolds) refused \(s.NativeRefused) disagree \(s.NativeDisagree) of \(s.Total)\n")
+	b.WriteString("rc native laws holds \(s.RCHolds) leak \(s.RCLeak) crash \(s.RCCrash) refused \(s.RCRefused) of \(s.Total)\n")
 	writeCauseTable(&b, "Interp refusals", s.Refused, s.RefusalCauses)
 	writeCauseTable(&b, "Native-only refusals (held on interp, refused on native)", s.NativeOnlyRefused, s.NativeOnlyCauses)
 	writeCauseTable(&b, "Native refusals (all)", s.NativeRefused, s.NativeCauses)
@@ -1117,11 +1180,11 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 		return false
 	}
 	let results = []LawResult{
-		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: ""},
-		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: ""},
-		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: ""},
+		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: ""},
+		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: ""},
+		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: ""},
 	}
 	let s = summarize(results)
 	let md = FormatByCause(s)
-	s.Total == 3 && s.Holds == 2 && s.Refused == 1 && s.NativeHolds == 1 && s.NativeRefused == 2 && s.NativeOnlyRefused == 1 && s.NativeOnlyCauses.Len() == 1 && s.NativeOnlyCauses[0].Lane == "E2" && strings.Contains(md, "| input: refined pattern type | LAWS | 1 |") && strings.Contains(md, "## Native-only refusals (held on interp, refused on native) (1 laws)")
+	s.Total == 3 && s.Holds == 2 && s.Refused == 1 && s.NativeHolds == 1 && s.NativeRefused == 2 && s.NativeOnlyRefused == 1 && s.RCHolds == 1 && s.RCLeak == 1 && s.RCCrash == 0 && s.RCRefused == 1 && s.NativeOnlyCauses.Len() == 1 && s.NativeOnlyCauses[0].Lane == "E2" && strings.Contains(md, "| input: refined pattern type | LAWS | 1 |") && strings.Contains(md, "## Native-only refusals (held on interp, refused on native) (1 laws)") && strings.Contains(md, "rc native laws holds 1 leak 1 crash 0 refused 1 of 3") && strings.Contains(md, "FOUND p.NativeOnly rc-native: rc native leak:")
 }

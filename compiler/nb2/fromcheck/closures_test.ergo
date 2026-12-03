@@ -1,21 +1,26 @@
 import compiler/check/modcheck
 import compiler/driver
+import compiler/nb2/mir
 import fs
 import fstest
 import strings
 
 // captureSrc has one function per place a write to a captured local can
-// sit: before the capture (allowed), after it outside the literal, inside
-// it, before it in a loop around both (the local declared outside the
-// loop; conservative: this literal is called at once, but one kept past
-// the iteration would miss the write), the same with the local declared in the loop (allowed: new each
-// iteration), and after it through a mut argument and a mut receiver.
-let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n"
+// sit: before the capture (a copy serves), after it outside the literal,
+// inside it, before it in a loop around both (the local declared outside
+// the loop), the same with the local declared in the loop (a copy serves:
+// new each iteration), and after it through a mut argument and a mut
+// receiver; then a captured mut parameter; then a local frame that
+// leaves its function, capturing a slot's local (it takes a copy).
+let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n\nfunc viaParam(x mut int) int {\n\tlet f = func() int { *x }\n\t*x = 3\n\tf()\n}\n\nfunc leaves(a int) func() int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tw = w + 1\n\tlet g = func() int { w }\n\tlet _ = f()\n\tg\n}\n"
 
-// WritesAfterCaptureAreRefused lowers each function of captureSrc: the
-// capture guard refuses, by the local's name, exactly those whose write
-// can follow the capture, since the closure holds a copy (found-closure.md).
-test WritesAfterCaptureAreRefused {
+// WritesAfterCaptureShareASlot lowers each function of captureSrc: a
+// let mut whose write can follow a staying capture gets a slot
+// (mir.OLocalRef), shared by its ref with a literal that stays, never
+// with one that leaves; the mut parameter is refused by
+// name; the rest keep copies (found-closure.md). A literal that escapes
+// and is written after its capture is the checker's error (S108).
+test WritesAfterCaptureShareASlot {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch {
 	case fs.Denied, fs.Failed:
@@ -57,14 +62,30 @@ test WritesAfterCaptureAreRefused {
 		let mut got = []string{}
 		for fi, f in d.K.Fns {
 			let name = nameText(d.K.Parsed[f.File], f.Name)
-			let _ = Func(&pb, at, fi, []int{}) catch {
+			let mf = Func(&pb, at, fi, []int{}) catch {
 			case Refused as e:
-				if strings.HasPrefix(e.Why, "closure: captured local ") {
-					got = got.Append(name + " " + e.Why[24:e.Why.Len()])
+				if strings.HasPrefix(e.Why, "closure: ") {
+					got = got.Append(name + " " + e.Why[9:e.Why.Len()])
 				}
 				continue
 			}
+			for x in mf.Code {
+				if x.Op == mir.OLocalRef {
+					got = got.Append(name + " slot")
+					break
+				}
+			}
+			for x in mf.Code {
+				if x.Op != mir.OClosure {
+					continue
+				}
+				for c in x.Xs {
+					if pb.tab.Types[mf.Locals[c]].Kind == mir.KRef {
+						got = got.Append(name + " shares")
+					}
+				}
+			}
 		}
-		assert strings.Join(got, "; ") == "afterOut w is written after its capture; inside n is written after its capture; loop w is written after its capture; mutArg w is written after its capture; mutRecv c is written after its capture"
+		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam captured local x is written after its capture, and only a let mut name has a slot to share; leaves slot; leaves shares"
 	}
 }

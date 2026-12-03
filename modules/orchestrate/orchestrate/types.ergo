@@ -328,6 +328,9 @@ type State {
 	Verifications      Map[VerificationKey, Verification],
 	HandBacks          Map[HandBackKey, HandBack],
 	Starts             Map[string, Start],
+	Reviews            Map[ThingRef, Review],
+	Closes             Map[ThingRef, Closed],
+	Lanes              Map[LaneKey, Lane],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -355,5 +358,8 @@ func EmptyState() State {
 		Verifications:      Map[VerificationKey, Verification]{},
 		HandBacks:          Map[HandBackKey, HandBack]{},
 		Starts:             Map[string, Start]{},
+		Reviews:            Map[ThingRef, Review]{},
+		Closes:             Map[ThingRef, Closed]{},
+		Lanes:              Map[LaneKey, Lane]{},
 	}
 }

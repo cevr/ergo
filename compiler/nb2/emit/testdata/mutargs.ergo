@@ -8,7 +8,7 @@ func bump(a mut Acc, k int) {
 func Main(argc int) int {
 	let mut a = Acc{N: 0, B: int8(120)}
 	for i in 0..20 {
-		bump(&a, i * argc)
+		bump(&a, i*argc)
 	}
 	a.N + int(a.B)
 }

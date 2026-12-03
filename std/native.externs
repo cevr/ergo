@@ -191,3 +191,4 @@ github.com/cevr/ergo/runtime/v1.FSHostRename	c	ergo_fs_rename	string,string	int
 github.com/cevr/ergo/runtime/v1.FSHostRemove	c	ergo_fs_remove	string	int
 github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string	
 github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal		bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	c	ergo_exec_run	string	int,string,string,int,int

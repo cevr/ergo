@@ -26,8 +26,10 @@ let RDefect = 2
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
 // Files are the host files a host entry read for the program (host.ergo).
+// slots and slotGens (touched for MIR, POLY's captured frame slots) are
+// the pinned locals of the live frames, innermost last; gen counts them.
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, SometimesHits []int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
 
@@ -49,7 +51,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, SometimesHits: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -79,7 +81,18 @@ func boolV(b bool) V { IntV(if b { 1 } else { 0 }) }
 
 // Call runs function fi on args.
 func Call(m mut Machine, fi int, args []V) Result {
+	// touched for MIR (POLY, captured frame slots): the frame's pinned
+	// slots end with it.
+	let mark = m.slots.Len()
+	let r = callFrame(m, fi, args)
+	m.slots = m.slots[0:mark]
+	m.slotGens = m.slotGens[0:mark]
+	r
+}
+
+func callFrame(m mut Machine, fi int, args []V) Result {
 	let f = m.P.Funcs[fi]
+	let mut pins = Map[int, int]{}
 	let mut ls = []V{}
 	for i in 0..f.Locals.Len() {
 		ls = ls.Append(if i < args.Len() { args[i] } else { unit() })
@@ -261,6 +274,11 @@ func Call(m mut Machine, fi int, args []V) Result {
 			}
 			if ins.D >= 0 {
 				ls[ins.D] = r.V
+			}
+		} else if op == mir.OLocalRef || op == mir.ORefLoad || op == mir.ORefStore {
+			refStep(m, f, ins, &ls, &pins) catch {
+			case Defect as d:
+				return defect(d.Msg)
 			}
 		} else if isCoreOp(op) {
 			stepCore(m, &ls, ins)
@@ -494,6 +512,10 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
 		return try refExtern(m, redactedAsRef(name), args)
+	}
+	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
+	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
+		return try taskExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)

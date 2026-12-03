@@ -18,7 +18,7 @@ func LayoutErrs(t Table, roots []int) []string {
 	let holding = SelfHolding(t)
 	for work.Len() > 0 {
 		let i = work[work.Len()-1]
-		work = work[0:work.Len()-1]
+		work = work[0 : work.Len()-1]
 		if i < 0 || i >= t.Types.Len() || seen[i] {
 			continue
 		}
@@ -57,22 +57,22 @@ type genGroup {
 	by    [][]int,
 }
 
-func lcg(s int) int { (s * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
+func lcg(s int) int { (s*6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
 
 func newGroup(seed int) genGroup {
 	let mut s = lcg(seed + 1)
-	let k = 2 + s % 4
+	let k = 2 + s%4
 	let mut g = genGroup{union: []bool{}, parts: [][]int{}, by: [][]int{}}
 	for _ in 0..k {
 		s = lcg(s)
-		g.union = g.union.Append(s % 2 == 0)
+		g.union = g.union.Append(s%2 == 0)
 		s = lcg(s)
-		let np = 1 + s % 3
+		let np = 1 + s%3
 		let mut ps = []int{}
 		let mut bs = []int{}
 		for _ in 0..np {
 			s = lcg(s)
-			let r = s % (2 * k + 1)
+			let r = s % (2*k + 1)
 			// 0: int; 1..k: a slice of type r-1; k+1..2k: type r-k-1 by value.
 			ps = ps.Append(r)
 			if r > k {
@@ -93,7 +93,7 @@ func cyclic(g genGroup) bool {
 		let mut work = g.by[i]
 		for work.Len() > 0 {
 			let j = work[work.Len()-1]
-			work = work[0:work.Len()-1]
+			work = work[0 : work.Len()-1]
 			if j == i {
 				return true
 			}
@@ -169,10 +169,10 @@ func stable(t Table) bool {
 law LayoutRefusesSelfHoldingTypes(seed int) {
 	let g = newGroup(seed)
 	let mut t = NewTable()
-	let start = (seed % g.by.Len() + g.by.Len()) % g.by.Len()
+	let start = (seed%g.by.Len() + g.by.Len()) % g.by.Len()
 	let mut roots = []int{}
 	for j in 0..g.by.Len() {
-		roots = roots.Append(buildType(&t, g, (start + j) % g.by.Len(), seed))
+		roots = roots.Append(buildType(&t, g, (start+j)%g.by.Len(), seed))
 	}
 	(LayoutErrs(t, roots).Len() == 0) == (!cyclic(g) && stable(t))
 }
@@ -212,7 +212,7 @@ func Verify(p Program, fi int) []string {
 			if x.Op == OLabel && i != blk.Start {
 				errs = errs.Append("\(f.Name): label \(x.A) inside a block")
 			}
-			if IsTerm(x) != (i == blk.End - 1) {
+			if IsTerm(x) != (i == blk.End-1) {
 				errs = errs.Append("\(f.Name): block \(b): op \(x.Op) at \(i) is \(if IsTerm(x) { "a terminator before the end" } else { "no terminator at the end" })")
 			}
 			for l in Succs(x) {
@@ -619,6 +619,14 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 				errs = errs.Append("\(f.Name): \(opName(op)) at \(i): \(p.Funcs[x.A].Name) fails with type \(ft), outside the failset of its value's type \(tyOf(f, x.D))")
 			}
 		}
+	}
+	// touched for MIR (POLY, captured frame slots): a ref addresses a slot
+	// of its elem type; the pinned local is no value operand elsewhere.
+	if op == OLocalRef && !(x.A >= 0 && x.A < f.Locals.Len() && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KRef && tys[tyOf(f, x.D)].Elem == f.Locals[x.A]) {
+		errs = errs.Append("\(f.Name): localref of local \(x.A) into local \(x.D) at \(i) (want a ref of its type)")
+	}
+	if (op == ORefLoad || op == ORefStore) && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KRef && tys[tyOf(f, x.A)].Elem == tyOf(f, if op == ORefLoad { x.D } else { x.B })) {
+		errs = errs.Append("\(f.Name): \(opName(op)) through local \(x.A) at \(i) (want a ref of the value's type)")
 	}
 	// A handle is opaque: only runtime operations (OExt) see into it.
 	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {

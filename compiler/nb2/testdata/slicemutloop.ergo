@@ -10,8 +10,8 @@ func Main(argc int) string {
 		if i == 0 {
 			ys[2] = 300 * argc
 		}
-		if i + 1 < ys.Len() {
-			ys[i + 1] = ys[i + 1] + 1
+		if i+1 < ys.Len() {
+			ys[i+1] = ys[i+1] + 1
 		}
 		out = out + " \(y)"
 	}

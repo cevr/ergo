@@ -283,6 +283,7 @@ let bBool = 1
 let bString = 2
 let bInt = 3
 let bInt32 = 6
+let bUint8 = 9
 let bUint64 = 12
 let bUintptr = 13
 let bFloat32 = 14
@@ -1760,6 +1761,12 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			if (kind == store.KSlice || kind == store.KArray) && syntax.Len(ie.Indices) == 1 {
 				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
 				out = some(lastOperand(*s, a.Value))
+			} else if syntax.Len(ie.Indices) == 1 && kind != store.KSlice && isStringType(s, k, a.Value) {
+				// A string's index is its byte, a uint8, wherever it
+				// stands (expr.go index: Typ[Uint8]): int(s[0] - '0')
+				// subtracts in uint8 and then converts.
+				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
+				out = some(store.TBasic(s, bUint8))
 			} else if syntax.Len(ie.Indices) == 1 && dense.Index(x) != t.writeTarget && isMapType(s, k, a.Value) {
 				// A read has no value for a missing key (types.md, Loops
 				// 5; expr.go index): m.Get(k) returns an Option.
@@ -1983,6 +1990,12 @@ func constParts(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 		}
 	case option.None:
 	}
+}
+
+// isStringType reports whether ty's underlying type is string.
+func isStringType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let u = underType(s, k, k.facts, ty)
+	store.KindOfType(*s, u) == store.KBasic && basicOrdOf(*s, u) == bString
 }
 
 // binary types x op y: a comparison or a logical operation is bool, an
@@ -2216,4 +2229,37 @@ law TypedLetsAreTheirWrittenType(n int) {
 		}
 	}
 	seen == 1
+}
+
+// StringIndexIsAByte: a string's index is a uint8 wherever it stands, in
+// a conversion's operand (int(s[0] - '0')) or a let's value, as the Go
+// checker types it (expr.go index).
+law StringIndexIsAByte(n int) {
+	let src = "func f(s string) int { int(s[\(n % 2)] - '0') }\n\nfunc g(s string) rune {\n\tlet c = s[0]\n\trune(c & byte(0x1F))\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KIndexExpr || kd == syntax.KBinaryExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut typed = false
+			for e in t.Entries {
+				if e.At == at {
+					typed = store.KindOfType(s, e.T) == store.KBasic && store.BasicOrdinal(&s, e.T) == bUint8
+				}
+			}
+			if !typed {
+				return false
+			}
+			seen = seen + 1
+		}
+	}
+	seen == 4
 }

@@ -44,6 +44,9 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	if ht.Name == "queue.Queue" || ht.Name == "queue.OpenQueue" {
 		return try queueMethod(pb, fb, n, ce, h, rt, name)
 	}
+	if ht.Name == "tasks.Set" || ht.Name == "prelude.Task" {
+		return try taskMethod(pb, fb, n, ce, h, rt, name)
+	}
 	refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
 }
 
@@ -52,17 +55,17 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 // result, none when target is no handle's.
 func handleFunc(pb mut Pb, target string, ps []int, result int) []mir.Ins fails Refused {
 	let v1 = "github.com/cevr/ergo/runtime/v1."
-	if target == v1 + "NewRef" && ps.Len() == 1 {
+	if target == v1+"NewRef" && ps.Len() == 1 {
 		let n = ps.Len()
-		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, n, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, n + 1, -1, -1, -1), Xs: []int{n, 0}, S: "ergo_ref_new"}, ins(mir.ORet, -1, n + 1, -1, -1)}
+		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, n, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, n+1, -1, -1, -1), Xs: []int{n, 0}, S: "ergo_ref_new"}, ins(mir.ORet, -1, n+1, -1, -1)}
 	}
 	if target == "github.com/cevr/ergo/runtime/v1/redacted.NewRedacted" && ps.Len() == 1 {
 		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, 1, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{1, 0}, S: "ergo_redacted_new"}, ins(mir.ORet, -1, 2, -1, -1)}
 	}
-	if (target == v1 + "New" || target == v1 + "NewOpen") && ps.Len() == 1 {
+	if (target == v1+"New" || target == v1+"NewOpen") && ps.Len() == 1 {
 		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, 1, -1, -1, -1), K: pb.tab.Types[result].Elem}, mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{1, 0}, S: "ergo_queue_new"}, ins(mir.ORet, -1, 2, -1, -1)}
 	}
-	if target == v1 + "RefModify" && ps.Len() == 2 {
+	if target == v1+"RefModify" && ps.Len() == 2 {
 		return []mir.Ins{mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_ref_modify"}, ins(mir.ORet, -1, 2, -1, -1)}
 	}
 	refuse("handle: extern \(target) has no runtime operation in nb2")
@@ -72,7 +75,7 @@ func handleFunc(pb mut Pb, target string, ps []int, result int) []mir.Ins fails 
 // (handleFunc).
 func isHandleFunc(target string) bool {
 	let v1 = "github.com/cevr/ergo/runtime/v1."
-	target == v1 + "NewRef" || target == v1 + "RefModify" || target == "github.com/cevr/ergo/runtime/v1/redacted.NewRedacted" || target == v1 + "New" || target == v1 + "NewOpen"
+	target == v1+"NewRef" || target == v1+"RefModify" || target == "github.com/cevr/ergo/runtime/v1/redacted.NewRedacted" || target == v1+"New" || target == v1+"NewOpen"
 }
 
 // handleFuncDesc is whether handleFunc's body for target holds a
@@ -231,7 +234,7 @@ func queueRecord(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
 	for r in d.K.Recs {
 		if r.Name == name && !r.Op {
-			return try recordOf(pb, at, "queue." + name, name, r.Fields, []int{})
+			return try recordOf(pb, at, "queue."+name, name, r.Fields, []int{})
 		}
 	}
 	refuse("handle: no record queue.\(name)")
@@ -257,7 +260,7 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 	for f in d.K.Fns {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
-			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot + 1:k.Len()] {
+			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot+1:k.Len()] {
 				return true
 			}
 		}

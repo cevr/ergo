@@ -55,8 +55,6 @@ row	compiler/check/types	foreign-union-not-expanded	from	9b11d68728
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
 row	compiler/check/types	union-member-type-dropped	from	9b11d68728
 row	compiler/check/types	wired-param-ignored	from	9b11d68728
-row	compiler/cmd/nativeab	foreign-attributed-to-ergo	from	3ae7851eec
-row	compiler/cmd/rccost	baseline-drop-once	from	0613ad0411
 row	compiler/ir	ir-read-escape-dropped	killer	-
 row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
 row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
@@ -92,7 +90,6 @@ row	internal/experimental/irspike	mono-ir-calls-stencil	from	12c287a6ad
 row	internal/experimental/irspike	opc-adapt2-std-trailing-gated	from	12c287a6ad
 row	internal/experimental/irspike	tf-range-blank-unspelled	from	b44e8e9737
 row	internal/experimental/irspike	wr-unit-result-single	from	97fb317d4f
-row	internal/gofacts	hostfs-guards-unregistered	from	07b75a713c
 row	internal/residue	gs18-cmd-cache-kept	from	bf57b788e2
 row	internal/residue	ssb-slot-sourced-callee	from	1b876e8e4e
 row	internal/selfhostcheck	ir-zero-pos-not-written	from	e9ab598960
@@ -145,13 +142,10 @@ row	std/explore	paths-merge-ignore-reject	from	3ae7851eec
 row	std/option	sh2-getor-always-fallback	from	a8d8dd0a57
 row	std/slices	sh2-strictly-sorted-allows-ties	from	4ca65e67e3
 row	internal/stage0/stdlib	au3-expiry-ignored	from	3ae7851eec
-row	internal/stage0/stdlib	au3-steps-before-1970-round-up	from	3ae7851eec
-row	internal/stage0/stdlib	au3-window-ignored	from	3ae7851eec
 row	internal/stage0/stdlib	auth-io-host-unsealed	from	c7a9a08b48
 row	internal/stage0/stdlib	bn2-secondary-ungated	from	3ae7851eec
 row	internal/stage0/stdlib	bn2-verdict-retaken	from	3ae7851eec
 row	internal/stage0/stdlib	c3-natural-less-alone	from	46bb5ab7c6
-row	internal/stage0/stdlib	cr1-shift-forgets-gap	from	3ae7851eec
 row	internal/stage0/stdlib	d1-windows-one-short	from	3ae7851eec
 row	internal/stage0/stdlib	esc1-feed-nonescaping	from	7d64627327
 row	internal/stage0/stdlib	f6-counter-ambient-free	from	3ae7851eec
@@ -161,9 +155,7 @@ row	internal/stage0/stdlib	fs-tally-never-stops	from	2b0dbf9d2c
 row	internal/stage0/stdlib	jdp-holm-first-two	from	3ae7851eec
 row	internal/stage0/stdlib	journal-file-append-unchecked	from	3ae7851eec
 row	internal/stage0/stdlib	jsonschema-ref-loop-fits	from	3ae7851eec
-row	internal/stage0/stdlib	jt-tagfirst-text	from	3ae7851eec
 row	internal/stage0/stdlib	mc-set-grow-loses	from	3ae7851eec
-row	internal/stage0/stdlib	proc1-lookpath-noexec	from	3ae7851eec
 row	internal/stage0/stdlib	run-ignores-time-limit	from	c9b034f4c6
 row	internal/stage0/stdlib	runner-needs-work-row	from	7d64627327
 row	internal/stage0/stdlib	slot-sourced-only	from	1b876e8e4e
@@ -171,11 +163,7 @@ row	internal/stage0/stdlib	st1-wait-grants-unslept	from	3ae7851eec
 row	internal/stage0/stdlib	st2-enqueue-ready-late	from	3ae7851eec
 row	internal/stage0/stdlib	st2-file-torn-kept	from	3ae7851eec
 row	internal/stage0/stdlib	st2-reserve-before-ready	from	3ae7851eec
-row	internal/stage0/stdlib	st3-file-delete-not-logged	from	3ae7851eec
 row	internal/stage0/stdlib	st3-file-torn-kept	from	3ae7851eec
-row	internal/stage0/stdlib	st3-file-value-unquoted	from	3ae7851eec
-row	internal/stage0/stdlib	t2-gap-before-after-swapped	from	3ae7851eec
-row	internal/stage0/stdlib	t5-round-half-down	from	3ae7851eec
 row	internal/stage0/stdlib	wf-claim-keeps-epoch	from	3ae7851eec
 row	internal/stage0/stdlib	wf-commit-drops-events	from	3ae7851eec
 row	internal/stage0/stdlib	wf-commit-ignores-cursor	from	3ae7851eec
@@ -218,7 +206,6 @@ row	modules/work	b24-fake-answers-unmodelled-script	from	ccc48c4fa8
 row	modules/work	b4-guard-origin-only	from	ccc48c4fa8
 row	modules/work	m1-trash-purged-at-once	from	ccc48c4fa8
 row	modules/work	rb-gc-purges-tomb	from	ccc48c4fa8
-row	modules/work	registry-first-write-omits-format	from	ccc48c4fa8
 row	modules/work	wg1-gc-id-takes-all	from	ccc48c4fa8
 row	modules/work	wg1-memory-lock-shared	from	ccc48c4fa8
 row	modules/work	ws0-gc-keeps-cut-clones	from	ccc48c4fa8

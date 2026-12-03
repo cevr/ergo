@@ -21,7 +21,9 @@ import (
 
 	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 	v1 "github.com/cevr/ergo/runtime/v1"
+	v1exec "github.com/cevr/ergo/runtime/v1/exec"
 )
 
 // nativeProgramMemory is the kernel memory bound of each program the
@@ -1326,7 +1328,7 @@ func oracleVerdict(goObs, evalObs nativeObs) string {
 
 // hostSources are the C files the host primitives' driver is built from
 // (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
-var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "host_test.c"}
+var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "host_test.c"}
 
 // TestNativeHostPrimitivesAgreeWithGo is the law of the native host
 // primitives (compiler/nativert ergo_fs.c, ergo_os.c; HOST-EXTERNS-NATIVE):
@@ -1423,6 +1425,21 @@ func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
 		seedWriteTree(t, theirs)
 		got := runHostDriver(t, ctx, drv, mine, nil, in.String(), "batch")
 		oracle := runHostDriver(t, ctx, os.Args[0], theirs, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
+		compareHostAnswers(t, got, oracle)
+	})
+	t.Run("exec", func(t *testing.T) {
+		// std exec's Run (ergo_exec_run against ExecHostRun): each answer,
+		// then whether a child is left unreaped (wait4 WNOHANG: ECHILD).
+		// The last request starts a program that leaves a process in its
+		// group holding the output: the call ends at the delay after the
+		// leader's exit, kills the group and reaps the leader. The test
+		// waits on the driver's exit; the context only stops a hang.
+		var in strings.Builder
+		for _, r := range hostExecRequests() {
+			fmt.Fprintf(&in, "exec %s\n", hex.EncodeToString([]byte(r)))
+		}
+		got := runHostDriver(t, ctx, drv, root, nil, in.String(), "batch")
+		oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
 		compareHostAnswers(t, got, oracle)
 	})
 	t.Run("args", func(t *testing.T) {
@@ -1648,6 +1665,10 @@ func errnoOf(err error) int {
 // the path a confinement takes in the folder p), in the driver's form.
 func goHostAnswer(op, p, q string) string {
 	switch op {
+	case "exec":
+		status, out, errText, kind, e := v1exec.ExecHostRun(rt.Root("host oracle"), p)
+		_, werr := syscall.Wait4(-1, nil, syscall.WNOHANG, nil)
+		return fmt.Sprintf("X %d %d %d %d:%s %d:%s\nZ %d", status, kind, e, len(out), out, len(errText), errText, errnoOf(werr))
 	case "mkdir", "chmod":
 		perm, _ := strconv.ParseInt(q, 8, 64)
 		if op == "mkdir" {
@@ -1702,6 +1723,42 @@ func goHostAnswer(op, p, q string) string {
 		fmt.Fprintf(&b, "\n%d:%s", len(e.Name()), e.Name())
 	}
 	return b.String()
+}
+
+// hostExecRequests are the exec subtest's requests, in ergo_exec.c's
+// shape: output on both streams and a status, input read in full and
+// left unread past a pipe's buffer, a signal's status, a directory (there,
+// missing, a file), a lookup (found, none, a relative PATH entry skipped,
+// a file found that may not run), a start the kernel refuses, a NUL in an
+// argument, the environment as given, and a process outliving the leader.
+func hostExecRequests() []string {
+	req := func(name, dir, stdin, path string, args []string, env ...string) string {
+		var b strings.Builder
+		for _, f := range append(append([]string{name, dir, stdin, path, strconv.Itoa(len(args))}, args...), env...) {
+			fmt.Fprintf(&b, "%d:%s", len(f), f)
+		}
+		return b.String()
+	}
+	const bin = "/usr/bin:/bin"
+	big := strings.Repeat("0123456789", 6000)
+	return []string{
+		req("/bin/sh", "", "", bin, []string{"-c", "echo out; echo err >&2; exit 3"}),
+		req("cat", "", "hello\nno feed", bin, nil),
+		req("cat", "", big, bin, nil),
+		req("sh", "", big, bin, []string{"-c", "exit 0"}),
+		req("sh", "", "", bin, []string{"-c", "kill -9 $$"}),
+		req("pwd", "/tmp", "", bin, nil),
+		req("pwd", "/no/such/dir", "", bin, nil),
+		req("pwd", "/etc/hostname", "", bin, nil),
+		req("no-such-program", "", "", bin, nil),
+		req("sh", "", "", "relative:"+bin, []string{"-c", "echo found"}),
+		req("hostname", "", "", "/etc", nil),
+		req("/etc/hostname", "", "", bin, nil),
+		req("/no/such/program", "", "", bin, nil),
+		req("echo", "", "", bin, []string{"a\x00b"}),
+		req("env", "", "", bin, nil, "A=a=b", "B=", "PATH=/x"),
+		req("sh", "", "", bin, []string{"-c", "sleep 1000 & echo started"}),
+	}
 }
 
 // hostWriteScript is the writes subtest's script, run from an empty tree

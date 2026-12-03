@@ -2,8 +2,9 @@ import cmp
 import json
 import option
 import slices
+import time
 
-// DockRow is one row of the dock: a job (an agent session) or a shell, in fixed columns name, phase, agent, model, status and first start, each "" when empty, then the row's kind and where it comes from.
+// DockRow is one row of the dock: a thing left over, a job (an agent session) or a shell, in fixed columns name, phase, agent, model, status and first start, each "" when empty, then the row's kind and where it comes from.
 type DockRow {
 	Name       string,
 	Phase      string,
@@ -17,6 +18,12 @@ type DockRow {
 	Repo       string,
 	Run        string,
 	Unit       string,
+	// Thing is the key of a left-over row's thing; "" on a session's row.
+	Thing string,
+	// Owner is who answers for a left-over row's thing; "" when none does, and on a session's row.
+	Owner string,
+	// ReviewBy is a left-over row's review time; "" when it has none, and on a session's row.
+	ReviewBy string,
 }
 
 // DockInput lists the dock's rows, optionally of one repo and run.
@@ -84,6 +91,9 @@ func dockRow(state State, s Session) DockRow {
 		Repo:       blank(s.Repo),
 		Run:        blank(s.Run),
 		Unit:       blank(s.Unit),
+		Thing:      "",
+		Owner:      "",
+		ReviewBy:   "",
 	}
 }
 
@@ -117,11 +127,26 @@ func dockStatus(state State, s Session) string {
 	"running"
 }
 
-// Dock reads the dock's rows from the store's state.
+// Dock reads the dock's rows from the store's state: what is left over now first (of the repo and run asked, and the things of none), then DockRows.
 func Dock(s Service, req DockInput) []DockRow fails InvalidInput | StoreFailed {
 	let repo = try optTextFilter("repo", req.Repo)
 	let run = try optTextFilter("run", req.Run)
-	DockRows(try s.store.Snapshot(), repo, run)
+	let state = try s.store.Snapshot()
+	let now = try unixAt(s.clock.Now().Format(time.RFC3339))
+	slices.Concat(LeftoverDockRows(state, now, repo, run), DockRows(state, repo, run))
+}
+
+// LeftoverDockRows is the dock's rows of what is left over at now, of repo and run when given (a thing of no repository always shows), in LeftoverRows' order: Name is the thing's title, Phase its kind, Status why it is left over, Kind "leftover".
+func LeftoverDockRows(state State, now int64, repo option.Option[string], run option.Option[string]) []DockRow {
+	let mut rows = []DockRow{}
+	for l in LeftoverRows(state, now) {
+		let inRepo = l.Repo == "" || repo == option.None || repo == (option.Some[string]{l.Repo})
+		let inRun = l.Run == "" || run == option.None || run == (option.Some[string]{l.Run})
+		if inRepo && inRun {
+			rows = rows.Append(DockRow{Name: l.Title, Phase: l.Kind, Agent: "", Model: "", Status: l.Why, FirstStart: "", Kind: "leftover", Harness: "", Session: "", Repo: l.Repo, Run: l.Run, Unit: "", Thing: l.Key, Owner: blank(l.Owner), ReviewBy: blank(l.ReviewBy)})
+		}
+	}
+	rows
 }
 
 // DockKeepsItsOrder verifies that after every report of generated reports over three sessions, each starting no earlier than the reports before it, the dock is ordered by first start then session id, and that the rows already there keep their order: later activity never reorders the dock.
