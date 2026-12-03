@@ -37,8 +37,7 @@
       "rule": "encode writes a byte's high half first, as Go's hex.EncodeToString.",
       "killers": [
         "std/hex:law:EncodeAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "hex-decode-odd-length-first",
@@ -50,8 +49,7 @@
       "rule": "decode reports the first non-digit before an odd length, at Go's offset: DecodeAgreesWithGo (e + \"a\" with a bent byte) and hexrt's \"zz1\" kill it.",
       "killers": [
         "std/hex:law:DecodeAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }

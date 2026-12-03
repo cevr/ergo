@@ -575,14 +575,26 @@ func addNanos(sec int64, nsec int64, x int64) Reading {
 // maxInt64 is 1<<63 - 1.
 let maxInt64 = int64(9223372036854775807)
 
+// carryInstant is a Unix second whose nanoseconds since the zero time,
+// as Go's div's 128-bit count, end just below a multiple of 2^64 in their
+// low word: floor(k * 2^64 / 1e9) internal seconds for a k drawn from n,
+// so adding the nanoseconds carries into the high word.
+func carryInstant(n int64) int64 {
+	let k = uint64(within(n, 1, 100000))
+	int64(k*uint64(18446744073)+k*uint64(709551616)/uint64(1000000000)) - unixToInternal
+}
+
 // RoundAndTruncateAgreeWithGo: the native route's bodies give Go's
-// Round and Truncate for any instant, near the ends of the range too, and
+// Round and Truncate for any instant, near the ends of the range too (the
+// wrap of Go's internal seconds, and a carry of the 128-bit count), and
 // for every kind of d: a divisor of a second, whole seconds, any other
 // duration, zero and below.
 law RoundAndTruncateAgreeWithGo(sec int64, nsec int64, n int64, kind uint8) {
 	let k = int(kind) % 5
 	let dn = if k == 0 { int64(1000000000) / (int64(1) << uint64(within(n, 0, 9))) } else if k == 1 { within(n, 1, 9000000000) * 1000000000 } else if k == 2 { n } else if k == 3 { -n } else { within(n, 1, 999999999) }
 	let d = duration(dn)
-	let s = if int(kind)%7 == 0 { sec } else { anyYear(sec) }
-	truncateBody(s, nsec, d) == truncate(s, nsec, d) && roundBody(s, nsec, d) == round(s, nsec, d)
+	let k7 = int(kind) % 7
+	let s = if k7 == 0 { sec } else if k7 == 1 { maxInt64 - unixToInternal - within(sec, -1000000, 1000000) } else if k7 == 2 { carryInstant(sec) } else { anyYear(sec) }
+	let ns = if k7 == 2 { within(nsec, 0, 999999999) } else { nsec }
+	truncateBody(s, ns, d) == truncate(s, ns, d) && roundBody(s, ns, d) == round(s, ns, d)
 }

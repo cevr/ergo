@@ -6,13 +6,12 @@
       "origin": "wf10 NB2-FRONT-POLY r4 (io native bodies)",
       "file": "std/io/source.ergo",
       "decl": "readWith",
-      "from": "\tif e != 0 {\n\t\tfail ReadFailed{Reason: os.ErrnoText(e)}\n\t}\n",
-      "to": "",
+      "from": "\tif e != 0 {\n\t\tfail ReadFailed{Reason: os.ErrnoText(e)}\n",
+      "to": "\tif e < 0 {\n\t\tfail ReadFailed{Reason: os.ErrnoText(e)}\n",
       "rule": "A failed read is ReadFailed with the errno's text, as Go's IORead.",
       "killers": [
         "std/io:law:HostReadsFollowTheirRaw"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "io-lines-reads-past-break",
@@ -24,8 +23,7 @@
       "rule": "A break asks for no line past it: the rest stays in the shared reader, as Go's IOLines.",
       "killers": [
         "std/io:law:HostReadsFollowTheirRaw"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }

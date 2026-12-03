@@ -11,8 +11,7 @@
       "rule": "On Unix an absolute $XDG_CACHE_HOME or $XDG_CONFIG_HOME is the directory, as Go's os.UserCacheDir and UserConfigDir.",
       "killers": [
         "std/os:law:UserDirFollowsGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "os-userdir-darwin-as-unix",
@@ -24,8 +23,7 @@
       "rule": "On darwin the directory is $HOME/Library/..., whatever $XDG_* says.",
       "killers": [
         "std/os:law:UserDirFollowsGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "os-home-body-ignores-home",
@@ -37,8 +35,7 @@
       "rule": "HomeDir is $HOME, as Go's os.UserHomeDir on Unix.",
       "killers": [
         "std/os:law:SelfAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }

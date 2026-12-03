@@ -11,8 +11,7 @@
       "rule": "Round takes halfway values up, as Go's t.Round.",
       "killers": [
         "std/time:law:RoundAndTruncateAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "time-div-negative-remainder-kept",
@@ -24,8 +23,7 @@
       "rule": "Before the zero time the remainder is d - r of the instant's absolute value, as Go's div.",
       "killers": [
         "std/time:law:RoundAndTruncateAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "time-div-general-carry-dropped",
@@ -37,8 +35,7 @@
       "rule": "The 128-bit nanosecond count carries from its low word, as Go's div's general case.",
       "killers": [
         "std/time:law:RoundAndTruncateAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "time-add-no-saturation",
@@ -50,8 +47,7 @@
       "rule": "t.Add saturates Go's internal seconds at the ends of the range.",
       "killers": [
         "std/time:law:RoundAndTruncateAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }
