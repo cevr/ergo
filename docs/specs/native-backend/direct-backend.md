@@ -23,6 +23,12 @@ compiler/syntax -> compiler/check (the checker's result: types, resolved calls, 
 
 The emitter reads mir directly and drives objfmt's emitter. It imports none of nativeobj, nativeplan or nativelower. The first emitter keeps every value in a frame slot at byte offsets from mir's layout table, behind a HomeOf seam (Stack, Imm, later Reg). It carries NB-7a. One optimised route, using ssaopt's allocator behind an input contract, is built after the memory-only emitter crosses stage 2 equals stage 3. Until NB-7a the failure return is an ordinary tagged union; the flag ABI and cold text come after. (Orchestrator's ruling, 2026-12-01T21:42:35Z, final, from backhalf-rebuttal.md and Neon's nb2 plan round 2.)
 
+## Native tiers
+
+The native executable is the counted one: rc.Insert writes the program's reference counts and emit.Native links it, so it frees what it allocates and writes in place a block it alone holds (ergo_rc_is_unique), as Go's append and index store do. `nb2 build` and `ergo-nb2 build` write it, and the self build links it ("self build: links …, undefined symbols N (counted native)"). The leak check is a mode of that tier (emit.LinkedRC with checkLeak: at a non-defect exit it drops Main's result and the counted globals and asserts 0 live blocks), not a tier; nb2agree's "rc native" line runs it.
+
+Until EMIT-PLAIN-TIER deletes it, the emitter keeps an uncounted tier (emit.Linked; nb2agree's "native" line): it copies the whole slice on every Append and every index store and frees nothing. A fill of 10,000 ints by Append peaks at 468,736 KB and one of 40,000 runs out of 4 GiB, where Go and the counted tier stay under 2 MB (units/NB2-FRONT-SEQ/found-7.md). Test NativeFillsInPlace (compiler/nb2/emit) runs both 40,000 fills, by Append and by index store, as the default build writes them, under a 64 MiB bound.
+
 **The Go route is the oracle only.** Stage 0 compiles the same Ergo program through Go and runs it; outputs are compared on whole values (TestNativeAgreesWithGoRoute and its kinds). Nothing compiles down to Go to ship.
 
 ## What is frozen and what is live

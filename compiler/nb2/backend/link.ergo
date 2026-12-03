@@ -3,6 +3,7 @@ import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/nb2/rc
 import compiler/objfmt
 import option
 import strings
@@ -24,10 +25,11 @@ func emptyLinkSummary() LinkSummary {
 	LinkSummary{Checked: false, Links: false, Undefined: []UndefSymbol{}, LinkError: ""}
 }
 
-// BuildLinkLine is the whole-program link headline printed beside BuildSummaryLine.
+// BuildLinkLine is the whole-program link headline printed beside
+// BuildSummaryLine; the executable it links is the counted native one.
 func BuildLinkLine(s Scoreboard) string {
 	let yesno = if s.Link.Links { "yes" } else { "no" }
-	"self build: links \(yesno), undefined symbols \(s.Link.Undefined.Len())"
+	"self build: links \(yesno), undefined symbols \(s.Link.Undefined.Len()) (counted native)"
 }
 
 // FormatLinkUndefined renders undefined closure link symbols (one per line,
@@ -105,7 +107,7 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 					}
 					if loweredOk {
 						let mut objOk = true
-						let progObj = emit.Object(mp, true) catch {
+						let progObj = emit.ObjectRC(rc.Insert(mp), true) catch {
 						case emit.NotEmitted as n:
 							objOk = false
 							step1Err = n.Op + ": " + n.Why

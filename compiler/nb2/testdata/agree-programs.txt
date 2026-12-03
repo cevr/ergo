@@ -174,3 +174,5 @@ exmut=compiler/nb2/testdata/exmut.ergo
 exrec=compiler/nb2/testdata/exrec.ergo
 sortedge=compiler/nb2/testdata/sortedge.ergo
 boxlong20k=compiler/nb2/testdata/boxlong20k.ergo
+fillappend=compiler/nb2/testdata/fillappend.ergo
+fillstore=compiler/nb2/testdata/fillstore.ergo
