@@ -142,13 +142,6 @@ func StringsBytes(s string) []byte { return []byte(s) }
 //ergo:wait none
 func StringsSlice(s string, i, j int) string { return s[i:j] }
 
-// IOLinesFailed is Go's panic of text: std io's linesBody's read failure
-// (IOLines panics with the same text), which a Seq's body cannot raise.
-//
-//ergo:pure
-//ergo:wait none
-func IOLinesFailed(text string) { panic(text) }
-
 // Decoded is utf8.Decoded, the result of DecodeRuneInString: the first
 // rune of a text and its size in bytes. It is a record of a std package,
 // so the lowering binds utf8.Decoded to this Go type (docs/spec/
