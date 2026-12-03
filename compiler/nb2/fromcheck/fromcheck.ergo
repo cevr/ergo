@@ -81,7 +81,18 @@ type Pb {
 	// Go target of each extern type asked (typeTarget), "" for none.
 	handles Map[string, handleDecl],
 	targets Map[string, string],
+	// lazy is whether a provider's operation is lowered only once a call
+	// names it (Program, which sees every call): called holds each
+	// operation a call names, "cap:<key>\t<op>", and slots the provider
+	// functions of the others (provide).
+	lazy   bool,
+	called Map[string, bool],
+	slots  []slot,
 }
+
+// slot is a provider's function fn of package pkg implementing the
+// operation op ("cap:<key>\t<op>") that no call has named yet.
+type slot { op string, pkg int, fn int }
 
 // OpImpl is the provider's function of one operation: function fn of
 // package pkg at type arguments targs (mir types).
@@ -134,6 +145,14 @@ type Fb {
 	backs    []back,
 	caps     Map[string, int],
 	capAt    dense.Side[store.PNode, int],
+	// refs is the bindings whose vars entry is a ref (mir.KRef) to their
+	// slot, each with the slot's type: a let mut a staying frame captures
+	// and someone writes after the capture (closures.ergo, captureGuard).
+	// pins is the ones this frame declares, and stays the literals of its
+	// body that cannot outlive it, both found before its body lowers.
+	refs  Map[int, int],
+	pins  Map[int, bool],
+	stays Map[int, bool],
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -181,13 +200,14 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
 // main) of the package at path root, and every function it reaches.
 func Program(p load.Program, root string, entry string, rows []nativert.Row) mir.Program fails Refused {
 	let mut pb = NewPb(p, true)
+	pb.lazy = true
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -203,6 +223,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	let e = try funcRef(&pb, at, fi, []int{})
 	try drain(&pb)
 	let inits = try initFuncs(&pb)
+	try dropUncalled(&pb)
 	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
@@ -352,7 +373,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}}
 }
 
 func newLocal(fb mut Fb, t int) int {

@@ -52,7 +52,7 @@ func rightFive(t Tree) int {
 func build(keys []int) Tree { buildFrom(keys, 0, Leaf) }
 
 func buildFrom(keys []int, i int, t Tree) Tree {
-	if i == keys.Len() { t } else { buildFrom(keys, i + 1, insert(t, keys[i])) }
+	if i == keys.Len() { t } else { buildFrom(keys, i+1, insert(t, keys[i])) }
 }
 
 func Main(argc int) string {

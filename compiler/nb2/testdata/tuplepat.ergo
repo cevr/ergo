@@ -2,9 +2,9 @@
 // literal and a binder per element) and a for with no condition as the
 // valued tail of a function (it ends by return).
 func kindOf(n int) (string, int) {
-	if n % 3 == 0 {
+	if n%3 == 0 {
 		("fizz", n)
-	} else if n % 3 == 1 {
+	} else if n%3 == 1 {
 		("one", n * 10)
 	} else {
 		("other", -n)
@@ -37,5 +37,5 @@ func firstAbove(xs []int, k int) bool {
 
 // Main writes each description and two searches.
 func Main(argc int) string {
-	"\(describe(argc)) \(describe(argc + 1)) \(describe(argc + 2)) \(firstAbove([]int{1, 5}, argc + 3)) \(firstAbove([]int{1, 5}, 9))\n"
+	"\(describe(argc)) \(describe(argc + 1)) \(describe(argc + 2)) \(firstAbove([]int{1, 5}, argc+3)) \(firstAbove([]int{1, 5}, 9))\n"
 }

@@ -6,11 +6,11 @@ type Gone { at string }
 type Tools { f func(int) string, name string }
 
 func mk(prefix string, xs []int) func(int) string {
-	func(i int) string { prefix + "\(xs[i % xs.Len()])" }
+	func(i int) string { prefix + "\(xs[i%xs.Len()])" }
 }
 
 func twice(g own func(int) string) func(int) string {
-	func(i int) string { g(i) + g(i + 1) }
+	func(i int) string { g(i) + g(i+1) }
 }
 
 func lift(f func(int) string fails Gone, i int) string {
@@ -39,7 +39,7 @@ func Main(argc int) string {
 			return Gone{at: "g\(i)"}
 		}
 		"ok"
-	}, argc + 1)
+	}, argc+1)
 	let mut acc = ""
 	for k in []string{"x", "y"} {
 		match m.Get(k) {

@@ -217,4 +217,3 @@ law DecideWaitsTheBackoff(gaps []int, k int, p int) {
 		quiet && !Allows(i, past, now)
 	}
 }
-

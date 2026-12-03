@@ -138,6 +138,24 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == "append" || target == "delete" {
 		return try builtinFunc(pb, pkg, f, target, ops, targs)
 	}
+	if isTaskFunc(target) {
+		let n0 = ops.Len() - 3
+		let mut tps = []int{}
+		for i in 0..n0 {
+			tps = tps.Append(try typeIn(pb, pkg, ops[i], targs))
+		}
+		let mut caps = []int{}
+		if store.KindOfType(d.S, ops[n0+2]) == store.KRow {
+			for o in store.OperandsOf(d.S, ops[n0+2]) {
+				let b = bundleType(pb, d.S, o, targs)
+				if b < 0 {
+					fail refuse("tasks: a body's needs row the instance binds to no capabilities")
+				}
+				caps = caps.Append(b)
+			}
+		}
+		return try taskFunc(pb, pkg, f.Decl, pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), target, tps, caps, try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
+	}
 	let hrow = match pb.rows.Get(target) {
 	case option.Some as r:
 		r.Value

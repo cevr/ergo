@@ -163,6 +163,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			case option.None:
 			}
 		}
+		if path+"."+name == "prelude.Task" && args.Len() == 2 {
+			return taskType(pb, args[0], args[1])
+		}
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}

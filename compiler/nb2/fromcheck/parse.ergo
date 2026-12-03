@@ -1,0 +1,206 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Refined types' parse functions (types.md, Refined types): ParseX(v) is
+// v as X when v satisfies X's where, else it fails with Unsatisfied. The
+// checker derives the function with no body; its refinement is the
+// spans facts.Refinements decides (it, or len, in one of them), so the
+// body nb2 makes tests v against those spans.
+
+// parseCall is the call n of the resolved callee f when f is a refined
+// type's parse function, its arguments argNodes: the result's local, -1
+// when f is no parse function.
+func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNodes []dense.ID[syntax.Node]) int fails Refused {
+	let dep = expr.DepOf(f)
+	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, fb.d.K.Deps[dep].Path) }
+	let cd = try typedAt(pb, pkg)
+	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name)) >= 0 {
+		return -1
+	}
+	let mut sm = cd.S
+	let mut found = false
+	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
+	for x in facts.Refinements(&sm, cd.K) {
+		if x.File == f.File && x.Name == f.Name {
+			match x.R {
+			case option.Some as d:
+				r = d.Value
+				found = true
+			case option.None:
+				fail refuse("parse: the refinement of \(nameText(cd.K.Parsed[f.File], f.Name)) is not decided")
+			}
+		}
+	}
+	if !found {
+		return -1
+	}
+	let s = fb.d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() != 4 || argNodes.Len() != 1 {
+		fail refuse("parse: a parse function of \(argNodes.Len()) arguments")
+	}
+	let pt = try typeIn(pb, fb.pkg, ops[0], fb.subst)
+	let rt = try typeIn(pb, fb.pkg, ops[1], fb.subst)
+	let failset = try failsOf(pb, fb.pkg, ops[2], fb.subst)
+	if failset.Len() != 1 {
+		fail refuse("parse: a parse function failing with \(failset.Len()) types")
+	}
+	let name = nameText(cd.K.Parsed[f.File], f.Name)
+	let key = "nb2.parse." + pb.paths[pkg] + "." + name
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let i = try parseFunc(pb, fb.pkg, key, r, pt, rt, failset, name, whereOf(cd.K.Parsed[f.File], f.Name))
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let mark = fb.backs.Len()
+	let a = try exprTo(pb, fb, argNodes[0], pt)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{a}}, failset, mark)
+	d
+}
+
+// parseFunc adds the parse function of refinement r from pt to rt, failing
+// with failset's one record, Unsatisfied{Type: name, Where: where} (the
+// Go route's), and is its index.
+func parseFunc(pb mut Pb, at int, key string, r facts.Refinement, pt int, rt int, failset []int, name string, where string) int fails Refused {
+	let mut fb = try newFb(pb, at, 0, []int{}, 1)
+	let v = newLocal(&fb, pt)
+	fb.result = rt
+	fb.failset = failset
+	let pk = pb.tab.Types[pt].Kind
+	let subject = if r.Len {
+		if pk != mir.KString && pk != mir.KSlice {
+			fail refuse("parse: len of a \(pb.tab.Types[pt].Name)")
+		}
+		let l = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OLen, l, v, -1, -1))
+		l
+	} else {
+		if pk != mir.KInt && pk != mir.KUint {
+			fail refuse("parse: a refinement of a \(pb.tab.Types[pt].Name)")
+		}
+		v
+	}
+	let st = fb.locals[subject]
+	let out = if rt == pt {
+		v
+	} else if pb.tab.Types[rt].Kind == mir.KRecord && pb.tab.Types[rt].Fields.Len() == 1 && pb.tab.Types[rt].Fields[0].T == pt {
+		let w = newLocal(&fb, rt)
+		emit(&fb, mir.Ins{..ins(mir.ORec, w, -1, -1, -1), Xs: []int{v}})
+		w
+	} else {
+		fail refuse("parse: \(pb.tab.Types[pt].Name) to \(pb.tab.Types[rt].Name)")
+	}
+	let ok = newLabel(&fb)
+	for sp in r.Spans {
+		let next = newLabel(&fb)
+		try bound(&fb, subject, st, sp.Lo, mir.BGe, next)
+		try bound(&fb, subject, st, sp.Hi, mir.BLe, next)
+		jump(&fb, ok)
+		label(&fb, next)
+	}
+	let u = newLocal(&fb, failset[0])
+	emit(&fb, mir.Ins{..ins(mir.ORec, u, -1, -1, -1), Xs: []int{constStr(pb, &fb, name), constStr(pb, &fb, where)}})
+	emit(&fb, ins(mir.OFail, -1, u, 0, -1))
+	label(&fb, ok)
+	emit(&fb, ins(mir.ORet, -1, out, -1, -1))
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 1, Locals: fb.locals, Result: rt, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	i
+}
+
+// bound goes on when x (of type t) op k holds, else jumps to no; an
+// unbounded end (Below, Above) always holds.
+func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
+	let c = match k {
+	case facts.At as a:
+		if a.Mag > uint64(9223372036854775807) {
+			fail refuse("parse: a bound past int64")
+		}
+		if a.Neg { -int(a.Mag) } else { int(a.Mag) }
+	case _:
+		return
+	}
+	let kl = constInt(fb, t, c)
+	let b = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, b, x, kl, op))
+	let yes = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, b, yes, no))
+	label(fb, yes)
+}
+
+// whereOf is the where of the type declaration named by the node name of
+// p, as one line (whereText); "" when it has none.
+func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		if td.Name != name {
+			continue
+		}
+		match dense.Unpack(td.Where) {
+		case option.Some as w:
+			let src = syntax.SourceOf(p)
+			return whereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+		case option.None:
+		}
+	}
+	""
+}
+
+// whereText is the predicate sub as one line, as the Go route's derived
+// parse function states it (stage 0's tokenText): its tokens one space
+// apart, none inside parentheses or after a unary operator.
+func whereText(sub string) string {
+	let sc = syntax.Scan(sub)
+	let n = syntax.NumToks(sc.Toks)
+	let mut b = strings.NewBuilder()
+	let mut prev = uint8(0)
+	let mut kinds = []uint8{}
+	for i in 0..n {
+		let t = syntax.TokAt(sc.Toks, i)
+		let k = syntax.Kind(sc.Toks, t)
+		if k == syntax.EOF {
+			break
+		}
+		let start = syntax.Start(sc.Toks, t)
+		let end = syntax.End(sub, k, start)
+		if k == syntax.Semicolon || end <= start {
+			continue
+		}
+		let unary = (prev == syntax.Sub || prev == syntax.Add) && unaryAt(kinds)
+		let tight = prev == syntax.LParen || k == syntax.RParen || prev == syntax.Not || unary
+		if prev != uint8(0) && !tight {
+			b.WriteString(" ")
+		}
+		b.WriteString(sub[start:end])
+		kinds = kinds.Append(k)
+		prev = k
+	}
+	b.String()
+}
+
+// unaryAt is whether the last of kinds, a + or -, is a sign: it starts the
+// predicate or follows an operator or (.
+func unaryAt(kinds []uint8) bool {
+	if kinds.Len() < 2 {
+		return true
+	}
+	let before = kinds[kinds.Len()-2]
+	before == syntax.LParen || before == syntax.Not || before == syntax.Land || before == syntax.Lor || before == syntax.Eql || before == syntax.Neq || before == syntax.Lss || before == syntax.Leq || before == syntax.Gtr || before == syntax.Geq || before == syntax.Add || before == syntax.Sub || before == syntax.Mul || before == syntax.Quo || before == syntax.Rem
+}
