@@ -54,10 +54,8 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	try objectWith(p, withRt, false, false)
 }
 
-// ObjectRC is the object LinkedRC links (touched for LINK): p, whose RC
-// operations rc.Insert inserted, emitted by the counted emitter as a
-// relocatable x86-64 ELF object, unlinked, so the self score reads the
-// product's refusals, undefined symbols and section sizes.
+// ObjectRC is Object for a program whose RC operations rc.Insert wrote: the
+// counted tier's object, unlinked, as Native emits it (touched for LINK).
 func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
 	try objectWith(p, withRt, true, false)
 }
