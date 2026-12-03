@@ -1,0 +1,21 @@
+// A mut parameter a closure captures but nothing writes after the capture
+// (the body writes it only before): it needs no slot. The closure reads the
+// value as captured; the caller sees the write made before the capture.
+type R { n int, k int }
+
+func look(r mut R, d int) int {
+	r.n = r.n + d
+	let f = func(i int) int { r.n*i + r.k }
+	let mut s = 0
+	for i in 0..4 {
+		s = s + f(i)
+	}
+	s
+}
+
+func Main(argc int) string {
+	let mut r = R{n: argc, k: 7}
+	let a = look(&r, 2)
+	let b = look(&r, 3)
+	"\(a) \(b) \(r.n)\n"
+}
