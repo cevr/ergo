@@ -451,6 +451,13 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let xt0 = optType(pb, fb, b.X)
 	let yt0 = optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
+	// A call's value is never an untyped constant: a call side the
+	// checker left untyped is the checker's gap, not the other side's type.
+	for side in []dense.ID[syntax.Node]{b.X, b.Y} {
+		if (if side == b.X { xt0 } else { yt0 }) < 0 && syntax.KindOf(fb.p.Tree, side) == syntax.KCallExpr {
+			return refuse("untyped: the checker left a call untyped that \(if cmp { "a comparison" } else { "an operator" }) reads")
+		}
+	}
 	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
 	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
 	// A comparison of a union value with one of its variants compares
