@@ -429,8 +429,8 @@
       "name": "irt-gobuild-no-ergoir",
       "origin": "wf10 IRT0b",
       "file": "internal/stage0/build/action.go",
-      "from": "\tfor _, rel := range irDirs(module) {",
-      "to": "\tfor _, rel := range irDirs(module)[:0] {",
+      "from": "\tfor _, rel := range dirs {\n\t\t// The pattern",
+      "to": "\tfor _, rel := range dirs[:0] {\n\t\t// The pattern",
       "rule": "go build, the reference build path, passes each package's IR file to its compile too.",
       "killers": ["cmd/ergo:TestBuildGoesThroughIR"]
     },
