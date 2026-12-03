@@ -1107,7 +1107,7 @@ func checkMachinePkgSource(preludeSrc string, appSrc string) SourceEnv {
 	let pk0 = expr.Load(&ms0, pFiles, u0, ps0, []types.Ext{}, []types.Foreign{}, []types.Iface{}, true)
 	let pIface = types.Interface(ms0, pk0.Parsed, pk0.Kinds, pk0.Ext, pk0.Foreign, []types.Iface{})
 	let pFrozen = store.Freeze(ms0)
-	let pExprDep = expr.Dep{Path: "prelude", S: store.Of(pFrozen), K: expr.Exported(pk0)}
+	let pExprDep = expr.Dep{Path: "prelude", S: store.Of(pFrozen), K: expr.Exported(pk0), Iface: pIface}
 
 	let aParsed = syntax.Parse(appSrc)
 	let aFiles = []bind.File{bind.File{Name: "machine.ergo", Parsed: aParsed}}

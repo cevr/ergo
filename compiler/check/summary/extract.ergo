@@ -1708,7 +1708,7 @@ func SummarizeProgram(units []SourceUnit) []Summary {
 		let frozen = store.Freeze(s)
 		depStores = depStores.Append(frozen)
 		depIfaces = depIfaces.Append(iface)
-		depExprs = depExprs.Append(expr.Dep{Path: u.PkgPath, S: store.Of(frozen), K: expr.Exported(k1)})
+		depExprs = depExprs.Append(expr.Dep{Path: u.PkgPath, S: store.Of(frozen), K: expr.Exported(k1), Iface: iface})
 	}
 	out
 }

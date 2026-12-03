@@ -286,7 +286,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		stores = stores.Append(s)
 		inputs = inputs.Append(own)
 	}
-	let out = task.Ready(inputs, weights, threads, task.OneAtATime, func(i int, ins []option.Option[unitLoad]) unitLoad {
+	let loaded = task.Ready(inputs, weights, threads, task.OneAtATime, func(i int, ins []option.Option[expr.Dep]) expr.Dep {
 		let deps = loadDeps(stores[i], have0, ins)
 		let mut s = stores[i]
 		let k = expr.Load(&s, units[i].Files, checked[i].Uses, checked[i].Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
@@ -297,12 +297,12 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 		// import path exactly once.
 		let mut at = stores[i]
 		store.SetPath(&at, units[i].Path)
-		unitLoad{s: s, k: k, iface: types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps)}
+		expr.Dep{Path: checked[i].Path, S: s, K: k, Iface: types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps)}
 	})
-	let mut loaded = []expr.Dep{}
+	// The loads are the program's packages, handed over: a copy into
+	// another slice here held every package twice (2026-12-03).
 	let mut of = []int{}
-	for i, c in checked {
-		loaded = loaded.Append(expr.Dep{Path: c.Path, S: out[i].s, K: out[i].k})
+	for i in 0..loaded.Len() {
 		of = of.Append(i)
 	}
 	Program{Loaded: loaded, Units: of}
@@ -338,7 +338,7 @@ law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
 // loadDeps is Deps(s, have) where have is have0 and then the interfaces of
 // the loaded units of ins, in their order, without building have: an
 // interface is copied once per import, not once per input as well.
-func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad]) []types.Iface {
+func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[expr.Dep]) []types.Iface {
 	let mut out = []types.Iface{}
 	for path in store.ImportPaths(s) {
 		out = out.Append(ifaceAt(path, have0, ins))
@@ -348,7 +348,7 @@ func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad])
 
 // ifaceAt is the first interface of path in have0 and then in ins, or
 // an empty one.
-func ifaceAt(path string, have0 []types.Iface, ins []option.Option[unitLoad]) types.Iface {
+func ifaceAt(path string, have0 []types.Iface, ins []option.Option[expr.Dep]) types.Iface {
 	for d in have0 {
 		if d.Path == path {
 			return d
@@ -356,19 +356,15 @@ func ifaceAt(path string, have0 []types.Iface, ins []option.Option[unitLoad]) ty
 	}
 	for x in ins {
 		match x {
-		case option.Some[unitLoad] as l:
-			if l.Value.iface.Path == path {
-				return l.Value.iface
+		case option.Some[expr.Dep] as l:
+			if l.Value.Iface.Path == path {
+				return l.Value.Iface
 			}
 		case option.None:
 		}
 	}
 	types.EmptyIface(path)
 }
-
-// unitLoad is a unit loaded: its store, what Load made of it and the
-// interface its importers read.
-type unitLoad { s store.Store, k expr.Pkg, iface types.Iface }
 
 // loadAllSerial is LoadAll as one loop on one task, the reference of
 // LoadAllAgreesWithSerial: passes in the units' order, each loading every
@@ -443,7 +439,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 	for i, c in checked {
 		match ks[i] {
 		case option.Some[expr.Pkg] as k:
-			loaded = loaded.Append(expr.Dep{Path: c.Path, S: stores[i], K: k.Value})
+			loaded = loaded.Append(expr.Dep{Path: c.Path, S: stores[i], K: k.Value, Iface: types.EmptyIface(c.Path)})
 			of = of.Append(i)
 		case option.None:
 		}
