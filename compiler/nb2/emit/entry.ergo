@@ -60,10 +60,9 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	if withRt {
-		let raw = c.defectAt
 		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 		let mut a = objfmt.NewAmd64Asm()
-		flushThenDefect(&c, &a, raw)
+		flushThenDefect(&c, &a)
 		try place(&c, &a, c.defectAt)
 	}
 	let mut syms = []uint32{}
@@ -124,10 +123,10 @@ func initProbeCtx(p mir.Program) Ctx {
 	let mut c = newCtx(p)
 	c.probing = true
 	let codeOff = c.Obj.AppendText(defectCode)
-	let raw = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	let _ = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let mut da = objfmt.NewAmd64Asm()
-	flushThenDefect(&c, &da, raw)
+	flushThenDefect(&c, &da)
 	place(&c, &da, c.defectAt) catch {
 	case NotEmitted:
 	}
@@ -180,18 +179,13 @@ func capturesOf(c Ctx, p mir.Program) []int fails NotEmitted {
 }
 
 // flushThenDefect writes the defect routine of a program linked with
-// the runtime: standard output it holds is written first, as Go's
-// output reaches the host before a panic's report, then raw's report.
-func flushThenDefect[E objfmt.Emitter](c mut Ctx, e mut E, raw uint32) {
-	let r = c.regs
+// the runtime, the runtime's ergo_exit_defect (touched for CALL): the
+// pending exit actions run (scope.OnExit), standard output it holds is
+// written, as Go's output reaches the host before a panic's report, then
+// the first defect's report.
+func flushThenDefect[E objfmt.Emitter](c mut Ctx, e mut E) {
 	e.Enter(uint32(16))
-	e.Store(r.args[0], r.frame, -8, 8)
-	e.Store(r.args[1], r.frame, -16, 8)
-	e.Call(rtSym(c, "ergo_exit_unwind")) // touched for CALL: a defect runs the pending exit actions first
-	e.Call(rtSym(c, "ergo_stdout_flush"))
-	e.Load(r.args[0], r.frame, -8, 8, false)
-	e.Load(r.args[1], r.frame, -16, 8, false)
-	e.Call(raw)
+	e.Call(rtSym(c, "ergo_exit_defect"))
 	e.Trap()
 }
 

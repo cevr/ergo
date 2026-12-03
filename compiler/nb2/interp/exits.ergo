@@ -5,10 +5,11 @@
 // actions, last registered first, each taken off before it runs, and
 // closes it. A frame that ends by a defect runs its open segments' actions
 // the same way (Call, callRC), before its pinned slots end. An action
-// cannot fail (func() needs R); one that dies does not stop the others,
-// and the frame ends with the last such defect (the native route's
-// ergo_exit_unwind runs the others too; the Go route joins the defects
-// into one release defect: the same status, another text).
+// cannot fail (func() needs R); one that dies does not stop the others.
+// The report is the first defect's: the frame's own when it unwinds, else
+// the first action's that died (Go's report of a panic in a deferred
+// call names the panic that began the unwinding first; the native
+// route's ergo_exit_defect keeps the first).
 
 func exitExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_exit_enter" {
@@ -24,7 +25,7 @@ func exitExtern(m mut Machine, name string, args []V) V fails Defect {
 	unit()
 }
 
-// leaveExits runs and closes the innermost segment: the last action's
+// leaveExits runs and closes the innermost segment: the first action's
 // defect text, "" when none died.
 func leaveExits(m mut Machine) string {
 	let n = m.exitFrames.Len()
@@ -37,7 +38,7 @@ func leaveExits(m mut Machine) string {
 		let a = m.exits[m.exits.Len()-1]
 		m.exits = m.exits[0 : m.exits.Len()-1]
 		let r = Call(m, a.N, a.Xs)
-		if r.Kind == RDefect {
+		if r.Kind == RDefect && msg == "" {
 			msg = r.Msg
 		}
 	}
@@ -48,14 +49,10 @@ func leaveExits(m mut Machine) string {
 // unwindExits ends r, a frame's defect, after the segments opened above
 // mark: their actions run as at a leave, innermost first.
 func unwindExits(m mut Machine, mark int, r Result) Result {
-	let mut out = r
 	for m.exitFrames.Len() > mark {
-		let msg = leaveExits(m)
-		if msg != "" {
-			out = defect(msg)
-		}
+		let _ = leaveExits(m)
 	}
-	out
+	r
 }
 
 func exitExternRC(h mut rcHeap, name string, args []rv, argTys []int) rv fails Defect {
@@ -89,7 +86,9 @@ func leaveExitsRC(h mut rcHeap) string {
 		h.exitTys = h.exitTys[0:k]
 		let _ = runBodyRC(h, a, []rv{}) catch {
 		case Defect as d:
-			msg = d.Msg
+			if msg == "" {
+				msg = d.Msg
+			}
 			rcDefect(d.Msg)
 		}
 		dropVal(h, ty, a, "exit:run")
@@ -99,12 +98,8 @@ func leaveExitsRC(h mut rcHeap) string {
 }
 
 func unwindExitsRC(h mut rcHeap, mark int, r rcResult) rcResult {
-	let mut out = r
 	for h.exitFrames.Len() > mark {
-		let msg = leaveExitsRC(h)
-		if msg != "" {
-			out = rcDefect(msg)
-		}
+		let _ = leaveExitsRC(h)
 	}
-	out
+	r
 }

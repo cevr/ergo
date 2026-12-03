@@ -45,10 +45,7 @@ static const char ref_poisoned_text[] = "panic: sync: Ref poisoned by a defect i
 
 _Noreturn static void ref_poisoned(ErgoRef *r) {
     ergo_unlock(&r->lock);
-    ergo_exit_unwind();
-    ergo_stdout_flush();
-    (void)ergo_write(2, (const uint8_t *)ref_poisoned_text, (int64_t)(sizeof(ref_poisoned_text) - 1u));
-    ergo_sys_exit(2);
+    ergo_exit_defect((const uint8_t *)ref_poisoned_text, (int64_t)(sizeof(ref_poisoned_text) - 1u));
 }
 
 static ErgoRef *ref_enter(void *ref) {

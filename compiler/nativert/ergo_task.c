@@ -40,10 +40,7 @@ static void task_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
 }
 
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
-    ergo_exit_unwind();
-    ergo_stdout_flush();
-    (void)ergo_write(2, text, n);
-    ergo_sys_exit(2);
+    ergo_exit_defect(text, n);
 }
 
 #define TASK_DEFECT(lit) task_defect((const uint8_t *)(lit), (int64_t)(sizeof(lit) - 1u))
@@ -321,6 +318,24 @@ void ergo_exit_leave(void) {
         exit_run(a);
     }
     exit_settle();
+}
+
+static int exit_unwinding;
+static const uint8_t *exit_first;
+static int64_t exit_first_n;
+
+int ergo_exit_unwinding(void) { return exit_unwinding; }
+
+_Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
+    if (!exit_unwinding) {
+        exit_unwinding = 1;
+        exit_first = text;
+        exit_first_n = n;
+    }
+    ergo_exit_unwind();
+    ergo_stdout_flush();
+    (void)ergo_write(2, exit_first, exit_first_n);
+    ergo_sys_exit(2);
 }
 
 void ergo_exit_unwind(void) {
