@@ -57,6 +57,7 @@ mapstrvalues=compiler/nb2/testdata/mapstrvalues.ergo
 mapvalues=compiler/nb2/testdata/mapvalues.ergo
 matches=compiler/nb2/testdata/matches.ergo
 minint=compiler/nb2/emit/testdata/minint.ergo
+mutargorder=compiler/nb2/testdata/mutargorder.ergo
 mutargs=compiler/nb2/emit/testdata/mutargs.ergo
 mutcall=compiler/nb2/testdata/mutcall.ergo
 mutparamslot=compiler/nb2/testdata/mutparamslot.ergo
