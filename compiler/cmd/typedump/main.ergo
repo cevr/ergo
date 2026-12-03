@@ -17,6 +17,7 @@
 // side writes both. It is the Ergo side of S3t's type agreement.
 
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
@@ -216,6 +217,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			out = out.Append("func \(r.Parse) \(types.Text(s, names, t))")
 		}
 	}
+	let closers = types.CloserTypes(&s, parsed, kinds, ext2, table, deps)
 	for f in types.SolveFuncKinds(s, parsed, ext2, kinds) {
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {
@@ -228,7 +230,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				out = out.Append("func \(f.Name) ?")
 				continue
 			}
-			let t = types.Resolve(&s, env, fd.Type)
+			let t = expr.TakenSignature(&s, closers, p, f.Name, fd.Type, types.Resolve(&s, env, fd.Type))
 			out = out.Append("func \(f.Name) \(types.Text(s, names, t))")
 		case _:
 		}

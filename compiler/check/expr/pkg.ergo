@@ -257,7 +257,12 @@ func factsOf(s store.Store, p syntax.Parsed, name string, ft dense.ID[syntax.Nod
 		if store.KindOfType(s, r) == store.KPointer {
 			r = store.OperandsOf(s, r)[0]
 		}
-		close = store.KindOfType(s, r) == store.KNamed && slices.Contains(closers, store.TypeNameText(s, store.ArgOf(s, r)))
+		// A generic type's Close takes its instance (Subscription[T]).
+		if store.KindOfType(s, r) == store.KInstance && store.OriginOfType(s, r).Import == uint32(0) {
+			close = slices.Contains(closers, store.DeclText(s, int(store.OriginOfType(s, r).Decl)))
+		} else {
+			close = store.KindOfType(s, r) == store.KNamed && slices.Contains(closers, store.TypeNameText(s, store.ArgOf(s, r)))
+		}
 	}
 	let w = written(s, p, ft, ops, n, out)
 	let mut taken = w.taken
@@ -265,6 +270,70 @@ func factsOf(s store.Store, p syntax.Parsed, name string, ft dense.ID[syntax.Nod
 		taken[0] = true
 	}
 	sigFacts{taken: taken, names: w.names, close: close}
+}
+
+// TakenSignature is sig, the resolved type of the function name of p
+// written ft, with each parameter it takes shown own: one written own
+// whose type is no function type, one its takes clause names, and the
+// receiver of a Close of the R1 shape on a type closers names (one that
+// implements Closer, through an included operation type too:
+// types.CloserTypes), as the Go checker's Signature.String prints its
+// Takes (resources R19; Gap 39: the clause is part of the type). A
+// function type's own is in its type already. typedump prints it.
+func TakenSignature(s mut store.Store, closers []string, p syntax.Parsed, name string, ft dense.ID[syntax.Node], sig dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let taken = factsOf(*s, p, name, ft, sig, closers).taken
+	let ops = store.OperandsOf(*s, sig)
+	let n = ops.Len() - 3
+	if taken.Len() != n {
+		return sig
+	}
+	let fields = paramTypeNodes(p, ft)
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		// A parameter of a function type written in place shows its own
+		// parameters' own too (work func(c own Claimed)).
+		let mut pt = ops[i]
+		if i < fields.Len() && syntax.KindOf(p.Tree, syntax.Unparen(p, fields[i])) == syntax.KFuncType {
+			if store.KindOfType(*s, pt) == store.KSig {
+				pt = TakenSignature(s, []string{}, p, "", syntax.Unparen(p, fields[i]), pt)
+			} else if store.KindOfType(*s, pt) == store.KOwn && store.KindOfType(*s, store.OperandsOf(*s, pt)[0]) == store.KSig {
+				pt = store.TOwn(s, TakenSignature(s, []string{}, p, "", syntax.Unparen(p, fields[i]), store.OperandsOf(*s, pt)[0]))
+			}
+		}
+		params = params.Append(if taken[i] { store.TOwn(s, pt) } else { pt })
+	}
+	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
+}
+
+// paramTypeNodes is the written type of each parameter of the function
+// type ft, one per name ("a, b int" gives two); none for a field with no
+// type.
+func paramTypeNodes(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if syntax.KindOf(p.Tree, ft) != syntax.KFuncType {
+		return out
+	}
+	let ps = syntax.FuncTypeOf(p.Tree, ft).Params
+	if syntax.KindOf(p.Tree, ps) != syntax.KFieldList {
+		return out
+	}
+	let fl = syntax.FieldListOf(p.Tree, ps).List
+	for i in 0..syntax.Len(fl) {
+		let f = syntax.Item(p.Tree, fl, i)
+		if syntax.KindOf(p.Tree, f) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, f)
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			let k = syntax.Len(fd.Names)
+			for _ in 0..(if k == 0 { 1 } else { k }) {
+				out = out.Append(ty)
+			}
+		case option.None:
+		}
+	}
+	out
 }
 
 // writtenTakes is what a signature writes: the parameters it takes and their
@@ -305,35 +374,6 @@ func written(s store.Store, p syntax.Parsed, ft dense.ID[syntax.Node], ops []den
 	case _:
 	}
 	writtenTakes{taken: out, names: names}
-}
-
-// closerNames is the names of the types of parsed that write implements
-// Closer.
-func closerNames(parsed []syntax.Parsed) []string {
-	let mut out = []string{}
-	for p in parsed {
-		if p.Failed {
-			continue
-		}
-		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-		case syntax.File as root:
-			for i in 0..syntax.Len(root.Decls) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
-				case syntax.TypeDecl as td:
-					for j in 0..syntax.Len(td.Implements) {
-						let x = syntax.Item(p.Tree, td.Implements, j)
-						let head = if syntax.KindOf(p.Tree, x) == syntax.KSelectorExpr { syntax.SelectorExprOf(p.Tree, x).Sel } else { x }
-						if syntax.KindOf(p.Tree, head) == syntax.KIdent && types.NameText(p, head) == "Closer" {
-							out = out.Append(types.NameText(p, td.Name))
-						}
-					}
-				case _:
-				}
-			}
-		case _:
-		}
-	}
-	out
 }
 
 func derivedTypeNames(p syntax.Parsed, providers bool) []string {
@@ -501,7 +541,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		[]types.ClaimIssue{}
 	}
 	let mut fns = []Fn{}
-	let closers = closerNames(parsed)
+	let closers = types.CloserTypes(s, parsed, kinds, ext, foreign, deps)
 	for f in solved {
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {

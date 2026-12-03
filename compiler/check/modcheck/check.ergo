@@ -1110,3 +1110,46 @@ law ImportedBuiltinWrapperCallsAreRecorded(n int) {
 	}
 	r.Checked && calls == 3 && names == "decode hash hash "
 }
+
+// CloseTakesThroughAnIncludedCloser: a type that implements an operation
+// type including Closer (explore.PathSession's ..core.Closer), of its own
+// package or an import, has a Close that takes its receiver (resources
+// R1), as the Go checker's implementsCloser reads its declared operations;
+// typedump prints it func(own T). A function of another name takes nothing.
+law CloseTakesThroughAnIncludedCloser(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/core", "/ws/ps", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/core/core.ergo", "/ws/ps/ps.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Closer {\n\tClose(),\n}\n",
+		"// ergo:alias Closer\ntype Closer {}\n",
+		"import core\n\ntype PS[E] {\n\t..core.Closer,\n\tRead() E,\n}\n\ntype loc {} implements PS[int]\n\nfunc Read(l loc) int { 0 }\n\nfunc Close(l loc) {}\n",
+		"import sample/ps\n\ntype sess {} implements ps.PS[int]\n\nfunc Read(s sess) int { \(n % 9) }\n\nfunc Close(s sess) {}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut msg = ""
+	for i, d in p.Loaded {
+		let tk = load.TypeAt(p, i)
+		for f in tk.K.Fns {
+			msg = msg + d.Path + "." + types.NameText(tk.K.Parsed[f.File], f.Name) + " \(f.Takes.Len() > 0 && f.Takes[0]); "
+		}
+	}
+	r.Checked && msg == "sample/app.Read false; sample/app.Close true; sample/ps.Read false; sample/ps.Close true; "
+}

@@ -242,10 +242,15 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 				case option.Some{Value: dep}:
 					dep
 				case option.None:
+					// An operation type no interface here holds (the
+					// prelude's Closer through core.Closer) is still
+					// included: its name is kept, its operations unread.
+					includes = includes.Append(inc)
 					continue
 				}
 			}
 		case option.None:
+			includes = includes.Append(inc)
 			continue
 		}
 		role.Self = maxSelfSite(role.Self, r.Self)
@@ -473,6 +478,54 @@ func RoleRefs(s store.Store, deps []Iface, roles []Role, claims [][]store.ClaimL
 		roleTypeRefs(s, &out, deps, g.Receiver)
 		for row in g.Bounds {
 			for term in row { roleTypeRefs(s, &out, deps, term.Type) }
+		}
+	}
+	out
+}
+
+// CloserTypes is the names of the types the files declare whose
+// implements clause names Closer or an operation type that includes it,
+// through any import (explore.PathSession): each one's Close takes its
+// receiver (resources R1), as the Go checker's implementsCloser reads its
+// declared operations.
+func CloserTypes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []string {
+	let names = Names{Params: []string{}, Foreign: foreign, Pkg: "", Deps: deps}
+	let mut out = []string{}
+	if files.Len() == 0 {
+		return out
+	}
+	let roles = Roles(s, NewEnv(*s, files, files[0], []string{}, kinds, ext, foreign, deps))
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					let env = NewEnv(*s, files, p, []string{}, kinds, ext, foreign, deps)
+					let mut closes = false
+					for j in 0..syntax.Len(td.Implements) {
+						let t = Resolve(s, env, syntax.Item(p.Tree, td.Implements, j))
+						closes = closes || Text(*s, names, t) == "Closer"
+						if !closes {
+							match ReadRole(s, deps, foreign, roles, t) {
+							case option.Some{Value: r}:
+								for inc in r.Includes {
+									closes = closes || Text(*s, names, inc) == "Closer"
+								}
+							case option.None:
+							}
+						}
+					}
+					if closes {
+						out = out.Append(nameText(p, td.Name))
+					}
+				case _:
+				}
+			}
+		case _:
 		}
 	}
 	out
