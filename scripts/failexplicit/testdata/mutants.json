@@ -1,5 +1,5 @@
 {
-  "about": "FAIL-EXPLICIT: the rewrite tool spells fail exactly at the exits the checker classifies as failures (q106).",
+  "about": "FAIL-EXPLICIT: the rewrite tool spells fail exactly at the exits the checker classifies as failures (q106), enforces the kept list, and walks testdata on -testdata.",
   "mutants": [
     {
       "name": "failexplicit-made-tails",
@@ -8,16 +8,64 @@
       "from": "if n.Derived != nil || n.Name == nil || !strings.HasPrefix(f.Src[max(int(n.Name.Pos()), 0):], n.Name.Name) {",
       "to": "if false {",
       "rule": "A function the parser derived (a refined type's ParseX) is not in the text: its tail is no site, so the where of the type stays as written.",
-      "killers": ["scripts/failexplicit:TestSitesAreTheCheckersFailures"]
+      "killers": [
+        "scripts/failexplicit:TestSitesAreTheCheckersFailures"
+      ]
     },
     {
       "name": "failexplicit-success-sites",
       "origin": "wf10 FAIL-EXPLICIT",
       "file": "scripts/failexplicit/main.go",
       "from": "if !decided || value {",
-      "to": "if !decided {",
+      "to": "if !decided || (value && false) {",
       "rule": "A returned or yielded error value the checker classifies as the success value stays a return.",
-      "killers": ["scripts/failexplicit:TestSitesAreTheCheckersFailures"]
+      "killers": [
+        "scripts/failexplicit:TestSitesAreTheCheckersFailures"
+      ]
+    },
+    {
+      "name": "failexplicit-unlisted-exit-zero",
+      "origin": "wf10 FAIL-EXPLICIT-TOOL",
+      "file": "scripts/failexplicit/main.go",
+      "from": "if _, ok := keptSet[k.dir]; !ok {",
+      "to": "if _, ok := keptSet[k.dir]; false && !ok {",
+      "rule": "A package that does not check and is not in the kept list exits 1 and writes no files.",
+      "killers": [
+        "scripts/failexplicit:TestUnlistedKeptExitsOneAndWritesNothing"
+      ]
+    },
+    {
+      "name": "failexplicit-list-ignored",
+      "origin": "wf10 FAIL-EXPLICIT-TOOL",
+      "file": "scripts/failexplicit/main.go",
+      "from": "if _, ok := keptSet[k.dir]; !ok {",
+      "to": "if _, ok := keptSet[k.dir]; true || !ok {",
+      "rule": "A kept package whose directory is listed in the kept file is permitted and does not block rewriting other packages.",
+      "killers": [
+        "scripts/failexplicit:TestListedKeptAllowsRewrite"
+      ]
+    },
+    {
+      "name": "failexplicit-stale-row-silent",
+      "origin": "wf10 FAIL-EXPLICIT-TOOL",
+      "file": "scripts/failexplicit/main.go",
+      "from": "if !keptSeen[dir] {",
+      "to": "if false && !keptSeen[dir] {",
+      "rule": "On a default-tree run, a kept list row whose directory was not kept exits 1.",
+      "killers": [
+        "scripts/failexplicit:TestStaleRowOnDefaultTreesExitsOne"
+      ]
+    },
+    {
+      "name": "failexplicit-testdata-skipped",
+      "origin": "wf10 FAIL-EXPLICIT-TOOL",
+      "file": "scripts/failexplicit/main.go",
+      "from": "if p != tree && (strings.HasPrefix(d.Name(), \".\") || (!includeTestdata && d.Name() == \"testdata\")) {",
+      "to": "if p != tree && (strings.HasPrefix(d.Name(), \".\") || ((!includeTestdata || includeTestdata) && d.Name() == \"testdata\")) {",
+      "rule": "With -testdata, modules below folders named testdata are walked and rewritten while dot folders remain skipped.",
+      "killers": [
+        "scripts/failexplicit:TestTestdataFlagWalksTestdataModules"
+      ]
     }
   ]
 }
