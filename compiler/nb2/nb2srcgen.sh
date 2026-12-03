@@ -1,7 +1,10 @@
 #!/bin/sh
-# nb2srcgen.sh OUT [SEEDS]: runs compiler/nb2/fuzz's four source-level
+# nb2srcgen.sh OUT [SEEDS]: runs compiler/nb2/fuzz's source-level
 # templates (SEEDS per template, default 50) through nb2 corpus and judges
-# Go == interp (+ToSSA+CheckRC) == native.
+# Go == interp (+ToSSA+CheckRC) == native. A program whose source has a
+# "// want: TEXT" line is judged against "value TEXT", its template's
+# reference, instead (rangeorder: an order Go leaves unspecified); its Go
+# observation differing from it is counted as "oracle wrong", not a failure.
 # Run from the repository root behind /home/exedev/.cache/baton/wf10/heavy.sh.
 set -e
 out=${1:?usage: nb2srcgen.sh OUT [SEEDS]}
@@ -23,7 +26,7 @@ observation() {
 	fi
 }
 agree=0; refused=0; disagree=0; n=0
-nagree=0; nrefused=0; ndisagree=0
+nagree=0; nrefused=0; ndisagree=0; owrong=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
@@ -32,6 +35,13 @@ while read -r name kind seed result; do
 	status=$?
 	set -e
 	goobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
+	want=$(sed -n 's|^// want: ||p' "$out/corpus/$name.ergo" | head -n 1)
+	if [ -n "$want" ]; then
+		if [ "$goobs" != "value $want" ]; then
+			owrong=$((owrong+1))
+		fi
+		goobs="value $want"
+	fi
 	nb=$(cat "$out/corpus/$name.nb2")
 	case "$nb" in
 	refused*) refused=$((refused+1)); echo "REFUSED $name ($kind seed=$seed): $nb" ;;
@@ -64,4 +74,5 @@ done <"$out/corpus/manifest.txt"
 oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
 echo "srcgen agree $agree refused $refused disagree $disagree of $n ($oracle)"
 echo "srcgen native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
+echo "srcgen oracle wrong $owrong (a template's reference, not the Go route, judged them)"
 [ "$disagree" = 0 ] && [ "$ndisagree" = 0 ]

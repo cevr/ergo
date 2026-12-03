@@ -187,3 +187,5 @@ sortedge=compiler/nb2/testdata/sortedge.ergo
 boxlong20k=compiler/nb2/testdata/boxlong20k.ergo
 fillappend=compiler/nb2/testdata/fillappend.ergo
 fillstore=compiler/nb2/testdata/fillstore.ergo
+rangebound=compiler/nb2/testdata/rangebound.ergo
+rangeorder=compiler/nb2/testdata/rangeorder.ergo

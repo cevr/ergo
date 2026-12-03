@@ -56,14 +56,17 @@ observation() {
 # not Go) and known-found.txt (a finding its owner lane is fixing). A listed
 # program that disagrees prints ORACLE WRONG or KNOWN FOUND and counts apart;
 # one that disagrees nowhere but agrees somewhere fails the run, so the
-# fixing head deletes its row.
+# fixing head deletes its row. A listed oracle-wrong program with a
+# compiler/nb2/testdata/NAME.want (the language's standard output, status 0)
+# is held to it on every tier that runs it: a tier that differs prints
+# WANT DISAGREE and fails the run.
 listed() {
 	sed -n "s/^$2 //p" "$root/compiler/nb2/testdata/$1" | head -n 1
 }
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
 rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
-owrong=0; kfound=0; stale=0
+owrong=0; kfound=0; stale=0; wantbad=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
@@ -71,6 +74,7 @@ while read -r name kind seed result; do
 	kf=$(listed known-found.txt "$name")
 	da=$disagree; dn=$ndisagree; drl=$rcleak; drc=$rccrash; drd=$rcdisagree
 	ag=$((agree+nagree+rcagree))
+	nobs=; rcobs=
 	set +e
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
 	status=$?
@@ -125,6 +129,17 @@ while read -r name kind seed result; do
 	else
 		rcrefused=$((rcrefused+1))
 	fi
+	want="$root/compiler/nb2/testdata/$name.want"
+	if [ -n "$ow" ] && [ -f "$want" ]; then
+		wobs=$(observation "$result" 0 "$want" /dev/null)
+		for tier in "nb2:$nb" "native:$nobs" "rc:$rcobs"; do
+			obs=${tier#*:}
+			case "$obs" in '' | refused*) continue ;; esac
+			if [ "$obs" != "$wobs" ]; then
+				wantbad=$((wantbad+1)); echo "WANT DISAGREE $name: ${tier%%:*} [$obs] want [$wobs]"
+			fi
+		done
+	fi
 	if [ -n "$ow$kf" ]; then
 		if [ -n "$ow" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcdisagree" != "$drd" ]; }; then
 			disagree=$da; ndisagree=$dn; rcdisagree=$drd
@@ -145,5 +160,5 @@ if [ "$rcdisagree" = 0 ]; then
 else
 	echo "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
 fi
-echo "oracle wrong $owrong known found $kfound stale rows $stale"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]
+echo "oracle wrong $owrong known found $kfound stale rows $stale want disagree $wantbad"
+[ "$wantbad" = 0 ] && [ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]

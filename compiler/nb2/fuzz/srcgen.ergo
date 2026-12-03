@@ -1,10 +1,12 @@
 import strings
 
-// SrcGenKinds names the four source-level generator templates targeting
-// "two views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC),
-// and compiler/nb2/emit.
+// SrcGenKinds names the source-level generator templates targeting "two
+// views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC), and
+// compiler/nb2/emit. A template whose program starts with a "// want: "
+// line is held to that value, its reference, instead of the Go route's
+// (rangeorder: Go leaves the order unspecified).
 func SrcGenKinds() []string {
-	[]string{"formut", "clomut", "failset", "aliasmut"}
+	[]string{"formut", "clomut", "failset", "aliasmut", "rangebound", "rangeorder"}
 }
 
 // SrcGen renders a deterministic standalone .ergo program for kind and seed,
@@ -19,6 +21,12 @@ func SrcGen(kind string, seed int) string {
 	}
 	if kind == "failset" {
 		return srcGenFailSet(&r, seed)
+	}
+	if kind == "rangebound" {
+		return srcGenRangeBound(&r, seed)
+	}
+	if kind == "rangeorder" {
+		return srcGenRangeOrder(&r, seed)
 	}
 	srcGenAliasMut(&r, seed)
 }
@@ -251,11 +259,11 @@ func srcGenAliasMut(r mut rng, seed int) string {
 		"}\n"
 }
 
-// SrcGenProducesDistinctValidTemplates verifies all four source-level templates
+// SrcGenProducesDistinctValidTemplates verifies all six source-level templates
 // produce deterministic, non-empty Main(argc int) string programs across 50 seeds.
 law SrcGenProducesDistinctValidTemplates() {
 	let kinds = SrcGenKinds()
-	if kinds.Len() != 4 {
+	if kinds.Len() != 6 {
 		return false
 	}
 	for kind in kinds {
@@ -274,4 +282,99 @@ law SrcGenProducesDistinctValidTemplates() {
 		}
 	}
 	true
+}
+
+// srcGenRangeBound is three to six ranges whose bodies change what a bound
+// was read from: the variable of an end or a start, both, the slice whose
+// length is the end, a field of a local or of a mut parameter, a call's
+// state, and an inner range's end written by itself. Go reads a range's
+// bounds once, before the first turn, so none of those writes changes a
+// turn count. Each loop breaks after 60 turns, so a lowering that re-reads
+// a bound gives a wrong count instead of running on.
+func srcGenRangeBound(r mut rng, seed int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("// srcgen rangebound seed=\(seed)\n")
+	b.WriteString("type Box { Lo int, N int }\n\n")
+	b.WriteString("type Counter { K int }\n\n")
+	b.WriteString("func walk(p mut Box, d int) int {\n\tlet mut c = 0\n\tfor i in p.Lo..p.N {\n\t\tp.N = p.N + d\n\t\tp.Lo = p.Lo + 1\n\t\tc = c + i + 1\n\t\tif c > 4000 {\n\t\t\tbreak\n\t\t}\n\t}\n\tc\n}\n\n")
+	b.WriteString("func lim(c mut Counter, m int) int {\n\tc.K = c.K + 1\n\tc.K * m\n}\n\n")
+	b.WriteString("func Main(argc int) string {\n\tlet mut out = \"\"\n")
+	let loops = 3 + nextN(r, 4)
+	for j in 0..loops {
+		let a = 1 + nextN(r, 12)
+		let d = 1 + nextN(r, 3)
+		let op = if nextN(r, 2) == 0 { "+" } else { "-" }
+		let t = "t\(j)"
+		b.WriteString("\tlet mut \(t) = 0\n")
+		let shape = nextN(r, 8)
+		if shape == 0 {
+			b.WriteString("\tlet mut e\(j) = \(a) + argc\n\tfor _ in 0..e\(j) {\n\t\te\(j) = e\(j) \(op) \(d)\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(e\(j)) \\(\(t))\"\n")
+		} else if shape == 1 {
+			b.WriteString("\tlet mut s\(j) = \(nextN(r, 5)) + argc\n\tfor i in s\(j)..\(a + 4) {\n\t\ts\(j) = s\(j) \(op) \(d)\n\t\t\(t) = \(t) + i\n\t\tif \(t) > 600 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(s\(j)) \\(\(t))\"\n")
+		} else if shape == 2 {
+			b.WriteString("\tlet mut lo\(j) = argc\n\tlet mut hi\(j) = \(a)\n\tfor i in lo\(j)..hi\(j) {\n\t\tlo\(j) = lo\(j) + \(d)\n\t\thi\(j) = hi\(j) \(op) 1\n\t\t\(t) = \(t) + i\n\t\tif \(t) > 600 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(lo\(j)) \\(hi\(j)) \\(\(t))\"\n")
+		} else if shape == 3 {
+			b.WriteString("\tlet mut xs\(j) = []int{}\n\tfor i in 0..\(a) + argc {\n\t\txs\(j) = xs\(j).Append(i)\n\t}\n\tfor i in 0..xs\(j).Len() {\n\t\txs\(j) = xs\(j).Append(i * \(d))\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(xs\(j).Len()) \\(\(t))\"\n")
+		} else if shape == 4 {
+			b.WriteString("\tlet mut p\(j) = Box{Lo: argc, N: \(a)}\n\t\(t) = walk(&p\(j), \(op)\(d))\n\tout = out + \" \\(p\(j).Lo) \\(p\(j).N) \\(\(t))\"\n")
+		} else if shape == 5 {
+			b.WriteString("\tlet mut c\(j) = Counter{K: argc}\n\tfor _ in 0..lim(&c\(j), \(1 + nextN(r, 4))) {\n\t\tc\(j).K = c\(j).K + \(d)\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(c\(j).K) \\(\(t))\"\n")
+		} else if shape == 6 {
+			let n = 1 + nextN(r, 5)
+			b.WriteString("\tlet mut n\(j) = \(n) + argc\n\tfor _ in 0..n\(j) {\n\t\tfor _ in 0..n\(j) {\n\t\t\tn\(j) = n\(j) \(op) \(d)\n\t\t\t\(t) = \(t) + 1\n\t\t\tif \(t) > 60 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(n\(j)) \\(\(t))\"\n")
+		} else {
+			b.WriteString("\tlet mut b\(j) = Box{Lo: 0, N: \(a) + argc}\n\tfor _ in b\(j).Lo..b\(j).N {\n\t\tb\(j).N = b\(j).N \(op) \(d)\n\t\tb\(j).Lo = b\(j).Lo + 1\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(b\(j).N) \\(\(t))\"\n")
+		}
+	}
+	b.WriteString("\tout\n}\n")
+	b.String()
+}
+
+// srcGenRangeOrder is a range whose one bound is a call that writes the
+// field the other bound reads. Ergo evaluates the bounds left to right
+// (design.md), once, before the first turn; Go leaves the order of the
+// field read against the call unspecified (gc reads the field last), so
+// the program's reference is its "// want: " line, the left-to-right
+// value this function computes, not the Go route.
+func srcGenRangeOrder(r mut rng, seed int) string {
+	let k0 = nextN(r, 6)
+	let a = 1 + nextN(r, 5)
+	let e = 4 + nextN(r, 12)
+	let form = nextN(r, 3)
+	let mut lo = k0
+	let mut hi = e
+	let mut startSrc = "st.K"
+	let mut endSrc = "lim(&st)"
+	if form == 1 {
+		lo = k0 * 2
+		startSrc = "st.K * 2"
+	} else if form == 2 {
+		lo = k0 + a
+		hi = k0 + a + e
+		startSrc = "lim2(&st)"
+		endSrc = "st.K + \(e)"
+	}
+	let mut first = -1
+	let mut sum = 0
+	for i in lo..hi {
+		if first < 0 {
+			first = i
+		}
+		sum = sum + i
+	}
+		"// want: \(first) \(sum) \(k0 + a)\n" +
+		"// srcgen rangeorder seed=\(seed)\n" +
+		"type Ctr { K int }\n\n" +
+		"func lim(c mut Ctr) int {\n\tc.K = c.K + \(a)\n\t\(e)\n}\n\n" +
+		"func lim2(c mut Ctr) int {\n\tc.K = c.K + \(a)\n\tc.K\n}\n\n" +
+		"func Main(argc int) string {\n" +
+		"\tlet mut st = Ctr{K: \(k0)}\n" +
+		"\tlet mut first = -1\n" +
+		"\tlet mut sum = 0\n" +
+		"\tfor i in \(startSrc)..\(endSrc) {\n" +
+		"\t\tif first < 0 {\n\t\t\tfirst = i\n\t\t}\n" +
+		"\t\tsum = sum + i\n" +
+		"\t}\n" +
+		"\t\"\\(first) \\(sum) \\(st.K)\"\n" +
+		"}\n"
 }

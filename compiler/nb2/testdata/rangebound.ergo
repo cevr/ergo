@@ -1,0 +1,127 @@
+// package prog
+import io
+
+// rangebound: a range's bounds are read once, before the first turn, as
+// Go's are: a body that writes the variable an end or a start was read
+// from, appends to the slice whose length is the end, writes the field of
+// a mut parameter the end was read from, or changes what an end's call
+// reads, changes no turn count; nor does reassigning a ranged slice.
+
+type Box { N int }
+
+type Counter { K int }
+
+func shrink(p mut Box) int {
+	let mut c = 0
+	for i in 0..p.N {
+		p.N = p.N - 2
+		c = c + i + 1
+	}
+	c
+}
+
+func lim(c mut Counter) int {
+	c.K = c.K + 1
+	c.K * 3
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let mut m = 5
+		let mut seen = 0
+		for _ in 0..m {
+			m = m - 1
+			seen = seen + 1
+		}
+		io.Stdout.Print("end var: \(m) \(seen)\n")
+		let mut up = 2
+		let mut grew = 0
+		for _ in 0..up {
+			up = up + 1
+			grew = grew + 1
+			if grew > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("end var up: \(up) \(grew)\n")
+		let mut st = 1
+		let mut acc = 0
+		for i in st..7 {
+			st = st + 3
+			acc = acc + i
+		}
+		io.Stdout.Print("start var: \(st) \(acc)\n")
+		let mut lo = 0
+		let mut hi = 4
+		let mut both = 0
+		for i in lo..hi {
+			lo = lo + 1
+			hi = hi - 1
+			both = both + i
+		}
+		io.Stdout.Print("both: \(lo) \(hi) \(both)\n")
+		let mut xs = []int{1, 2, 3}
+		for i in 0..xs.Len() {
+			xs = xs.Append(i * 10)
+			if xs.Len() > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("len end: \(xs.Len()) \(xs[3]) \(xs[5])\n")
+		let mut box = Box{N: 6}
+		let c = shrink(&box)
+		io.Stdout.Print("mut field: \(box.N) \(c)\n")
+		let mut own = Box{N: 4}
+		let mut turns = 0
+		for _ in 0..own.N {
+			own.N = own.N + 1
+			turns = turns + 1
+			if turns > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("local field: \(own.N) \(turns)\n")
+		let mut ctr = Counter{K: 0}
+		let mut calls = 0
+		for _ in 0..lim(&ctr) {
+			calls = calls + 1
+			ctr.K = ctr.K + 10
+			if calls > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("call end: \(ctr.K) \(calls)\n")
+		let mut ys = []int{4, 5, 6}
+		let mut sum = 0
+		for y in ys {
+			ys = []int{100}
+			sum = sum + y
+		}
+		io.Stdout.Print("slice: \(ys.Len()) \(sum)\n")
+		let mut zs = []int{1, 2}
+		let mut zt = 0
+		for i, z in zs {
+			zs = zs.Append(z + i)
+			zt = zt + z
+			if zs.Len() > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("slice append: \(zs.Len()) \(zt)\n")
+		let mut n = 3
+		let mut inner = 0
+		for _ in 0..n {
+			for _ in 0..n {
+				n = n + 1
+				inner = inner + 1
+				if inner > 50 {
+					break
+				}
+			}
+			if inner > 50 {
+				break
+			}
+		}
+		io.Stdout.Print("nested: \(n) \(inner)\n")
+	}
+}

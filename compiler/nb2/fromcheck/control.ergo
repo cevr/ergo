@@ -919,8 +919,12 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 			let t0 = optType(pb, fb, b.X)
 			let t1 = optType(pb, fb, b.Y)
 			let it = if t0 >= 0 { t0 } else if t1 >= 0 { t1 } else { mir.TInt }
-			lo = try exprTo(pb, fb, b.X, it)
-			hi = try exprTo(pb, fb, b.Y, it)
+			// Go evaluates a range's bounds once, before the first turn,
+			// left to right: each into its own temporary, so a body that
+			// writes the variable or field a bound was read from, or a
+			// bound's call that writes the start's, changes no turn count.
+			lo = boundOnce(fb, try exprTo(pb, fb, b.X, it))
+			hi = boundOnce(fb, try exprTo(pb, fb, b.Y, it))
 		}
 	case _:
 	}
@@ -974,6 +978,13 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
 	jump(fb, top)
 	label(fb, end)
+}
+
+// boundOnce is a copy of the range bound l, read once before the loop.
+func boundOnce(fb mut Fb, l int) int {
+	let c = newLocal(fb, fb.locals[l])
+	emit(fb, ins(mir.OMove, c, l, -1, -1))
+	c
 }
 
 // bindName binds the name n to a copy of l for one loop turn.
