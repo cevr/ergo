@@ -17,7 +17,13 @@ type GoArgClause struct {
 // GoArgClauses records source facts, not type-shape guesses (go1.27).
 // Keeping a resource transfers it to Go; it never borrows an Ergo owner.
 // New narrow exceptions require a per-function entry and a reason here.
-var GoArgClauses = sync.OnceValue(func() map[string]map[int]GoArgClause {
+var GoArgClauses = goArgClauses
+
+var goArgClausesCell lazy[map[string]map[int]GoArgClause]
+
+func goArgClauses() map[string]map[int]GoArgClause { return goArgClausesCell.get(goArgClausesTable) }
+
+func goArgClausesTable() map[string]map[int]GoArgClause {
 	return map[string]map[int]GoArgClause{
 		"bufio.NewReader":      {0: {false, "bufio/bufio.go: NewReaderSize stores rd in Reader.rd, and Reader has no Close"}},
 		"bufio.NewReaderSize":  {0: {false, "bufio/bufio.go: stores rd in Reader.rd; later reads call it"}},
@@ -48,7 +54,7 @@ var GoArgClauses = sync.OnceValue(func() map[string]map[int]GoArgClause {
 		"github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir": {0: {true, "runtime/v1/hostfs: calls f.ReadDir once and copies its entries; keeps no f"}},
 		"github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir": {0: {true, "runtime/v1/hostfs: calls f.Readdir once and copies its values; keeps no f"}},
 	}
-})
+}
 
 // GoWrite is a reviewed Go function or method that writes its slice
 // parameter Index (counted after the receiver) in place (GBX2;
@@ -63,7 +69,13 @@ type GoWrite struct {
 
 // GoWrites records source facts (go1.27): each function writes only its
 // slice argument's elements and keeps no reference to it.
-var GoWrites = sync.OnceValue(func() map[string]GoWrite {
+var GoWrites = goWrites
+
+var goWritesCell lazy[map[string]GoWrite]
+
+func goWrites() map[string]GoWrite { return goWritesCell.get(goWritesTable) }
+
+func goWritesTable() map[string]GoWrite {
 	return map[string]GoWrite{
 		"os.File.Read":          {0, "os/file.go: f.read(b) fills b[:n] through poll.FD.Read, keeps no reference"},
 		"os.File.ReadAt":        {0, "os/file.go: f.pread(b, off) fills b in a loop through poll.FD.Pread, keeps no reference"},
@@ -75,7 +87,7 @@ var GoWrites = sync.OnceValue(func() map[string]GoWrite {
 		"sort.Float64s":         {0, "sort/sort.go: slices.Sort(x)"},
 		"sort.Strings":          {0, "sort/sort.go: slices.Sort(x)"},
 	}
-})
+}
 
 // GoReadOnlyVars are the reviewed Go package variables of Go's standard
 // library that no Go code of their package writes after its init, each
@@ -83,7 +95,13 @@ var GoWrites = sync.OnceValue(func() map[string]GoWrite {
 // variables). A binding declares each as a read-only let; a pointer one is
 // never nil, so it is a go.Ref. No entry is of an interface type (os.Interrupt,
 // io.Discard): Ergo holds a Go interface value only through an operation.
-var GoReadOnlyVars = sync.OnceValue(func() map[string]string {
+var GoReadOnlyVars = goReadOnlyVars
+
+var goReadOnlyVarsCell lazy[map[string]string]
+
+func goReadOnlyVars() map[string]string { return goReadOnlyVarsCell.get(goReadOnlyVarsTable) }
+
+func goReadOnlyVarsTable() map[string]string {
 	return map[string]string{
 		"encoding/base64.StdEncoding":    "encoding/base64/base64.go: = NewEncoding(…) at init; the package never assigns it",
 		"encoding/base64.URLEncoding":    "encoding/base64/base64.go: = NewEncoding(…) at init; the package never assigns it",
@@ -94,22 +112,40 @@ var GoReadOnlyVars = sync.OnceValue(func() map[string]string {
 		"time.Local":                     "time/zoneinfo.go: = &localLoc; the package never assigns it (it fills localLoc lazily, behind a sync.Once)",
 		"os.Args":                        "os/proc.go: set once by the runtime's init (runtime_args); the package never assigns it",
 	}
-})
+}
 
 // GoConcurrentTypes are the reviewed Go types of Go's standard library
 // whose memory-only methods (gofacts.Effects) are safe for concurrent use,
 // each with its source reason (go1.27; GB-RACE, docs/spec/interop.md, Go
 // values by address 8). A go.Ref to a Go type with a memory-only method
 // and no entry here is confined to the task that holds it.
-var GoConcurrentTypes = sync.OnceValue(func() map[string]string {
+var GoConcurrentTypes = goConcurrentTypes
+
+var goConcurrentTypesCell lazy[map[string]string]
+
+func goConcurrentTypes() map[string]string { return goConcurrentTypesCell.get(goConcurrentTypesTable) }
+
+func goConcurrentTypesTable() map[string]string {
 	return map[string]string{
 		"sync/atomic.Bool":  "sync/atomic/type.go: each method is one atomic operation on the value's word",
 		"sync/atomic.Int64": "sync/atomic/type.go: each method is one atomic operation on the value's word",
 	}
-})
+}
 
 // GoArgLent reports a reviewed, reasoned resource lend, never a default.
 func GoArgLent(target string, index int) bool {
 	c := GoArgClauses()[target][index]
 	return c.Lent && c.Reason != ""
+}
+
+type lazy[T any] struct {
+	once sync.Once
+	v    T
+}
+
+func (l *lazy[T]) get(build func() T) T {
+	// A table built on its first read, never in an initializer: the
+	// linker keeps it only in a binary whose code reads it.
+	l.once.Do(func() { l.v = build() })
+	return l.v
 }
