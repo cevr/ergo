@@ -24,6 +24,9 @@ internal/lawledger/testdata/runners.txt merge=ergo-lines
 internal/stage0/check/testdata/provenance-manifest.txt merge=ergo-lines
 std/std-red.txt merge=ergo-lines
 compiler/nb2/testdata/agree-programs.txt merge=ergo-lines
+# std's native rows: a row per line, so two lanes that add rows merge.
+std/native.externs merge=ergo-lines
+std/native.laws merge=ergo-lines
 # atlas's command list (scripts/atlascmds): one line per command, so two
 # branches that each add a command merge to a list of both; the next
 # `ergo task gen` puts it back in name order.

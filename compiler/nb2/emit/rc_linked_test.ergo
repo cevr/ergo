@@ -894,9 +894,10 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 }
 
 // EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit proves NB2-EMIT-CORE/found-rc-1:
-// LinkedRC refuses a program with a type that holds itself by value using the
-// form's layout message before any RC emission (preventing stack overflow in
-// rcEmitDupAt / rcEmitDropAt / rcContainsUnion).
+// LinkedRC refuses a program with a type that holds itself before any RC
+// emission (preventing stack overflow in rcEmitDupAt / rcEmitDropAt /
+// rcContainsUnion). mir.Seal boxes the cycle's edge, so the refusal is the
+// boxed edge's (op "box") until its cell is emitted.
 test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 	let rt = nativert.PrebuiltLinuxAmd64()
 	// 1. Recursive union: List = Nil | Cons{head string, tail List} (receq/reclist shape)
@@ -948,8 +949,8 @@ test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 		why1 = n.Why
 		[]byte{}
 	}
-	assert op1 == "layout"
-	assert strings.Contains(why1, "holds itself by value")
+	assert op1 == "box"
+	assert strings.Contains(why1, "mir.Boxed")
 	// 2. Direct self-holding record: Box{s string, next Box}
 	let mut t2 = mir.NewTable()
 	let boxTy = mir.Reserve(&t2, "test.Box")
@@ -983,6 +984,6 @@ test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 		why2 = n.Why
 		[]byte{}
 	}
-	assert op2 == "layout"
-	assert strings.Contains(why2, "holds itself by value")
+	assert op2 == "box"
+	assert strings.Contains(why2, "mir.Boxed")
 }

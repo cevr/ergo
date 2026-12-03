@@ -1,0 +1,28 @@
+// A deliberate defect whose payload is a union value (wf10 NB2-FRONT-CORE
+// r6): the report writes the union's type, whatever variant it holds, as
+// the Go route's rt.Text does, "(PKG.Stop) 0x…". The corpus observes the
+// defect, not its text.
+
+import task
+
+type Halt { Code int }
+
+type Quit {}
+
+type Stop = Halt | Quit
+
+func stop(n int) Stop {
+	if n > 0 { Halt{Code: n} } else { Quit }
+}
+
+func check(n int) int defects {
+	if n < 3 {
+		return n
+	}
+	die stop(n)
+}
+
+func Main(argc int) int {
+	let t = task.Go() { check(argc) + check(argc+5) }
+	t.Wait()
+}
