@@ -344,6 +344,15 @@ int64_t ergo_queue_cap(void *h);
    at out, three int64s. */
 void *ergo_timeline_new(int64_t sec, int64_t nsec);
 void ergo_timeline_read(int64_t *out, void *h);
+
+/* ergo_mapped.c: std/fs's Mapped (touched for CORE: handles from rows). */
+void *ergo_mapped_new(const uint8_t *p, int64_t n);
+ErgoStr ergo_mapped_text(void *h);
+int64_t ergo_mapped_size(void *h);
+ErgoStr ergo_mapped_physical_path(void *h);
+void ergo_mapped_close(void *h);
+ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
+void ergo_mapped_drop_payload(void *h);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
@@ -377,7 +386,8 @@ void ergo_call_closure1(void *clo, const void *arg, void *out);
 /* std/tasks on the single-task runtime (ergo_task.c): a member runs
    inline where Go starts it. A Set (FailFast; kind 0) keeps its first
    member failure (of descriptor fail): go is 0 run, 1 Closed; wait writes
-   the pair (int, E) at out: 0, or 1 and the failure at e_off. transform
+   the pair (int, E) at out: 0 and E's words zero, or 1 and the failure
+   at e_off. transform
    writes (int, []B, E) at out: 0 and the slice at s_off, or f's failure
    tag and the failure (fail_size bytes) at e_off. A failure is kept as
    E: when E is a union (poff, its payload offset, >= 0) its tag is byte
@@ -390,7 +400,8 @@ void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);
 void ergo_set_drop_payload(void *h);
 /* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
-   exit writes (int, E) at out: 0 done, or 1 and the failure at e_off;
+   exit writes (int, E) at out: 0 done (E's words zero), or 1 and the
+   failure at e_off;
    value moves the value (of descriptor t) out. */
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);

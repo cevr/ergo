@@ -1,0 +1,32 @@
+// capbundle: a task body whose type needs a capability (tasks.Transform
+// under a row R bound to Base): a function value that needs nothing and
+// one that reads Base, passed on by spread, and a literal that needs
+// nothing passed straight to Transform (R bound to no capability). The
+// instance passes R's bundle; each body takes its capabilities its own
+// way.
+import tasks
+
+type Base {
+	Get(k int) int,
+}
+
+type Mem { n int } implements Base
+
+func Get(m Mem, k int) int { m.n + k }
+
+func spread(f own func(x int) string needs Base) []string needs Base {
+	tasks.Transform([]int{1, 2, 3}, 2, f)
+}
+
+func viaBase(k int) string needs Base {
+	let a = spread(func(x int) string { "n\(x)" })
+	let b = spread(func(x int) string { "g\(Base.Get(x))" })
+	let d = tasks.Transform([]int{6}, 1, func(x int) string { "e\(x)" })
+	"\(a[0]) \(a[2]) \(b[1]) \(d[0]) \(Base.Get(k))"
+}
+
+func Main(argc int) string {
+	with context { Base: Mem{n: argc + 4} } {
+		viaBase(7) + "\n"
+	}
+}

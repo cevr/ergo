@@ -17,4 +17,3 @@
 # known-found.txt. Any other failure of a listed program counts, and a tier a
 # row names that does not fail (agrees, is refused, or the program is gone)
 # makes the row stale: both fail the run (scripts/agreejudge judges them).
-taskheap rcnative crash exit 139 -- task.Wait's counted body dups the failure payload before it tests the status; on success the payload words are unwritten (calls: units/NB2-EMIT-CORE/found-taskheap-rc-native-crash.md)
