@@ -405,10 +405,7 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S104 missing in neg methods seed 1: p.ergo 3:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
 2026-11-30 silent miss: S104 missing in neg methods seed 2: p.ergo 2:13+6: S104 []int has no field Append; the function Append on its type is reached only by a call xs.Append(…)
-2026-11-30 silent miss: S104 missing in neg methods seed 5: p.ergo 10:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
-2026-11-30 silent miss: S104 missing in neg methods seed 6: p.ergo 12:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
 
 # == S108 (a message no literal template writes): 4 sites; smallest program, neg blocks seed 3:
 #   extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
@@ -1387,8 +1384,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 33: p.ergo 2:2+4: S108 an index does not see through a pointer: write (*p)[i]
-2026-11-30 silent miss: S108 missing in neg expressions seed 50: p.ergo 9:2+4: S108 an index does not see through a pointer: write (*p)[i]
 
 # == S108 expr.go:1693 "cannot index %s": 2 sites; smallest program, neg expressions seed 25:
 #   func fq5(b bool) int {

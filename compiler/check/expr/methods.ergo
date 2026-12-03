@@ -183,6 +183,12 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 	// prelude (sameHead reads which).
 	let bk = store.KindOfType(*s, base)
 	let unnamed = bk == store.KSlice || bk == store.KMap || bk == store.KBasic
+	if unnamed && store.KindOfType(*s, infer.Unmarked(*s, xt)) == store.KPointer {
+		// The language's operations take the value, never a borrow of it
+		// (expr.go selector: builtinFunc of the pointer is none): a mut
+		// []int parameter has no Len; (*xs).Len() reads it.
+		return option.None
+	}
 	if owner == -1 {
 		let mut i = fnNamed(*s, k, name)
 		for i >= 0 {

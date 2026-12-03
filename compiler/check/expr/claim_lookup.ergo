@@ -318,6 +318,53 @@ func sameNamedHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TK
 	false
 }
 
+// definedPreludeDiag is the message for name on a defined type whose
+// underlying type has the prelude operation name (D-D8, expr.go selector:
+// the first parameter's type is x's type exactly, so Ints reaches Len only
+// after assignment to its []int), mut or not; none otherwise. Its fresh
+// name is raw, else raw2, … as Go's freshName picks: a name written
+// before x in its function counts as bound (the Go checker reads its
+// scope).
+func definedPreludeDiag(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string, x dense.ID[syntax.Node]) option.Option[string] {
+	let base = infer.ReceiverBase(*s, xt)
+	let bk = store.KindOfType(*s, base)
+	if bk != store.KNamed && bk != store.KInstance || isOpType(*s, k, base) {
+		return option.None
+	}
+	let u = underType(s, k, k.facts, base)
+	let uk = store.KindOfType(*s, u)
+	if u == base || uk != store.KSlice && uk != store.KMap && uk != store.KBasic || !isSome(methodOf(s, k, t, u, name)) {
+		return option.None
+	}
+	let p = k.Parsed[t.file]
+	let mut raw = "raw"
+	let mut suffix = 2
+	let from = if t.fn >= 0 && k.Fns[t.fn].File == t.file { syntax.NodePos(p, k.Fns[t.fn].Decl) } else { 0 }
+	for boundBefore(p, raw, from, syntax.NodePos(p, x)) {
+		raw = "raw\(suffix)"
+		suffix = suffix + 1
+	}
+	let ut = typeText(*s, k, *t, u)
+	let xs = nodeText(p, x)
+	option.Some{Value: "\(typeText(*s, k, *t, xt)) has no field or method \(name); the prelude function \(name) is on \(ut) exactly; a defined type reaches it after assignment: let \(raw) \(ut) = \(xs); then \(raw).\(name)(…)"}
+}
+
+// firstDiag is a when it is some, else b.
+func firstDiag(a option.Option[string], b option.Option[string]) option.Option[string] { if isSome(a) { a } else { b } }
+
+// boundBefore is whether an identifier name is written in p from from
+// up to pos.
+func boundBefore(p syntax.Parsed, name string, from int, pos int) bool {
+	let tr = p.Tree
+	for j in 0..syntax.NumNodes(tr) {
+		let n = syntax.NodeAt(tr, j)
+		if syntax.KindOf(tr, n) == syntax.KIdent && syntax.NodePos(p, n) >= from && syntax.NodePos(p, n) < pos && nodeText(p, n) == name {
+			return true
+		}
+	}
+	false
+}
+
 func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
 	let base = infer.ReceiverBase(s, xt)
 	let bk = store.KindOfType(s, base)

@@ -1967,6 +1967,11 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				// A read has no value for a missing key (types.md, Loops
 				// 5; expr.go index): m.Get(k) returns an Option.
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a Map read may miss; write m.Get(k), which returns an Option"})
+			} else if store.KindOfType(*s, infer.Unmarked(*s, a.Value)) == store.KPointer {
+				// An index never sees through a borrow (expr.go index: Go
+				// indexes through a pointer to an array only, and Ergo has
+				// no arrays): xs[0] of a mut []int is (*xs)[0].
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "an index does not see through a pointer: write (*p)[i]"})
 			}
 		case option.None:
 			out = instanceValue(s, k, t, x, ie)

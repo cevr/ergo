@@ -1292,3 +1292,43 @@ law ReexportedCapabilityCallsAreRecorded(n int) {
 	}
 	r.Diagnostics.Len() == 0 && same
 }
+
+// MutParameterUsesAreGos: a mut parameter is a borrow, and the uses the Go
+// checker refuses through one are refused with its codes: the language's
+// operations take the value (xs.Len() of a mut []int, S104), an index
+// never sees through it (xs[0], S108), and a defined type reaches a
+// prelude operation only after assignment (Ints.Len(), mut or not,
+// S104, its text naming a fresh raw); a record's field and function, and the value's operations and
+// index after *xs, stay accepted.
+law MutParameterUsesAreGos(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"func Len[T](xs []T) int { 0 }\n\nfunc Size(s string) int { 0 }\n",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type C { n int }\n\ntype Ints []int\n\nfunc Get(c C) int { c.n }\n\nfunc ok1(c mut C) int { c.n + c.Get() + \(n % 7) }\n\nfunc ok2(xs mut []int, s mut string) int { (*xs).Len() + (*xs)[0] + (*s).Size() }\n\nfunc bad1(xs mut []int) int { xs.Len() }\n\nfunc bad2(xs mut []int) int { xs[0] }\n\nfunc bad3(s mut string) int { s.Size() }\n\nfunc bad4(xs mut Ints) int { xs.Len() + xs[0] }\n\nfunc bad5(xs Ints) int {\n\tlet raw = 1\n\txs.Len() + raw\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Code) \(dg.Message)\n"
+	}
+	got == "11:S104 mut []int has no field or method Len\n13:S108 an index does not see through a pointer: write (*p)[i]\n15:S104 mut string has no field or method Size\n17:S104 mut Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Len(…)\n17:S108 an index does not see through a pointer: write (*p)[i]\n21:S104 Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw2 []int = xs; then raw2.Len(…)\n"
+}
