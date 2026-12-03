@@ -1,6 +1,6 @@
 #!/bin/sh
 # nb2agree.sh OUT: the oracle for nb2's interpreter. Builds compiler/nb2/cmd/nb2
-# and the Go route's corpus binary with the tree's bin/ergo, runs every program
+# and the Go route's corpus binary with the tree's bin/ergo (or NB2AGREE_ERGO), runs every program
 # of the corpus on the Go route and compares its observation, whole values, with
 # the interpreter's (OUT/corpus/NAME.nb2) and with the native executable's
 # (OUT/corpus/NAME.native, compiler/nb2/emit's, run under a 1 GiB memory
@@ -212,12 +212,13 @@ if [ -z "$fold_only" ]; then
 	mkdir -p "$out/res" "$out/run"
 	printf '%s\n' "$shards" >"$out/shards"
 	nb2=${NB2AGREE_NB2:-$out/nb2}
+	ergo=${NB2AGREE_ERGO:-$root/bin/ergo}
 	# The builds print their output's path: to stderr, so OUT changes no line of stdout.
-	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
+	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
 	"$nb2" corpus -o "$c" -std "$root/std" -manifest "$@"
 	(
 		set +e
-		"$root/bin/ergo" build -o "$out/goroute.bin" "$c/goroute" >&2
+		"$ergo" build -o "$out/goroute.bin" "$c/goroute" >&2
 		echo $? >"$out/goroute.status"
 	) &
 	i=0

@@ -2,36 +2,50 @@
   "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the law ShardsSplitTheList and by testdata/agreefold.sh CASE on a three-program list.",
   "commands": {
     "agreefold-split": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "split"
     ],
     "agreefold-missing": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "missing"
     ],
     "agreefold-truncated": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "truncated"
     ],
     "agreefold-listed": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "listed"
     ],
     "agreefold-once": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "once"
     ],
     "agreefold-died": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "died"
     ],
     "agreefold-jobs": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
       "sh",
       "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
       "jobs"

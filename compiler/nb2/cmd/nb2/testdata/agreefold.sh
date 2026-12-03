@@ -2,7 +2,8 @@
 # agreefold.sh CASE: compiler/nb2/nb2agree.sh's split and fold on a
 # three-program list (no generated programs) in a scratch folder; the
 # killers of testdata/mutants.json's nb2agree rows. Exit 0 when the case
-# holds. NB2AGREE_NB2 names an nb2 already built (else it is built once).
+# holds. NB2AGREE_NB2 names an nb2 already built (else it is built once);
+# NB2AGREE_ERGO the ergo that builds (default bin/ergo; the ledger's {bin:ergo}).
 #   split      1 and 3 jobs print the same bytes, every program counted
 #   missing    a result file removed: the fold fails naming the program
 #   truncated  a result without its count line: the fold fails
@@ -20,7 +21,7 @@ printf '%s\n' arith=compiler/nb2/emit/testdata/arith.ergo backslash=compiler/nb2
 	eprint=compiler/nb2/testdata/eprint.ergo >"$t/list.txt"
 export NB2AGREE_LIST="$t/list.txt" NB2AGREE_ONLY_LIST=1
 if [ -z "${NB2AGREE_NB2:-}" ]; then
-	(cd compiler && "$root/bin/ergo" build -o "$t/nb2" ./nb2/cmd/nb2) >/dev/null
+	(cd compiler && "${NB2AGREE_ERGO:-$root/bin/ergo}" build -o "$t/nb2" ./nb2/cmd/nb2) >/dev/null
 	export NB2AGREE_NB2="$t/nb2"
 fi
 fail() {
