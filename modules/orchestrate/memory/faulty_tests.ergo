@@ -22,11 +22,12 @@ func innerUnchanged(inner Store, wantSnap orchestrate.State, wantEvents []orches
 // store's snapshot and event log untouched whenever Execute faults,
 // and exercises both fault-free and injected-fault paths across writes and reads.
 law ServiceHandlesFaultyStoreCleanly() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 45, Shrinks: 100, MaxDraws: 2048, MaxRejected: 50}
+	let cfg = gen.Config{Seed: uint64(1), Cases: 120, Shrinks: 100, MaxDraws: 2048, MaxRejected: 50}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let inner = New()
 		let faulty = testing.Faulty[orchestrate.Store](inner)
-		let svc = orchestrate.NewService(faulty, time.NewManual(0))
+		let _ = Projected(orchestrate.NewService(inner, time.NewManual(0)), NewGit(), "repo")
+		let svc = orchestrate.WithCaller(orchestrate.WithGit(orchestrate.NewService(faulty, time.NewManual(0)), Origin(NewGit(), "/work/repo", "git@example.com:repo.git")), "/work/repo", false)
 		let mut writeFault = false
 		let mut readFault = false
 		let snap0 = inner.Snapshot() catch {
@@ -39,6 +40,7 @@ law ServiceHandlesFaultyStoreCleanly() {
 		}
 		let execFaults0 = faulty.Execute.Faults().Len()
 		let unitFaults0 = faulty.Unit.Faults().Len()
+		let projectFaults0 = faulty.Projects.Faults().Len()
 		let mut openFailed = false
 		let opened = svc.UnitOpen(orchestrate.UnitOpenInput{
 			CommandID: orchestrate.CommandID("f-open-1"),
@@ -61,7 +63,7 @@ law ServiceHandlesFaultyStoreCleanly() {
 				gen.Draws.Show("write-fault", "UnitOpen Execute fault mutated inner store")
 				return false
 			}
-		} else if faulty.Unit.Faults().Len() > unitFaults0 {
+		} else if faulty.Unit.Faults().Len() > unitFaults0 || faulty.Projects.Faults().Len() > projectFaults0 {
 			readFault = true
 			if !openFailed {
 				gen.Draws.Show("read-fault", "UnitOpen follow-up Unit fault did not fail")
@@ -72,15 +74,16 @@ law ServiceHandlesFaultyStoreCleanly() {
 				gen.Draws.Show("happy-open", "UnitOpen failed without injected fault")
 				return false
 			}
-			let after1 = inner.Events(1) catch {
+			let base = evs0.Len()
+			let after1 = inner.Events(base + 1) catch {
 			case orchestrate.StoreFailed:
 				return false
 			}
-			let after2 = inner.Events(2) catch {
+			let after2 = inner.Events(base + 2) catch {
 			case orchestrate.StoreFailed:
 				return false
 			}
-			if after1.Len() != 3 || after1[0].Seq != 2 || after2.Len() != 2 || after2[0].Seq != 3 {
+			if after1.Len() != 3 || after1[0].Seq != base+2 || after2.Len() != 2 || after2[0].Seq != base+3 {
 				gen.Draws.Show("events-cursor", "Events(fromSeq) was not strictly exclusive")
 				return false
 			}
@@ -107,7 +110,7 @@ law ServiceHandlesFaultyStoreCleanly() {
 				gen.Draws.Show("state-fault", "UnitState StoreFailed did not propagate")
 				return false
 			}
-		} else if stateStoreFailed || (stateMissing && !writeFault) {
+		} else if stateStoreFailed || (stateMissing && !openFailed) {
 			return false
 		}
 		sometimes writeFault

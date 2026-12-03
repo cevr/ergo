@@ -235,6 +235,8 @@ type QueueItem {
 	Meta json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project the entry belongs to; absent in entries written before schema 11.
+	Repo json.Optional[string],
 }
 
 // QuestionOpen is an unanswered question currently proceeding on its default assumption.
@@ -302,6 +304,8 @@ type Question {
 	Meta json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project the question belongs to; absent in questions written before schema 11.
+	Repo json.Optional[string],
 }
 
 // State is the complete pure projection folded from the orchestrate event log.
@@ -331,6 +335,9 @@ type State {
 	Reviews            Map[ThingRef, Review],
 	Closes             Map[ThingRef, Closed],
 	Lanes              Map[LaneKey, Lane],
+	Projects           Map[string, Project],
+	Documents          Map[DocKey, []DocRevision],
+	LandQueue          Map[QueuedHeadKey, QueuedHead],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -361,5 +368,8 @@ func EmptyState() State {
 		Reviews:            Map[ThingRef, Review]{},
 		Closes:             Map[ThingRef, Closed]{},
 		Lanes:              Map[LaneKey, Lane]{},
+		Projects:           Map[string, Project]{},
+		Documents:          Map[DocKey, []DocRevision]{},
+		LandQueue:          Map[QueuedHeadKey, QueuedHead]{},
 	}
 }

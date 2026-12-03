@@ -4,11 +4,11 @@ import option
 import time
 
 // Git is a git model for laws: each commit's parents and patch id, and each branch's tip, in one checkout.
-type Git { Parents Map[string, []string], Patches Map[string, string], Tips Map[string, string] } implements orchestrate.Git
+type Git { Parents Map[string, []string], Patches Map[string, string], Tips Map[string, string], Origins Map[string, string] } implements orchestrate.Git
 
 // NewGit is an empty model: no commits, no branches.
 func NewGit() Git {
-	Git{Parents: Map[string, []string]{}, Patches: Map[string, string]{}, Tips: Map[string, string]{}}
+	Git{Parents: Map[string, []string]{}, Patches: Map[string, string]{}, Tips: Map[string, string]{}, Origins: Map[string, string]{}}
 }
 
 // Commit is g with commit id on parents, carrying patch.
@@ -89,7 +89,7 @@ func Contains(g Git, _ string, branch string, head string) orchestrate.Containme
 law ReconcileObservesForeignLands(codes []int) {
 	let store = New()
 	let mut g = Point(Commit(NewGit(), "base", []string{}, "p-base"), "main", "base")
-	let svc = orchestrate.WithGit(orchestrate.NewService(store, time.NewManual(1795737600)), g)
+	let svc = Projected(orchestrate.NewService(store, time.NewManual(1795737600)), g, "repo")
 	let mut tip = "base"
 	let mut want = Map[string, option.Option[string]]{}
 	for i, c in codes {
@@ -130,7 +130,7 @@ law ReconcileObservesForeignLands(codes []int) {
 		}
 	}
 	g = Point(g, "main", tip)
-	let live = orchestrate.WithGit(svc, g)
+	let live = orchestrate.WithGit(svc, Origin(g, "/work/repo", "git@example.com:repo.git"))
 	let input = orchestrate.ReconcileInput{Actor: "reconcile", Repo: "repo", Run: "rc", Checkout: json.Absent, Branch: json.Absent}
 	let _ = live.Reconcile(input) catch { case _: return false }
 	let seq = (store.Events(0) catch { case _: return false }).Len()
@@ -160,4 +160,26 @@ law ReconcileObservesForeignLands(codes []int) {
 	let again = live.Reconcile(input) catch { case _: return false }
 	let seq2 = (store.Events(0) catch { case _: return false }).Len()
 	seq2 == seq && again.Landed.Len() == 0
+}
+
+// Origin is g with checkout's origin remote at url.
+func Origin(g Git, checkout string, url string) Git {
+	Git{..g, Origins: g.Origins.Put(checkout, url)}
+}
+
+// Remote is checkout's origin as Origin set it.
+func Remote(g Git, checkout string) option.Option[string] fails orchestrate.GitFailed {
+	g.Origins.Get(checkout)
+}
+
+// Projected is s answering from checkout /work/<key> of g, whose origin is example.com/<key>, recorded as project key: every call that names no project is key's.
+func Projected(s orchestrate.Service, g Git, key string) orchestrate.Service {
+	let dir = "/work/" + key
+	let remote = "git@example.com:" + key + ".git"
+	let svc = orchestrate.WithCaller(orchestrate.WithGit(s, Origin(g, dir, remote)), dir, false)
+	let _ = svc.ProjectSet(orchestrate.ProjectSetInput{CommandID: orchestrate.CommandID("project-" + key), Actor: "root", Key: key, Remote: json.Present[string]{remote}, Host: json.Absent, Path: json.Absent}) catch {
+	case _:
+		orchestrate.Project{Key: key, Remote: "", Paths: []orchestrate.ProjectPath{}}
+	}
+	svc
 }
