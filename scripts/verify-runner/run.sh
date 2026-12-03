@@ -10,7 +10,7 @@
 #
 # Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
 # shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
-# the hash's scripts/verify-runner/steps.txt, else bin/steps.txt) in its own systemd scope with the step's memory
+# bin/steps.txt, which trigger.sh installs, else the hash's scripts/verify-runner/steps.txt) in its own systemd scope with the step's memory
 # bound and timeout, tracked files restored before each. A step line "@tests PKG TIMEOUT MEMORY" becomes one step per
 # test of PKG ("PKG:TestName"), run from the test binary SCRATCH/tests/<pkg>.test that an earlier step builds. A step
 # line "@when PATHS NAME TIMEOUT MEMORY COMMAND" runs only when a file under one of PATHS (comma-separated) changed
@@ -150,7 +150,8 @@ run_hash() {
 	s=$(date +%s)
 	{ git clone -q --shared --no-checkout "$M" "$SRC" && git -C "$SRC" checkout -q --detach "$H"; } > "$O/logs/00-checkout.log" 2>&1
 	record checkout $? $(( $(date +%s) - s )) || { finish; return; }
-	[ -n "$STEPS" ] || { STEPS="$SRC/scripts/verify-runner/steps.txt"; [ -f "$STEPS" ] || STEPS="$V/bin/steps.txt"; }
+	# The installed list (trigger.sh puts the hash's own there, or --from REV's) rules; a box with none takes the hash's.
+	[ -n "$STEPS" ] || { STEPS="$V/bin/steps.txt"; [ -f "$STEPS" ] || STEPS="$SRC/scripts/verify-runner/steps.txt"; }
 	VOIDS="$(dirname "$STEPS")/void.txt"; [ -f "$VOIDS" ] || VOIDS="$V/bin/void.txt"
 	echo "steps $STEPS voids $VOIDS" >> "$O/host.txt"
 	i=0
