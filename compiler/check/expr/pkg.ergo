@@ -105,7 +105,7 @@ type ParseName { File int, Name dense.ID[syntax.Node], T dense.ID[store.TKey] }
 // Rec is a record of the package: its name, bracket parameters and fields;
 // or, Op set, an operation type with its operations as fields, each of
 // its signature's type (S3d3).
-type Rec { Name string, Params []string, Fields []Field, Op bool, Derived bool }
+type Rec { Name string, Params []string, Fields []Field, Op bool, Derived bool, Provider bool }
 
 // Pkg is what typing a package reads.
 type Pkg {
@@ -336,7 +336,7 @@ func closerNames(parsed []syntax.Parsed) []string {
 	out
 }
 
-func derivedTypeNames(p syntax.Parsed) []string {
+func derivedTypeNames(p syntax.Parsed, providers bool) []string {
 	let mut out = []string{}
 	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
 	case syntax.File as root:
@@ -344,7 +344,7 @@ func derivedTypeNames(p syntax.Parsed) []string {
 			let dn = syntax.Item(p.Tree, root.Decls, i)
 			if syntax.KindOf(p.Tree, dn) == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, dn)
-				if td.Derive != dense.NoID[syntax.Node]() {
+				if td.Derive != dense.NoID[syntax.Node]() && (!providers || providerPlan(p, dense.Unpack(td.Derive))) {
 					out = out.Append(types.NameText(p, td.Name))
 				}
 			}
@@ -352,6 +352,27 @@ func derivedTypeNames(p syntax.Parsed) []string {
 	case _:
 	}
 	out
+}
+
+// providerPlan is whether the derive e is a Provider plan
+// (derive Provider(Of[S](), …), patterns.md, Provider plans).
+func providerPlan(p syntax.Parsed, d option.Option[dense.ID[syntax.Node]]) bool {
+	let e = match d {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	match syntax.ViewOf(p.Tree, e) {
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent {
+			let j = syntax.TokStartingAt(p, syntax.NodePos(p, ce.Fun))
+			return j >= 0 && syntax.TokText(p, j) == "Provider"
+		}
+		false
+	case _:
+		false
+	}
 }
 
 // opTypes is recs with p's operation types that have no bracket
@@ -388,7 +409,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 							}
 						}
 						if any {
-							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true, Derived: false})
+							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true, Derived: false, Provider: false})
 						}
 					case _:
 					}
@@ -604,10 +625,11 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		if p.Failed {
 			continue
 		}
-		let derived = derivedTypeNames(p)
+		let derived = derivedTypeNames(p, false)
+		let providers = derivedTypeNames(p, true)
 		for r in types.Records(p, prelude) {
 			let env = types.NewEnv(*s, parsed, p, r.Params, kinds, ext, foreign, deps)
-			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false, Derived: slices.Contains(derived, r.Name)})
+			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false, Derived: slices.Contains(derived, r.Name), Provider: slices.Contains(providers, r.Name)})
 		}
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}

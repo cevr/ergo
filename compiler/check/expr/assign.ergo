@@ -2044,6 +2044,46 @@ func derivedImport(s store.Store, k Pkg, imp int, name string) bool {
 	false
 }
 
+// derivedProvider is whether the head h of an indexed call names a
+// derived provider (type Faulty[S] derive Provider(…)), of the package or
+// of an import: Faulty[S](inner) wraps inner (derivedProviderCall).
+func derivedProvider(s store.Store, k Pkg, t Typer, h dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let p = k.Parsed[t.file]
+	if syntax.KindOf(tr, h) == syntax.KIdent {
+		for r in k.Recs {
+			if r.Name == types.NameText(p, h) {
+				return r.Provider
+			}
+		}
+		return false
+	}
+	if syntax.KindOf(tr, h) != syntax.KSelectorExpr {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, syntax.SelectorExprOf(tr, h).Sel)) {
+	case bind.Imported as im:
+		let imp = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(s)
+		if imp < 0 || imp >= paths.Len() || imp >= k.Ifaces.Len() || int(im.Ref.Decl) >= k.Ifaces[imp].Decls.Len() {
+			return false
+		}
+		let di = depOf(k, paths[imp])
+		if di < 0 {
+			return false
+		}
+		let name = k.Ifaces[imp].Decls[int(im.Ref.Decl)].Name
+		for r in k.Deps[di].K.Recs {
+			if r.Name == name {
+				return r.Provider
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
 // derivedLocal is whether the package's type name is a derived type
 // (Faulty[S](inner) in std/testing builds a derived provider).
 func derivedLocal(k Pkg, name string) bool {

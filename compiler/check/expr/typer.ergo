@@ -2653,3 +2653,26 @@ func directiveDiag(path string, dir string) string {
 	}
 	"\(t.LookupDiags[0].Code) \(t.LookupDiags[0].Message)"
 }
+
+// DerivedProviderWrapsAreTyped: a derived provider's instance called on its
+// inner provider (testing.Faulty[faultStore](inner), std/testing's laws) is
+// a value of that instance, as the Go checker's conversion to a wrapping
+// provider types it (operators.go).
+law DerivedProviderWrapsAreTyped(n int) {
+	let src = "type Of[T] {}\n\ntype Op[A, F] {}\n\ntype NoArgs {}\n\ntype Store {\n\tCount() int,\n}\n\ntype W[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f(n int) int {\n\tlet w = W[Store](n + \(n % 5))\n\tlet _ = w\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.KindOf(tr, syntax.CallExprOf(tr, x).Fun) == syntax.KIndexExpr && entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			typed = typed + 1
+		}
+	}
+	typed == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}

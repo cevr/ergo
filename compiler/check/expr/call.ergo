@@ -241,6 +241,17 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return some(rt)
 		}
 	}
+	// A derived provider's instance called on its inner provider
+	// (testing.Faulty[S](inner)) is a value of that instance, as the Go
+	// checker's conversion to a wrapping provider (operators.go): the
+	// argument is typed on its own.
+	if indexed && n == 1 && c.Trailing == dense.NoID[syntax.Node]() && !c.TrailingFunc && derivedProvider(*s, k, *t, fun) {
+		let pt = types.Resolve(s, envOf(*s, k, *t), unparen(tr, c.Fun))
+		if !isInvalidT(*s, pt) {
+			expr(s, k, t, syntax.Item(tr, c.Args, 0), Free)
+			return some(pt)
+		}
+	}
 	// The callee: a function of the package, or of an import (pkg.F).
 	let callee = if syntax.KindOf(tr, fun) == syntax.KIdent {
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
