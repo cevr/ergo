@@ -702,6 +702,18 @@
       "killers": [
         "compiler/objfmt:law:OneDescriptorPerType"
       ]
+    },
+    {
+      "name": "objfmt-elf-rejects-unaligned-shoff",
+      "origin": "wf10 NB2-LINK r16",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeElfSections",
+      "from": "\t\tif sType != ShtNobits && sType != ShtNull {\n\t\t\tif !spanFitsFile(sOff, sSize, fileLen) || (sSize > uint64(0) && sOff < uint64(64)) {\n\t\t\t\treturn elfFail(\"ELF section data out of bounds\", uint32(base+24))\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tif sType != ShtNobits && sType != ShtNull {\n\t\t\tif !spanFitsFile(sOff, sSize, fileLen) || (sSize > uint64(0) && sOff < uint64(64)) {\n\t\t\t\treturn elfFail(\"ELF section data out of bounds\", uint32(base+24))\n\t\t\t}\n\t\t\tif sAlign > uint64(1) && sSize > uint64(0) && (sOff%sAlign) != uint64(0) {\n\t\t\t\treturn elfFail(\"ELF section offset violates sh_addralign\", uint32(base+24))\n\t\t\t}\n\t\t}\n",
+      "rule": "DecodeELF64 must accept relocatable sections whose sh_offset is not a multiple of sh_addralign (ELF constrains sh_addr, not sh_offset).",
+      "killers": [
+        "compiler/objfmt:DecodeAndLinkUnalignedElfSectionOffset"
+      ]
     }
   ]
 }
