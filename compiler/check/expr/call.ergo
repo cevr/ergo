@@ -296,6 +296,8 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
 				if i >= 0 { aliasTarget(s, k, t, option.Some[Fn]{Value: k.Fns[i]}) } else if derivesParse(k, *t, fun) { parseFn(k, d.At) } else { option.None }
 			}
+		case bind.Outside:
+			preludeFn(s, k, t, fun)
 		case _:
 			option.None
 		}
