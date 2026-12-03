@@ -43,9 +43,6 @@ type Opt[K] { n uint32 }
 // an id plus one fits an Opt.
 let limit = uint32(0xffffffff)
 
-// full is the defect of a store that holds as many rows as ids exist.
-let full = "dense: a store holds at most 4294967295 rows"
-
 // OptOf is the Opt that holds id.
 func OptOf[K](id ID[K]) Opt[K] { Opt[K]{n: id.n + uint32(1)} }
 
@@ -79,13 +76,10 @@ law OptRoundTrips(xs []int, k int) {
 // Index is the position of id's row: 0 for the first row put.
 func Index[K](id ID[K]) int { int(id.n) }
 
-// next is the id of a store that holds n rows already.
-func next[K](n int) ID[K] {
-	if n >= int(limit) {
-		Unreachable(full)
-	}
-	ID[K]{n: uint32(n)}
-}
+// next is the id of a store that holds n rows already. A store of limit
+// rows is full: n + 1 does not fit uint32, a conversion defect (the last
+// value, limit, is the absent Opt's).
+func next[K](n int) ID[K] { ID[K]{n: uint32(n+1) - 1} }
 
 // Table is an append-only store of rows of T. Its field is unexported,
 // so only New and the operations make and change one; change it through
@@ -136,7 +130,7 @@ type Capacity {}
 type Room { count int }
 
 func Reserve(n int) Room fails Capacity {
-	if uint64(n) > uint64(limit) {
+	if n < 0 || n > int(limit) {
 		return Capacity
 	}
 	Room{count: n}
@@ -171,10 +165,9 @@ func Put[T](t mut Table[T], v T) ID[T] {
 	let grows = room(t.rows) == n
 	// A table's room is at most one per id (WithCap, and the regrowth
 	// below), so a store with room left is not full: only a Put that grows
-	// the table checks (SL2b).
-	if grows && n >= int(limit) {
-		Unreachable(full)
-	}
+	// the table checks for the last id (SL2b), and the table is unchanged
+	// when it faults.
+	let id = ID[T]{n: if grows { uint32(n+1) - 1 } else { uint32(n) }}
 	t.rows = t.rows.Append(v)
 	if grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {
 		// Room past one per id is cut back to it. And only rows of no size
@@ -187,7 +180,7 @@ func Put[T](t mut Table[T], v T) ID[T] {
 		all = slices.AppendAll(all, t.rows)
 		t.rows = all
 	}
-	ID[T]{n: uint32(n)}
+	id
 }
 
 // PutThenAt: At reads what Put appended, and Len counts it.
@@ -342,11 +335,9 @@ law IDsAreDense(xs []int) {
 func Rows[T](t Table[T]) []T { t.rows }
 
 // IDOf is the id of position i of t. A position outside 0..Len(t) is a
-// defect.
+// defect: the index defect of its row.
 func IDOf[T](t Table[T], i int) ID[T] {
-	if i < 0 || i >= t.rows.Len() {
-		Unreachable("dense: IDOf of a position outside the table")
-	}
+	let _ = t.rows[i]
 	ID[T]{n: uint32(i)}
 }
 
@@ -390,13 +381,23 @@ law NextThenOf(xs []int) {
 func Total[K](c Count[K]) int { int(c.n) }
 
 // IDAt is the id Next made at position i of c: for i in 0..Total(c). A
-// position outside it is a defect. With it, rows whose fields all live in
-// Cols need no Table: a Table of a type with no fields still keeps a slice.
-func IDAt[K](c Count[K], i int) ID[K] {
-	if i < 0 || i >= int(c.n) {
-		Unreachable("dense: IDAt of a position outside the count")
+// negative position, or one past uint32, is a conversion defect; one past
+// Total(c) is an id no column holds: In reports false of it, and Of of it
+// is a defect. With it, rows whose fields all live in Cols need no Table:
+// a Table of a type with no fields still keeps a slice.
+func IDAt[K](c Count[K], i int) ID[K] { ID[K]{n: uint32(i)} }
+
+// IDAtPastTheEndIsNoRow: an id IDAt makes past Total names no row of a
+// column the count's ids fill: In is false of it.
+law IDAtPastTheEndIsNoRow(k int, m int) {
+	let n = (k%32 + 32) % 32
+	let mut c = NewCount[int]()
+	let mut col = NewCol[int, int]()
+	for i in 0..n {
+		let _ = c.Next()
+		col.Push(i)
 	}
-	ID[K]{n: uint32(i)}
+	!In(col, IDAt(c, n+(m%8+8)%8))
 }
 
 // IDAtIsNext: IDAt of each position is the id Next made there.
@@ -509,11 +510,10 @@ func PutList[E](p mut Pool[E], xs []E) Run[E] {
 	if xs.Len() == 0 {
 		return Run[E]{start: uint32(start), n: uint32(0)}
 	}
-	if start+xs.Len() >= int(limit) {
-		Unreachable(full)
-	}
+	// A pool of limit items is full: the end's id does not fit uint32.
+	let end = uint32(start+xs.Len()+1) - 1
 	p.items = slices.AppendAll(p.items, xs)
-	Run[E]{start: uint32(start), n: uint32(xs.Len())}
+	Run[E]{start: end - uint32(xs.Len()), n: uint32(xs.Len())}
 }
 
 // EmptyRunsKeepTheirPlace: an empty list's run starts at the pool's end,

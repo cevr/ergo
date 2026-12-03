@@ -31,7 +31,7 @@ func sum256(b []byte) [32]byte {
 	}
 	let bitLen = uint64(n) * uint64(8)
 	for i in 0..8 {
-		m = m.Append(byte(bitLen >> uint64(56-8*i)))
+		m = m.Append(byte((bitLen >> uint64(56-8*i)) & uint64(0xff)))
 	}
 	let mut h = []uint32{uint32(0x6A09E667), uint32(0xBB67AE85), uint32(0x3C6EF372), uint32(0xA54FF53A), uint32(0x510E527F), uint32(0x9B05688C), uint32(0x1F83D9AB), uint32(0x5BE0CD19)}
 	let mut w = [64]uint32{}
@@ -79,9 +79,9 @@ func sum256(b []byte) [32]byte {
 	let mut out = [32]byte{}
 	for i in 0..8 {
 		out[4*i] = byte(h[i] >> uint32(24))
-		out[4*i+1] = byte(h[i] >> uint32(16))
-		out[4*i+2] = byte(h[i] >> uint32(8))
-		out[4*i+3] = byte(h[i])
+		out[4*i+1] = byte((h[i] >> uint32(16)) & uint32(0xff))
+		out[4*i+2] = byte((h[i] >> uint32(8)) & uint32(0xff))
+		out[4*i+3] = byte(h[i] & uint32(0xff))
 	}
 	out
 }

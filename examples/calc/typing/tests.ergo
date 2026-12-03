@@ -1,6 +1,7 @@
 // The checker's tests. The law Sound runs under ergo test, over
 // ast.Samples, whose Gen half these tests hold to its type.
 
+import bits
 import calc/ast
 import calc/syntax
 import rand
@@ -41,7 +42,7 @@ test MismatchesNameTheOperand {
 // Gen is well-typed at the type it is asked for, so half of the samples
 // the law Sound sees reach the evaluator.
 test GenIsWellTyped(seed int) {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		for _ in 0..5 {
 			let t = ast.AnyType()
 			assert try Check(ast.Gen(5, t, ast.Top)) == t

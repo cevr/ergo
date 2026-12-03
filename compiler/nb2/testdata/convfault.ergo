@@ -1,0 +1,7 @@
+// convfault is the oracle program of a narrowing conversion that faults
+// (types.md, Conversions 5): 256 does not fit uint8, and every route
+// stops with the same defect line, the conversion's position in it.
+func Main(argc int) string {
+	let n = argc + 255
+	"\(uint8(n))\n"
+}

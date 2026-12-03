@@ -1,3 +1,5 @@
+import bits
+
 // Arm64Asm emits AAPCS64 little-endian machine code with label fixups and
 // relocations; it keeps Emitter. X16 and X17 (IP0, IP1) are its own
 // scratch: a form whose operand is out of an instruction's reach goes
@@ -179,7 +181,7 @@ func a64Mem(a mut Arm64Asm, op string, rt uint8, base uint8, disp int, width int
 		a.a64Put(a64Imm(f, rt, base, disp, size))
 		return
 	}
-	a.a64MoveImm(A64X16, uint64(disp))
+	a.a64MoveImm(A64X16, bits.Unsigned64(int64(disp)))
 	let f = if store { A64StrReg } else if sx { A64LdrsReg } else { A64LdrReg }
 	a.a64Put(A64Inst{Form: f, Rd: rt, Rn: base, Rm: A64X16, Ra: uint8(0), Imm: 0, Imm2: size, Cond: uint8(0)})
 }
@@ -214,7 +216,7 @@ func a64AddConst(a mut Arm64Asm, dst uint8, src uint8, v int) {
 		a.a64Put(a64Imm(if neg { A64SubImm } else { A64AddImm }, dst, src, m/4096, 1))
 		return
 	}
-	a.a64MoveImm(A64X16, uint64(v))
+	a.a64MoveImm(A64X16, bits.Unsigned64(int64(v)))
 	a.a64Put(a64I(A64AddExt, dst, src, A64X16))
 }
 
@@ -258,7 +260,7 @@ func ArithImm(a mut Arm64Asm, op int, dst uint8, imm int) {
 		a.a64AddConst(dst, dst, imm)
 	} else if op == ArithSub {
 		if imm == -9223372036854775807-1 {
-			a.a64MoveImm(A64X16, uint64(imm))
+			a.a64MoveImm(A64X16, bits.Unsigned64(int64(imm)))
 			a.a64Put(a64I(A64SubExt, dst, dst, A64X16))
 			return
 		}
@@ -354,7 +356,7 @@ func CompareImm(a mut Arm64Asm, lhs uint8, imm int) {
 		a.a64Put(a64Imm(A64AddsImm, A64Xzr, lhs, -imm, 0))
 		return
 	}
-	a.a64MoveImm(A64X16, uint64(imm))
+	a.a64MoveImm(A64X16, bits.Unsigned64(int64(imm)))
 	a.a64Put(a64I(A64SubsReg, A64Xzr, lhs, A64X16))
 }
 

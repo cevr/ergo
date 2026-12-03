@@ -127,6 +127,10 @@ let OConst = uint8(1)
 let OMove = uint8(2)
 let OBin = uint8(3)
 let OUn = uint8(4)
+// OConv D A: D is A converted to D's type. B 1 marks an integer
+// conversion the checker left unproven: a value outside D's type is the
+// defect S, the value's decimal, then Strs[K] (types.md, Conversions 5);
+// B -1 converts with no check.
 let OConv = uint8(5)
 // OZero D: D holds the zero value (SSA form: a local read before any
 // assignment).

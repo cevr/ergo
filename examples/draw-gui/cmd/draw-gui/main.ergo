@@ -14,6 +14,7 @@
 // This binary is the only place that chooses the providers: the host's
 // files for the pictures, a seeded generator for gen.
 
+import bits
 import actor
 import github.com/cevr/ergo/examples/drawgui/canvas
 import github.com/cevr/ergo/examples/drawgui/files
@@ -56,7 +57,7 @@ func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin 
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "draw-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seedFlag.Get(v)))) } {
 			io.Stdout.Print(canvas.Generate(n))
 		}
 	case "play":

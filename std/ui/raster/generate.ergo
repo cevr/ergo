@@ -1,10 +1,11 @@
 // Seeded scenes for the laws: fills, rounded rectangles, borders, glyph
 // runs and images, at fractional places, under nested clips.
 
+import bits
 import rand
 import ui/scene
 
-func rng(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed)) }
+func rng(seed int) rand.SplitMix64 { rand.SplitMix(bits.Unsigned64(int64(seed))) }
 
 // coord is a place from a pixel before 0 to a pixel past n, in quarters.
 func coord(r mut rand.SplitMix64, n int) float32 { float32(r.IntN((n+2)*4)-4) / 4 }

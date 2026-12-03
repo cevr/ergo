@@ -1,3 +1,4 @@
+import bits
 import slices
 import strings
 import twig/resolve
@@ -83,7 +84,7 @@ func Run(p resolve.Program) Report {
 // int expression, and fails with a division by zero where the model
 // divides by zero.
 law ArithmeticAgreesWithModel(seed int) {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		for _ in 0..20 {
 			let e = genInt(5)
 			let call = syntax.ExprStmt{X: syntax.Call{Fn: syntax.Name{Id: "print", At: nowhere}, Args: []syntax.Expr{e}, At: nowhere}, At: nowhere}

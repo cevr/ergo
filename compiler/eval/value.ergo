@@ -1221,6 +1221,26 @@ func ConvertVal(tp TypePool, arena mut ValArena, targetType uint32, v Val) (Val,
 	(UnitVal(), "cannot convert \(DescribeVal(tp, *arena, v)) to \(tp.Name[int(targetType)])")
 }
 
+// convFault is the defect of the checked conversion of the integer v to
+// the integer type target, or "" when v is a value of target (types.md,
+// Conversions 5).
+func convFault(tp TypePool, target uint32, v Val) string {
+	let (w, signed) = IntBitWidth(tp, target)
+	let s = Int64FromBits(v.Data)
+	let fits = if v.Tag == TagInt && s < 0 {
+		signed && (w == uint8(64) || s >= 0-(1<<(int(w)-1)))
+	} else if signed {
+		v.Data <= if w == uint8(64) { uint64(0x7fffffffffffffff) } else { uint64((1 << (int(w) - 1)) - 1) }
+	} else {
+		w == uint8(64) || v.Data < uint64(1)<<uint64(w)
+	}
+	if fits {
+		return ""
+	}
+	let text = if v.Tag == TagInt { strconv.FormatInt(s, 10) } else { strconv.FormatUint(v.Data, 10) }
+	"conversion: \(text) does not fit \(tp.Name[int(target)])"
+}
+
 law WrapIntBitsMatchesBitWidths(x uint64) {
 	let w8 = WrapIntBits(x, uint8(8), true)
 	let u8 = WrapIntBits(x, uint8(8), false)

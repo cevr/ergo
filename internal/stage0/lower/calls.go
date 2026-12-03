@@ -35,14 +35,22 @@ func (fc *funcCtx) call(x *syntax.CallExpr) operand {
 		if len(x.Args) != 1 {
 			ice(x, "a conversion with %d arguments", len(x.Args))
 		}
-		arg := fc.value(x.Args[0])
 		target := fc.goType(c.Type)
+		if cv, ok := fc.l.info.Values[x.Args[0]]; ok && c.Bits {
+			// A same-width sign change of a constant: the constant its bits
+			// read (Go refuses uint32(-1)).
+			return operand{val: target + "(" + bitsConst(cv, c.Type).ExactString() + ")"}
+		}
+		arg := fc.value(x.Args[0])
 		from := fc.typeOf(x.Args[0])
 		if isString(c.Type) && isInteger(from) {
 			arg = "rune(" + arg + ")" // Go's string(int) is a rune conversion; vet asks for it spelled out
 		}
 		if helper := floatToInteger(from, c.Type); helper != "" {
 			return operand{val: fc.l.rt() + "." + helper + "(" + float64Of(from, arg) + ")"}
+		}
+		if !c.Bits && fc.l.narrows(x.Args[0], c.Type) {
+			return operand{val: fc.l.rt() + ".Narrow[" + target + ", " + fc.goType(from) + "](" + arg + ", " + strconv.Quote(fc.l.nodeText(x.Fun)) + ", " + strconv.Quote(fc.l.siteText(x)) + ")"}
 		}
 		return operand{val: target + "(" + arg + ")"}
 	case check.CallLen:
