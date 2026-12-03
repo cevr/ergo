@@ -870,6 +870,14 @@ func validateFoldkitSnapshot(snapshot string) (map[string]any, error) {
 	}
 	delete(actualPaths, "manifest.json")
 	delete(actualPaths, "NOTICE")
+	// Ergo keeps port provenance for examples/ under ports/ (EX-NEUTRAL,
+	// verified by scripts/examples checkPorts); it is not part of the
+	// upstream Foldkit snapshot pinned by manifest.json.
+	for relative := range actualPaths {
+		if strings.HasPrefix(relative, "ports/") {
+			delete(actualPaths, relative)
+		}
+	}
 	if missing, extra := setDifference(expectedPaths, actualPaths), setDifference(actualPaths, expectedPaths); len(missing) > 0 || len(extra) > 0 {
 		return nil, fmt.Errorf("snapshot file set mismatch; missing=%s, extra=%s", firstSorted(missing, 4), firstSorted(extra, 4))
 	}

@@ -1,5 +1,12 @@
 {
   "about": "The mutant ledger of internal/sizes: edits of the size receipt and its budget check that some internal/sizes test must kill. Run it with go run ./scripts/mutants ./internal/sizes (docs/tooling.md, \"Mutant ledger\"). Seeded by binsize BS0.",
+  "commands": {
+    "sizes": [
+      "sh",
+      "-c",
+      "cd {root} && go run ./internal/sizes/cmd/sizes"
+    ]
+  },
   "mutants": [
     {
       "name": "bs0-compare-off",
@@ -49,8 +56,8 @@
       "name": "bs8-fact-names-variant",
       "origin": "wf10 binsize BS8",
       "file": "internal/sizes/budgets.json",
-      "from": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
-      "to": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisterMachine|RegisteredGraph|VariantOf)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
+      "to": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisterMachine|RegisteredGraph|VariantOf)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
       "rule": "binsize BS8: the registry facts forbid the reference lowering's start-up registration, not the lazy variant read of a generic flat union's ErgoVariant.",
       "killers": [
         "internal/sizes:TestRegistryFactsForbidTheRegistryOnly"
@@ -60,8 +67,8 @@
       "name": "bs8-fact-misses-register",
       "origin": "wf10 binsize BS8",
       "file": "internal/sizes/budgets.json",
-      "from": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
-      "to": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
+      "to": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^net/\",",
       "rule": "binsize BS7, BS8: an actor fixture that links the registry lowering's RegisterMachine breaks its fact.",
       "killers": [
         "internal/sizes:TestRegistryFactsForbidTheRegistryOnly"
@@ -98,6 +105,50 @@
       "rule": "A raise's owner names its symbols, not only a byte count (SIZE-HELLO).",
       "killers": [
         "internal/sizes:TestBudgetRaiseNamesItsBytes"
+      ]
+    },
+    {
+      "name": "unused-csv-fact-retired-path",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/budgets.json",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1/csv\\\\.\",",
+      "to": "\"^ergo\\\\.local/prototype/runtime/v1/csv\\\\.\",",
+      "rule": "A forbid pattern names this module's path (go.mod), not a retired one that matches nothing: here the unused fixture's csv fact.",
+      "killers": [
+        "internal/sizes:TestForbidPatternsNameThisModule"
+      ]
+    },
+    {
+      "name": "deploys-registry-fact-retired-path",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/budgets.json",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^github\\\\.com/cevr/ergo/runtime/v1/process\\\\.\"",
+      "to": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\",\n        \"^github\\\\.com/cevr/ergo/runtime/v1/process\\\\.\"",
+      "rule": "A forbid pattern names this module's path (go.mod), not a retired one that matches nothing: here the deploys fixture's registry fact.",
+      "killers": [
+        "internal/sizes:TestForbidPatternsNameThisModule"
+      ]
+    },
+    {
+      "name": "pure-starts-a-child",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/testdata/pure/main.ergo",
+      "from": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
+      "to": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nimport process\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console | Ambient {\n\tlet c = process.Child(process.NewSpec(\"pure\"))\n\tlet _ = c.Play(process.Unlimited, process.Script{Cleanups: 0, Waits: 0s, Steps: 0, End: process.Gives{Value: 0}}, NewLiveScheduler())\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
+      "rule": "Only a program that starts a child process links std process's leaf (runtime/v1/process: its wrapper, worker and os/exec); pure's fact catches the leaf linked (pure, not hello: the unused fixture must equal hello byte for byte, a check the sizes command makes first). Its other side, the leaf's init back in runtime/v1, is runtime's bs1-core-init (TestCoreHasNoInitRoots).",
+      "killers": [
+        "command:sizes"
+      ]
+    },
+    {
+      "name": "pure-watches-a-signal",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/testdata/pure/main.ergo",
+      "from": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
+      "to": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nimport signal\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console | Ambient {\n\tlet w = signal.Watch([]signal.Stop{signal.Interrupt})\n\tw.Unwatch()\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
+      "rule": "Only a program that watches a signal (std signal) or reads keys (std term) links the leaf runtime/v1/signal and os/signal's init; pure's fact catches the leaf linked. Its other side, os/signal back in the core, is runtime's hs-core-imports-os-signal (TestCoreHasNoInitRoots).",
+      "killers": [
+        "command:sizes"
       ]
     }
   ]

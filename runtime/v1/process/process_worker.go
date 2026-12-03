@@ -1,14 +1,15 @@
 //go:build linux || darwin || dragonfly || freebsd || netbsd || openbsd
 
-package v1
+package process
 
 import (
 	"bufio"
-	"fmt"
+	"errors"
 	"os"
 	"strings"
 
 	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 const processWorkerFlag = "-ergo.runtime.process-worker"
@@ -57,12 +58,12 @@ type procWireReport struct {
 }
 
 func decodeWireEnvelope(text string) (procWireEnvelope, error) {
-	c, err := JSONOpen(text, 0, 0)
+	c, err := v1.JSONOpen(text, 0, 0)
 	if err != nil {
 		return procWireEnvelope{}, err
 	}
 	if !c.BeginObject() {
-		return procWireEnvelope{}, fmt.Errorf("expected object")
+		return procWireEnvelope{}, errors.New("expected object")
 	}
 	var env procWireEnvelope
 	for c.More() {
@@ -79,19 +80,19 @@ func decodeWireEnvelope(text string) (procWireEnvelope, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireEnvelope{}, fmt.Errorf("invalid field in envelope")
+			return procWireEnvelope{}, errors.New("invalid field in envelope")
 		}
 	}
 	c.End()
-	if err := JSONSettle(c); err != nil {
+	if err := v1.JSONSettle(c); err != nil {
 		return procWireEnvelope{}, err
 	}
 	return env, nil
 }
 
-func decodeWireLimits(c *Cursor) (procWireLimits, error) {
+func decodeWireLimits(c *v1.Cursor) (procWireLimits, error) {
 	if !c.BeginObject() {
-		return procWireLimits{}, fmt.Errorf("expected limits object")
+		return procWireLimits{}, errors.New("expected limits object")
 	}
 	var out procWireLimits
 	for c.More() {
@@ -106,16 +107,16 @@ func decodeWireLimits(c *Cursor) (procWireLimits, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireLimits{}, fmt.Errorf("invalid limits field")
+			return procWireLimits{}, errors.New("invalid limits field")
 		}
 	}
 	c.End()
 	return out, nil
 }
 
-func decodeWireEnd(c *Cursor) (procWireEnd, error) {
+func decodeWireEnd(c *v1.Cursor) (procWireEnd, error) {
 	if !c.BeginObject() {
-		return procWireEnd{}, fmt.Errorf("expected end object")
+		return procWireEnd{}, errors.New("expected end object")
 	}
 	var out procWireEnd
 	for c.More() {
@@ -132,16 +133,16 @@ func decodeWireEnd(c *Cursor) (procWireEnd, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireEnd{}, fmt.Errorf("invalid end field")
+			return procWireEnd{}, errors.New("invalid end field")
 		}
 	}
 	c.End()
 	return out, nil
 }
 
-func decodeWireScript(c *Cursor) (procWireScript, error) {
+func decodeWireScript(c *v1.Cursor) (procWireScript, error) {
 	if !c.BeginObject() {
-		return procWireScript{}, fmt.Errorf("expected script object")
+		return procWireScript{}, errors.New("expected script object")
 	}
 	var out procWireScript
 	for c.More() {
@@ -162,7 +163,7 @@ func decodeWireScript(c *Cursor) (procWireScript, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireScript{}, fmt.Errorf("invalid script field")
+			return procWireScript{}, errors.New("invalid script field")
 		}
 	}
 	c.End()
@@ -170,12 +171,12 @@ func decodeWireScript(c *Cursor) (procWireScript, error) {
 }
 
 func decodeWirePlay(text string) (procWirePlay, error) {
-	c, err := JSONOpen(text, 0, 0)
+	c, err := v1.JSONOpen(text, 0, 0)
 	if err != nil {
 		return procWirePlay{}, err
 	}
 	if !c.BeginObject() {
-		return procWirePlay{}, fmt.Errorf("expected play object")
+		return procWirePlay{}, errors.New("expected play object")
 	}
 	var out procWirePlay
 	for c.More() {
@@ -198,11 +199,11 @@ func decodeWirePlay(text string) (procWirePlay, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWirePlay{}, fmt.Errorf("invalid play field")
+			return procWirePlay{}, errors.New("invalid play field")
 		}
 	}
 	c.End()
-	if err := JSONSettle(c); err != nil {
+	if err := v1.JSONSettle(c); err != nil {
 		return procWirePlay{}, err
 	}
 	return out, nil
@@ -211,13 +212,13 @@ func decodeWirePlay(text string) (procWirePlay, error) {
 func encodeWireEnvelope(env procWireEnvelope) string {
 	var b []byte
 	b = append(b, `{"tag":`...)
-	b = JSONAppendString(b, env.Tag)
+	b = v1.JSONAppendString(b, env.Tag)
 	b = append(b, `,"id":`...)
-	b = JSONAppendString(b, env.ID)
+	b = v1.JSONAppendString(b, env.ID)
 	b = append(b, `,"rpc":`...)
-	b = JSONAppendString(b, env.RPC)
+	b = v1.JSONAppendString(b, env.RPC)
 	b = append(b, `,"payload":`...)
-	b = JSONAppendString(b, env.Payload)
+	b = v1.JSONAppendString(b, env.Payload)
 	b = append(b, '}')
 	return string(b)
 }
@@ -225,7 +226,7 @@ func encodeWireEnvelope(env procWireEnvelope) string {
 func encodeWireWait(nanos int64) string {
 	var b []byte
 	b = append(b, `{"nanos":`...)
-	b = JSONAppendInt(b, nanos)
+	b = v1.JSONAppendInt(b, nanos)
 	b = append(b, '}')
 	return string(b)
 }
@@ -233,19 +234,19 @@ func encodeWireWait(nanos int64) string {
 func encodeWireReport(r procWireReport) string {
 	var b []byte
 	b = append(b, `{"kind":`...)
-	b = JSONAppendString(b, r.Kind)
+	b = v1.JSONAppendString(b, r.Kind)
 	b = append(b, `,"value":`...)
-	b = JSONAppendInt(b, int64(r.Value))
+	b = v1.JSONAppendInt(b, int64(r.Value))
 	b = append(b, `,"code":`...)
-	b = JSONAppendInt(b, int64(r.Code))
+	b = v1.JSONAppendInt(b, int64(r.Code))
 	b = append(b, `,"text":`...)
-	b = JSONAppendString(b, r.Text)
+	b = v1.JSONAppendString(b, r.Text)
 	b = append(b, `,"limitNanos":`...)
-	b = JSONAppendInt(b, r.LimitNanos)
+	b = v1.JSONAppendInt(b, r.LimitNanos)
 	b = append(b, `,"limitSteps":`...)
-	b = JSONAppendInt(b, int64(r.LimitSteps))
+	b = v1.JSONAppendInt(b, int64(r.LimitSteps))
 	b = append(b, `,"cleaned":`...)
-	b = JSONAppendInt(b, int64(r.Cleaned))
+	b = v1.JSONAppendInt(b, int64(r.Cleaned))
 	b = append(b, '}')
 	return string(b)
 }

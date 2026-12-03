@@ -8,6 +8,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 
 // Dep is an imported package as typing reads it: its import path, its
 // bound store (whose interface the importer's binding read, frozen) and
@@ -20,17 +21,21 @@ type Dep { Path string, S store.Store, K Pkg }
 // let types are not read yet has them typed (WithLetTypes), each as its
 // own package types it, so k reads conf.Total.
 func WithDeps(k Pkg, deps []Dep) Pkg {
-	let mut out = []Dep{}
-	for d in deps {
-		if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
-			let mut ds = d.S
-			let dk = WithLetTypes(&ds, d.K)
-			out = out.Append(Dep{Path: d.Path, S: ds, K: dk})
-		} else {
-			out = out.Append(d)
-		}
+	// A Transform, not appends to a let mut: a Dep entering a mut root
+	// is copied (types.md, Bindings 2), so each importer held a whole
+	// copy of every package it reads (checker memory, WithReachDeps).
+	Pkg{..k, Deps: slices.Transform(deps, func(d Dep) Dep { withLets(d) })}
+}
+
+// withLets is d with its let types read (WithLetTypes) when a whole dep
+// declares lets not typed yet, else d itself.
+func withLets(d Dep) Dep {
+	if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
+		let mut ds = d.S
+		let dk = WithLetTypes(&ds, d.K)
+		return Dep{Path: d.Path, S: ds, K: dk}
 	}
-	Pkg{..k, Deps: out}
+	d
 }
 
 // WithReachDeps is k with more, the packages its imports read and it does
@@ -39,17 +44,21 @@ func WithDeps(k Pkg, deps []Dep) Pkg {
 // fields and functions there. Their lets are not typed for k: k names
 // none of them.
 func WithReachDeps(k Pkg, more []Dep) Pkg {
-	let mut out = k.Deps
-	for d in more {
-		let mut has = false
-		for e in out {
-			has = has || e.Path == d.Path
+	// The new ones by index and then a Transform, not appends of each Dep
+	// to a let mut, which copied every reached package (its Pkg and
+	// store) once per importer: checkdump -program reached its memory
+	// bound in ClonePkg under WithReachDeps.
+	let mut keep = []int{}
+	for i, d in more {
+		let mut has = depOf(k, d.Path) >= 0
+		for j in keep {
+			has = has || more[j].Path == d.Path
 		}
 		if !has {
-			out = out.Append(d)
+			keep = keep.Append(i)
 		}
 	}
-	Pkg{..k, Deps: out}
+	Pkg{..k, Deps: k.Deps.Concat(slices.Transform(keep, func(i int) Dep { more[i] }))}
 }
 
 // whole is whether k still holds its syntax and uses, as Load made it:
