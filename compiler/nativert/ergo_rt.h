@@ -353,6 +353,7 @@ ErgoStr ergo_mapped_physical_path(void *h);
 void ergo_mapped_close(void *h);
 ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
 void ergo_mapped_drop_payload(void *h);
+void *ergo_mapped_of(const uint8_t *p, int64_t n, int64_t dev, int64_t ino, const uint8_t *pp, int64_t pn);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);

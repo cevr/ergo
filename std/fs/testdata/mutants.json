@@ -2,6 +2,19 @@
   "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
   "mutants": [
     {
+      "name": "fs-bounded-size-before-kind",
+      "origin": "wf10 NB2-FRONT-CORE r6 FSMapBounded native row",
+      "file": "std/fs/fs.ergo",
+      "decl": "boundedOf",
+      "from": "\tif (mode & 0xF000) != 0x8000 {\n\t\tfail NotRegular{Path: path}\n\t}\n\tif size > limit {\n\t\tfail TooLarge{Path: path, Size: size, Limit: limit}\n\t}\n",
+      "to": "\tif size > limit {\n\t\tfail TooLarge{Path: path, Size: size, Limit: limit}\n\t}\n\tif (mode & 0xF000) != 0x8000 {\n\t\tfail NotRegular{Path: path}\n\t}\n",
+      "rule": "mapBoundedHost checks a file's kind before its size, as FSMapBounded does: a directory over the limit is NotRegular, not TooLarge (law MapBoundedAgreesWithGo at /, limit 0; nb2agree's mapbounded).",
+      "killers": [
+        "std/fs:law:MapBoundedAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "ldf-isdir-true-for-files",
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "std/fs/trees.ergo",

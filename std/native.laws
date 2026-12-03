@@ -10,6 +10,8 @@
 # native.externs to exactly one row here.
 strconv.FormatInt	strconv.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSMapFile	fs.MapFileAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSMapBounded	fs.MapBoundedAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSSameAs	fs.MapBoundedAgreesWithGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -222,3 +224,6 @@ github.com/cevr/ergo/runtime/v1.Mapped.Size	fs.MapTextSizesItsText	ergo_mapped_s
 github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	fs.MapTextSizesItsText	ergo_mapped_physical_path
 github.com/cevr/ergo/runtime/v1.Mapped.Close	fs.MapTextSizesItsText	ergo_mapped_close
 github.com/cevr/ergo/runtime/v1.FSClone	fs.MapTextIsText	ergo_mapped_clone
+github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	fs.MapBoundedAgreesWithGo	ergo_fs_open_bounded
+github.com/cevr/ergo/runtime/v1.FSHostMappedOf	fs.MapBoundedAgreesWithGo	ergo_mapped_of
+github.com/cevr/ergo/runtime/v1.FSHostMappedID	fs.MapBoundedAgreesWithGo	ergo_mapped_id

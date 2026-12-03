@@ -954,6 +954,93 @@ law MapFileAgreesWithGo(k int) {
 	true
 }
 
+// mapBoundedHost is hostMapBounded over the host primitives, for a backend
+// with no mapping of its own (native.externs): the file at path is opened
+// once and described by its open descriptor (rawOpenBounded), so the file
+// checked is the file read, and the Mapped keeps its identity and
+// physical path. The text is read at the call, a copy, not a mapping.
+func mapBoundedHost(path string, limit int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge needs os.Ambient {
+	let (t, size, mode, dev, ino, phys, e) = rawOpenBounded(path, limit)
+	try boundedOf(path, limit, t, size, mode, dev, ino, phys, e)
+}
+
+// boundedOf is mapBoundedHost's Mapped from what rawOpenBounded gives: the
+// errno's failure, NotRegular for any file but a regular one, TooLarge for
+// one over limit, in the order FSMapBounded checks them.
+func boundedOf(path string, limit int, t string, size int, mode int, dev int, ino int, phys string, e int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge {
+	try errnoFails(path, e)
+	if (mode & 0xF000) != 0x8000 {
+		fail NotRegular{Path: path}
+	}
+	if size > limit {
+		fail TooLarge{Path: path, Size: size, Limit: limit}
+	}
+	rawMappedOf(t, dev, ino, phys)
+}
+
+// sameAsHost is hostSameAs over the host primitives: the stat of path, its
+// links followed, against the identity m keeps (none for a Mapped of
+// MapFile or MapText, which is the same as no file).
+func sameAsHost(path string, m Mapped) bool fails NotFound | Denied | Failed needs os.Ambient {
+	let (_, _, dev, ino, e) = rawStat(path)
+	try sameAsOf(path, m, dev, ino, e)
+}
+
+// sameAsOf is sameAsHost's answer from the stat of path (device dev,
+// inode ino, errno e).
+func sameAsOf(path string, m Mapped, dev int, ino int, e int) bool fails NotFound | Denied | Failed {
+	try errnoFails(path, e)
+	let (known, mdev, mino) = rawMappedID(m)
+	known && mdev == dev && mino == ino
+}
+
+// MapBoundedAgreesWithGo: mapBoundedHost and sameAsHost give what Go's
+// FSMapBounded and FSSameAs give (the text, size, physical path and
+// failure, and whether each path is the file mapped) on the paths of seed
+// k under three limits. The law calls the primitives itself: a law holds
+// no Ambient to call the host bodies with.
+law MapBoundedAgreesWithGo(k int) {
+	let ps = hostLawPaths(k)
+	for limit in []int{0, 16, 1 << 20} {
+		for p in ps {
+			assert boundedOutcome(func() string fails NotFound | Denied | Failed | NotRegular | TooLarge {
+				let (t, size, mode, dev, ino, phys, e) = rawOpenBounded(p, limit)
+				let m = try boundedOf(p, limit, t, size, mode, dev, ino, phys, e)
+				let mut out = "\(Clone(m.Text())) \(m.Size()) [\(m.PhysicalPath())]"
+				for q in ps {
+					let (_, _, qdev, qino, qe) = rawStat(q)
+					out = out + " " + outcome(func() string fails NotFound | Denied | Failed { "\(try sameAsOf(q, m, qdev, qino, qe))" })
+				}
+				out
+			}) == boundedOutcome(func() string fails NotFound | Denied | Failed | NotRegular | TooLarge {
+				let m = try hostMapBounded(p, limit)
+				let mut out = "\(Clone(m.Text())) \(m.Size()) [\(m.PhysicalPath())]"
+				for q in ps {
+					out = out + " " + outcome(func() string fails NotFound | Denied | Failed { "\(try hostSameAs(q, m))" })
+				}
+				out
+			})
+		}
+	}
+	true
+}
+
+// boundedOutcome is f's answer as text: its value or its failure.
+func boundedOutcome(f func() string fails NotFound | Denied | Failed | NotRegular | TooLarge) string {
+	f() catch {
+	case NotRegular as n:
+		"NotRegular \(n.Path)"
+	case TooLarge as t:
+		"TooLarge \(t.Path) \(t.Size) \(t.Limit)"
+	case NotFound as n:
+		"NotFound \(n.Path)"
+	case Denied as d:
+		"Denied \(d.Path)"
+	case Failed as x:
+		"Failed \(x.Path) \(x.Reason)"
+	}
+}
+
 // ReadDir is the names of the entries of the directory at path, sorted.
 func ReadDir(h Host, path string) []string fails NotFound | Denied | Failed {
 	try hostReadDir(h, try at(h, path))
@@ -1239,6 +1326,9 @@ extern go github.com/cevr/ergo/runtime/v1.FSLstat func goLstat(path string) Info
 extern go github.com/cevr/ergo/runtime/v1.FSMapFile func hostMapFile(path string) Mapped fails NotFound | Denied | Failed
 extern go github.com/cevr/ergo/runtime/v1.FSMapBounded func hostMapBounded(path string, limit int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge
 extern go github.com/cevr/ergo/runtime/v1.FSSameAs func hostSameAs(path string, m Mapped) bool fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1.FSHostOpenBounded func rawOpenBounded(path string, limit int) (string, int, int, int, int, string, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostMappedOf func rawMappedOf(text string, dev int, ino int, phys string) Mapped
+extern go github.com/cevr/ergo/runtime/v1.FSHostMappedID func rawMappedID(m Mapped) (bool, int, int)
 extern go github.com/cevr/ergo/runtime/v1.FSLstatEntry func hostLstatEntry(path string) rawEntry fails NotFound | Denied | Failed
 
 extern go github.com/cevr/ergo/runtime/v1.FSDirEntry type rawDirEntry {

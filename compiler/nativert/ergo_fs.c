@@ -30,6 +30,8 @@ enum {
     H_S_IFMT = 0170000,
     H_S_IFDIR = 0040000,
     H_S_IFLNK = 0120000,
+    H_S_IFREG = 0100000,
+    H_O_NONBLOCK = 04000,
     HOST_LINKS_MAX = 255
 };
 
@@ -288,6 +290,118 @@ int64_t ergo_host_fstat_id(int32_t fd, int64_t *dev, int64_t *ino) {
         *ino = (int64_t)st.ino;
     }
     return e;
+}
+
+/* FSHostOpenBounded's results: the text (read only for a regular file of
+   at most limit bytes), the descriptor's size, mode, device and inode, the
+   physical path, and the errno. */
+typedef struct ErgoHostBounded {
+    ErgoStr text;
+    int64_t size;
+    int64_t mode;
+    int64_t dev;
+    int64_t ino;
+    ErgoStr phys;
+    int64_t err;
+} ErgoHostBounded;
+
+static ErgoHostBounded bounded_fail(int64_t e) {
+    ErgoHostBounded r;
+    r.text = ergo_host_text((const uint8_t *)"", 0);
+    r.size = 0;
+    r.mode = 0;
+    r.dev = 0;
+    r.ino = 0;
+    r.phys = ergo_host_text((const uint8_t *)"", 0);
+    r.err = e;
+    return r;
+}
+
+/* The path the host gives for the open descriptor fd (Go's physicalPath on
+   Linux: the link /proc/self/fd/FD), or path itself where that link reads
+   as no absolute path. */
+static ErgoStr bounded_phys(int64_t fd, const uint8_t *p, int64_t n) {
+    char link[32] = "/proc/self/fd/";
+    char digits[24];
+    int nd = 0;
+    uint64_t v = (uint64_t)fd;
+    do {
+        digits[nd++] = (char)('0' + (int)(v % 10u));
+        v /= 10u;
+    } while (v != 0u);
+    int at = 14;
+    while (nd > 0) {
+        link[at++] = digits[--nd];
+    }
+    link[at] = 0;
+    char buf[HOST_PATH_MAX];
+    int64_t r;
+    do {
+        r = ergo_sys_readlinkat(H_AT_FDCWD, link, buf, sizeof buf);
+    } while (r == -H_EINTR);
+    if (r > 0 && r < (int64_t)sizeof buf && buf[0] == '/') {
+        return ergo_host_text((const uint8_t *)buf, r);
+    }
+    return ergo_host_text(p, n);
+}
+
+/* Go's FSHostOpenBounded: the file at path opened once, non-blocking (a
+   pipe put at path never blocks the open), described by its open
+   descriptor, and read whole only when it is a regular file of at most
+   limit bytes, so the file checked is the file read. A file cut short
+   since it was described gives the bytes it still holds. */
+ErgoHostBounded ergo_fs_open_bounded(const uint8_t *p, int64_t n, int64_t limit) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e < 0) {
+        return bounded_fail(-e);
+    }
+    int64_t fd = host_open(c, H_O_NONBLOCK);
+    if (fd < 0) {
+        return bounded_fail(-fd);
+    }
+    HostKStat st;
+    do {
+        e = ergo_sys_fstat((int32_t)fd, &st);
+    } while (e == -H_EINTR);
+    if (e < 0) {
+        (void)ergo_sys_close((int32_t)fd);
+        return bounded_fail(-e);
+    }
+    ErgoHostBounded r = bounded_fail(0);
+    r.size = st.size;
+    r.mode = (int64_t)st.mode;
+    r.dev = (int64_t)st.dev;
+    r.ino = (int64_t)st.ino;
+    if (((int64_t)st.mode & H_S_IFMT) != H_S_IFREG || st.size > limit) {
+        (void)ergo_sys_close((int32_t)fd);
+        return r;
+    }
+    uint8_t *buf = ergo_host_block(st.size);
+    int64_t len = 0;
+    while (len < st.size) {
+        int64_t k = ergo_sys_read((int32_t)fd, buf + len, (size_t)(st.size - len));
+        if (k == -H_EINTR) {
+            continue;
+        }
+        if (k < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            ergo_rc_drop(buf, NULL);
+            r.err = -k;
+            return r;
+        }
+        if (k == 0) {
+            break;
+        }
+        len += k;
+    }
+    ergo_rc_drop((void *)r.text.ptr, NULL);
+    r.text.ptr = buf;
+    r.text.len = len;
+    ergo_rc_drop((void *)r.phys.ptr, NULL);
+    r.phys = bounded_phys(fd, p, n);
+    (void)ergo_sys_close((int32_t)fd);
+    return r;
 }
 
 /* Go's os.Stat: the file at path after symbolic links. */

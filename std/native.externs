@@ -26,6 +26,8 @@ strconv.Quote	strconv	quote
 strconv.QuoteRune	strconv	quoteRune
 strconv.FormatFloat	strconv	formatFloatGo
 github.com/cevr/ergo/runtime/v1.FSMapFile	fs	mapFileHost
+github.com/cevr/ergo/runtime/v1.FSMapBounded	fs	mapBoundedHost
+github.com/cevr/ergo/runtime/v1.FSSameAs	fs	sameAsHost
 github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv	ParseFloat
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
 unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
@@ -240,3 +242,6 @@ github.com/cevr/ergo/runtime/v1.Mapped.Size	c	ergo_mapped_size	h	int
 github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	c	ergo_mapped_physical_path	h	string
 github.com/cevr/ergo/runtime/v1.Mapped.Close	c	ergo_mapped_close	h	
 github.com/cevr/ergo/runtime/v1.FSClone	c	ergo_mapped_clone	string	string
+github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	c	ergo_fs_open_bounded	string,int	string,int,int,int,int,string,int
+github.com/cevr/ergo/runtime/v1.FSHostMappedOf	c	ergo_mapped_of	string,int,int,string	h
+github.com/cevr/ergo/runtime/v1.FSHostMappedID	c	ergo_mapped_id	h	bool,int,int
