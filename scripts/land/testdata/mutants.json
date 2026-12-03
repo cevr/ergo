@@ -144,7 +144,8 @@
       "rule": "Deep verification never delays a landing: the lander ends while its hook still runs.",
       "killers": [
         "command:dry-6"
-      ]
+      ],
+      "hangs": "The mutated lander waits on its hook, and dry case 6's hook ends only once the case has seen the landing end: the landing never ends, which is the rule broken."
     },
     {
       "name": "land-prebuilt-not-derived",
