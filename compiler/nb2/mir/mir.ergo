@@ -581,7 +581,7 @@ func Handle(t mut Table, name string, elem int) int {
 // RefOf is the type of a ref to a local of type elem (KRef). touched for
 // MIR (POLY, captured frame slots).
 func RefOf(t mut Table, elem int) int {
-	Intern(t, Type{..scalar(KRef, "*" + t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
+	Intern(t, Type{..scalar(KRef, "*"+t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
 }
 
 // MapOf is the map type of keys k and values v.
