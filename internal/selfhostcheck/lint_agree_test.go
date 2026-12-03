@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -225,16 +226,26 @@ func runLinkedSourcesLint(
 	return res
 }
 
-func runLintDumpOnAnalyses(
+// lintDumpRun is one corpus's lint comparison with the Go side done: the
+// Go linter's findings and lintdump's arguments (its manifest and config
+// written). It holds no analysis, so a caller that drops its analyses
+// before run keeps the checked corpus and lintdump out of memory at once
+// (TestCompilerLintAgrees peaked at 15.3 GiB holding both; SELFHOST-REDS-2).
+type lintDumpRun struct {
+	args       []string
+	goFindings []lint.Finding
+}
+
+// prepareLintDump writes lintdump's manifest and config for the analyses
+// and runs the Go linter over them.
+func prepareLintDump(
 	t *testing.T,
-	ctx context.Context,
-	bin string,
 	configJSON string,
 	presets []string,
 	closed bool,
 	as []stage0front.Analysis,
 	diskDirByUnit map[string]string,
-) (goFindings []lint.Finding, ergoFindings []ergoLintFinding) {
+) lintDumpRun {
 	t.Helper()
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "ergo.lint.json")
@@ -254,6 +265,13 @@ func runLintDumpOnAnalyses(
 	if !combinedIn.Checked {
 		args = append(args, "-unchecked")
 	}
+	return lintDumpRun{args: args, goFindings: conf.Run(combinedIn).Findings}
+}
+
+// run runs lintdump with r's arguments and decodes its findings.
+func (r lintDumpRun) run(t *testing.T, ctx context.Context, bin string) []ergoLintFinding {
+	t.Helper()
+	args := r.args
 	cmd := exec.CommandContext(ctx, bin, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "{") {
@@ -263,8 +281,7 @@ func runLintDumpOnAnalyses(
 	if err := json.Unmarshal(out, &res); err != nil {
 		t.Fatalf("decode lintdump JSON: %v\n%s", err, string(out))
 	}
-	goRes := conf.Run(combinedIn)
-	return goRes.Findings, res.Findings
+	return res.Findings
 }
 
 // lintDumpManifest writes lintdump's corpus manifest for the analyses'
@@ -726,12 +743,10 @@ test EmptyTest {
 					}
 				}
 			}
-			goF, ergoF := runLintDumpOnAnalyses(t, ctx, bin, parityConfig, nil, false, as, diskRoots)
-			names = append(names, c.name)
-			sites = append(sites, findingSites(c.name, goF, ergoF)...)
-			t.Logf("%s: compared %d Go findings with %d Ergo findings", c.name, len(goF), len(ergoF))
+			whole := prepareLintDump(t, parityConfig, nil, false, as, diskRoots)
 
 			var checkedOnly []stage0front.Analysis
+			var checked *lintDumpRun
 			var uncheckedRoots []string
 			for _, a := range as {
 				if lint.InputOf(a).Checked {
@@ -742,10 +757,22 @@ test EmptyTest {
 			}
 			if len(uncheckedRoots) > 0 && len(checkedOnly) > 0 {
 				t.Logf("%s has %d unchecked analyses (%v); also verifying %d checked analyses", c.name, len(uncheckedRoots), uncheckedRoots, len(checkedOnly))
-				goCF, ergoCF := runLintDumpOnAnalyses(t, ctx, bin, parityConfig, nil, false, checkedOnly, diskRoots)
+				r := prepareLintDump(t, parityConfig, nil, false, checkedOnly, diskRoots)
+				checked = &r
+			}
+			// The Go side is done: the corpus's analyses are dropped before
+			// lintdump runs, so the two are never in memory together.
+			as, checkedOnly = nil, nil
+			runtime.GC()
+			ergoF := whole.run(t, ctx, bin)
+			names = append(names, c.name)
+			sites = append(sites, findingSites(c.name, whole.goFindings, ergoF)...)
+			t.Logf("%s: compared %d Go findings with %d Ergo findings", c.name, len(whole.goFindings), len(ergoF))
+			if checked != nil {
+				ergoCF := checked.run(t, ctx, bin)
 				names = append(names, c.name+"/checked")
-				sites = append(sites, findingSites(c.name+"/checked", goCF, ergoCF)...)
-				t.Logf("%s/checked: compared %d Go findings with %d Ergo findings", c.name, len(goCF), len(ergoCF))
+				sites = append(sites, findingSites(c.name+"/checked", checked.goFindings, ergoCF)...)
+				t.Logf("%s/checked: compared %d Go findings with %d Ergo findings", c.name, len(checked.goFindings), len(ergoCF))
 			}
 		})
 	}
