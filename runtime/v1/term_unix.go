@@ -4,7 +4,6 @@ package v1
 
 import (
 	"os"
-	"os/signal"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -137,17 +136,4 @@ func fileIsTerminal(f *os.File) bool {
 		return false
 	}
 	return ok
-}
-
-// termResizes is the channel a change of the window's size (SIGWINCH)
-// sends on, made at the first call. Its buffer of one keeps a change that
-// came while no peek waited, so the next peek returns at once.
-var termResizesCell lazy[<-chan os.Signal]
-
-func termResizes() <-chan os.Signal { return termResizesCell.get(termResizesOpen) }
-
-func termResizesOpen() <-chan os.Signal {
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGWINCH)
-	return ch
 }
