@@ -256,7 +256,7 @@ func statusOp(pb mut Pb, row nativert.Row, rt int, nx int, result int, failset [
 	}
 	emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave a status its row does not name"), -1, -1))
 	let fi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: nx, Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, fi)
 	fi

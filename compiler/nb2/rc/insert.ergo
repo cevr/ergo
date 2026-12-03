@@ -398,12 +398,8 @@ law PerceusBalancesBranchLoopAndMap() {
 	let mut t = mir.NewTable()
 	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
 	let f = mir.Func{
-		Name:   "perceus_branch_map",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mt, mt, mt, mir.TInt, mir.TInt, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("perceus_branch_map", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mt, mt, mt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -426,13 +422,7 @@ law PerceusBalancesBranchLoopAndMap() {
 			mir.Ins{Op: mir.OBin, D: 10, A: 10, B: 12, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      2,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
@@ -457,12 +447,8 @@ law PerceusBalancesFallibleCalls() {
 	let mut t = mir.NewTable()
 	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
 	let callee = mir.Func{
-		Name:   "callee",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString},
-		Result: mir.TString,
-		Fails:  []int{mir.TString},
-		Code:   []mir.Ins{
+		..mir.NewFunc("callee", 1, []int{mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString}, mir.TString, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: mir.BNe, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OBranch, D: -1, A: 2, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -473,21 +459,11 @@ law PerceusBalancesFallibleCalls() {
 			mir.Ins{Op: mir.OStr, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      2,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let caller = mir.Func{
-		Name:   "caller",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TString, mir.TString, failU, mir.TString, mir.TString},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("caller", 1, []int{mir.TInt, mir.TString, mir.TString, failU, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OCall, D: 2, A: 1, B: 0, C: 3, K: 0, F: 0.0, Xs: []int{0}, S: ""},
 			mir.Ins{Op: mir.OBin, D: 4, A: 1, B: 2, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -496,13 +472,7 @@ law PerceusBalancesFallibleCalls() {
 			mir.Ins{Op: mir.OPayload, D: 5, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      1,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
@@ -553,22 +523,12 @@ func seededProgram(rawSeed int) mir.Program {
 	// Helper takes (a string, b string, unused []int) -> string: exercises dup on
 	// same-arg calls and entry drop of an unused counted parameter.
 	let helper = mir.Func{
-		Name:   "helper",
-		Params: 3,
-		Locals: []int{mir.TString, mir.TString, ints, mir.TString},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("helper", 3, []int{mir.TString, mir.TString, ints, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OBin, D: 3, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{false, false, false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false, false, false},
 	}
 
 	// Locals of main:
@@ -640,19 +600,8 @@ func seededProgram(rawSeed int) mir.Program {
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	}
 	let entry = mir.Func{
-		Name:        "seeded_main",
-		Params:      1,
-		Locals:      []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString},
-		Result:      if retStr { mir.TString } else { mir.TInt },
-		Fails:       []int{},
-		Code:        code,
-		Labels:      6,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("seeded_main", 1, []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString}, if retStr { mir.TString } else { mir.TInt }, []int{}, code, 6),
+		MutArgs: []bool{false},
 	}
 	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
@@ -684,12 +633,8 @@ law PerceusBalancesMutParams() {
 	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
 	// callee(b mut Box, doFail int) fails string: updates b.S to "updated", then fails if doFail != 0.
 	let callee = mir.Func{
-		Name:   "mut_callee",
-		Params: 2,
-		Locals: []int{recT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString},
-		Result: mir.TUnit,
-		Fails:  []int{mir.TString},
-		Code:   []mir.Ins{
+		..mir.NewFunc("mut_callee", 2, []int{recT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString}, mir.TUnit, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OSetField, D: 0, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -701,21 +646,11 @@ law PerceusBalancesMutParams() {
 			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      2,
-		MutArgs:     []bool{true, false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{true, false},
 	}
 	let caller = mir.Func{
-		Name:   "mut_caller",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TString, recT, mir.TUnit, failU, mir.TString, mir.TString, mir.TString},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("mut_caller", 1, []int{mir.TInt, mir.TString, recT, mir.TUnit, failU, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
 			mir.Ins{Op: mir.OCall, D: 3, A: 1, B: 0, C: 4, K: 0, F: 0.0, Xs: []int{2, 0}, S: ""},
@@ -727,13 +662,7 @@ law PerceusBalancesMutParams() {
 			mir.Ins{Op: mir.OBin, D: 7, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      1,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
