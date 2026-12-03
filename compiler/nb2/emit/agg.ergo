@@ -47,7 +47,72 @@ func zeroRange[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
 	}
 }
 
+func copyLocalToPtr[E objfmt.Emitter](c Ctx, e mut E, ptrReg uint8, src int, n int) {
+	let t = scratch(c, 0)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		loadTo(c, e, t, src, off, w, false)
+		e.Store(t, ptrReg, off, w)
+		off = off + w
+	}
+}
+
+func copyPtrToLocal[E objfmt.Emitter](c Ctx, e mut E, dst int, ptrReg uint8, n int) {
+	let t = scratch(c, 0)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		e.Load(t, ptrReg, off, w, false)
+		storeFrom(c, e, dst, off, t, w)
+		off = off + w
+	}
+}
+
+// emitAllocBox allocates a counted box cell holding src's value (type eTy) and
+// stores its 8-byte pointer at dst + dstOff (NULL when eTy has size 0).
+func emitAllocBox[E objfmt.Emitter](c mut Ctx, e mut E, dst int, dstOff int, src int, eTy int) fails NotEmitted {
+	let et = c.P.Types.Types[eTy]
+	if et.Size == 0 {
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(0))
+		storeFrom(*c, e, dst, dstOff, t, 8)
+		return
+	}
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: et.Size}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
+	emitOomCheck(c, e, c.regs.rets[0])
+	let box = c.regs.args[0]
+	e.Move(box, c.regs.rets[0])
+	copyLocalToPtr(*c, e, box, src, et.Size)
+	storeFrom(*c, e, dst, dstOff, box, 8)
+}
+
+// emitReadBox reads a value of type eTy from the 8-byte box pointer at
+// src + srcOff into dst (zeroing dst if the pointer is NULL), and under rcMode
+// dups the counted parts of the copied value.
+func emitReadBox[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, srcOff int, eTy int) fails NotEmitted {
+	let et = c.P.Types.Types[eTy]
+	if et.Size == 0 {
+		return
+	}
+	let ptr = c.regs.args[0]
+	loadTo(*c, e, ptr, src, srcOff, 8, false)
+	let isNull = e.Label()
+	let done = e.Label()
+	e.CompareImm(ptr, 0)
+	e.JumpIf(objfmt.CondEq, isNull)
+	copyPtrToLocal(*c, e, dst, ptr, et.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, dst, eTy, 0)
+	}
+	e.Jump(done)
+	e.Place(isNull)
+	zeroRange(*c, e, dst, 0, et.Size)
+	e.Place(done)
+}
+
 func emitRec[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dTy = c.P.Funcs[c.fn].Locals[ins.D]
 	let dt = typeOf(*c, ins.D)
 	if dt.Kind != mir.KRecord && dt.Kind != mir.KTuple {
 		return refuse(*c, "rec", "destination is \(dt.Name) (kind \(dt.Kind)), not a record or tuple")
@@ -56,15 +121,17 @@ func emitRec[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		return refuse(*c, "rec", "\(ins.Xs.Len()) values for \(dt.Fields.Len()) fields of \(dt.Name)")
 	}
 	let mut prev = 0
-	for f in dt.Fields {
+	for i, f in dt.Fields {
 		let ft = c.P.Types.Types[f.T]
-		if f.Off+ft.Size > dt.Size {
-			return refuse(*c, "rec", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
+		let bx = mir.Boxed(c.P.Types, dTy, i)
+		let psize = mir.PartSize(c.P.Types, f.T, bx)
+		if f.Off+psize > dt.Size {
+			return refuse(*c, "rec", "field \(f.Name) (\(ft.Name), \(psize) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
 		}
 		if f.Off > prev {
 			zeroRange(*c, e, ins.D, prev, f.Off-prev)
 		}
-		prev = f.Off + ft.Size
+		prev = f.Off + psize
 	}
 	if dt.Size > prev {
 		zeroRange(*c, e, ins.D, prev, dt.Size-prev)
@@ -72,11 +139,16 @@ func emitRec[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	for i, x in ins.Xs {
 		let f = dt.Fields[i]
 		let ft = c.P.Types.Types[f.T]
-		copyLocalSlice(*c, e, ins.D, f.Off, x, 0, ft.Size)
+		if mir.Boxed(c.P.Types, dTy, i) {
+			try emitAllocBox(c, e, ins.D, f.Off, x, f.T)
+		} else {
+			copyLocalSlice(*c, e, ins.D, f.Off, x, 0, ft.Size)
+		}
 	}
 }
 
 func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let aTy = c.P.Funcs[c.fn].Locals[ins.A]
 	let at = typeOf(*c, ins.A)
 	if at.Kind != mir.KRecord && at.Kind != mir.KTuple {
 		return refuse(*c, "field", "source is \(at.Name) (kind \(at.Kind)), not a record or tuple")
@@ -86,8 +158,14 @@ func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	}
 	let f = at.Fields[ins.B]
 	let ft = c.P.Types.Types[f.T]
-	if f.Off+ft.Size > at.Size {
-		return refuse(*c, "field", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(at.Name) (\(at.Size) B)")
+	let bx = mir.Boxed(c.P.Types, aTy, ins.B)
+	let psize = mir.PartSize(c.P.Types, f.T, bx)
+	if f.Off+psize > at.Size {
+		return refuse(*c, "field", "field \(f.Name) (\(ft.Name), \(psize) B at +\(f.Off)) exceeds \(at.Name) (\(at.Size) B)")
+	}
+	if bx {
+		try emitReadBox(c, e, ins.D, ins.A, f.Off, f.T)
+		return
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)
 	if c.rcMode {
@@ -96,6 +174,7 @@ func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 }
 
 func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dTy = c.P.Funcs[c.fn].Locals[ins.D]
 	let dt = typeOf(*c, ins.D)
 	if dt.Kind != mir.KRecord && dt.Kind != mir.KTuple {
 		return refuse(*c, "setfield", "destination is \(dt.Name) (kind \(dt.Kind)), not a record or tuple")
@@ -108,8 +187,50 @@ func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 	let f = dt.Fields[ins.B]
 	let ft = c.P.Types.Types[f.T]
-	if f.Off+ft.Size > dt.Size {
-		return refuse(*c, "setfield", "field \(f.Name) (\(ft.Name), \(ft.Size) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
+	let bx = mir.Boxed(c.P.Types, dTy, ins.B)
+	let psize = mir.PartSize(c.P.Types, f.T, bx)
+	if f.Off+psize > dt.Size {
+		return refuse(*c, "setfield", "field \(f.Name) (\(ft.Name), \(psize) B at +\(f.Off)) exceeds \(dt.Name) (\(dt.Size) B)")
+	}
+	if bx {
+		if ft.Size == 0 {
+			let t = scratch(*c, 0)
+			e.MoveImm(t, uint64(0))
+			storeFrom(*c, e, ins.D, f.Off, t, 8)
+			return
+		}
+		if !c.rcMode {
+			try emitAllocBox(c, e, ins.D, f.Off, ins.A, f.T)
+			return
+		}
+		let releaseAlloc = e.Label()
+		let allocNew = e.Label()
+		let done = e.Label()
+		let pReg = scratch(*c, 0)
+		loadTo(*c, e, pReg, ins.D, f.Off, 8, false)
+		e.CompareImm(pReg, 0)
+		e.JumpIf(objfmt.CondEq, allocNew)
+		try callC(c, e, rtSym(c, "ergo_rc_flags"), []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondNe, releaseAlloc)
+		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, releaseAlloc)
+		if ft.Desc.Drop {
+			let valDrop = try ensureValDropFn(c, f.T)
+			try callC(c, e, valDrop, []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)
+		}
+		let box = c.regs.args[0]
+		loadTo(*c, e, box, ins.D, f.Off, 8, false)
+		copyLocalToPtr(*c, e, box, ins.A, ft.Size)
+		e.Jump(done)
+		e.Place(releaseAlloc)
+		let boxDrop = try ensureBoxDropFn(c, f.T)
+		try callC(c, e, boxDrop, []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)
+		e.Place(allocNew)
+		try emitAllocBox(c, e, ins.D, f.Off, ins.A, f.T)
+		e.Place(done)
+		return
 	}
 	if c.rcMode {
 		try rcEmitDropAt(c, e, ins.D, f.T, f.Off)
@@ -118,6 +239,7 @@ func emitSetField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 }
 
 func emitVariant[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dTy = c.P.Funcs[c.fn].Locals[ins.D]
 	let dt = typeOf(*c, ins.D)
 	if dt.Kind != mir.KUnion {
 		return refuse(*c, "variant", "destination is \(dt.Name) (kind \(dt.Kind)), not a union")
@@ -125,13 +247,33 @@ func emitVariant[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	if ins.B < 0 || ins.B >= dt.Variants.Len() || ins.B > 255 {
 		return refuse(*c, "variant", "variant index \(ins.B) out of range for \(dt.Name)")
 	}
+	let vTy = dt.Variants[ins.B]
+	let bx = mir.VariantBoxed(c.P.Types, dTy, ins.B)
+	let psize = mir.PartSize(c.P.Types, vTy, bx)
+	if dt.PayloadOff+psize > dt.Size {
+		return refuse(*c, "variant", "variant \(ins.B) (\(psize) B at +\(dt.PayloadOff)) exceeds \(dt.Name) (\(dt.Size) B)")
+	}
+	if bx {
+		try emitAllocBox(c, e, ins.D, dt.PayloadOff, ins.A, vTy)
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(ins.B))
+		storeFrom(*c, e, ins.D, 0, t, 1)
+		if dt.PayloadOff > 1 {
+			zeroRange(*c, e, ins.D, 1, dt.PayloadOff-1)
+		}
+		let tail = dt.PayloadOff + 8
+		if dt.Size > tail {
+			zeroRange(*c, e, ins.D, tail, dt.Size-tail)
+		}
+		return
+	}
 	let t = scratch(*c, 0)
 	e.MoveImm(t, uint64(ins.B))
 	storeFrom(*c, e, ins.D, 0, t, 1)
 	if dt.PayloadOff > 1 {
 		zeroRange(*c, e, ins.D, 1, dt.PayloadOff-1)
 	}
-	let vt = c.P.Types.Types[dt.Variants[ins.B]]
+	let vt = c.P.Types.Types[vTy]
 	copyLocalSlice(*c, e, ins.D, dt.PayloadOff, ins.A, 0, vt.Size)
 	let tail = dt.PayloadOff + vt.Size
 	if dt.Size > tail {
@@ -150,18 +292,66 @@ func emitTag[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 }
 
 func emitPayload[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let aTy = c.P.Funcs[c.fn].Locals[ins.A]
+	let dTy = c.P.Funcs[c.fn].Locals[ins.D]
 	let at = typeOf(*c, ins.A)
 	if at.Kind != mir.KUnion {
 		return refuse(*c, "payload", "source is \(at.Name) (kind \(at.Kind)), not a union")
 	}
 	let dt = typeOf(*c, ins.D)
+	let mut hasPlain = false
+	let mut hasBoxed = false
+	let mut boxedTags = []int{}
+	for vi, v in at.Variants {
+		if v == dTy {
+			if mir.VariantBoxed(c.P.Types, aTy, vi) {
+				hasBoxed = true
+				boxedTags = boxedTags.Append(vi)
+			} else {
+				hasPlain = true
+			}
+		}
+	}
+	if hasBoxed && !hasPlain {
+		if at.PayloadOff+8 > at.Size {
+			return refuse(*c, "payload", "boxed payload (8 B) exceeds union \(at.Name) (\(at.Size) B)")
+		}
+		try emitReadBox(c, e, ins.D, ins.A, at.PayloadOff, dTy)
+		return
+	}
+	if hasBoxed && hasPlain {
+		try emitPayloadMixed(c, e, ins, at, dt, dTy, boxedTags)
+		return
+	}
 	if at.PayloadOff+dt.Size > at.Size {
 		return refuse(*c, "payload", "payload \(dt.Name) (\(dt.Size) B) exceeds union \(at.Name) (\(at.Size) B)")
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
 	if c.rcMode {
-		try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+		try rcEmitDupAt(c, e, ins.D, dTy, 0)
 	}
+}
+
+func emitPayloadMixed[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, at mir.Type, dt mir.Type, dTy int, boxedTags []int) fails NotEmitted {
+	if at.PayloadOff+8 > at.Size || at.PayloadOff+dt.Size > at.Size {
+		return refuse(*c, "payload", "payload \(dt.Name) (\(dt.Size) B) exceeds union \(at.Name) (\(at.Size) B)")
+	}
+	let readBoxed = e.Label()
+	let done = e.Label()
+	let t = scratch(*c, 0)
+	loadTo(*c, e, t, ins.A, 0, 1, false)
+	for vi in boxedTags {
+		e.CompareImm(t, vi)
+		e.JumpIf(objfmt.CondEq, readBoxed)
+	}
+	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, dTy, 0)
+	}
+	e.Jump(done)
+	e.Place(readBoxed)
+	try emitReadBox(c, e, ins.D, ins.A, at.PayloadOff, dTy)
+	e.Place(done)
 }
 
 func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -266,8 +456,17 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 	}
 	let nextVisiting = visiting.Append(ty)
 	if k == mir.KRecord || k == mir.KTuple {
-		for f in lt.Fields {
-			try emitEqAt[E](c, e, a, offA+f.Off, b, offB+f.Off, f.T, ne, nextVisiting)
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					let boxEq = try ensureBoxEqFn(c, f.T)
+					try callC(c, e, boxEq, []CArg{ArgWord{V: a, Off: offA + f.Off, Width: 8, Signed: false}, ArgWord{V: b, Off: offB + f.Off, Width: 8, Signed: false}}, NoResult)
+					e.CompareImm(c.regs.rets[0], 0)
+					e.JumpIf(objfmt.CondEq, ne)
+				}
+			} else {
+				try emitEqAt[E](c, e, a, offA+f.Off, b, offB+f.Off, f.T, ne, nextVisiting)
+			}
 		}
 		return
 	}
@@ -284,7 +483,16 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 			loadTo(*c, e, t0, a, offA, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try emitEqAt[E](c, e, a, offA+lt.PayloadOff, b, offB+lt.PayloadOff, vt, ne, nextVisiting)
+			if mir.VariantBoxed(c.P.Types, ty, vi) {
+				if c.P.Types.Types[vt].Size > 0 {
+					let boxEq = try ensureBoxEqFn(c, vt)
+					try callC(c, e, boxEq, []CArg{ArgWord{V: a, Off: offA + lt.PayloadOff, Width: 8, Signed: false}, ArgWord{V: b, Off: offB + lt.PayloadOff, Width: 8, Signed: false}}, NoResult)
+					e.CompareImm(c.regs.rets[0], 0)
+					e.JumpIf(objfmt.CondEq, ne)
+				}
+			} else {
+				try emitEqAt[E](c, e, a, offA+lt.PayloadOff, b, offB+lt.PayloadOff, vt, ne, nextVisiting)
+			}
 			e.Jump(uDone)
 			e.Place(nextV)
 		}
@@ -294,13 +502,72 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 	refuse(*c, "eq", "equality on \(lt.Name) (kind \(lt.Kind))")
 }
 
-func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, retFalse uint32) fails NotEmitted {
+// ensureBoxEqFn emits (once per object per held MIR type) a local helper
+// .L.nb2.boxeq.t<eTy>(ptrA, ptrB) -> uint64 (1 if equal, 0 otherwise) that
+// short-circuits identical pointers (including NULL == NULL), treats a NULL
+// box as eTy's zero value, and compares held values through ensureEqFn.
+func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
+	let name = ".L.nb2.boxeq.t\(eTy)"
+	let prev = tdLookup(*c, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let et = c.P.Types.Types[eTy]
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
+	let mut a = objfmt.NewAmd64Asm()
+	let retTrue = a.Label()
+	let done = a.Label()
+	a.Enter(uint32(16))
+	a.Compare(c.regs.args[0], c.regs.args[1])
+	a.JumpIf(objfmt.CondEq, retTrue)
+	if et.Size == 0 {
+		a.Jump(retTrue)
+	} else {
+		let eqFn = try ensureEqFn(c, eTy)
+		let zBuf = ensureZeroBuf(c, et.Size)
+		let aNonNull = a.Label()
+		let bNonNull = a.Label()
+		a.CompareImm(c.regs.args[0], 0)
+		a.JumpIf(objfmt.CondNe, aNonNull)
+		a.AddrSym(c.regs.args[0], zBuf, uint64(0))
+		a.Place(aNonNull)
+		a.CompareImm(c.regs.args[1], 0)
+		a.JumpIf(objfmt.CondNe, bNonNull)
+		a.AddrSym(c.regs.args[1], zBuf, uint64(0))
+		a.Place(bNonNull)
+		a.Call(eqFn)
+		a.Jump(done)
+	}
+	a.Place(retTrue)
+	a.MoveImm(c.regs.rets[0], uint64(1))
+	a.Place(done)
+	a.Leave(uint32(16))
+	try place(c, &a, sym)
+	sym
+}
+
+func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed bool, retFalse uint32) fails NotEmitted {
 	let ft = c.P.Types.Types[fTy]
 	let fk = ft.Kind
 	if fk == mir.KUnit {
 		return
 	}
 	let fp = c.regs.frame
+	if boxed {
+		if ft.Size == 0 {
+			return
+		}
+		let boxEq = try ensureBoxEqFn(c, fTy)
+		e.Load(c.regs.args[0], fp, -8, 8, false)
+		e.Load(c.regs.args[0], c.regs.args[0], off, 8, false)
+		e.Load(c.regs.args[1], fp, -16, 8, false)
+		e.Load(c.regs.args[1], c.regs.args[1], off, 8, false)
+		e.Call(boxEq)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, retFalse)
+		return
+	}
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	if fk == mir.KBool || fk == mir.KInt || fk == mir.KUint {
@@ -465,8 +732,8 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	} else if k == mir.KRecord || k == mir.KTuple {
 		a.Store(c.regs.args[0], fp, -8, 8)
 		a.Store(c.regs.args[1], fp, -16, 8)
-		for f in lt.Fields {
-			try emitPtrEqField(c, &a, f.T, f.Off, retFalse)
+		for j, f in lt.Fields {
+			try emitPtrEqField(c, &a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
 		}
 		a.Jump(retTrue)
 	} else if k == mir.KUnion {
@@ -482,7 +749,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 			a.Load(t0, t0, 0, 1, false)
 			a.CompareImm(t0, vi)
 			a.JumpIf(objfmt.CondNe, nextV)
-			try emitPtrEqField(c, &a, vTy, lt.PayloadOff, retFalse)
+			try emitPtrEqField(c, &a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
 			a.Jump(retTrue)
 			a.Place(nextV)
 		}
