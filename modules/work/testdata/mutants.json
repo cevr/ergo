@@ -4078,7 +4078,7 @@
       "origin": "wf10 WORK-GC-CREATING",
       "file": "modules/work/work/remove.ergo",
       "from": "\t\t\tkept = slices.Concat(kept, keptOf(t, w, taken))\n",
-      "to": "",
+      "to": "\t\t\tkept = slices.Concat(kept, []KeptCreating{})\n",
       "rule": "gc -dry lists the creating workspaces gc would keep, as gc names them (memory's GcKeepsCreatingFolders, -dry forms).",
       "anchor": {
         "tests": [
@@ -4495,14 +4495,14 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\t\t\tif taken && !t.copier.Has(TombOf(t.home, w.Id)) {",
       "to": "\t\t\tif taken {",
-      "rule": "gc leaves a reservation with a tomb to buried, which drops it only once the tomb is gone.",
+      "rule": "gc leaves a reservation with a tomb to buried, which drops it only once the tomb is gone (memory's NoDeleteUnderTheLock).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
