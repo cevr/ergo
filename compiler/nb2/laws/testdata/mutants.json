@@ -170,6 +170,36 @@
       "to": "\t\tcode = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: 0})\n",
       "rule": "WrapForNativeWithSometimes must return -(s + 1) when sometimes site s has zero hits across all cases, never 0.",
       "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds", "compiler/nb2/laws:NativeRouteChecksSometimesSites"]
+    },
+    {
+      "name": "nb2-laws-rc-leak-check-disabled",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "execAndJudgeRC",
+      "from": "\tlet image = emit.LinkedRC(rcp, rt, true) catch {\n",
+      "to": "\tlet image = emit.LinkedRC(rcp, rt, false) catch {\n",
+      "rule": "execAndJudgeRC must pass checkLeak=true to emit.LinkedRC so leaked live blocks fail the run.",
+      "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]
+    },
+    {
+      "name": "nb2-laws-rc-leak-counted-as-holds",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "execAndJudgeRC",
+      "from": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}\n\t}\n",
+      "to": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t}\n",
+      "rule": "A live-blocks-at-exit leak in RunNativeRC must be classified as NativeLeak, never NativeHolds.",
+      "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]
+    },
+    {
+      "name": "nb2-laws-rc-scoreboard-line-dropped",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "FormatByCause",
+      "from": "\tb.WriteString(\"rc native laws holds \\(s.RCHolds) leak \\(s.RCLeak) crash \\(s.RCCrash) refused \\(s.RCRefused) of \\(s.Total)\\n\")\n",
+      "to": "",
+      "rule": "FormatByCause must emit the third scoreboard line 'rc native laws holds N leak L crash C refused R of M'.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
     }
   ]
 }

@@ -572,6 +572,9 @@ func emitConvToStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotE
 	}
 	if ft.Kind == mir.KString {
 		copyBytes(*c, e, ins.D, ins.A, tt.Size)
+		if c.rcMode {
+			try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+		}
 		return
 	}
 	if ft.Kind == mir.KInt || ft.Kind == mir.KUint {

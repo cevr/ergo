@@ -1,5 +1,6 @@
 import json
 import option
+import slices
 import time
 
 // OnBranch is a head that is an ancestor of the branch; Commit is the head itself.
@@ -72,7 +73,7 @@ type ReconcileInput {
 // ObservedLand is one unit reconcile found landed: its head, what holds it on the branch, and how (ancestor or equivalent).
 type ObservedLand { Unit string, Head string, Commit string, How string }
 
-// ReconcileReport is what one reconcile changed: the units it checked, those it found landed, those it could not judge with why, and the time edges it met.
+// ReconcileReport is what one reconcile changed: the units it checked, those it found landed, those it could not judge with why, the time edges it met, and the lanes it found on the branch.
 type ReconcileReport {
 	Repo     string,
 	Run      string,
@@ -81,6 +82,8 @@ type ReconcileReport {
 	Landed   []ObservedLand,
 	Skipped  []string,
 	EdgesMet int,
+	// Lanes are the lanes of the repo reconcile found on the branch, each host:path.
+	Lanes []string,
 }
 
 func decideObserveLand(state State, c ObserveLand, at string) []Event fails Refusal {
@@ -148,7 +151,7 @@ func reconcileHead(s Service, u UnitSummary) option.Option[string] fails StoreFa
 	best
 }
 
-// Reconcile settles the run with git: every open or accepted unit whose head (the accepted head, else the newest head its sessions reported) the branch holds, by ancestry or by patch, is recorded landed by an observed land, and the run's time edges that are due are met. It never starts or stops agents; run twice, the second changes nothing.
+// Reconcile settles the run with git: every open or accepted unit whose head (the accepted head, else the newest head its sessions reported) the branch holds, by ancestry or by patch, is recorded landed by an observed land, the run's time edges that are due are met, and every lane of the repo whose head the branch holds is marked on main. It never starts or stops agents; run twice, the second changes nothing.
 func Reconcile(s Service, req ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed | GitFailed {
 	try requireText("actor", req.Actor)
 	try requireText("repo", req.Repo)
@@ -201,7 +204,23 @@ func Reconcile(s Service, req ReconcileInput) ReconcileReport fails NotFound | A
 	if due.Len() > 0 {
 		let _ = try s.store.Execute(Envelope{ID: CommandID("reconcile:\(req.Repo)/\(req.Run):due:\(at)"), Actor: req.Actor, At: at, Command: MeetDueEdges{Repo: req.Repo, Run: req.Run}})
 	}
-	ReconcileReport{Repo: req.Repo, Run: req.Run, Branch: branch, Checked: units.Len(), Landed: landed, Skipped: skipped, EdgesMet: due.Len()}
+	let mut lanes = []string{}
+	for _, l in (try s.store.Snapshot()).Lanes {
+		if l.Repo != req.Repo || l.OnMain != option.None {
+			continue
+		}
+		let commit = match try s.git.Contains(checkout, branch, l.Head) {
+		case OnBranch as on:
+			on.Commit
+		case Equivalent as eq:
+			eq.Commit
+		case NotOnBranch | UnknownHead:
+			continue
+		}
+		let _ = try s.store.Execute(envelope(s, CommandID("reconcile:lane:\(l.Key.Host):\(l.Key.Path):\(l.Head)"), req.Actor, MarkLaneLanded{Host: l.Key.Host, Path: l.Key.Path, Head: l.Head, Commit: commit}))
+		lanes = lanes.Append(l.Key.Host + ":" + l.Key.Path)
+	}
+	ReconcileReport{Repo: req.Repo, Run: req.Run, Branch: branch, Checked: units.Len(), Landed: landed, Skipped: skipped, EdgesMet: due.Len(), Lanes: slices.Sorted(slices.Values(lanes))}
 }
 
 func observe(s Service, actor string, key UnitKey, head string, commit string, how string) ObservedLand fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {

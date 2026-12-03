@@ -157,7 +157,7 @@ law PlanningStaysOutsideTheMachine(steps []int) {
 		case 5:
 			AddEdge{Repo: "repo", Run: "run", Subject: key.ID, On: "owner", Ref: "\(i)", Until: option.None, Why: "waits", Next: "go"}
 		case _:
-			CloseUnit{key}
+			CloseUnit{Unit: key, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}
 		}
 		let before = UnitByKey(s, key)
 		let got = decideOutcome(s, lawEnv("s-\(i)", "a", 1, cmd))

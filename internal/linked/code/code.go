@@ -34486,7 +34486,10 @@ func (h fs__Host) MkdirAll(env *ergo__Env, path string) error {
 
 func (h fs__Host) hostWriteFile(env *ergo__Env, path string, text string) error {
 	env.task.Check()
-	err := (h).hostWriteVia(env, path, text, int(0), int(0))
+	t := path
+	t_1 := text
+	v := (h).opsOf()
+	err := fs__writeVia(env, t, t_1, int(0), int(0), v)
 	if err != nil {
 		return err
 	}
@@ -34589,33 +34592,35 @@ func (h fs__Host) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 	return nil
 }
 
-func (_p fs__Host) hostRemove(env *ergo__Env, path string) error {
+func (h fs__Host) hostRemove(env *ergo__Env, path string) error {
 	env.task.Check()
 	t := path
-	v := ergo.FSHostRemove(path)
-	var err error
+	v := (h).opsOf()
+	v_1, err := v.remove(env, path)
 	_ = err
+	var err_1 error
+	_ = err_1
 	{
-		var e int = v
+		var e int = v_1
 		if e == int(2) {
-			err = ergo.NotFound{Path: t}
+			err_1 = ergo.NotFound{Path: t}
 			goto fail
 		}
 		if (e == int(1)) || (e == int(13)) {
-			err = ergo.Denied{Path: t}
+			err_1 = ergo.Denied{Path: t}
 			goto fail
 		}
 		if e != int(0) {
 			t_1 := t
-			v_1 := os__ErrnoText(e)
-			err = ergo.Failed{Path: t_1, Reason: v_1}
+			v_2 := os__ErrnoText(e)
+			err_1 = ergo.Failed{Path: t_1, Reason: v_2}
 			goto fail
 		}
 	}
 	goto past
 fail:
-	if err != nil {
-		return err
+	if err_1 != nil {
+		return err_1
 	}
 past:
 	;
@@ -36403,23 +36408,100 @@ func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
 func (h fs__Host) hostMkdirAll(env *ergo__Env, path string) error {
 	env.task.Check()
 	t := path
-	v := (h).hostMkdirAllVia(env, path, int(511), false)
-	err := fs__allFails(t, v)
+	t_1 := path
+	v := (h).opsOf()
+	v_1 := fs__mkdirAllVia(env, t_1, int(511), false, v)
+	err := fs__allFails(t, v_1)
 	if err != nil {
 		return err
 	}
 	return nil
 }
 
-func (_p fs__Host) hostWriteVia(env *ergo__Env, path string, text string, perm int, how int) error {
+func fs__writeVia(env *ergo__Env, path string, text string, perm int, how int, o fs__writeOps) error {
 	env.task.Check()
 	t := path
-	v := ergo.FSHostWriteFile(path, text, perm, how)
-	err := fs__errnoFails(t, v)
-	if err != nil {
-		return err
+	v, err := o.write(env, path, text, perm, how)
+	_ = err
+	err_1 := fs__errnoFails(t, v)
+	if err_1 != nil {
+		return err_1
 	}
 	return nil
+}
+
+func (_p fs__Host) opsOf() fs__writeOps {
+	return fs__writeOps{write: func(env *ergo__Env, p string, t string, perm int, how int) (int, error) {
+		env.task.Check()
+		v := ergo.FSHostWriteFile(p, t, perm, how)
+		return v, nil
+	}, mkdir: func(env_1 *ergo__Env, p_1 string, perm_1 int) (int, error) {
+		env_1.task.Check()
+		v_1 := ergo.FSHostMkdir(p_1, perm_1)
+		return v_1, nil
+	}, chmod: func(env_2 *ergo__Env, p_2 string, perm_2 int) (int, error) {
+		env_2.task.Check()
+		v_2 := ergo.FSHostChmod(p_2, perm_2)
+		return v_2, nil
+	}, remove: func(env_3 *ergo__Env, p_3 string) (int, error) {
+		env_3.task.Check()
+		v_3 := ergo.FSHostRemove(p_3)
+		return v_3, nil
+	}, rename: func(env_4 *ergo__Env, a string, b string) (int, error) {
+		env_4.task.Check()
+		v_4 := ergo.FSHostRename(a, b)
+		return v_4, nil
+	}, stat: func(env_5 *ergo__Env, p_4 string) (struct {
+		F0 int
+		F1 int
+		F2 int
+		F3 int
+		F4 int
+	}, error) {
+		env_5.task.Check()
+		v_5 := func() struct {
+			F0 int
+			F1 int
+			F2 int
+			F3 int
+			F4 int
+		} {
+			part, part_1, part_2, part_3, part_4 := ergo.FSHostStat(p_4)
+			return struct {
+				F0 int
+				F1 int
+				F2 int
+				F3 int
+				F4 int
+			}{part, part_1, part_2, part_3, part_4}
+		}()
+		return v_5, nil
+	}, lstat: func(env_6 *ergo__Env, p_5 string) (struct {
+		F0 int
+		F1 int
+		F2 int
+		F3 int
+		F4 int
+	}, error) {
+		env_6.task.Check()
+		v_6 := func() struct {
+			F0 int
+			F1 int
+			F2 int
+			F3 int
+			F4 int
+		} {
+			part_5, part_6, part_7, part_8, part_9 := ergo.FSHostLstat(p_5)
+			return struct {
+				F0 int
+				F1 int
+				F2 int
+				F3 int
+				F4 int
+			}{part_5, part_6, part_7, part_8, part_9}
+		}()
+		return v_6, nil
+	}}
 }
 
 type fs__NoAccess struct {
@@ -36478,13 +36560,15 @@ func ergo__textcode__BadMode(v code__BadMode) string {
 	return "{}"
 }
 
-func (_p fs__Host) hostChmod(env *ergo__Env, path string, perm int) error {
+func (h fs__Host) hostChmod(env *ergo__Env, path string, perm int) error {
 	env.task.Check()
 	t := path
-	v := ergo.FSHostChmod(path, perm)
-	err := fs__errnoFails(t, v)
-	if err != nil {
-		return err
+	v := (h).opsOf()
+	v_1, err := v.chmod(env, path, perm)
+	_ = err
+	err_1 := fs__errnoFails(t, v_1)
+	if err_1 != nil {
+		return err_1
 	}
 	return nil
 }
@@ -37772,26 +37856,12 @@ func fs__allFails(path string, e int) error {
 	return nil
 }
 
-func (h fs__Host) hostMkdirAllVia(env *ergo__Env, path string, perm int, exact bool) int {
+func fs__mkdirAllVia(env *ergo__Env, path string, perm int, exact bool, o fs__writeOps) int {
 	env.task.Check()
 	var mode int
 	var se int
-	v := func() struct {
-		F0 int
-		F1 int
-		F2 int
-		F3 int
-		F4 int
-	} {
-		part, part_1, part_2, part_3, part_4 := ergo.FSHostStat(path)
-		return struct {
-			F0 int
-			F1 int
-			F2 int
-			F3 int
-			F4 int
-		}{part, part_1, part_2, part_3, part_4}
-	}()
+	v, err := o.stat(env, path)
+	_ = err
 	_, mode, _, _, se = v.F0, v.F1, v.F2, v.F3, v.F4
 	if se == int(0) {
 		v_1 := fs__isDirMode(mode)
@@ -37804,7 +37874,7 @@ func (h fs__Host) hostMkdirAllVia(env *ergo__Env, path string, perm int, exact b
 		v_2 := strings__TrimRight(path, "/")
 		v_3 := filepath__Dir(v_2)
 		if ((v_2 != "") && (v_3 != v_2)) && (v_3 != ".") {
-			v_4 := (h).hostMkdirAllVia(env, v_3, perm, exact)
+			v_4 := fs__mkdirAllVia(env, v_3, perm, exact, o)
 			if v_4 != int(0) {
 				return v_4
 			}
@@ -37813,34 +37883,20 @@ func (h fs__Host) hostMkdirAllVia(env *ergo__Env, path string, perm int, exact b
 		v_5 := strings__TrimRight(path, "/")
 		v_6 := strings__LastIndex(v_5, "/")
 		if v_6 > int(0) {
-			t := h
 			v_7 := ergo.StringsSlice(path, int(0), v_6)
-			v_8 := (t).hostMkdirAllVia(env, v_7, perm, exact)
+			v_8 := fs__mkdirAllVia(env, v_7, perm, exact, o)
 			if v_8 != int(0) {
 				return v_8
 			}
 		}
 	}
-	v_9 := ergo.FSHostMkdir(path, perm)
+	v_9, err_1 := o.mkdir(env, path, perm)
+	_ = err_1
 	if v_9 != int(0) {
 		var lmode int
 		var le int
-		v_10 := func() struct {
-			F0 int
-			F1 int
-			F2 int
-			F3 int
-			F4 int
-		} {
-			part_5, part_6, part_7, part_8, part_9 := ergo.FSHostLstat(path)
-			return struct {
-				F0 int
-				F1 int
-				F2 int
-				F3 int
-				F4 int
-			}{part_5, part_6, part_7, part_8, part_9}
-		}()
+		v_10, err_2 := o.lstat(env, path)
+		_ = err_2
 		_, lmode, _, _, le = v_10.F0, v_10.F1, v_10.F2, v_10.F3, v_10.F4
 		b := (le == int(0))
 		if b {
@@ -37853,10 +37909,33 @@ func (h fs__Host) hostMkdirAllVia(env *ergo__Env, path string, perm int, exact b
 		return v_9
 	}
 	if exact {
-		v_12 := ergo.FSHostChmod(path, perm)
+		v_12, err_3 := o.chmod(env, path, perm)
+		_ = err_3
 		return v_12
 	}
 	return int(0)
+}
+
+type fs__writeOps struct {
+	write  func(*ergo__Env, string, string, int, int) (int, error)
+	mkdir  func(*ergo__Env, string, int) (int, error)
+	chmod  func(*ergo__Env, string, int) (int, error)
+	remove func(*ergo__Env, string) (int, error)
+	rename func(*ergo__Env, string, string) (int, error)
+	stat   func(*ergo__Env, string) (struct {
+		F0 int
+		F1 int
+		F2 int
+		F3 int
+		F4 int
+	}, error)
+	lstat func(*ergo__Env, string) (struct {
+		F0 int
+		F1 int
+		F2 int
+		F3 int
+		F4 int
+	}, error)
 }
 
 func os__darwinErrnoText(e int) string {

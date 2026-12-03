@@ -13,6 +13,7 @@ cli commitment-assign -id string | input.ID (string) (required)
 cli commitment-assign -lane string | input.Lane (string) (required)
 cli commitment-assign -owner string | input.Owner (string) (required)
 cli commitment-decide -actor string | input.Actor (string) (required)
+cli commitment-decide -close string | input.Close (json.Optional[string]) (optional)
 cli commitment-decide -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-decide -id string | input.ID (string) (required)
 cli commitment-decide -note string | input.Note (string) (required)
@@ -156,6 +157,21 @@ cli landing-record -repo string | input.Repo (string) (required)
 cli landing-record -run string | input.Run (string) (required)
 cli landing-record -summary string | input.Summary (string) (required)
 cli landing-record -tips string | input.Tips ([]string) (repeated)
+cli lane-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli lane-report -activity string | input.Activity (json.Optional[string]) (optional)
+cli lane-report -actor string | input.Actor (string) (required)
+cli lane-report -ahead int | input.Ahead (int) (required)
+cli lane-report -branch string | input.Branch (string) (required)
+cli lane-report -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli lane-report -head string | input.Head (string) (required)
+cli lane-report -host string | input.Host (string) (required)
+cli lane-report -path string | input.Path (string) (required)
+cli lane-report -repo string | input.Repo (string) (required)
+cli lane-report -run string | input.Run (json.Optional[string]) (optional)
+cli lane-report -session string | input.Session (json.Optional[string]) (optional)
+cli lane-report -uncommitted int | input.Uncommitted (int) (required)
+cli lane-report -unit string | input.Unit (json.Optional[string]) (optional)
+cli leftover -at string | input.At (json.Optional[string]) (optional)
 cli planning-open -actor string | input.Actor (string) (required)
 cli planning-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli planning-open -id string | input.ID (string) (required)
@@ -166,6 +182,7 @@ cli query -limit int | input.Limit (json.Optional[int]) (optional)
 cli query -sql string | input.SQL (string) (required)
 cli question-answer -actor string | input.Actor (string) (required)
 cli question-answer -answer string | input.Answer (string) (required)
+cli question-answer -close string | input.Close (json.Optional[string]) (optional)
 cli question-answer -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli question-answer -id int | input.ID (int) (required)
 cli question-answer -withdraw | input.Withdraw (bool)
@@ -183,8 +200,10 @@ cli question-list -open-only | input.OpenOnly (bool)
 cli queue-list -session string | input.Session (json.Optional[string]) (optional)
 cli queue-list -status string | input.Status (json.Optional[string]) (optional)
 cli queue-remove -actor string | input.Actor (string) (required)
+cli queue-remove -close string | input.Close (json.Optional[string]) (optional)
 cli queue-remove -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli queue-remove -key string | input.Key (string) (required)
+cli queue-remove -reason string | input.Reason (json.Optional[string]) (optional)
 cli queue-upsert -actor string | input.Actor (string) (required)
 cli queue-upsert -body string | input.Body (string) (required)
 cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -213,6 +232,19 @@ cli reconcile -branch string | input.Branch (json.Optional[string]) (optional)
 cli reconcile -checkout string | input.Checkout (json.Optional[string]) (optional)
 cli reconcile -repo string | input.Repo (string) (required)
 cli reconcile -run string | input.Run (string) (required)
+cli review-set -actor string | input.Actor (string) (required)
+cli review-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli review-set -key string | input.Key (string) (required)
+cli review-set -kind string | input.Kind (string) (required)
+cli review-set -owner string | input.Owner (json.Optional[string]) (optional)
+cli review-set -review-by string | input.ReviewBy (string) (required)
+cli review-set -why string | input.Why (string) (required)
+cli run-close -actor string | input.Actor (string) (required)
+cli run-close -close string | input.Close (string) (required)
+cli run-close -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli run-close -reason string | input.Reason (string) (required)
+cli run-close -repo string | input.Repo (string) (required)
+cli run-close -run string | input.Run (string) (required)
 cli run-plan -repo string | input.Repo (string) (required)
 cli run-plan -run string | input.Run (string) (required)
 cli run-receipt -actor string | input.Actor (string) (required)
@@ -273,8 +305,10 @@ cli unit-accept -id string | input.ID (string) (required)
 cli unit-accept -repo string | input.Repo (string) (required)
 cli unit-accept -run string | input.Run (string) (required)
 cli unit-close -actor string | input.Actor (string) (required)
+cli unit-close -close string | input.Close (json.Optional[string]) (optional)
 cli unit-close -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-close -id string | input.ID (string) (required)
+cli unit-close -reason string | input.Reason (json.Optional[string]) (optional)
 cli unit-close -repo string | input.Repo (string) (required)
 cli unit-close -run string | input.Run (string) (required)
 cli unit-land -actor string | input.Actor (string) (required)
@@ -353,6 +387,7 @@ mcp commitment-assign id {"type":"string"} required
 mcp commitment-assign lane {"type":"string"} required
 mcp commitment-assign owner {"type":"string"} required
 mcp commitment-decide actor {"type":"string"} required
+mcp commitment-decide close {"type":"string"}
 mcp commitment-decide commandID {"type":"string"} required
 mcp commitment-decide id {"type":"string"} required
 mcp commitment-decide note {"type":"string"} required
@@ -499,6 +534,21 @@ mcp landing-record repo {"type":"string"} required
 mcp landing-record run {"type":"string"} required
 mcp landing-record summary {"type":"string"} required
 mcp landing-record tips {"type":"array","items":{"type":"string"}} required
+mcp lane-list repo {"type":"string"}
+mcp lane-report activity {"type":"string"}
+mcp lane-report actor {"type":"string"} required
+mcp lane-report ahead {"type":"integer"} required
+mcp lane-report branch {"type":"string"} required
+mcp lane-report commandID {"type":"string"} required
+mcp lane-report head {"type":"string"} required
+mcp lane-report host {"type":"string"} required
+mcp lane-report path {"type":"string"} required
+mcp lane-report repo {"type":"string"} required
+mcp lane-report run {"type":"string"}
+mcp lane-report session {"type":"string"}
+mcp lane-report uncommitted {"type":"integer"} required
+mcp lane-report unit {"type":"string"}
+mcp leftover at {"type":"string"}
 mcp planning-open actor {"type":"string"} required
 mcp planning-open commandID {"type":"string"} required
 mcp planning-open id {"type":"string"} required
@@ -509,6 +559,7 @@ mcp query limit {"type":"integer"}
 mcp query sql {"type":"string"} required
 mcp question-answer actor {"type":"string"} required
 mcp question-answer answer {"type":"string"} required
+mcp question-answer close {"type":"string"}
 mcp question-answer commandID {"type":"string"} required
 mcp question-answer id {"type":"integer"} required
 mcp question-answer withdraw {"type":"boolean"} required
@@ -526,8 +577,10 @@ mcp question-list openOnly {"type":"boolean"} required
 mcp queue-list session {"type":"string"}
 mcp queue-list status {"type":"string"}
 mcp queue-remove actor {"type":"string"} required
+mcp queue-remove close {"type":"string"}
 mcp queue-remove commandID {"type":"string"} required
 mcp queue-remove key {"type":"string"} required
+mcp queue-remove reason {"type":"string"}
 mcp queue-upsert actor {"type":"string"} required
 mcp queue-upsert body {"type":"string"} required
 mcp queue-upsert commandID {"type":"string"} required
@@ -556,6 +609,19 @@ mcp reconcile branch {"type":"string"}
 mcp reconcile checkout {"type":"string"}
 mcp reconcile repo {"type":"string"} required
 mcp reconcile run {"type":"string"} required
+mcp review-set actor {"type":"string"} required
+mcp review-set commandID {"type":"string"} required
+mcp review-set key {"type":"string"} required
+mcp review-set kind {"type":"string"} required
+mcp review-set owner {"type":"string"}
+mcp review-set reviewBy {"type":"string"} required
+mcp review-set why {"type":"string"} required
+mcp run-close actor {"type":"string"} required
+mcp run-close close {"type":"string"} required
+mcp run-close commandID {"type":"string"} required
+mcp run-close reason {"type":"string"} required
+mcp run-close repo {"type":"string"} required
+mcp run-close run {"type":"string"} required
 mcp run-plan repo {"type":"string"} required
 mcp run-plan run {"type":"string"} required
 mcp run-receipt actor {"type":"string"} required
@@ -616,8 +682,10 @@ mcp unit-accept id {"type":"string"} required
 mcp unit-accept repo {"type":"string"} required
 mcp unit-accept run {"type":"string"} required
 mcp unit-close actor {"type":"string"} required
+mcp unit-close close {"type":"string"}
 mcp unit-close commandID {"type":"string"} required
 mcp unit-close id {"type":"string"} required
+mcp unit-close reason {"type":"string"}
 mcp unit-close repo {"type":"string"} required
 mcp unit-close run {"type":"string"} required
 mcp unit-land actor {"type":"string"} required
@@ -861,6 +929,23 @@ out decision-record $.supersedes._tag string
 out decision-record $.title string
 out decision-record $.unitID object
 out decision-record $.unitID._tag string
+out dock $ array
+out dock $[] object
+out dock $[].agent string
+out dock $[].firstStart string
+out dock $[].harness string
+out dock $[].kind string
+out dock $[].model string
+out dock $[].name string
+out dock $[].owner string
+out dock $[].phase string
+out dock $[].repo string
+out dock $[].reviewBy string
+out dock $[].run string
+out dock $[].session string
+out dock $[].status string
+out dock $[].thing string
+out dock $[].unit string
 out edge-add $ object
 out edge-add $.key object
 out edge-add $.key.on string
@@ -984,6 +1069,65 @@ out landing-record $.run string
 out landing-record $.summary string
 out landing-record $.tips array
 out landing-record $.tips[] string
+out lane-list $ array
+out lane-list $[] object
+out lane-list $[].activity string
+out lane-list $[].ahead number
+out lane-list $[].branch string
+out lane-list $[].head string
+out lane-list $[].key object
+out lane-list $[].key.host string
+out lane-list $[].key.path string
+out lane-list $[].onMain object
+out lane-list $[].onMain._tag string
+out lane-list $[].repo string
+out lane-list $[].reportedAt string
+out lane-list $[].reportedBy string
+out lane-list $[].run object
+out lane-list $[].run._tag string
+out lane-list $[].run.value string
+out lane-list $[].session object
+out lane-list $[].session._tag string
+out lane-list $[].session.value string
+out lane-list $[].uncommitted number
+out lane-list $[].unit object
+out lane-list $[].unit._tag string
+out lane-list $[].unit.value string
+out lane-report $ object
+out lane-report $.activity string
+out lane-report $.ahead number
+out lane-report $.branch string
+out lane-report $.head string
+out lane-report $.key object
+out lane-report $.key.host string
+out lane-report $.key.path string
+out lane-report $.onMain object
+out lane-report $.onMain._tag string
+out lane-report $.repo string
+out lane-report $.reportedAt string
+out lane-report $.reportedBy string
+out lane-report $.run object
+out lane-report $.run._tag string
+out lane-report $.run.value string
+out lane-report $.session object
+out lane-report $.session._tag string
+out lane-report $.session.value string
+out lane-report $.uncommitted number
+out lane-report $.unit object
+out lane-report $.unit._tag string
+out lane-report $.unit.value string
+out leftover $ array
+out leftover $[] object
+out leftover $[].key string
+out leftover $[].kind string
+out leftover $[].owner object
+out leftover $[].owner._tag string
+out leftover $[].repo string
+out leftover $[].reviewBy object
+out leftover $[].reviewBy._tag string
+out leftover $[].run string
+out leftover $[].title string
+out leftover $[].why string
 out query $ object
 out query $.columns array
 out query $.columns[] string
@@ -1082,9 +1226,28 @@ out reconcile $.branch string
 out reconcile $.checked number
 out reconcile $.edgesMet number
 out reconcile $.landed array
+out reconcile $.lanes array
 out reconcile $.repo string
 out reconcile $.run string
 out reconcile $.skipped array
+out review-set $ object
+out review-set $.owner string
+out review-set $.reviewBy string
+out review-set $.setAt string
+out review-set $.setBy string
+out review-set $.thing object
+out review-set $.thing.key string
+out review-set $.thing.kind string
+out review-set $.why string
+out run-close $ object
+out run-close $.at string
+out run-close $.by string
+out run-close $.kind object
+out run-close $.kind._tag string
+out run-close $.reason string
+out run-close $.thing object
+out run-close $.thing.key string
+out run-close $.thing.kind string
 out run-plan $ object
 out run-plan $.goal object
 out run-plan $.goal._tag string
