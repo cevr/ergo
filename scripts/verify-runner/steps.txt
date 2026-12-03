@@ -24,6 +24,9 @@ nb2stage 1800 16G sh compiler/nb2/nb2stage.sh "$SCRATCH/nb2stage"
 nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
 nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
 nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
+# N8 FIRST-RUN: the bring-up ladder (compiler/nb2/nb2ladder.sh), six oracle rows against the Go-built ergo-nb2;
+# measured 3:47 wall and 1.77 GB peak RSS while stage 1 does not link; each run inside is bounded by ulimit -v 8 GiB.
+@when compiler/nb2,compiler/check,compiler/cmd/ergo-nb2 nb2ladder 5400 16G sh compiler/nb2/nb2ladder.sh "$SCRATCH/nb2ladder"
 examples 7200 32G go run ./scripts/examples
 # gate-full leaves out internal/experimental/irspike (scripts/gate/omit.go; a gate without ERGO_GATE_OMIT runs
 # it as before), the Go route's IR build path, frozen with stage 0 (its reds are listed in known-reds.md, not

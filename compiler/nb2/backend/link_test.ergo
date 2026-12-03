@@ -73,10 +73,10 @@ test SelfScoreLinksYesWhenClosureLinksCleanly {
 	assert build.Link.Checked
 	assert build.Link.Links
 	assert build.Link.Undefined.Len() == 0
-	assert BuildLinkLine(build) == "self build: links yes, undefined symbols 0"
+	assert BuildLinkLine(build) == "self build: probe link (uncounted, every declaration the closure lists) yes, undefined symbols 0"
 	let md = FormatByCausePair(build, wide)
 	let iSum = strings.Index(md, "self build: lowered 1 of 1, emitted 1 of 1")
-	let iLink = strings.Index(md, "self build: links yes, undefined symbols 0")
+	let iLink = strings.Index(md, "self build: probe link (uncounted, every declaration the closure lists) yes, undefined symbols 0")
 	let iWide = strings.Index(md, "\nself: lowered ")
 	assert iSum >= 0 && iLink > iSum && iWide > iLink
 }
@@ -101,9 +101,9 @@ test SelfScoreReportsUndefinedSymbolsByOwnerLane {
 	assert build.Link.Undefined.Len() == 2
 	assert build.Link.Undefined[0].Lane == "E2" && build.Link.Undefined[0].Symbol == "ergo_std_missing_seq"
 	assert build.Link.Undefined[1].Lane == "RT" && build.Link.Undefined[1].Symbol == "ergo_fs_missing_rt"
-	assert BuildLinkLine(build) == "self build: links no, undefined symbols 2"
+	assert BuildLinkLine(build) == "self build: probe link (uncounted, every declaration the closure lists) no, undefined symbols 2"
 	let md = FormatByCausePair(build, wide)
-	assert strings.Contains(md, "self build: links no, undefined symbols 2")
+	assert strings.Contains(md, "self build: probe link (uncounted, every declaration the closure lists) no, undefined symbols 2")
 	assert strings.Contains(md, "## Build-closure undefined symbols (2 symbols)")
 	assert strings.Contains(md, "| E2 | ergo_std_missing_seq |")
 	assert strings.Contains(md, "| RT | ergo_fs_missing_rt |")
@@ -130,7 +130,7 @@ test SelfScorePartialClosureReportsUndefinedSymbols {
 	assert build.Refusals.Len() == 1 && build.Refusals[0].Func == "p.Broken"
 	assert build.Link.Undefined.Len() == 1
 	assert build.Link.Undefined[0].Lane == "E3b" && build.Link.Undefined[0].Symbol == "ergo_rc_missing_desc"
-	assert BuildLinkLine(build) == "self build: links no, undefined symbols 1"
+	assert BuildLinkLine(build) == "self build: probe link (uncounted, every declaration the closure lists) no, undefined symbols 1"
 	assert build.Link.LinkError == ""
 	let md = FormatByCausePair(build, build)
 	assert strings.Contains(md, "## Build-closure refusals by function (1 functions)\n\n- p.Broken: ")
