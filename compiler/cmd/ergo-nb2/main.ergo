@@ -296,6 +296,13 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		if build.Link.Checked {
 			io.Stdout.Println(backend.BuildLinkLine(build))
 		}
+		if build.Reach.Checked {
+			io.Stdout.Println(backend.ExternsLine(build))
+			io.Stdout.Println(backend.CalleesLine(build))
+		}
+		if build.Link.Checked {
+			io.Stdout.Println(backend.MissingLine(build))
+		}
 		io.Stdout.Println(backend.SummaryLine(wide))
 		io.Stdout.Println(backend.InstancesLine(wide))
 		io.Stdout.Print(backend.FormatLinkUndefined(build))

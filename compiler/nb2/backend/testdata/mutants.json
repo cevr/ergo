@@ -250,6 +250,46 @@
       "to": "",
       "rule": "The by-cause report lists every build-closure refusal with its function, so each cause has a named site.",
       "killers": ["compiler/nb2/backend:SelfScorePartialClosureReportsUndefinedSymbols"]
+    },
+    {
+      "name": "nb2-backend-reach-filters-externs",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "reachOf",
+      "from": "\t\tif m.IsGeneric || !(m.IsFunc || m.IsExtern) {\n",
+      "to": "\t\tif m.IsGeneric || !m.IsFunc {\n",
+      "rule": "The build score counts every extern its lowered functions call: an extern with no row is a refusal row of the build, named as an extern, and counted in externs bound X of Y.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-link-walk-drops-missing-callee",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/link.ergo",
+      "decl": "linkClosure",
+      "from": "\t\t\t\t\t\tmissing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})\n",
+      "to": "\t\t\t\t\t\tmissing = missing.Concat([]UndefSymbol{})\n",
+      "rule": "The partial link walk reports each callee it cannot add (no emitted body) as a missing callee.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-probe-stubs-bodiless-callee",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "buildTrimmedProbeWith",
+      "from": "\t\t\tcase option.Some as sym:\n\t\t\t\tst.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: sym.Value}}.Concat(st.Code)\n",
+      "to": "\t\t\tcase option.Some:\n\t\t\t\tst.Code = st.Code.Concat([]mir.Ins{})\n",
+      "rule": "A link probe never stubs a callee with no body on this road: its stub calls the callee's missing symbol, which the link counts undefined.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-builtin-wrapper-not-split",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "builtinBody",
+      "from": "\tif !builtin {\n\t\treturn r\n\t}\n",
+      "to": "\tif !builtin || r.Stage != \"\" {\n\t\treturn r\n\t}\n",
+      "rule": "A refusal inside a // ergo:builtin wrapper is its own row (builtin wrapper body lowered, NB2-BUILTIN-CALLS), apart from the checker's rows.",
+      "killers": ["compiler/nb2/backend:BuiltinWrapperBodyIsItsOwnRow"]
     }
   ]
 }

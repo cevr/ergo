@@ -35,6 +35,9 @@ type Scoreboard {
 	PkgErrors      []string,
 	Uninstantiated []string,
 	Link           LinkSummary,
+	// Reach is what the build closure's lowered functions call beyond the
+	// declarations the closure lists (emptyReach for a wide scoreboard).
+	Reach ReachSummary,
 	// SelfHolding names each type of the lowered program that holds itself
 	// by value (mir.SelfHolding): its layout needs a box on its cycle.
 	SelfHolding []string,
@@ -85,6 +88,8 @@ type declMeta {
 	IsFunc    bool,
 	IsGeneric bool,
 	InBuild   bool,
+	IsExtern  bool,
+	IsBuiltin bool,
 }
 
 // ParseClosure reads a scripts/nb2closure table: either the tab-separated
@@ -153,6 +158,9 @@ func HasClosure(cl ClosureFilter) bool {
 // CauseKey is a refusal's family: its form without the names it mentions,
 // so counts group by form; a type kind keeps its number.
 func CauseKey(why string) string {
+	if strings.HasPrefix(why, "builtin wrapper body lowered: ") {
+		return "builtin wrapper body lowered"
+	}
 	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
 		return why
 	}
@@ -245,6 +253,8 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		for fi, fnDecl in dep.K.Fns {
 			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
+			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
+			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
 			let isGeneric = fnDecl.Params.Len() > 0
 			let mut inBuild = false
 			if hasCl && isFunc {
@@ -262,7 +272,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let dKey = "\(at)#\(fi)"
 			metaByKey = metaByKey.Put(dKey, metas.Len())
-			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, InBuild: inBuild})
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin})
 		}
 	}
 	let mut outcomes = []fnOutcome{}
@@ -292,13 +302,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
 			case fromcheck.Refused as rf:
-				let item = Refusal{
+				let item = builtinBody(m.IsBuiltin, Refusal{
 					Func:  m.Pkg + "." + m.Name,
 					Stage: "lower",
 					Node:  NodeOfLower(rf.Why),
 					Lane:  LaneOfLower(rf.Why),
 					Why:   rf.Why,
-				}
+				})
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: true, Ref: item}
 				continue
 			}
@@ -325,13 +335,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				let disp = instDisplayName(&pb, metas, metaByKey, dKey, w.Targs)
 				let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
 				case fromcheck.Refused as rf:
-					let item = Refusal{
+					let item = builtinBody(declIsBuiltin(metas, metaByKey, dKey), Refusal{
 						Func:  disp,
 						Stage: "lower",
 						Node:  NodeOfLower(rf.Why),
 						Lane:  LaneOfLower(rf.Why),
 						Why:   rf.Why,
-					}
+					})
 					insts = insts.Append(instOutcome{DeclKey: dKey, InstKey: w.Key, Display: disp, InBuild: inBuildPhase, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
 					for nw in fromcheck.DrainPending(&pb) {
 						nextWork = nextWork.Append(nw)
@@ -491,6 +501,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Uninstantiated: uninst,
 		SelfHolding:    selfHolding(fromcheck.TableOf(pb)),
 		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
 	}
 	let mut build = if hasCl {
 		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
@@ -505,10 +516,74 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				entryEmitted = true
 			}
 		}
+		if hasCl {
+			build = withReach(build, reachOf(metas, outcomes, lowerFuncs, lowerOutIdx, insts, metaByKey, linkSnap))
+		}
 		let allEmitted = build.Total > 0 && build.Emitted == build.Total
-		build = Scoreboard{..build, Link: linkClosure(p, root, externsText, &linkSnap, emittedBuildFuncs, emittedByName, entryEmitted, allEmitted)}
+		build = Scoreboard{..build, Link: linkClosure(p, root, externsText, &linkSnap, emittedBuildFuncs, emittedByName, entryEmitted, allEmitted, build.Reach)}
 	}
 	(build, if hasCl { wide } else { build })
+}
+
+// reachOf is buildReach over this score's outcomes: every non-generic
+// declaration by its slot key (PATH#INDEX) and every instance by its
+// instance key; the counted roots are the build closure's lowered
+// functions and instances.
+func reachOf(metas []declMeta, outcomes []fnOutcome, lowerFuncs []mir.Func, lowerOutIdx []int, insts []instOutcome, metaByKey Map[string, int], snap mir.Program) ReachSummary {
+	let mut codeOf = Map[int, []mir.Ins]{}
+	for li, f in lowerFuncs {
+		codeOf = codeOf.Put(lowerOutIdx[li], f.Code)
+	}
+	let mut nodes = Map[string, reachNode]{}
+	let mut roots = []string{}
+	for oi, o in outcomes {
+		let m = metas[oi]
+		if m.IsGeneric || !(m.IsFunc || m.IsExtern) {
+			continue
+		}
+		let key = m.Pkg + "#\(m.Fi)"
+		let code = match codeOf.Get(oi) {
+		case option.Some as c:
+			c.Value
+		case option.None:
+			[]mir.Ins{}
+		}
+		let counted = m.IsFunc && m.InBuild
+		nodes = nodes.Put(key, reachNode{display: m.Pkg + "." + m.Name, lowered: o.Lowered, hasRef: o.HasRef, ref: o.Ref, isExt: m.IsExtern, counted: counted, code: code})
+		if counted && o.Lowered {
+			roots = roots.Append(key)
+		}
+	}
+	for inst in insts {
+		let isExt = match metaByKey.Get(inst.DeclKey) {
+		case option.Some as mi:
+			metas[mi.Value].IsExtern
+		case option.None:
+			false
+		}
+		let counted = inst.InBuild && !isExt
+		nodes = nodes.Put(inst.InstKey, reachNode{display: inst.Display, lowered: inst.Lowered, hasRef: inst.HasRef, ref: inst.Ref, isExt: isExt, counted: counted, code: inst.Func.Code})
+		if counted && inst.Lowered {
+			roots = roots.Append(inst.InstKey)
+		}
+	}
+	let mut names = []string{}
+	for f in snap.Funcs {
+		names = names.Append(f.Name)
+	}
+	buildReach(nodes, roots, names)
+}
+
+// withReach adds r to the build scoreboard s: each refused callee that
+// "lowered A of B" does not count joins s's refusals and cause table.
+func withReach(s Scoreboard, r ReachSummary) Scoreboard {
+	let mut refs = s.Refusals
+	for row in r.Refused {
+		if !row.Counted {
+			refs = refs.Append(row.Ref)
+		}
+	}
+	Scoreboard{..s, Refusals: refs, Causes: groupCauses(refs), Reach: r}
 }
 
 func appendPkgRef(m Map[string, []Refusal], pkg string, r Refusal) Map[string, []Refusal] {
@@ -648,6 +723,7 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		Uninstantiated: bUninst,
 		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
 	}
 }
 
@@ -683,6 +759,13 @@ func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
 // references, and only the transitive mir.Types f and its stubs reference
 // (so emit's value-passed Ctx clones ~15 types instead of thousands).
 func buildTrimmedProbe(snap mut mir.Program, f mir.Func) mir.Program {
+	buildTrimmedProbeWith(snap, f, Map[string, string]{})
+}
+
+// buildTrimmedProbeWith is buildTrimmedProbe whose stub for a callee key
+// in missing first calls the undefined symbol missing names: a callee
+// with no body on this road stays a reference the link cannot resolve.
+func buildTrimmedProbeWith(snap mut mir.Program, f mir.Func, missing Map[string, string]) mir.Program {
 	let mut fs = []mir.Func{f}
 	let mut strs = []string{}
 	let mut globals = []int{}
@@ -693,7 +776,12 @@ func buildTrimmedProbe(snap mut mir.Program, f mir.Func) mir.Program {
 	for ins in f.Code {
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			changed = true
-			let st = probeStubFor(snap, f, ins, ifaceRecv)
+			let mut st = probeStubFor(snap, f, ins, ifaceRecv)
+			match missing.Get(st.Name) {
+			case option.Some as sym:
+				st.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: sym.Value}}.Concat(st.Code)
+			case option.None:
+			}
 			let sk = probeStubKey(st)
 			let next = match stubIdx.Get(sk) {
 			case option.Some as at:
@@ -1054,6 +1142,59 @@ func getInt(m Map[string, int], k string) int {
 	}
 }
 
+// isBuiltinWrapper reports a function whose doc carries the line
+// "// ergo:builtin NAME": its body calls a builtin the checker binds, which
+// stage 0 never checks as ordinary Ergo.
+func isBuiltinWrapper(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return false
+		}
+		let text = syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)]
+		for l in strings.Split(text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "// ergo:builtin ") {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// builtinBody is r, or when the refused function is a builtin wrapper
+// (isBuiltinWrapper) its own row: the wrapper's body was lowered, which
+// is the front end's builtin-call unit's to bind, whatever the body's
+// first refusal says.
+func builtinBody(builtin bool, r Refusal) Refusal {
+	if !builtin {
+		return r
+	}
+	Refusal{..r, Node: "builtin", Lane: "NB2-BUILTIN-CALLS", Why: "builtin wrapper body lowered: " + r.Why}
+}
+
+func declIsBuiltin(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsBuiltin
+	case option.None:
+		false
+	}
+}
+
+func isExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(t, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as fd:
+		dense.Unpack(fd.Extern) != option.None
+	case _:
+		false
+	}
+}
+
 func isNonExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
 	if syntax.KindOf(t, d) != syntax.KFuncDecl {
 		return false
@@ -1142,6 +1283,13 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	if build.Link.Checked {
 		out.WriteString(BuildLinkLine(build) + "\n")
 	}
+	if build.Reach.Checked {
+		out.WriteString(ExternsLine(build) + "\n")
+		out.WriteString(CalleesLine(build) + "\n")
+	}
+	if build.Link.Checked {
+		out.WriteString(MissingLine(build) + "\n")
+	}
 	out.WriteString(SummaryLine(wide) + "\n")
 	out.WriteString(InstancesLine(wide) + "\n")
 	for e in wide.PkgErrors {
@@ -1152,6 +1300,8 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	writeStageTable(&out, "Build-closure emission refusals", "emit", stageCount(build.Causes, "emit"), build.Causes)
 	writeUninstantiated(&out, "Build-closure uninstantiated generics", build.Uninstantiated)
 	writeRefusalSites(&out, "Build-closure refusals by function", build.Refusals)
+	writeCallees(&out, build.Reach)
+	writeMissing(&out, build.Link)
 	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
 	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
 	writeUninstantiated(&out, "Wide uninstantiated generics", wide.Uninstantiated)
@@ -1262,6 +1412,7 @@ test CausesSortedDescending {
 		Uninstantiated: []string{},
 		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
 	}
 	let md = FormatByCause(sb)
 	assert strings.Contains(md, "## Lowering refusals (4 functions)")
