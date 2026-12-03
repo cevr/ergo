@@ -391,6 +391,15 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	mir.Func{..f, Locals: locals, Code: code, Labels: labels}
 }
 
+// InsertKeepsByLayout: InsertFunc rebuilds a function from the one it is
+// given, in the plain form and in SSA, so a body shared by layout stays read up to layout
+// (mir.Func.ByLayout) for Verify after the counts go in.
+law InsertKeepsByLayout(by bool) {
+	let ret = mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let f = mir.Func{..mir.NewFunc("f", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{ret}, 0), MutArgs: []bool{false}, ByLayout: by}
+	InsertFunc(mir.NewTable(), f).ByLayout == by && InsertFunc(mir.NewTable(), mir.ToSSA(f)).ByLayout == by
+}
+
 // PerceusBalancesBranchLoopAndMap: rc.Insert balances ownership across a
 // conditional branch, a loop with self-concatenation (borrowing D), slice
 // COW and map put/delete/iteration, yielding 0 live cells and 0 RC errors.
