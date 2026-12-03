@@ -1,0 +1,52 @@
+// package prog
+// catchchain (swarm finding m11p08):
+// it aims at a three-call chain where each level catches one failure type
+// and passes the rest on: A is caught in the middle, B in the top, C in
+// Main, so every level's partial catch and row subtraction is used.
+
+type A { N int }
+
+type B { S string, N int }
+
+type C { Tags []string }
+
+func bottom(n int) int fails A | B | C {
+	if n%4 == 0 {
+		fail A{N: n}
+	}
+	if n%4 == 1 {
+		fail B{S: "b\(n)", N: n}
+	}
+	if n%4 == 2 {
+		fail C{Tags: []string{"c\(n)", "d"}}
+	}
+	n * 2
+}
+
+func middle(n int) int fails B | C {
+	let v = try bottom(n) catch {
+	case A as a:
+		a.N + 1
+	}
+	v + 3
+}
+
+func top(n int) int fails C {
+	let v = try middle(n) catch {
+	case B as b:
+		b.N*100 + b.S.Len()
+	}
+	v + 7
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for k in 0..8 {
+		let v = top(k + argc - 1) catch {
+		case C as c:
+			c.Tags.Len()*1000 + c.Tags[0].Len()
+		}
+		out = out + "\(v) "
+	}
+	out
+}

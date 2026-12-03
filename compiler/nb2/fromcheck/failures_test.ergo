@@ -1,0 +1,9 @@
+let partialCatchSrc = "type A { N int }\n\ntype B { N int }\n\nfunc bottom(n int) int fails A | B {\n\tif n == 0 {\n\t\tfail A{N: 10}\n\t}\n\tif n == 1 {\n\t\tfail B{N: 20}\n\t}\n\tn\n}\n\nfunc middle(n int) int fails B {\n\tlet v = try bottom(n) catch {\n\tcase A as a:\n\t\ta.N + 1\n\t}\n\tv\n}\n\nfunc Main(argc int) int {\n\tlet v = middle(argc) catch {\n\tcase B as b:\n\t\tb.N + 2\n\t}\n\tv\n}\n"
+
+// PartialCatchPassesTheRestOn: 2026-12-04, try bottom(n) catch { case A
+// } over bottom failing A | B was a defect when bottom failed B (nb2
+// "panic: catch: no arm matched", Go passes B on to middle's caller;
+// SWARM-W1 F3): catchExpr ended its arms in a defect.
+test PartialCatchPassesTheRestOn {
+	assert mainRunsTo(partialCatchSrc, 22)
+}

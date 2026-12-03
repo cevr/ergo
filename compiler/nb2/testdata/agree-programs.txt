@@ -201,3 +201,4 @@ rangeorder=compiler/nb2/testdata/rangeorder.ergo
 initlitlater=compiler/nb2/testdata/initlitlater.ergo
 inittable=compiler/nb2/testdata/inittable.ergo
 initlitslice=compiler/nb2/testdata/initlitslice.ergo
+catchchain=compiler/nb2/testdata/catchchain.ergo
