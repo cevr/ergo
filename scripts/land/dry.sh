@@ -15,6 +15,9 @@
 #   5  a head that conflicts with main only in the derived set passes the
 #      pre-check and lands; one that conflicts in a source file is held with
 #      the file named
+#   6  a landing calls its after-landing hook (LAND_AFTER) once, with the
+#      landed hash, and ends with DONE OK while the hook still runs; the
+#      hook's failure is a line in after.log, never the landing's
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1 and 2 (the deep
@@ -30,7 +33,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5}
+cases=${*:-1 2 3 4 5 6}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -59,7 +62,7 @@ orchestrate project-set --store "$T/ledger.db" --json --actor land-dry --command
 export LAND_DRY_ROOT="$T" LAND_HUB="$T/hub" LAND_BASE="$T/base" LAND_LANE="$T/lane"
 export LAND_LOG_DIR="$T/logs" LAND_STATE_DIR="$T/logs" LAND_LOCK="$T/land.lock" LAND_ORIGIN=origin
 export LAND_STORE="$T/ledger.db" LAND_REPO=ergo LAND_RUN=dry LAND_ACTOR=lander
-export LAND_BRANCH_PREFIX=land/ LAND_TOOLS="$tools"
+export LAND_BRANCH_PREFIX=land/ LAND_TOOLS="$tools" LAND_AFTER=
 [ "$tools" = run ] || export LAND_MEMORY_MAX=
 unset LAND_KILL_AT
 
@@ -222,9 +225,36 @@ case5() {
   report 5 ok "derived-only conflict passed the pre-check and landed; source conflict held naming README.md"
 }
 
+# case6's hook records its hash, then waits for release.fifo and fails: the
+# landing must end before the hook does. Every writer of after.fifo (the
+# lander, the detached hook and its wrapper) has closed it once the reader
+# ends, so the reader's end is the hook's end, its line in after.log written.
+# release lets case6's hook end; a hook that never started leaves no reader,
+# so the write stops after a minute instead of hanging the run.
+release() { timeout 60 sh -c 'echo go >"$1"' release "$T/release.fifo"; }
+
+case6() {
+  before=$(main_of)
+  h=$(mkhead dry-6 "$before") || { report 6 fail 'mkhead'; return; }
+  mkfifo "$T/after.fifo" "$T/release.fifo" || { report 6 fail 'mkfifo'; return; }
+  printf '%s\n' 'printf "%s\n" "$1" >>"$(dirname "$0")/after.calls"' 'read -r _ <"$(dirname "$0")/release.fifo"' 'exit 3' >"$T/hook.sh"
+  timeout 300 cat "$T/after.fifo" >/dev/null &
+  reader=$!
+  out=$(LAND_AFTER="sh $T/hook.sh" timeout 300 sh "$LAND" run --group d6 --mode ordinary --head "dry-6=$h" 2>&1 7>"$T/after.fifo")
+  r=$?
+  [ "$r" = 0 ] || { release; report 6 fail "land exit $r while its hook ran: $out"; return; }
+  got=$(landed_once "$before") || { release; report 6 fail "$got"; return; }
+  grep -q '^DONE OK' "$T/logs/gd6.log" || { release; report 6 fail 'no DONE OK in the log'; return; }
+  release
+  wait "$reader" || { report 6 fail 'the hook did not end'; return; }
+  [ "$(cat "$T/after.calls" 2>/dev/null)" = "$got" ] || { report 6 fail "the hook's calls: $(cat "$T/after.calls" 2>/dev/null | tr '\n' ' '), want $got once"; return; }
+  grep -q "^[0-9TZ:-]* end gd6 $got: exit 3$" "$T/logs/after.log" || { report 6 fail "after.log: $(cat "$T/logs/after.log")"; return; }
+  report 6 ok "the hook ran once with $(echo "$got" | cut -c1-9) after DONE OK; its exit 3 is in after.log only"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
