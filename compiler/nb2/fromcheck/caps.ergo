@@ -74,7 +74,15 @@ func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 			if !r.Op && r.Fields.Len() > 0 {
 				return refuse("capability: \(c.key) is a record of fields, no operation type")
 			}
-			return r.Fields
+			let mut out = r.Fields
+			for inc in try includes(pb, c) {
+				for f in try capOps(pb, inc) {
+					if !hasOp(out, f.Name) {
+						out = out.Append(f)
+					}
+				}
+			}
+			return out
 		}
 	}
 	refuse("capability: no type \(c.key)")
@@ -663,4 +671,110 @@ func dropUncalled(pb mut Pb) fails Refused {
 		}
 		pb.funcs[fi] = mir.Func{..f, Code: code}
 	}
+}
+
+// includes is the operation types the declaration of c includes (..T, or
+// ..pkg.T of an import): its operations are c's too, after its own.
+func includes(pb mut Pb, c capRef) []capRef fails Refused {
+	let d = try typedAt(pb, c.at)
+	let mut out = []capRef{}
+	for p in d.K.Parsed {
+		for decl in syntax.TopDecls(p) {
+			let it = match syntax.ViewOf(p.Tree, decl) {
+			case syntax.TypeDecl as td:
+				if nameText(p, td.Name) != c.name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some as sp:
+					if syntax.KindOf(p.Tree, sp.Value) != syntax.KInterfaceType {
+						continue
+					}
+					syntax.InterfaceTypeOf(p.Tree, sp.Value)
+				case option.None:
+					continue
+				}
+			case _:
+				continue
+			}
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				if fd.Dots < 0 {
+					continue
+				}
+				match dense.Unpack(fd.Type) {
+				case option.Some as tx:
+					out = out.Append(try includeRef(pb, c, p, tx.Value))
+				case option.None:
+				}
+			}
+		}
+	}
+	out
+}
+
+// includeRef is the operation type the include x of file p names, in c's
+// package or, qualified, in the import it names.
+func includeRef(pb mut Pb, c capRef, p syntax.Parsed, x dense.ID[syntax.Node]) capRef fails Refused {
+	let src = syntax.SourceOf(p)
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KIdent {
+		let name = src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		return capRef{key: pb.paths[c.at] + "." + name, at: c.at, name: name}
+	}
+	if k == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		let q = src[syntax.NodePos(p, se.X):syntax.NodeEnd(p, se.X)]
+		let name = src[syntax.NodePos(p, se.Sel):syntax.NodeEnd(p, se.Sel)]
+		let path = importPath(p, q)
+		if path == "" {
+			fail refuse("capability: \(c.key) includes \(q).\(name), of no import")
+		}
+		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name}
+	}
+	fail refuse("capability: \(c.key) includes an operation type of node kind \(k)")
+}
+
+// importPath is the path of the Ergo package file p imports as name, ""
+// when none.
+func importPath(p syntax.Parsed, name string) string {
+	let src = syntax.SourceOf(p)
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.ImportDecl as id:
+			match syntax.ViewOf(p.Tree, id.Spec) {
+			case syntax.ImportSpec as is:
+				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+					continue
+				}
+				let path = strings.TrimSuffix(strings.TrimPrefix(src[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
+				let bound = match dense.Unpack(is.Name) {
+				case option.Some as a:
+					nameText(p, a.Value)
+				case option.None:
+					path[strings.LastIndex(path, "/")+1 : path.Len()]
+				}
+				if bound == name {
+					return path
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	""
+}
+
+// hasOp is whether fs has an operation named name.
+func hasOp(fs []expr.Field, name string) bool {
+	for f in fs {
+		if f.Name == name {
+			return true
+		}
+	}
+	false
 }
