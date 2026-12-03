@@ -229,37 +229,35 @@ func BitsMul64(x, y uint64) (uint64, uint64) { return bits.Mul64(x, y) }
 func BitsDiv64(hi, lo, y uint64) (uint64, uint64) { return bits.Div64(hi, lo, y) }
 
 // ConversionDefect is the defect of an integer conversion whose value is
-// not in its target type (docs/spec/types.md, Conversions 5).
+// not in its target type (docs/spec/types.md, Conversions 5): the value's
+// bits, negative when Neg, and the target as written.
 type ConversionDefect struct {
-	Value string
-	Type  string
-	At    string
+	Bits uint64
+	Neg  bool
+	Type string
+	At   string
 }
 
 // String is the defect's text, which the entry's report writes after
 // "panic: ".
 func (d *ConversionDefect) String() string {
-	return "conversion at " + d.At + ": " + d.Value + " does not fit " + d.Type
+	v := strconv.FormatUint(d.Bits, 10)
+	if d.Neg {
+		v = strconv.FormatInt(int64(d.Bits), 10)
+	}
+	return "conversion at " + d.At + ": " + v + " does not fit " + d.Type
 }
 
 // Narrow is T(x) for an integer conversion that the checker did not prove
 // in range: x when T holds it, else the ConversionDefect at at, which names
-// the target as typ. Two compares, inside Go's inlining budget.
+// the target as typ. Two compares and a panic of a literal, no call, so it
+// stays inside Go's inlining budget at every pair of types.
 //
 //ergo:pure
 func Narrow[T, F Integer](x F, typ, at string) T {
 	y := T(x)
 	if F(y) != x || (x < 0) != (y < 0) {
-		narrowFault(x, typ, at)
+		panic(&ConversionDefect{Bits: uint64(x), Neg: x < 0, Type: typ, At: at})
 	}
 	return y
-}
-
-//go:noinline
-func narrowFault[F Integer](x F, typ, at string) {
-	v := strconv.FormatUint(uint64(x), 10)
-	if x < 0 {
-		v = strconv.FormatInt(int64(x), 10)
-	}
-	panic(&ConversionDefect{Value: v, Type: typ, At: at})
 }
