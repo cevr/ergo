@@ -2025,6 +2025,36 @@ func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax
 	option.Some{Value: ty}
 }
 
+// derivedImport is whether the import imp's type name is a derived type
+// (testing.Faulty[S](inner) builds a derived provider: no conversion).
+func derivedImport(s store.Store, k Pkg, imp int, name string) bool {
+	let paths = store.ImportPaths(s)
+	if imp >= paths.Len() {
+		return false
+	}
+	let di = depOf(k, paths[imp])
+	if di < 0 {
+		return false
+	}
+	for r in k.Deps[di].K.Recs {
+		if r.Name == name {
+			return r.Derived
+		}
+	}
+	false
+}
+
+// derivedLocal is whether the package's type name is a derived type
+// (Faulty[S](inner) in std/testing builds a derived provider).
+func derivedLocal(k Pkg, name string) bool {
+	for r in k.Recs {
+		if r.Name == name {
+			return r.Derived
+		}
+	}
+	false
+}
+
 // isTypeExpr is whether the expression u is a type: a type literal, a
 // basic or local type's name, an import's type (pkg.T), or one of those
 // indexed. An indexed head is asked whether it names a type, not resolved
@@ -2065,7 +2095,7 @@ func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) 
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, se.Sel)) {
 		case bind.Imported as im:
 			let imp = int(im.Ref.Import) - 1
-			imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type
+			imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type && !derivedImport(*s, k, imp, k.Ifaces[imp].Decls[int(im.Ref.Decl)].Name)
 		case _:
 			// A name an alias directive re-exports binds to no
 			// declaration (core.Seq is the prelude's Seq): the type
@@ -2073,7 +2103,8 @@ func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) 
 			types.NamesForeignType(*s, envOf(*s, k, *t), u)
 		}
 	} else if kind == syntax.KIndexExpr {
-		isTypeExpr(s, k, t, unparenExpr(tr, syntax.IndexExprOf(tr, u).X))
+		let h = unparenExpr(tr, syntax.IndexExprOf(tr, u).X)
+		!(syntax.KindOf(tr, h) == syntax.KIdent && derivedLocal(k, types.NameText(p, h))) && isTypeExpr(s, k, t, h)
 	} else {
 		false
 	}
