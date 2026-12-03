@@ -1,0 +1,101 @@
+// package prog
+import fs
+import io
+import option
+import strings
+
+// fslocks: fs.LockFile, UnlockFile and SameFile on the host (wf10
+// NB2-FRONT-CORE, the LockFile and SameFile rows): a file's lock, the
+// same path again while it is held (its turn: none after the wait), the
+// file by another spelling (the kernel's lock: none, through the gate,
+// whose file is made), a folder's lock, a lock under nothing, a gate
+// that is a link to nowhere (NotFound at the gate); and
+// SameFile over a file, a link to it, a folder and nothing. The folder is
+// cut to R. It removes what it made.
+
+type Stop { Code int }
+
+func lock(h fs.Host, path string, wait duration) string {
+	let got = fs.LockFile(h, path, wait) catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	match got {
+	case option.Some as s:
+		fs.UnlockFile(h, s.Value)
+		"some"
+	case option.None:
+		"none"
+	}
+}
+
+func there(h fs.Host, path string) bool {
+	let _ = fs.Lstat(h, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+func same(h fs.Host, a string, b string) string {
+	let s = fs.SameFile(h, a, b) catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	"\(s)"
+}
+
+func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.NotRegular | fs.TooLarge | fs.CrossDevice needs fs.Writes {
+	try fs.Writes.Mkdir(r, fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/d", fs.PrivateDir())
+	try fs.Writes.WriteFile(r+"/f", "f")
+	try fs.Symlink(h, "f", r+"/l")
+	let mut out = strings.NewBuilder()
+	let held = try fs.LockFile(h, r+"/f", 0s)
+	out.WriteString("held \(held.IsSome())\n")
+	out.WriteString("again " + lock(h, r+"/f", 0s) + " " + lock(h, r+"/f", 2ms) + "\n")
+	out.WriteString("other " + lock(h, r+"/./f", 0s) + " gate \(there(h, r+"/./f.gate"))\n")
+	out.WriteString("other " + lock(h, r+"/./f", 2ms) + " gate \(there(h, r+"/f.gate"))\n")
+	match held {
+	case option.Some as s:
+		fs.UnlockFile(h, s.Value)
+		fs.UnlockFile(h, s.Value)
+	case option.None:
+	}
+	out.WriteString("after " + lock(h, r+"/f", 0s) + " " + lock(h, r+"/./f", 0s) + "\n")
+	out.WriteString("dir " + lock(h, r+"/d", 0s) + " new " + lock(h, r+"/n", 0s) + " under " + lock(h, r+"/nope/x", 0s) + " file " + lock(h, r+"/f/x", 0s) + "\n")
+	try fs.Writes.WriteFile(r+"/f2", "f")
+	try fs.Symlink(h, "nope/z", r+"/f2.gate")
+	out.WriteString("gate to nowhere " + lock(h, r+"/f2", 0s) + "\n")
+	for p in []string{r + "/f", r + "/l", r + "/d", r + "/nope"} {
+		out.WriteString(same(h, r+"/f", p) + " " + same(h, p, r+"/d") + "\n")
+	}
+	for n in []string{"l", "f.gate", "f2.gate", "f2", "n", "d", "f"} {
+		try fs.Writes.Remove(r + "/" + n)
+	}
+	try fs.Writes.Remove(r)
+	out.String()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-fslocks-" + strings.TrimSpace(id)
+		let text = run(fs.NewHost(), r) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists, fs.NotRegular, fs.TooLarge, fs.CrossDevice:
+			fail Stop{Code: 4}
+		}
+		io.Stdout.Print(strings.ReplaceAll(text, r, "R"))
+	}
+}

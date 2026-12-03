@@ -19,6 +19,51 @@
   },
   "mutants": [
     {
+      "name": "host-lock-no-turn",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (turn_held(p, n)) {",
+      "to": "    if (false && turn_held(p, n)) {",
+      "rule": "A path whose turn this process holds is never taken again before UnlockFile, and is no kernel contender: none after the wait, no gate file made (Go's takeTurn). nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-gate-name",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "__builtin_memcpy(g + n, \".gate\", 6);",
+      "to": "__builtin_memcpy(g + n, \".gats\", 6);",
+      "rule": "The gate is path + \".gate\", the file Go's flockFile makes and another process's LockFile takes. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-unlock-keeps-descriptor",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            (void)ergo_sys_close((int32_t)l->fd);\n            (void)ergo_sys_unmap",
+      "to": "            (void)ergo_sys_unmap",
+      "rule": "UnlockFile closes the lock's descriptor, which releases the kernel lock: another open takes it after. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-dir-not-reopened",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (fd == -H_EISDIR) {",
+      "to": "    if (fd == -H_EISDIR && false) {",
+      "rule": "A folder's lock opens it read-only after EISDIR, as Go's openLockFile: a folder is lockable. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-gate-failure-at-path",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            r.err = -gfd;\n            r.gate = true;",
+      "to": "            r.err = -gfd;\n            r.gate = false;",
+      "rule": "A failure to open the gate is at path + \".gate\", as Go's fsErr(gate) names it. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
       "name": "host-entry-link-kind-other",
       "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
       "file": "compiler/nativert/ergo_fs.c",

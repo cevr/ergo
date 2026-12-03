@@ -35,6 +35,8 @@ github.com/cevr/ergo/runtime/v1.FSIsLink	fs	isLinkHost
 github.com/cevr/ergo/runtime/v1.FSReadlink	fs	readlinkHost
 github.com/cevr/ergo/runtime/v1.FSSymlink	fs	symlinkHost
 github.com/cevr/ergo/runtime/v1.FSResolve	fs	resolveHost
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs	lockFileHost
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs	sameFileHost
 github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv	ParseFloat
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
 unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
@@ -262,3 +264,5 @@ github.com/cevr/ergo/runtime/v1.FSHostDirPage	c	ergo_fs_dir_page	string,int64,in
 github.com/cevr/ergo/runtime/v1.FSHostResolve	c	ergo_fs_resolve	string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	c	ergo_fs_readlink	string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostSymlink	c	ergo_fs_symlink	string,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	c	ergo_fs_lock	string,int64	int,int,bool,string
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	c	ergo_fs_unlock	int	

@@ -2,6 +2,45 @@
   "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
   "mutants": [
     {
+      "name": "fs-locks-gate-failure-at-path",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "std/fs/locks.ergo",
+      "decl": "lockOf",
+      "from": "if gate { path + \".gate\" } else { path }",
+      "to": "path",
+      "rule": "A lock's failure at the gate is at path + \".gate\", as FSLockFile names it. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "killers": [
+        "std/fs:law:LocksAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-locks-samefile-ino-or-dev",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "std/fs/locks.ergo",
+      "decl": "sameFileOf",
+      "from": "adev == bdev && aino == bino",
+      "to": "adev == bdev || aino == bino",
+      "rule": "SameFile is one device AND one inode, as os.SameFile: two files of one folder share a device. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "killers": [
+        "std/fs:law:LocksAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-locks-samefile-b-first",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "std/fs/locks.ergo",
+      "decl": "sameFileOf",
+      "from": "\ttry errnoFails(a, ae)\n\ttry errnoFails(b, be)\n",
+      "to": "\ttry errnoFails(b, be)\n\ttry errnoFails(a, ae)\n",
+      "rule": "SameFile fails at a before b when both fail, as FSSameFile stats a first. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "killers": [
+        "std/fs:law:LocksAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "fs-entries-byname-descending",
       "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
       "file": "std/fs/entries.ergo",

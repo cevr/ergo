@@ -27,6 +27,11 @@ int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
+int64_t ergo_sys_flock(int32_t fd, int32_t how);
+int64_t ergo_sys_nanosleep(void *req, void *rem);
+int64_t ergo_sys_clock_mono(void *ts);
+void *ergo_sys_map_anon(size_t n);
+int64_t ergo_sys_unmap(void *p, size_t n);
 
 #if defined(__linux__) && defined(__x86_64__)
 enum {
@@ -44,7 +49,12 @@ enum {
     NR_NEWFSTATAT = 262,
     NR_READLINKAT = 267,
     NR_LSEEK = 8,
-    NR_SYMLINKAT = 266
+    NR_SYMLINKAT = 266,
+    NR_FLOCK = 73,
+    NR_NANOSLEEP = 35,
+    NR_CLOCK_GETTIME = 228,
+    NR_MMAP = 9,
+    NR_MUNMAP = 11
 };
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
@@ -62,7 +72,12 @@ enum {
     NR_NEWFSTATAT = 79,
     NR_READLINKAT = 78,
     NR_LSEEK = 62,
-    NR_SYMLINKAT = 36
+    NR_SYMLINKAT = 36,
+    NR_FLOCK = 32,
+    NR_NANOSLEEP = 101,
+    NR_CLOCK_GETTIME = 113,
+    NR_MMAP = 222,
+    NR_MUNMAP = 215
 };
 #else
 #error "ergo_sys_fs: direct system calls are Linux only; this target is not supported yet"
@@ -126,4 +141,28 @@ int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence) {
 
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path) {
     return ergo_sys_call6(NR_SYMLINKAT, (int64_t)(uintptr_t)target, dirfd, (int64_t)(uintptr_t)path, 0, 0, 0);
+}
+
+int64_t ergo_sys_flock(int32_t fd, int32_t how) {
+    return ergo_sys_call6(NR_FLOCK, fd, how, 0, 0, 0, 0);
+}
+
+int64_t ergo_sys_nanosleep(void *req, void *rem) {
+    return ergo_sys_call6(NR_NANOSLEEP, (int64_t)(uintptr_t)req, (int64_t)(uintptr_t)rem, 0, 0, 0, 0);
+}
+
+/* CLOCK_MONOTONIC (1). */
+int64_t ergo_sys_clock_mono(void *ts) {
+    return ergo_sys_call6(NR_CLOCK_GETTIME, 1, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
+}
+
+/* n bytes of fresh zeroed private memory outside the counted heap, or
+   NULL: PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS. */
+void *ergo_sys_map_anon(size_t n) {
+    int64_t r = ergo_sys_call6(NR_MMAP, 0, (int64_t)n, 3, 0x22, -1, 0);
+    return (r < 0 && r > -4096) ? NULL : (void *)(uintptr_t)r;
+}
+
+int64_t ergo_sys_unmap(void *p, size_t n) {
+    return ergo_sys_call6(NR_MUNMAP, (int64_t)(uintptr_t)p, (int64_t)n, 0, 0, 0, 0);
 }

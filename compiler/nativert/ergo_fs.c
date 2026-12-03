@@ -72,6 +72,11 @@ int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
+int64_t ergo_sys_flock(int32_t fd, int32_t how);
+int64_t ergo_sys_nanosleep(void *req, void *rem);
+int64_t ergo_sys_clock_mono(void *ts);
+void *ergo_sys_map_anon(size_t n);
+int64_t ergo_sys_unmap(void *p, size_t n);
 
 uint8_t *ergo_host_block(int64_t cap);
 int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[HOST_PATH_MAX]);
@@ -1529,4 +1534,228 @@ ErgoHostDone ergo_fs_symlink(const uint8_t *tp, int64_t tn, const uint8_t *p, in
     r.err = e < 0 ? -e : 0;
     r.reason = no_text();
     return r;
+}
+
+/* LockFile and UnlockFile (runtime/v1 FSLockFile, FSUnlockFile): an
+   exclusive flock on the file at path, made 0666 less the umask when
+   missing (a folder opened read-only), numbered from 1. Within the
+   process the callers of one path take it in turn (Go's lockTurns): the
+   native runtime runs one task at a time, so a path whose turn is held
+   is never released during a wait, and the caller waits out wait and
+   gets none, as Go's takeTurn does. A lock another open holds is taken
+   through the gate path+".gate" when it is there or the caller may wait,
+   each try at once and then after pauses of 1 ms doubling to 32 ms until
+   the deadline (Go's flockFile, flockUntil). A held lock's entry lives
+   outside the counted heap (its own mapping), so a lock held at exit is
+   no rc leak, as a descriptor is none. */
+
+typedef struct LockEntry {
+    struct LockEntry *next;
+    int64_t n;
+    int64_t fd;
+    int64_t size;
+    int64_t len;
+    uint8_t path[];
+} LockEntry;
+
+typedef struct ErgoHostLock {
+    int64_t n;
+    int64_t err;
+    bool gate;
+    ErgoStr reason;
+} ErgoHostLock;
+
+enum {
+    H_LOCK_EX = 2,
+    H_LOCK_NB = 4,
+    H_LOCK_UN = 8,
+    H_EWOULDBLOCK = 11,
+    H_EISDIR = 21,
+    H_O_RDWR = 02,
+    H_O_CREAT = 0100,
+    H_O_CLOEXEC = 02000000
+};
+
+static LockEntry *held_locks;
+static int64_t lock_numbers;
+
+typedef struct HTimespec {
+    int64_t sec;
+    int64_t nsec;
+} HTimespec;
+
+static int64_t mono_now(void) {
+    HTimespec ts = {0, 0};
+    (void)ergo_sys_clock_mono(&ts);
+    return ts.sec * 1000000000 + ts.nsec;
+}
+
+static void sleep_for(int64_t ns) {
+    if (ns <= 0) {
+        return;
+    }
+    HTimespec ts = {ns / 1000000000, ns % 1000000000};
+    while (ergo_sys_nanosleep(&ts, &ts) == -H_EINTR) {
+    }
+}
+
+static bool turn_held(const uint8_t *p, int64_t n) {
+    for (LockEntry *l = held_locks; l != NULL; l = l->next) {
+        if (l->len == n && (n == 0 || __builtin_memcmp(l->path, p, (size_t)n) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Go's openLockFile: a descriptor or a negated errno. */
+static int64_t open_lock(const char *c) {
+    int64_t fd;
+    do {
+        fd = ergo_sys_openat(H_AT_FDCWD, c, H_O_RDWR | H_O_CREAT | H_O_CLOEXEC, 0666);
+    } while (fd == -H_EINTR);
+    if (fd == -H_EISDIR) {
+        fd = host_open(c, H_O_DIRECTORY);
+    }
+    return fd;
+}
+
+/* Go's tryFlock: 1 taken, 0 held elsewhere, else a negated errno. */
+static int64_t try_flock(int64_t fd) {
+    for (;;) {
+        int64_t e = ergo_sys_flock((int32_t)fd, H_LOCK_EX | H_LOCK_NB);
+        if (e == 0) {
+            return 1;
+        }
+        if (e == -H_EINTR) {
+            continue;
+        }
+        return e == -H_EWOULDBLOCK ? 0 : e;
+    }
+}
+
+/* Go's flockUntil. */
+static int64_t flock_until(int64_t fd, int64_t deadline) {
+    int64_t pause = 1000000;
+    for (;;) {
+        int64_t got = try_flock(fd);
+        if (got != 0) {
+            return got;
+        }
+        int64_t left = deadline - mono_now();
+        if (left <= 0) {
+            return 0;
+        }
+        sleep_for(pause < left ? pause : left);
+        pause = pause * 2 < 32000000 ? pause * 2 : 32000000;
+    }
+}
+
+/* runtime/v1 FSLockFile: the lock's number, -1 for none; or a failure's
+   errno and whether it was at the gate. */
+ErgoHostLock ergo_fs_lock(const uint8_t *p, int64_t n, int64_t wait) {
+    ErgoHostLock r;
+    r.n = -1;
+    r.err = 0;
+    r.gate = false;
+    r.reason = no_text();
+    int64_t deadline = mono_now() + wait;
+    if (turn_held(p, n)) {
+        if (wait > 0) {
+            sleep_for(wait);
+        }
+        return r;
+    }
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    int64_t fd = e < 0 ? e : open_lock(c);
+    if (fd < 0) {
+        r.err = -fd;
+        return r;
+    }
+    HostKStat st;
+    char g[HOST_PATH_MAX];
+    int64_t ge = n + 5 >= HOST_PATH_MAX ? -H_ENAMETOOLONG : 0;
+    if (ge == 0) {
+        __builtin_memcpy(g, c, (size_t)n);
+        __builtin_memcpy(g + n, ".gate", 6);
+    }
+    int64_t se = ge;
+    if (se == 0) {
+        do {
+            se = ergo_sys_newfstatat(H_AT_FDCWD, g, &st, H_AT_SYMLINK_NOFOLLOW);
+        } while (se == -H_EINTR);
+    }
+    if (se < 0) {
+        int64_t got = try_flock(fd);
+        if (got < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            r.err = -got;
+            return r;
+        }
+        if (got == 1) {
+            goto take;
+        }
+        if (mono_now() >= deadline) {
+            (void)ergo_sys_close((int32_t)fd);
+            return r;
+        }
+    }
+    {
+        int64_t gfd = ge < 0 ? ge : open_lock(g);
+        if (gfd < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            r.err = -gfd;
+            r.gate = true;
+            return r;
+        }
+        int64_t got = flock_until(gfd, deadline);
+        if (got != 1) {
+            (void)ergo_sys_close((int32_t)gfd);
+            (void)ergo_sys_close((int32_t)fd);
+            if (got < 0) {
+                r.err = -got;
+                r.gate = true;
+            }
+            return r;
+        }
+        got = flock_until(fd, deadline);
+        (void)ergo_sys_close((int32_t)gfd);
+        if (got != 1) {
+            (void)ergo_sys_close((int32_t)fd);
+            if (got < 0) {
+                r.err = -got;
+            }
+            return r;
+        }
+    }
+take:;
+    int64_t size = (int64_t)sizeof(LockEntry) + n;
+    LockEntry *l = (LockEntry *)ergo_sys_map_anon((size_t)size);
+    if (l == NULL) {
+        host_oom();
+    }
+    l->size = size;
+    l->len = n;
+    l->fd = fd;
+    l->n = ++lock_numbers;
+    __builtin_memcpy(l->path, p, (size_t)n);
+    l->next = held_locks;
+    held_locks = l;
+    r.n = l->n;
+    return r;
+}
+
+/* runtime/v1 FSUnlockFile: close lock n's descriptor, which releases it,
+   and free its path's turn; an unknown n does nothing. */
+void ergo_fs_unlock(int64_t n) {
+    for (LockEntry **at = &held_locks; *at != NULL; at = &(*at)->next) {
+        LockEntry *l = *at;
+        if (l->n == n) {
+            *at = l->next;
+            (void)ergo_sys_close((int32_t)l->fd);
+            (void)ergo_sys_unmap(l, (size_t)l->size);
+            return;
+        }
+    }
 }

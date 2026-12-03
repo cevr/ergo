@@ -1,6 +1,9 @@
 package v1
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"time"
+)
 
 // The raw twins of fs.Entries', fs.Readlink's, fs.Symlink's and
 // fs.Resolve's host bodies: what the
@@ -102,4 +105,19 @@ func FSHostSymlink(target, path string) (int, string) {
 		return e, reason
 	}
 	return 0, ""
+}
+
+// FSHostLockFile is FSLockFile(path, wait nanoseconds): the lock's
+// number, -1 for none; or its failure and whether it names the gate
+// (path + ".gate").
+//
+//ergo:host
+//ergo:wait none
+func FSHostLockFile(path string, wait int64) (int, int, bool, string) {
+	n, err := FSLockFile(path, time.Duration(wait))
+	if err != nil {
+		e, at, reason := rawFailure(err)
+		return -1, e, at != path, reason
+	}
+	return n, 0, false, ""
 }

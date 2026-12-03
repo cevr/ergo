@@ -19,6 +19,8 @@ github.com/cevr/ergo/runtime/v1.FSIsLink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSSymlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSResolve	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs.LocksAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs.LocksAgreeWithGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -244,3 +246,5 @@ github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_
 github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
 github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.LocksAgreeWithGo	ergo_fs_lock
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.LocksAgreeWithGo	ergo_fs_unlock
