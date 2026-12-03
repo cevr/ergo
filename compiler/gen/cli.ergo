@@ -205,6 +205,9 @@ func cliIsFlat(tp TypePool, ft FieldTable, tid uint32, seen []string) bool {
 	}
 	let om = cliOmittableOf(tp, ft, tid)
 	if om.ok {
+		if tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == "" {
+			return cliBasicElem(tp, tp.ElemType[om.elem]) != ""
+		}
 		let (k, _, ok) = cliScalar(tp, ft, "", om.elem, &dummyP, &dummyN)
 		return ok && (k == "string" || k == "int")
 	}
@@ -307,6 +310,9 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 	}
 	let om = cliOmittableOf(tp, ft, tid)
 	if om.ok {
+		if tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == "" && cliBasicElem(tp, tp.ElemType[om.elem]) != "" {
+			return try cliOptionalJsonFlag(tp, ft, pkgPath, opTypeName, c, om, name+"-json", path, acc, impPaths, impNames)
+		}
 		let (k, conv, ok) = cliScalar(tp, ft, pkgPath, om.elem, impPaths, impNames)
 		if ok && (k == "string" || k == "int") {
 			c.decls = c.decls.Append("let " + f + " = flag." + cliOptFlagCtor(k) + "(" + Quote(name) + ", " + Quote(usage) + ")")
@@ -343,6 +349,23 @@ func cliRecord(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c 
 		return rEx
 	}
 	rEx + "{" + strings.Join(parts, ", ") + "}"
+}
+
+func cliOptionalJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, om cliOmittable, name string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
+	if slices.Contains(c.flags, name) {
+		return GenError{Reason: opTypeName + "." + c.opName + ": two fields have the flag -" + name}
+	}
+	c.flags = c.flags.Append(name)
+	let f = cliLocal(c, "f")
+	let elem = TupleExpr(tp, ft, pkgPath, om.elem, impPaths, impNames)
+	let presentExpr = TupleExpr(tp, ft, pkgPath, om.present, impPaths, impNames)
+	let absentExpr = TupleExpr(tp, ft, pkgPath, om.absent, impPaths, impNames)
+	c.decls = c.decls.Append("let " + f + " = flag.OptionalString(" + Quote(name) + ", " + Quote(path + " (" + elem + ", as JSON)") + ")")
+	let u = cliLocal(c, "u")
+	let escapedType = strings.ReplaceAll(elem, "\"", "'")
+	c.build = c.build.Append("let " + u + " = match " + f + ".Get(v) {\ncase option.Some[string] as s:\n" + presentExpr + "{" + om.field + ": json.Decode(json.Codec[" + elem + "]{MaxBytes: " + strconv.Itoa(cliJsonMaxBytes) + ", MaxDepth: " + strconv.Itoa(cliJsonMaxDepth) + "}, s.Value) catch {\ncase _:\nreturn flag.Invalid{Name: " + Quote(name) + ", Text: s.Value, Reason: \"not the JSON of a " + escapedType + "\"}\n}}\ncase option.None:\n" + absentExpr + "\n}")
+	c.print = c.print.Append("match " + acc + " {\ncase " + presentExpr + " as s:\nout = out.Append(\"-" + name + "=\" + json.Encode(json.Codec[" + elem + "]{MaxBytes: 0, MaxDepth: 0}, s." + om.field + "))\ncase " + absentExpr + ":\n}")
+	u
 }
 
 func cliJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
