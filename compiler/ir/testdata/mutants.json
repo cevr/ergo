@@ -9,7 +9,7 @@
       "from": "\t\t\tb.WriteByte(e)\n",
       "to": "\t\t\tb.WriteByte('\\\\')\n",
       "rule": "An escaped quote or backslash in a JSON string reads as itself.",
-      "killers": ["compiler/ir:HeadRoundTrips"]
+      "killers": ["compiler/ir:law:HeadRoundTrips"]
     },
     {
       "name": "ir-formals-receiver-last",
