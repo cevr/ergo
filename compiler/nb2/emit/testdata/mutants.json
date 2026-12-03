@@ -1538,6 +1538,18 @@
       "killers": [
         "compiler/nb2/emit:ConcatOntoOneBufferIsLinear"
       ]
+    },
+    {
+      "name": "emit-concat-trusts-cap-over-room",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\t\te.Move(t, c.regs.rets[0])\n",
+      "to": "\t\tloadTo(*c, e, t, a, 16, 8, true)\n",
+      "rule": "The counted concat appends in place only within the left operand's block room (ergo_slice_room): a sub-slice's block holds less than its cap, and the runtime's move of a unique block would free one the borrowed left operand still holds.",
+      "killers": [
+        "compiler/nb2/emit:ConcatOntoASubSliceLeavesItsBlock"
+      ]
     }
   ]
 }

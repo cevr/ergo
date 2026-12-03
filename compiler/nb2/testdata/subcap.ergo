@@ -1,0 +1,32 @@
+// subcap is an oracle program for a sub-slice's capacity (NB2-SEQ-LINEAR):
+// xs[i:j] of a slice of capacity c has capacity c - i, as Go's, whatever
+// the runtime keeps behind it (natively a block of j - i values); an
+// append that fits keeps it; the parent is a value and never changes. It
+// prints capacities only where the language fixes them: WithCapacity's,
+// a sub-slice's, and one after appends that fit; past them only that cap
+// holds len.
+
+import slices
+
+extern go cap func room[T](xs []T) int
+
+func Main(argc int) string {
+	let mut xs = slices.WithCapacity[int](100)
+	for i in 0..100 {
+		xs = xs.Append(i)
+	}
+	let s = xs[10:20]
+	let mut t = s
+	for i in 0..5 {
+		t = t.Append(1000 + i)
+	}
+	let fits = room(t)
+	for i in 0..80 {
+		t = t.Append(2000 + i)
+	}
+	let past = room(t) >= t.Len()
+	let u = xs[0:30]
+	let v = xs[99:100]
+	let w = xs[100:100]
+	"\(room(xs)) \(room(s)) \(s.Len()) \(fits) \(t.Len()) \(past) \(t[9]) \(t[10]) \(t[94]) \(xs[20]) \(xs[99]) \(xs.Len()) \(room(u)) \(room(v)) \(room(w)) \(s[0] + s[9])"
+}

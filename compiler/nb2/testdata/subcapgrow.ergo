@@ -1,0 +1,55 @@
+// subcapgrow is an oracle program for appends into a sub-slice whose
+// storage is shorter than its capacity (NB2-SEQ-LINEAR): natively
+// xs[i:j] holds j - i values in a block of its own while its capacity is
+// xs's minus i, so the first append that fits the capacity but not the
+// block moves the values to a block of the whole capacity and keeps it.
+// Values that are counted (strings) ride along, so the counted tier's
+// leak check sees every move. It prints len and cap while the capacity
+// holds (Go's numbers) and, past it, only that cap holds len.
+
+import slices
+
+extern go cap func room[T](xs []T) int
+
+func ints(n int) []int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	xs
+}
+
+func texts(n int) []string {
+	let mut xs = slices.WithCapacity[string](n)
+	for i in 0..n {
+		xs = xs.Append("s\(i)")
+	}
+	xs
+}
+
+func Main(argc int) string {
+	let big = ints(4096)
+	let mut s = big[100:116]
+	let mut steps = "\(s.Len())/\(room(s))"
+	for i in 0..3980 {
+		s = s.Append(i)
+		if i == 0 || i == 1 || i == 3979 {
+			steps = steps + " \(s.Len())/\(room(s))"
+		}
+	}
+	s = s.Append(-1)
+	let past = room(s) >= s.Len()
+	let names = texts(64)
+	let mut t = names[3:5]
+	let mut tsteps = "\(t.Len())/\(room(t))"
+	for i in 0..59 {
+		t = t.Append("t\(i)")
+		if i == 0 || i == 58 {
+			tsteps = tsteps + " \(t.Len())/\(room(t))"
+		}
+	}
+	t = t.Append("last")
+	let tpast = room(t) >= t.Len()
+	let kept = names[60:62]
+	"\(steps) \(past) \(s[0]) \(s[15]) \(s[16]) \(s[3995]) \(s[3996]) \(big[116]) \(big.Len()) \(room(big)) | \(tsteps) \(tpast) \(t[0]) \(t[2]) \(t[61]) \(names[5]) \(names.Len()) \(kept[1])"
+}
