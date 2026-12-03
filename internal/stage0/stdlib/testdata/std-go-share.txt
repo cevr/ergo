@@ -238,10 +238,13 @@ io	ReadFailed	type
 io	hostEprint	host
 io	hostIsTerminal	host
 io	hostLines	host
+io	hostLinesFailed	provider
 io	hostPrint	host
 io	hostRead	host
 io	hostStderrIsTerminal	host
 io	hostStdinIsTerminal	host
+io	rawLine	host
+io	rawRead	host
 io	rawReadAll	host
 json	Cursor	type
 json	Malformed	type
@@ -306,6 +309,7 @@ os	goEnviron	oracle
 os	goErrnoText	oracle
 os	goGetwd	oracle
 os	hostEnvEntries	host
+os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
 prelude	AlarmClock	type
