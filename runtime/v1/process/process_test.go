@@ -222,6 +222,19 @@ func TestProcessBytesLimitLinux(t *testing.T) {
 	}
 }
 
+// TestWorkerPlayCrashedKeepsScriptText holds the child worker's report of a
+// scripted defect: Crashed, with the script's text after the die position
+// that std/process's Local reports (process.ergo:280), once its exit
+// actions ran. It kills the mutant process-worker-crash-drops-text, which
+// the child laws cannot reach: their worker links the embedded runtime.
+func TestWorkerPlayCrashedKeepsScriptText(t *testing.T) {
+	got := runWorkerPlay(nil, "1", procWirePlay{Script: procWireScript{Cleanups: 2, End: procWireEnd{Kind: "Panics", Text: "fault2"}}})
+	want := procWireReport{Kind: "Crashed", Text: "die at process.ergo:280: fault2", Cleaned: 2}
+	if got != want {
+		t.Fatalf("report %+v, want %+v", got, want)
+	}
+}
+
 // TestProcessWrapperMessages runs this binary as the process wrapper and
 // holds its exit codes and stderr bytes, which the wrapper wrote through
 // fmt before it moved off fmt and os/exec (HELLO-SIZE), and its lookup of

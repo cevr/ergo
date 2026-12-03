@@ -145,10 +145,16 @@ test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std
 	./ergo_std_test_free_bin
 	rm -f ergo_std_test_free_bin
 
-test-scope: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
+# The scope's objects and the single-task runtime's (ergo_task.c) link into
+# one program (the freestanding runtime with FreeScheduler): a relocatable
+# link of the two fails when they define one symbol twice.
+test-scope: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS) ergo_task.c
 	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_bin
 	$(BOUND) ./scope_test_bin
 	rm -f scope_test_bin
+	$(CC) $(CFLAGS) -c scope.c -o scope_link_test.o
+	$(CC) $(CFLAGS) -c ergo_task.c -o task_link_test.o
+	$(CC) -r -nostdlib scope_link_test.o task_link_test.o -o scope_task_link_test.o; s=$$?; rm -f scope_link_test.o task_link_test.o scope_task_link_test.o; exit $$s
 
 test-scope-asan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_asan_bin

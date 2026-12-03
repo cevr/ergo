@@ -428,11 +428,11 @@
     },
     {
       "name": "nativert-sched-go-takes-task-go-name",
-      "origin": "wf10 NB2-EMIT-CALL r13 (U2: conflicting types for ergo_task_go)",
+      "origin": "wf10 NB2-EMIT-CALL r13 (U2: conflicting types for ergo_task_go); r16: the C name itself fails to compile (GT-COMPILE), so the row names the symbol by an asm label",
       "file": "compiler/nativert/scope.h",
-      "from": "ErgoTask *ergo_sched_go(ErgoScope *s,",
-      "to": "ErgoTask *ergo_task_go(ErgoScope *s,",
-      "rule": "The scheduler's task start and the single-task runtime's (ergo_rt.h, ergo_task.c) are two symbols: scope.c sees both headers (sched.h includes ergo_os.h, which includes ergo_rt.h), so one name for two signatures is a C constraint violation, an error in every gcc and clang.",
+      "from": "ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env);",
+      "to": "ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env) __asm__(\"ergo_task_go\");",
+      "rule": "The scheduler's task start and the single-task runtime's (ergo_rt.h, ergo_task.c) are two symbols: scope.c sees both headers (sched.h includes ergo_os.h, which includes ergo_rt.h), so one C name for two signatures is a constraint violation, and one object symbol for both (here an asm label) is two definitions in the freestanding runtime's link with FreeScheduler (test-scope links the two relocatably).",
       "killers": [
         "make:compiler/nativert:test-scope"
       ]
@@ -456,8 +456,7 @@
       "to": "    if (as < r) {\n        r = as & ~(uint64_t)0xfff;\n",
       "rule": "Main's reserve is a quarter of RLIMIT_AS when that is below 1 GiB, so the heap keeps the rest (ruling 1).",
       "killers": [
-        "make:compiler/nativert:test-stack",
-        "compiler/nb2/emit:MainStackReservesAndOverflows"
+        "make:compiler/nativert:test-stack"
       ]
     }
   ]
