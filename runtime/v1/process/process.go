@@ -1,6 +1,6 @@
 //go:build linux || darwin || dragonfly || freebsd || netbsd || openbsd
 
-package v1
+package process
 
 import (
 	"bufio"
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 const (
@@ -460,7 +461,7 @@ func (p *ChildProc) Wait(t *rt.Task) ChildStatus {
 //ergo:wait none
 //ergo:release caller
 func (p *ChildProc) Close(ct *rt.Task) {
-	Release(ct, func() {
+	v1.Release(ct, func() {
 		p.stopAndReap(false)
 	})
 }
@@ -563,7 +564,7 @@ func processWrapperExec(target string) {
 		}
 	}
 	argv := append([]string{target}, os.Args[1:]...)
-	envSlice, err := buildChildEnv(OSEnviron(), "", 0)
+	envSlice, err := buildChildEnv(v1.OSEnviron(), "", 0)
 	if err != nil {
 		processWrapperExit(126, "ergo process wrapper: "+err.Error())
 	}
