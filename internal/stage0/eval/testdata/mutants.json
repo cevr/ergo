@@ -1084,6 +1084,9 @@
       "rule": "A number out of its type's range fails strconv.OutOfRange, not Malformed.",
       "killers": ["internal/stage0/eval:TestNativesAgreeWithRuntime"]
     },
+    {"name":"eval-base64-gourl-encode-std","origin":"wf10 EVAL-NATIVE-REDS","file":"internal/stage0/eval/nativespure.go","from":"\tpure(\"base64.goEncodeURL\", func(a []Value) Value { return base64.URLEncoding.EncodeToString([]byte(str(a[0]))) })","to":"\tpure(\"base64.goEncodeURL\", func(a []Value) Value { return base64.StdEncoding.EncodeToString([]byte(str(a[0]))) })","rule":"base64.goEncodeURL is runtime/v1/digest's Base64URLEncode: the URL alphabet.","killers":["internal/stage0/eval:TestNativesAgreeWithRuntime"]},
+    {"name":"eval-appendint64-native-missing","origin":"wf10 EVAL-NATIVE-REDS","file":"internal/stage0/eval/nativespure.go","from":"\tappender(\"strconv.appendInt64\", func","to":"\tappender(\"strconv.AppendInt\", func","rule":"Every pure std extern has its native: strconv's appendInt64 (AppendInt's Go body), not the Ergo-bodied AppendInt, which runs its body.","killers":["internal/stage0/eval:TestEveryPureStdExternHasANative"]},
+    {"name":"eval-fs-write-reads-no-host","origin":"wf10 EVAL-NATIVE-REDS","file":"internal/stage0/eval/process.go","from":"\tt.reads[\"fs.hostWriteFile\"] = \"*record string string\"","to":"\tt.reads[\"fs.hostWriteFile\"] = \"string string\"","rule":"std fs's hostWriteFile takes the Host first; its native reads the Host, the path and the text.","killers":["internal/stage0/eval:TestEveryNativeReadsItsDeclaration"]},
     {
       "name": "eval-parseint-bad-bits-defect",
       "origin": "wf10 EVAL-NATIVE-REDS",
