@@ -20,13 +20,13 @@ func callArgs(pb mut Pb, fb mut Fb, argNodes []dense.ID[syntax.Node], ops []dens
 		}
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
 		let lit = try bundledLit(pb, fb, an, ops[i], sub)
-		args = args.Append(if lit >= 0 { lit } else { try exprTo(pb, fb, an, pt) })
+		args = args.Append(if lit >= 0 { lit } else { try rebundled(pb, fb, an, try exprTo(pb, fb, an, pt), ops[i], sub) })
 	}
 	for i, an in argNodes {
 		if args[i] < 0 {
 			let _ = try typeIn(pb, fb.pkg, ops[i], sub)
 			let lit = try bundledLit(pb, fb, an, ops[i], sub)
-			args[i] = if lit >= 0 { lit } else { try mutPlace(pb, fb, an) }
+			args[i] = if lit >= 0 { lit } else { try rebundled(pb, fb, an, try mutPlace(pb, fb, an), ops[i], sub) }
 		}
 	}
 	args

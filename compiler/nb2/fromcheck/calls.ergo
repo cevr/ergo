@@ -345,6 +345,24 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}
+		// A conversion to an instance of a generic newtype
+		// (collections.Seq[int](f)): the checker types the call, never its
+		// type operand, and a newtype lowers as the type it is defined
+		// over, so the operand is the value. (An indexed value called,
+		// fs[i](x), is typed: checker ask 7.)
+		if nargs == 1 && checkedType(fb, ce.Fun) == option.None {
+			match checkedType(fb, n) {
+			case option.Some as t:
+				let to = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+				let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+				if fb.locals[x] != to {
+					return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
+				}
+				return x
+			case option.None:
+				return refuse("untyped: the checker left the call of an index expression untyped (a conversion to a generic newtype?)")
+			}
+		}
 		try valueCall(pb, fb, n, ce)
 	case _:
 		try valueCall(pb, fb, n, ce)

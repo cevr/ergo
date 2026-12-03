@@ -252,6 +252,26 @@ func mapCloneBody[K comparable, V](m Map[K, V]) Map[K, V] {
 	out
 }
 
+// reverseBody is Reverse: a new array of xs's elements, last first.
+func reverseBody[E](xs []E) []E {
+	let mut out = MakeSlice[E](xs.Len())
+	let mut k = xs.Len()
+	for k > 0 {
+		k = k - 1
+		out = out.Append(xs[k])
+	}
+	out
+}
+
+// ReverseAgreesWithGo: reverseBody equals the Go-bound Reverse and leaves
+// xs as it was.
+law ReverseAgreesWithGo(xs []int) {
+	let before = ints(xs)
+	assert ints(reverseBody(xs)) == ints(Reverse(xs))
+	assert ints(xs) == before
+	true
+}
+
 // CopyBodiesAgree: the Ergo copies equal the prelude's Go-bound ones.
 law CopyBodiesAgree(xs []int, ys []int, n int, m Map[string, int]) {
 	let k = ((n % 3) + 3) % 3
