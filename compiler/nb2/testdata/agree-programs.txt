@@ -23,6 +23,7 @@ durconv=compiler/nb2/testdata/durconv.ergo
 emptyseq=compiler/nb2/testdata/emptyseq.ergo
 exitdefect=compiler/nb2/testdata/exitdefect.ergo
 exitmut=compiler/nb2/testdata/exitmut.ergo
+capbundle=compiler/nb2/testdata/capbundle.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
 failstmt=compiler/nb2/testdata/failstmt.ergo
 fallibletail=compiler/nb2/testdata/fallibletail.ergo
