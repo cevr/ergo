@@ -1410,7 +1410,8 @@ law IncludedRecordFieldsResolve(n int) {
 // %d, have %d", counted without the receiver), once, and never panics: a
 // generic function, a generic function called as a method, one with a
 // row parameter, and a plain one (an argument past the last parameter
-// has no parameter type to read, generic in compiler/check/expr).
+// has no parameter type to read, generic in compiler/check/expr). A
+// member law's call of a function of its own name calls the function.
 law OverApplicationReportsArity(n int) {
 	let k = if n%2 == 0 { "0" } else { "1" }
 	let mem = fstest.NewMemory()
@@ -1423,7 +1424,7 @@ law OverApplicationReportsArity(n int) {
 		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
 		"",
 		"type Console {\n\tPrintln(line string),\n}\n",
-		"func id[T](x T) T { x }\n\nfunc f(p int) int {\n\tlet a = id(p, p + \(k))\n\ta\n}\n\nfunc two[T](x T, y T) T { x }\n\nfunc g(p int) int { two(p) }\n\ntype Box { v int }\n\nfunc Get[T](b Box, x T) T { x }\n\nfunc h(b Box) int { b.Get(1, 2) + b.Get() }\n\nfunc r[R](x int, k func() int needs R) int needs R { k() }\n\nfunc q() int { r(1, func() int { 2 }, 3) + r(1) }\n\nfunc one(x int) int { x }\n\nfunc o(p int) int { one(p, p) }\n",
+		"func id[T](x T) T { x }\n\nfunc f(p int) int {\n\tlet a = id(p, p + \(k))\n\ta\n}\n\nfunc two[T](x T, y T) T { x }\n\nfunc g(p int) int { two(p) }\n\ntype Box { v int }\n\nfunc Get[T](b Box, x T) T { x }\n\nfunc h(b Box) int { b.Get(1, 2) + b.Get() }\n\nfunc r[R](x int, k func() int needs R) int needs R { k() }\n\nfunc q() int { r(1, func() int { 2 }, 3) + r(1) }\n\nfunc one(x int) int { x }\n\nfunc o(p int) int { one(p, p) }\n\ntype Store {\n\tGet(x int) Box,\n\n\tlaw Same(x int) { Same(Get(x), x) },\n}\n\nfunc Same(b Box, x int) bool { b.v == x }\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }

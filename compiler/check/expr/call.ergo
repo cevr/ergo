@@ -972,7 +972,14 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let n = syntax.Len(c.Args)
 	let m = if isSome(recv) { 1 } else { 0 }
 	let (params, r) = sigParts(*s, k, f.Sig, n+m)
-	arity(k, t, x, n+m, params.Len(), m)
+	// A builtin wrapper's call is checked by its builtin first, with its own
+	// message (embed.go: "embedded takes one type and one path pattern"),
+	// so its count reports no arity of its own.
+	if f.Builtin == "" {
+		arity(k, t, x, n+m, params.Len(), m)
+	} else if n+m != params.Len() {
+		report(k, t, x)
+	}
 	let mine = ownParams(k, *t)
 	let base = mine.Len()
 	let mut rename = []dense.ID[store.TKey]{}

@@ -750,15 +750,32 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	for i, f in fns {
 		dense.SetOf(&fnBy, bind.PNodeOf(ps, f.File, f.Name), i)
 	}
+	// A law or a test never hides a function of its name: a call in a
+	// member law's body names the package's function, as the Go checker
+	// resolves it (examples/lookup: Answered(answer, name) in law
+	// Answered). Functions take their names first, then laws and tests
+	// the names left.
 	let mut named = dense.NewSide[dense.Str, int](-1)
 	let mut sameName = []int{}
-	for i, f in fns {
+	for _ in fns {
 		sameName = sameName.Append(-1)
-		match store.FindName(*s, types.NameText(parsed[f.File], f.Name)) {
-		case option.Some{Value: n}:
-			sameName[i] = dense.SideOf(named, n)
-			dense.SideSet(&named, n, i)
-		case option.None:
+	}
+	for pass in 0..2 {
+		for i, f in fns {
+			let dk = syntax.KindOf(parsed[f.File].Tree, f.Decl)
+			let lawOrTest = dk == syntax.KLawDecl || dk == syntax.KTestDecl
+			if lawOrTest != (pass == 1) {
+				continue
+			}
+			match store.FindName(*s, types.NameText(parsed[f.File], f.Name)) {
+			case option.Some{Value: n}:
+				if lawOrTest && dense.SideOf(named, n) >= 0 {
+					continue
+				}
+				sameName[i] = dense.SideOf(named, n)
+				dense.SideSet(&named, n, i)
+			case option.None:
+			}
 		}
 	}
 	let mut recBy = dense.NewSide[store.Decl, int](-1)
