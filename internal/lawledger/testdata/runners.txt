@@ -1167,6 +1167,7 @@ time DurationISORoundTrips	none
 time DurationTextRoundTrips	none
 time FormatParseRoundTrip	TestStdTimeLawsRun
 time IntervalContainsStart	TestStdTimeLawsRun
+time ManualStartsAtItsSeconds	none
 time MonthOfInvertsNumber	TestStdTimeLawsRun
 time OverlapsIffIntersect	TestStdTimeLawsRun
 time RoundIsNearest	TestStdTimeLawsRun

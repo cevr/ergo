@@ -496,6 +496,10 @@ func resetStoreData(st Store) Store fails orchestrate.StoreFailed needs go.Forei
 				"DELETE FROM reviews",
 				"DELETE FROM closes",
 				"DELETE FROM lanes",
+				"DELETE FROM projects",
+				"DELETE FROM project_paths",
+				"DELETE FROM documents",
+				"DELETE FROM land_queue",
 				"DELETE FROM events",
 				"DELETE FROM commands",
 				"UPDATE schema_meta SET next_question_id = 1, next_event_id = 1 WHERE id = 1",
@@ -535,4 +539,44 @@ func openLawFileWAL() Store fails orchestrate.StoreFailed needs go.Foreign {
 	let st = try Open(dir + "/law.db")
 	prevLawDB.Set(option.Some[Store]{st})
 	st
+}
+
+// Projects lists the projects by key.
+func Projects(s Store) []orchestrate.Project fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Project fails orchestrate.StoreFailed needs sql.Tx { orchestrate.ProjectsOf(orchestrate.State{..orchestrate.EmptyState(), Projects: try projectsTx()}) })
+}
+
+// DocumentAt reads the document key at revision (the latest when none) with its body.
+func DocumentAt(s Store, key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs sql.Tx { try documentAtTx(key, revision) })
+}
+
+// Documents lists the documents filter admits with their revisions.
+func Documents(s Store, filter orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs sql.Tx { try documentsTx(filter) })
+}
+
+// LandQueue lists the queued heads of a project and in a state when given.
+func LandQueue(s Store, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.QueuedHead fails orchestrate.StoreFailed needs sql.Tx { try landQueueTx(repo, state) })
+}
+
+// Projects lists the projects by key on WALStore.
+func Projects(w WALStore) []orchestrate.Project fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Project fails orchestrate.StoreFailed needs sql.Tx { orchestrate.ProjectsOf(orchestrate.State{..orchestrate.EmptyState(), Projects: try projectsTx()}) })
+}
+
+// DocumentAt reads the document key at revision (the latest when none) with its body on WALStore.
+func DocumentAt(w WALStore, key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs sql.Tx { try documentAtTx(key, revision) })
+}
+
+// Documents lists the documents filter admits with their revisions on WALStore.
+func Documents(w WALStore, filter orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs sql.Tx { try documentsTx(filter) })
+}
+
+// LandQueue lists the queued heads of a project and in a state when given on WALStore.
+func LandQueue(w WALStore, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.QueuedHead fails orchestrate.StoreFailed needs sql.Tx { try landQueueTx(repo, state) })
 }

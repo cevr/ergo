@@ -1,0 +1,20 @@
+// time.Manual's clock on every tier (wf10 NB2-FRONT-CORE r6: the t row
+// kind timeline, NewTimeline and Read): a Manual made at Unix seconds
+// reads that time: its Unix seconds and nanoseconds, and a second
+// read gives the same. Negative seconds read by floor division. (Elapsed
+// waits on the duration conversion, POLY's row.)
+import time
+
+func show(sec int64) string {
+	let m = time.NewManual(sec)
+	let t = m.Now()
+	let u = m.Now()
+	"\(t.UnixSeconds()) \(t.Nanosecond()) \(u.UnixSeconds() == t.UnixSeconds())"
+}
+
+func Main(argc int) string {
+	let a = show(int64(argc) * int64(1700000000))
+	let b = show(int64(-argc))
+	let c = show(int64(0))
+	"\(a) | \(b) | \(c)\n"
+}
