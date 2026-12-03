@@ -74,6 +74,10 @@ import (
 // side is a whole compiled program over the corpus (as the other
 // agreement tests of this package); full tier only.
 //
+// The Go side lowers its programs one at a time: stage 0's checker types
+// are completed lazily and are not safe to lower from two goroutines
+// (goIRFuncs).
+//
 // Mutants it alone catches: testdata/mutants.json, rows lower-*.
 func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 	needsBuild(t)
