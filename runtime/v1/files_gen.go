@@ -911,6 +911,8 @@ var bodyTable = []bodyRow{
 	{"pipeListener.Accept", bodyFact{refusal: "runtime/v1: pipeListener.Accept: the receiver type pipeListener is not declared"}},
 	{"pipeListener.Addr", bodyFact{refusal: "runtime/v1: pipeListener.Addr: the receiver type pipeListener is not declared"}},
 	{"pipeListener.Close", bodyFact{refusal: "runtime/v1: pipeListener.Close: the receiver type pipeListener is not declared"}},
+	{"processLimitError.Error", bodyFact{refusal: "runtime/v1: processLimitError.Error: the receiver type processLimitError is not declared"}},
+	{"processLimitError.Unwrap", bodyFact{refusal: "runtime/v1: processLimitError.Unwrap: the receiver type processLimitError is not declared"}},
 	{"replayError.Error", bodyFact{refusal: "runtime/v1: replayError.Error: the receiver type replayError is not declared"}},
 	{"replayError.Unwrap", bodyFact{refusal: "runtime/v1: replayError.Unwrap: the receiver type replayError is not declared"}},
 	{"rpcDefect.Error", bodyFact{refusal: "runtime/v1: rpcDefect.Error: the receiver type rpcDefect is not declared"}},
