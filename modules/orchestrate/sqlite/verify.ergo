@@ -51,6 +51,9 @@ type PersistenceChecks {
 	// CheckMigrationV9ToV10 fills a store, turns it back into schema 9 (no reviews, closes or lanes), reopens it under the current schema, reads what is left over, and checks every old row and the schema 10 writes.
 	CheckMigrationV9ToV10() bool,
 
+	// CheckMigrationV10ToV11 fills a store, turns it back into schema 10 (no projects, documents, landing queue or repo columns), reopens it under the current schema, and checks every old row, the placement and the schema 11 writes; and that a store with a row it cannot place refuses, naming the row, and stays at schema 10.
+	CheckMigrationV10ToV11() bool,
+
 	// CheckQueryNeverWrites runs every kind of write as a query, on a file store and a :memory: one, and on the file store also straight on the read-only connection without ReadStatement, then reads the ledger.
 	CheckQueryNeverWrites() bool,
 
@@ -75,6 +78,11 @@ type PersistenceChecks {
 	},
 
 	// MigrationV9ToV10PreservesExistingData verifies that opening a populated schema 9 store under schema 10 rewrites no row and only adds the empty reviews, closes and lanes tables; that a run plan open before it, with no owner, is then left over; and that the schema 10 writes land: a review moved with who and why, a run closed with its kind and reason, a unit opened with its opener as owner and a review seven days on, and a lane reported and found on main.
+	// MigrationV10ToV11PlacesEveryRow verifies that opening a populated schema 10 store under schema 11 rewrites no old column, makes a project for the repo it names, places every queue entry, question, review and close in it, keeps the event log replaying to the projection, and takes project, document and landing-queue writes; and that a store of two projects with a queue entry no session places refuses to migrate, names the entry and stays at schema 10.
+	law MigrationV10ToV11PlacesEveryRow() {
+		CheckMigrationV10ToV11()
+	},
+
 	law MigrationV9ToV10PreservesExistingData() {
 		CheckMigrationV9ToV10()
 	},
@@ -282,17 +290,17 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 10:
 		orchestrate.DecideCommitment{ID: commitID, Note: "decided", Withdraw: slot == 2, Close: json.Present[string]{"done"}}
 	case 11:
-		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}, Session: json.Absent, Meta: json.Absent, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_q/msg_1"}} } else { json.Absent }}
+		orchestrate.UpsertQueueItem{Key: queueKey, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "open", Tags: []string{"t1", "t2"}, Session: json.Absent, Meta: json.Absent, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_q/msg_1"}} } else { json.Absent }, Repo: json.Present[string]{"repo"}}
 	case 12:
 		orchestrate.RemoveQueueItem{Key: queueKey, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}
 	case 13:
-		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
+		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}
 	case 14:
 		orchestrate.AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2, Close: json.Present[string]{"dropped"}}
 	case 15:
 		match slot {
 		case 0:
-			orchestrate.BeginLanding{Repo: "repo", Run: "agree", ExpectedHead: head, LifetimeSeconds: 60}
+			orchestrate.BeginLanding{Repo: "repo", Run: "agree", ExpectedHead: head, LifetimeSeconds: 60, Heads: json.Absent, LandingNumber: json.Absent}
 		case 1:
 			orchestrate.EndLanding{Repo: "repo", Run: "agree", NewHead: head}
 		case _:
@@ -669,6 +677,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 					Session:  json.Absent,
 					Meta:     json.Absent,
 					Refs:     json.Absent,
+Repo: json.Present[string]{"repo"},
 				},
 			}) catch {
 			case _:

@@ -126,7 +126,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 		ID:      orchestrate.CommandID("v3-q5"),
 		Actor:   "worker",
 		At:      "2026-11-26T10:00:00Z",
-		Command: orchestrate.AskQuestion{ID: option.None, Prompt: "Post-migration?", Assumption: "Monotonic 5", ConcreteAction: "Verify", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent},
+		Command: orchestrate.AskQuestion{ID: option.None, Prompt: "Post-migration?", Assumption: "Monotonic 5", ConcreteAction: "Verify", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}},
 	}) catch {
 	case _:
 		st.Close() catch { case orchestrate.StoreFailed: }
@@ -233,7 +233,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 		cms.Len() == 1 && cms[0].ID == "cm-v2" &&
 		qs.Len() == 1 && qs[0].Key == "q-v2" &&
 		qns.Len() == 1 && qns[0].ID == 4 &&
-		evs.Len() == 3 &&
+		migPlaced(evs) == (3, orchestrate.ProjectRowsPlaced{Repo: "repo", Queue: []string{"q-v2"}, Questions: []int{4}, Reviews: []orchestrate.ThingRef{}, Closes: []orchestrate.ThingRef{}}) &&
 		upage.Total == 3 &&
 		sumBefore.OpenUnits == 2 && sumBefore.LandedUnits == 1 && sumBefore.OpenQuestions == 1 && sumBefore.OpenCommitments == 1 &&
 		uvAfter == CurrentSchemaVersion && metaVer == CurrentSchemaVersion &&
@@ -378,7 +378,7 @@ func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs g
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let reopened = migExec(again, migEnv(40, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "h1", LifetimeSeconds: 600}))
+	let reopened = migExec(again, migEnv(40, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "h1", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}))
 	let dbHandle = openDB(again.db, again.err) catch {
 	case orchestrate.StoreFailed:
 		again.Close() catch { case orchestrate.StoreFailed: }
@@ -414,7 +414,7 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		migEnv(1, "root", orchestrate.OpenUnit{Key: u1, Title: "Unit 1", Requires: []string{"acceptance"}, Lane: option.Some{"/lanes/1"}, Branch: option.Some{"b1"}}),
 		migEnv(2, "root", orchestrate.RecordReceipt{Unit: u1, Kind: "acceptance", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}),
 		migEnv(3, "root", orchestrate.AcceptUnit{Unit: u1, Head: "h1"}),
-		migEnv(4, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "base0", LifetimeSeconds: 600}),
+		migEnv(4, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "base0", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}),
 		migEnv(5, "root", orchestrate.LandUnit{Unit: u1, Head: "h1"}),
 		migEnv(6, "root", orchestrate.EndLanding{Repo: "repo", Run: "mig", NewHead: "h1"}),
 		migEnv(7, "root", orchestrate.OpenUnit{Key: u2, Title: "Unit 2", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
@@ -425,9 +425,9 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		migEnv(12, "root", orchestrate.LandCommitment{ID: "c1", LandedSHA: "h1"}),
 		migEnv(13, "root", orchestrate.AddCommitment{ID: "c2", Title: "Commit 2", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}),
 		migEnv(14, "root", orchestrate.DecideCommitment{ID: "c2", Note: "dropped", Withdraw: true, Close: json.Present[string]{"done"}}),
-		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}),
+		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}),
 		migEnv(16, "root", orchestrate.RemoveQueueItem{Key: "k1", Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}),
-		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}),
+		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}),
 	}
 	for env in first {
 		if !migExec(st, env) {
@@ -480,7 +480,7 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 let migHandBack = orchestrate.HandBackKey{Repo: "repo", Run: "mig", Unit: "u1", Role: "implementor", Round: 1}
 
 func migLeaseKept(st Store) bool needs go.Foreign {
-	let _ = st.Execute(migEnv(30, "root", orchestrate.BeginLanding{Repo: "repo", Run: "held", ExpectedHead: "base9", LifetimeSeconds: 600})) catch {
+	let _ = st.Execute(migEnv(30, "root", orchestrate.BeginLanding{Repo: "repo", Run: "held", ExpectedHead: "base9", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent})) catch {
 	case orchestrate.LandingBusy as e:
 		return e.Actor == "other-root"
 	case _:
@@ -568,7 +568,7 @@ func CheckMigrationV8ToV9(_ livePersistence) bool needs go.Foreign {
 			migEnv(61, "root", orchestrate.PlanUnit{Unit: u8, Law: option.None, Round: option.None, Phase: option.None, Spec: json.Present[string]{"# u8"}}),
 			migEnv(62, "root", orchestrate.RecordRunReceipt{Repo: "repo", Run: "mig", Kind: "merge", Command: "gate", Head: "h9", ExitCode: 0, ExitLines: "ok", Tree: json.Present[string]{"t9"}, DurationMs: json.Present[int]{1200}}),
 			migEnv(63, "root", orchestrate.RecordReceipt{Unit: u8, Kind: "acceptance", Command: "ergo test", Head: "h8", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Present[int]{30}}),
-			migEnv(64, "root", orchestrate.UpsertQueueItem{Key: "k9", Priority: 1, Title: "Q", Body: "", Status: "next", Tags: []string{}, Session: json.Present[string]{"ses-root"}, Meta: json.Present[string]{"{\"owner\":\"mine\"}"}, Refs: json.Absent}),
+			migEnv(64, "root", orchestrate.UpsertQueueItem{Key: "k9", Priority: 1, Title: "Q", Body: "", Status: "next", Tags: []string{}, Session: json.Present[string]{"ses-root"}, Meta: json.Present[string]{"{\"owner\":\"mine\"}"}, Refs: json.Absent, Repo: json.Present[string]{"repo"}}),
 			migEnv(65, "root", orchestrate.AddCommitment{ID: "c9", Title: "C", Kind: "follow-up", Repo: json.Present[string]{"repo"}, Run: json.Present[string]{"mig"}, Meta: json.Present[string]{"{\"rank\":\"B\"}"}, Refs: json.Absent}),
 			migEnv(66, "root", orchestrate.AddEdge{Repo: "repo", Run: "mig", Subject: "u8", On: "commitment", Ref: "c9", Until: option.None, Why: "after c9", Next: "start u8"}),
 			migEnv(67, "root", orchestrate.LandCommitment{ID: "c9", LandedSHA: "m9"}),
@@ -641,7 +641,7 @@ func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs
 	let after = migDump(again, cols)
 	let mut added = Map[string, string]{}
 	for t, c in migColumns(again) {
-		if cols.Get(t) == option.None {
+		if cols.Get(t) == option.None && t != "projects" {
 			added = added.Put(t, c)
 		}
 	}
@@ -663,7 +663,13 @@ func migReport(id string, rev int) orchestrate.ReportSession {
 
 func migDowngrade(st Store, to int) bool needs go.Foreign {
 	let db = openDB(st.db, st.err) catch { case orchestrate.StoreFailed: return false }
-	let mut ddl = "DROP INDEX idx_reviews_due; DROP INDEX idx_lanes_repo; DROP TABLE reviews; DROP TABLE closes; DROP TABLE lanes;"
+	let mut ddl = "DROP INDEX idx_land_queue_state; DROP TABLE projects; DROP TABLE project_paths; DROP TABLE documents; DROP TABLE land_queue;"
+	for c in v11Columns {
+		ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+	}
+	if to <= 9 {
+		ddl = ddl + "DROP INDEX idx_reviews_due; DROP INDEX idx_lanes_repo; DROP TABLE reviews; DROP TABLE closes; DROP TABLE lanes;"
+	}
 	if to <= 8 {
 		ddl = ddl + "DROP INDEX idx_verifications_open; DROP INDEX idx_hand_backs_unrouted; DROP INDEX idx_starts_session; DROP TABLE verifications; DROP TABLE hand_backs; DROP TABLE starts;" +
 			"CREATE TABLE receipts_v8 (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));" +
@@ -743,7 +749,9 @@ func dumpTablesTx(only Map[string, string]) []string fails orchestrate.StoreFail
 			continue
 		}
 		let mut line = table + "\t"
-		for row in try queryTx("SELECT "+cols+" FROM \""+table+"\" ORDER BY rowid", []sql.Value{}) {
+		// The schema 11 migration appends the events that make its projects and place rows; every event before them is kept.
+		let where = if table == "events" { " WHERE command_id <> 'schema-v11-project'" } else { "" }
+		for row in try queryTx("SELECT "+cols+" FROM \""+table+"\""+where+" ORDER BY rowid", []sql.Value{}) {
 			for v in row.Values {
 				line = line + dumpValue(v) + "|"
 			}
@@ -813,4 +821,96 @@ func migShapeDDL(version int) string {
 	case _:
 		""
 	}
+}
+
+func CheckMigrationV10ToV11(_ livePersistence) bool needs go.Foreign {
+	let kept = migKeeps(10, func(again Store) bool needs go.Foreign {
+		let rows = again.Query("SELECT (SELECT count(*) FROM queue WHERE repo IS NULL) + (SELECT count(*) FROM questions WHERE repo IS NULL) + (SELECT count(*) FROM reviews WHERE repo IS NULL) + (SELECT count(*) FROM closes WHERE repo IS NULL), (SELECT count(*) FROM queue) + (SELECT count(*) FROM questions) + (SELECT count(*) FROM reviews) + (SELECT count(*) FROM closes), (SELECT group_concat(key || '=' || remote) FROM projects)", 1) catch {
+		case _:
+			return false
+		}
+		let placed = rows.Rows.Len() == 1 && rows.Rows[0].Len() == 3 && rows.Rows[0][0] == (orchestrate.CellInt{0}) && rows.Rows[0][1] != (orchestrate.CellInt{0}) && rows.Rows[0][2] == (orchestrate.CellText{"repo="})
+		let stored = again.Events(0) catch { case orchestrate.StoreFailed: return false }
+		let snap = again.Snapshot() catch { case orchestrate.StoreFailed: return false }
+		let replays = orchestrate.Fold(orchestrate.EventList(stored)) == snap
+		let key = orchestrate.DocKey{Repo: "repo", Run: "mig", Unit: "", Name: "plan.md"}
+		let steps = []orchestrate.Envelope{
+			migEnv(90, "root", orchestrate.SetProject{Key: "repo", Remote: option.Some{"git@github.com:cevr/repo.git"}, Host: option.Some{"box"}, Path: option.Some{"/w/repo"}}),
+			migEnv(91, "root", orchestrate.PutDocument{Key: key, Body: "# plan"}),
+			migEnv(92, "lander", orchestrate.QueueHead{Repo: "repo", Run: "mig", Branch: "b11", Head: "h11", What: "w", Checks: []string{"gate"}}),
+		}
+		for env in steps {
+			if !migExec(again, env) {
+				return false
+			}
+		}
+		let doc = again.DocumentAt(key, option.None) catch { case orchestrate.StoreFailed: return false }
+		let heads = again.LandQueue(option.Some{"repo"}, option.Some[orchestrate.HeadState]{orchestrate.HeadQueued}) catch { case orchestrate.StoreFailed: return false }
+		let projects = again.Projects() catch { case orchestrate.StoreFailed: return false }
+		placed && replays && heads.Len() == 1 &&
+			projects == []orchestrate.Project{orchestrate.Project{Key: "repo", Remote: "github.com/cevr/repo", Paths: []orchestrate.ProjectPath{orchestrate.ProjectPath{Host: "box", Path: "/w/repo"}}}} &&
+			(match doc { case option.Some[orchestrate.Document] as d: d.Value.Body == "# plan" && d.Value.Revision.Revision == 1; case option.None: false })
+	})
+	kept && migRefusesUnplaced()
+}
+
+// migRefusesUnplaced fills a schema 10 store of two projects with a queue entry no session places, and checks that opening it under schema 11 refuses, naming the entry, and leaves it at schema 10.
+func migRefusesUnplaced() bool needs go.Foreign {
+	let (dir, name) = nextVerifyDBPath("mig-refuse-v10") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let path = dir + "/" + name
+	let st = Open(path) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let filled = migExec(st, migEnv(1, "root", orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "pa", Run: "r", ID: "u"}, Title: "A", Requires: []string{"gate"}, Lane: option.None, Branch: option.None})) &&
+		migExec(st, migEnv(2, "root", orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "pb", Run: "r", ID: "u"}, Title: "B", Requires: []string{"gate"}, Lane: option.None, Branch: option.None})) &&
+		migExec(st, migEnv(3, "root", orchestrate.UpsertQueueItem{Key: "stray", Priority: 1, Title: "S", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"pa"}})) &&
+		migDowngrade(st, 10)
+	st.Close() catch { case orchestrate.StoreFailed: }
+	let mut named = false
+	let reopened = Open(path) catch {
+	case orchestrate.StoreFailed as e:
+		named = strings.Contains(e.Reason, "queue stray")
+		Store{db: option.None, reader: option.None, err: "refused"}
+	}
+	if !named {
+		reopened.Close() catch { case orchestrate.StoreFailed: }
+	}
+	let raw = sqlite.Open(path) catch {
+	case _:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let left = with context { sql.DB: raw } {
+		sql.Transaction() {
+			let rows = try queryTx("SELECT schema_version FROM schema_meta WHERE id = 1", []sql.Value{})
+			if rows.Len() == 0 { 0 } else { try intAt(rows[0], 0, "schema_version") }
+		}
+	} catch {
+	case _:
+		0
+	}
+	sqlite.CloseQuietly(raw)
+	cleanupVerifyDB(dir, name)
+	filled && named && left == 10
+}
+
+// migPlaced is the count of events before schema 11's and the rows its placement put in a project.
+func migPlaced(evs []orchestrate.StoredEvent) (int, orchestrate.ProjectRowsPlaced) {
+	let mut n = 0
+	let mut placed = orchestrate.ProjectRowsPlaced{Repo: "", Queue: []string{}, Questions: []int{}, Reviews: []orchestrate.ThingRef{}, Closes: []orchestrate.ThingRef{}}
+	for item in evs {
+		match item.Event {
+		case orchestrate.ProjectWasSet:
+		case orchestrate.ProjectRowsPlaced as p:
+			placed = p
+		case _:
+			n = n + 1
+		}
+	}
+	(n, placed)
 }

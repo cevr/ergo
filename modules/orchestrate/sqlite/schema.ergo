@@ -7,7 +7,7 @@ import sql
 import strconv
 
 // CurrentSchemaVersion is the SQLite schema version written and accepted by this package.
-let CurrentSchemaVersion = 10
+let CurrentSchemaVersion = 11
 
 func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	let uvRows = try queryTx("PRAGMA user_version", []sql.Value{})
@@ -93,6 +93,9 @@ func migrateSchemaTx(fromVer int) fails orchestrate.StoreFailed needs sql.Tx {
 		try migrateOwnersTx()
 	}
 	try graphColumnsTx()
+	if fromVer < 11 {
+		try placeProjectsTx()
+	}
 	let _ = try execTx(
 		"UPDATE schema_meta SET schema_version = ? WHERE id = 1",
 		[]sql.Value{sql.Int{int64(CurrentSchemaVersion)}},

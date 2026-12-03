@@ -36,6 +36,7 @@ func graphColumnsTx() fails orchestrate.StoreFailed needs sql.Tx {
 	let _ = try execTx("CREATE INDEX IF NOT EXISTS idx_sessions_first ON sessions (first_start, id)", []sql.Value{})
 	try recordsColumnsTx()
 	try lifeTablesTx()
+	try projectTablesTx()
 }
 
 func addColumnsTx(cols [][]string) fails orchestrate.StoreFailed needs sql.Tx {

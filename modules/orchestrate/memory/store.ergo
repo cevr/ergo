@@ -254,7 +254,7 @@ func sampleHost() host.Static fails host.Malformed {
 }
 
 let overMemoryApi = context fails host.Malformed {
-	orchestrate.Api: orchestrate.NewServiceWithHost(New(), time.NewManual(0), try sampleHost()),
+	orchestrate.Api: Projected(orchestrate.NewServiceWithHost(New(), time.NewManual(0), try sampleHost()), NewGit(), "repo"),
 }
 
 test ServiceHostTelemetryWiring {
@@ -300,4 +300,24 @@ test ServiceHostTelemetryWiring {
 		return
 	}
 	assert ps.Total == 2 && ps.Items.Len() == 1 && ps.Items[0].PID == 1 && ps.Truncated
+}
+
+// Projects returns the projects by key.
+func Projects(s Store) []orchestrate.Project fails orchestrate.StoreFailed {
+	orchestrate.ProjectsOf(s.cell.Get().state)
+}
+
+// DocumentAt is the document key at revision (the latest when none), found in the log.
+func DocumentAt(s Store, key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed {
+	orchestrate.DocumentFromEvents(s.cell.Get().log, key, revision)
+}
+
+// Documents lists the documents filter admits with their revisions.
+func Documents(s Store, filter orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed {
+	orchestrate.DocumentsOf(s.cell.Get().state, filter)
+}
+
+// LandQueue lists the queued heads of a project and in a state when given.
+func LandQueue(s Store, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed {
+	orchestrate.LandQueueOf(s.cell.Get().state, repo, state)
 }

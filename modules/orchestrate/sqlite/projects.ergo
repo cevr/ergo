@@ -1,0 +1,349 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
+import option
+import slices
+import sql
+import strconv
+import strings
+
+// projectsDDL creates the tables schema 11 adds: the projects with their checkouts, the documents with every revision's body, and the landing queue.
+let projectsDDL = "CREATE TABLE IF NOT EXISTS projects (key TEXT PRIMARY KEY, remote TEXT NOT NULL);" +
+	"CREATE TABLE IF NOT EXISTS project_paths (key TEXT NOT NULL, host TEXT NOT NULL, path TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (key, host, path));" +
+	"CREATE TABLE IF NOT EXISTS documents (repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, name TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, bytes INTEGER NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (repo, run, unit_id, name, revision));" +
+	"CREATE TABLE IF NOT EXISTS land_queue (repo TEXT NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, branch TEXT NOT NULL, what TEXT NOT NULL, checks_json TEXT NOT NULL, state TEXT NOT NULL, landing INTEGER, moved_by TEXT NOT NULL, moved_at TEXT NOT NULL, why TEXT, PRIMARY KEY (repo, head));" +
+	"CREATE INDEX IF NOT EXISTS idx_land_queue_state ON land_queue (repo, state, moved_at);"
+
+// v11Columns are the columns schema 11 adds: the project of a queue entry, a question, a review and a close.
+let v11Columns = [][]string{
+	[]string{"queue", "repo", "TEXT"},
+	[]string{"questions", "repo", "TEXT"},
+	[]string{"reviews", "repo", "TEXT"},
+	[]string{"closes", "repo", "TEXT"},
+}
+
+// projectTablesTx brings a store before schema 11 to its tables and columns; it adds them only and rewrites no row.
+func projectTablesTx() fails orchestrate.StoreFailed needs sql.Tx {
+	let _ = try execTx(projectsDDL, []sql.Value{})
+	try addColumnsTx(v11Columns)
+}
+
+func applyProjectEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs sql.Tx {
+	match ev {
+	case orchestrate.ProjectWasSet as e:
+		let p = e.Project
+		let _ = try execTx("INSERT INTO projects (key, remote) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET remote = excluded.remote", []sql.Value{sql.Text{p.Key}, sql.Text{p.Remote}})
+		let _ = try execTx("DELETE FROM project_paths WHERE key = ?", []sql.Value{sql.Text{p.Key}})
+		for i, path in p.Paths {
+			let _ = try execTx("INSERT INTO project_paths (key, host, path, seq) VALUES (?, ?, ?, ?)", []sql.Value{sql.Text{p.Key}, sql.Text{path.Host}, sql.Text{path.Path}, sql.Int{int64(i)}})
+		}
+	case orchestrate.ProjectRowsPlaced as e:
+		let repo = sql.Text{e.Repo}
+		for k in e.Queue {
+			let _ = try execTx("UPDATE queue SET repo = ? WHERE key = ? AND repo IS NULL", []sql.Value{repo, sql.Text{k}})
+		}
+		for id in e.Questions {
+			let _ = try execTx("UPDATE questions SET repo = ? WHERE id = ? AND repo IS NULL", []sql.Value{repo, sql.Int{int64(id)}})
+		}
+		for t in e.Reviews {
+			let _ = try execTx("UPDATE reviews SET repo = ? WHERE kind = ? AND key = ? AND repo IS NULL", []sql.Value{repo, sql.Text{t.Kind}, sql.Text{t.Key}})
+		}
+		for t in e.Closes {
+			let _ = try execTx("UPDATE closes SET repo = ? WHERE kind = ? AND key = ? AND repo IS NULL", []sql.Value{repo, sql.Text{t.Kind}, sql.Text{t.Key}})
+		}
+	case orchestrate.DocumentWasPut as e:
+		let r = e.Revision
+		let _ = try execTx(
+			"INSERT INTO documents (repo, run, unit_id, name, revision, digest, bytes, author, at, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			[]sql.Value{sql.Text{e.Key.Repo}, sql.Text{e.Key.Run}, sql.Text{e.Key.Unit}, sql.Text{e.Key.Name}, sql.Int{int64(r.Revision)}, sql.Text{r.Digest}, sql.Int{int64(r.Bytes)}, sql.Text{r.Author}, sql.Text{r.At}, sql.Text{e.Body}},
+		)
+	case orchestrate.QueuedHeadWasSet as e:
+		let h = e.Head
+		let _ = try execTx(
+			"INSERT INTO land_queue (repo, head, run, branch, what, checks_json, state, landing, moved_by, moved_at, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo, head) DO UPDATE SET run = excluded.run, branch = excluded.branch, what = excluded.what, checks_json = excluded.checks_json, state = excluded.state, landing = excluded.landing, moved_by = excluded.moved_by, moved_at = excluded.moved_at, why = excluded.why",
+			[]sql.Value{sql.Text{h.Key.Repo}, sql.Text{h.Key.Head}, sql.Text{h.Run}, sql.Text{h.Branch}, sql.Text{h.What}, sql.Text{encodeTags(h.Checks)}, sql.Text{orchestrate.HeadStateName(h.State)}, optIntVal(h.Landing), sql.Text{h.By}, sql.Text{h.At}, optTextVal(h.Why)},
+		)
+	case _:
+	}
+}
+
+func optIntVal(v option.Option[int]) sql.Value {
+	match v {
+	case option.Some[int] as n:
+		sql.Int{int64(n.Value)}
+	case option.None:
+		sql.Null
+	}
+}
+
+func projectsTx() Map[string, orchestrate.Project] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[string, orchestrate.Project]{}
+	for row in try queryTx("SELECT key, remote FROM projects", []sql.Value{}) {
+		let key = try textAt(row, 0, "key")
+		out = out.Put(key, orchestrate.Project{Key: key, Remote: try textAt(row, 1, "remote"), Paths: []orchestrate.ProjectPath{}})
+	}
+	for row in try queryTx("SELECT key, host, path FROM project_paths ORDER BY key, seq", []sql.Value{}) {
+		let key = try textAt(row, 0, "key")
+		match out.Get(key) {
+		case option.Some[orchestrate.Project] as p:
+			out = out.Put(key, orchestrate.Project{..p.Value, Paths: p.Value.Paths.Append(orchestrate.ProjectPath{Host: try textAt(row, 1, "host"), Path: try textAt(row, 2, "path")})})
+		case option.None:
+		}
+	}
+	out
+}
+
+func documentsWhereTx(where string, args []sql.Value) Map[orchestrate.DocKey, []orchestrate.DocRevision] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.DocKey, []orchestrate.DocRevision]{}
+	for row in try queryTx("SELECT repo, run, unit_id, name, revision, digest, bytes, author, at FROM documents" + where + " ORDER BY repo, run, unit_id, name, revision", args) {
+		let key = orchestrate.DocKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), Unit: try textAt(row, 2, "unit_id"), Name: try textAt(row, 3, "name")}
+		let rev = orchestrate.DocRevision{Revision: try intAt(row, 4, "revision"), Digest: try textAt(row, 5, "digest"), Bytes: try intAt(row, 6, "bytes"), Author: try textAt(row, 7, "author"), At: try textAt(row, 8, "at")}
+		let revs = match out.Get(key) {
+		case option.Some[[]orchestrate.DocRevision] as r:
+			r.Value
+		case option.None:
+			[]orchestrate.DocRevision{}
+		}
+		out = out.Put(key, revs.Append(rev))
+	}
+	out
+}
+
+func documentAtTx(key orchestrate.DocKey, revision option.Option[int]) option.Option[orchestrate.Document] fails orchestrate.StoreFailed needs sql.Tx {
+	let base = "SELECT revision, digest, bytes, author, at, body FROM documents WHERE repo = ? AND run = ? AND unit_id = ? AND name = ?"
+	let args = []sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.Unit}, sql.Text{key.Name}}
+	let rows = match revision {
+	case option.Some[int] as r:
+		try queryTx(base + " AND revision = ?", args.Append(sql.Int{int64(r.Value)}))
+	case option.None:
+		try queryTx(base + " ORDER BY revision DESC LIMIT 1", args)
+	}
+	if rows.Len() == 0 {
+		return option.None
+	}
+	let row = rows[0]
+	option.Some[orchestrate.Document]{orchestrate.Document{
+		Key:      key,
+		Revision: orchestrate.DocRevision{Revision: try intAt(row, 0, "revision"), Digest: try textAt(row, 1, "digest"), Bytes: try intAt(row, 2, "bytes"), Author: try textAt(row, 3, "author"), At: try textAt(row, 4, "at")},
+		Body:     try textAt(row, 5, "body"),
+	}}
+}
+
+func docFilterWhere(f orchestrate.DocFilter) (string, []sql.Value) {
+	let mut conds = []string{}
+	let mut args = []sql.Value{}
+	match f.Repo {
+	case option.Some[string] as v:
+		conds = conds.Append("repo = ?")
+		args = args.Append(sql.Text{v.Value})
+	case option.None:
+	}
+	match f.Run {
+	case option.Some[string] as v:
+		conds = conds.Append("run = ?")
+		args = args.Append(sql.Text{v.Value})
+	case option.None:
+	}
+	match f.Unit {
+	case option.Some[string] as v:
+		conds = conds.Append("unit_id = ?")
+		args = args.Append(sql.Text{v.Value})
+	case option.None:
+	}
+	if conds.Len() == 0 { ("", args) } else { (" WHERE " + strings.Join(conds, " AND "), args) }
+}
+
+func documentsTx(f orchestrate.DocFilter) []orchestrate.DocumentEntry fails orchestrate.StoreFailed needs sql.Tx {
+	let (where, args) = docFilterWhere(f)
+	let st = orchestrate.State{..orchestrate.EmptyState(), Documents: try documentsWhereTx(where, args)}
+	orchestrate.DocumentsOf(st, f)
+}
+
+func landQueueWhereTx(where string, args []sql.Value) Map[orchestrate.QueuedHeadKey, orchestrate.QueuedHead] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[orchestrate.QueuedHeadKey, orchestrate.QueuedHead]{}
+	for row in try queryTx("SELECT repo, head, run, branch, what, checks_json, state, landing, moved_by, moved_at, why FROM land_queue" + where, args) {
+		let key = orchestrate.QueuedHeadKey{Repo: try textAt(row, 0, "repo"), Head: try textAt(row, 1, "head")}
+		let stText = try textAt(row, 6, "state")
+		let st = match orchestrate.ParseHeadState(stText) {
+		case option.Some[orchestrate.HeadState] as s:
+			s.Value
+		case option.None:
+			return orchestrate.StoreFailed{"invalid stored head state: " + stText}
+		}
+		out = out.Put(key, orchestrate.QueuedHead{
+			Key:     key,
+			Run:     try textAt(row, 2, "run"),
+			Branch:  try textAt(row, 3, "branch"),
+			What:    try textAt(row, 4, "what"),
+			Checks:  try decodeTags(try textAt(row, 5, "checks_json")),
+			State:   st,
+			Landing: try optIntAt(row, 7, "landing"),
+			By:      try textAt(row, 8, "moved_by"),
+			At:      try textAt(row, 9, "moved_at"),
+			Why:     try optTextAt(row, 10, "why"),
+		})
+	}
+	out
+}
+
+func optIntAt(row sql.Row, index int, col string) option.Option[int] fails orchestrate.StoreFailed {
+	match try optionalIntAt(row, index, col) {
+	case json.Present[int] as v:
+		option.Some[int]{v.Value}
+	case json.Absent:
+		option.None
+	}
+}
+
+func landQueueTx(repo option.Option[string], st option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed needs sql.Tx {
+	let q = match repo {
+	case option.Some[string] as r:
+		try landQueueWhereTx(" WHERE repo = ?", []sql.Value{sql.Text{r.Value}})
+	case option.None:
+		try landQueueWhereTx("", []sql.Value{})
+	}
+	orchestrate.LandQueueOf(orchestrate.State{..orchestrate.EmptyState(), LandQueue: q}, repo, st)
+}
+
+// scopeProjectsTx is out with what a schema 11 command reads: every project for SetProject (and for any command, so the projects a command names are known), a document's revisions for PutDocument, and a project's landing queue for QueueHead, SetQueuedHead and BeginLanding.
+func scopeProjectsTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let s = orchestrate.State{..out, Projects: try projectsTx()}
+	match env.Command {
+	case orchestrate.PutDocument as c:
+		orchestrate.State{..s, Documents: try documentsWhereTx(" WHERE repo = ? AND run = ? AND unit_id = ? AND name = ?", []sql.Value{sql.Text{c.Key.Repo}, sql.Text{c.Key.Run}, sql.Text{c.Key.Unit}, sql.Text{c.Key.Name}})}
+	case orchestrate.QueueHead as c:
+		orchestrate.State{..s, LandQueue: try landQueueWhereTx(" WHERE repo = ?", []sql.Value{sql.Text{c.Repo}})}
+	case orchestrate.SetQueuedHead as c:
+		orchestrate.State{..s, LandQueue: try landQueueWhereTx(" WHERE repo = ?", []sql.Value{sql.Text{c.Repo}})}
+	case orchestrate.BeginLanding as c:
+		orchestrate.State{..s, LandQueue: try landQueueWhereTx(" WHERE repo = ?", []sql.Value{sql.Text{c.Repo}})}
+	case _:
+		s
+	}
+}
+
+// placeProjectsTx is the schema 11 migration's one write besides its tables: a project for every repo the store names (its remote empty until project-set gives one), and each queue entry, question, review and close placed in the project of its session, unit, run, commitment or entry, else in the store's single project. A row it cannot place refuses the migration, naming the row, and the transaction writes nothing.
+func placeProjectsTx() fails orchestrate.StoreFailed needs sql.Tx {
+	let mut keys = []string{}
+	for row in try queryTx("SELECT repo FROM units UNION SELECT repo FROM run_meta UNION SELECT repo FROM commitments WHERE repo IS NOT NULL UNION SELECT repo FROM sessions WHERE repo IS NOT NULL UNION SELECT repo FROM decisions UNION SELECT repo FROM landings UNION SELECT repo FROM event_log UNION SELECT repo FROM lanes UNION SELECT repo FROM verifications UNION SELECT repo FROM hand_backs ORDER BY 1", []sql.Value{}) {
+		let k = try textAt(row, 0, "repo")
+		if k != "" && !slices.Contains(keys, k) {
+			keys = keys.Append(k)
+		}
+	}
+	let single = if keys.Len() == 1 { option.Some[string]{keys[0]} } else { option.None }
+	let mut placed = Map[string, orchestrate.ProjectRowsPlaced]{}
+	for k in keys {
+		placed = placed.Put(k, orchestrate.ProjectRowsPlaced{Repo: k, Queue: []string{}, Questions: []int{}, Reviews: []orchestrate.ThingRef{}, Closes: []orchestrate.ThingRef{}})
+	}
+	let mut unplaced = []string{}
+	let mut queueRepo = Map[string, string]{}
+	for row in try queryTx("SELECT q.key, s.repo FROM queue AS q LEFT JOIN sessions AS s ON s.id = q.session_id WHERE q.repo IS NULL ORDER BY q.key", []sql.Value{}) {
+		let key = try textAt(row, 0, "key")
+		match placeIn(try optTextAt(row, 1, "repo"), keys, single) {
+		case option.Some[string] as r:
+			queueRepo = queueRepo.Put(key, r.Value)
+			placed = addPlaced(placed, r.Value, func(p orchestrate.ProjectRowsPlaced) orchestrate.ProjectRowsPlaced { orchestrate.ProjectRowsPlaced{..p, Queue: p.Queue.Append(key)} })
+		case option.None:
+			unplaced = unplaced.Append("queue " + key)
+		}
+	}
+	let mut questionRepo = Map[string, string]{}
+	for row in try queryTx("SELECT q.id, coalesce(s.repo, t.repo) FROM questions AS q LEFT JOIN sessions AS s ON s.id = q.session_id LEFT JOIN sessions AS t ON t.id = q.target_session WHERE q.repo IS NULL ORDER BY q.id", []sql.Value{}) {
+		let id = try intAt(row, 0, "id")
+		match placeIn(try optTextAt(row, 1, "repo"), keys, single) {
+		case option.Some[string] as r:
+			questionRepo = questionRepo.Put(strconv.Itoa(id), r.Value)
+			placed = addPlaced(placed, r.Value, func(p orchestrate.ProjectRowsPlaced) orchestrate.ProjectRowsPlaced { orchestrate.ProjectRowsPlaced{..p, Questions: p.Questions.Append(id)} })
+		case option.None:
+			unplaced = unplaced.Append("question \(id)")
+		}
+	}
+	for table in []string{"reviews", "closes"} {
+		for row in try queryTx("SELECT kind, key FROM " + table + " WHERE repo IS NULL ORDER BY kind, key", []sql.Value{}) {
+			let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
+			match placeIn(try thingRepoTx(thing, queueRepo, questionRepo), keys, single) {
+			case option.Some[string] as r:
+				placed = addPlaced(placed, r.Value, func(p orchestrate.ProjectRowsPlaced) orchestrate.ProjectRowsPlaced {
+					if table == "reviews" { orchestrate.ProjectRowsPlaced{..p, Reviews: p.Reviews.Append(thing)} } else { orchestrate.ProjectRowsPlaced{..p, Closes: p.Closes.Append(thing)} }
+				})
+			case option.None:
+				unplaced = unplaced.Append(strings.TrimSuffix(table, "s") + " " + thing.Kind + " " + thing.Key)
+			}
+		}
+	}
+	if unplaced.Len() > 0 {
+		return orchestrate.StoreFailed{"schema 11 cannot place these rows in a project (no session, unit or run names one, and the store has \(keys.Len()) projects): " + strings.Join(unplaced, ", ")}
+	}
+	let mut evs = []orchestrate.Event{}
+	for k in keys {
+		evs = evs.Append(orchestrate.ProjectWasSet{orchestrate.Project{Key: k, Remote: "", Paths: []orchestrate.ProjectPath{}}})
+		match placed.Get(k) {
+		case option.Some[orchestrate.ProjectRowsPlaced] as p:
+			let v = p.Value
+			if v.Queue.Len() + v.Questions.Len() + v.Reviews.Len() + v.Closes.Len() > 0 {
+				evs = evs.Append(v)
+			}
+		case option.None:
+		}
+	}
+	let mut seq = try lastSeqTx()
+	for ev in evs {
+		seq = seq + 1
+		let _ = try execTx(
+			"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, 'schema-v11-project', '', ?)",
+			[]sql.Value{sql.Int{int64(seq)}, sql.Text{encodeEvent(ev)}},
+		)
+		try applyEventSQL(ev, seq)
+	}
+}
+
+func placeIn(found option.Option[string], keys []string, single option.Option[string]) option.Option[string] {
+	match found {
+	case option.Some[string] as r:
+		if slices.Contains(keys, r.Value) {
+			return found
+		}
+		single
+	case option.None:
+		single
+	}
+}
+
+func addPlaced(placed Map[string, orchestrate.ProjectRowsPlaced], repo string, add func(p orchestrate.ProjectRowsPlaced) orchestrate.ProjectRowsPlaced) Map[string, orchestrate.ProjectRowsPlaced] {
+	match placed.Get(repo) {
+	case option.Some[orchestrate.ProjectRowsPlaced] as p:
+		placed.Put(repo, add(p.Value))
+	case option.None:
+		placed
+	}
+}
+
+func thingRepoTx(thing orchestrate.ThingRef, queueRepo Map[string, string], questionRepo Map[string, string]) option.Option[string] fails orchestrate.StoreFailed needs sql.Tx {
+	match thing.Kind {
+	case "unit" | "run" | "verification" | "decision":
+		let cut = strings.Index(thing.Key, "/")
+		if cut < 0 { option.None } else { option.Some[string]{thing.Key[:cut]} }
+	case "commitment":
+		let rows = try queryTx("SELECT repo FROM commitments WHERE id = ?", []sql.Value{sql.Text{thing.Key}})
+		if rows.Len() == 0 { option.None } else { try optTextAt(rows[0], 0, "repo") }
+	case "queue":
+		match queueRepo.Get(thing.Key) {
+		case option.Some[string] as r:
+			option.Some[string]{r.Value}
+		case option.None:
+			let rows = try queryTx("SELECT repo FROM queue WHERE key = ?", []sql.Value{sql.Text{thing.Key}})
+			if rows.Len() == 0 { option.None } else { try optTextAt(rows[0], 0, "repo") }
+		}
+	case "question":
+		match questionRepo.Get(thing.Key) {
+		case option.Some[string] as r:
+			option.Some[string]{r.Value}
+		case option.None:
+			let id = strconv.Atoi(thing.Key) catch { case _: return option.None }
+			let rows = try queryTx("SELECT repo FROM questions WHERE id = ?", []sql.Value{sql.Int{int64(id)}})
+			if rows.Len() == 0 { option.None } else { try optTextAt(rows[0], 0, "repo") }
+		}
+	case _:
+		option.None
+	}
+}

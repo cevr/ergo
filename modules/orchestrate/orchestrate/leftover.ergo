@@ -40,6 +40,8 @@ type Review {
 	SetBy    string,
 	SetAt    string,
 	Why      string,
+	// Repo is the thing's project; absent in reviews written before schema 11.
+	Repo json.Optional[string],
 }
 
 // CloseDone is a thing ended because its work is done.
@@ -83,6 +85,8 @@ type Closed {
 	Reason string,
 	By     string,
 	At     string,
+	// Repo is the thing's project; absent in closes written before schema 11.
+	Repo json.Optional[string],
 }
 
 // ReviewWasSet records a thing's owner and review time: when it opens (its opener, seven days on), when its owner changes, and by SetReview.
@@ -146,16 +150,16 @@ func ReviewDefault(at string) string fails InvalidInput {
 	time.Format(time.Unix((try unixAt(at))+int64(ReviewDays*86400), 0), time.RFC3339)
 }
 
-func openReview(thing ThingRef, owner string, by string, at string, why string) Review fails InvalidInput {
-	Review{Thing: thing, Owner: owner, ReviewBy: try ReviewDefault(at), SetBy: by, SetAt: at, Why: why}
+func openReview(thing ThingRef, owner string, by string, at string, why string, repo json.Optional[string]) Review fails InvalidInput {
+	Review{Thing: thing, Owner: owner, ReviewBy: try ReviewDefault(at), SetBy: by, SetAt: at, Why: why, Repo: repo}
 }
 
 func ownerReview(state State, thing ThingRef, owner string, by string, at string, why string) Review fails InvalidInput {
 	match state.Reviews.Get(thing) {
 	case option.Some[Review] as r:
-		Review{..r.Value, Owner: owner, SetBy: by, SetAt: at, Why: why}
+		Review{..r.Value, Owner: owner, SetBy: by, SetAt: at, Why: why, Repo: ThingRepo(state, thing)}
 	case option.None:
-		try openReview(thing, owner, by, at, why)
+		try openReview(thing, owner, by, at, why, ThingRepo(state, thing))
 	}
 }
 
@@ -178,35 +182,36 @@ func closeOf(kind json.Optional[string], reason string) (CloseKind, string) fail
 	(k, reason)
 }
 
-func closedEvent(thing ThingRef, kind CloseKind, reason string, env Envelope) Event {
-	ThingWasClosed{Closed{Thing: thing, Kind: kind, Reason: reason, By: env.Actor, At: env.At}}
+func closedEvent(state State, thing ThingRef, kind CloseKind, reason string, env Envelope) Event {
+	ThingWasClosed{Closed{Thing: thing, Kind: kind, Reason: reason, By: env.Actor, At: env.At, Repo: ThingRepo(state, thing)}}
 }
 
 // lifecycle is the review and close events a command's events imply: an opened thing gets its opener as owner and a review seven days on, a changed owner moves to its review, and a thing closed other than by landing gets its kind and reason, which the command must give.
 func lifecycle(state State, env Envelope, evs []Event) []Event fails InvalidInput {
+	let after = ApplyAll(state, evs)
 	let mut out = []Event{}
 	for ev in evs {
 		match ev {
 		case UnitOpened as e:
-			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened")})
+			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened", ThingRepo(after, UnitThing(e.Key)))})
 		case PlanningOpened as e:
-			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened")})
+			out = out.Append(ReviewWasSet{try openReview(UnitThing(e.Key), env.Actor, env.Actor, env.At, "opened", ThingRepo(after, UnitThing(e.Key)))})
 		case CommitmentAdded as e:
-			out = out.Append(ReviewWasSet{try openReview(CommitmentThing(e.ID), env.Actor, env.Actor, env.At, "opened")})
+			out = out.Append(ReviewWasSet{try openReview(CommitmentThing(e.ID), env.Actor, env.Actor, env.At, "opened", ThingRepo(after, CommitmentThing(e.ID)))})
 		case QueueUpserted as e:
 			if state.Queue.Get(e.Item.Key) == option.None {
-				out = out.Append(ReviewWasSet{try openReview(QueueThing(e.Item.Key), env.Actor, env.Actor, env.At, "opened")})
+				out = out.Append(ReviewWasSet{try openReview(QueueThing(e.Item.Key), env.Actor, env.Actor, env.At, "opened", ThingRepo(after, QueueThing(e.Item.Key)))})
 			}
 		case QuestionAsked as e:
-			out = out.Append(ReviewWasSet{try openReview(QuestionThing(e.Question.ID), env.Actor, env.Actor, env.At, "opened")})
+			out = out.Append(ReviewWasSet{try openReview(QuestionThing(e.Question.ID), env.Actor, env.Actor, env.At, "opened", ThingRepo(after, QuestionThing(e.Question.ID)))})
 		case RunWasSet as e:
 			let run = RunThing(e.Repo, e.Run)
 			if state.Reviews.Get(run) == option.None || state.Closes.Get(run) != option.None {
-				out = out.Append(ReviewWasSet{try openReview(run, env.Actor, env.Actor, env.At, "opened")})
+				out = out.Append(ReviewWasSet{try openReview(run, env.Actor, env.Actor, env.At, "opened", ThingRepo(after, run))})
 			}
 		case VerificationRecorded as e:
 			if state.Verifications.Get(e.Verification.Key) == option.None {
-				out = out.Append(ReviewWasSet{try openReview(VerificationThing(e.Verification.Key), e.Verification.Owner, env.Actor, env.At, "opened")})
+				out = out.Append(ReviewWasSet{try openReview(VerificationThing(e.Verification.Key), e.Verification.Owner, env.Actor, env.At, "opened", ThingRepo(after, VerificationThing(e.Verification.Key)))})
 			}
 		case UnitOwnerChanged as e:
 			if e.From == UnknownOwner {
@@ -219,42 +224,42 @@ func lifecycle(state State, env Envelope, evs []Event) []Event fails InvalidInpu
 			match env.Command {
 			case CloseUnit as c:
 				let (k, why) = try closeOf(c.Close, optionalOr(c.Reason, ""))
-				out = out.Append(closedEvent(UnitThing(e.Unit), k, why, env))
+				out = out.Append(closedEvent(state, UnitThing(e.Unit), k, why, env))
 			case _:
 			}
 		case CommitmentWasDecided as e:
-			out = out.Append(try commitmentClosed(env, e.ID, e.Note))
+			out = out.Append(try commitmentClosed(state, env, e.ID, e.Note))
 		case CommitmentWasWithdrawn as e:
-			out = out.Append(try commitmentClosed(env, e.ID, e.Note))
+			out = out.Append(try commitmentClosed(state, env, e.ID, e.Note))
 		case QueueRemoved as e:
 			match env.Command {
 			case RemoveQueueItem as c:
 				let (k, why) = try closeOf(c.Close, optionalOr(c.Reason, ""))
-				out = out.Append(closedEvent(QueueThing(e.Key), k, why, env))
+				out = out.Append(closedEvent(state, QueueThing(e.Key), k, why, env))
 			case _:
 			}
 		case QuestionWasWithdrawn as e:
 			match env.Command {
 			case AnswerQuestion as c:
 				let (k, why) = try closeOf(c.Close, c.Answer)
-				out = out.Append(closedEvent(QuestionThing(e.ID), k, why, env))
+				out = out.Append(closedEvent(state, QuestionThing(e.ID), k, why, env))
 			case _:
 			}
 		case QuestionWasAnswered as e:
-			out = out.Append(closedEvent(QuestionThing(e.ID), CloseDone, e.Answer, env))
+			out = out.Append(closedEvent(state, QuestionThing(e.ID), CloseDone, e.Answer, env))
 		case _:
 		}
 	}
 	out
 }
 
-func commitmentClosed(env Envelope, id string, note string) Event fails InvalidInput {
+func commitmentClosed(state State, env Envelope, id string, note string) Event fails InvalidInput {
 	match env.Command {
 	case DecideCommitment as c:
 		let (k, why) = try closeOf(c.Close, note)
-		closedEvent(CommitmentThing(id), k, why, env)
+		closedEvent(state, CommitmentThing(id), k, why, env)
 	case _:
-		closedEvent(CommitmentThing(id), CloseDone, note, env)
+		closedEvent(state, CommitmentThing(id), CloseDone, note, env)
 	}
 }
 
@@ -281,7 +286,7 @@ func decideSetReview(state State, c SetReview, env Envelope) []Event fails Refus
 			env.Actor
 		}
 	}
-	[]Event{ReviewWasSet{Review{Thing: c.Thing, Owner: owner, ReviewBy: c.ReviewBy, SetBy: env.Actor, SetAt: env.At, Why: c.Why}}}
+	[]Event{ReviewWasSet{Review{Thing: c.Thing, Owner: owner, ReviewBy: c.ReviewBy, SetBy: env.Actor, SetAt: env.At, Why: c.Why, Repo: ThingRepo(state, c.Thing)}}}
 }
 
 func decideCloseRun(state State, c CloseRun, env Envelope) []Event fails Refusal {
@@ -301,7 +306,7 @@ func decideCloseRun(state State, c CloseRun, env Envelope) []Event fails Refusal
 	if open.Len() > 0 {
 		return InvalidTransition{Kind: "run", ID: thing.Key, From: "open units " + strings.Join(slices.Sorted(slices.Values(open)), ", "), Action: "close"}
 	}
-	[]Event{closedEvent(thing, c.Kind, c.Reason, env)}
+	[]Event{closedEvent(state, thing, c.Kind, c.Reason, env)}
 }
 
 func decideReportLane(state State, c ReportLane, env Envelope) []Event fails Refusal {
@@ -378,11 +383,11 @@ func OpenThings(state State) []OpenThing {
 		}
 	}
 	for _, q in state.Queue {
-		out = out.Append(OpenThing{Thing: QueueThing(q.Key), Repo: "", Run: "", Title: q.Title, Owner: option.None, ReviewBy: option.None})
+		out = out.Append(OpenThing{Thing: QueueThing(q.Key), Repo: optionalOr(q.Repo, ""), Run: "", Title: q.Title, Owner: option.None, ReviewBy: option.None})
 	}
 	for _, q in state.Questions {
 		if q.Status == QuestionOpen {
-			out = out.Append(OpenThing{Thing: QuestionThing(q.ID), Repo: "", Run: "", Title: q.Prompt, Owner: option.Some[string]{q.AskedBy}, ReviewBy: option.None})
+			out = out.Append(OpenThing{Thing: QuestionThing(q.ID), Repo: optionalOr(q.Repo, ""), Run: "", Title: q.Prompt, Owner: option.Some[string]{q.AskedBy}, ReviewBy: option.None})
 		}
 	}
 	for _, m in state.RunMetas {
@@ -855,15 +860,21 @@ type LaneReportInput {
 type LaneListInput { Repo json.Optional[string] }
 
 // LeftoverInput reads what is left over at At (RFC 3339; default: now).
-type LeftoverInput { At json.Optional[string] }
+type LeftoverInput {
+	At json.Optional[string],
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
+}
 
 // ReviewSet executes SetReview and returns the thing's review.
-func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let thing = ThingRef{Kind: req.Kind, Key: req.Key}
 	if !slices.Contains(ThingKinds, req.Kind) {
 		return InvalidInput{Field: "kind", Why: "must be one of " + strings.Join(ThingKinds, ", ")}
 	}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, SetReview{Thing: thing, Owner: json.OptionOf(req.Owner), ReviewBy: req.ReviewBy, Why: req.Why}))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, SetReview{Thing: thing, Owner: json.OptionOf(req.Owner), ReviewBy: req.ReviewBy, Why: req.Why}))
 	for ev in done.Events {
 		match ev {
 		case ReviewWasSet as e:
@@ -880,7 +891,7 @@ func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExi
 }
 
 // RunClose executes CloseRun and returns how the run's plan ended.
-func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let kind = match ParseCloseKind(req.Close) {
 	case option.Some[CloseKind] as k:
 		k.Value
@@ -888,7 +899,7 @@ func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExist
 		return InvalidInput{Field: "close", Why: "must be done, covered, superseded, duplicate or dropped"}
 	}
 	let thing = RunThing(req.Repo, req.Run)
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, CloseRun{Repo: req.Repo, Run: req.Run, Kind: kind, Reason: req.Reason}))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, CloseRun{Repo: req.Repo, Run: req.Run, Kind: kind, Reason: req.Reason}))
 	for ev in done.Events {
 		match ev {
 		case ThingWasClosed as e:
@@ -905,10 +916,10 @@ func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExist
 }
 
 // LaneReport executes ReportLane and returns the lane.
-func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let at = s.clock.Now().Format(time.RFC3339)
 	let cmd = ReportLane{Host: req.Host, Path: req.Path, Repo: req.Repo, Branch: req.Branch, Head: req.Head, Ahead: req.Ahead, Uncommitted: req.Uncommitted, Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit), Session: json.OptionOf(req.Session), Activity: optionalOr(req.Activity, at)}
-	let done = try s.store.Execute(Envelope{ID: req.CommandID, Actor: req.Actor, At: at, Command: cmd})
+	let done = try execute(s, Envelope{ID: req.CommandID, Actor: req.Actor, At: at, Command: cmd})
 	for ev in done.Events {
 		match ev {
 		case LaneReported as e:
@@ -942,9 +953,21 @@ func LaneList(s Service, req LaneListInput) []Lane fails InvalidInput | StoreFai
 }
 
 // Leftover reads what is left over from the store's state.
-func Leftover(s Service, req LeftoverInput) []LeftoverRow fails InvalidInput | StoreFailed {
+func Leftover(s Service, req LeftoverInput) []LeftoverRow fails InvalidInput | NoProject | StoreFailed {
 	let at = optionalOr(req.At, s.clock.Now().Format(time.RFC3339))
-	LeftoverRows(try s.store.Snapshot(), try unixAt(at))
+	let project = try readProject(s, req.Repo, req.AllProjects)
+	ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(at)), project)
+}
+
+// ProjectLeftover is the rows of left of project (all when none); a row of no project shows in every project.
+func ProjectLeftover(left []LeftoverRow, project option.Option[string]) []LeftoverRow {
+	let mut out = []LeftoverRow{}
+	for l in left {
+		if l.Repo == "" || InProject(json.Present[string]{l.Repo}, project) {
+			out = out.Append(l)
+		}
+	}
+	out
 }
 
 // LeftoverFirst is items with the entries left (a queue row of left) first, each part in its order.

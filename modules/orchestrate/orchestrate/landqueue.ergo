@@ -1,0 +1,347 @@
+import cmp
+import json
+import option
+import slices
+import strconv
+
+// HeadQueued is a head waiting to land.
+type HeadQueued {}
+
+// HeadLanding is a head in an open landing.
+type HeadLanding {}
+
+// HeadLanded is a head main holds through its landing.
+type HeadLanded {}
+
+// HeadFailed is a head whose landing failed on it; queue it again to retry.
+type HeadFailed {}
+
+// HeadState is where a queued head is on its way to main.
+type HeadState = HeadQueued | HeadLanding | HeadLanded | HeadFailed
+
+let headStateWire = wireNames[HeadState]{
+	Values: []HeadState{HeadQueued, HeadLanding, HeadLanded, HeadFailed},
+	Names:  []string{"queued", "landing", "landed", "failed"},
+}
+
+// HeadStateName is the canonical external name of a HeadState.
+func HeadStateName(s HeadState) string { wireName(headStateWire, s) }
+
+// ParseHeadState parses a canonical external head state name.
+func ParseHeadState(text string) option.Option[HeadState] { parseWire(headStateWire, text) }
+
+// HeadStateNameRoundTrips verifies that every HeadState survives formatting and parsing.
+law HeadStateNameRoundTrips(s HeadState) {
+	ParseHeadState(HeadStateName(s)) == option.Some[HeadState]{s}
+}
+
+// QueuedHeadKey names a head of a project in the landing queue.
+type QueuedHeadKey { Repo string, Head string }
+
+// QueuedHead is a head waiting to land, in a landing, landed or failed: its run and branch, what it brings, the commands that check it, its state, the landing it is in, who moved it last, when and why.
+type QueuedHead {
+	Key     QueuedHeadKey,
+	Run     string,
+	Branch  string,
+	What    string,
+	Checks  []string,
+	State   HeadState,
+	Landing option.Option[int],
+	By      string,
+	At      string,
+	Why     option.Option[string],
+}
+
+// QueueHead puts a head in the landing queue, or back in it when it failed; a head in a landing or landed is refused.
+type QueueHead { Repo string, Run string, Branch string, Head string, What string, Checks []string }
+
+// SetQueuedHead moves a queued head: to landing in Landing, to landed, or to failed with Why; a head that fails returns every other head of its landing to queued.
+type SetQueuedHead { Repo string, Head string, State HeadState, Landing option.Option[int], Why option.Option[string] }
+
+// QueuedHeadWasSet records a queued head as it now is.
+type QueuedHeadWasSet { Head QueuedHead }
+
+func decideQueueHead(state State, c QueueHead, env Envelope) []Event fails Refusal {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("branch", c.Branch)
+	try requireText("head", c.Head)
+	try requireText("what", c.What)
+	try requireTexts("checks", c.Checks)
+	let key = QueuedHeadKey{Repo: c.Repo, Head: c.Head}
+	match state.LandQueue.Get(key) {
+	case option.Some[QueuedHead] as cur:
+		match cur.Value.State {
+		case HeadLanding | HeadLanded:
+			return InvalidTransition{Kind: "queued head", ID: c.Repo + "@" + c.Head, From: HeadStateName(cur.Value.State), Action: "queue"}
+		case HeadQueued | HeadFailed:
+		}
+	case option.None:
+	}
+	[]Event{QueuedHeadWasSet{QueuedHead{Key: key, Run: c.Run, Branch: c.Branch, What: c.What, Checks: slices.Clone(c.Checks), State: HeadQueued, Landing: option.None, By: env.Actor, At: env.At, Why: option.None}}}
+}
+
+func decideSetQueuedHead(state State, c SetQueuedHead, env Envelope) []Event fails Refusal {
+	try requireText("repo", c.Repo)
+	try requireText("head", c.Head)
+	try requireOptionalText("why", c.Why)
+	let key = QueuedHeadKey{Repo: c.Repo, Head: c.Head}
+	let cur = match state.LandQueue.Get(key) {
+	case option.Some[QueuedHead] as h:
+		h.Value
+	case option.None:
+		return NotFound{Kind: "queued head", ID: c.Repo + "@" + c.Head}
+	}
+	let refuse = InvalidTransition{Kind: "queued head", ID: c.Repo + "@" + c.Head, From: HeadStateName(cur.State), Action: HeadStateName(c.State)}
+	let moved = QueuedHead{..cur, State: c.State, By: env.Actor, At: env.At, Why: c.Why}
+	match c.State {
+	case HeadLanding:
+		let n = match c.Landing {
+		case option.Some[int] as l:
+			l.Value
+		case option.None:
+			return InvalidInput{Field: "landing", Why: "a head enters a landing by its number"}
+		}
+		if n < 1 {
+			return InvalidInput{Field: "landing", Why: "must be >= 1"}
+		}
+		match cur.State {
+		case HeadQueued:
+			[]Event{QueuedHeadWasSet{QueuedHead{..moved, Landing: option.Some[int]{n}}}}
+		case HeadLanding:
+			if cur.Landing == (option.Some[int]{n}) { []Event{} } else { refuse }
+		case HeadLanded | HeadFailed:
+			refuse
+		}
+	case HeadLanded:
+		match cur.State {
+		case HeadLanding:
+			[]Event{QueuedHeadWasSet{moved}}
+		case HeadLanded:
+			[]Event{}
+		case HeadQueued | HeadFailed:
+			refuse
+		}
+	case HeadFailed:
+		if c.Why == option.None {
+			return InvalidInput{Field: "why", Why: "a failed head says why"}
+		}
+		match cur.State {
+		case HeadLanding:
+			let mut evs = []Event{QueuedHeadWasSet{moved}}
+			for _, other in state.LandQueue {
+				if other.Key != key && other.Key.Repo == c.Repo && other.State == HeadLanding && other.Landing == cur.Landing {
+					evs = evs.Append(QueuedHeadWasSet{QueuedHead{..other, State: HeadQueued, Landing: option.None, By: env.Actor, At: env.At, Why: option.Some[string]{"landing \(landingText(cur.Landing)) failed on " + c.Head}}})
+				}
+			}
+			evs
+		case HeadQueued | HeadLanded | HeadFailed:
+			refuse
+		}
+	case HeadQueued:
+		match cur.State {
+		case HeadFailed:
+			[]Event{QueuedHeadWasSet{QueuedHead{..moved, Landing: option.None}}}
+		case HeadLanding:
+			[]Event{QueuedHeadWasSet{QueuedHead{..moved, Landing: option.None}}}
+		case HeadQueued:
+			[]Event{}
+		case HeadLanded:
+			refuse
+		}
+	}
+}
+
+func landingText(n option.Option[int]) string {
+	match n {
+	case option.Some[int] as v:
+		strconv.Itoa(v.Value)
+	case option.None:
+		"?"
+	}
+}
+
+// beginLandingHeads moves the queued heads a landing begins with into landing number n.
+func beginLandingHeads(state State, repo string, heads json.Optional[[]string], n json.Optional[int], env Envelope) []Event fails Refusal {
+	let list = match heads {
+	case json.Present[[]string] as h:
+		h.Value
+	case json.Absent:
+		return []Event{}
+	}
+	let number = match n {
+	case json.Present[int] as v:
+		v.Value
+	case json.Absent:
+		return InvalidInput{Field: "landingNumber", Why: "a landing that takes queued heads names its number"}
+	}
+	let mut evs = []Event{}
+	let mut s = state
+	for h in list {
+		let out = try decideSetQueuedHead(s, SetQueuedHead{Repo: repo, Head: h, State: HeadLanding, Landing: option.Some[int]{number}, Why: option.None}, env)
+		s = ApplyAll(s, out)
+		evs = evs.Concat(out)
+	}
+	evs
+}
+
+// QueuedHeadsInOneLanding verifies over generated moves of four heads, against a model that only counts, that a head is in at most one open landing (moving it into another is refused), that a head failing returns every other head of its landing to queued, that a landed head never moves again, and that a refused move changes nothing.
+law QueuedHeadsInOneLanding(codes []int) {
+	let mut state = EmptyState()
+	let mut ok = true
+	for i, c in codes {
+		let a = ((c % 1000) + 1000) % 1000
+		let head = "h\(a % 4)"
+		let landing = 1 + (a / 4) % 2
+		let cmd Command = match (a / 8) % 5 {
+		case 0:
+			QueueHead{Repo: "repo", Run: "run", Branch: "b-" + head, Head: head, What: "w", Checks: []string{"gate"}}
+		case 1:
+			SetQueuedHead{Repo: "repo", Head: head, State: HeadLanding, Landing: option.Some[int]{landing}, Why: option.None}
+		case 2:
+			SetQueuedHead{Repo: "repo", Head: head, State: HeadLanded, Landing: option.None, Why: option.None}
+		case 3:
+			SetQueuedHead{Repo: "repo", Head: head, State: HeadFailed, Landing: option.None, Why: option.Some[string]{"red"}}
+		case _:
+			SetQueuedHead{Repo: "repo", Head: head, State: HeadQueued, Landing: option.None, Why: option.None}
+		}
+		let key = QueuedHeadKey{Repo: "repo", Head: head}
+		let before = state.LandQueue.Get(key)
+		let env = Envelope{ID: CommandID("lq-\(i)"), Actor: "lander", At: lawAt(i), Command: cmd}
+		match decideOutcome(state, env) {
+		case decidedEvents as d:
+			let next = ApplyAll(state, d.Events)
+			let now = next.LandQueue.Get(key)
+			match before {
+			case option.Some[QueuedHead] as b:
+				if b.Value.State == HeadLanded && now != before {
+					ok = false
+				}
+				if b.Value.State == HeadLanding && (now != before) {
+					match now {
+					case option.Some[QueuedHead] as n:
+						ok = ok && (n.Value.State != HeadLanding || n.Value.Landing == b.Value.Landing)
+						if n.Value.State == HeadFailed {
+							for _, other in next.LandQueue {
+								if other.Key != key {
+									ok = ok && !(other.State == HeadLanding && other.Landing == b.Value.Landing)
+								}
+							}
+						}
+					case option.None:
+						ok = false
+					}
+				}
+			case option.None:
+			}
+			state = next
+		case decidedRefused:
+			ok = ok && state.LandQueue.Get(key) == before
+		}
+		for _, h in state.LandQueue {
+			ok = ok && (h.State != HeadLanding || h.Landing != option.None) && (h.State != HeadQueued || h.Landing == option.None)
+		}
+	}
+	ok
+}
+
+func scopeQueuedHeads(state State, out State, repo string) State {
+	let mut q = out.LandQueue
+	for k, h in state.LandQueue {
+		if k.Repo == repo {
+			q = q.Put(k, h)
+		}
+	}
+	State{..out, LandQueue: q}
+}
+
+// LandQueueOf are the queued heads of state, of a project and in a state when given, by project, then when queued, then head.
+func LandQueueOf(state State, repo option.Option[string], st option.Option[HeadState]) []QueuedHead {
+	let mut out = []QueuedHead{}
+	for _, h in state.LandQueue {
+		if admits(repo, h.Key.Repo) && (st == option.None || st == (option.Some[HeadState]{h.State})) {
+			out = out.Append(h)
+		}
+	}
+	slices.SortFunc(out, func(a QueuedHead, b QueuedHead) int {
+		cmp.Compare(a.Key.Repo + "\u0000" + a.At + "\u0000" + a.Key.Head, b.Key.Repo + "\u0000" + b.At + "\u0000" + b.Key.Head)
+	})
+}
+
+// LandQueueAddInput puts a head in the landing queue, or back in it after it failed: its run and branch, what it brings and the commands that check it.
+type LandQueueAddInput {
+	CommandID CommandID,
+	Actor     string,
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo   json.Optional[string],
+	Run    string,
+	Branch string,
+	Head   string,
+	What   string,
+	Checks []string,
+}
+
+// LandQueueListInput lists the landing queue, in one state (queued, landing, landed, failed) when given.
+type LandQueueListInput {
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
+	State       json.Optional[string],
+}
+
+// LandQueueSetInput moves a queued head to state (queued, landing, landed, failed): landing names its landing, failed says why.
+type LandQueueSetInput {
+	CommandID CommandID,
+	Actor     string,
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo    json.Optional[string],
+	Head    string,
+	State   string,
+	Landing json.Optional[int],
+	Why     json.Optional[string],
+}
+
+func headStateIn(field string, text string) HeadState fails InvalidInput {
+	match ParseHeadState(text) {
+	case option.Some[HeadState] as st:
+		st.Value
+	case option.None:
+		InvalidInput{Field: field, Why: "must be queued, landing, landed or failed"}
+	}
+}
+
+// LandQueueAdd executes QueueHead and returns the queued head.
+func LandQueueAdd(s Service, req LandQueueAddInput) QueuedHead fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let repo = try projectFor(s, req.Repo)
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, QueueHead{Repo: repo, Run: req.Run, Branch: req.Branch, Head: req.Head, What: req.What, Checks: req.Checks}))
+	try queuedHead(s, repo, req.Head)
+}
+
+// LandQueueSet executes SetQueuedHead and returns the head as it now is.
+func LandQueueSet(s Service, req LandQueueSetInput) QueuedHead fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let repo = try projectFor(s, req.Repo)
+	let st = try headStateIn("state", req.State)
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, SetQueuedHead{Repo: repo, Head: req.Head, State: st, Landing: json.OptionOf(req.Landing), Why: json.OptionOf(req.Why)}))
+	try queuedHead(s, repo, req.Head)
+}
+
+func queuedHead(s Service, repo string, head string) QueuedHead fails StoreFailed {
+	for h in try s.store.LandQueue(option.Some[string]{repo}, option.None) {
+		if h.Key.Head == head {
+			return h
+		}
+	}
+	StoreFailed{"queued head missing after execute"}
+}
+
+// LandQueueList lists the landing queue of the caller's project (every project with AllProjects), in one state when given.
+func LandQueueList(s Service, req LandQueueListInput) []QueuedHead fails InvalidInput | NoProject | StoreFailed {
+	let st = match req.State {
+	case json.Present[string] as t:
+		option.Some[HeadState]{try headStateIn("state", t.Value)}
+	case json.Absent:
+		option.None
+	}
+	try s.store.LandQueue(try readProject(s, req.Repo, req.AllProjects), st)
+}

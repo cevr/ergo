@@ -58,9 +58,9 @@ func decideRecordRunReceipt(c RecordRunReceipt, id CommandID, actor string, at s
 }
 
 // RunReceipt executes RecordRunReceipt and returns the receipt.
-func RunReceipt(s Service, req RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func RunReceipt(s Service, req RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let cmd = RecordRunReceipt{Repo: req.Repo, Run: req.Run, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines, Tree: req.Tree, DurationMs: req.DurationMs}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {
 		match ev {
 		case ReceiptRecorded as e:

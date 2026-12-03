@@ -107,6 +107,10 @@ type CommitmentDecideInput {
 type CommitmentListInput {
 	Status json.Optional[string],
 	Owner  json.Optional[string],
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
 }
 
 // QueueUpsertInput inserts or replaces a prioritized queue entry by key, in the queue of session when it names one, with its JSON object document meta (owner, who, at, after, on, choices).
@@ -123,6 +127,8 @@ type QueueUpsertInput {
 	Meta      json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
 }
 
 // QueueRemoveInput deletes an existing queue entry by key.
@@ -140,6 +146,10 @@ type QueueRemoveInput {
 type QueueListInput {
 	Status  json.Optional[string],
 	Session json.Optional[string],
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
 }
 
 // QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action; session is the asking session, target the session it is put to, and meta its JSON object document (header, options).
@@ -155,6 +165,8 @@ type QuestionAskInput {
 	Meta           json.Optional[string],
 	// Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read.
 	Refs json.Optional[[]string],
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
 }
 
 // QuestionAnswerInput answers or withdraws an open async question.
@@ -171,108 +183,139 @@ type QuestionAnswerInput {
 // QuestionListInput lists async questions, optionally restricting to open questions only.
 type QuestionListInput {
 	OpenOnly bool,
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
 }
 
 // Api is the operation contract the orchestrate CLI and MCP tools are generated from: units, verdicts, commitments, queue entries, async questions, and progressive-disclosure ledger queries.
 type Api {
 	// UnitOpen opens a unit with the receipt kinds its verdict requires.
-	UnitOpen(input UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitOpen(input UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// ReceiptRecord records one run of a check: command, head, exit code and exit lines.
-	ReceiptRecord(input ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	ReceiptRecord(input ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// UnitState reads a unit and its receipts.
 	UnitState(input UnitStateInput) UnitView fails NotFound | InvalidInput | StoreFailed,
 
 	// UnitAccept accepts a unit at a head; refused Unverified unless every required kind's latest receipt at that head exited 0.
-	UnitAccept(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitAccept(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// UnitLand lands an accepted unit at its accepted head, whose required receipts must still be green.
-	UnitLand(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitLand(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// UnitClose closes a non-terminal unit without landing.
-	UnitClose(input UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitClose(input UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// PlanningOpen opens a planning unit: outside implement -> verify -> land, it carries edges and a result document and closes with unit-close; receipts, accept and land refuse it.
-	PlanningOpen(input PlanningOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	PlanningOpen(input PlanningOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// Dock lists the dock's rows, jobs and shells from one source: fixed columns name, phase, agent, model, status and first start ("" when empty), ordered by first start.
-	Dock(input DockInput) []DockRow fails InvalidInput | StoreFailed,
+	Dock(input DockInput) []DockRow fails InvalidInput | NoProject | StoreFailed,
 
 	// VerifyRecord opens or updates a batch verification of the run: the heads it verifies, the units it covers, its round; a verdict (accepted, or changes with its findings document) ends it, and only its opener records on it.
-	VerifyRecord(input VerifyRecordInput) Verification fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	VerifyRecord(input VerifyRecordInput) Verification fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// HandBackRecord records a worker's hand-back of a unit (its role, round, verdict and document), unrouted until the orchestrator routes or rejects it; one per unit, role and round.
-	HandBackRecord(input HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	HandBackRecord(input HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// HandBackRoute routes an unrouted hand-back, or rejects it with why; a hand-back is routed once.
-	HandBackRoute(input HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	HandBackRoute(input HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// StartRecord records what the host did with one asked start, by its call id: started, held, denied or lowered, and why; a later record of the call replaces it.
-	StartRecord(input StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	StartRecord(input StartRecordInput) Start fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// ReviewSet moves an open thing's review time, and its owner when given, recording who and why; the thing is named by its kind (unit, commitment, queue, question, run, verification, decision) and key.
-	ReviewSet(input ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	ReviewSet(input ReviewSetInput) Review fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// RunClose closes a run's plan with a kind (done, covered, superseded, duplicate, dropped) and a reason; refused while the run has an open unit.
-	RunClose(input RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	RunClose(input RunCloseInput) Closed fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// LaneReport records a lane as its harness sees it now: host, path, repository, branch, head, commits ahead of main, uncommitted files, the unit and session in it, and its last activity (default: now).
-	LaneReport(input LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	LaneReport(input LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// LaneList lists the reported lanes, optionally of one repository, by host then path.
 	LaneList(input LaneListInput) []Lane fails InvalidInput | StoreFailed,
 
 	// Leftover lists every thing left over at a time (default: now): an open unit, commitment, queue entry, question, run plan, verification without a verdict or decision with no owner or a review time not ahead, and a lane not on main holding work with no open unit.
-	Leftover(input LeftoverInput) []LeftoverRow fails InvalidInput | StoreFailed,
+	Leftover(input LeftoverInput) []LeftoverRow fails InvalidInput | NoProject | StoreFailed,
 
 	// RunReceipt records one run of a check at a head of the run outside any unit (a merge, accept or deep check on the default branch), with its tree and duration; it never counts toward a unit's verdict.
-	RunReceipt(input RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	RunReceipt(input RunReceiptInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// UnitResult names the result document of an open planning unit; a work unit refuses it.
-	UnitResult(input UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitResult(input UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// CommitmentAdd registers a new tracked commitment.
-	CommitmentAdd(input CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	CommitmentAdd(input CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// CommitmentAssign assigns an open or assigned commitment to an owner and lane.
-	CommitmentAssign(input CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	CommitmentAssign(input CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// CommitmentLand marks an open or assigned commitment as landed at a commit SHA.
-	CommitmentLand(input CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	CommitmentLand(input CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// CommitmentDecide resolves or withdraws an open or assigned commitment with a note.
-	CommitmentDecide(input CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	CommitmentDecide(input CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// CommitmentList lists commitments, optionally filtered by status and owner, sorted by ID.
-	CommitmentList(input CommitmentListInput) []Commitment fails InvalidInput | StoreFailed,
+	CommitmentList(input CommitmentListInput) []Commitment fails InvalidInput | NoProject | StoreFailed,
+
+	// ProjectSet creates or updates a project: its origin remote (any form; stored normalized, one project per remote) and a checkout path on a host.
+	ProjectSet(input ProjectSetInput) Project fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// ProjectList lists the projects by key.
+	ProjectList(input ProjectListInput) []Project fails StoreFailed,
+
+	// ProjectResolve prints the project of the caller's directory (--cwd, else the working directory), or refuses NoProject.
+	ProjectResolve(input ProjectResolveInput) string fails NoProject | StoreFailed,
+
+	// DocPut puts a document's next revision (body from --file, else stdin); the same body as the latest puts nothing. A revision holds at most 4 MiB.
+	DocPut(input DocPutInput) DocRevision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// DocGet reads a document at a revision, the latest when none.
+	DocGet(input DocGetInput) Document fails NotFound | InvalidInput | NoProject | StoreFailed,
+
+	// DocList lists documents with their revisions.
+	DocList(input DocListInput) []DocumentEntry fails InvalidInput | NoProject | StoreFailed,
+
+	// LandQueueAdd puts a head in the landing queue, or back after it failed.
+	LandQueueAdd(input LandQueueAddInput) QueuedHead fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// LandQueueList lists the landing queue.
+	LandQueueList(input LandQueueListInput) []QueuedHead fails InvalidInput | NoProject | StoreFailed,
+
+	// LandQueueSet moves a queued head: into a landing, landed, failed (its landing's other heads return to queued), or queued again.
+	LandQueueSet(input LandQueueSetInput) QueuedHead fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// QueueUpsert inserts or replaces a prioritized queue entry by key.
-	QueueUpsert(input QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	QueueUpsert(input QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// QueueRemove deletes an existing queue entry by key.
-	QueueRemove(input QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	QueueRemove(input QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// QueueList lists queue entries, optionally filtered by status, ordered by priority then key.
-	QueueList(input QueueListInput) []QueueItem fails InvalidInput | StoreFailed,
+	QueueList(input QueueListInput) []QueueItem fails InvalidInput | NoProject | StoreFailed,
 
 	// QuestionAsk opens an async question with an optional explicit monotonic ID, default assumption, and concrete action.
-	QuestionAsk(input QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	QuestionAsk(input QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// QuestionAnswer answers or withdraws an open async question.
-	QuestionAnswer(input QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	QuestionAnswer(input QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// QuestionList lists async questions, optionally restricting to open questions only.
-	QuestionList(input QuestionListInput) []Question fails StoreFailed,
+	QuestionList(input QuestionListInput) []Question fails NoProject | StoreFailed,
 
 	// UnitTransfer hands a unit to another actor; only its owner may, or any actor claiming a unit of unknown owner for itself.
-	UnitTransfer(input UnitTransferInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitTransfer(input UnitTransferInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// LandingBegin takes the run's landing lease from the run head; refused LandingBusy while another actor's lease is live and StaleHead when the expected head is not the run head.
-	LandingBegin(input LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	LandingBegin(input LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// LandingEnd moves the run head and frees the caller's live landing lease, the only way a run head moves.
-	LandingEnd(input LandingEndInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	LandingEnd(input LandingEndInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// RunSummary returns a compact progressive-disclosure overview for a repository run.
 	RunSummary(input RunSummaryInput) RunOverview fails InvalidInput | StoreFailed,
@@ -281,25 +324,25 @@ type Api {
 	UnitList(input UnitListInput) UnitPage fails InvalidInput | StoreFailed,
 
 	// DecisionRecord creates or updates a structured ruling, architectural decision, or owner directive.
-	DecisionRecord(input DecisionRecordInput) Decision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	DecisionRecord(input DecisionRecordInput) Decision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// DecisionList lists structured decisions filtered and paginated.
 	DecisionList(input DecisionListInput) DecisionPage fails InvalidInput | StoreFailed,
 
 	// LandingRecord creates or updates a structured integration landing record.
-	LandingRecord(input LandingRecordInput) Landing fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	LandingRecord(input LandingRecordInput) Landing fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// LandingList lists structured integration landing records filtered and paginated.
 	LandingList(input LandingListInput) LandingPage fails InvalidInput | StoreFailed,
 
 	// EventRecord appends an operational event to the structured event log.
-	EventRecord(input EventRecordInput) LedgerEvent fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	EventRecord(input EventRecordInput) LedgerEvent fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// EventLog lists operational event log entries filtered, ordered, and paginated.
 	EventLog(input EventLogInput) EventPage fails InvalidInput | StoreFailed,
 
 	// ImportPlan idempotently parses run log or fallout markdown lines into structured decisions, landings, run head, and events.
-	ImportPlan(input ImportPlanInput) ImportReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	ImportPlan(input ImportPlanInput) ImportReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// HostStatus returns host CPU cores, run-queue load averages, physical memory, and requested volume capacities.
 	HostStatus(input HostStatusInput) HostStatusReport fails InvalidInput | host.Unavailable | host.Malformed,
@@ -317,31 +360,31 @@ type Api {
 	Query(input QueryInput) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
 
 	// SessionReport merges one host observation of an agent session into its row in the sessions table: each field keeps the newest report's value, so reports in any order or repeated give the same row; use the command ID "<session>:<rev>".
-	SessionReport(input SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	SessionReport(input SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// UnitPlan sets a unit's Done law, round or phase (new, implement, verify, waiting, stuck); only its owner may, and an absent field keeps its value. Session reports also move the phase and round.
-	UnitPlan(input UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitPlan(input UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// RunSet sets a run's goal and plan text; the plan's entries are the run's units, ordered by their unit edges.
-	RunSet(input RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	RunSet(input RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// RunPlan reads a run's plan back: its goal and plan text, and each unit with its law, round, phase, status and the units it waits on.
 	RunPlan(input RunPlanInput) RunPlanView fails InvalidInput | StoreFailed,
 
 	// EdgeAdd records what a unit or item waits on (a unit reaching a state, a landing, an owner answer, an orchestrator question, a time, a hold, a wake, a commit on the default branch, a commitment ending, or a word a person gives) and the step its meeting triggers; it is met at once when its target is already there, and a met edge never reopens.
-	EdgeAdd(input EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	EdgeAdd(input EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// EdgeMeet reports an outside fact (an owner answer, an orchestrator question closed, a hold opened, a wake fired, a commit on the default branch, a word given) that meets every edge of the run on it, now or when added later.
-	EdgeMeet(input EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	EdgeMeet(input EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// EdgeList lists a run's edges, optionally of one subject, optionally only the open ones.
 	EdgeList(input EdgeListInput) []Edge fails InvalidInput | StoreFailed,
 
 	// UnitLandedObserved records a landing this ledger did not perform: the unit's head is on the default branch (merged by plain git, on another host); no acceptance or lease is needed, and a landed unit takes it as a no-op.
-	UnitLandedObserved(input UnitLandedObservedInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+	UnitLandedObserved(input UnitLandedObservedInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// Reconcile reads git in the checkout and settles the run: each open or accepted unit whose head the branch holds (an ancestor, or patch-equivalent) reads landed, and due time edges are met; every lane of the repo whose head the branch holds is marked on main; a second run changes nothing. It never starts or stops agents.
-	Reconcile(input ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed | GitFailed,
+	Reconcile(input ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed | GitFailed,
 
 	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitState.
 	law ApiUnitOpenIsIdempotent(tag int) {
@@ -454,18 +497,18 @@ type Api {
 			return false
 		}
 		let mut badFilter = false
-		let _ = CommitmentList(CommitmentListInput{Status: json.Present{"bogus"}, Owner: json.Absent}) catch {
+		let _ = CommitmentList(CommitmentListInput{Status: json.Present{"bogus"}, Owner: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case InvalidInput as inv:
 			badFilter = inv.Field == "status"
 			[]Commitment{}
 		case _:
 			return false
 		}
-		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}}) catch {
+		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent}) catch {
+		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -476,18 +519,18 @@ type Api {
 	law ApiQueueRoundTrips(tag int) {
 		let kHigh = "q-api-h-\(tag)"
 		let kLow = "q-api-l-\(tag)"
-		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}
+		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}
 		let first = QueueUpsert(reqHigh) catch { case _: return false }
 		let replayed = QueueUpsert(reqHigh) catch { case _: return false }
-		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent}) catch {
+		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent}) catch {
+		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -501,28 +544,28 @@ type Api {
 		case _:
 			return false
 		}
-		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent}) catch { case _: return false }
+		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch { case _: return false }
 		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
 	},
 
 	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
 	law ApiQuestionRoundTrips(tag int) {
-		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}
+		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}
 		let q1 = QuestionAsk(ask1) catch { case _: return false }
 		let q1Replay = QuestionAsk(ask1) catch { case _: return false }
-		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
 		let mut nonMonotonic = false
-		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
+		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch {
 		case InvalidInput as inv:
 			nonMonotonic = inv.Field == "id"
 			q1
 		case _:
 			return false
 		}
-		let openBefore = QuestionList(QuestionListInput{true}) catch {
+		let openBefore = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -542,11 +585,11 @@ type Api {
 		case _:
 			return false
 		}
-		let openAfter = QuestionList(QuestionListInput{true}) catch {
+		let openAfter = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allAfter = QuestionList(QuestionListInput{false}) catch {
+		let allAfter = QuestionList(QuestionListInput{OpenOnly: false, Repo: json.Absent, AllProjects: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -587,7 +630,7 @@ type Api {
 		case _:
 			return false
 		}
-		let _ = LandingBegin(LandingBeginInput{CommandID: CommandID("pd-lb-\(tag)"), Actor: "root", Repo: "repo", Run: run, ExpectedHead: "main-sha-1", LifetimeSeconds: 600}) catch {
+		let _ = LandingBegin(LandingBeginInput{CommandID: CommandID("pd-lb-\(tag)"), Actor: "root", Repo: "repo", Run: run, ExpectedHead: "main-sha-1", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -880,16 +923,16 @@ type Api {
 }
 
 // Service implements Api over a Store provider, a clock, and an os/host.System capability.
-type Service { store Store, clock time.Clock, host host.System, git Git } implements Api
+type Service { store Store, clock time.Clock, host host.System, git Git, caller Caller } implements Api
 
 // NewService constructs an Api Service backed by store and clock, with host telemetry and git unconfigured.
 func NewService(store Store, clock time.Clock) Service {
-	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit}
+	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false}}
 }
 
 // NewServiceWithHost constructs an Api Service backed by store, clock, and sys, with git unconfigured.
 func NewServiceWithHost(store Store, clock time.Clock, sys host.System) Service {
-	Service{store: store, clock: clock, host: sys, git: unconfiguredGit}
+	Service{store: store, clock: clock, host: sys, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false}}
 }
 
 func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
@@ -908,13 +951,13 @@ func keyOf(repo string, run string, id string) UnitKey {
 	UnitKey{Repo: repo, Run: run, ID: id}
 }
 
-func runUnitCommand(s Service, id CommandID, actor string, key UnitKey, cmd Command) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, id, actor, cmd))
+func runUnitCommand(s Service, id CommandID, actor string, key UnitKey, cmd Command) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, id, actor, cmd))
 	try mustUnit(s.store, key)
 }
 
-func runCommitmentCommand(s Service, id CommandID, actor string, cid string, cmd Command) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, id, actor, cmd))
+func runCommitmentCommand(s Service, id CommandID, actor string, cid string, cmd Command) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, id, actor, cmd))
 	try mustCommitment(s.store, cid)
 }
 
@@ -935,15 +978,15 @@ func parseCommitmentStatusFilter(status json.Optional[string]) option.Option[Com
 }
 
 // UnitOpen executes OpenUnit and returns the opened Unit.
-func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, OpenUnit{Key: key, Title: req.Title, Requires: req.Requires, Lane: json.OptionOf[string](req.Lane), Branch: json.OptionOf[string](req.Branch)})
 }
 
 // ReceiptRecord executes RecordReceipt and returns the recorded Receipt, whose ID is the command ID.
-func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RecordReceipt{Unit: key, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines, Tree: req.Tree, DurationMs: req.DurationMs}))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, RecordReceipt{Unit: key, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines, Tree: req.Tree, DurationMs: req.DurationMs}))
 	for ev in done.Events {
 		match ev {
 		case ReceiptRecorded as e:
@@ -972,54 +1015,61 @@ func UnitState(s Service, req UnitStateInput) UnitView fails NotFound | InvalidI
 }
 
 // UnitAccept executes AcceptUnit and returns the accepted Unit.
-func UnitAccept(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitAccept(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, AcceptUnit{Unit: key, Head: req.Head})
 }
 
 // UnitLand executes LandUnit and returns the landed Unit.
-func UnitLand(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitLand(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, LandUnit{Unit: key, Head: req.Head})
 }
 
 // UnitClose executes CloseUnit and returns the closed Unit.
-func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{Unit: key, Close: req.Close, Reason: req.Reason})
 }
 
 // CommitmentAdd executes AddCommitment and returns the added Commitment.
-func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind, Repo: req.Repo, Run: req.Run, Meta: req.Meta, Refs: req.Refs})
+func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind, Repo: json.Present[string]{try projectFor(s, req.Repo)}, Run: req.Run, Meta: req.Meta, Refs: req.Refs})
 }
 
 // CommitmentAssign executes AssignCommitment and returns the updated Commitment.
-func CommitmentAssign(s Service, req CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func CommitmentAssign(s Service, req CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AssignCommitment{ID: req.ID, Owner: req.Owner, Lane: req.Lane})
 }
 
 // CommitmentLand executes LandCommitment and returns the landed Commitment.
-func CommitmentLand(s Service, req CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func CommitmentLand(s Service, req CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, LandCommitment{ID: req.ID, LandedSHA: req.LandedSHA})
 }
 
 // CommitmentDecide executes DecideCommitment and returns the decided or withdrawn Commitment.
-func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw, Close: req.Close})
 }
 
 // CommitmentList returns commitment projections optionally filtered by status and owner.
-func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | StoreFailed {
+func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | NoProject | StoreFailed {
 	let status = try parseCommitmentStatusFilter(req.Status)
 	let owner = json.OptionOf[string](req.Owner)
 	try requireOptionalText("owner", owner)
-	try s.store.ListCommitments(status, owner)
+	let project = try readProject(s, req.Repo, req.AllProjects)
+	let mut out = []Commitment{}
+	for c in try s.store.ListCommitments(status, owner) {
+		if InProject(optionalText(c.Repo), project) {
+			out = out.Append(c)
+		}
+	}
+	out
 }
 
 // QueueUpsert executes UpsertQueueItem and returns the recorded QueueItem.
-func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags, Session: req.Session, Meta: req.Meta, Refs: req.Refs}))
+func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags, Session: req.Session, Meta: req.Meta, Refs: req.Refs, Repo: json.Present[string]{try projectFor(s, req.Repo)}}))
 	for ev in done.Events {
 		match ev {
 		case QueueUpserted as e:
@@ -1045,18 +1095,22 @@ func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | Alr
 }
 
 // QueueRemove executes RemoveQueueItem.
-func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{Key: req.Key, Close: req.Close, Reason: req.Reason}))
+func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, RemoveQueueItem{Key: req.Key, Close: req.Close, Reason: req.Reason}))
 }
 
 // QueueList returns queue projections optionally filtered by status and session, the entries left over first.
-func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | StoreFailed {
+func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | NoProject | StoreFailed {
 	let status = json.OptionOf[string](req.Status)
 	try requireOptionalText("status", status)
 	let session = json.OptionOf[string](req.Session)
 	try requireOptionalText("session", session)
+	let project = try readProject(s, req.Repo, req.AllProjects)
 	let mut items = []QueueItem{}
 	for item in try s.store.ListQueue(status) {
+		if !InProject(item.Repo, project) {
+			continue
+		}
 		match session {
 		case option.Some[string] as want:
 			if item.Session == (json.Present[string]{want.Value}) {
@@ -1066,12 +1120,12 @@ func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | S
 			items = items.Append(item)
 		}
 	}
-	LeftoverFirst(items, LeftoverRows(try s.store.Snapshot(), try unixAt(s.clock.Now().Format(time.RFC3339))))
+	LeftoverFirst(items, ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(s.clock.Now().Format(time.RFC3339))), project))
 }
 
 // QuestionAsk executes AskQuestion and returns the opened Question.
-func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction, Session: req.Session, Target: req.Target, Meta: req.Meta, Refs: req.Refs}))
+func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction, Session: req.Session, Target: req.Target, Meta: req.Meta, Refs: req.Refs, Repo: json.Present[string]{try projectFor(s, req.Repo)}}))
 	for ev in done.Events {
 		match ev {
 		case QuestionAsked as e:
@@ -1089,14 +1143,21 @@ func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | Alre
 }
 
 // QuestionAnswer executes AnswerQuestion and returns the updated Question.
-func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw, Close: req.Close}))
+func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw, Close: req.Close}))
 	try mustQuestion(s.store, req.ID)
 }
 
 // QuestionList returns async question projections, optionally filtered to open questions only.
-func QuestionList(s Service, req QuestionListInput) []Question fails StoreFailed {
-	try s.store.ListQuestions(req.OpenOnly)
+func QuestionList(s Service, req QuestionListInput) []Question fails NoProject | StoreFailed {
+	let project = try readProject(s, req.Repo, req.AllProjects)
+	let mut out = []Question{}
+	for q in try s.store.ListQuestions(req.OpenOnly) {
+		if InProject(q.Repo, project) {
+			out = out.Append(q)
+		}
+	}
+	out
 }
 
 func mustUnit(store Store, key UnitKey) Unit fails StoreFailed {

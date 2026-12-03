@@ -1,0 +1,190 @@
+import cmp
+import hex
+import json
+import option
+import sha256
+import slices
+import strings
+
+// DocKey names a document of a run: its project, run, unit ("" for the run's own) and name (owner.md, spec.md, plan.md).
+type DocKey { Repo string, Run string, Unit string, Name string }
+
+// DocRevision is one revision of a document: its number (from 1), the SHA-256 of its body in hex, its size in bytes, who put it and when.
+type DocRevision { Revision int, Digest string, Bytes int, Author string, At string }
+
+// Document is one revision of a document with its body.
+type Document { Key DocKey, Revision DocRevision, Body string }
+
+// PutDocument puts Body as the next revision of the document Key; a body equal to the latest revision's puts nothing.
+type PutDocument { Key DocKey, Body string }
+
+// DocumentWasPut records a new revision of a document, its body with it.
+type DocumentWasPut { Key DocKey, Revision DocRevision, Body string }
+
+// DocumentCap is the largest body a revision holds, in bytes: 4 MiB, twice wf10's largest prose (plan.md, about 2 MB), small enough for one MCP message and one SQLite row; run logs do not go in documents.
+let DocumentCap = 4194304
+
+// DocumentDigest is the hex SHA-256 of a body.
+func DocumentDigest(body string) string { hex.Encode(sha256.Sum(body)) }
+
+func decidePutDocument(state State, c PutDocument, env Envelope) []Event fails Refusal {
+	try requireText("repo", c.Key.Repo)
+	try requireText("run", c.Key.Run)
+	try requireText("name", c.Key.Name)
+	let size = c.Body.Len()
+	if size > DocumentCap {
+		return InvalidInput{Field: "body", Why: "is \(size) bytes; a document revision holds at most \(DocumentCap)"}
+	}
+	let revs = match state.Documents.Get(c.Key) {
+	case option.Some[[]DocRevision] as r:
+		r.Value
+	case option.None:
+		[]DocRevision{}
+	}
+	let digest = DocumentDigest(c.Body)
+	if revs.Len() > 0 && revs[revs.Len() - 1].Digest == digest {
+		return []Event{}
+	}
+	[]Event{DocumentWasPut{Key: c.Key, Revision: DocRevision{Revision: revs.Len() + 1, Digest: digest, Bytes: size, Author: env.Actor, At: env.At}, Body: c.Body}}
+}
+
+func applyDocumentPut(state State, e DocumentWasPut) State {
+	let revs = match state.Documents.Get(e.Key) {
+	case option.Some[[]DocRevision] as r:
+		r.Value
+	case option.None:
+		[]DocRevision{}
+	}
+	State{..state, Documents: state.Documents.Put(e.Key, revs.Append(e.Revision))}
+}
+
+// DocumentFromEvents is the document Key at revision (the latest when none) as the events hold it.
+func DocumentFromEvents(events []StoredEvent, key DocKey, revision option.Option[int]) option.Option[Document] {
+	let mut found option.Option[Document] = option.None
+	for item in events {
+		match item.Event {
+		case DocumentWasPut as e:
+			if e.Key == key && (revision == option.None || revision == (option.Some[int]{e.Revision.Revision})) {
+				found = option.Some[Document]{Document{Key: e.Key, Revision: e.Revision, Body: e.Body}}
+			}
+		case _:
+		}
+	}
+	found
+}
+
+// DocumentEntry is a document and its revisions, oldest first.
+type DocumentEntry { Key DocKey, Revisions []DocRevision }
+
+// DocFilter narrows a document listing: a project, a run, a unit ("" for the run's own); each when given.
+type DocFilter { Repo option.Option[string], Run option.Option[string], Unit option.Option[string] }
+
+// DocumentsOf are the documents of state that filter admits, by project, run, unit and name.
+func DocumentsOf(state State, filter DocFilter) []DocumentEntry {
+	let mut out = []DocumentEntry{}
+	for k, revs in state.Documents {
+		if admits(filter.Repo, k.Repo) && admits(filter.Run, k.Run) && admits(filter.Unit, k.Unit) {
+			out = out.Append(DocumentEntry{Key: k, Revisions: revs})
+		}
+	}
+	slices.SortFunc(out, func(a DocumentEntry, b DocumentEntry) int { cmp.Compare(docKeyText(a.Key), docKeyText(b.Key)) })
+}
+
+func admits(want option.Option[string], have string) bool {
+	match want {
+	case option.Some[string] as w:
+		w.Value == have
+	case option.None:
+		true
+	}
+}
+
+func docKeyText(k DocKey) string { k.Repo + "\u0000" + k.Run + "\u0000" + k.Unit + "\u0000" + k.Name }
+
+// DocPutInput puts Body as the next revision of the document (repo, run, unit or "", name); the same body as the latest revision puts nothing.
+type DocPutInput {
+	CommandID CommandID,
+	Actor     string,
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	Run  string,
+	// Unit is the unit the document belongs to; absent for the run's own.
+	Unit json.Optional[string],
+	Name string,
+	Body string,
+}
+
+// DocGetInput reads a document at a revision, the latest when absent.
+type DocGetInput {
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo     json.Optional[string],
+	Run      string,
+	Unit     json.Optional[string],
+	Name     string,
+	Revision json.Optional[int],
+}
+
+// DocListInput lists documents with their revisions, of a run and a unit when given.
+type DocListInput {
+	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
+	Repo json.Optional[string],
+	// AllProjects shows every project.
+	AllProjects json.Optional[bool],
+	Run         json.Optional[string],
+	Unit        json.Optional[string],
+}
+
+func docKeyOf(s Service, repo json.Optional[string], run string, unit json.Optional[string], name string) DocKey fails NoProject | StoreFailed {
+	DocKey{Repo: try projectFor(s, repo), Run: run, Unit: optionalOr(unit, ""), Name: name}
+}
+
+// DocPut executes PutDocument and returns the document's latest revision.
+func DocPut(s Service, req DocPutInput) DocRevision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let key = try docKeyOf(s, req.Repo, req.Run, req.Unit, req.Name)
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, PutDocument{Key: key, Body: req.Body}))
+	match try s.store.DocumentAt(key, option.None) {
+	case option.Some[Document] as d:
+		d.Value.Revision
+	case option.None:
+		StoreFailed{"document missing after execute"}
+	}
+}
+
+// DocGet reads a document at a revision (the latest when none) with its body.
+func DocGet(s Service, req DocGetInput) Document fails NotFound | InvalidInput | NoProject | StoreFailed {
+	let key = try docKeyOf(s, req.Repo, req.Run, req.Unit, req.Name)
+	match try s.store.DocumentAt(key, json.OptionOf(req.Revision)) {
+	case option.Some[Document] as d:
+		d.Value
+	case option.None:
+		NotFound{Kind: "document", ID: key.Repo + "/" + key.Run + "/" + key.Unit + "/" + key.Name + revisionText(req.Revision)}
+	}
+}
+
+func revisionText(r json.Optional[int]) string {
+	match r {
+	case json.Present[int] as v:
+		" r\(v.Value)"
+	case json.Absent:
+		""
+	}
+}
+
+// DocList lists the documents of the caller's project (every project with AllProjects), of a run and a unit when given.
+func DocList(s Service, req DocListInput) []DocumentEntry fails InvalidInput | NoProject | StoreFailed {
+	try s.store.Documents(DocFilter{Repo: try readProject(s, req.Repo, req.AllProjects), Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit)})
+}
+
+
+// DocumentCapIsKept verifies that a body of DocumentCap bytes is put and one byte more is refused, writing nothing.
+law DocumentCapIsKept(extra int) {
+	let over = ((extra % 3) + 3) % 3
+	let key = DocKey{Repo: "repo", Run: "run", Unit: "", Name: "big"}
+	let env = Envelope{ID: CommandID("doc-cap"), Actor: "a", At: lawAt(0), Command: PutDocument{Key: key, Body: strings.Repeat("x", DocumentCap + over)}}
+	match decideOutcome(EmptyState(), env) {
+	case decidedRefused:
+		over > 0
+	case decidedEvents as d:
+		over == 0 && d.Events.Len() > 0
+	}
+}

@@ -1,0 +1,383 @@
+import json
+import option
+import slices
+import strings
+
+// ProjectPath is a checkout of a project: the host it is on and its path there.
+type ProjectPath { Host string, Path string }
+
+// Project is one project of the ledger: its key (the repo value every record of it carries), its normalized origin remote ("" until one is set), and its checkouts.
+type Project { Key string, Remote string, Paths []ProjectPath }
+
+// SetProject creates or updates the project Key: its origin remote when given (stored normalized; no other project may hold it), and a checkout path on a host when both are given.
+type SetProject { Key string, Remote option.Option[string], Host option.Option[string], Path option.Option[string] }
+
+// ProjectWasSet records a project as it now is.
+type ProjectWasSet { Project Project }
+
+// NoProject refuses a call whose project cannot be told: Dir has no origin remote or one no project names, a repo no project row names, or a repo that is not the project of Dir. It writes nothing.
+type NoProject { Dir string, Why string }
+
+// NormalizeRemote is the one text of a git remote URL: no scheme, user or port-less scp colon, no ".git" or trailing slash, the host lower-cased: git@github.com:cevr/ergo.git, https://github.com/cevr/ergo and ssh://git@github.com/cevr/ergo all give github.com/cevr/ergo.
+func NormalizeRemote(url string) string {
+	let mut s = strings.TrimSpace(url)
+	let scheme = strings.Index(s, "://")
+	let hadScheme = scheme >= 0
+	if hadScheme {
+		s = s[scheme + 3:]
+	}
+	let at = strings.Index(s, "@")
+	let slash = strings.Index(s, "/")
+	if at >= 0 && (slash < 0 || at < slash) {
+		s = s[at + 1:]
+	}
+	if !hadScheme {
+		let colon = strings.Index(s, ":")
+		let firstSlash = strings.Index(s, "/")
+		if colon >= 0 && (firstSlash < 0 || colon < firstSlash) {
+			s = s[:colon] + "/" + s[colon + 1:]
+		}
+	}
+	s = strings.TrimSuffix(strings.TrimSuffix(s, "/"), ".git")
+	let cut = strings.Index(s, "/")
+	if cut < 0 {
+		return strings.ToLower(s)
+	}
+	strings.ToLower(s[:cut]) + s[cut:]
+}
+
+// ResolveProject is the key of the project whose remote is remote's normalized form; it reads only the remote and the table, never a path.
+func ResolveProject(remote option.Option[string], projects []Project) option.Option[string] {
+	match remote {
+	case option.Some[string] as r:
+		let want = NormalizeRemote(r.Value)
+		if want == "" {
+			return option.None
+		}
+		for p in projects {
+			if p.Remote == want {
+				return option.Some[string]{p.Key}
+			}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// ResolveReadsOnlyTheRemote verifies that a remote resolves alike in every form a checkout reports it (scp, https, ssh, with or without .git and trailing slash), whatever checkout paths the table holds, and that a remote no project names resolves to none.
+law ResolveReadsOnlyTheRemote(owner int, name int, paths []int) {
+	let o = "own\(((owner % 3) + 3) % 3)"
+	let n = "repo\(((name % 3) + 3) % 3)"
+	let mut ps = []ProjectPath{}
+	for i, p in paths {
+		ps = ps.Append(ProjectPath{Host: "h\(i % 2)", Path: "/w/\(p)"})
+	}
+	let table = []Project{
+		Project{Key: "mine", Remote: "github.com/\(o)/\(n)", Paths: ps},
+		Project{Key: "other", Remote: "gitlab.com/\(o)/\(n)", Paths: slices.Reverse(slices.Clone(ps))},
+	}
+	let forms = []string{"git@github.com:\(o)/\(n).git", "https://github.com/\(o)/\(n)", "ssh://git@GitHub.com/\(o)/\(n).git", "https://github.com/\(o)/\(n)/"}
+	let mut alike = true
+	for f in forms {
+		alike = alike && ResolveProject(option.Some[string]{f}, table) == (option.Some[string]{"mine"})
+	}
+	let moved = []Project{Project{..table[0], Paths: []ProjectPath{}}, table[1]}
+	alike &&
+		ResolveProject(option.Some[string]{"git@github.com:\(o)/\(n).git"}, moved) == (option.Some[string]{"mine"}) &&
+		ResolveProject(option.Some[string]{"https://gitlab.com/\(o)/\(n)"}, table) == (option.Some[string]{"other"}) &&
+		ResolveProject(option.Some[string]{"https://github.com/\(o)/elsewhere"}, table) == option.None &&
+		ResolveProject(option.None, table) == option.None
+}
+
+func decideSetProject(state State, c SetProject) []Event fails Refusal {
+	try requireText("key", c.Key)
+	try requireOptionalText("remote", c.Remote)
+	try requireOptionalText("host", c.Host)
+	try requireOptionalText("path", c.Path)
+	if (c.Host == option.None) != (c.Path == option.None) {
+		return InvalidInput{Field: "path", Why: "a checkout path names its host, and a host its path"}
+	}
+	let cur = match state.Projects.Get(c.Key) {
+	case option.Some[Project] as p:
+		p.Value
+	case option.None:
+		Project{Key: c.Key, Remote: "", Paths: []ProjectPath{}}
+	}
+	let remote = match c.Remote {
+	case option.Some[string] as r:
+		let norm = NormalizeRemote(r.Value)
+		for k, p in state.Projects {
+			if k != c.Key && p.Remote == norm {
+				return AlreadyExists{Kind: "project remote", ID: norm + " (project " + k + ")"}
+			}
+		}
+		norm
+	case option.None:
+		cur.Remote
+	}
+	let mut paths = cur.Paths
+	match (c.Host, c.Path) {
+	case (option.Some[string] as h, option.Some[string] as p):
+		let path = ProjectPath{Host: h.Value, Path: p.Value}
+		if !slices.Contains(paths, path) {
+			paths = paths.Append(path)
+		}
+	case _:
+	}
+	let next = Project{Key: c.Key, Remote: remote, Paths: paths}
+	if state.Projects.Get(c.Key) == (option.Some[Project]{next}) {
+		return []Event{}
+	}
+	[]Event{ProjectWasSet{next}}
+}
+
+// ProjectRowsPlaced records that rows written before schema 11 were placed in project Repo by the migration: queue entries by key, questions by number, and reviews and closes by thing.
+type ProjectRowsPlaced { Repo string, Queue []string, Questions []int, Reviews []ThingRef, Closes []ThingRef }
+
+func applyRowsPlaced(state State, e ProjectRowsPlaced) State {
+	let repo = json.Present[string]{e.Repo}
+	let mut s = state
+	for k in e.Queue {
+		match s.Queue.Get(k) {
+		case option.Some[QueueItem] as q:
+			s = State{..s, Queue: s.Queue.Put(k, QueueItem{..q.Value, Repo: repo})}
+		case option.None:
+		}
+	}
+	for id in e.Questions {
+		match s.Questions.Get(id) {
+		case option.Some[Question] as q:
+			s = State{..s, Questions: s.Questions.Put(id, Question{..q.Value, Repo: repo})}
+		case option.None:
+		}
+	}
+	for t in e.Reviews {
+		match s.Reviews.Get(t) {
+		case option.Some[Review] as r:
+			s = State{..s, Reviews: s.Reviews.Put(t, Review{..r.Value, Repo: repo})}
+		case option.None:
+		}
+	}
+	for t in e.Closes {
+		match s.Closes.Get(t) {
+		case option.Some[Closed] as c:
+			s = State{..s, Closes: s.Closes.Put(t, Closed{..c.Value, Repo: repo})}
+		case option.None:
+		}
+	}
+	s
+}
+
+// InProject reports whether a row of repo shows in the view of project: every row when project is none (all projects); else a row of that project, or a row written before projects with none.
+func InProject(repo json.Optional[string], project option.Option[string]) bool {
+	match project {
+	case option.Some[string] as p:
+		match repo {
+		case json.Present[string] as r:
+			r.Value == p.Value
+		case json.Absent:
+			true
+		}
+	case option.None:
+		true
+	}
+}
+
+// ThingRepo is the project of a thing as state knows it: a unit's, run's, verification's or decision's repo from its key, and the repo a commitment, queue entry, question, review or close carries.
+func ThingRepo(state State, thing ThingRef) json.Optional[string] {
+	match thing.Kind {
+	case "unit" | "run" | "verification" | "decision":
+		let cut = strings.Index(thing.Key, "/")
+		if cut < 0 { json.Absent } else { json.Present[string]{thing.Key[:cut]} }
+	case "commitment":
+		match state.Commitments.Get(thing.Key) {
+		case option.Some[Commitment] as c:
+			optionalText(c.Value.Repo)
+		case option.None:
+			json.Absent
+		}
+	case "queue":
+		match state.Queue.Get(thing.Key) {
+		case option.Some[QueueItem] as q:
+			q.Value.Repo
+		case option.None:
+			json.Absent
+		}
+	case "question":
+		for id, q in state.Questions {
+			if QuestionThing(id) == thing {
+				return q.Repo
+			}
+		}
+		json.Absent
+	case _:
+		json.Absent
+	}
+}
+
+func optionalText(o option.Option[string]) json.Optional[string] {
+	match o {
+	case option.Some[string] as v:
+		json.Present[string]{v.Value}
+	case option.None:
+		json.Absent
+	}
+}
+
+// requireRepo is the project a new record names: required, never a default.
+func requireRepo(repo json.Optional[string]) string fails InvalidInput {
+	match repo {
+	case json.Present[string] as r:
+		try requireText("repo", r.Value)
+		r.Value
+	case json.Absent:
+		InvalidInput{Field: "repo", Why: "a new record names its project"}
+	}
+}
+
+// ProjectView is every row of state a read shows for project (all projects when none): queue entries, questions, commitments, units, reviews, closes, documents and queued heads, each "table key", sorted.
+func ProjectView(state State, project option.Option[string]) []string {
+	let mut out = []string{}
+	for k, q in state.Queue {
+		if InProject(q.Repo, project) {
+			out = out.Append("queue " + k)
+		}
+	}
+	for id, q in state.Questions {
+		if InProject(q.Repo, project) {
+			out = out.Append("question " + QuestionThing(id).Key)
+		}
+	}
+	for id, c in state.Commitments {
+		if InProject(optionalText(c.Repo), project) {
+			out = out.Append("commitment " + id)
+		}
+	}
+	for k, _ in state.Units {
+		if InProject(json.Present[string]{k.Repo}, project) {
+			out = out.Append("unit " + UnitKeyText(k))
+		}
+	}
+	for t, r in state.Reviews {
+		if InProject(r.Repo, project) {
+			out = out.Append("review " + t.Kind + " " + t.Key)
+		}
+	}
+	for t, c in state.Closes {
+		if InProject(c.Repo, project) {
+			out = out.Append("close " + t.Kind + " " + t.Key)
+		}
+	}
+	for k, _ in state.Documents {
+		if InProject(json.Present[string]{k.Repo}, project) {
+			out = out.Append("document " + k.Repo + "/" + k.Run + "/" + k.Unit + "/" + k.Name)
+		}
+	}
+	for k, _ in state.LandQueue {
+		if InProject(json.Present[string]{k.Repo}, project) {
+			out = out.Append("head " + k.Repo + "@" + k.Head)
+		}
+	}
+	slices.Sorted(slices.Values(out))
+}
+
+// ProjectsNeverSeeEachOther verifies over two projects' generated commands on one ledger, against a model folded from the events alone, that each project's view holds exactly the rows the model gives it and none of the other's, and that the two views together are the all-projects view and the whole model.
+law ProjectsNeverSeeEachOther(codes []int) {
+	let mut state = EmptyState()
+	let mut evs = []Event{}
+	for i, c in codes {
+		let a = ((c % 10000) + 10000) % 10000
+		let repo = if a % 2 == 0 { "pa" } else { "pb" }
+		let n = (a / 2) % 3
+		let unit = UnitKey{Repo: repo, Run: "r", ID: "u\(n)"}
+		let cmd Command = match (a / 6) % 8 {
+		case 0:
+			UpsertQueueItem{Key: "q\(n)", Priority: n, Title: "Q", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{repo}}
+		case 1:
+			AskQuestion{ID: option.None, Prompt: "Which?", Assumption: "this", ConcreteAction: "answer", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{repo}}
+		case 2:
+			AddCommitment{ID: repo + "-c\(n)", Title: "C", Kind: "follow-up", Repo: json.Present[string]{repo}, Run: json.Present[string]{"r"}, Meta: json.Absent, Refs: json.Absent}
+		case 3:
+			OpenUnit{Key: unit, Title: "U", Requires: []string{"gate"}, Lane: option.None, Branch: option.None}
+		case 4:
+			RemoveQueueItem{Key: "q\(n)", Close: json.Present[string]{"done"}, Reason: json.Present[string]{"served"}}
+		case 5:
+			PutDocument{Key: DocKey{Repo: repo, Run: "r", Unit: "", Name: "d\(n).md"}, Body: "body \(a)"}
+		case 6:
+			QueueHead{Repo: repo, Run: "r", Branch: "b", Head: "h\(n)", What: "w", Checks: []string{"gate"}}
+		case _:
+			CloseUnit{Unit: unit, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"moot"}}
+		}
+		let env = Envelope{ID: CommandID("pv-\(i)"), Actor: "actor", At: lawAt(i), Command: cmd}
+		let out = Decide(state, env) catch { case _: []Event{} }
+		state = ApplyAll(state, out)
+		evs = evs.Concat(out)
+	}
+	let model = projectModel(evs)
+	let pa = ProjectView(state, option.Some[string]{"pa"})
+	let pb = ProjectView(state, option.Some[string]{"pb"})
+	let all = ProjectView(state, option.None)
+	let mut apart = true
+	for row in pa {
+		apart = apart && !slices.Contains(pb, row)
+	}
+	pa == modelRows(model, "pa") && pb == modelRows(model, "pb") && apart &&
+		all == slices.Sorted(slices.Values(pa.Concat(pb))) &&
+		all == modelRows(model, "")
+}
+
+func projectModel(evs []Event) Map[string, string] {
+	let mut m = Map[string, string]{}
+	for ev in evs {
+		match ev {
+		case QueueUpserted as e:
+			m = m.Put("queue " + e.Item.Key, optionalOr(e.Item.Repo, ""))
+		case QueueRemoved as e:
+			m = m.Delete("queue " + e.Key)
+		case QuestionAsked as e:
+			m = m.Put("question " + QuestionThing(e.Question.ID).Key, optionalOr(e.Question.Repo, ""))
+		case CommitmentAdded as e:
+			m = m.Put("commitment " + e.ID, optionalOr(e.Repo, ""))
+		case UnitOpened as e:
+			m = m.Put("unit " + UnitKeyText(e.Key), e.Key.Repo)
+		case ReviewWasSet as e:
+			m = m.Put("review " + e.Review.Thing.Kind + " " + e.Review.Thing.Key, optionalOr(e.Review.Repo, ""))
+		case ThingWasClosed as e:
+			m = m.Put("close " + e.Closed.Thing.Kind + " " + e.Closed.Thing.Key, optionalOr(e.Closed.Repo, ""))
+		case DocumentWasPut as e:
+			m = m.Put("document " + e.Key.Repo + "/" + e.Key.Run + "/" + e.Key.Unit + "/" + e.Key.Name, e.Key.Repo)
+		case QueuedHeadWasSet as e:
+			m = m.Put("head " + e.Head.Key.Repo + "@" + e.Head.Key.Head, e.Head.Key.Repo)
+		case _:
+		}
+	}
+	m
+}
+
+func modelRows(m Map[string, string], repo string) []string {
+	let mut out = []string{}
+	for k, r in m {
+		if repo == "" || r == repo {
+			out = out.Append(k)
+		}
+	}
+	slices.Sorted(slices.Values(out))
+}
+
+// ProjectsOf are the projects of state by key.
+func ProjectsOf(state State) []Project {
+	let mut keys = []string{}
+	for k, _ in state.Projects {
+		keys = keys.Append(k)
+	}
+	let mut out = []Project{}
+	for k in slices.Sorted(slices.Values(keys)) {
+		match state.Projects.Get(k) {
+		case option.Some[Project] as p:
+			out = out.Append(p.Value)
+		case option.None:
+		}
+	}
+	out
+}
