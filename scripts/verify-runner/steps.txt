@@ -22,6 +22,7 @@ check-builds-agree 3600 16G go test -count=1 -run '^TestCheckBuildsAgreeOnEveryP
 @tests ./internal/selfhostcheck 5400 48G
 nb2stage 1800 16G sh compiler/nb2/nb2stage.sh "$SCRATCH/nb2stage"
 nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
+@when compiler/nb2/nb2agree.sh,compiler/nb2/cmd/nb2 nb2agree-jobs 10800 32G NB2AGREE_JOBS=1 sh compiler/nb2/nb2agree.sh "$SCRATCH/agree-one" >"$SCRATCH/agree-one.txt"; a=$?; sh compiler/nb2/nb2agree.sh "$SCRATCH/agree-many" >"$SCRATCH/agree-many.txt"; b=$?; echo "exit $a and $b"; [ "$a" = "$b" ] && cmp "$SCRATCH/agree-one.txt" "$SCRATCH/agree-many.txt"
 nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
 nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
 examples 7200 32G go run ./scripts/examples
