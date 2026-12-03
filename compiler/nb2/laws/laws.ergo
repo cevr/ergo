@@ -1193,7 +1193,6 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 	s.Total == 3 && s.Holds == 2 && s.Refused == 1 && s.NativeHolds == 1 && s.NativeRefused == 2 && s.NativeOnlyRefused == 1 && s.RCHolds == 1 && s.RCLeak == 1 && s.RCCrash == 0 && s.RCRefused == 1 && s.NativeOnlyCauses.Len() == 1 && s.NativeOnlyCauses[0].Lane == "E2" && strings.Contains(md, "| input: refined pattern type | LAWS | 1 |") && strings.Contains(md, "## Native-only refusals (held on interp, refused on native) (1 laws)") && strings.Contains(md, "rc native laws holds 1 leak 1 crash 0 refused 1 of 3") && strings.Contains(md, "FOUND p.NativeOnly rc-native: rc native leak:")
 }
 
-
 // ReusedInterpMachineMatchesFreshAndKeepsGlobals: reusing one interp.Machine
 // across cases preserves initialized package globals, resets per-case step and
 // sometimes state, and still shrinks a disagreeing law to its minimal input.
