@@ -649,7 +649,7 @@ func TestHostProgramsDeclared(t *testing.T) {
 			}
 		}
 	}
-	for _, program := range []string{"go", "gofmt", "git", "sh", "env", "cmp", "mv", "mkdir", "dirname", "mktemp"} {
+	for _, program := range []string{"go", "gofmt", "git", "sh", "cmp", "mv", "mkdir", "dirname", "mktemp", "grep"} {
 		if !named[program] {
 			t.Errorf("no step was found to run %s; the script reading is vacuous", program)
 		}
