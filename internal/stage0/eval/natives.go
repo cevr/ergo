@@ -262,9 +262,9 @@ func registerNatives(t nativeTables) {
 	})
 	t.reads["strconv.Quote"] = "string"
 	goPure("strconv.Quote", func(a []Value) Value { return strconv.Quote(str(a[0])) })
-	// The parses fail as their rows say: Go's ErrRange is OutOfRange, its
-	// ErrSyntax Malformed; any other error (a bad base or bit size) is a
-	// precondition of the call, a defect.
+	// The parses fail as their rows say: Go's ErrRange is OutOfRange, any
+	// other error Malformed: its ErrSyntax, and ParseInt's invalid base or
+	// bit size, in which no text reads (std strconv's ParseInt).
 	parse := func(name string, f func(s string, a []Value) (Value, error)) {
 		natives[name] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 			if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
@@ -280,15 +280,10 @@ func registerNatives(t nativeTables) {
 			if err == nil {
 				return v, nil
 			}
-			ne, ok := err.(*strconv.NumError)
-			switch {
-			case ok && ne.Err == strconv.ErrRange:
+			if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
 				return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "OutOfRange", map[string]Value{"Text": s}), "")
-			case ok && ne.Err == strconv.ErrSyntax, name == "strconv.Unquote",
-				name == "strconv.ParseFloat", name == "strconv.goParseFloat":
-				return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "Malformed", map[string]Value{"Text": s}), "")
 			}
-			return nil, fr.defect(at, "%s: %v", name, err)
+			return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "Malformed", map[string]Value{"Text": s}), "")
 		}
 	}
 	t.reads["strconv.Atoi"] = "string"
