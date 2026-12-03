@@ -189,3 +189,6 @@ byconv=compiler/nb2/testdata/byconv.ergo
 sqbytes=compiler/nb2/testdata/sqbytes.ergo
 fillappend=compiler/nb2/testdata/fillappend.ergo
 fillstore=compiler/nb2/testdata/fillstore.ergo
+# EVAL-ORDER-LEFT-TO-RIGHT: a variable is read at its place, left to right
+evalorder=compiler/nb2/testdata/evalorder.ergo
+interporder=compiler/nb2/testdata/interporder.ergo
