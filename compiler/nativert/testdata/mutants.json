@@ -421,9 +421,9 @@
       "file": "compiler/nativert/ergo_desc.c",
       "from": "    uint8_t *q = slice_block(j - i, elem);\n    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, j - i, elem);",
       "to": "    uint8_t *q = slice_block(r.cap, elem);\n    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, r.cap, elem);",
-      "rule": "s[i:j] with i > 0 copies its j - i values alone: its cost does not depend on the capacity behind it.",
+      "rule": "s[i:j] with i > 0 copies its j - i values alone: its cost does not depend on the capacity behind it (the block holds j - i values: ergo_map_test.c, SubSliceBlockHoldsItsValues; the counted-native growth guard compiler/nb2/emit:SubSlicesCostNoMoreThanTheirValues checks the same at three buffer sizes, but the ledger tool runs an Ergo test killer by check-time evaluation only, which skips a test that reads the host).",
       "killers": [
-        "compiler/nb2/emit:SubSlicesCostNoMoreThanTheirValues"
+        "make:compiler/nativert:test-map-asan"
       ]
     }
   ]
