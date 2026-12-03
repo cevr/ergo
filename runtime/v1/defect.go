@@ -25,9 +25,22 @@ func (d *SourceDefect) String() string {
 		return "die"
 	}
 	if d.At == "" {
-		return "die: " + rt.Text(d.Payload)
+		return "die: " + dieText(d.Payload)
 	}
-	return "die at " + d.At + ": " + rt.Text(d.Payload)
+	return "die at " + d.At + ": " + dieText(d.Payload)
+}
+
+// dieText is a die payload's text: rt.Text's for a text, a number, a
+// boolean, an error or a Stringer; for a value of any other type (an
+// Ergo record or union) its type in parentheses, "(main.Stop)", never
+// Go's panic text with the interface's data word, an address that
+// differs from run to run.
+func dieText(p any) string {
+	switch p.(type) {
+	case nil, string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr, float32, float64, error, interface{ String() string }:
+		return rt.Text(p)
+	}
+	return "(" + rt.TypeString(p) + ")"
 }
 
 // DieAt constructs the SourceDefect raised by `die <expr>` at source position

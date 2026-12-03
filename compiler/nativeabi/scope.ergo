@@ -24,7 +24,7 @@
 //
 // Sharing. Fibers move between workers, so a task's body may run on any
 // worker, at the same time as its parent and its siblings. Before
-// ergo_task_go publishes a task, the lowering marks shared
+// ergo_sched_go publishes a task, the lowering marks shared
 // (ERGO_RC_FLAG_SHARED: atomic counts) every cell the task's env reaches:
 // its captures, a context's boxes included (nativelower share.ergo). A
 // task's value needs none: its joiner reads it after the task ended, so
@@ -102,7 +102,7 @@ type ScopeCall { Symbol string, Signature string, Parks bool, Interrupts bool }
 func ScopeCalls() []ScopeCall {
 	[]ScopeCall{
 		ScopeCall{Symbol: "ergo_scope_open", Signature: "void(ErgoScope *s, bool plain)", Parks: false, Interrupts: false},
-		ScopeCall{Symbol: "ergo_task_go", Signature: "ErgoTask *(ErgoScope *s, const char *span, uint32_t (*fn)(void *env, uint64_t *value, uint64_t *failure), void *env)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_sched_go", Signature: "ErgoTask *(ErgoScope *s, const char *span, uint32_t (*fn)(void *env, uint64_t *value, uint64_t *failure), void *env)", Parks: false, Interrupts: false},
 		ScopeCall{Symbol: "ergo_scope_on_exit", Signature: "uint32_t(ErgoScope *s, uint32_t (*action)(void *env), void *env)", Parks: false, Interrupts: false},
 		ScopeCall{Symbol: "ergo_task_wait", Signature: "uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)", Parks: true, Interrupts: true},
 		ScopeCall{Symbol: "ergo_task_exit_of", Signature: "uint32_t(ErgoTask *t, uint32_t *kind, uint64_t *value, uint64_t *failure)", Parks: true, Interrupts: true},

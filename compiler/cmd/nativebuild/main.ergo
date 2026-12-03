@@ -296,7 +296,7 @@ func shapeImportsFor(p load.Program, unit int, available Map[string, int]) Map[s
 }
 
 func checkAndLowerWith(p load.Program, at int, available Map[string, int], compiled Map[string, compiledDep], direct []lower.ImportCallFacts, files []string, std string, path string) (native.Unit, load.Typed, option.Option[lower.CallFacts], []native.Sig) fails os.Exit {
-	let d = load.TypeAt(p, at)
+	let d = load.TypeWholeAt(p, at)
 	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 		return fail("type error in \(path)")
 	}
@@ -1157,7 +1157,7 @@ func seedMemStd(mem fstest.Memory) {
 // NativebuildLowersAReachedDep: a package below the main package's
 // imports (main imports b, b's Make returns an a.A) lowers: the lowering
 // reads that dep's syntax, which load.TypeAt hands over Reached, without
-// it (index out of range in depTypeDeclSpec before wholeDeps).
+// it (index out of range in depTypeDeclSpec before load.TypeWholeAt).
 test NativebuildLowersAReachedDep {
 	let sample = nativeobj.SampleDep()
 	let stockStub = nativeobj.ExportInfo{Version: 0, Path: "", Digest: "", Objs: []nativeobj.ExpObj{}, Fingerprint: sample.Fingerprint, HasInit: true}

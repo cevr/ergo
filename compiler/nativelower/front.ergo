@@ -479,7 +479,7 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 	let folds = fold.Table(p)
 	for at in order {
 		let path = p.Loaded[at].Path
-		let d = load.TypeAt(p, at)
+		let d = load.TypeWholeAt(p, at)
 		let mut files = slices.WithCapacity[string](d.K.Files.Len())
 		for f in d.K.Files {
 			files = files.Append(f.Name)

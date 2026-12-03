@@ -8,6 +8,7 @@ import compiler/check/expr
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
+import compiler/syntax
 import fs
 import option
 import slices
@@ -470,7 +471,52 @@ func isBootstrapStd(path string) bool {
 // Append, Get, Put and Delete are functions on slices and Maps; types.md,
 // Methods 7). A caller that writes each package as it is typed holds one
 // typing at a time.
-func TypeAt(p Program, i int) Typed {
+func TypeAt(p Program, i int) Typed { typeAt(p, i, false) }
+
+// TypeWholeAt is TypeAt with each package below its imports whole, as
+// LoadAll loaded it (with its uses, bound files and syntax), where TypeAt
+// holds it as expr.Reached: for a caller that walks a dep's function
+// bodies. Its deps are TypeAt's, path for path in the same positions.
+func TypeWholeAt(p Program, i int) Typed { typeAt(p, i, true) }
+
+// TypeWholeAtHoldsWholeDeps: on seeded programs, every dep of
+// TypeWholeAt has the path and position of TypeAt's and is whole (its
+// files hold their syntax), a package below the imports among them, and
+// the package types the same.
+law TypeWholeAtHoldsWholeDeps(picks []int) {
+	let p = LoadAll(streamUnits(picks), []types.Iface{}, 1)
+	let mut replaced = 0
+	for i in 0..p.Loaded.Len() {
+		let t = TypeAt(p, i)
+		let w = TypeWholeAt(p, i)
+		if w.K.Deps.Len() != t.K.Deps.Len() || !typedEqual(t, w, p.Loaded[i].Path) {
+			return false
+		}
+		for pos, d in w.K.Deps {
+			if d.Path != t.K.Deps[pos].Path || !holdsSyntax(d) {
+				return false
+			}
+			if !holdsSyntax(t.K.Deps[pos]) {
+				replaced = replaced + 1
+			}
+		}
+	}
+	replaced > 0
+}
+
+func holdsSyntax(d expr.Dep) bool {
+	if d.K.Files.Len() == 0 {
+		return false
+	}
+	for f in d.K.Files {
+		if syntax.NumNodes(f.Parsed.Tree) == 0 {
+			return false
+		}
+	}
+	true
+}
+
+func typeAt(p Program, i int, whole bool) Typed {
 	let d = p.Loaded[i]
 	// The deps and the reached packages by their index in p.Loaded, then
 	// a Transform each: a Dep appended to a let mut is copied (types.md,
@@ -531,8 +577,9 @@ func TypeAt(p Program, i int) Typed {
 	let deps = slices.Transform(at, func(j int) expr.Dep { p.Loaded[j] })
 	// What k reads of a reached package (facts, functions, roles), not
 	// its uses, bound files or deps: every package's typing holds its
-	// whole closure, each with its own.
-	let reach = slices.Transform(below, func(j int) expr.Dep { expr.Dep{..p.Loaded[j], K: expr.Reached(p.Loaded[j].K)} })
+	// whole closure, each with its own. Whole (TypeWholeAt) for a caller
+	// that walks its bodies.
+	let reach = slices.Transform(below, func(j int) expr.Dep { if whole { p.Loaded[j] } else { expr.Dep{..p.Loaded[j], K: expr.Reached(p.Loaded[j].K)} } })
 	let mut s = d.S
 	let k = expr.WithReachDeps(expr.WithDeps(d.K, deps), reach)
 	let t = expr.Check(&s, k)

@@ -104,7 +104,7 @@ void ergo_scope_open(ErgoScope *s, bool plain);
 /* task.Go: starts fn(env) as a child of the running task and registers it
    on s (inside an exit action, on the action's frame). Returns NULL with
    ERGO_RAISED pending when s has ended (law R9). */
-ErgoTask *ergo_task_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env);
+ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env);
 /* scope.OnExit: registers action on s's function; it runs masked at s's
    end, last registered first, as a frame of its own. ERGO_RAISED with a
    defect when the function has returned. */

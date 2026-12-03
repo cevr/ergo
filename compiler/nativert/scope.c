@@ -474,7 +474,7 @@ static ErgoTask *entry_task(ErgoEntry *e) {
     return (ErgoTask *)(void *)((char *)e - offsetof(ErgoTask, entry));
 }
 
-ErgoTask *ergo_task_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env) {
+ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env) {
     s = current(s);
     if (s->ended != 0u) {
         ergo_defect("task.Go: the frame that would own this task has returned (law R9)");
