@@ -1,7 +1,7 @@
 // A deliberate defect whose payload is a union value (wf10 NB2-FRONT-CORE
 // r6): the report writes the union's type, whatever variant it holds, as
-// the Go route's rt.Text does, "(PKG.Stop) 0x…". The corpus observes the
-// defect, not its text.
+// the Go route's DieAt does, "(PKG.Stop)": no address, so every run
+// writes the same line.
 
 import task
 
