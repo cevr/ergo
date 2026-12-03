@@ -203,7 +203,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -237,7 +237,8 @@ func instanceOf(pb mut Pb, at int, d load.Typed, t dense.ID[store.TKey]) (string
 // calleeOf is the package and function index of a resolved callee.
 func calleeOf(pb mut Pb, fb mut Fb, f expr.Fn) (int, int) fails Refused {
 	let dep = expr.DepOf(f)
-	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, fb.d.K.Deps[dep].Path) }
+	// touched for CORE: read extracted depPaths (K.Deps stripped in typedAt).
+	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, pb.depPaths[fb.pkg][dep]) }
 	let cd = try typedAt(pb, pkg)
 	let fi = expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name))
 	if fi < 0 {
@@ -330,7 +331,21 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return refuse("untyped: the checker left the call receiving .\(name)(…) untyped")
 			}
 		}
-		return refuse("call: unresolved selector \(name)")
+		// touched for CORE: a selector on a Go package member (e.g.
+		// base64.StdEncoding.EncodeToString) is a std/Go-import gap, not MIR.
+		match syntax.ViewOf(tr, se.X) {
+		case syntax.SelectorExpr as inner:
+			match syntax.ViewOf(tr, inner.X) {
+			case syntax.Name:
+				let gpath = goImport(fb.p, text(fb, inner.X))
+				if gpath != "" {
+					fail refuse("call: selector on go package member \(gpath).\(text(fb, inner.Sel)).\(name)")
+				}
+			case _:
+			}
+		case _:
+		}
+		fail refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
@@ -367,15 +382,20 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	let np = ops.Len() - 3
 	let mut binds = []dense.ID[store.TKey]{}
 	let mut set = []bool{}
+	let mut inUntypedArg = []bool{}
 	for _ in 0..tparams {
 		binds = binds.Append(ops[0])
 		set = set.Append(false)
+		inUntypedArg = inUntypedArg.Append(false)
 	}
 	for i, an in argNodes {
 		match checkedType(fb, an) {
 		case option.Some as t:
 			unifyParams(s, ops[i], t.Value, &binds, &set)
 		case option.None:
+			// touched for CORE: mark type parameters whose binding argument
+			// was left untyped by the checker (e.g. pattern/match-let locals).
+			markParams(s, ops[i], &inUntypedArg)
 		}
 	}
 	match trailing {
@@ -432,7 +452,10 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	}
 	for i, ok in set {
 		if !ok {
-			return refuse("generic: type parameter \(i) of \(tparams) not inferred (no instance recorded)")
+			if inUntypedArg[i] {
+				fail refuse("generic: type parameter \(i) of \(tparams) not inferred (no instance recorded; untyped argument)")
+			}
+			fail refuse("generic: type parameter \(i) of \(tparams) not inferred (no instance recorded)")
 		}
 	}
 	binds

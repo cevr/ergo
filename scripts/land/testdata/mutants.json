@@ -1,0 +1,87 @@
+{
+  "about": "scripts/land/land.sh: the orchestrator's lander, run on any host by parameters (wf10 HOST-SCRIPTS). Each mutant restores a way a landing can go wrong, and a case of the dry landing (scripts/land/dry.sh N, against a scratch origin, hub, base, lane and ledger store) kills it.",
+  "commands": {
+    "dry-1": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "1"
+    ],
+    "dry-2": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "2"
+    ],
+    "dry-3": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "3"
+    ],
+    "dry-4": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "4"
+    ],
+    "dry-5": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "5"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "land-verify-red-pushes",
+      "origin": "wf10 HOST-SCRIPTS",
+      "file": "scripts/land/land.sh",
+      "from": "  light_verify || { echo \"exit 1 $(now)\"; failed 1; }\n",
+      "to": "  light_verify || echo \"exit 1 $(now)\"\n",
+      "rule": "A head whose Light verify is red lands nothing: the hashes stay, the lease ends, the batch lane is clean.",
+      "killers": [
+        "command:dry-3"
+      ]
+    },
+    {
+      "name": "land-bump-skips-verify",
+      "origin": "wf10 HOST-SCRIPTS (gap 2: bump mode had no Light verify)",
+      "file": "scripts/land/land.sh",
+      "from": "  light_verify || { echo \"exit 1 $(now)\"; failed 1; }\n",
+      "to": "  [ \"$MODE\" = bump ] || light_verify || { echo \"exit 1 $(now)\"; failed 1; }\n",
+      "rule": "The Light verify runs in both modes.",
+      "killers": [
+        "command:dry-2"
+      ]
+    },
+    {
+      "name": "land-derived-set-short",
+      "origin": "wf10 HOST-SCRIPTS (gap 1: the pre-check knew three derived files)",
+      "file": "scripts/land/land.sh",
+      "from": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;\n",
+      "to": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go) return 0 ;;\n",
+      "rule": "One derived set, all six entries, for the pre-check and the merge: a conflict only in them holds no head.",
+      "killers": [
+        "command:dry-5"
+      ]
+    },
+    {
+      "name": "land-resume-repushes",
+      "origin": "wf10 HOST-SCRIPTS (Landing 423 killed by a server restart)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -n \"$C\" ] && [ \"$om\" = \"$C\" ]; then\n    echo \"origin's main is the candidate $C: landed already\"\n    [ \"$hm\" = \"$C\" ] || { echo \"but the hub's main is $hm\"; echo \"DONE FAILED\"; exit 5; }\n    exec 9>\"$LOCK\"\n    flock 9\n    [ \"$(base_head)\" = \"$C\" ] && { exec 9>&-; landed; }\n    land_base\n  elif [ -n \"$C\" ] && [ \"$hm\" = \"$C\" ] && [ \"$om\" = \"$P\" ]; then\n    echo \"the hub's main is the candidate $C; origin is at $P\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_origin\n  elif [ \"$hm\" = \"$P\" ] && [ \"$om\" = \"$P\" ]; then\n",
+      "to": "  if true; then\n",
+      "rule": "A landing killed after its origin push is recognised as landed: resume builds and pushes no second candidate.",
+      "killers": [
+        "command:dry-4"
+      ]
+    },
+    {
+      "name": "land-restart-dirty-lane",
+      "origin": "wf10 HOST-SCRIPTS",
+      "file": "scripts/land/land.sh",
+      "from": "    clean_lane\n    lease_begin \"$attempt\"",
+      "to": "    lease_begin \"$attempt\"",
+      "rule": "A restart starts from a clean batch lane: what a killed tool left is never landed.",
+      "killers": [
+        "command:dry-4"
+      ]
+    }
+  ]
+}

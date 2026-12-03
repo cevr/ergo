@@ -1,0 +1,24 @@
+// A mut record parameter written by a staying closure inside a loop, and by
+// the body between calls; the caller sees the last write.
+type Acc { n int, hits int }
+
+func drive(a mut Acc, k int) int {
+	let step = func(i int) int {
+		a.n = a.n + i
+		a.hits = a.hits + 1
+		a.n
+	}
+	let mut last = 0
+	for i in 0..k {
+		last = step(i)
+		a.n = a.n * 2
+	}
+	last + a.n
+}
+
+func Main(argc int) string {
+	let mut a = Acc{n: argc, hits: 0}
+	let r = drive(&a, 5)
+	let r2 = drive(&a, 2)
+	"\(r) \(r2) \(a.n) \(a.hits)\n"
+}

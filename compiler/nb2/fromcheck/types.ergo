@@ -560,7 +560,15 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 		return d.Value
 	case option.None:
 	}
-	let d = load.TypeAt(pb.prog, at)
+	// touched for CORE: extract dep paths once and drop K.Deps so pb.typed
+	// never retains O(P^2) transitive store/AST copies from load.TypeAt.
+	let d0 = load.TypeAt(pb.prog, at)
+	let mut ps = []string{}
+	for dep in d0.K.Deps {
+		ps = ps.Append(dep.Path)
+	}
+	pb.depPaths[at] = ps
+	let d = load.Typed{S: d0.S, K: expr.WithDeps(d0.K, []expr.Dep{}), T: d0.T}
 	pb.typed[at] = option.Some[load.Typed]{Value: d}
 	d
 }
