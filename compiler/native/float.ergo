@@ -1,3 +1,4 @@
+import bits
 import compiler/nativeobj
 import strconv
 
@@ -13,7 +14,7 @@ func floatConst(st mut fstate, v string, kd int) int fails nativeobj.Refused | n
 	if kd == nativeobj.KFloat32 {
 		return int(floatBits(float64(float32(f)), 24, 8))
 	}
-	int(floatBits(f, 53, 11))
+	int(bits.Signed64(floatBits(f, 53, 11)))
 }
 
 // convertPcall lowers the call id of a convert form (nativert

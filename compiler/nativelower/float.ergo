@@ -1,3 +1,4 @@
+import bits
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
@@ -22,7 +23,7 @@ func plainFloat(fr frame, s int) bool { fr.addr.Get(s) == option.None && fr.lens
 func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8, d bool) {
 	match immOf(c.fr, s) {
 	case option.Some as v:
-		a.FloatLoadSym(x, objfmt.RodataWord(o, uint64(v.Value)), d)
+		a.FloatLoadSym(x, objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)
 		return
 	case option.None:
 	}
@@ -43,7 +44,7 @@ func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8
 func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s int, d bool) {
 	match immOf(c.fr, s) {
 	case option.Some as v:
-		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)
+		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)
 		return
 	case option.None:
 	}

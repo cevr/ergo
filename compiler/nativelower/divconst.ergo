@@ -1,3 +1,4 @@
+import bits
 import compiler/objfmt
 
 // Division and remainder of a signed 64-bit value by a power of two,
@@ -40,7 +41,7 @@ func emitDivPow2(a mut objfmt.Amd64Asm, isDiv bool, k int) {
 	if k <= 31 {
 		aluImm(a, uint32(4), rdx, -(1 << k))
 	} else {
-		objfmt.MovImm64(a, rcx, uint64(-(1 << k)))
+		objfmt.MovImm64(a, rcx, bits.Unsigned64(int64(-(1 << k))))
 		aluRR(a, uint32(0x21), rdx, rcx)
 	}
 	objfmt.SubRR(a, rax, rdx)

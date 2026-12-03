@@ -1,3 +1,4 @@
+import bits
 import compiler/ir
 import compiler/ir/handoff
 import compiler/nativeobj
@@ -621,7 +622,7 @@ func label(st mut fstate) int {
 }
 
 func local(st mut fstate, i uint32) int fails nativeobj.Malformed {
-	let raw = int(int32(i))
+	let raw = int(bits.Signed32(i))
 	let s = match (*st).localRemap.Get(raw) {
 	case option.Some as mapped:
 		mapped.Value
@@ -804,15 +805,15 @@ func parseIntLiteral(st mut fstate, s string, kind int) int fails nativeobj.Refu
 		}
 		acc = acc*uint64(10) + d
 	}
-	let bits = int(nativeobj.KindSize(kind)) * 8
+	let width = int(nativeobj.KindSize(kind)) * 8
 	if !signed {
-		if bits < 64 && acc >= (uint64(1)<<uint64(bits)) {
+		if width < 64 && acc >= (uint64(1)<<uint64(width)) {
 			return refuse(st, "unsigned constant \(s) out of range")
 		}
-		return int(acc)
+		return int(bits.Signed64(acc))
 	}
-	if bits < 64 {
-		let lim = uint64(1) << uint64(bits-1)
+	if width < 64 {
+		let lim = uint64(1) << uint64(width-1)
 		if (!neg && acc >= lim) || (neg && acc > lim) {
 			return refuse(st, "signed constant \(s) out of range")
 		}
@@ -1388,7 +1389,7 @@ func collectExprRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 	let k = kindName(st, id)
 	match k {
 	case "local":
-		appendUniqueInt(used, int(int32(try word(st, id, 0))))
+		appendUniqueInt(used, int(bits.Signed32(try word(st, id, 0))))
 	case "field", "len", "addr", "deref":
 		try collectExprRefs(st, try word(st, id, 0), used, defined)
 	case "conv", "toiface", "assert", "un":
@@ -1418,7 +1419,7 @@ func collectExprRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 	case "func":
 		let mut innerDef = []int{}
 		for p in try list(st, try word(st, id, 1)) {
-			appendUniqueInt(&innerDef, int(int32(p)))
+			appendUniqueInt(&innerDef, int(bits.Signed32(p)))
 		}
 		let mut innerUsed = []int{}
 		try collectListRefs(st, try word(st, id, 2), &innerUsed, &innerDef, true)
@@ -1438,12 +1439,12 @@ func collectStmtRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 	let k = kindName(st, id)
 	match k {
 	case "def":
-		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		appendUniqueInt(defined, int(bits.Signed32(try word(st, id, 0))))
 		try collectExprRefs(st, try word(st, id, 1), used, defined)
 	case "var":
-		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		appendUniqueInt(defined, int(bits.Signed32(try word(st, id, 0))))
 	case "def2":
-		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		appendUniqueInt(defined, int(bits.Signed32(try word(st, id, 0))))
 		let w1 = try word(st, id, 1)
 		if w1 != 0 {
 			appendUniqueInt(defined, int(int32(w1-1)))
@@ -1452,12 +1453,12 @@ func collectStmtRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 	case "tdef":
 		try collectExprRefs(st, try word(st, id, 0), used, defined)
 		for l in try list(st, try word(st, id, 1)) {
-			if int(int32(l)) >= 0 {
-				appendUniqueInt(defined, int(int32(l)))
+			if int(bits.Signed32(l)) >= 0 {
+				appendUniqueInt(defined, int(bits.Signed32(l)))
 			}
 		}
 	case "set":
-		appendUniqueInt(used, int(int32(try word(st, id, 0))))
+		appendUniqueInt(used, int(bits.Signed32(try word(st, id, 0))))
 		try collectExprRefs(st, try word(st, id, 1), used, defined)
 	case "store":
 		try collectExprRefs(st, try word(st, id, 0), used, defined)
@@ -1485,7 +1486,7 @@ func collectStmtRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 		try collectExprRefs(st, try word(st, id, 2), used, defined)
 		try collectListRefs(st, try word(st, id, 3), used, defined, true)
 	case "count":
-		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		appendUniqueInt(defined, int(bits.Signed32(try word(st, id, 0))))
 		try collectExprRefs(st, try word(st, id, 1), used, defined)
 		try collectExprRefs(st, try word(st, id, 4), used, defined)
 		try collectListRefs(st, try word(st, id, 2), used, defined, true)
@@ -1579,7 +1580,7 @@ func hoistLitAs(st mut fstate, id uint32, capsAsParams bool, action bool) litHoi
 	let mut defList = []int{}
 	let mut paramOrigs = []int{}
 	for pn in paramNodes {
-		let oi = int(int32(pn))
+		let oi = int(bits.Signed32(pn))
 		paramOrigs = paramOrigs.Append(oi)
 		appendUniqueInt(&defList, oi)
 	}
@@ -2563,7 +2564,7 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		let mut dsts = []int{}
 		for l in try list(st, try word(st, id, 1)) {
 			// A blank (_) is local -1: the result is not kept.
-			dsts = dsts.Append(if int(int32(l)) < 0 { -1 } else { try local(st, l) })
+			dsts = dsts.Append(if int(bits.Signed32(l)) < 0 { -1 } else { try local(st, l) })
 		}
 		let xNode = try word(st, id, 0)
 		let xk = kindName(st, xNode)
