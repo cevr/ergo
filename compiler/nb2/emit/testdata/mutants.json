@@ -1526,6 +1526,18 @@
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
+    },
+    {
+      "name": "emit-concat-dups-left-unconditionally",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\tif c.rcMode {\n\t\t// touched for SEQ-LINEAR: a unique left",
+      "to": "\tif false {\n\t\t// touched for SEQ-LINEAR: a unique left",
+      "rule": "On the counted tier a concat or AppendBytes onto a unique buffer with room appends in place, so appending n blocks onto one buffer moves it O(log n) times, not n.",
+      "killers": [
+        "compiler/nb2/emit:ConcatOntoOneBufferIsLinear"
+      ]
     }
   ]
 }

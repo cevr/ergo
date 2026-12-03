@@ -712,8 +712,47 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	loadTo(*c, e, t, b, 8, 8, false)
 	e.CompareImm(t, 0)
 	e.JumpIf(objfmt.CondEq, emptyB)
+	if c.rcMode {
+		// touched for SEQ-LINEAR: a unique left operand whose capacity holds
+		// b appends in place; the result shares a's block, so it takes a
+		// reference of its own (a is borrowed and keeps its one).
+		let shared = e.Label()
+		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, shared)
+		let t1 = scratch(*c, 1)
+		loadTo(*c, e, t, a, 16, 8, true)
+		loadTo(*c, e, t1, a, 8, 8, true)
+		e.Arith(objfmt.ArithSub, t, t1)
+		loadTo(*c, e, t1, b, 8, 8, true)
+		e.Compare(t1, t)
+		e.JumpIf(objfmt.CondGt, shared)
+		try concatAppend(c, e, ins, et, elemDesc)
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+		e.Jump(done)
+		e.Place(shared)
+	}
 	try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
+	try concatAppend(c, e, ins, et, elemDesc)
+	e.Jump(done)
+	e.Place(emptyB)
+	if ins.D != a {
+		copyBytes(*c, e, ins.D, a, at.Size)
+	}
+	if c.rcMode {
+		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+	}
+	e.Place(done)
+}
+
+// concatAppend dups b's elements when they are counted (b is borrowed) and
+// appends them to a's slice into D (touched for SEQ-LINEAR: shared by both
+// paths of emitSliceConcat).
+func concatAppend[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, et mir.Type, elemDesc uint32) fails NotEmitted {
+	let a = ins.Xs[0]
+	let b = ins.Xs[1]
 	if et.Desc.Drop {
+		let t = scratch(*c, 0)
 		let sp = stackOf(*e)
 		e.ArithImm(objfmt.ArithSub, sp, 16)
 		loadTo(*c, e, t, b, 0, 8, false)
@@ -724,15 +763,6 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		e.ArithImm(objfmt.ArithAdd, sp, 16)
 	}
 	try callC(c, e, rtSym(c, "ergo_slice_append"), []CArg{ArgMem{V: a, Size: 24}, ArgSym{Sym: elemDesc}, ArgWord{V: b, Off: 0, Width: 8, Signed: false}, ArgWord{V: b, Off: 8, Width: 8, Signed: false}}, ThroughSret{D: ins.D})
-	e.Jump(done)
-	e.Place(emptyB)
-	if ins.D != a {
-		copyBytes(*c, e, ins.D, a, at.Size)
-	}
-	if c.rcMode {
-		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
-	}
-	e.Place(done)
 }
 
 func emitStringBytes[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
