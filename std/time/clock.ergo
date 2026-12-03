@@ -196,4 +196,14 @@ extern go github.com/cevr/ergo/runtime/v1.TimeAsleep func timeAsleep[T, E](l Tim
 // alarm at its deadline, as it wakes each sleeper.
 func Alarms(m Manual) AlarmClock { m.line.Alarms() }
 
+// ManualAlarmsArmNothing: taking a Manual's AlarmClock arms no alarm and
+// moves no time: no deadline is armed and the time reads as it did.
+law ManualAlarmsArmNothing(sec int64) {
+	let m = NewManual(within(sec, -9000000000, 9000000000))
+	let t = m.Now()
+	let held = []AlarmClock{m.Alarms(), m.Alarms()}
+	let u = m.Now()
+	held.Len() == 2 && m.Sleepers() == 0 && u.UnixSeconds() == t.UnixSeconds() && u.Nanosecond() == t.Nanosecond() && int64(m.Elapsed(t)) == int64(0)
+}
+
 extern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) Timeline

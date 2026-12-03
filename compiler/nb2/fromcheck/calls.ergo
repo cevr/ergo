@@ -244,7 +244,55 @@ func calleeOf(pb mut Pb, fb mut Fb, f expr.Fn) (int, int) fails Refused {
 	if fi < 0 {
 		return refuse("call: callee is no function of \(pb.paths[pkg]) (a parse function or a law)")
 	}
+	let target = funcAliasOf(cd, cd.K.Fns[fi])
+	if target != "" && callsOwnName(cd, cd.K.Fns[fi], target) {
+		// Its body calls its own name, which the checker resolves to the
+		// function itself, not to the prelude's (checker ask 31): lowered,
+		// it would call itself until the stack ran out.
+		return refuse("call: \(pb.paths[pkg]).\(target) re-exports the prelude's \(target) (ergo:alias), which the checker resolves to its own declaration (checker ask 31)")
+	}
 	(pkg, fi)
+}
+
+// callsOwnName is whether the body of the function f of d is the one
+// call name(…): a re-export's body that names the prelude's function.
+func callsOwnName(d load.Typed, f expr.Fn, name string) bool {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Body) {
+		case option.Some as b:
+			let body = strings.TrimSpace(syntax.SourceOf(p)[syntax.NodePos(p, b.Value):syntax.NodeEnd(p, b.Value)])
+			let inner = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, "{"), "}"))
+			strings.HasPrefix(inner, name+"(")
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// funcAliasOf is the prelude function the function f of d re-exports by
+// an `// ergo:alias NAME` directive (time.NewLiveScheduler is the
+// prelude's NewLiveScheduler), "" when none.
+func funcAliasOf(d load.Typed, f expr.Fn) string {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return ""
+		}
+		for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)], "\n") {
+			let t = strings.TrimSpace(l)
+			if strings.HasPrefix(t, "// ergo:alias ") {
+				return strings.TrimSpace(t["// ergo:alias ".Len():t.Len()])
+			}
+		}
+		""
+	case _:
+		""
+	}
 }
 
 // unresolvedCall is a call check/expr resolved to no function: a

@@ -15,7 +15,9 @@ import (
 // agreement law) to what std declares: every row names an extern std
 // declares, an Ergo row a function of the named package, a c row a symbol
 // compiler/nativert's std or host files define, every law a law of its
-// package or (go:DIR.TestName) a Go test that runs a host primitive,
+// package (a member law of a provider too), (go:DIR.TestName) a Go test
+// that runs a host primitive or (agree:PROGRAM) an nb2agree program that
+// calls one whose operation needs a capability no law can bind,
 // and each row has exactly one law row; so the native route never reads a
 // row that names nothing.
 func TestNativeExternRowsResolve(t *testing.T) {
@@ -55,7 +57,13 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	has := func(pkg, kind, name string) bool {
-		return regexp.MustCompile(`(?m)^` + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
+		// A law may be a member law of a provider (fstest's Confined), indented
+		// in its implements block.
+		indent := ""
+		if kind == "law" {
+			indent = `\t?`
+		}
+		return regexp.MustCompile(`(?m)^` + indent + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
 	}
 	stdC := ""
 	for _, f := range nativeCFiles {
@@ -73,7 +81,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		}
 		switch {
 		case len(f) == 2 && f[0] == "t":
-			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true}[f[1]] {
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true}[f[1]] {
 				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
 			}
 		case len(f) == 4 && f[0] == "c":
@@ -116,6 +124,16 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		if len(r.f) == 3 && ergoRows[ext] {
 			t.Errorf("native.laws:%d: %s names a primitive but has an Ergo row", r.line, ext)
 		}
+		if prog, ok := strings.CutPrefix(r.f[1], "agree:"); ok {
+			// A primitive whose operation needs a capability no law can
+			// bind (HostAlarms needs a LiveScheduler, which needs Ambient)
+			// is held by an nb2agree program, which runs it on the Go
+			// route and on every native tier (agreeReaches).
+			if len(r.f) != 3 || !agreeReaches(t, pkgText, prog, ext) {
+				t.Errorf("native.laws:%d: %s names no agree program that calls the extern, or no primitive", r.line, r.f[1])
+			}
+			continue
+		}
 		if dir, test, ok := strings.Cut(strings.TrimPrefix(r.f[1], "go:"), ".Test"); ok && strings.HasPrefix(r.f[1], "go:") {
 			// A host primitive no law can drive twice (the process's
 			// arguments, standard input) is held by a Go test of the
@@ -147,7 +165,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 
 // nativeCFiles are compiler/nativert's files whose symbols a c row names:
 // std's primitives and the host's.
-var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_ref.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c"}
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_ref.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c"}
 
 // goTestExists reports whether a _test.go file of dir declares the Go test
 // name.
@@ -186,4 +204,77 @@ func rowsOf(t *testing.T, file string) []row {
 		out = append(out, row{line: i + 1, f: f})
 	}
 	return out
+}
+
+// agreeReaches is whether prog is a row of
+// compiler/nb2/testdata/agree-programs.txt whose source calls ext. The
+// call is found by name in the program's text, not by the checker's
+// result: the program must call (NAME( or .NAME() the function an
+// "extern go EXT func NAME" declares, or a function of that package whose
+// body calls one of those names, to four steps (prelude's Alarms calls
+// hostAlarms, the extern HostAlarms); a function whose first parameter is
+// of a named type counts only where the program names that type.
+func agreeReaches(t *testing.T, pkgText map[string]string, prog, ext string) bool {
+	t.Helper()
+	rows, err := os.ReadFile("../compiler/nb2/testdata/agree-programs.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := ""
+	for _, l := range strings.Split(string(rows), "\n") {
+		if name, p, ok := strings.Cut(strings.TrimSpace(l), "="); ok && name == prog {
+			path = p
+		}
+	}
+	if path == "" {
+		return false
+	}
+	src, err := os.ReadFile("../" + path)
+	if err != nil {
+		return false
+	}
+	calls := func(text, name string) bool {
+		return regexp.MustCompile("(^|[^\\w])" + name + "\\(").MatchString(text)
+	}
+	declRe := regexp.MustCompile("(?m)^extern go " + regexp.QuoteMeta(ext) + " func (\\w+)")
+	funcRe := regexp.MustCompile("(?m)^func (?:\\([^)]*\\) )?(\\w+)(?:\\[[^\\]]*\\])?\\((?:\\w+ ([A-Z]\\w*))?[^\\n]*\\{")
+	for _, text := range pkgText {
+		// names maps each function that reaches ext to the type of its
+		// first parameter when that is a named type ("" else).
+		names := map[string]string{}
+		for _, m := range declRe.FindAllStringSubmatch(text, -1) {
+			names[m[1]] = ""
+		}
+		if len(names) == 0 {
+			continue
+		}
+		locs := funcRe.FindAllStringSubmatchIndex(text, -1)
+		for step := 0; step < 4; step++ {
+			for i, m := range locs {
+				end := len(text)
+				if i+1 < len(locs) {
+					end = locs[i+1][0]
+				}
+				for n := range names {
+					if calls(text[m[1]:end], n) {
+						recv := ""
+						if m[4] >= 0 {
+							recv = text[m[4]:m[5]]
+						}
+						names[text[m[2]:m[3]]] = recv
+					}
+				}
+			}
+		}
+		for n, recv := range names {
+			// A function of a named first parameter (Alarms(s
+			// LiveScheduler)) shares its name with other packages' (a
+			// Manual's Alarms): it counts only where the program names
+			// that type too.
+			if calls(string(src), n) && (recv == "" || strings.Contains(string(src), recv)) {
+				return true
+			}
+		}
+	}
+	return false
 }

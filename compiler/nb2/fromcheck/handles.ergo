@@ -18,7 +18,9 @@ import strings
 // symbol, its arguments and its result in these spellings:
 //   - h: the handle word; desc: the type descriptor of the held type
 //     (OTypeDesc); any other parameter: the next argument;
-//   - no result: unit; one result: the operation's declared result;
+//   - no result: unit; one result: the operation's declared result (h:
+//     the handle the checker typed the call as, Timeline.Alarms's
+//     AlarmClock);
 //   - status:S0/S1/…: a status word, alone or before the held value;
 //     status k means Sk: ok (the value, or unit), Some or None (the
 //     declared Option result), or the name of a failure of the
@@ -27,7 +29,7 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped"}
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir"}
 
 // handleDecl is where a handle type is declared: its package, its name
 // there and its extern Go target.
@@ -174,8 +176,8 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 			next = next + 1
 		}
 	}
-	let (result, failset) = try rowResult(pb, hd, row, e)
 	let rs = row.Extern.Results
+	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e) }
 	if rs.Len() == 0 || !strings.HasPrefix(rs[0], "status:") {
 		let d = newLocal(fb, if rs.Len() == 0 { mir.TUnit } else { result })
 		emit(fb, mir.Ins{..ins(mir.OExt, if rs.Len() == 0 { -1 } else { d }, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
@@ -189,6 +191,22 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let d = newLocal(fb, result)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
+}
+
+// handleResult is the handle a method's row spells h for: the type the
+// checker gave the call n (Timeline.Alarms gives an AlarmClock), refused
+// by name when it is untyped or no handle.
+func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, name string) int fails Refused {
+	match checkedType(fb, n) {
+	case option.Some as t:
+		let r = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		if pb.tab.Types[r].Kind != mir.KHandle {
+			return refuse("handle: \(hd.target).\(name)'s row gives a handle and its call is typed as none")
+		}
+		r
+	case option.None:
+		refuse("handle: \(hd.target).\(name)'s call is untyped")
+	}
 }
 
 // statusOp is the function that calls the status-giving symbol of row

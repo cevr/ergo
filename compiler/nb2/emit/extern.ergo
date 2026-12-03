@@ -600,7 +600,9 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 
 // timelineCall calls time.Manual's timeline rows (ergo_timeline.c;
 // touched for CORE: handles from rows): new takes the seconds and the
-// nanoseconds as signed words and gives the handle in a register; read
+// nanoseconds as signed words and gives the handle in a register; alarms
+// takes the handle and gives the timeline's AlarmClock (ergo_tokens.c) in
+// a register; read
 // writes the Reading's three int64s at its local's address, which must
 // hold them at offsets 0, 8 and 16.
 func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -612,6 +614,10 @@ func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	let sym = rtSym(c, s)
 	if s == "ergo_timeline_new" && x.Len() == 2 {
 		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: true}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_timeline_alarms" && x.Len() == 1 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
 		return
 	}
 	if s == "ergo_timeline_read" && x.Len() == 1 {
