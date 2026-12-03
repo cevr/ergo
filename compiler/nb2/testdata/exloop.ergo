@@ -1,0 +1,20 @@
+// exloop: 1,000 actions registered in a loop run last registered first,
+// each reading its own loop value.
+import scope
+
+func Main(argc int) string {
+	let mut order = []int{}
+	let mut text = ""
+	let run = func(n int) {
+		for i in 0..n {
+			scope.OnExit() {
+				order = order.Append(i)
+				if i % 100 == 0 {
+					text = text + "\(i),"
+				}
+			}
+		}
+	}
+	run(1000 + argc)
+	"\(order.Len()) \(order[0]) \(order[order.Len() - 1]) \(text)\n"
+}
