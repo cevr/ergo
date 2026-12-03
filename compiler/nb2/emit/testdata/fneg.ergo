@@ -6,7 +6,7 @@ func sign(x float64) int {
 		return 1
 	}
 	if x == 0.0 {
-		return if 1.0 / x > 0.0 { 2 } else { 3 }
+		return if 1.0/x > 0.0 { 2 } else { 3 }
 	}
 	if x > 0.0 { 4 } else { 5 }
 }
@@ -20,7 +20,7 @@ func Main(argc int) int {
 	let nan = z / z
 	let mut acc = 0
 	for x in []float64{z, nz, -nz, -(-z), float64(nz32), float64(-nz32), -inf, -nan, -(1.5 + z), -(-2.5 + z)} {
-		acc = acc * 6 + sign(x)
+		acc = acc*6 + sign(x)
 	}
 	acc
 }

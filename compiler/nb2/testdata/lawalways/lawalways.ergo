@@ -7,6 +7,6 @@ func double(n int) int { n + n }
 
 // DoubleIsEven: always holds on every case.
 law DoubleIsEven(n int) {
-	always double(n) % 2 == 0
-	double(n) - n == n
+	always double(n)%2 == 0
+	double(n)-n == n
 }

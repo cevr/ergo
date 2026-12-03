@@ -16,7 +16,7 @@ func Main(argc int) int {
 	}
 	let mut acc = 0
 	for u in us {
-		acc = acc * 3 + match u {
+		acc = acc*3 + match u {
 		case A8 as a:
 			int(a.X)
 		case A16 as a:

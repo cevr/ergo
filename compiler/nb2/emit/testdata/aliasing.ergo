@@ -7,13 +7,13 @@ func Main(argc int) int {
 	xs[0] = 100
 	let mut acc = 0
 	for x in xs {
-		acc = acc * 10 + x
+		acc = acc*10 + x
 	}
 	for z in zs {
-		acc = acc * 7 + z
+		acc = acc*7 + z
 	}
 	for w in ws {
-		acc = acc * 5 + w
+		acc = acc*5 + w
 	}
 	acc + ys[0] + ys.Len() + zs.Len() + ws.Len()
 }

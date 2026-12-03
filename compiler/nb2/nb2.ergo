@@ -41,7 +41,9 @@ func Check(root string, std string, targets []string) load.Program fails fromche
 func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files | modcheck.Expander {
 	let p = try Check(root, std, targets)
 	// The extern table: std's native.externs (none without std).
-	let text = if std == "" { "" } else {
+	let text = if std == "" {
+		""
+	} else {
 		fs.Files.ReadFile(std + "/native.externs") catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
