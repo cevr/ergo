@@ -137,6 +137,7 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 		}
 	}
 	let mut refs = Map[string, bool]{}
+	let mut probeErr = ""
 	let mut wi = 0
 	for wi < work.Len() {
 		let f = work[wi]
@@ -165,6 +166,12 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 			for sym in elfUndefList(obj) {
 				refs = refs.Put(sym, true)
 			}
+			if probeErr == "" {
+				let e = probeLinkError([][]byte{startObj, obj}.Concat(rtObjs))
+				if e != "" {
+					probeErr = f.Name + ": " + e
+				}
+			}
 		} else {
 			for ins in f.Code {
 				if ins.Op == mir.OExt && ins.S != "" {
@@ -178,8 +185,23 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 		Checked:   true,
 		Links:     false,
 		Undefined: undefs,
-		LinkError: step1Err,
+		LinkError: if step1Err != "" { step1Err } else { probeErr },
 	}
+}
+
+// probeLinkError links one emitted function's probe object with the start
+// object and the runtime, and names the first refusal that is not an
+// undefined symbol (those are counted by resolveClosureSymbols): a
+// relocation, section or layout the in-process linker does not take yet.
+func probeLinkError(objs [][]byte) string {
+	let _ = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		if n.Op == "symbol" && strings.Contains(n.Reason, "undefined symbol") {
+			return ""
+		}
+		return n.Op + ": " + n.Reason
+	}
+	""
 }
 
 func checkLinkExecutable(objs [][]byte) string {
