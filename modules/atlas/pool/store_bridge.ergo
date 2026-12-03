@@ -662,7 +662,7 @@ func RunWALPoolScenario(st sqlite.WALStore, nowMs int64) bool fails StoreHoldErr
 
 func closeWALStore(st sqlite.WALStore) needs go.Foreign {
 	st.CloseWAL() catch {
-	case _:
+	case memory.StoreFailed:
 		return
 	}
 }
@@ -674,7 +674,7 @@ func CheckSqlitePoolPersistence() bool needs go.Foreign {
 	let pushEnd = nowMs + int64(300000)
 	let st = sqlite.NewWALStore()
 	let okSetup = RunWALPoolScenario(st, nowMs) catch {
-	case _:
+	case ErrRetryNotFuture, ErrHoldEmptyThread, ErrHoldEmptyKey, PoolStoreConflict, PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}
@@ -683,7 +683,7 @@ func CheckSqlitePoolPersistence() bool needs go.Foreign {
 		return false
 	}
 	let pv = st.GetPoolView(nowMs + int64(1000)) catch {
-	case _:
+	case memory.StoreFailed:
 		closeWALStore(st)
 		return false
 	}
@@ -691,17 +691,17 @@ func CheckSqlitePoolPersistence() bool needs go.Foreign {
 	let pushActiveOk = decoded.Pushes.Len() == 1 && IsPushActiveAt(decoded.Pushes[0], nowMs+int64(1000))
 	let claimsOk = decoded.ResetClaims.Claims.Len() == 1
 	let rep = ReconcileDueHoldsInWAL(st, "wal", "scan-open", retryAt) catch {
-	case _:
+	case PoolStoreConflict, PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}
 	let rep2 = ReconcileDueHoldsInWAL(st, "wal", "scan-rescan", retryAt+int64(100)) catch {
-	case _:
+	case PoolStoreConflict, PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}
 	let pvExpired = st.GetPoolView(pushEnd) catch {
-	case _:
+	case memory.StoreFailed:
 		closeWALStore(st)
 		return false
 	}
@@ -843,7 +843,7 @@ func RunMemoryPoolEndToEnd(nowMs int64) bool fails StoreHoldError {
 	}
 
 	let snap = store.Snapshot() catch {
-	case _:
+	case memory.StoreFailed:
 		return false
 	}
 	if !optionIsSome(snap.Wakes.Get(liveWakeID)) || !optionIsSome(snap.Wakes.Get(GoneNoticeDeliveryID(childGone, retryAt))) {
