@@ -5,6 +5,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 type intConst { ok bool, neg bool, mag uint64, huge bool }
@@ -206,7 +207,25 @@ func resolveRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[typ
 }
 
 func isRoleType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
-	isSome(resolveRole(s, k, t))
+	isSome(resolveRole(s, k, t)) || reachedRole(s, k, t)
+}
+
+// reachedRole is whether t is an operation type the package meets only
+// through its imports' imports (types.WithReach): its row names no role,
+// the importing package's ReachRoles does (infra.Driver[P, A] through
+// drivers.Suite).
+func reachedRole(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
+	let f = foreignIdxOf(s, infer.Unmarked(s, t))
+	if f < 0 || f >= k.Foreign.Len() {
+		return false
+	}
+	let key = k.Foreign[f].Key
+	for ic in k.Ifaces {
+		if slices.Contains(ic.ReachRoles, key) {
+			return true
+		}
+	}
+	false
 }
 
 func isOpValType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
