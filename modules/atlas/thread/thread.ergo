@@ -275,7 +275,7 @@ func SwitchDriver(t Thread, spec DriverSwitchSpec) Thread fails ThreadRefusal {
 	case option.Some[session.SessionRecord] as s:
 		if session.IsSessionLive(s.Value) {
 			let _ = session.StepSession(s.Value, session.ActReleaseSession) catch {
-			case _:
+			case session.InvalidSessionTransition, session.SessionDriverBlocked, session.McpAuthDenied:
 				s.Value
 			}
 		}
@@ -416,7 +416,7 @@ func ArchiveThread(t Thread) Thread fails ThreadRefusal {
 	case option.Some[session.SessionRecord] as sr:
 		if session.IsSessionLive(sr.Value) {
 			let r = session.StepSession(sr.Value, session.ActReleaseSession) catch {
-			case _:
+			case session.InvalidSessionTransition, session.SessionDriverBlocked, session.McpAuthDenied:
 				sr.Value
 			}
 			option.Some[session.SessionRecord]{Value: r}
@@ -492,7 +492,7 @@ law SwitchDriverPreservesThreadIDAndModeParity(reqMode adapter.PermissionMode) {
 			LinkOrigin:         OriginLocal,
 		},
 	) catch {
-	case _:
+	case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 		return false
 	}
 	let t1 = SwitchDriver(
@@ -506,7 +506,7 @@ law SwitchDriverPreservesThreadIDAndModeParity(reqMode adapter.PermissionMode) {
 			SharedHome:         option.None,
 		},
 	) catch {
-	case _:
+	case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 		return false
 	}
 	t0.Mode == adapter.DirectPath && t1.Mode == adapter.MetaPath && t1.ID == t0.ID && threadNeverEmulateMissingCapability(t1)
@@ -530,7 +530,7 @@ law LinkOriginFencingBlocksWrongScope(peerA string, peerB string) {
 			LinkOrigin:         OriginRemotePeer{PeerID: peerA},
 		},
 	) catch {
-	case _:
+	case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 		return false
 	}
 	CanAccessLinkedThread(t, CallerPeer{PeerID: peerA}) && !CanAccessLinkedThread(t, CallerPeer{PeerID: peerB}) && !CanAccessLinkedThread(t, CallerMcp{ThreadID: handle.ThreadID("th-peer")})
@@ -583,7 +583,7 @@ func firstThreadWorld() ThreadWorld {
 			LinkOrigin:         OriginMcpScoped{BoundThread: handle.ThreadID("th-1")},
 		},
 	) catch {
-	case _:
+	case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 		Thread{
 			ID:                       handle.ThreadID("th-1"),
 			ParentThreadID:           option.None,
@@ -625,7 +625,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 		let wasInTurn = IsThreadInTurn(t)
 		let tid = if t.TurnsStarted == 0 { turn.TurnID("t-1") } else { turn.TurnID("t-2") }
 		let next = StartTurnOnThread(t, tid, 1000) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{
@@ -645,14 +645,14 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 			return machines.Ignore
 		}
 		let next = StepThreadTurn(t, turn.ActionReceiveDelta) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThRetry:
 		let next = StepThreadTurn(t, turn.ActionRetryTransient{Class: turn.FailureTransport}) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
@@ -667,21 +667,21 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 			return machines.Ignore
 		}
 		let next = StepThreadTurn(t, turn.ActionRequestWriteApproval) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThExecWrite:
 		let next = StepThreadTurn(t, turn.ActionExecuteWrite) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThFinishTurn:
 		let next = StepThreadTurn(t, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
@@ -696,7 +696,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 			return machines.Ignore
 		}
 		let next = StepThreadTurn(t, turn.ActionStartBookkeeping) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
@@ -716,7 +716,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 				SharedHome:         option.None,
 			},
 		) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
@@ -736,7 +736,7 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 				SharedHome:         option.None,
 			},
 		) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
@@ -746,14 +746,14 @@ func stepThreadWorld(w ThreadWorld, a ThreadAct) machines.Decision[ThreadWorld, 
 			return machines.Ignore
 		}
 		let next = EnqueuePrompt(t, QueuedPrompt{ID: "q-1", Body: "follow up", RequestedMode: adapter.ModeAsk}) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		machines.Enter[ThreadWorld]{Next: ThreadWorld{..w, Thread: next}}
 
 	case ActThDequeue:
 		let (next, popped) = DequeueNextPrompt(t) catch {
-		case _:
+		case ThreadArchivedRefusal, TurnAlreadyActiveOnThread, ThreadNoActiveTurn, ThreadAccessDenied, ThreadAdapterRefusal, ThreadTurnRefusal, ThreadSessionRefusal:
 			return machines.Ignore
 		}
 		match popped {
@@ -910,7 +910,7 @@ func ReconcileTurn(cur Thread, byID Map[turn.TurnID, turn.TurnState]) option.Opt
 		case option.Some[session.SessionRecord] as sr:
 			if sr.Value.Phase == session.SessionInTurn {
 				let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
-				case _:
+				case session.InvalidSessionTransition, session.SessionDriverBlocked, session.McpAuthDenied:
 					sr.Value
 				}
 				option.Some[session.SessionRecord]{Value: ended}
