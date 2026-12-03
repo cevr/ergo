@@ -434,6 +434,40 @@
       "killers": [
         "make:compiler/nativert:test-map-asan"
       ]
+    },
+    {
+      "name": "nativert-sched-go-takes-task-go-name",
+      "origin": "wf10 NB2-EMIT-CALL r13 (U2: conflicting types for ergo_task_go)",
+      "file": "compiler/nativert/scope.h",
+      "from": "ErgoTask *ergo_sched_go(ErgoScope *s,",
+      "to": "ErgoTask *ergo_task_go(ErgoScope *s,",
+      "rule": "The scheduler's task start and the single-task runtime's (ergo_rt.h, ergo_task.c) are two symbols: scope.c sees both headers (sched.h includes ergo_os.h, which includes ergo_rt.h), so one name for two signatures is a C constraint violation, an error in every gcc and clang.",
+      "killers": [
+        "make:compiler/nativert:test-scope"
+      ]
+    },
+    {
+      "name": "nativert-stack-limit-no-margin",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    ergo_stack_limit = (uint64_t)(uintptr_t)base + STACK_MARGIN;\n",
+      "to": "    ergo_stack_limit = (uint64_t)(uintptr_t)base;\n",
+      "rule": "The limit sits STACK_MARGIN above the mapped region's low end: the overflow report and the runtime's C run below the limit, inside the region (ruling 3).",
+      "killers": [
+        "make:compiler/nativert:test-stack"
+      ]
+    },
+    {
+      "name": "nativert-stack-whole-as",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    if (as / 4u < r) {\n        r = (as / 4u) & ~(uint64_t)0xfff;\n",
+      "to": "    if (as < r) {\n        r = as & ~(uint64_t)0xfff;\n",
+      "rule": "Main's reserve is a quarter of RLIMIT_AS when that is below 1 GiB, so the heap keeps the rest (ruling 1).",
+      "killers": [
+        "make:compiler/nativert:test-stack",
+        "compiler/nb2/emit:MainStackReservesAndOverflows"
+      ]
     }
   ]
 }

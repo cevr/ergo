@@ -305,6 +305,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	}
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
+	stackGuard(c, &a, 16+192+helperArea)
 	a.Enter(uint32(192))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)

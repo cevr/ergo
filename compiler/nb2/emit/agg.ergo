@@ -519,6 +519,7 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	let mut a = objfmt.NewAmd64Asm()
 	let retTrue = a.Label()
 	let done = a.Label()
+	stackGuard(c, &a, 16+16+helperArea)
 	a.Enter(uint32(16))
 	a.Compare(c.regs.args[0], c.regs.args[1])
 	a.JumpIf(objfmt.CondEq, retTrue)
@@ -630,6 +631,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	let retTrue = a.Label()
 	let retFalse = a.Label()
 	let done = a.Label()
+	stackGuard(c, &a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	if k == mir.KUnit {
 		a.Jump(retTrue)

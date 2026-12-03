@@ -570,6 +570,7 @@ func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	tdRemember(c, name, sym)
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
+	stackGuard(c, &a, 16+16+helperArea)
 	a.Enter(uint32(16))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	try emitDropAtFramePtr(c, &a, -8, ty, 0)
@@ -596,6 +597,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	let t0 = scratch(*c, 0)
 	let loop = a.Label()
 	let done = a.Label()
+	stackGuard(c, &a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Place(loop)

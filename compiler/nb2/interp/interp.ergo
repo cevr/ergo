@@ -62,7 +62,7 @@ let RDefect = 2
 // written): building a value of n links makes n, reading it makes none.
 // exits and exitFrames (touched for MIR, CALL) are the exit stack and
 // its frames' segments (exits.ergo).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, depth int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -84,7 +84,46 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, depth: 0}
+}
+
+// touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
+// call nesting both interpreters run. They recurse on the host's stack
+// (the Go route's goroutine, limited to 1,000,000,000 bytes), a call
+// taking at most 10,232 bytes of it (measured: the counted interpreter's
+// callRC and callRCFrame, any call kind; the plain one's internal call
+// 5,304, closure and interface calls 8,000), so 24,000 levels stay within
+// a quarter of the limit (245,568,000 bytes). Past it a run is
+// refused, not a defect: the interpreter models no stack bytes, so it
+// cannot say whether Go or a native build would overflow.
+let DepthBound = 24000
+
+// touched for SPIKE: depthRefused is the run refused past DepthBound.
+func depthRefused() string {
+	"interp: call depth \(DepthBound) passes the interpreter's bound (it recurses on the host's stack)"
+}
+
+// touched for SPIKE: RecursionPastTheBoundIsRefused: down(n) =
+// down(n+1) + 1, which never ends, is refused at DepthBound by the plain
+// and by the counted interpreter alike, never ended by the host's stack.
+law RecursionPastTheBoundIsRefused() {
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let down = mir.NewFunc("down", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		ins(mir.OBin, 2, 0, 1, mir.BAdd, 0, []int{}),
+		ins(mir.OCall, 3, 0, -1, -1, 0, []int{2}),
+		ins(mir.OBin, 3, 3, 1, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OCall, 1, 0, -1, -1, 0, []int{0}),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 100000000)
+	let plain = Call(&m, 1, []V{IntV(1)})
+	let (counted, _, _) = CallCheckedHost(p, 1, []V{IntV(1)}, 100000000, []HostFile{})
+	plain.Kind == RDefect && plain.Msg == depthRefused() && counted.Kind == RDefect && counted.Msg == depthRefused()
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -116,9 +155,14 @@ func boolV(b bool) V { IntV(if b { 1 } else { 0 }) }
 func Call(m mut Machine, fi int, args []V) Result {
 	// touched for MIR (POLY, captured frame slots): the frame's pinned
 	// slots end with it.
+	if m.depth >= DepthBound {
+		return defect(depthRefused()) // touched for SPIKE
+	}
+	m.depth = m.depth + 1 // touched for SPIKE
 	let mark = m.slots.Len()
 	let em = m.exitFrames.Len()
 	let mut r = callFrame(m, fi, args)
+	m.depth = m.depth - 1 // touched for SPIKE
 	if r.Kind == RDefect {
 		r = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end
 	}

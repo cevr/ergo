@@ -12,7 +12,9 @@ SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_aren
 # routines the compiler may call.
 FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
-# ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
+# ergo_std_test.c, run hosted under ASan and UBSan and freestanding, linked
+# with MAP_SRCS and REF_SRCS: a std defect ends through ergo_task.c's
+# ergo_exit_defect.
 STD_SRCS = ergo_std.c
 # Type descriptors, maps and slices of any element type (NB2-RT), over std's
 # growth rule; their laws are ergo_map_test.c (make test-map).
@@ -41,7 +43,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
 
 all: libergort.a
 
@@ -51,7 +53,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -181,6 +183,14 @@ test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 
+# Main's stack (NB2-MAIN-STACK): the reserve's size and the margin below
+# its limit, under no address-space limit and under 64 MiB.
+test-stack: $(SRCS) ergo_stack.c ergo_stack_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(SRCS) ergo_stack.c ergo_stack_test.c -o ergo_stack_test_bin
+	./ergo_stack_test_bin
+	prlimit --as=67108864 ./ergo_stack_test_bin
+	rm -f ergo_stack_test_bin
+
 test-sched-free: $(FREE_SCHED_SRCS) sched_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) sched_test.c -o sched_test_free_bin
 	$(BOUND) ./sched_test_free_bin
@@ -253,7 +263,7 @@ ARM64_TESTS ?= sched actor
 test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_start.c free_test_libc.c
 	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o rt_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./rt_test_a64_bin --layout
-	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
+	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./std_test_a64_bin
 	rm -f std_test_a64_bin ergo_profile_test.*
 	for t in $(ARM64_TESTS); do \
@@ -284,4 +294,4 @@ host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 
 clean:
 	rm -f host_test_bin host_test_asan_bin host_sched_test_bin
-	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin
+	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

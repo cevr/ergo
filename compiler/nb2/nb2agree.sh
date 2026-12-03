@@ -40,10 +40,16 @@ done <"$list"
 "$out/nb2" corpus -o "$out/corpus" -std "$root/std" "$@"
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
+# A run past its stack's limit agrees by its exit status and the line
+# "fatal error: stack overflow" (with its standard output): the line
+# before it names the oracle's own limit (Go's 1000000000 bytes) and the
+# goroutine trace after it is the oracle's detail (NB2-MAIN-STACK).
 observation() {
 	first=$(head -n 1 "$4")
 	stdout=$(cat "$3")
-	if [ "$1" = main ]; then
+	if [ "$2" = 2 ] && grep -qx 'fatal error: stack overflow' "$4"; then
+		echo "stack overflow|$stdout"
+	elif [ "$1" = main ]; then
 		echo "exit $2 $first|$stdout"
 	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
 		echo "defect"

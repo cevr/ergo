@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"strings"
 	"sync/atomic"
 
 	"github.com/cevr/ergo/runtime/rt"
@@ -25,9 +26,24 @@ func (d *SourceDefect) String() string {
 		return "die"
 	}
 	if d.At == "" {
-		return "die: " + rt.Text(d.Payload)
+		return "die: " + dieText(d.Payload)
 	}
-	return "die at " + d.At + ": " + rt.Text(d.Payload)
+	return "die at " + d.At + ": " + dieText(d.Payload)
+}
+
+// dieText is a die payload's text, rt.Text's, except where rt.Text writes
+// Go's panic text of a value with no text of its own (a record or a union
+// when the program links no fmt): there it is the type in parentheses,
+// "(main.Stop)", without the interface's data word, an address that
+// differs from run to run. A program that links fmt keeps fmt's text of
+// the value, "{…}".
+func dieText(p any) string {
+	s := rt.Text(p)
+	head := "(" + rt.TypeString(p) + ") 0x"
+	if p != nil && strings.HasPrefix(s, head) {
+		return head[:len(head)-3]
+	}
+	return s
 }
 
 // DieAt constructs the SourceDefect raised by `die <expr>` at source position

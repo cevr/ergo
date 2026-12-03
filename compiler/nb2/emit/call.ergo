@@ -219,9 +219,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	}
 	let back = area + bufBytes(s)
 	let total = back + wb
-	if total > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	subArea(*c, e, total)
 	let t = scratch(*c, 0)
 	for i, x in ins.Xs {
 		if slots[i].Stack >= 0 {
@@ -451,6 +449,7 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
 	let mut a = objfmt.NewAmd64Asm()
 	let r = c.regs
+	stackGuard(c, &a, 16+16+helperArea)
 	objfmt.Open(&a, shape)
 	let done = a.Label()
 	a.Load(r.args[1], r.args[0], cloDesc, 8, false)
@@ -567,6 +566,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let sp = stackOf(*e)
 	let t = scratch(*c, 0)
 	let q = scratch(*c, 1)
+	stackGuard(c, e, 16+frame+outArea+bufBytes(s)+spillBytes)
 	objfmt.Open(e, shape)
 	e.Store(c.regs.args[0], fr, -8, 8)
 	for i, p in own {
@@ -585,9 +585,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 		e.Call(rtSym(c, "ergo_desc_dup"))
 	}
 	let total = outArea + bufBytes(s)
-	if total > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	subArea(*c, e, total)
 	// Each of fi's parameters j comes from capture j (j < n) or the
 	// thunk's own parameter j-n: base register and offset of its bytes.
 	for j, p in all {
@@ -653,14 +651,13 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let sp = stackOf(*e)
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
+	let total = area + bufBytes(s)
+	stackGuard(c, e, 16+48+total+spillBytes)
 	objfmt.Open(e, shape)
 	e.Store(c.regs.args[0], fr, -8, 8)
 	e.Store(c.regs.args[1], fr, -16, 8)
 	e.Store(c.regs.args[2], fr, -24, 8)
-	let total = area + bufBytes(s)
-	if total > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	subArea(*c, e, total)
 	if own {
 		let size = tab.Types[pts[0]].Size
 		e.Load(p, fr, -16, 8, false)
@@ -863,11 +860,10 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 	let fr = c.regs.frame
 	let sp = stackOf(a)
 	let t = scratch(*c, 0)
-	objfmt.Open(&a, shape)
 	let total = area + bufBytes(s)
-	if total > 0 {
-		a.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	stackGuard(c, &a, 16+16+total+spillBytes)
+	objfmt.Open(&a, shape)
+	subArea(*c, &a, total)
 	let mut off = 0
 	for off < area {
 		a.Load(t, fr, 16+off, 8, false)

@@ -509,6 +509,7 @@ func tdEmitHashFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
+	stackGuard(c, &a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)
@@ -621,6 +622,7 @@ func tdEmitEqFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let retFalse = a.Label()
+	stackGuard(c, &a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)

@@ -359,6 +359,8 @@ type rcHeap {
 	exits      []rv,
 	exitTys    []int,
 	exitFrames []int,
+	// touched for SPIKE: the calls nested now (DepthBound).
+	depth int,
 }
 
 type rcResult {
@@ -394,7 +396,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, depth: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1388,9 +1390,14 @@ func narrowRC(t mir.Table, ty int, v rv) rv {
 func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 	// touched for MIR (POLY, captured frame slots): the frame owns its
 	// pinned slots and drops what they hold at its exit.
+	if h.depth >= DepthBound {
+		return rcDefect(depthRefused()) // touched for SPIKE: a run past the bound ends; its leak check is a defect's (none)
+	}
+	h.depth = h.depth + 1 // touched for SPIKE
 	let mark = h.slots.Len()
 	let em = h.exitFrames.Len()
 	let mut r = callRCFrame(h, fi, args)
+	h.depth = h.depth - 1 // touched for SPIKE
 	if r.kind == RDefect {
 		r = unwindExitsRC(h, em, r) // touched for MIR (CALL): exit actions run before the slots end
 	}

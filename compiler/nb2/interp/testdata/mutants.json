@@ -354,6 +354,30 @@
       ]
     },
     {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]},
+    {
+      "name": "interp-depth-bound-unchecked",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "Call",
+      "from": "\tif m.depth >= DepthBound {\n",
+      "to": "\tif false {\n",
+      "rule": "The interpreter refuses a run past DepthBound calls deep, before the host's stack ends the process.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    },
+    {
+      "name": "interp-counted-depth-uncounted",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "\th.depth = h.depth + 1 // touched for SPIKE\n",
+      "to": "\th.depth = h.depth // touched for SPIKE\n",
+      "rule": "The counted interpreter counts call depth as the plain one does and refuses past DepthBound.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    },
     {"name":"interp-timeline-wait-returns","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineIdle","from":"\t\tif args[1].N > 0 {\n","to":"\t\tif args[1].N > 1000000000000000000 {\n","rule":"Wait(d > 0) on a Manual is the interim would-park defect on the single-task runtime, never a return: a sleeper that wakes with no Advance is a wrong answer. The law ManualOnOneTask waits with d > 0 and wants the defect.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},
     {"name":"interp-timeline-advance-still","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tnow + d\n","to":"\tnow\n","rule":"Advance(d) moves a Manual's time by d: nb2agree's manualadvance prints the elapsed sums.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},
     {"name":"interp-timeline-advance-backwards","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tif d < 0 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","to":"\tif d < -1 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","rule":"A negative Advance is the Go route's defect: nb2agree's manualbackwards advances by -argc (-1) and gives a value under this mutant.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},

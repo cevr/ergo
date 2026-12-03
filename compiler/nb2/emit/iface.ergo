@@ -164,9 +164,7 @@ func emitIfaceCallWithFail[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceL
 	ifaceCheckNonNil(c, e, fnReg)
 	let sp = stackOf(*e)
 	let total = area + bufBytes(s)
-	if total > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	subArea(*c, e, total)
 	for i, x in args {
 		if slots[i].Stack >= 0 {
 			let size = typeOf(*c, x).Size
@@ -373,6 +371,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	let sp = stackOf(a)
 	let t = scratch(*c, 0)
 	let q = scratch(*c, 1)
+	stackGuard(c, &a, 16+frame+outArea+bufBytes(sCallee)+spillBytes)
 	objfmt.Open(&a, shape)
 	a.Store(c.regs.args[0], fr, -8, 8)
 	for i, p in own {
@@ -389,9 +388,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		a.Call(rtSym(c, "ergo_desc_dup"))
 	}
 	let total = outArea + bufBytes(sCallee)
-	if total > 0 {
-		a.ArithImm(objfmt.ArithSub, sp, total)
-	}
+	subArea(*c, &a, total)
 	for j, p in all {
 		let size = tab.Types[p].Size
 		if size == 0 {

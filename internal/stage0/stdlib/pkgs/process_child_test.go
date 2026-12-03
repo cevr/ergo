@@ -202,7 +202,7 @@ func reportsMatch(got process.Report, want process.Report) bool {
 				if gc.Reason == wc.Reason {
 					return true
 				}
-				return strings.HasPrefix(gc.Reason, "die at ") && strings.Contains(gc.Reason, "ScriptedFault) 0x") && strings.Contains(wc.Reason, "ScriptedFault) 0x")
+				return strings.HasPrefix(gc.Reason, "die at ") && strings.HasSuffix(gc.Reason, strings.Slice(wc.Reason, strings.Index(wc.Reason, ": "), wc.Reason.Len()))
 			}
 			strings.HasPrefix(gc.Reason, "die at ") && (strings.HasSuffix(gc.Reason, ": {" + wc.Reason + "}") || strings.HasSuffix(gc.Reason, "[" + wc.Reason + "]}") || strings.Contains(gc.Reason, "ScriptedFault) 0x"))
 		case _:
