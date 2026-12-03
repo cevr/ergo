@@ -102,6 +102,33 @@ func timelineIdle(name string, args []V) int fails Defect {
 	fail Defect{Msg: "nb2 interp: no timeline operation \(name)"}
 }
 
+// ManualOnOneTask: a timeline on the single-task runtime, as std/time's
+// Manual promises it where no task parks: a Wait of zero or less returns,
+// one above zero is the would-park defect, never a return; two Advances
+// through two copies of the handle move the one time by their sum; a
+// negative Advance is a defect and moves nothing; Sleepers stays 0.
+law ManualOnOneTask(a int32, b int32, w int32) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let x = if int(a) < 0 { -int(a) } else { int(a) }
+	let y = if int(b) < 0 { -int(b) } else { int(b) }
+	let h = timelineExtern(&m, "ergo_timeline_new", []V{IntV(0), IntV(0)}) catch { case Defect: return false }
+	let copy = h
+	let waited = timelineExtern(&m, "ergo_timeline_wait", []V{h, IntV(int(w))}) catch {
+	case Defect as d:
+		if int(w) <= 0 || d.Msg != wouldPark("Wait on a time.Manual") {
+			return false
+		}
+		IntV(-5)
+	}
+	let _ = timelineExtern(&m, "ergo_timeline_advance", []V{h, IntV(x)}) catch { case Defect: return false }
+	let _ = timelineExtern(&m, "ergo_timeline_advance", []V{copy, IntV(y)}) catch { case Defect: return false }
+	let backwards = timelineExtern(&m, "ergo_timeline_advance", []V{h, IntV(-1 - x)}) catch { case Defect: IntV(-7) }
+	let r = timelineExtern(&m, "ergo_timeline_read", []V{h}) catch { case Defect: return false }
+	let n = timelineExtern(&m, "ergo_timeline_sleepers", []V{copy}) catch { case Defect: return false }
+	(int(w) > 0) == (waited.N == -5) && r.Xs[2].N == x+y && backwards.N == -7 && n.N == 0
+}
+
 law TimelineReadsItsStart(sec int32, nsec int32) {
 	let n = int(nsec) % 1000000000
 	let s = timelineStart(int(sec), if n < 0 { -n } else { n })
