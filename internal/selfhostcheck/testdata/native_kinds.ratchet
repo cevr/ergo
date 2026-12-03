@@ -39,7 +39,7 @@ nb2 append refused
 nb2 arith lowers
 nb2 bytes refused
 nb2 closure refused
-nb2 context refused
+nb2 context lowers
 nb2 control lowers
 nb2 env refused
 nb2 escape refused
