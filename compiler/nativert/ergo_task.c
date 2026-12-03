@@ -40,9 +40,7 @@ static void task_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
 }
 
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
-    ergo_stdout_flush();
-    (void)ergo_write(2, text, n);
-    ergo_sys_exit(2);
+    ergo_exit_defect(text, n);
 }
 
 #define TASK_DEFECT(lit) task_defect((const uint8_t *)(lit), (int64_t)(sizeof(lit) - 1u))
@@ -266,4 +264,99 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
     ergo_free(buf);
     *(ErgoSlice *)((uint8_t *)out + s_off) = acc;
     *(int64_t *)out = 0;
+}
+/* scope.OnExit (touched for CALL). The exit stack holds the live frames'
+   actions, innermost last; a NULL entry opens a frame's segment. An action
+   is a counted closure the stack holds one reference to. Each is taken off
+   before it runs, so a defect inside one (which unwinds) runs the others
+   once. The stack's block is freed when it empties: a program that ends
+   leaves no live block. */
+static void **exit_stack;
+static uint64_t exit_len;
+static uint64_t exit_cap;
+
+static void exit_push(void *p) {
+    if (exit_len == exit_cap) {
+        uint64_t cap = exit_cap == 0u ? 8u : exit_cap * 2u;
+        void **next = (void **)ergo_alloc((size_t)(cap * sizeof(void *)));
+        for (uint64_t i = 0; i < exit_len; i++) {
+            next[i] = exit_stack[i];
+        }
+        if (exit_stack != NULL) {
+            ergo_free(exit_stack);
+        }
+        exit_stack = next;
+        exit_cap = cap;
+    }
+    exit_stack[exit_len++] = p;
+}
+
+static void exit_settle(void) {
+    if (exit_len == 0u && exit_stack != NULL) {
+        ergo_free(exit_stack);
+        exit_stack = NULL;
+        exit_cap = 0u;
+    }
+}
+
+static int exit_in_action;
+
+static void exit_run(void *a) {
+    uint8_t out[16];
+    exit_in_action++;
+    (void)ergo_call_closure(a, NULL, out);
+    exit_in_action--;
+    ergo_closure_drop(a);
+}
+
+void ergo_exit_enter(void) { exit_push(NULL); }
+
+void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }
+
+void ergo_exit_leave(void) {
+    while (exit_len > 0u) {
+        void *a = exit_stack[--exit_len];
+        if (a == NULL) {
+            break;
+        }
+        exit_run(a);
+    }
+    exit_settle();
+}
+
+static int exit_unwinding;
+static const uint8_t *exit_first;
+static int64_t exit_first_n;
+static int exit_first_in_action;
+
+int ergo_exit_unwinding(void) { return exit_unwinding; }
+
+_Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
+    if (!exit_unwinding) {
+        exit_unwinding = 1;
+        exit_first = text;
+        exit_first_n = n;
+        exit_first_in_action = exit_in_action > 0;
+    }
+    ergo_exit_unwind();
+    ergo_stdout_flush();
+    if (exit_first_in_action && exit_first_n > 0 && exit_first[exit_first_n - 1] == '\n') {
+        /* The Go route's report of a defect an exit action raised. */
+        static const char in_action[] = " (in an exit action)\n";
+        (void)ergo_write(2, exit_first, exit_first_n - 1);
+        (void)ergo_write(2, (const uint8_t *)in_action, (int64_t)(sizeof(in_action) - 1u));
+    } else {
+        (void)ergo_write(2, exit_first, exit_first_n);
+    }
+    ergo_sys_exit(2);
+}
+
+void ergo_exit_unwind(void) {
+    while (exit_len > 0u) {
+        void *a = exit_stack[--exit_len];
+        if (a != NULL) {
+            exit_run(a);
+        }
+    }
+    exit_settle();
 }

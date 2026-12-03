@@ -310,6 +310,10 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 		let c = try exprTo(pb, fb, x, mir.TBool)
 		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
 		label(fb, bad)
+		// touched for CALL: the report goes through the runtime's assert
+		// failure too, which ends the run as the Go route's panic of the
+		// assertion ("panic: " and the report).
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{constStr(pb, fb, head)}, S: "ergo_assert_failed"})
 		emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 	}
 	label(fb, ok)

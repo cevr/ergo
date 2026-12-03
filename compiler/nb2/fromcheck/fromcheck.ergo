@@ -234,7 +234,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	try drain(&pb)
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
 // ProgramOn lowers entry in root reusing pb's cached package typings, sides,
