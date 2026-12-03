@@ -406,7 +406,9 @@ fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Files.LstatDirIsStatDir	TestFSMemoryAgreesWithHost
 fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
 fs HostBodiesAgreeWithGo	none
+fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
+fs MapTextSizesItsText	none
 fs Owns.OwnershipAgreesWithEntry	none
 fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
@@ -1482,6 +1484,7 @@ utf8 EncodeAgreesWithGo	none
 strings WordSearchAgreesWithGo	none
 strings PoolBodiesAgree	none
 slices CopyBodiesAgree	none
+slices ReverseAgreesWithGo	none
 math PureElementaryAgreesWithGo	none
 math ElementaryIsWithinAnUlpOfTheReference	none
 math ElementaryIsMonotonic	none
