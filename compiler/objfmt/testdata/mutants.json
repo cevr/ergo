@@ -206,8 +206,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/amd64.ergo",
       "decl": "FinishAmd64",
-      "from": "\t\ta.Code.Put32(pc, uint32(target-(pc+4)))\n",
-      "to": "\t\ta.Code.Put32(pc, uint32(target-pc))\n",
+      "from": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-(pc+4))))\n",
+      "to": "\t\ta.Code.Put32(pc, bits.Unsigned32(int32(target-pc)))\n",
       "rule": "FinishAmd64 must patch 32-bit branch displacements relative to pc + 4.",
       "killers": ["compiler/objfmt:Amd64UndefinedLabelAndEncodingExact", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
     },

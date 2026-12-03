@@ -814,8 +814,8 @@
       "origin": "wf10 NB2-EMIT-CORE r1",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "FuncKey",
-      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))",
-      "to": "\t\th = keyInt(keyInt(h, ins.C), int(floatBits(ins.F, 11, 52)))",
+      "from": "\t\th = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(bits.Signed64(floatBits(ins.F, 11, 52))))",
+      "to": "\t\th = keyInt(keyInt(h, ins.C), int(bits.Signed64(floatBits(ins.F, 11, 52))))",
       "rule": "Every field of an instruction is in the key: a changed constant changes it.",
       "killers": [
         "compiler/nb2/emit:law:FuncKeyIsByMeaning"
