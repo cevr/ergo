@@ -4,7 +4,6 @@ package v1
 
 import (
 	"bytes"
-	"encoding/binary"
 	"io/fs"
 	"path/filepath"
 	"runtime"
@@ -91,7 +90,7 @@ func scanDirLinux(path string, scratch *FSDirScratch, forceFstatat bool) ([]FSDi
 			if off+linuxDirentNameOffset >= n {
 				return nil, fsErr(path, &fs.PathError{Op: "readdirent", Path: path, Err: syscall.EINVAL})
 			}
-			reclen := int(binary.LittleEndian.Uint16(buf[off+16 : off+18]))
+			reclen := int(le16(buf[off+16 : off+18]))
 			if reclen <= linuxDirentNameOffset || off+reclen > n {
 				return nil, fsErr(path, &fs.PathError{Op: "readdirent", Path: path, Err: syscall.EINVAL})
 			}

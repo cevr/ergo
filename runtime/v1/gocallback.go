@@ -2,7 +2,6 @@ package v1
 
 import (
 	"errors"
-	"sync"
 
 	"github.com/cevr/ergo/runtime/rt"
 )
@@ -26,7 +25,13 @@ func GoHanded() { rt.Spread() }
 // tables (owner q36).
 // Every callback parameter of a listed function has the same clause.
 // Values are per-function source reasons; an empty reason grants no trust.
-var GoSyncCallbacks = sync.OnceValue(func() map[string]string {
+var GoSyncCallbacks = goSyncCallbacks
+
+var goSyncCallbacksCell lazy[map[string]string]
+
+func goSyncCallbacks() map[string]string { return goSyncCallbacksCell.get(goSyncCallbacksTable) }
+
+func goSyncCallbacksTable() map[string]string {
 	return map[string]string{
 		"bytes.ContainsFunc":                 "bytes/bytes.go: calls IndexFunc synchronously; no callback is stored",
 		"bytes.FieldsFunc":                   "bytes/bytes.go: invokes f in its field-scanning loop; stores only byte spans",
@@ -81,7 +86,7 @@ var GoSyncCallbacks = sync.OnceValue(func() map[string]string {
 		"log/slog.Record.Attrs":              "log/slog/record.go: invokes f over the record's attributes and stores no callback",
 		"sync.Once.Do":                       "sync/once.go: doSlow runs f synchronously under the lock and retains only the done flag",
 	}
-})
+}
 
 // GoTunnel carries an Ergo failure through Go code: the error a callback
 // returns to Go when its failure is not a go.Error. The Go function that

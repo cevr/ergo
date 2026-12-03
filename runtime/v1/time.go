@@ -227,8 +227,11 @@ func (c *AlarmClock) AfterSettled(d time.Duration, f func()) Alarm {
 
 // hostAlarms is the host's AlarmClock: the monotonic clock, and
 // time.AfterFunc.
-var hostAlarms = NewAlarmClock(func() time.Duration { return time.Since(hostStart) },
-	func(d time.Duration, f func()) Alarm { return time.AfterFunc(d, f) })
+var hostAlarms = &AlarmClock{now: hostAlarmNow, arm: hostAlarmArm}
+
+func hostAlarmNow() time.Duration { return time.Since(hostStart) }
+
+func hostAlarmArm(d time.Duration, f func()) Alarm { return time.AfterFunc(d, f) }
 
 // HostAlarms is LiveScheduler's Alarms: the host's timers, as
 // time.AfterFunc arms them.
