@@ -1332,3 +1332,36 @@ law MutParameterUsesAreGos(n int) {
 	}
 	got == "11:S104 mut []int has no field or method Len\n13:S108 an index does not see through a pointer: write (*p)[i]\n15:S104 mut string has no field or method Size\n17:S104 mut Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Len(…)\n17:S108 an index does not see through a pointer: write (*p)[i]\n21:S104 Ints has no field or method Len; the prelude function Len is on []int exactly; a defined type reaches it after assignment: let raw2 []int = xs; then raw2.Len(…)\n"
 }
+
+// ConstantShiftsTakeTheExpectedType: a shift of a constant integer by a
+// non-constant count, in an operation with an expected type, has that
+// type, as in the Go checker (0-(1<<(int(w)-1)) compared with an int64 in
+// compiler/eval convFault); its other operand then matches.
+law ConstantShiftsTakeTheExpectedType(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"func f(s int64, w uint8) bool { s >= 0-(1<<(int(w)-1)) + \(n % 7) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	r.Diagnostics.Len() == 0
+}
