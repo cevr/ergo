@@ -426,7 +426,7 @@ func decideReportSession(state State, c ReportSession, at string) []Event fails 
 }
 
 // SessionReport executes ReportSession and returns the session row the report merged into.
-func SessionReport(s Service, req SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func SessionReport(s Service, req SessionReportInput) Session fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let cmd = ReportSession{
 		Session: req.Session,
 		Rev:     req.Rev,
@@ -447,7 +447,7 @@ func SessionReport(s Service, req SessionReportInput) Session fails NotFound | A
 		Head:    json.OptionOf[string](req.Head),
 		Harness: json.OptionOf[string](req.Harness),
 	}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {
 		match ev {
 		case SessionReported as e:

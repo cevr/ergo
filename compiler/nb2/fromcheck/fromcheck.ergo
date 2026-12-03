@@ -88,6 +88,11 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// opsOf is capOps of each capability key read so far.
+	opsOf Map[string, []expr.Field],
+	// wired is the failures wired[A] stands for, by A's type key
+	// (recordWired).
+	wired Map[string, []int],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -153,6 +158,11 @@ type Fb {
 	refs  Map[int, int],
 	pins  Map[int, bool],
 	stays Map[int, bool],
+	// muts is the function's mut parameters (their locals), and mutSlots
+	// those a staying frame shares: each parameter's local to the ref of
+	// its slot, read back into the parameter at each exit (shareParam).
+	muts     Map[int, bool],
+	mutSlots Map[int, int],
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -200,7 +210,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -303,6 +313,9 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
 		let l = newLocal(&fb, t)
+		if store.KindOfType(s, ops[i]) == store.KPointer {
+			fb.muts = fb.muts.Put(l, true)
+		}
 		if i < f.Names.Len() {
 			match dense.Unpack(f.Names[i]) {
 			case option.Some as nm:
@@ -322,6 +335,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		return try externFunc(pb, pkg, fn, targs)
 	}
 	try lowerBody(pb, &fb, body)
+	mutsBack(&fb)
 	let mut muts = []bool{}
 	for i in 0..fb.params {
 		muts = muts.Append(i < n && store.KindOfType(s, ops[i]) == store.KPointer)
@@ -373,7 +387,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}}
+	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
 }
 
 func newLocal(fb mut Fb, t int) int {

@@ -357,6 +357,15 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, l.Repo, option.GetOr(l.Run, "global"), "lane-reported", l.Unit, "\(l.Key.Host):\(l.Key.Path) \(l.Branch) at \(l.Head)", l.ReportedBy, l.ReportedAt)}
 	case LaneWasLanded as e:
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "lane-landed", option.None, "\(e.Key.Host):\(e.Key.Path) at \(e.Head) on main in \(e.Commit)", "ledger", e.At)}
+	case ProjectWasSet as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Project.Key, "global", "project-set", option.None, "project \(e.Project.Key): \(e.Project.Remote)", "ledger", "")}
+	case ProjectRowsPlaced as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Repo, "global", "project-rows-placed", option.None, "\(e.Queue.Len()) queue, \(e.Questions.Len()) questions, \(e.Reviews.Len()) reviews, \(e.Closes.Len()) closes placed in \(e.Repo)", "ledger", "")}
+	case DocumentWasPut as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, e.Key.Repo, e.Key.Run, "document-put", if e.Key.Unit == "" { option.None } else { option.Some[string]{e.Key.Unit} }, "\(e.Key.Name) r\(e.Revision.Revision) (\(e.Revision.Bytes) bytes)", e.Revision.Author, e.Revision.At)}
+	case QueuedHeadWasSet as e:
+		let h = e.Head
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, h.Key.Repo, h.Run, "head-"+HeadStateName(h.State), option.None, "\(h.Key.Head) \(h.Branch): \(h.What)", h.By, h.At)}
 	case StartRecorded as e:
 		let st = e.Start
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "start-recorded", option.None, "\(st.CallID) \(StartOutcomeName(st.Outcome))", st.RecordedBy, st.At)}

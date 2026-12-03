@@ -2,6 +2,7 @@
 
 import exec
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import option
 import strings
 
 // Git runs git through a Runner.
@@ -58,4 +59,19 @@ func Contains(g Git, checkout string, branch string, head string) orchestrate.Co
 		}
 	}
 	orchestrate.Equivalent{tip}
+}
+
+// Remote reads remote.origin.url: status 1 is no origin remote (or no checkout), any other non-zero status a failure.
+func Remote(g Git, checkout string) option.Option[string] fails orchestrate.GitFailed {
+	let args = []string{"config", "--get", "remote.origin.url"}
+	let r = try reads(g, checkout, args)
+	match r.Status {
+	case 0:
+		let url = strings.TrimSpace(r.Stdout)
+		if url == "" { option.None } else { option.Some[string]{url} }
+	case 1:
+		option.None
+	case _:
+		failed(checkout, args, r)
+	}
 }

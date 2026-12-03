@@ -562,19 +562,25 @@ type wsOrderState {
 
 func visitWorkspaceDFS(ws Workspace, id uint32, st mut wsOrderState) {
 	st.marks[int(id)] = VisitActive
+	let mut tos = []uint32{}
 	for i in 0..ws.Edges.From.Len() {
 		if ws.Edges.From[i] == id {
-			let to = ws.Edges.To[i]
-			if st.marks[int(to)] == VisitUnseen {
-				visitWorkspaceDFS(ws, to, st)
-			}
+			tos = tos.Append(ws.Edges.To[i])
+		}
+	}
+	for to in slices.Sort(tos) {
+		if st.marks[int(to)] == VisitUnseen {
+			visitWorkspaceDFS(ws, to, st)
 		}
 	}
 	st.marks[int(id)] = VisitDone
 	st.order = st.order.Append(id)
 }
 
-// WorkspaceOrder returns workspace member IDs in dependency-first DFS post-order.
+// WorkspaceOrder returns workspace member IDs in dependency-first DFS
+// post-order, visiting members and each member's dependencies in member
+// order, so the order does not follow the line order of a go.mod's
+// replace directives.
 func WorkspaceOrder(ws Workspace) []uint32 {
 	let n = ws.Members.Rel.Len()
 	let mut st = wsOrderState{marks: []uint8{}, order: []uint32{}}

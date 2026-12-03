@@ -1,5 +1,6 @@
 import api
 import embed
+import github.com/cevr/ergo/modules/orchestrate/memory
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratecli
 import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
@@ -236,6 +237,19 @@ func scenario() [][]string {
 		[]string{"lane-list", "--repo", "ergo"},
 		[]string{"leftover"},
 		[]string{"dock", "--repo", "ergo"},
+		[]string{"project-set", "--command-id", "c40", "--actor", "root", "--key", "ergo", "--host", "box", "--path", "/w/ergo"},
+		[]string{"project-list"},
+		[]string{"project-resolve"},
+		[]string{"doc-put", "--command-id", "c41", "--actor", "root", "--run", "pin", "--unit", "u1", "--name", "spec.md", "--body", "# u1"},
+		[]string{"doc-get", "--run", "pin", "--unit", "u1", "--name", "spec.md"},
+		[]string{"doc-list", "--all-projects"},
+		[]string{"land-queue-add", "--command-id", "c42", "--actor", "root", "--run", "pin", "--branch", "u4", "--head", "h4", "--what", "u4", "--checks", "gate"},
+		[]string{"landing-begin", "--command-id", "c43", "--actor", "lander", "--repo", "ergo", "--run", "pin", "--expected-head", "h1", "--lifetime-seconds", "600", "--heads-json", "[\"h4\"]", "--landing-number", "3"},
+		[]string{"land-queue-set", "--command-id", "c44", "--actor", "lander", "--head", "h4", "--state", "failed", "--why", "gate red"},
+		[]string{"land-queue-list", "--state", "failed"},
+		[]string{"queue-list", "--all-projects"},
+		[]string{"question-list", "--all-projects"},
+		[]string{"leftover", "--all-projects"},
 	}
 }
 
@@ -244,10 +258,18 @@ func outLines() []string needs go.Foreign {
 	case orchestrate.StoreFailed as e:
 		return []string{"out store-failed " + e.Reason}
 	}
-	let service = orchestrate.NewService(store, time.NewManual(1764145200))
+	let service = memory.Projected(orchestrate.NewService(store, time.NewManual(1764145200)), memory.NewGit(), "ergo")
 	let mut out = []string{}
-	for args in scenario() {
-		let o = with context { orchestrate.Api: service } {
+	for step in scenario() {
+		let all = slices.Contains(step, "--all-projects")
+		let mut args = []string{}
+		for a in step {
+			if a != "--all-projects" {
+				args = args.Append(a)
+			}
+		}
+		let scoped = if all { orchestrate.WithAllProjects(service) } else { service }
+		let o = with context { orchestrate.Api: scoped } {
 			orchestratecli.Run(api.JSONFirst(args.Append("--json")), orchestratecli.Defaults())
 		}
 		if o.Code != 0 {
