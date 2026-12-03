@@ -41,8 +41,7 @@ var emitCopyKept = map[[2]string]string{
 // of another package. The root is nb2's main read with an overlay that
 // calls emit's entries alone, so the lowering covers what they reach.
 //
-// Mutant (EMIT-CTX-BORROW): ectx-rccheck-by-value, rcCheckLocal back to
-// a by-value Ctx read at its callers.
+// Mutant (compiler/nb2/emit mutants.json): ectx-emitbin-by-value.
 func TestNb2EmitCopiesNoContext(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", "compiler", "nb2", "cmd", "nb2"))
 	if err != nil {
