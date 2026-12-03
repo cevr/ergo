@@ -1176,12 +1176,14 @@ time DateRoundTrip	TestStdTimeLawsRun
 time DivideInvertsTimes	none
 time DurationISORoundTrips	none
 time DurationTextRoundTrips	none
+time FormatAgreesWithGo	none
 time FormatParseRoundTrip	TestStdTimeLawsRun
 time HostClocksMoveForward	none
 time IntervalContainsStart	TestStdTimeLawsRun
 time ManualStartsAtItsSeconds	none
 time MonthOfInvertsNumber	TestStdTimeLawsRun
 time OverlapsIffIntersect	TestStdTimeLawsRun
+time ParseAgreesWithGo	none
 time RoundAndTruncateAgreeWithGo	none
 time RoundIsNearest	TestStdTimeLawsRun
 time SleepOfNoTimeReturns	none

@@ -156,6 +156,9 @@ github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
 github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
 github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
+github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
+github.com/cevr/ergo/runtime/v1.TimeParse	time	parseBody
+github.com/cevr/ergo/runtime/v1.TimeAppendUTC	time	appendUTCBody
 github.com/cevr/ergo/runtime/v1.IORead	io	readBody
 github.com/cevr/ergo/runtime/v1.IOLines	io	linesBody
 strings.Index	c	ergo_std_find_substring	string,string	int

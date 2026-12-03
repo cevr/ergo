@@ -1,0 +1,1117 @@
+// Go's time layouts in Ergo (wf10 NB2-FRONT-POLY r4): Format, Parse and
+// the append form, in UTC, as Go's time/format.go writes and reads them,
+// with the ISO 8601 expanded year runtime/v1's TimeFormat and TimeParse
+// add outside the years 0 to 9999. They are the native route's bodies of
+// format, parse and appendUTC (std/native.externs), held to the Go
+// bindings by FormatAgreesWithGo and ParseAgreesWithGo.
+
+// The std chunks of a layout, Go's stdLongMonth and the rest.
+let stdLongMonth = 1
+let stdMonth = 2
+let stdNumMonth = 3
+let stdZeroMonth = 4
+let stdLongWeekDay = 5
+let stdWeekDay = 6
+let stdDay = 7
+let stdUnderDay = 8
+let stdZeroDay = 9
+let stdUnderYearDay = 10
+let stdZeroYearDay = 11
+let stdHour = 12
+let stdHour12 = 13
+let stdZeroHour12 = 14
+let stdMinute = 15
+let stdZeroMinute = 16
+let stdSecond = 17
+let stdZeroSecond = 18
+let stdLongYear = 19
+let stdYear = 20
+let stdPM = 21
+let stdpm = 22
+let stdTZ = 23
+let stdISO8601TZ = 24
+let stdISO8601SecondsTZ = 25
+let stdISO8601ShortTZ = 26
+let stdISO8601ColonTZ = 27
+let stdISO8601ColonSecondsTZ = 28
+let stdNumTZ = 29
+let stdNumSecondsTz = 30
+let stdNumShortTZ = 31
+let stdNumColonTZ = 32
+let stdNumColonSecondsTZ = 33
+let stdFracSecond0 = 34
+let stdFracSecond9 = 35
+
+// stdChunk is Go's nextStdChunk's answer: the text before the first std
+// chunk, the chunk (0 for none), a fraction's digit count (Go keeps its
+// low 12 bits) and separator, and the text after.
+type stdChunk { prefix string, std int, digits int, sep byte, suffix string }
+
+// found is a chunk with no fraction.
+func found(prefix string, std int, suffix string) stdChunk {
+	stdChunk{prefix: prefix, std: std, digits: 0, sep: byte('.'), suffix: suffix}
+}
+
+// at reports whether s holds lit at i.
+func at(s string, i int, lit string) bool { s.Len() >= i+lit.Len() && s[i:i+lit.Len()] == lit }
+
+// lowerAt reports whether s has a lower-case letter at i.
+func lowerAt(s string, i int) bool { i < s.Len() && s[i] >= byte('a') && s[i] <= byte('z') }
+
+// digitAt reports whether s has a decimal digit at i.
+func digitAt(s string, i int) bool { i < s.Len() && s[i] >= byte('0') && s[i] <= byte('9') }
+
+// std0x is the chunk of "01" to "06" by its second digit.
+func std0x(c byte) int {
+	if c == byte('1') {
+		return stdZeroMonth
+	}
+	if c == byte('2') {
+		return stdZeroDay
+	}
+	if c == byte('3') {
+		return stdZeroHour12
+	}
+	if c == byte('4') {
+		return stdZeroMinute
+	}
+	if c == byte('5') {
+		return stdZeroSecond
+	}
+	stdYear
+}
+
+// zoneChunk is the zone chunk at i of layout after its lead byte lead
+// ('-' or 'Z'), or 0, and its length: Go's longest-first order.
+func zoneChunk(layout string, i int, lead string) (int, int) {
+	let iso = lead == "Z"
+	if at(layout, i, lead+"070000") {
+		return (if iso { stdISO8601SecondsTZ } else { stdNumSecondsTz }, 7)
+	}
+	if at(layout, i, lead+"07:00:00") {
+		return (if iso { stdISO8601ColonSecondsTZ } else { stdNumColonSecondsTZ }, 9)
+	}
+	if at(layout, i, lead+"0700") {
+		return (if iso { stdISO8601TZ } else { stdNumTZ }, 5)
+	}
+	if at(layout, i, lead+"07:00") {
+		return (if iso { stdISO8601ColonTZ } else { stdNumColonTZ }, 6)
+	}
+	if at(layout, i, lead+"07") {
+		return (if iso { stdISO8601ShortTZ } else { stdNumShortTZ }, 3)
+	}
+	(0, 0)
+}
+
+// nextStdChunk is Go's: the first std chunk of layout.
+func nextStdChunk(layout string) stdChunk {
+	let n = layout.Len()
+	let mut i = 0
+	for i < n {
+		let c = layout[i]
+		let pre = layout[0:i]
+		if c == byte('J') {
+			if at(layout, i, "Jan") {
+				if at(layout, i, "January") {
+					return found(pre, stdLongMonth, layout[i+7:n])
+				}
+				if !lowerAt(layout, i+3) {
+					return found(pre, stdMonth, layout[i+3:n])
+				}
+			}
+		} else if c == byte('M') {
+			if at(layout, i, "Mon") {
+				if at(layout, i, "Monday") {
+					return found(pre, stdLongWeekDay, layout[i+6:n])
+				}
+				if !lowerAt(layout, i+3) {
+					return found(pre, stdWeekDay, layout[i+3:n])
+				}
+			}
+			if at(layout, i, "MST") {
+				return found(pre, stdTZ, layout[i+3:n])
+			}
+		} else if c == byte('0') {
+			if n >= i+2 && layout[i+1] >= byte('1') && layout[i+1] <= byte('6') {
+				return found(pre, std0x(layout[i+1]), layout[i+2:n])
+			}
+			if at(layout, i, "002") {
+				return found(pre, stdZeroYearDay, layout[i+3:n])
+			}
+		} else if c == byte('1') {
+			if at(layout, i, "15") {
+				return found(pre, stdHour, layout[i+2:n])
+			}
+			return found(pre, stdNumMonth, layout[i+1:n])
+		} else if c == byte('2') {
+			if at(layout, i, "2006") {
+				return found(pre, stdLongYear, layout[i+4:n])
+			}
+			return found(pre, stdDay, layout[i+1:n])
+		} else if c == byte('_') {
+			if at(layout, i, "_2") {
+				// "_2006" is a literal _ and the year.
+				if at(layout, i, "_2006") {
+					return found(layout[0:i+1], stdLongYear, layout[i+5:n])
+				}
+				return found(pre, stdUnderDay, layout[i+2:n])
+			}
+			if at(layout, i, "__2") {
+				return found(pre, stdUnderYearDay, layout[i+3:n])
+			}
+		} else if c == byte('3') {
+			return found(pre, stdHour12, layout[i+1:n])
+		} else if c == byte('4') {
+			return found(pre, stdMinute, layout[i+1:n])
+		} else if c == byte('5') {
+			return found(pre, stdSecond, layout[i+1:n])
+		} else if c == byte('P') {
+			if at(layout, i, "PM") {
+				return found(pre, stdPM, layout[i+2:n])
+			}
+		} else if c == byte('p') {
+			if at(layout, i, "pm") {
+				return found(pre, stdpm, layout[i+2:n])
+			}
+		} else if c == byte('-') || c == byte('Z') {
+			let (std, w) = zoneChunk(layout, i, if c == byte('-') { "-" } else { "Z" })
+			if std != 0 {
+				return found(pre, std, layout[i+w:n])
+			}
+		} else if c == byte('.') || c == byte(',') {
+			if i+1 < n && (layout[i+1] == byte('0') || layout[i+1] == byte('9')) {
+				let ch = layout[i+1]
+				let mut j = i + 1
+				for j < n && layout[j] == ch {
+					j = j + 1
+				}
+				// The run of digits must end here: only a fraction is all digits.
+				if !digitAt(layout, j) {
+					let code = if ch == byte('9') { stdFracSecond9 } else { stdFracSecond0 }
+					return stdChunk{prefix: pre, std: code, digits: (j - (i + 1)) % 4096, sep: c, suffix: layout[j:n]}
+				}
+			}
+		}
+		i = i + 1
+	}
+	stdChunk{prefix: layout, std: 0, digits: 0, sep: byte('.'), suffix: ""}
+}
+
+let longDayNames = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+let shortDayNames = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+let shortMonthNames = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+let longMonthNames = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+
+let digitText = "0123456789"
+
+// decimal is x in decimal, its digits padded with zeros to width, after a
+// '-' for a negative x: Go's appendInt.
+func decimal(x int64, width int) string {
+	let neg = x < 0
+	let mut u = if neg { uint64(0) - uint64(x) } else { uint64(x) }
+	let mut ds = ""
+	if u == uint64(0) {
+		ds = "0"
+	}
+	for u > uint64(0) {
+		let d = int(u % uint64(10))
+		ds = digitText[d:d+1] + ds
+		u = u / uint64(10)
+	}
+	for ds.Len() < width {
+		ds = "0" + ds
+	}
+	if neg { "-" + ds } else { ds }
+}
+
+// nano is Go's appendNano: the fraction of nanosec a chunk writes.
+func nano(nanosec int64, std int, digits int, sep byte) string {
+	let trim = std == stdFracSecond9
+	if trim && (digits == 0 || nanosec == 0) {
+		return ""
+	}
+	let mut b = (if sep == byte(',') { "," } else { "." }) + decimal(nanosec, 9)
+	if digits < 9 {
+		b = b[0 : b.Len()-9+digits]
+	}
+	if trim {
+		for b.Len() > 0 && b[b.Len()-1] == byte('0') {
+			b = b[0 : b.Len()-1]
+		}
+		if b.Len() > 0 && b[b.Len()-1] == sep {
+			b = b[0 : b.Len()-1]
+		}
+	}
+	b
+}
+
+// The first second of year 0 and of year 10000.
+let year0Sec = int64(-62167219200)
+let year10000Sec = int64(253402300800)
+
+// expandedYear is the year in ISO 8601's expanded form: a sign and at
+// least six digits (runtime/v1's TimeFormat).
+func expandedYear(y int64) string {
+	let d = decimal(if y < 0 { -y } else { y }, 6)
+	if y < 0 { "-" + d } else { "+" + d }
+}
+
+// formatText is Go's AppendFormat of time.Unix(sec, nsec) in UTC by
+// layout. With expanded, a year outside 0 to 9999 is written in the
+// expanded form where layout writes a four-digit year, and a two-digit year
+// is the year's place in its century (runtime/v1's TimeFormat); without
+// it, Go's own text of such a year.
+func formatText(sec int64, nsec int64, layout string, expanded bool) string {
+	let mut s = sec
+	let mut ns = nsec
+	if ns < 0 || ns >= 1000000000 {
+		s = s + ns/1000000000
+		ns = ns % 1000000000
+		if ns < 0 {
+			s = s - 1
+			ns = ns + 1000000000
+		}
+	}
+	let days = floorDiv(s, 86400)
+	let sod = floorMod(s, 86400)
+	let date = civilFromDays(days)
+	let year = date.year
+	let yday = days - daysFromCivil(year, 1, 1) + 1
+	let wd = int(floorMod(days+4, 7))
+	let hour = sod / 3600
+	let minute = sod / 60 % 60
+	let secs = sod % 60
+	let wide = expanded && (s < year0Sec || s >= year10000Sec)
+	let mut out = ""
+	let mut rest = layout
+	for rest != "" {
+		let ch = nextStdChunk(rest)
+		out = out + ch.prefix
+		if ch.std == 0 {
+			break
+		}
+		rest = ch.suffix
+		let std = ch.std
+		if std == stdYear {
+			let y = if wide { floorMod(year, 100) } else if year < 0 { -year % 100 } else { year % 100 }
+			out = out + decimal(y, 2)
+		} else if std == stdLongYear {
+			out = out + if wide { expandedYear(year) } else { decimal(year, 4) }
+		} else if std == stdMonth {
+			out = out + shortMonthNames[int(date.month)-1]
+		} else if std == stdLongMonth {
+			out = out + longMonthNames[int(date.month)-1]
+		} else if std == stdNumMonth {
+			out = out + decimal(date.month, 0)
+		} else if std == stdZeroMonth {
+			out = out + decimal(date.month, 2)
+		} else if std == stdWeekDay {
+			out = out + shortDayNames[wd]
+		} else if std == stdLongWeekDay {
+			out = out + longDayNames[wd]
+		} else if std == stdDay {
+			out = out + decimal(date.day, 0)
+		} else if std == stdUnderDay {
+			out = out + (if date.day < 10 { " " } else { "" }) + decimal(date.day, 0)
+		} else if std == stdZeroDay {
+			out = out + decimal(date.day, 2)
+		} else if std == stdUnderYearDay {
+			out = out + (if yday < 10 { "  " } else if yday < 100 { " " } else { "" }) + decimal(yday, 0)
+		} else if std == stdZeroYearDay {
+			out = out + decimal(yday, 3)
+		} else if std == stdHour {
+			out = out + decimal(hour, 2)
+		} else if std == stdHour12 || std == stdZeroHour12 {
+			// Noon is 12PM, midnight is 12AM.
+			let hr = if hour%12 == 0 { int64(12) } else { hour % 12 }
+			out = out + decimal(hr, if std == stdHour12 { 0 } else { 2 })
+		} else if std == stdMinute {
+			out = out + decimal(minute, 0)
+		} else if std == stdZeroMinute {
+			out = out + decimal(minute, 2)
+		} else if std == stdSecond {
+			out = out + decimal(secs, 0)
+		} else if std == stdZeroSecond {
+			out = out + decimal(secs, 2)
+		} else if std == stdPM {
+			out = out + if hour >= 12 { "PM" } else { "AM" }
+		} else if std == stdpm {
+			out = out + if hour >= 12 { "pm" } else { "am" }
+		} else if std == stdISO8601TZ || std == stdISO8601ColonTZ || std == stdISO8601SecondsTZ || std == stdISO8601ShortTZ || std == stdISO8601ColonSecondsTZ {
+			// The offset is zero: the Z forms write Z.
+			out = out + "Z"
+		} else if std == stdNumTZ {
+			out = out + "+0000"
+		} else if std == stdNumColonTZ {
+			out = out + "+00:00"
+		} else if std == stdNumSecondsTz {
+			out = out + "+000000"
+		} else if std == stdNumShortTZ {
+			out = out + "+00"
+		} else if std == stdNumColonSecondsTZ {
+			out = out + "+00:00:00"
+		} else if std == stdTZ {
+			out = out + "UTC"
+		} else if std == stdFracSecond0 || std == stdFracSecond9 {
+			out = out + nano(ns, std, ch.digits, ch.sep)
+		}
+	}
+	out
+}
+
+// formatBody is format's body on the native route (std/native.externs):
+// runtime/v1's TimeFormat, Go's Format in UTC with the expanded year.
+func formatBody(sec int64, nsec int64, layout string) string { formatText(sec, nsec, layout, true) }
+
+// FormatAgreesWithGo: the native route's bodies write what runtime/v1's
+// TimeFormat and Go's AppendFormat write, for any instant (the expanded
+// year past 0 to 9999 too; the append form in the years Wire gives it) and
+// layouts of every std chunk, alone, run together and among other text.
+law FormatAgreesWithGo(sec int64, nsec int64, s string, pick int, a int, b int, c int, kind uint8) {
+	let layout = layoutOf(s, pick, a, b, c)
+	let k = int(kind) % 3
+	let t = if k == 0 { sec } else if k == 1 { anyYear(sec) } else { within(sec, -100000000000000, 100000000000000) }
+	let u = within(sec, year0Sec, year10000Sec-1)
+	let un = within(nsec, -1000000000, 1999999999)
+	formatBody(t, nsec, layout) == format(t, nsec, layout) && appendUTCBody(s.Bytes(), u, un, layout).Text() == appendUTC(s.Bytes(), u, un, layout).Text()
+}
+
+// layoutTable is Go's layouts and layouts that hold every std chunk.
+let layoutTable = []string{
+	"2006-01-02T15:04:05Z07:00",
+	"2006-01-02T15:04:05.999999999Z07:00",
+	"Mon Jan _2 15:04:05 2006",
+	"Mon, 02 Jan 2006 15:04:05 -0700",
+	"Monday, 02-Jan-06 15:04:05 MST",
+	"3:04PM",
+	"January 2, 2006 __2 002 .000 ,999999999",
+	"06-1-2 3:4:5 pm PM MST Z07 Z0700 Z07:00 Z070000 Z07:00:00",
+	"-07 -0700 -07:00 -070000 -07:00:00 15:04:05.9",
+	"_2006 Monday 03 .9 ,0 Jan",
+	"2006-01-02T15:04:05.000000000Z07:00",
+	"002 2006 15 04 05",
+}
+
+// layoutTokens is std chunks, near misses of them and separators.
+let layoutTokens = []string{"2006", "06", "01", "1", "Jan", "January", "02", "2", "_2", "__2", "002", "15", "3", "03", "4", "04", "5", "05", "PM", "pm", "MST", "Z07:00", "-0700", "Z0700", "-07", "Z07", "-07:00:00", "Z070000", ".000", ".999", ",9", ".0000000000", "Mon", "Monday", " ", "-", ":", "T", "x", "J", "Ja", "Janu", "M", "Mo", "0", "_", "Z", ".", ","}
+
+// pickOf is n in 0..size-1.
+func pickOf(n int, size int) int { ((n % size) + size) % size }
+
+// layoutOf is a layout drawn from pick: one of layoutTable, three tokens,
+// s itself, or s between two tokens.
+func layoutOf(s string, pick int, a int, b int, c int) string {
+	let k = pickOf(pick, 4)
+	let n = layoutTokens.Len()
+	if k == 0 {
+		return layoutTable[pickOf(a, layoutTable.Len())]
+	}
+	if k == 1 {
+		return layoutTokens[pickOf(a, n)] + layoutTokens[pickOf(b, n)] + layoutTokens[pickOf(c, n)]
+	}
+	if k == 2 {
+		return s
+	}
+	layoutTokens[pickOf(a, n)] + s + layoutTokens[pickOf(b, n)]
+}
+
+// appendUTCBody is appendUTC's body on the native route: into and Go's
+// AppendFormat text of the instant in UTC (Wire calls it for the years 0 to
+// 9999; past Go's internal range of seconds Go's own text wraps).
+func appendUTCBody(into []byte, sec int64, nsec int64, layout string) []byte {
+	appendText(into, formatText(sec, nsec, layout, false))
+}
+
+// quote is Go's time quote: a byte outside the printable ASCII range (a
+// control byte, or any byte of a non-ASCII rune) as \xHH, '"' and '\\'
+// escaped, in double quotes.
+func quote(s string) string {
+	let hex = "0123456789abcdef"
+	let mut out = "\""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(128) || c < byte(32) {
+			out = out + "\\x" + hex[int(c>>4):int(c>>4)+1] + hex[int(c&byte(15)):int(c&byte(15))+1]
+		} else {
+			if c == byte('"') || c == byte('\\') {
+				out = out + "\\"
+			}
+			out = out + s[i:i+1]
+		}
+	}
+	out + "\""
+}
+
+// cannotParse is Go's ParseError text with no message: value cannot be
+// read as the layout's element.
+func cannotParse(layout string, value string, layoutElem string, valueElem string) string {
+	"parsing time " + quote(value) + " as " + quote(layout) + ": cannot parse " + quote(valueElem) + " as " + quote(layoutElem)
+}
+
+// leadingInt is Go's: the leading digits of s as a number, the rest, and
+// false past 1<<63.
+func leadingInt(s string) (uint64, string, bool) {
+	let mut x = uint64(0)
+	let mut i = 0
+	for i < s.Len() && digitAt(s, i) {
+		if x > uint64(922337203685477580) {
+			return (uint64(0), "", false)
+		}
+		x = x*uint64(10) + uint64(s[i]) - uint64('0')
+		if x > maxInt64u+uint64(1) {
+			return (uint64(0), "", false)
+		}
+		i = i + 1
+	}
+	(x, s[i:s.Len()], true)
+}
+
+// maxInt64u is 1<<63 - 1 as a uint64.
+let maxInt64u = uint64(maxInt64)
+
+// atoi is Go's time atoi: an optional sign and digits, all of s.
+func atoi(s0 string) (int64, bool) {
+	let mut s = s0
+	let mut neg = false
+	if s.Len() > 0 && (s[0] == byte('-') || s[0] == byte('+')) {
+		neg = s[0] == byte('-')
+		s = s[1:s.Len()]
+	}
+	let (q, rem, ok) = leadingInt(s)
+	if !ok || rem.Len() > 0 {
+		return (int64(0), false)
+	}
+	let x = int64(q)
+	(if neg { -x } else { x }, true)
+}
+
+// getnum is Go's: one or two digits (two when fixed), the rest, and
+// whether they were there.
+func getnum(s string, fixed bool) (int64, string, bool) {
+	if !digitAt(s, 0) {
+		return (int64(0), s, false)
+	}
+	if !digitAt(s, 1) {
+		if fixed {
+			return (int64(0), s, false)
+		}
+		return (int64(s[0] - byte('0')), s[1:s.Len()], true)
+	}
+	(int64(s[0]-byte('0'))*10 + int64(s[1]-byte('0')), s[2:s.Len()], true)
+}
+
+// getnum3 is Go's: one to three digits (three when fixed).
+func getnum3(s string, fixed bool) (int64, string, bool) {
+	let mut n = int64(0)
+	let mut i = 0
+	for i < 3 && digitAt(s, i) {
+		n = n*10 + int64(s[i]-byte('0'))
+		i = i + 1
+	}
+	if i == 0 || fixed && i != 3 {
+		return (int64(0), s, false)
+	}
+	(n, s[i:s.Len()], true)
+}
+
+// cutspace is s after its leading spaces.
+func cutspace(s string) string {
+	let mut i = 0
+	for i < s.Len() && s[i] == byte(' ') {
+		i = i + 1
+	}
+	s[i:s.Len()]
+}
+
+// skip is Go's: value after prefix, a run of spaces matching a run.
+func skip(value0 string, prefix0 string) (string, bool) {
+	let mut value = value0
+	let mut prefix = prefix0
+	for prefix.Len() > 0 {
+		if prefix[0] == byte(' ') {
+			if value.Len() > 0 && value[0] != byte(' ') {
+				return (value, false)
+			}
+			prefix = cutspace(prefix)
+			value = cutspace(value)
+			continue
+		}
+		if value.Len() == 0 || value[0] != prefix[0] {
+			return (value, false)
+		}
+		prefix = prefix[1:prefix.Len()]
+		value = value[1:value.Len()]
+	}
+	(value, true)
+}
+
+// matchFold is Go's match: s1 and s2, of one length, equal ignoring the
+// case of ASCII letters.
+func matchFold(s1 string, s2 string) bool {
+	for i in 0..s1.Len() {
+		let c1 = s1[i]
+		let c2 = s2[i]
+		if c1 != c2 {
+			let l1 = c1 | byte(32)
+			let l2 = c2 | byte(32)
+			if l1 != l2 || l1 < byte('a') || l1 > byte('z') {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// lookup is Go's: the index of the first name of tab val starts with,
+// ignoring case, and val after it.
+func lookup(tab []string, val string) (int64, string, bool) {
+	for i in 0..tab.Len() {
+		let v = tab[i]
+		if val.Len() >= v.Len() && matchFold(val[0:v.Len()], v) {
+			return (int64(i), val[v.Len():val.Len()], true)
+		}
+	}
+	(int64(-1), val, false)
+}
+
+// parseNanoseconds is Go's: the fraction value[0:nbytes] (a separator and
+// digits) in nanoseconds, a range error, and whether it read.
+func parseNanoseconds(value string, nbytes0 int) (int64, string, bool) {
+	if !(value[0] == byte('.') || value[0] == byte(',')) {
+		return (int64(0), "", false)
+	}
+	let nbytes = if nbytes0 > 10 { 10 } else { nbytes0 }
+	let (ns, ok) = atoi(value[1:nbytes])
+	if !ok {
+		return (int64(0), "", false)
+	}
+	if ns < 0 {
+		return (ns, "fractional second", true)
+	}
+	let mut x = ns
+	let mut k = nbytes
+	for k < 10 {
+		x = x * 10
+		k = k + 1
+	}
+	(x, "", true)
+}
+
+// parseSignedOffset is Go's: the length of a sign and an hour 0 to 23 at
+// the start of value, or 0.
+func parseSignedOffset(value string) int {
+	if value[0] != byte('-') && value[0] != byte('+') {
+		return 0
+	}
+	let (x, rem, ok) = leadingInt(value[1:value.Len()])
+	if !ok || rem.Len() == value.Len()-1 || x > uint64(23) {
+		return 0
+	}
+	value.Len() - rem.Len()
+}
+
+// parseTimeZone is Go's: the length of a zone name at the start of value.
+func parseTimeZone(value string) (int, bool) {
+	if value.Len() < 3 {
+		return (0, false)
+	}
+	if at(value, 0, "ChST") || at(value, 0, "MeST") {
+		return (4, true)
+	}
+	if at(value, 0, "GMT") {
+		return (if value.Len() == 3 { 3 } else { 3 + parseSignedOffset(value[3:value.Len()]) }, true)
+	}
+	if value[0] == byte('+') || value[0] == byte('-') {
+		let n = parseSignedOffset(value)
+		return (n, n > 0)
+	}
+	let mut upper = 0
+	for upper < 6 && upper < value.Len() && value[upper] >= byte('A') && value[upper] <= byte('Z') {
+		upper = upper + 1
+	}
+	if upper == 5 && value[4] == byte('T') {
+		return (5, true)
+	}
+	if upper == 4 && (value[3] == byte('T') || at(value, 0, "WITA")) {
+		return (4, true)
+	}
+	if upper == 3 {
+		return (3, true)
+	}
+	(0, false)
+}
+
+// isLeap is Go's leap year of the proleptic Gregorian calendar.
+func isLeap(y int64) bool { y%4 == 0 && (y%100 != 0 || y%400 == 0) }
+
+// daysBefore is Go's: the days of a non-leap year before month m.
+func daysBefore(m int64) int64 { (214*m-211)/7 + if m >= 3 { -2 } else { 0 } }
+
+// daysIn is the days of month m of year y.
+func daysIn(m int64, y int64) int64 {
+	if m == 2 {
+		return if isLeap(y) { 29 } else { 28 }
+	}
+	30 + ((m + (m >> 3)) & 1)
+}
+
+// zoneParts is Go's split of a numeric zone for chunk std: its sign, hour,
+// minute and second texts and the rest of value, or false when value is
+// too short or its colons are missing.
+func zoneParts(std int, v string) (string, string, string, string, string, bool) {
+	let n = v.Len()
+	if std == stdISO8601ColonTZ || std == stdNumColonTZ {
+		if n < 6 || v[3] != byte(':') {
+			return ("", "", "", "", v, false)
+		}
+		return (v[0:1], v[1:3], v[4:6], "00", v[6:n], true)
+	}
+	if std == stdNumShortTZ || std == stdISO8601ShortTZ {
+		if n < 3 {
+			return ("", "", "", "", v, false)
+		}
+		return (v[0:1], v[1:3], "00", "00", v[3:n], true)
+	}
+	if std == stdISO8601ColonSecondsTZ || std == stdNumColonSecondsTZ {
+		if n < 9 || v[3] != byte(':') || v[6] != byte(':') {
+			return ("", "", "", "", v, false)
+		}
+		return (v[0:1], v[1:3], v[4:6], v[7:9], v[9:n], true)
+	}
+	if std == stdISO8601SecondsTZ || std == stdNumSecondsTz {
+		if n < 7 {
+			return ("", "", "", "", v, false)
+		}
+		return (v[0:1], v[1:3], v[3:5], v[5:7], v[7:n], true)
+	}
+	if n < 5 {
+		return ("", "", "", "", v, false)
+	}
+	(v[0:1], v[1:3], v[3:5], "00", v[5:n], true)
+}
+
+// parsed is a parse's answer: the instant, or Go's error text.
+type parsed { sec int64, nsec int64, message string }
+
+// parseFail is a parse that failed with Go's text.
+func parseFail(message string) parsed { parsed{sec: 0, nsec: 0, message: message} }
+
+// parseLayout is Go's time.ParseInLocation(layout0, value0, time.UTC):
+// the instant, or the text of its ParseError.
+func parseLayout(layout0 string, value0 string) parsed {
+	let mut layout = layout0
+	let mut value = value0
+	let mut rangeErr = ""
+	let mut amSet = false
+	let mut pmSet = false
+	let mut year = int64(0)
+	let mut month = int64(-1)
+	let mut day = int64(-1)
+	let mut yday = int64(-1)
+	let mut hour = int64(0)
+	let mut minute = int64(0)
+	let mut sec = int64(0)
+	let mut nsec = int64(0)
+	let mut utc = false
+	let mut zoneOffset = int64(-1)
+	for {
+		let ch = nextStdChunk(layout)
+		let stdstr = layout[ch.prefix.Len() : layout.Len()-ch.suffix.Len()]
+		let (after, skipped) = skip(value, ch.prefix)
+		value = after
+		if !skipped {
+			return parseFail(cannotParse(layout0, value0, ch.prefix, value))
+		}
+		if ch.std == 0 {
+			if value.Len() != 0 {
+				return parseFail("parsing time " + quote(value0) + ": extra text: " + quote(value))
+			}
+			break
+		}
+		layout = ch.suffix
+		let std = ch.std
+		let hold = value
+		let mut ok = true
+		if std == stdYear {
+			if value.Len() < 2 {
+				ok = false
+			} else {
+				let p = value[0:2]
+				value = value[2:value.Len()]
+				let (y, good) = atoi(p)
+				ok = good
+				year = if y >= 69 { y + 1900 } else { y + 2000 }
+			}
+		} else if std == stdLongYear {
+			if value.Len() < 4 || !digitAt(value, 0) {
+				ok = false
+			} else {
+				let p = value[0:4]
+				value = value[4:value.Len()]
+				let (y, good) = atoi(p)
+				ok = good
+				year = y
+			}
+		} else if std == stdMonth || std == stdLongMonth {
+			let (m, v, good) = lookup(if std == stdMonth { shortMonthNames } else { longMonthNames }, value)
+			month = m + 1
+			value = v
+			ok = good
+		} else if std == stdNumMonth || std == stdZeroMonth {
+			let (m, v, good) = getnum(value, std == stdZeroMonth)
+			month = m
+			value = v
+			ok = good
+			if good && (m <= 0 || 12 < m) {
+				rangeErr = "month"
+			}
+		} else if std == stdWeekDay || std == stdLongWeekDay {
+			// The weekday is read for its syntax only.
+			let (_, v, good) = lookup(if std == stdWeekDay { shortDayNames } else { longDayNames }, value)
+			value = v
+			ok = good
+		} else if std == stdDay || std == stdUnderDay || std == stdZeroDay {
+			if std == stdUnderDay && value.Len() > 0 && value[0] == byte(' ') {
+				value = value[1:value.Len()]
+			}
+			let (d, v, good) = getnum(value, std == stdZeroDay)
+			day = d
+			value = v
+			ok = good
+		} else if std == stdUnderYearDay || std == stdZeroYearDay {
+			if std == stdUnderYearDay && value.Len() > 0 && value[0] == byte(' ') {
+				value = value[1:value.Len()]
+			}
+			if std == stdUnderYearDay && value.Len() > 0 && value[0] == byte(' ') {
+				value = value[1:value.Len()]
+			}
+			let (d, v, good) = getnum3(value, std == stdZeroYearDay)
+			yday = d
+			value = v
+			ok = good
+		} else if std == stdHour {
+			let (h, v, good) = getnum(value, false)
+			hour = h
+			value = v
+			ok = good
+			if h < 0 || 24 <= h {
+				rangeErr = "hour"
+			}
+		} else if std == stdHour12 || std == stdZeroHour12 {
+			let (h, v, good) = getnum(value, std == stdZeroHour12)
+			hour = h
+			value = v
+			ok = good
+			if h < 0 || 12 < h {
+				rangeErr = "hour"
+			}
+		} else if std == stdMinute || std == stdZeroMinute {
+			let (m, v, good) = getnum(value, std == stdZeroMinute)
+			minute = m
+			value = v
+			ok = good
+			if m < 0 || 60 <= m {
+				rangeErr = "minute"
+			}
+		} else if std == stdSecond || std == stdZeroSecond {
+			let (s, v, good) = getnum(value, std == stdZeroSecond)
+			sec = s
+			value = v
+			ok = good
+			if good {
+				if s < 0 || 60 <= s {
+					rangeErr = "second"
+				} else if value.Len() >= 2 && (value[0] == byte('.') || value[0] == byte(',')) && digitAt(value, 1) {
+					// A fraction in the value with none in the layout is read.
+					let next = nextStdChunk(layout).std
+					if next != stdFracSecond0 && next != stdFracSecond9 {
+						let mut n = 2
+						for n < value.Len() && digitAt(value, n) {
+							n = n + 1
+						}
+						let (x, r, g) = parseNanoseconds(value, n)
+						nsec = x
+						rangeErr = r
+						ok = g
+						value = value[n:value.Len()]
+					}
+				}
+			}
+		} else if std == stdPM || std == stdpm {
+			if value.Len() < 2 {
+				ok = false
+			} else {
+				let p = value[0:2]
+				value = value[2:value.Len()]
+				if p == (if std == stdPM { "PM" } else { "pm" }) {
+					pmSet = true
+				} else if p == (if std == stdPM { "AM" } else { "am" }) {
+					amSet = true
+				} else {
+					ok = false
+				}
+			}
+		} else if std >= stdISO8601TZ && std <= stdNumColonSecondsTZ {
+			let iso = std <= stdISO8601ColonSecondsTZ
+			if iso && value.Len() >= 1 && value[0] == byte('Z') {
+				value = value[1:value.Len()]
+				utc = true
+			} else {
+				let (sign, hh, mm, ss, v, good) = zoneParts(std, value)
+				if !good {
+					ok = false
+				} else {
+					value = v
+					let (hr, _, g1) = getnum(hh, true)
+					let (mi, _, g2) = if g1 { getnum(mm, true) } else { (int64(0), "", false) }
+					let (se, _, g3) = if g1 && g2 { getnum(ss, true) } else { (int64(0), "", false) }
+					ok = g1 && g2 && g3
+					// Go's tests use > to allow offsets of 24 hours or 60
+					// minutes or seconds.
+					if hr > 24 {
+						rangeErr = "time zone offset hour"
+					}
+					if mi > 60 {
+						rangeErr = "time zone offset minute"
+					}
+					if se > 60 {
+						rangeErr = "time zone offset second"
+					}
+					zoneOffset = (hr*60+mi)*60 + se
+					if sign == "-" {
+						zoneOffset = -zoneOffset
+					} else if sign != "+" {
+						ok = false
+					}
+				}
+			}
+		} else if std == stdTZ {
+			if at(value, 0, "UTC") {
+				utc = true
+				value = value[3:value.Len()]
+			} else {
+				// A zone name is read and kept by Go in a zone of its own
+				// with no offset against UTC: the instant does not move.
+				let (n, good) = parseTimeZone(value)
+				ok = good
+				if good {
+					value = value[n:value.Len()]
+				}
+			}
+		} else if std == stdFracSecond0 {
+			let ndigit = 1 + ch.digits
+			if value.Len() < ndigit {
+				ok = false
+			} else {
+				let (x, r, g) = parseNanoseconds(value, ndigit)
+				nsec = x
+				rangeErr = r
+				ok = g
+				value = value[ndigit:value.Len()]
+			}
+		} else if std == stdFracSecond9 {
+			if value.Len() >= 2 && (value[0] == byte('.') || value[0] == byte(',')) && digitAt(value, 1) {
+				// Any number of digits, as the seconds' fraction takes.
+				let mut i = 0
+				for i+1 < value.Len() && digitAt(value, i+1) {
+					i = i + 1
+				}
+				let (x, r, g) = parseNanoseconds(value, 1+i)
+				nsec = x
+				rangeErr = r
+				ok = g
+				value = value[1+i : value.Len()]
+			}
+		}
+		if rangeErr != "" {
+			return parseFail("parsing time " + quote(value0) + ": " + rangeErr + " out of range")
+		}
+		if !ok {
+			return parseFail(cannotParse(layout0, value0, stdstr, hold))
+		}
+	}
+	if pmSet && hour < 12 {
+		hour = hour + 12
+	} else if amSet && hour == 12 {
+		hour = 0
+	}
+	if yday >= 0 {
+		let mut d = int64(0)
+		let mut m = int64(0)
+		let mut yd = yday
+		if isLeap(year) {
+			if yd == 31+29 {
+				m = 2
+				d = 29
+			} else if yd > 31+29 {
+				yd = yd - 1
+			}
+		}
+		if yd < 1 || yd > 365 {
+			return parseFail("parsing time " + quote(value0) + ": day-of-year out of range")
+		}
+		if m == 0 {
+			m = (yd-1)/31 + 1
+			if daysBefore(m+1) < yd {
+				m = m + 1
+			}
+			d = yd - daysBefore(m)
+		}
+		if month >= 0 && month != m {
+			return parseFail("parsing time " + quote(value0) + ": day-of-year does not match month")
+		}
+		month = m
+		if day >= 0 && day != d {
+			return parseFail("parsing time " + quote(value0) + ": day-of-year does not match day")
+		}
+		day = d
+	} else {
+		if month < 0 {
+			month = 1
+		}
+		if day < 0 {
+			day = 1
+		}
+	}
+	if day < 1 || day > daysIn(month, year) {
+		return parseFail("parsing time " + quote(value0) + ": day out of range")
+	}
+	let local = daysFromCivil(year, month, day)*86400 + hour*3600 + minute*60 + sec
+	// A Z or UTC wins over a numeric offset, as Go's z before its offset;
+	// an offset of -1 second is Go's "no offset".
+	let unix = if !utc && zoneOffset != -1 { local - zoneOffset } else { local }
+	parsed{sec: unix, nsec: nsec, message: ""}
+}
+
+// cycleSeconds is the seconds of 400 Gregorian years.
+let cycleSeconds = int64(12622780800)
+
+// parseBody is parse's body on the native route (std/native.externs):
+// runtime/v1's TimeParse, Go's ParseInLocation in UTC, then each run of a
+// sign and six or more digits tried as an expanded year: the run becomes
+// the year's place in 2000..2399, Go reads the text, and when it read that
+// year the instant moves back by the whole cycles.
+func parseBody(layout string, value string) Reading fails ParseError {
+	let first = parseLayout(layout, value)
+	if first.message == "" {
+		return Reading{Sec: first.sec, Nsec: first.nsec, Mono: 0}
+	}
+	let n = value.Len()
+	for i in 0..n {
+		if value[i] == byte('+') || value[i] == byte('-') {
+			let mut j = i + 1
+			for j < n && digitAt(value, j) {
+				j = j + 1
+			}
+			let run = value[i:j]
+			let r = expandedRun(layout, value, run)
+			if r.message == "" {
+				return Reading{Sec: r.sec, Nsec: r.nsec, Mono: 0}
+			}
+		}
+	}
+	fail ParseError{Layout: layout, Value: value, Message: first.message}
+}
+
+// ParseAgreesWithGo: the native route's body reads what runtime/v1's
+// TimeParse reads and fails as it fails, with Go's ParseError: on the text
+// a layout writes for any instant (expanded years too), on that text with
+// a byte changed or cut short, with its zero offsets made others, and on
+// arbitrary text.
+law ParseAgreesWithGo(sec int64, nsec int64, s string, pick int, a int, b int, c int, edit int, pos int, by byte) {
+	let layout = if pickOf(edit, 5) == 4 { zoneLayouts[pickOf(a, zoneLayouts.Len())] } else { layoutOf(s, pick, a, b, c) }
+	let t = if pickOf(edit, 8) < 4 { anyYear(sec) } else { sec }
+	let text = format(t, nsec, layout)
+	let e = pickOf(edit, 5)
+	let value = if e == 0 || text.Len() == 0 { text } else if e == 1 { text[0:pickOf(pos, text.Len())] + replaceByte(by) + text[pickOf(pos, text.Len())+1:text.Len()] } else if e == 2 { text[0:pickOf(pos, text.Len())] } else if e == 3 { s } else { replaceAll(text, "+00", "-1"+digitText[int(by)%10:int(by)%10+1]) }
+	readText(func() Reading fails ParseError { try parseBody(layout, value) }) == readText(func() Reading fails ParseError { try parse(layout, value) })
+}
+
+// zoneLayouts write a Z beside a numeric offset, which a parse reads
+// and Z overrides.
+let zoneLayouts = []string{"2006-01-02T15:04:05Z07:00 -0700", "-07:00:00 2006 Z0700 15", "-07 2006-01-02 Z07"}
+
+// replaceByte is a byte a parse may meet in place of another: a digit,
+// a sign, a space, a letter or by itself.
+func replaceByte(by byte) string {
+	let k = int(by) % 6
+	if k == 0 {
+		return digitText[int(by)%10 : int(by)%10+1]
+	}
+	if k == 1 {
+		return if int(by)%2 == 0 { "+" } else { "-" }
+	}
+	if k == 2 {
+		return " "
+	}
+	if k == 3 {
+		return "Z"
+	}
+	if k == 4 {
+		return "."
+	}
+	"\xff"
+}
+
+// readText is a parse's outcome as text: the reading, or every field of
+// its ParseError.
+func readText(f func() Reading fails ParseError) string {
+	let r = f() catch {
+	case ParseError as e:
+		return "fail " + e.Layout + "|" + e.Value + "|" + e.Message
+	}
+	"ok " + decimal(r.Sec, 0) + " " + decimal(r.Nsec, 0) + " " + decimal(r.Mono, 0)
+}
+
+// expandedRun is value read with run as its expanded year, or a parse
+// with a message when run is not one: TimeFormat writes six digits, or
+// more with no leading zero, never a year 0 to 9999.
+func expandedRun(layout string, value string, run string) parsed {
+	let no = parseFail("no")
+	if run.Len() < 7 || run.Len() > 7 && run[1] == byte('0') || run.Len() > 13 {
+		return no
+	}
+	let (year, good) = atoi(run)
+	if !good || year >= 0 && year <= 9999 {
+		return no
+	}
+	let stand = 2000 + (year%400+400)%400
+	let st = parseLayout(layout, replaceAll(value, run, decimal(stand, 0)))
+	if st.message != "" || civilFromDays(floorDiv(st.sec, 86400)).year != stand {
+		return no
+	}
+	// Before 0, two cycles move into base first, so the product stays in
+	// an int64 down to its first second; a sum past either end is no year.
+	let mut k = (year - stand) / 400
+	let mut base = st.sec
+	if k < 0 {
+		k = k + 2
+		base = base - 2*cycleSeconds
+	}
+	if k > maxInt64/cycleSeconds || k < (-maxInt64-1)/cycleSeconds {
+		return no
+	}
+	let shift = k * cycleSeconds
+	let sec = base + shift
+	if (shift >= 0) != (sec >= base) {
+		return no
+	}
+	parsed{sec: sec, nsec: st.nsec, message: ""}
+}
+
+// replaceAll is s with each run of old, read left to right, made new:
+// Go's strings.ReplaceAll for an old that is not empty.
+func replaceAll(s string, old string, new string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		if at(s, i, old) {
+			out = out + new
+			i = i + old.Len()
+		} else {
+			out = out + s[i:i+1]
+			i = i + 1
+		}
+	}
+	out
+}

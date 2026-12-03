@@ -48,6 +48,54 @@
       "killers": [
         "std/time:law:RoundAndTruncateAgreeWithGo"
       ]
+    },
+    {
+      "name": "time-layout-hour12-read-as-hour",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "nextStdChunk",
+      "from": "\t\t\treturn found(pre, stdHour12, layout[i+1:n])\n",
+      "to": "\t\t\treturn found(pre, stdHour, layout[i+1:n])\n",
+      "rule": "A layout's 3 is the 12-hour clock, not 15's 24-hour one.",
+      "killers": [
+        "std/time:law:FormatAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-expanded-year-wrap-dropped",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "formatText",
+      "from": "let y = if wide { floorMod(year, 100) }",
+      "to": "let y = if wide { year % 100 }",
+      "rule": "An expanded year's two-digit form is its place in its century, 0 to 99, below year 0 too.",
+      "killers": [
+        "std/time:law:FormatAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-parse-error-layout-lost",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "parseBody",
+      "from": "fail ParseError{Layout: layout, Value: value, Message: first.message}",
+      "to": "fail ParseError{Layout: \"\", Value: value, Message: first.message}",
+      "rule": "Parse's ParseError keeps the layout it failed to read.",
+      "killers": [
+        "std/time:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-offset-beats-z",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "parseLayout",
+      "from": "\t\t\t\tvalue = value[1:value.Len()]\n\t\t\t\tutc = true\n",
+      "to": "\t\t\t\tvalue = value[1:value.Len()]\n\t\t\t\tutc = false\n",
+      "rule": "A Z or UTC in the value wins over a numeric offset read beside it.",
+      "killers": [
+        "std/time:law:ParseAgreesWithGo"
+      ]
     }
   ]
 }
