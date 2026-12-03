@@ -196,5 +196,5 @@ byconv=compiler/nb2/testdata/byconv.ergo
 sqbytes=compiler/nb2/testdata/sqbytes.ergo
 fillappend=compiler/nb2/testdata/fillappend.ergo
 fillstore=compiler/nb2/testdata/fillstore.ergo
-rangebound=compiler/nb2/testdata/rangebound.ergo
+rangeend=compiler/nb2/testdata/rangeend.ergo
 rangeorder=compiler/nb2/testdata/rangeorder.ergo
