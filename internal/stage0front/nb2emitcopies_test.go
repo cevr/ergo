@@ -1,0 +1,158 @@
+package stage0front
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+)
+
+// emitCopyHeld are the types no copy site in compiler/nb2/emit may copy
+// deep or hold: the emitter's context and the program it carries, by
+// package path and name.
+var emitCopyHeld = map[[2]string]bool{
+	{"compiler/nb2/emit", "Ctx"}:    true,
+	{"compiler/nb2/mir", "Program"}: true,
+	{"compiler/nb2/mir", "Func"}:    true,
+}
+
+// TestNb2EmitCopiesNoContext: the copy report (ergo inspect copies) of
+// compiler/nb2/emit names no deep copy whose value is or holds an emit.Ctx,
+// a mir.Program or a mir.Func. Such a copy is one deep copy of the whole
+// program per emitted instruction (30.75% of a laws run's instructions
+// before EMIT-CTX-BORROW): a helper that reads the Ctx through a mut
+// parameter by value (*c) where the lowering cannot prove the borrow. It
+// counts copy sites, never time; zero sites is zero copies on every input.
+// It is Go because no Ergo law or test can read the checker's copy report
+// of another package. The root is nb2's main read with an overlay that
+// calls emit's entries alone, so the lowering covers what they reach.
+//
+// Mutant (EMIT-CTX-BORROW): ectx-rccheck-by-value, rcCheckLocal back to
+// a by-value Ctx read at its callers.
+func TestNb2EmitCopiesNoContext(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "compiler", "nb2", "cmd", "nb2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := `import compiler/nb2/emit
+import compiler/nb2/mir
+
+func main() {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let _ = emit.Linked(p, [][]byte{}) catch {
+	case emit.NotEmitted:
+		[]byte{}
+	}
+	let _ = emit.LinkedRC(p, [][]byte{}, false) catch {
+	case emit.NotEmitted:
+		[]byte{}
+	}
+	let _ = emit.Object(p, false) catch {
+	case emit.NotEmitted:
+		[]byte{}
+	}
+	let _ = emit.ProbeFuncs(p, []int{})
+}
+`
+	a, err := CheckDirOverlay(root, map[string]string{filepath.Join(root, "main.ergo"): main})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := CopyReport(a, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var emit *loadedPackage
+	for _, p := range a.program.imports {
+		if p.path == "compiler/nb2/emit" {
+			emit = p
+		}
+	}
+	if emit == nil {
+		t.Fatal("the program imports no compiler/nb2/emit")
+	}
+	at := map[string]syntax.Expr{} // file:line:column -> the outermost expression there
+	for _, f := range emit.files {
+		syntax.Inspect(f.syntax, func(n syntax.Node) bool {
+			if x, ok := n.(syntax.Expr); ok && x != nil {
+				line, col := f.syntax.Position(x.Pos())
+				key := fmt.Sprintf("%s:%d:%d", f.rel, line, col)
+				if _, seen := at[key]; !seen {
+					at[key] = x
+				}
+			}
+			return true
+		})
+	}
+	info := emit.pkg.Info
+	sites, bad := 0, 0
+	for _, s := range report.Sites {
+		x, ok := at[fmt.Sprintf("%s:%d:%d", s.File, s.Line, s.Column)]
+		if !ok {
+			continue
+		}
+		sites++
+		if s.Form != "copy" || s.Kind != "deep" {
+			continue
+		}
+		if holdsEmitContext(info.Types[x], map[check.Type]bool{}) {
+			bad++
+			t.Errorf("%s:%d:%d %s copies %v deep (%s)", s.File, s.Line, s.Column, s.Func, info.Types[x], s.Why)
+		}
+	}
+	if sites == 0 {
+		t.Fatalf("the report names no site of compiler/nb2/emit (%d sites), so the test holds nothing", len(report.Sites))
+	}
+	if bad > 0 {
+		t.Logf("%d deep copies of an emit.Ctx, mir.Program or mir.Func", bad)
+	}
+}
+
+// holdsEmitContext reports whether t is, or holds, a type of emitCopyHeld.
+func holdsEmitContext(t check.Type, seen map[check.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t := t.(type) {
+	case *check.Named:
+		if t.Obj != nil && t.Obj.Pkg != nil && emitCopyHeld[[2]string{t.Obj.Pkg.Path, t.Obj.Name}] {
+			return true
+		}
+		for _, a := range t.TArgs {
+			if holdsEmitContext(a, seen) {
+				return true
+			}
+		}
+		return holdsEmitContext(t.Underlying(), seen)
+	case *check.Struct:
+		for _, f := range t.Fields {
+			if holdsEmitContext(f.Type, seen) {
+				return true
+			}
+		}
+	case *check.Union:
+		for _, v := range t.Variants {
+			if holdsEmitContext(v, seen) {
+				return true
+			}
+		}
+	case *check.Tuple:
+		for _, e := range t.Types {
+			if holdsEmitContext(e, seen) {
+				return true
+			}
+		}
+	case *check.Slice:
+		return holdsEmitContext(t.Elem, seen)
+	case *check.Array:
+		return holdsEmitContext(t.Elem, seen)
+	case *check.Map:
+		return holdsEmitContext(t.Key, seen) || holdsEmitContext(t.Elem, seen)
+	case *check.Pointer:
+		return holdsEmitContext(t.Elem, seen)
+	}
+	return false
+}
