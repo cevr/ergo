@@ -81,14 +81,14 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 	} else {
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
 	}
-	label(fb, back + 1)
+	label(fb, back+1)
 	for i, er in errRefs {
 		let hit = exitIs(fb, ex, 2+i)
 		label(fb, hit)
 		let e = newLocal(fb, fb.failset[i])
 		emit(fb, ins(mir.ORefLoad, e, er, -1, -1))
 		emit(fb, ins(mir.OFail, -1, e, i, -1))
-		label(fb, hit + 1)
+		label(fb, hit+1)
 	}
 	jump(fb, on)
 	label(fb, on)
@@ -175,7 +175,7 @@ func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int
 	let e0 = newLocal(&cfb, mir.TInt)
 	emit(&cfb, ins(mir.ORefLoad, e0, exitRef, -1, -1))
 	let ok = exitIs(&cfb, e0, 0)
-	label(&cfb, ok + 1)
+	label(&cfb, ok+1)
 	emit(&cfb, ins(mir.ODefect, -1, strIndex(pb, "panic: runtime error: range function continued iteration after function for loop body returned false"), -1, -1))
 	label(&cfb, ok)
 	let yes = constInt(&cfb, mir.TBool, 1)

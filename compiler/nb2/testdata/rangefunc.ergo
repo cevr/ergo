@@ -47,7 +47,6 @@ func good(yield func(v int) bool) {
 	}
 }
 
-
 func sum(s collections.Seq[int]) int {
 	let mut acc = 0
 	for v in s {
@@ -108,7 +107,6 @@ func pairs(a collections.Seq[int], b collections.Seq[int]) int {
 }
 
 func add(acc int, x int) int { acc + x }
-
 
 func Main(argc int) int {
 	let s collections.Seq[int] = upTen
