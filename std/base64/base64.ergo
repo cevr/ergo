@@ -102,9 +102,9 @@ func decode(table string, s string) string fails Malformed {
 			let d3 = table[int(s[si+3])]
 			if (d0 | d1 | d2 | d3) != byte(0x7f) {
 				let v = (int(d0) << 18) | (int(d1) << 12) | (int(d2) << 6) | int(d3)
-				out[di] = byte(v >> 16)
-				out[di+1] = byte(v >> 8)
-				out[di+2] = byte(v)
+				out[di] = byte(v >> 16 & 0xff)
+				out[di+1] = byte(v >> 8 & 0xff)
+				out[di+2] = byte(v & 0xff)
 				si = si + 4
 				di = di + 3
 				continue
@@ -170,14 +170,14 @@ func decode(table string, s string) string fails Malformed {
 			break
 		}
 		let v = (q0 << 18) | (q1 << 12) | (q2 << 6) | q3
-		out[di] = byte(v >> 16)
+		out[di] = byte(v >> 16 & 0xff)
 		di = di + 1
 		if dlen >= 3 {
-			out[di] = byte(v >> 8)
+			out[di] = byte(v >> 8 & 0xff)
 			di = di + 1
 		}
 		if dlen == 4 {
-			out[di] = byte(v)
+			out[di] = byte(v & 0xff)
 			di = di + 1
 		}
 	}

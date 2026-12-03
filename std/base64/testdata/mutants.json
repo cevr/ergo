@@ -74,8 +74,8 @@
       "origin": "wf10 STD-BASE64-ERGO",
       "file": "std/base64/base64.ergo",
       "decl": "decode",
-      "from": "\t\tif dlen >= 3 {\n\t\t\tout[di] = byte(v >> 8)\n\t\t\tdi = di + 1\n\t\t}",
-      "to": "\t\tout[di] = byte(v >> 8)\n\t\tdi = di + 1",
+      "from": "\t\tif dlen >= 3 {\n\t\t\tout[di] = byte(v >> 8 & 0xff)\n\t\t\tdi = di + 1\n\t\t}",
+      "to": "\t\tout[di] = byte(v >> 8 & 0xff)\n\t\tdi = di + 1",
       "rule": "A '==' padded quantum writes only 1 byte and drops the trailing zero padding bits.",
       "killers": [
         "std/base64:law:DecodeAgreesWithGo",
