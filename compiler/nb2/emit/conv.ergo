@@ -85,9 +85,9 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	let t = scratch(*c, 0)
 	a.AddrOf(t, fp, -480)
 	a.Store(t, fp, -24, 8)
-	appendMem(*c, &a, fp, -24, -32, -40)
+	appendMem(c, &a, fp, -24, -32, -40)
 	emitBufAppendNum(*c, &a, fp, -24, -8, signed)
-	appendMem(*c, &a, fp, -24, -48, -56)
+	appendMem(c, &a, fp, -24, -48, -56)
 	emitBufAppendLit(c, &a, fp, -24, "\n")
 	a.AddrOf(c.regs.args[0], fp, -480)
 	a.Load(c.regs.args[1], fp, -24, 8, false)
@@ -102,14 +102,14 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 
 // appendMem appends the bytes at the pointer in slot ptrOff, as many as
 // slot lenOff holds, to the buffer whose end is at dstSlotOff.
-func appendMem[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, ptrOff int, lenOff int) {
+func appendMem[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, ptrOff int, lenOff int) {
 	let pDst = c.regs.args[0]
 	let pSrc = c.regs.args[1]
 	let rem = c.regs.args[2]
 	e.Load(pDst, fp, dstSlotOff, 8, false)
 	e.Load(pSrc, fp, ptrOff, 8, false)
 	e.Load(rem, fp, lenOff, 8, false)
-	emitByteCopyLoop(e, pDst, pSrc, rem, scratch(c, 0))
+	emitByteCopyLoop(e, pDst, pSrc, rem, scratch(*c, 0))
 	e.Store(pDst, fp, dstSlotOff, 8)
 }
 
