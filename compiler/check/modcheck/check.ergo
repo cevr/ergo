@@ -695,6 +695,67 @@ law PatternBoundArgumentsInfer(n int) {
 	r.Checked && seen == 2
 }
 
+// InstanceValuesAreTyped: an instance value of an import's generic
+// function, its type arguments written (cmpx.Compare[string] passed for a
+// func parameter, as compiler/check/lowerfacts passes cmp.Compare[string]
+// to slices.SortFunc), is typed at the instance, the plain one of a group
+// of the name, and records its instance (checker ask 21).
+law InstanceValuesAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/cmpx", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/cmpx/cmpx.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Natural[T] {}\n\nfunc Compare[T](a T, b T) int { 0 }\n\nfunc Compare[T](_ Natural[T], a T, b T) int { 0 }\n\nfunc Plain[T](a T, b T) int { 0 }\n",
+		"import sample/cmpx\n\nfunc Sort(xs []string, f func(a string, b string) int) int { f(xs[0], xs[1]) + \(n % 3) }\n\nfunc F(xs []string) int {\n\tSort(xs, cmpx.Compare[string]) + Sort(xs, cmpx.Plain[string])\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KIndexExpr && syntax.KindOf(tr, syntax.IndexExprOf(tr, x).X) == syntax.KSelectorExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut sig = false
+				for e in tk.T.Entries {
+					sig = sig || e.At == at && store.KindOfType(tk.S, e.T) == store.KSig && store.OperandsOf(tk.S, e.T).Len() == 5
+				}
+				let mut inst = false
+				for e in tk.T.Insts {
+					inst = inst || e.Call == at
+				}
+				if !sig || !inst {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 2
+}
+
 // GenericNewtypeConversionsAreTyped: a conversion to an instance of a
 // generic newtype has the instance's type, the package's own (Seq[T](f))
 // and an import's (seqs.Seq[int](f)), as the Go checker types it (checker

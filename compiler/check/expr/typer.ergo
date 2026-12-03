@@ -298,6 +298,63 @@ func tree(k Pkg, file int) syntax.Tree { k.Parsed[file].Tree }
 // Typer, so a read copies no Typer).
 func pnode(k Pkg, file int, x dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(k.Ps, file, x) }
 
+// instanceValue is the type of the instance value F[T…] of the generic
+// function F of the package or of an import (cmp.Compare[string] passed
+// to slices.SortFunc), its type arguments all written: F's signature at
+// them, recorded with its instance as a call's is (the Go checker's
+// Info.Instances at F's name); none for any other index expression
+// (checker ask 21).
+func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ie syntax.IndexExpr) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let head = unparen(tr, ie.X)
+	let hk = syntax.KindOf(tr, head)
+	let callee = if hk == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, head)) {
+		case bind.Declared as d:
+			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
+				option.None
+			} else {
+				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
+				if i >= 0 { option.Some[Fn]{Value: k.Fns[i]} } else { option.None }
+			}
+		case _:
+			option.None
+		}
+	} else if hk == syntax.KSelectorExpr {
+		importedFn(s, k, t, selOf(tr, head))
+	} else {
+		option.None
+	}
+	let f = match callee {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	let n = syntax.Len(ie.Indices)
+	if n == 0 || n != f.Params.Len() || n != f.Rows.Len() {
+		return option.None
+	}
+	for r in f.Rows {
+		if r {
+			return option.None
+		}
+	}
+	let env = envOf(*s, k, *t)
+	let mut args = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		let a = types.Resolve(s, env, syntax.Item(tr, ie.Indices, i))
+		if isInvalidT(*s, a) {
+			return option.None
+		}
+		args = args.Append(a)
+	}
+	checkCallConstraints(s, k, t, x, head, f, args)
+	let named = if hk == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, head).Sel } else { head }
+	t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: args, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
+	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
+}
+
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	t.typed = t.typed + 1
 	if t.record {
@@ -1807,6 +1864,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a Map read may miss; write m.Get(k), which returns an Option"})
 			}
 		case option.None:
+			out = instanceValue(s, k, t, x, ie)
 		}
 		if !isSome(out) {
 			// An untyped X leaves open whether its indices are values or
