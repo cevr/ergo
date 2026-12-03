@@ -10,15 +10,18 @@
 #
 # Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
 # shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
-# the hash's scripts/verify-runner/steps.txt, else bin/steps.txt) in its own systemd scope with the step's memory
+# bin/steps.txt, which trigger.sh installs, else the hash's scripts/verify-runner/steps.txt) in its own systemd scope with the step's memory
 # bound and timeout, tracked files restored before each. A step line "@tests PKG TIMEOUT MEMORY" becomes one step per
-# test of PKG ("PKG:TestName"), run from the test binary SCRATCH/tests/<pkg>.test that an earlier step builds.
+# test of PKG ("PKG:TestName"), run from the test binary SCRATCH/tests/<pkg>.test that an earlier step builds. A step
+# line "@when PATHS NAME TIMEOUT MEMORY COMMAND" runs only when a file under one of PATHS (comma-separated) changed
+# since the last verified main, or no main was verified yet; else its result is "skipped", never green.
 #
-# out/NAME: steps.txt ("STATUS SECONDSs NAME COMMAND"; STATUS the exit code, or "void" for a step a void.txt
-# row names at a hash that lacks the row's fix), counts.txt ("NAME exit E fail F panic P", F and P counted
+# out/NAME: steps.txt ("STATUS SECONDSs NAME COMMAND"; STATUS the exit code, "void" for a step a void.txt
+# row names at a hash that lacks the row's fix, or "skipped" for a @when step whose inputs did not change),
+# skipped.txt (the skipped steps and why), counts.txt ("NAME exit E fail F panic P", F and P counted
 # from the step's own log: lines starting "--- FAIL" and "panic:"), load.txt, host.txt, logs/NN-NAME.log,
 # fails.txt (every "--- FAIL", "panic:" and "FAILED" line of each red step's log), void.txt (the void steps
-# and why) and, only once every step has ended, summary.txt ("steps N green G red R void V").
+# and why) and, only once every step has ended, summary.txt ("steps N green G red R void V skipped S").
 # A run its runner did not outlive holds "cut" (written by the signal trap, or by the next enqueue or loop
 # after a power loss) and never a summary; the hash is requeued and the rerun keeps it as out/NAME.cut-<time>.
 # A STOP file in ~/.cache/ergo-verify stops the loop between runs.
@@ -52,6 +55,18 @@ voidwhy() {
 		echo "$why (fix: $fix)"; return 0
 	done < "$VOIDS"
 	return 1
+}
+
+# unchanged PATHS: say why a "@when PATHS" step is skipped at $H: no file under any of PATHS (comma-separated)
+# changed since the last verified main. Fails (the step runs) when no main was verified yet, that main is not in
+# the mirror, or a path changed.
+unchanged() {
+	last=$(cat "$V/last-verified" 2>/dev/null) || return 1
+	ishash "$last" && [ "$last" != "$H" ] || return 1
+	git -C "$SRC" cat-file -e "$last^{commit}" 2>/dev/null || return 1
+	# shellcheck disable=SC2046
+	git -C "$SRC" diff --quiet "$last" "$H" -- $(echo "$1" | tr ',' ' ') || return 1
+	echo "inputs unchanged: nothing under $1 changed since the last verified main $last"
 }
 
 # step NN NAME TIMEOUT MEMORY COMMAND [DIR]: one bounded step in the scope ergo-verify-step-NN.
@@ -135,7 +150,8 @@ run_hash() {
 	s=$(date +%s)
 	{ git clone -q --shared --no-checkout "$M" "$SRC" && git -C "$SRC" checkout -q --detach "$H"; } > "$O/logs/00-checkout.log" 2>&1
 	record checkout $? $(( $(date +%s) - s )) || { finish; return; }
-	[ -n "$STEPS" ] || { STEPS="$SRC/scripts/verify-runner/steps.txt"; [ -f "$STEPS" ] || STEPS="$V/bin/steps.txt"; }
+	# The installed list (trigger.sh puts the hash's own there, or --from REV's) rules; a box with none takes the hash's.
+	[ -n "$STEPS" ] || { STEPS="$V/bin/steps.txt"; [ -f "$STEPS" ] || STEPS="$SRC/scripts/verify-runner/steps.txt"; }
 	VOIDS="$(dirname "$STEPS")/void.txt"; [ -f "$VOIDS" ] || VOIDS="$V/bin/void.txt"
 	echo "steps $STEPS voids $VOIDS" >> "$O/host.txt"
 	i=0
@@ -157,6 +173,16 @@ run_hash() {
 			continue
 		fi
 		i=$(( i + 1 ))
+		if [ "$1" = @when ]; then
+			paths=$2
+			line=${line#"$1 $2 "}
+			set -f; set -- $line; set +f
+			if why=$(unchanged "$paths"); then
+				echo "skipped 0s $1 ${line#"$1 $2 $3 "}" >> "$O/steps.txt"
+				echo "$1 skipped: $why" >> "$O/skipped.txt"
+				continue
+			fi
+		fi
 		name=$1 tmo=$2 mem=$3
 		cmd=${line#"$1 $2 $3 "}
 		step "$(printf %03d $i)" "$name" "$tmo" "$mem" "$cmd"
@@ -167,8 +193,9 @@ run_hash() {
 finish() {
 	trap - TERM INT HUP
 	t=$(grep -c . "$O/steps.txt"); g=$(grep -c '^0 ' "$O/steps.txt"); vd=$(grep -c '^void ' "$O/steps.txt")
+	sk=$(grep -c '^skipped ' "$O/steps.txt")
 	echo "end $(stamp) load $(cat /proc/loadavg)" >> "$O/host.txt"
-	echo "steps $t green $g red $(( t - g - vd )) void $vd" > "$O/summary.txt"
+	echo "steps $t green $g red $(( t - g - vd - sk )) void $vd skipped $sk" > "$O/summary.txt"
 	stamp > "$O/done"
 	# The checkouts of other ended runs go; a run still going (no done file) keeps its own.
 	for d in "$V"/src/* "$V"/scratch/*; do
