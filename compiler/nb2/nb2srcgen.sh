@@ -1,15 +1,20 @@
 #!/bin/sh
-# nb2srcgen.sh OUT [SEEDS]: runs compiler/nb2/fuzz's four source-level
-# templates (SEEDS per template, default 50) through nb2 corpus and judges
-# Go == interp (+ToSSA+CheckRC) == native.
+# nb2srcgen.sh OUT [SEEDS] [KIND]: runs compiler/nb2/fuzz's source-level
+# templates (SEEDS per template, default 50; KIND runs that template alone)
+# through nb2 corpus and judges Go == interp (+ToSSA+CheckRC) == native.
 # Run from the repository root behind /home/exedev/.cache/baton/wf10/heavy.sh.
 set -e
-out=${1:?usage: nb2srcgen.sh OUT [SEEDS]}
+out=${1:?usage: nb2srcgen.sh OUT [SEEDS] [KIND]}
 seeds=${2:-50}
+kind=${3:-}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
-"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -srcgen "$seeds" -only-srcgen
+if [ -n "$kind" ]; then
+	"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -srcgen "$seeds" -only-srcgen -kind "srcgen_$kind"
+else
+	"$out/nb2" corpus -o "$out/corpus" -std "$root/std" -srcgen "$seeds" -only-srcgen
+fi
 "$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
 observation() {
 	first=$(head -n 1 "$4")

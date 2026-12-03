@@ -210,6 +210,26 @@
       "to": "\tlet image = emit.LinkedRC(p, rt, false) catch {\n",
       "rule": "RunNativeLinkedRCRaw forwards checkLeak to emit.LinkedRC so deliberate leaks trip the exit live-blocks check.",
       "killers": ["compiler/nb2/fuzz:NativeLinkedRCAgreesAndLeaksZeroOn100Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-fromcheck-itoa-for-narrow-uint",
+      "origin": "wf10 DS-A1",
+      "file": "compiler/nb2/fromcheck/expr.ergo",
+      "decl": "textOf",
+      "from": "S: if t.Kind == mir.KUint { \"utoa\" } else { \"itoa\" }",
+      "to": "S: if t.Kind == mir.KUint && t.Width == 8 { \"utoa\" } else { \"itoa\" }",
+      "rule": "String interpolation of every unsigned width uses the unsigned extern, so a narrow value is zero-extended to 64 bits, not sign-extended.",
+      "killers": ["compiler/nb2/fuzz:UintEdgesAgreeOnEveryNativeTier"]
+    },
+    {
+      "name": "nb2-fuzz-emit-inttext-sign-extends-unsigned",
+      "origin": "wf10 DS-A1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tloadTo(*c, e, x, v, 0, size, signed)",
+      "to": "\tloadTo(*c, e, x, v, 0, size, true)",
+      "rule": "intText extends an unsigned value with zeroes (its extern is utoa), never from its sign bit.",
+      "killers": ["compiler/nb2/fuzz:UintEdgesAgreeOnEveryNativeTier"]
     }
   ]
 }

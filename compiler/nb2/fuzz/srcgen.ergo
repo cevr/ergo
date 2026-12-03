@@ -1,10 +1,17 @@
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nb2
+
+import exec
+import fs
+import os
 import strings
 
-// SrcGenKinds names the four source-level generator templates targeting
+// SrcGenKinds names the five source-level generator templates targeting
 // "two views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC),
 // and compiler/nb2/emit.
 func SrcGenKinds() []string {
-	[]string{"formut", "clomut", "failset", "aliasmut"}
+	[]string{"formut", "clomut", "failset", "aliasmut", "uintedges"}
 }
 
 // SrcGen renders a deterministic standalone .ergo program for kind and seed,
@@ -19,6 +26,9 @@ func SrcGen(kind string, seed int) string {
 	}
 	if kind == "failset" {
 		return srcGenFailSet(&r, seed)
+	}
+	if kind == "uintedges" {
+		return srcGenUintEdges(&r, seed)
 	}
 	srcGenAliasMut(&r, seed)
 }
@@ -255,7 +265,7 @@ func srcGenAliasMut(r mut rng, seed int) string {
 // produce deterministic, non-empty Main(argc int) string programs across 50 seeds.
 law SrcGenProducesDistinctValidTemplates() {
 	let kinds = SrcGenKinds()
-	if kinds.Len() != 4 {
+	if kinds.Len() != 5 {
 		return false
 	}
 	for kind in kinds {
@@ -274,4 +284,169 @@ law SrcGenProducesDistinctValidTemplates() {
 		}
 	}
 	true
+}
+// srcGenUintEdges renders a program that carries byte/uint8, uint16, uint32,
+// uint64 and uint at zero, one, their maximum and their top bit through
+// string interpolation, ordered comparison, division and remainder, right
+// shift, widening to int and to a wider unsigned, narrowing from a wider
+// value that fits, and arithmetic that wraps; and loads a value from a local,
+// a slice element, a record field, a tuple field, a union payload, a map key
+// and a map value, a closure capture, a call argument and a result.
+func srcGenUintEdges(r mut rng, seed int) string {
+	let d8 = 1 + nextN(r, 100)
+	let d16 = 1 + nextN(r, 20000)
+	let d32 = 1 + nextN(r, 1000000)
+	let d64 = 1 + nextN(r, 120)
+	let du = 1 + nextN(r, 1000)
+	let dv16 = 2 + nextN(r, 20)
+	let dv32 = 2 + nextN(r, 40)
+	let dv64 = 2 + nextN(r, 90)
+	let dvu = 2 + nextN(r, 50)
+	let sh16 = 1 + nextN(r, 15)
+	let sh32 = 1 + nextN(r, 31)
+	let sh64 = 1 + nextN(r, 31)
+	let lines = []string{
+		"// srcgen uintedges seed=\(seed)",
+		"type EdgeRec { B byte, U16 uint16, U32 uint32, U64 uint64, U uint }",
+		"",
+		"type EdgeU = EdgeB{v byte} | EdgeW{v uint16} | EdgeD{v uint32} | EdgeQ{v uint64} | EdgeN{v uint}",
+		"",
+		"func echoB(x byte) byte { x }",
+		"func echo16(x uint16) uint16 { x }",
+		"func echo32(x uint32) uint32 { x }",
+		"func echo64(x uint64) uint64 { x }",
+		"func echoU(x uint) uint { x }",
+		"",
+		"func Main(argc int) string {",
+		"\tlet z8 = byte(argc - argc)",
+		"\tlet o8 = z8 + byte(1)",
+		"\tlet m8 = z8 - byte(1)",
+		"\tlet z16 = uint16(argc - argc)",
+		"\tlet o16 = z16 + uint16(1)",
+		"\tlet m16 = z16 - uint16(1)",
+		"\tlet z32 = uint32(argc - argc)",
+		"\tlet o32 = z32 + uint32(1)",
+		"\tlet m32 = z32 - uint32(1)",
+		"\tlet z64 = uint64(argc - argc)",
+		"\tlet o64 = z64 + uint64(1)",
+		"\tlet m64 = z64 - uint64(1)",
+		"\tlet zu = uint(argc - argc)",
+		"\tlet ou = zu + uint(1)",
+		"\tlet mu = zu - uint(1)",
+		"\tlet t8 = (m8 >> byte(1)) + o8",
+		"\tlet t16 = (m16 >> uint16(1)) + o16",
+		"\tlet t32 = (m32 >> uint32(1)) + o32",
+		"\tlet t64 = (m64 >> uint64(1)) + o64",
+		"\tlet b = t8 + byte(\(d8))",
+		"\tlet u16 = t16 + uint16(\(d16))",
+		"\tlet u32 = t32 + uint32(\(d32))",
+		"\tlet u64 = t64 + uint64(\(d64))",
+		"\tlet u = (mu >> uint(1)) + uint(\(du))",
+		"\tlet text = \"\\(z8) \\(o8) \\(m8) \\(b) \\(z16) \\(o16) \\(m16) \\(u16) \\(z32) \\(o32) \\(m32) \\(u32) \\(z64) \\(o64) \\(m64) \\(u64) \\(zu) \\(ou) \\(mu) \\(u)\"",
+		"\tlet cmp = \"\\(b < m8) \\(b <= b) \\(u16 > o16) \\(u32 >= t32) \\(m64 > uint64(9223372036854775807)) \\(u64 < m64) \\(mu >= zu)\"",
+		"\tlet div = \"\\(u16 / uint16(\(dv16))) \\(u16 % uint16(\(dv16))) \\(u32 / uint32(\(dv32))) \\(u32 % uint32(\(dv32))) \\(u64 / uint64(\(dv64))) \\(u64 % uint64(\(dv64))) \\(m64 / uint64(16)) \\(m64 % uint64(16)) \\(mu / uint(\(dvu))) \\(mu % uint(\(dvu)))\"",
+		"\tlet sh = \"\\(u16 >> uint16(\(sh16))) \\(u32 >> uint32(\(sh32))) \\(u64 >> uint64(\(sh64))) \\(m64 >> uint64(63)) \\(mu >> uint(63))\"",
+		"\tlet wide = \"\\(int(b)) \\(uint32(u16)) \\(uint64(u32)) \\(uint64(u16)) \\(int(u16)) \\(uint(mu >> uint(1)))\"",
+		"\tlet narrow = \"\\(byte(uint16(200))) \\(uint16(uint32(40000))) \\(uint32(uint64(3000000000))) \\(byte(uint32(200))) \\(byte(u64 - uint64(9223372036854775800))) \\(uint16(u64 - uint64(9223372036854775800)))\"",
+		"\tlet wrap = \"\\(b + m8) \\(m16 + o16) \\(m32 + o32) \\(m64 + o64) \\(mu + ou) \\(u32 + u32)\"",
+		"\tlet xs = []uint16{u16, o16}",
+		"\tlet xs64 = []uint64{m64, u64}",
+		"\tlet rec = EdgeRec{B: b, U16: u16, U32: u32, U64: u64, U: u}",
+		"\tlet pair = (u16, u32)",
+		"\tlet (t16v, t32v) = pair",
+		"\tlet uu EdgeU = EdgeW{v: u16}",
+		"\tlet payload = match uu {",
+		"\tcase EdgeB as p:",
+		"\t\tuint16(p.v)",
+		"\tcase EdgeW as p:",
+		"\t\tp.v",
+		"\tcase EdgeD as p:",
+		"\t\tuint16(p.v)",
+		"\tcase EdgeQ as p:",
+		"\t\tuint16(p.v)",
+		"\tcase EdgeN as p:",
+		"\t\tuint16(p.v)",
+		"\t}",
+		"\tlet uq EdgeU = EdgeQ{v: u64}",
+		"\tlet q64 = match uq {",
+		"\tcase EdgeB as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeW as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeD as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeQ as p:",
+		"\t\tp.v",
+		"\tcase EdgeN as p:",
+		"\t\tuint64(p.v)",
+		"\t}",
+		"\tlet un EdgeU = EdgeN{v: u}",
+		"\tlet n64 = match un {",
+		"\tcase EdgeB as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeW as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeD as p:",
+		"\t\tuint64(p.v)",
+		"\tcase EdgeQ as p:",
+		"\t\tp.v",
+		"\tcase EdgeN as p:",
+		"\t\tuint64(p.v)",
+		"\t}",
+		"\tlet m = Map[uint16, uint64]{u16: u64}",
+		"\tlet mut mk = uint16(0)",
+		"\tlet mut mv = uint64(0)",
+		"\tfor k, v in m {",
+		"\t\tmk = k",
+		"\t\tmv = v",
+		"\t}",
+		"\tlet cap = u32",
+		"\tlet f = func() uint32 { cap }",
+		"\tlet loads = \"\\(xs[0]) \\(xs64[0]) \\(rec.U16) \\(rec.U64) \\(t16v) \\(t32v) \\(payload) \\(q64) \\(n64) \\(mk) \\(mv) \\(f()) \\(echo16(u16)) \\(echo32(u32)) \\(echo64(u64)) \\(echoB(b)) \\(echoU(u))\"",
+		"\ttext + \" \" + cmp + \" \" + div + \" \" + sh + \" \" + wide + \" \" + narrow + \" \" + wrap + \" \" + loads",
+		"}",
+	}
+	strings.Join(lines, "\n") + "\n"
+}
+
+let onUintEdgeHost = context needs os.TestAmbient {
+	fs.Files:          fs.NewTestHost(),
+	fs.Writes:         fs.NewTestHost(),
+	exec.Runner:       exec.NewTestHost(),
+	os.Self:           os.NewTestHost(),
+	modcheck.Expander: contentmap.Expanding,
+}
+
+// UintEdgesAgreeOnEveryNativeTier: each of the first 8 uintedges programs is
+// checked and lowered from source by compiler/nb2 and must give the same
+// observation on the interpreter, emit.Linked and emit.LinkedRC; the
+// interpreter must also carry Go's texts for the narrow maxima and uint64's
+// maximum. The Go route judges the same seeds in compiler/nb2/nb2srcgen.sh
+// (SEEDS KIND). A narrow unsigned printed as its sign extension is the case
+// this property exists for.
+test UintEdgesAgreeOnEveryNativeTier {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = PrebuiltRuntime()
+	let mut fail = ""
+	with onUintEdgeHost {
+		for seed in 0..8 {
+			let mut r = newRng(seed*97 + 13)
+			let src = srcGenUintEdges(&r, seed)
+			try fs.Writes.MkdirAll("uintedge")
+			try fs.Writes.WriteFile("uintedge/ergo.mod", "module prog\n")
+			try fs.Writes.WriteFile("uintedge/prog.ergo", src)
+			let prog = try nb2.Compile("uintedge", "", []string{"."}, "prog", "Main")
+			let want = RunInterp(prog)
+			let got = RunNativeLinked(prog, rt)
+			let gotRC = RunNativeLinkedRC(prog, rt, true)
+			let anchored = strings.Contains(want.Value, "18446744073709551615") && strings.Contains(want.Value, " 65535 ") && strings.Contains(want.Value, " 4294967295 ") && strings.Contains(want.Value, "1 255 ")
+			if fail == "" && (!SameOutcome(want, got) || !SameOutcome(want, gotRC) || !anchored) {
+				fail = "seed=\(seed)\nsource:\n\(src)\ngo route: 255, 65535, 4294967295 and 18446744073709551615 are Go's maxima (judged by nb2srcgen.sh)\ninterp: \(FormatOutcome(want))\nnative: \(FormatOutcome(got))\nrc native: \(FormatOutcome(gotRC))\nreplay: bin/ergo test --fresh ./nb2/fuzz -k UintEdgesAgreeOnEveryNativeTier ; sh compiler/nb2/nb2srcgen.sh /tmp/nb2uint 8 uintedges"
+			}
+		}
+	}
+	assert fail == ""
 }
