@@ -365,7 +365,7 @@ law KnownRowDigestsMatchStd() {
 	}
 	match statHost {
 	case option.Some{Value: eff}:
-		ok = ok && HostDigest(eff, DefaultToolchain) == "h1:nFnSkH1a/C75WshEZGFkVNwBm5TWmNuFdglevEi+GGA="
+		ok = ok && HostDigest(eff, DefaultToolchain) == "h1:LXoD2SNt8nZMb7Yol0xRl3CEJPfKLroNb5Czk/RwSAo="
 	case option.None:
 		ok = false
 	}

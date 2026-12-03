@@ -180,6 +180,7 @@
       "to": "\tfor i in 0..w.ListingDir.Len() {\n\t\tlet _ = i\n\t}\n",
       "rule": "InputsFresh must verify directory listing digests so adding files invalidates warm cache hits.",
       "killers": ["compiler/front:WarmInputsCheckCacheAndSnapshotKeys"]
-    }
+    },
+    {"name":"selfhost-front-order-follows-replace-lines","origin":"wf10 SELFHOST-REDS","file":"compiler/front/workspace.ergo","decl":"visitWorkspaceDFS","from":"\tfor to in slices.Sort(tos) {\n","to":"\tfor to in tos {\n","rule":"WorkspaceOrder visits a member's dependencies in member order, as the Go twin's Order does, never in the line order of its go.mod's replace directives.","killers":["internal/selfhostcheck:TestCompilerFrontAgrees"],"gap":"not-run-crunch"}
   ]
 }

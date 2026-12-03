@@ -56,7 +56,9 @@ atomic Bool.Exchanges	TestStdLawsRun
 atomic IncrementsCount	TestStdLawsRun
 atomic InitialValues	TestStdLawsRun
 atomic Int64.StoresAndAdds	TestStdLawsRun
+base64 DecodeAgreesWithGo	none
 base64 DecodeInvertsEncode	none
+base64 EncodeAgreesWithGo	none
 base64 EncodedLength	none
 bench AllEqualIsSame	TestStdBenchLawsRun
 bench AlternatesOrder	TestStdBenchLawsRun
@@ -1167,6 +1169,7 @@ time DurationISORoundTrips	none
 time DurationTextRoundTrips	none
 time FormatParseRoundTrip	TestStdTimeLawsRun
 time IntervalContainsStart	TestStdTimeLawsRun
+time ManualStartsAtItsSeconds	none
 time MonthOfInvertsNumber	TestStdTimeLawsRun
 time OverlapsIffIntersect	TestStdTimeLawsRun
 time RoundIsNearest	TestStdTimeLawsRun

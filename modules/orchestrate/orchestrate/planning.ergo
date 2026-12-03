@@ -119,13 +119,13 @@ func applyResultRecorded(state State, e ResultRecorded) State {
 }
 
 // PlanningOpen executes OpenPlanning and returns the opened planning unit.
-func PlanningOpen(s Service, req PlanningOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func PlanningOpen(s Service, req PlanningOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, OpenPlanning{Key: key, Title: req.Title})
 }
 
 // UnitResult executes RecordResult and returns the planning unit with its result.
-func UnitResult(s Service, req UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitResult(s Service, req UnitResultInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, RecordResult{Unit: key, Result: req.Result})
 }
@@ -136,7 +136,7 @@ law PlanningStaysOutsideTheMachine(steps []int) {
 	let work = UnitKey{Repo: "repo", Run: "run", ID: "w"}
 	let mut s = lawApply(EmptyState(), lawEnv("open-p", "a", 0, OpenPlanning{Key: plan, Title: "Plan"}))
 	s = lawApply(s, lawEnv("open-w", "a", 0, OpenUnit{Key: work, Title: "Work", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}))
-	s = lawApply(s, lawEnv("lease", "a", 0, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: "h0", LifetimeSeconds: 600}))
+	s = lawApply(s, lawEnv("lease", "a", 0, BeginLanding{Repo: "repo", Run: "run", ExpectedHead: "h0", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}))
 	let mut greenWork = false
 	let mut acceptedWork = false
 	for i, code in steps {

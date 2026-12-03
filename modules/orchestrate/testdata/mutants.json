@@ -325,8 +325,8 @@
       "name": "orch4-api-question-list-ignores-open-only",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/api.ergo",
-      "from": "\ttry s.store.ListQuestions(req.OpenOnly)\n",
-      "to": "\ttry s.store.ListQuestions(false)\n",
+      "from": "\tfor q in try s.store.ListQuestions(req.OpenOnly) {\n",
+      "to": "\tfor q in try s.store.ListQuestions(false) {\n",
       "rule": "QuestionList must forward req.OpenOnly to Store.ListQuestions: ApiQuestionRoundTrips.",
       "killers": [
         "modules/orchestrate/memory:law:orchestrate.Api.ApiQuestionRoundTrips"
@@ -1533,12 +1533,92 @@
       },
       "name": "v10-review-not-projected",
       "file": "modules/orchestrate/sqlite/leftover.ergo",
-      "from": "\"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by",
-      "to": "\"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = reviews.review_by",
+      "from": "ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by, set_by",
+      "to": "ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = reviews.review_by, set_by",
       "rule": "The SQL projection moves a review as Fold does: PersistenceChecks.SqliteAgreesWithMemory (SetReview over reviews opened by their commands).",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
       ]
+    },
+    {
+      "name": "v11-remote-keeps-dot-git",
+      "origin": "wf10/ORCH-MODS-V9",
+      "file": "modules/orchestrate/orchestrate/project.ergo",
+      "from": "\ts = strings.TrimSuffix(strings.TrimSuffix(s, \"/\"), \".git\")\n",
+      "to": "\ts = strings.TrimSuffix(s, \"/\")\n",
+      "rule": "Two checkouts of one remote resolve alike, whatever form git reports: ResolveReadsOnlyTheRemote.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ResolveReadsOnlyTheRemote"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "v11-queue-list-shows-every-project",
+      "origin": "wf10/ORCH-MODS-V9",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\t\tif !InProject(item.Repo, project) {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "",
+      "rule": "A read shows the caller's project only: ServiceReadsKeepProjectsApart.",
+      "killers": [
+        "modules/orchestrate/memory:law:ServiceReadsKeepProjectsApart"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "v11-same-body-adds-revision",
+      "origin": "wf10/ORCH-MODS-V9",
+      "file": "modules/orchestrate/orchestrate/document.ergo",
+      "from": "\tif revs.Len() > 0 && revs[revs.Len()-1].Digest == digest {\n",
+      "to": "\tif false && revs.Len() > 0 && revs[revs.Len()-1].Digest == digest {\n",
+      "rule": "A put of the latest body adds no revision: DocumentGetReturnsThePutBytes.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Store.DocumentGetReturnsThePutBytes"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "v11-failed-landing-keeps-heads",
+      "origin": "wf10/ORCH-MODS-V9",
+      "file": "modules/orchestrate/orchestrate/landqueue.ergo",
+      "from": "\t\t\t\tif other.Key != key && other.Key.Repo == c.Repo && other.State == HeadLanding && other.Landing == cur.Landing {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A failed landing returns its other heads to queued: QueuedHeadsInOneLanding.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:QueuedHeadsInOneLanding"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "v11-migration-leaves-questions",
+      "origin": "wf10/ORCH-MODS-V9",
+      "file": "modules/orchestrate/sqlite/projects.ergo",
+      "from": "\t\t\tplaced = addPlaced(placed, r.Value, func(p orchestrate.ProjectRowsPlaced) orchestrate.ProjectRowsPlaced { orchestrate.ProjectRowsPlaced{..p, Questions: p.Questions.Append(id)} })\n",
+      "to": "",
+      "rule": "The schema 11 migration places every question: MigrationV10ToV11PlacesEveryRow.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV10ToV11PlacesEveryRow"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }

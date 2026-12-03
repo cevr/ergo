@@ -199,7 +199,7 @@ func RunStdioMCP(hub ControlHub, n mcp.Notifier, tr mcp.Transport) int {
 		count = count + 1
 		match mcp.Line(mcp.HandleFull(hub.Full, subs, message)) {
 		case option.Some[string] as l:
-			outbox.Push(l.Value) catch {
+			outbox.Push(WithProjectMeta(hub, l.Value)) catch {
 			case queue.Closed:
 			}
 		case option.None:

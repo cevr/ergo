@@ -1,0 +1,37 @@
+// package prog
+// slotunion: slots of an option and of a union with heap payloads.
+type Shape = Dot | Named{Name string, Pts []int}
+
+type Dot {}
+
+func Main(argc int) string {
+	let mut o Option[string] = None
+	let mut sh Shape = Dot
+	let set = func(i int) {
+		if i%3 == 2 {
+			o = None
+			sh = Dot
+		} else {
+			o = Some{Value: "v\(i)"}
+			sh = Named{Name: "n\(i)", Pts: []int{i, i * 2}}
+		}
+	}
+	let mut out = ""
+	for i in 0..10 {
+		set(i + argc)
+		let a = match o {
+		case Some as s:
+			s.Value
+		case None:
+			"none"
+		}
+		let b = match sh {
+		case Dot:
+			"dot"
+		case Named as n:
+			n.Name + "\(n.Pts.Len())"
+		}
+		out = out + a + "/" + b + " "
+	}
+	out + "\n"
+}

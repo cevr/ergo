@@ -1,0 +1,34 @@
+// mutparamslot: a mut parameter that a staying literal captures and the
+// body writes after the capture shares one slot with the literal (as Go's
+// pointer parameter does), and its caller sees the last write.
+type Ctx { n int, log int }
+
+func bump(c mut Ctx, d int) { c.n = c.n + d }
+
+func run(c mut Ctx, k int) int {
+	let seen = func() int { c.n*10 + c.log }
+	bump(c, k)
+	let a = seen()
+	c.log = c.log + a
+	c.n = c.n + 1
+	a + seen()
+}
+
+func peekFail(c mut Ctx, k int) int fails Ctx {
+	let peek = func() int { c.n }
+	c.n = c.n + k
+	if peek() > 5 {
+		fail Ctx{n: peek(), log: 0}
+	}
+	peek()
+}
+
+func Main(argc int) int {
+	let mut c = Ctx{n: argc, log: 2}
+	let r = run(&c, 3)
+	let f = peekFail(&c, argc) catch {
+	case Ctx as e:
+		e.n * 100
+	}
+	r*1000 + c.n*100 + c.log + f
+}

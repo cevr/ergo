@@ -338,7 +338,7 @@ law RunPlanReadsBack(codes []int) {
 }
 
 // UnitPlan executes PlanUnit and returns the unit with its law, round and phase.
-func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let phase = match json.OptionOf[string](req.Phase) {
 	case option.Some[string] as text:
 		match ParseUnitPhase(text.Value) {
@@ -355,8 +355,8 @@ func UnitPlan(s Service, req UnitPlanInput) Unit fails NotFound | AlreadyExists 
 }
 
 // RunSet executes SetRun and returns the run's RunMeta with its goal and plan text.
-func RunSet(s Service, req RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, SetRun{Repo: req.Repo, Run: req.Run, Goal: req.Goal, Plan: json.OptionOf[string](req.Plan)}))
+func RunSet(s Service, req RunSetInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, SetRun{Repo: req.Repo, Run: req.Run, Goal: req.Goal, Plan: json.OptionOf[string](req.Plan)}))
 	match try s.store.RunMeta(req.Repo, req.Run) {
 	case option.Some[RunMeta] as m:
 		m.Value

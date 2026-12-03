@@ -1,0 +1,34 @@
+// Three types that hold each other, one edge through a slice: A holds B,
+// B holds C by value and C holds []A. The slice breaks the cycle, so no
+// edge needs a box; built five deep, copied, changed and compared.
+type A { name string, b B }
+
+type B { n int, c C }
+
+type C { tag string, kids []A }
+
+func mk(d int) A {
+	if d == 0 {
+		A{name: "a0", b: B{n: 0, c: C{tag: "end", kids: []A{}}}}
+	} else {
+		A{name: "a\(d)", b: B{n: d, c: C{tag: "c\(d)", kids: []A{mk(d - 1), mk(d - 1)}}}}
+	}
+}
+
+func total(a A) int {
+	let mut s = a.b.n
+	for x in a.b.c.kids {
+		s = s + total(x)
+	}
+	s
+}
+
+func Main(argc int) string {
+	let a = mk(4 + argc)
+	let mut b = a
+	b.b.n = 99
+	b.b.c.tag = "changed"
+	let mut c = a
+	c.b.c.kids = c.b.c.kids.Append(mk(1))
+	"\(total(a)) \(total(b)) \(total(c)) \(a.b.c.tag) \(b.b.c.tag) \(a.b.c.kids.Len()) \(c.b.c.kids.Len())\n"
+}

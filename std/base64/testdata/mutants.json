@@ -1,0 +1,128 @@
+{
+  "about": "Mutants of std base64, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "b64-alphabet-index-off-by-one",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\t\tout[di] = alpha[(v>>18)&0x3f]",
+      "to": "\t\tout[di] = alpha[((v>>18)+1)&0x3f]",
+      "rule": "Encode indexes the 64-character alphabet by the exact 6-bit sextet value.",
+      "killers": [
+        "std/base64:law:EncodeAgreesWithGo",
+        "std/base64:law:DecodeInvertsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-encode-padding-count-rem1",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\t\tout[di+2] = byte('=')\n\t\tout[di+3] = byte('=')",
+      "to": "\t\tout[di+2] = byte('=')\n\t\treturn out.Slice(0, di+3).Text()",
+      "rule": "A 1-byte remainder encodes to two base64 characters followed by two '=' padding bytes.",
+      "killers": [
+        "std/base64:law:EncodeAgreesWithGo",
+        "std/base64:law:EncodedLength"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-decode-padding-count-single-eq",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "decode",
+      "from": "\t\t\tif j == 2 {\n\t\t\t\tfor si < n && (s[si] == '\\n' || s[si] == '\\r') {\n\t\t\t\t\tsi = si + 1\n\t\t\t\t}\n\t\t\t\tif si == n {\n\t\t\t\t\tfail Malformed{Offset: n}\n\t\t\t\t}\n\t\t\t\tif s[si] != '=' {\n\t\t\t\t\tfail Malformed{Offset: si - 1}\n\t\t\t\t}\n\t\t\t\tsi = si + 1\n\t\t\t}",
+      "to": "\t\t\tif j == 2 {\n\t\t\t\tif si < n && s[si] == '=' {\n\t\t\t\t\tsi = si + 1\n\t\t\t\t}\n\t\t\t}",
+      "rule": "A 2-character final quantum requires two '=' padding characters; a single '=' fails Malformed.",
+      "killers": [
+        "std/base64:law:DecodeAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-encode-trailing-bits-dropped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\t\tout[di+1] = alpha[(b0&0x03)<<4]",
+      "to": "\t\tout[di+1] = alpha[(b0&0x01)<<4]",
+      "rule": "A 1-byte remainder keeps both low trailing bits of b0 in the second sextet.",
+      "killers": [
+        "std/base64:law:EncodeAgreesWithGo",
+        "std/base64:law:DecodeInvertsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-decode-trailing-garbage-check-dropped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "decode",
+      "from": "\t\t\tif si < n {\n\t\t\t\tfail Malformed{Offset: si}\n\t\t\t}",
+      "to": "\t\t\tif false {\n\t\t\t\tfail Malformed{Offset: si}\n\t\t\t}",
+      "rule": "Non-CR/LF bytes after terminal padding fail Malformed at the first trailing byte's offset.",
+      "killers": [
+        "std/base64:law:DecodeAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-decode-padded-byte-count-check-dropped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "decode",
+      "from": "\t\tif dlen >= 3 {\n\t\t\tout[di] = byte(v >> 8)\n\t\t\tdi = di + 1\n\t\t}",
+      "to": "\t\tout[di] = byte(v >> 8)\n\t\tdi = di + 1",
+      "rule": "A '==' padded quantum writes only 1 byte and drops the trailing zero padding bits.",
+      "killers": [
+        "std/base64:law:DecodeAgreesWithGo",
+        "std/base64:law:DecodeInvertsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-encode-url-std-swapped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "Encode",
+      "from": "\tcase URLEncoding:\n\t\tencode(urlAlphabet, s)",
+      "to": "\tcase URLEncoding:\n\t\tencode(stdAlphabet, s)",
+      "rule": "URLEncoding uses the URL-safe alphabet (- and _), distinct from StdEncoding (+ and /).",
+      "killers": [
+        "std/base64:law:EncodeAgreesWithGo",
+        "std/base64:law:DecodeInvertsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-decode-url-std-swapped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "Decode",
+      "from": "\tcase URLEncoding:\n\t\ttry decode(urlDecodeTable, s)",
+      "to": "\tcase URLEncoding:\n\t\ttry decode(stdDecodeTable, s)",
+      "rule": "Decode(URLEncoding, ...) reads the URL-safe alphabet (- and _), rejecting + and /.",
+      "killers": [
+        "std/base64:law:DecodeAgreesWithGo",
+        "std/base64:law:DecodeInvertsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "b64-decode-newline-skip-dropped",
+      "origin": "wf10 STD-BASE64-ERGO",
+      "file": "std/base64/base64.ergo",
+      "decl": "decode",
+      "from": "\t\t\tif c == '\\n' || c == '\\r' {\n\t\t\t\tcontinue\n\t\t\t}",
+      "to": "\t\t\tif c == '\\n' {\n\t\t\t\tcontinue\n\t\t\t}",
+      "rule": "Decode skips both CR and LF anywhere in the input, as Go's encoding/base64 does.",
+      "killers": [
+        "std/base64:law:DecodeAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

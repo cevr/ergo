@@ -126,8 +126,8 @@
       "origin": "wf10 NB2-LAWS r4",
       "file": "compiler/nb2/laws/laws.ergo",
       "decl": "collectCandidates",
-      "from": "\t\tfor c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {\n\t\t\tcands = cands.Append(c)\n\t\t}\n",
-      "to": "\t\tif false {\n\t\t\tfor c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {\n\t\t\t\tcands = cands.Append(c)\n\t\t\t}\n\t\t}\n",
+      "from": "\t\tfor c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {\n\t\t\tcands = cands.Append(c)\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tfor c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {\n\t\t\t\tcands = cands.Append(c)\n\t\t\t}\n\t\t}\n",
       "rule": "collectCandidates must enumerate member laws over Self alongside top-level laws.",
       "killers": ["compiler/nb2/laws:law:MemberLawRunsOnTypeClaimProvider", "compiler/nb2/laws:law:MemberLawRunsOnFunctionClaimProviders"]
     },
@@ -200,6 +200,36 @@
       "to": "",
       "rule": "FormatByCause must emit the third scoreboard line 'rc native laws holds N leak L crash C refused R of M'.",
       "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-param-where-flipped-op-ignored",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/paramwhere.ergo",
+      "decl": "pwCompare",
+      "from": "\t} else if pwIsSubject(p, subject, isLen, b.Y) {\n\t\t(pwFlipOp(op0), b.X)\n",
+      "to": "\t} else if pwIsSubject(p, subject, isLen, b.Y) {\n\t\t(op0, b.X)\n",
+      "rule": "pwCompare must flip the comparison operator when the parameter subject appears on the right-hand side (e.g. 0 <= n means n >= 0).",
+      "killers": ["compiler/nb2/laws:law:ParamWhereBoundsTopLevelAndMemberLaws"]
+    },
+    {
+      "name": "nb2-laws-param-where-unsupported-not-refused",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/paramwhere.ergo",
+      "decl": "applyParamWheres",
+      "from": "\t\tlet mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {\n\t\tcase option.Some as sp:\n\t\t\tsp.Value\n\t\tcase option.None:\n\t\t\thasUnsupported = true\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tlet mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {\n\t\tcase option.Some as sp:\n\t\t\tsp.Value\n\t\tcase option.None:\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "applyParamWheres must keep hasParamWhere set when a parameter where clause is outside the decidable single-parameter fragment.",
+      "killers": ["compiler/nb2/laws:law:UnsupportedParamWhereStaysRefused"]
+    },
+    {
+      "name": "nb2-laws-reused-machine-skips-init",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "runInterpCase",
+      "from": "\tif !(*inited) || !reuseInits {\n\t\tlet r = interp.Run(m, args)\n",
+      "to": "\tif false && (!(*inited) || !reuseInits) {\n\t\tlet r = interp.Run(m, args)\n",
+      "rule": "runInterpCase must run package Inits via interp.Run before reusing the machine with interp.Call across subsequent cases.",
+      "killers": ["compiler/nb2/laws:law:ReusedInterpMachineMatchesFreshAndKeepsGlobals"]
     }
   ]
 }

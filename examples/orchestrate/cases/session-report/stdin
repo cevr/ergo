@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"case","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"project","method":"tools/call","params":{"name":"project-set","arguments":{"commandID":"project-ergo","actor":"root","key":"ergo"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"session-report","arguments":{"commandID":"s1:2","actor":"root","session":"s1","rev":2,"repo":"ergo","run":"wf10","unit":"u1","role":"implementor","round":1,"host":"workbox","agent":"claude","model":"claude-opus-5-5","harness":"opencode-subagent","started":"2025-11-26T08:00:00Z","ended":"2025-11-26T08:20:00Z","outcome":"succeeded","verdict":"ready"}}}
