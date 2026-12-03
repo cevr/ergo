@@ -236,32 +236,28 @@ func frozenOf(paths []string, arts Map[string, option.Option[Art]]) []store.Froz
 }
 
 func ifacesOf(paths []string, arts Map[string, option.Option[Art]], have0 []types.Iface) []types.Iface {
-	let mut acc = []types.Iface{}
-	for path in paths {
-		let mut found = false
-		for d in have0 {
-			if d.Path == path {
-				acc = acc.Append(d)
-				found = true
-				break
-			}
-		}
-		if found {
-			continue
-		}
-		match arts.Get(path) {
-		case option.Some{Value: inner}:
-			match inner {
-			case option.Some{Value: a}:
-				acc = acc.Append(a.Iface)
-			case option.None:
-				acc = acc.Append(types.EmptyIface(path))
-			}
-		case option.None:
-			acc = acc.Append(types.EmptyIface(path))
+	slices.Transform(paths, func(path string) types.Iface { artIface(path, arts, have0) })
+}
+
+// artIface is the interface of path in have0, else its art's, else an
+// empty one. ifacesOf shares it (no copy per importer; see loadDeps).
+func artIface(path string, arts Map[string, option.Option[Art]], have0 []types.Iface) types.Iface {
+	for d in have0 {
+		if d.Path == path {
+			return d
 		}
 	}
-	acc
+	match arts.Get(path) {
+	case option.Some{Value: inner}:
+		match inner {
+		case option.Some{Value: a}:
+			a.Iface
+		case option.None:
+			types.EmptyIface(path)
+		}
+	case option.None:
+		types.EmptyIface(path)
+	}
 }
 
 func depsOf(paths []string, arts Map[string, option.Option[Art]]) []expr.Dep {
