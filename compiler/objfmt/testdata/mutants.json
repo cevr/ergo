@@ -296,8 +296,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
       "decl": "A64Resolve",
-      "from": "Imm: int(target - place)})",
-      "to": "Imm: int(target - place) - 4})",
+      "from": "Imm: int(bits.Signed64(target - place))})",
+      "to": "Imm: int(bits.Signed64(target - place)) - 4})",
       "rule": "A resolved CALL26/JUMP26 or BRANCH26 is the distance from the branch word to its target (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
     },
