@@ -12,7 +12,7 @@
 //
 // The orchestrator runs it, never a migration:
 //
-//   bun examples/orchestrate/scripts/import-wf10.ts --store <ledger.db> [--status <units.tsv>] [--bin <orchestrate>] [--dir <run dir>] [--repo ergo] [--run wf10] [--dry-run [--list <path>]]
+//   bun scripts/orchestrate/import-wf10.ts --store <ledger.db> [--status <units.tsv>] [--bin <orchestrate>] [--dir <run dir>] [--repo ergo] [--run wf10] [--dry-run [--list <path>]]
 //
 // --dry-run reads the ledger, prints what a real run would write, and writes
 // to --list (default <dir>/units/ORCH-MODS-V9/import-units.txt) each unit
