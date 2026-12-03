@@ -353,6 +353,30 @@
         "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
       ]
     },
-    {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]}
+    {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]},
+    {
+      "name": "interp-depth-bound-unchecked",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "Call",
+      "from": "\tif m.depth >= DepthBound {\n",
+      "to": "\tif false {\n",
+      "rule": "The interpreter refuses a run past DepthBound calls deep, before the host's stack ends the process.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    },
+    {
+      "name": "interp-counted-depth-uncounted",
+      "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "callRC",
+      "from": "\th.depth = h.depth + 1 // touched for SPIKE\n",
+      "to": "\th.depth = h.depth // touched for SPIKE\n",
+      "rule": "The counted interpreter counts call depth as the plain one does and refuses past DepthBound.",
+      "killers": [
+        "compiler/nb2/interp:law:RecursionPastTheBoundIsRefused"
+      ]
+    }
   ]
 }
