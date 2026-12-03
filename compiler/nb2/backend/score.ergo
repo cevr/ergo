@@ -1492,6 +1492,7 @@ test CausesSortedDescending {
 	let iRec = strings.Index(md, "| rec: rec op | E2 | 1 |")
 	assert iKind >= 0 && iSmall > iKind
 	assert iCall >= 0 && iRec > iCall
+	assert causeTablesSum(md)
 }
 
 test SelfScoreBoundsHold {
