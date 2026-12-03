@@ -6,7 +6,7 @@ type List = Nil | Cons{head int, tail List}
 type Nil {}
 
 func upto(n int, k int) List {
-	if n == 0 { Nil } else { Cons{head: n * k, tail: upto(n - 1, k)} }
+	if n == 0 { Nil } else { Cons{head: n * k, tail: upto(n-1, k)} }
 }
 
 func sum(l List) int {

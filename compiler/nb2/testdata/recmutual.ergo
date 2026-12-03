@@ -14,7 +14,7 @@ func nest(n int, k int) Dir {
 	if n == 0 {
 		Dir{name: "d0", items: []Entry{f}, parent: Root}
 	} else {
-		Dir{name: "d\(n)", items: []Entry{f, Sub{dir: nest(n - 1, k)}}, parent: Root}
+		Dir{name: "d\(n)", items: []Entry{f, Sub{dir: nest(n-1, k)}}, parent: Root}
 	}
 }
 

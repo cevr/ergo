@@ -32,8 +32,8 @@
       "origin": "wf10 UI-SCENE-RASTER",
       "file": "std/ui/raster/raster.ergo",
       "decl": "premul",
-      "from": "let a = float32((c >> uint32(0)) & uint32(255)) / 255",
-      "to": "let a = float32((c >> uint32(0)) & uint32(255)) / 256",
+      "from": "let a = float32((c>>uint32(0))&uint32(255)) / 255",
+      "to": "let a = float32((c>>uint32(0))&uint32(255)) / 256",
       "rule": "An opaque colour stays opaque: a pixel-aligned opaque rectangle paints its colour exactly.",
       "killers": [
         "std/ui/raster:law:OpaqueRectIsExact"

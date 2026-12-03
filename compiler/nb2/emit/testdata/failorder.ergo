@@ -34,7 +34,7 @@ func Get(s Some, k int) int fails Busy {
 func look(k int) int needs Store {
 	let v = Store.Get(k) catch {
 	case Miss as m:
-		return 1000 + m.Code * 7 + m.Key.Len()
+		return 1000 + m.Code*7 + m.Key.Len()
 	case Busy as b:
 		return 2000 + b.N
 	}
@@ -44,7 +44,7 @@ func look(k int) int needs Store {
 func run(argc int) int needs Store {
 	let mut acc = 0
 	for k in []int{3, -2, 200, argc} {
-		acc = acc * 31 + look(k)
+		acc = acc*31 + look(k)
 	}
 	acc
 }
@@ -52,5 +52,5 @@ func run(argc int) int needs Store {
 func Main(argc int) int {
 	let a = with context { Store: Rev{Base: 5} } { run(argc) }
 	let b = with context { Store: Some{Base: 9} } { run(argc) }
-	a * 7 + b * 3
+	a*7 + b*3
 }

@@ -11,7 +11,7 @@ func Main(argc int) string {
 	let e = b.Append(55)
 	let mut sum = 0
 	for x in xs {
-		sum = sum * 13 + x
+		sum = sum*13 + x
 	}
 	"\(sum) \(a.Len()) \(b.Len()) \(c.Len()) \(d.Len()) \(d[0]) \(e[3]) \(xs[6]) \(a[3])"
 }

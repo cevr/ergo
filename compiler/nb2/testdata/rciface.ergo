@@ -8,7 +8,7 @@ type Namer {
 type Words { ws []string, sep string } implements Namer
 
 func Name(w Words, i int) string {
-	w.ws[i % w.ws.Len()] + w.sep
+	w.ws[i%w.ws.Len()] + w.sep
 }
 
 type Fixed { s string } implements Namer
@@ -18,14 +18,14 @@ func Name(f Fixed, i int) string {
 }
 
 func call(i int) string needs Namer {
-	Namer.Name(i) + Namer.Name(i + 1)
+	Namer.Name(i) + Namer.Name(i+1)
 }
 
 func Main(argc int) string {
 	let mut out = ""
 	for i in 0..4 {
 		let ws = Words{ws: []string{"a\(i)", "b", "c"}, sep: "-"}
-		let r = if i % 2 == 0 {
+		let r = if i%2 == 0 {
 			with context { Namer: ws } { call(i + argc) }
 		} else {
 			with context { Namer: Fixed{s: "f" + "\(i)"} } { call(i) }

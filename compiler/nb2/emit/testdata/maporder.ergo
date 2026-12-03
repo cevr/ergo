@@ -3,7 +3,7 @@
 func Main(argc int) int {
 	let mut m = Map[int, int]{}
 	for i in 0..20 {
-		m = m.Put((i * 7) % 20, i * argc)
+		m = m.Put((i*7)%20, i*argc)
 	}
 	m = m.Delete(3)
 	m = m.Delete(14)
@@ -13,8 +13,8 @@ func Main(argc int) int {
 	let mut acc = 0
 	let mut sq = 0
 	for k, v in m {
-		acc = acc + k * 1000 + v
-		sq = sq + (k + 1) * (v + 3)
+		acc = acc + k*1000 + v
+		sq = sq + (k+1)*(v+3)
 	}
-	acc * 7 + sq + m.Len()
+	acc*7 + sq + m.Len()
 }

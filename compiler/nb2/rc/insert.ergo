@@ -432,7 +432,7 @@ law PerceusBalancesBranchLoopAndMap() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
@@ -479,7 +479,7 @@ law PerceusBalancesFallibleCalls() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let caller = mir.Func{
 		Name:   "caller",
@@ -502,7 +502,7 @@ law PerceusBalancesFallibleCalls() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
@@ -568,7 +568,7 @@ func seededProgram(rawSeed int) mir.Program {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 
 	// Locals of main:
@@ -652,7 +652,7 @@ func seededProgram(rawSeed int) mir.Program {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
@@ -707,7 +707,7 @@ law PerceusBalancesMutParams() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let caller = mir.Func{
 		Name:   "mut_caller",
@@ -733,7 +733,7 @@ law PerceusBalancesMutParams() {
 		LabelParams: [][]int{},
 		EdgeA:       [][]int{},
 		EdgeB:       [][]int{},
-		Outs: [][]int{},
+		Outs:        [][]int{},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = Insert(p)
