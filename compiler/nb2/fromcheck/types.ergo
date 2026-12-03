@@ -151,6 +151,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		if isHandleType(path + "." + name) && args.Len() == 1 {
 			return mir.Handle(&pb.tab, path + "." + name, args[0])
 		}
+		if path + "." + name == "prelude.Task" && args.Len() == 2 {
+			return taskType(pb, args[0], args[1])
+		}
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}
@@ -244,7 +247,7 @@ func sliceOfArray(pb mut Pb, t int) int {
 // isHandleType is whether the extern go type q (path.Name) lowers as a
 // mir handle: the runtime types of NB2-EXTERN whose operations nb2 maps
 // to runtime symbols (handles.ergo).
-func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" }
+func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" || q == "tasks.Set" }
 
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when
