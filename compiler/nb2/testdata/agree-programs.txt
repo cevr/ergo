@@ -140,3 +140,6 @@ slotnest=compiler/nb2/testdata/slotnest.ergo
 slotunion=compiler/nb2/testdata/slotunion.ergo
 slotrec=compiler/nb2/testdata/slotrec.ergo
 escpass=compiler/nb2/testdata/escpass.ergo
+taskmany=compiler/nb2/testdata/taskmany.ergo
+taskheap=compiler/nb2/testdata/taskheap.ergo
+base64rt=compiler/nb2/testdata/base64rt.ergo

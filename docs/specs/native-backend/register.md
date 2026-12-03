@@ -277,6 +277,14 @@ Rows from Neon's review of the alphaXiv top ten and its eight findings (ax), as 
 | R-AX-14 | Rejected: whole-program lambda-set specialization in the dev tier. After NB-7a only bounded, local devirtualization of non-escaping closure arguments in the release tier. | ax §1.8 | unverified (Neon's reading); ruled: rejected for the dev tier | none: it breaks per-function incremental caching and bounded dev rebuilds (keep 11 and 12); the reported 78.93x, 6.85x and 3.45x are single-benchmark maxima, not means (Neon's reading) | DROPPED: rejected, whole-program analysis in the dev tier | none | none |
 | R-AX-15 | Not now: TPDE's one-pass register assignment in the C1 emitter; after NB-7a only its analysis columns (loop-grouped order, linear-time liveness, use counts) for the dev tier. | ax §1.1, rulings 1 | unverified (Neon's reading); ruled: rejected for C1 (rulings 1) | none for C1: without LLVM's snippet encoders TPDE is 12.8k lines, its .text is 43% larger and it spills at every merge (Neon's reading) | DROPPED: rejected for C1 (rulings 1); its analysis columns are AFTER-SELFHOST | none | none |
 
+## Std floor gaps (slower-is-a-bug)
+
+Measured std computations that count more instructions than Go's library floor, recorded so each regression stays tracked to a floor-closing unit.
+
+| id | idea | source | status | what it buys | tag | owning unit | depends on |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| R-STD-01 | Close std/base64's 1 MiB instruction gap against Go's encoding/base64 on the Go route (encode 20.79M vs 14.53M insns = 1.43x; decode 23.20M vs 16.07M insns = 1.44x; GOGC=off identical). Causes: string-typed 64/256-byte lookup tables emit 4 bounds checks/iter (vs Go's [64]byte / [256]byte), independent si/di loop indices keep per-byte bounds checks on s and out, slices.Repeat zero-copies over an already-zeroed buffer, and Go's decode unrolls 8-char assemble64 with BEPutUint64. | STD-BASE64-ERGO | reproduced (perf stat instructions:u, 1 MiB x 10, median of 3) | Cuts ~6.26M insns/MiB on encode and ~7.14M insns/MiB on decode to match Go's floor, then lower it with SIMD | AFTER-SELFHOST | STD-BASE64-FLOOR | R-AX-06 |
+
 ## Provenance
 
 Headings that hold no idea: reading audits and lists of sources not opened.
@@ -369,3 +377,4 @@ An existing unit is in the run's ledger or its unit directory. A proposed unit c
 | VERIFY-DEBT-BOARD | proposed | per-package count of declarations with no passing proof, shown on the board |
 | ORCH-INCIDENT-LAWS | proposed | each harness fix lands with a model law that fails on the incident's sequence at the base |
 | FLOOR-BISECT | proposed | a floor regression is bisected to its commit by one command |
+| STD-BASE64-FLOOR | proposed | std/base64 1 MiB encode (20.79M vs Go 14.53M, 1.43x) and decode (23.20M vs Go 16.07M, 1.44x) count at or below Go's encoding/base64 floor |

@@ -431,13 +431,15 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 	(specs, firstParams, "")
 }
 
-func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], runPkgPath string, runPkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, lawFnIdx int, ld syntax.LawDecl, body dense.ID[syntax.Node], ownerDecl int, ownerName string, providerDecl string, providerInst string, selfRef ParamRef, lawArgTypes []dense.ID[store.TKey], lawArgPkg string, ops []opSpec, unrun string) candidate {
+func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], runPkgPath string, runPkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, lawFnIdx int, ld syntax.LawDecl, body dense.ID[syntax.Node], ownerDecl int, ownerName string, providerDecl string, providerInst string, selfRef ParamRef, lawArgTypes []dense.ID[store.TKey], lawArgPkg string, ops []opSpec, unrun string) candidate {
 	let f = lawD.K.Fns[lawFnIdx]
 	let p = lawD.K.Parsed[f.File]
 	let lawName = nameText(p, f.Name)
 	let (name, label) = formatMemberLabel(runPkgPath, lawPkgPath, ownerName, lawName, providerDecl, providerInst)
-	let (pnames, hasWhere) = inspectLawParams(p, ld.Params)
-	let paramRefs = buildMemberParamRefs(loaded, byPath, refs, lawPkgPath, lawD, f.Sig, selfRef)
+	let mut paramRefs = buildMemberParamRefs(loaded, byPath, *refs, lawPkgPath, lawD, f.Sig, selfRef)
+	let sigOps = store.OperandsOf(lawD.S, f.Sig)
+	let nParams = if sigOps.Len() >= 3 { sigOps.Len() - 3 } else { 0 }
+	let (pnames, hasWhere) = applyParamWheres(refs, lawD, p, ld.Params, sigOps[0:nParams], &paramRefs, runPkgPath+"."+name)
 	let sites = collectSometimesSites(p, lawD.K.Files[f.File].Name, body)
 	let mb = memberBinding{
 		lawPkgPath:   lawPkgPath,
@@ -470,7 +472,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs Map[string
 	}
 }
 
-func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
+func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
 
@@ -519,7 +521,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs Map[string, R
 			case option.Some as decl:
 				let mut sm = d.S
 				let nt = store.TNamed(&sm, decl.Value)
-				buildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: sm}, nt, []ParamRef{}, 8)
+				buildParamRef(loaded, byPath, *refs, pkgPath, load.Typed{..d, S: sm}, nt, []ParamRef{}, 8)
 			case option.None:
 				emptyParamRef()
 			}
@@ -577,7 +579,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs Map[string, R
 				continue
 			}
 			seenFnClaim = seenFnClaim.Put(dedupKey, true)
-			let selfRef = buildParamRef(loaded, byPath, refs, pkgPath, d, g.Receiver, []ParamRef{}, 8)
+			let selfRef = buildParamRef(loaded, byPath, *refs, pkgPath, d, g.Receiver, []ParamRef{}, 8)
 			let roleArgs = store.OperandsOf(d.S, g.Role)
 			out = out.Append(makeMemberCandidate(loaded, byPath, refs, pkgPath, pkgIdx, pkgPath, pkgIdx, d, fnIdx, ld, body, ownerDecl, ownerName, provDecl, provInst, selfRef, roleArgs, pkgPath, ops, unrun))
 		}
