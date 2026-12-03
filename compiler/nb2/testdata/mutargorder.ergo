@@ -1,0 +1,24 @@
+// mutargorder is an oracle program for a mut argument whose place a later
+// argument's call writes: push(&p.t, add(&p)) runs add first, and push
+// reads p.t at the call, through the pointer on the Go route, so it sees
+// add's write (91). nb2 read p.t before add ran and wrote that stale copy
+// back after push (1); compiler/syntax's parseStmtList,
+// pushW(&p.t, parseStmt(p)), lost every statement of a block that way.
+
+type T { n int }
+
+type P { t T }
+
+func push(t mut T, v int) { t.n = t.n*10 + v }
+
+func add(p mut P) int {
+	p.t.n = p.t.n*10 + 9
+	1
+}
+
+// Main gives 91: add's 9, then push's 1.
+func Main(argc int) int {
+	let mut p = P{t: T{n: 0}}
+	push(&p.t, add(&p))
+	p.t.n
+}

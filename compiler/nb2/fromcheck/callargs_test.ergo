@@ -1,0 +1,54 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+
+// touched for NB2-FRONT-CORE: a test of NB2-SPIKE's (callargs.ergo).
+
+let mutOrderSrc = "type T { n int }\n\ntype P { t T }\n\nfunc push(t mut T, v int) { t.n = t.n*10 + v }\n\nfunc add(p mut P) int {\n\tp.t.n = p.t.n*10 + 9\n\t1\n}\n\nfunc Main(argc int) int {\n\tlet mut p = P{t: T{n: 0}}\n\tpush(&p.t, add(&p))\n\tp.t.n\n}\n"
+
+// MutArgumentIsReadAtTheCall: 2026-12-03, push(&p.t, add(&p)) read p.t
+// before add ran and wrote it back after push, dropping add's write (the
+// Go route gives 91, nb2 gave 1): compiler/syntax's parseStmtList,
+// pushW(&p.t, parseStmt(p)), lost every statement of a block, and
+// compiler/syntax.ChildrenBeforeParent read FOUND in nb2laws.
+test MutArgumentIsReadAtTheCall {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", mutOrderSrc) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		assert res.Kind == interp.RValue && res.V.N == 91
+	}
+}
