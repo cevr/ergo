@@ -1,3 +1,3 @@
-type Rows[E] { f func() fails E }
+type Rows[T, E] { v T, f func() fails E }
 
 func f(r Rows) {} // want S108

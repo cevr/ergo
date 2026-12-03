@@ -82,7 +82,9 @@ func lowerTestModule(units []Unit, ir bool) ([]File, error) {
 			body = append(body, File{Path: dir + "/" + f.Path, Data: f.Data})
 		}
 	}
-	return append(moduleFiles(units[0].Go, testDispatch(len(units))), body...), nil
+	// Each package's IR digest is in its main.go (irKeyed): go build keys
+	// the compile of ergotestK on its Go files and a relative -ergoir flag.
+	return irKeyed(append(moduleFiles(units[0].Go, testDispatch(len(units))), body...)), nil
 }
 
 // lowerAsMain lowers u's test build with its package named main for the

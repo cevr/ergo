@@ -96,6 +96,9 @@ type Pb {
 	// wired is the failures wired[A] stands for, by A's type key
 	// (recordWired).
 	wired Map[string, []int],
+	// lines is each source file's line table, by file name, for the
+	// positions of the defects a checked conversion names.
+	lines Map[string, syntax.Lines],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -210,7 +213,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -319,7 +322,7 @@ func drain(pb mut Pb) fails Refused {
 		let w = pb.pending[pb.pending.Len()-1]
 		pb.pending = pb.pending[0 : pb.pending.Len()-1]
 		let f = try Func(pb, w.pkg, w.fn, w.targs)
-		pb.funcs[w.at] = f
+		pb.funcs[w.at] = mir.Func{..f, ByLayout: pb.funcs[w.at].ByLayout} // touched for NB2-SPIKE
 	}
 }
 
@@ -365,7 +368,8 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	case option.None:
 	}
 	let at = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
+	// touched for NB2-SPIKE: instanceKey keys by layout exactly when there are type arguments; its body reads its signature up to layout.
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
 	if pb.follow {
@@ -428,6 +432,9 @@ type sides {
 	callAt dense.Side[store.PNode, int],
 	instAt dense.Side[store.PNode, int],
 	capAt  dense.Side[store.PNode, int],
+	// narrowAt is, at each integer conversion that narrows, its proof
+	// plus one (the checker's Narrows; types.md, Conversions 5).
+	narrowAt dense.Side[store.PNode, int],
 }
 
 // sidesOf is the sides of the loaded package at, built once.
@@ -454,7 +461,11 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for i, c in d.T.Caps {
 		dense.SideSet(&capAt, c.Call, i+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt}
+	let mut narrowAt = dense.NewSide[store.PNode, int](0)
+	for c in d.T.Narrows {
+		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
+	}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt}
 	pb.sides[at] = sd
 	sd
 }

@@ -6,6 +6,7 @@
 // Sse decoder's purpose (fields, multi-line data, the last event id, the
 // retry field) is kept; its Channel API is not: a part in, events out.
 
+import bits
 import option
 import strings
 import rand
@@ -481,7 +482,7 @@ law CutIsNotAnEvent(events []ServerEvent, k int, sizes []int) {
 // in drawn cuts, the reader gives the model's events, its end and its
 // retry.
 law FeedMatchesModel(seed int) {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let text, sizes = drawnText()
 		let r, got = feedIn(text, sizes)
 		let want, end, retry = modelRead(text)
@@ -495,7 +496,7 @@ law FeedMatchesModel(seed int) {
 // DataLine inside each, are the model's events, and the reader ends as
 // the model does.
 law FeedEachMatchesModel(seed int) {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let text, sizes = drawnText()
 		let mut r = NewEventReader()
 		let mut got = []ServerEvent{}

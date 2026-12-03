@@ -4,6 +4,7 @@
 // footer's TZ string, so the zones it builds agree with Go's at every
 // instant (TestStdTzMatchesGo, over every zone of tz/iana).
 
+import bits
 import strings
 
 // BadData is the failure of FromTZif: data is not a TZif zone. Reason says
@@ -56,7 +57,7 @@ func FromTZif(name string, data string) Zone fails BadData {
 		for stop < names+int(n[5]) && data[stop] != 0 {
 			stop += 1
 		}
-		kinds = kinds.Append(Offset{Seconds: int(int32(u32(data, at))), DST: data[at+4] != 0, Abbreviation: strings.Slice(data, names+b, stop)})
+		kinds = kinds.Append(Offset{Seconds: int(bits.Signed32(uint32(u32(data, at) & 0xffffffff))), DST: data[at+4] != 0, Abbreviation: strings.Slice(data, names+b, stop)})
 	}
 	let mut at = []int64{}
 	let mut kind = []int{}
@@ -65,7 +66,7 @@ func FromTZif(name string, data string) Zone fails BadData {
 		if k >= kinds.Len() {
 			return BadData{Name: name, Reason: "a change to an offset outside the table"}
 		}
-		let t = if size == 4 { int64(int32(u32(data, times+i*4))) } else { u64(data, times+i*8) }
+		let t = if size == 4 { int64(bits.Signed32(uint32(u32(data, times+i*4) & 0xffffffff))) } else { u64(data, times+i*8) }
 		at = at.Append(t)
 		kind = kind.Append(k)
 	}

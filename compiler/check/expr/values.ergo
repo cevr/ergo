@@ -319,7 +319,7 @@ func yieldStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], k
 	} else if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
 		// A match's subject fixes the arguments of a generic pattern
 		// written bare; a match on a value's case values bind nothing.
-		let subj = if kd == syntax.KTypeSwitchStmt { header(s, k, t, syntax.TypeSwitchStmtOf(tr, x).Subject) } else { option.None }
+		let subj = if kd == syntax.KTypeSwitchStmt { subjectOf(s, k, t, syntax.TypeSwitchStmtOf(tr, x).Subject) } else { option.None }
 		let l = if kd == syntax.KSwitchStmt {
 			let ss = syntax.SwitchStmtOf(tr, x)
 			expr(s, k, t, ss.Tag, Unsure)

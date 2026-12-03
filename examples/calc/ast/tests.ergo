@@ -1,6 +1,7 @@
 // The tests of the tree: its text, its scopes, and the generators that
 // the laws of the other packages draw from (Samples).
 
+import bits
 import option
 import rand
 
@@ -34,7 +35,7 @@ test NamesAreNotKeywords {
 func shapes(n int, typed bool) Map[string, int] {
 	let mut seen = Map[string, int]{}
 	for seed in 1..n+1 {
-		with context { rand.Random: rand.Seeded(uint64(seed)) } {
+		with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 			let e = if typed { Gen(5, AnyType(), Top) } else { GenAny(5) }
 			let name = shape(e)
 			seen[name] = count(seen, name) + 1

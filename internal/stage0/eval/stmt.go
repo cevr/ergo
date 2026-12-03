@@ -920,7 +920,7 @@ func (in *interp) valueMatch(fr *frame, s *syntax.SwitchStmt, ret bool) (Value, 
 			case check.PatConst:
 				c, ok := fromConstant(fr.rt(p.Type).t, p.Value)
 				if !ok {
-					return nil, fr.unsupported(item, "a case constant of %s yet", p.Type)
+					return nil, fr.unsupported(item, "a case constant of %s yet", typeStringWithRoot(in.root, p.Type))
 				}
 				if ab := in.charge(fr, item, 1); ab != nil {
 					return nil, ab

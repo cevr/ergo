@@ -354,7 +354,7 @@ let mPi4 = []uint64{0x0000000000000001, 0x45f306dc9c882a53, 0xf84eafa3ea69bb81, 
 // (Payne-Hanek), below it by the three-part Pi/4.
 let reduceThreshold = 536870912.0
 
-func signbit(x float64) bool { int64(bitsOf(x)) < 0 }
+func signbit(x float64) bool { bits.Signed64(bitsOf(x)) < 0 }
 
 func copysign(f float64, sign float64) float64 { fromBits((bitsOf(f) & ^signMask) | (bitsOf(sign) & signMask)) }
 
@@ -750,7 +750,7 @@ func logBody(x float64) float64 {
 	}
 	let tmp = ix - logOff
 	let b = int(tmp>>uint64(43)) & 508
-	let kd = float64(int64(tmp) >> uint64(52))
+	let kd = float64(bits.Signed64(tmp) >> uint64(52))
 	let iz = ix - (tmp & logExpField)
 	let invc = lnTab[b]
 	let zhi = math.Float64frombits((iz + logHalf) & mask32)
@@ -774,7 +774,7 @@ func log2Body(x float64) float64 {
 	}
 	let tmp = ix - logOff
 	let b = int(tmp>>uint64(43)) & 508
-	let kd = float64(int64(tmp) >> uint64(52))
+	let kd = float64(bits.Signed64(tmp) >> uint64(52))
 	let iz = ix - (tmp & logExpField)
 	let invc = log2Tab[b]
 	let zhi = math.Float64frombits((iz + logHalf) & mask32)
@@ -798,7 +798,7 @@ func log10Body(x float64) float64 {
 	}
 	let tmp = ix - logOff
 	let b = int(tmp>>uint64(43)) & 508
-	let kd = float64(int64(tmp) >> uint64(52))
+	let kd = float64(bits.Signed64(tmp) >> uint64(52))
 	let iz = ix - (tmp & logExpField)
 	let invc = log10Tab[b]
 	let zhi = math.Float64frombits((iz + logHalf) & mask32)
@@ -831,7 +831,7 @@ func expBody(x float64) float64 {
 	let ki = math.Float64bits(kd0)
 	let kd = kd0 - expShift
 	let r = (x + kd*negLn2HiN) + kd*negLn2LoN
-	let i = int(ki) & 127
+	let i = int(ki & 127)
 	let sbits = expScale[i] + (ki << uint64(45))
 	let tmp = (expTail[i] + r) + r*r*(expC0+r*(expC1+r*(expC2+r*expC3)))
 	if ax < expBigBits {
@@ -893,7 +893,7 @@ func expCore(x float64, xtail float64, signBias uint64) float64 {
 	let ki = math.Float64bits(kd0)
 	let kd = kd0 - expShift
 	let r = ((x + kd*negLn2HiN) + kd*negLn2LoN) + xtail
-	let i = int(ki) & 127
+	let i = int(ki & 127)
 	let sbits = expScale[i] + ((ki + signBias) << uint64(45))
 	let tmp = (expTail[i] + r) + r*r*(expC0+r*(expC1+r*(expC2+r*expC3)))
 	if big {
@@ -909,7 +909,7 @@ func expCore(x float64, xtail float64, signBias uint64) float64 {
 func powLog(ix uint64) (float64, float64) {
 	let tmp = ix - logOff
 	let b = int(tmp>>uint64(43)) & 508
-	let kd = float64(int64(tmp) >> uint64(52))
+	let kd = float64(bits.Signed64(tmp) >> uint64(52))
 	let iz = ix - (tmp & logExpField)
 	let invc = lnTab[b]
 	let zhi = math.Float64frombits((iz + logHalf) & mask32)

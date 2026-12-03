@@ -161,9 +161,9 @@ func digestBytes(ihv [5]uint32) [20]byte {
 		let w = ihv[i]
 		let j = i * 4
 		out[j] = byte(w >> uint32(24))
-		out[j+1] = byte(w >> uint32(16))
-		out[j+2] = byte(w >> uint32(8))
-		out[j+3] = byte(w)
+		out[j+1] = byte((w >> uint32(16)) & uint32(0xff))
+		out[j+2] = byte((w >> uint32(8)) & uint32(0xff))
+		out[j+3] = byte(w & uint32(0xff))
 	}
 	out
 }
@@ -266,13 +266,13 @@ func Digest(h Hasher) [20]byte fails CollisionDetected {
 	}
 	let bitLen = h.total << uint64(3)
 	buf[56] = byte(bitLen >> uint64(56))
-	buf[57] = byte(bitLen >> uint64(48))
-	buf[58] = byte(bitLen >> uint64(40))
-	buf[59] = byte(bitLen >> uint64(32))
-	buf[60] = byte(bitLen >> uint64(24))
-	buf[61] = byte(bitLen >> uint64(16))
-	buf[62] = byte(bitLen >> uint64(8))
-	buf[63] = byte(bitLen)
+	buf[57] = byte((bitLen >> uint64(48)) & uint64(0xff))
+	buf[58] = byte((bitLen >> uint64(40)) & uint64(0xff))
+	buf[59] = byte((bitLen >> uint64(32)) & uint64(0xff))
+	buf[60] = byte((bitLen >> uint64(24)) & uint64(0xff))
+	buf[61] = byte((bitLen >> uint64(16)) & uint64(0xff))
+	buf[62] = byte((bitLen >> uint64(8)) & uint64(0xff))
+	buf[63] = byte(bitLen & uint64(0xff))
 	let (finalIHV, finalFound) = processBlock(ihv, buf, found)
 	let out = digestBytes(finalIHV)
 	if finalFound {

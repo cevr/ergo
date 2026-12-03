@@ -73,6 +73,13 @@ type CompileUnitCtx {
 	TypeCtx         TypeImportCtx,
 	FnByFileNode    Map[string, uint32],
 	PendingClosures []PendingClosure,
+	// Checked is the package nodes (by index) of the integer conversions
+	// the checker left unproven (its Narrows; types.md, Conversions 5).
+	Checked Map[int, bool],
+	// Bits is the package nodes of the calls of "// ergo:builtin intbits"
+	// functions, each the unchecked conversion its body means (types.md,
+	// Conversions 6).
+	Bits Map[int, bool],
 }
 
 // PkgPathMap builds an import path to package index lookup table across loaded packages.
@@ -294,6 +301,15 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 			instLen[idx] = uint32(inst.Args.Len())
 		}
 	}
+	let mut checked = Map[int, bool]{}
+	let mut bitsAt = Map[int, bool]{}
+	for nw in d.T.Narrows {
+		if nw.Proof == expr.ProofNone {
+			checked = checked.Put(dense.Index(nw.At), true)
+		} else if nw.Proof == expr.ProofBits {
+			bitsAt = bitsAt.Put(dense.Index(nw.At), true)
+		}
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -309,6 +325,8 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		TypeCtx:         tctx,
 		FnByFileNode:    Map[string, uint32]{},
 		PendingClosures: []PendingClosure{},
+		Checked:         checked,
+		Bits:            bitsAt,
 	}
 }
 

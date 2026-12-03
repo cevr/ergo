@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
 import rand
@@ -241,7 +242,7 @@ func advance(w walk, k int, i int) (walk, []string) fails objstore.Unavailable n
 func Explore(seed int, p func(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock) objstore.Verdict fails objstore.Unavailable needs Ownership {
 	let clock = time.NewManual(0)
 	with context { time.Clock: clock } {
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let mut w = try start("", clock)
 		if !try p(w, -1, 0) {
 			return objstore.Broke{Reason: "seed \(seed): the law fails at the start"}
@@ -307,7 +308,7 @@ func served(w walk) bool fails objstore.Unavailable needs Ownership | time.Clock
 }
 
 func replay(seed int, cut int, prefix string, clock time.Manual) walk fails objstore.Unavailable needs Ownership | time.Clock {
-	let r = rand.Seeded(uint64(seed))
+	let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 	let mut w = try start(prefix, clock)
 	for _ in 0..cut {
 		let (k, i, drawn) = draw(w, r)

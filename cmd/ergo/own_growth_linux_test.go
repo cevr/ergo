@@ -150,6 +150,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		red string
 	}
 	reuse := filepath.Join(ws, "cmd", "ergo", "testdata", "reuse", "reuse.ergo")
+	borrowshapes := filepath.Join(ws, "cmd", "ergo", "testdata", "borrowmut", "borrowshapes.ergo")
 	shape := func(name string) func(bin string, n int) (*exec.Cmd, string) {
 		return func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, name, strconv.Itoa(n)), ""
@@ -204,6 +205,9 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		{"borrowmut", filepath.Join(ws, "cmd", "ergo", "testdata", "borrowmut", "borrowmut.ergo"), 500, "borrowmut.ergo:«put(*p, e, len(p.xs)-1-i)» copy deep: the value rule copies it", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, "BORROW-READ-THROUGH-MUT"},
+		{"borrowshapes-genericPart", borrowshapes, 500, "borrowshapes.ergo:«gpart(*c, e, i)» copy deep: the value escapes its root", shape("genericPart"), "BORROW-READ-THROUGH-MUT"},
+		{"borrowshapes-fallible", borrowshapes, 500, "borrowshapes.ergo:«let t = try chk(*c, i)» copy deep: the value escapes its root", shape("fallibleNoWrite"), "BORROW-READ-THROUGH-MUT"},
+		{"borrowshapes-hoisted", borrowshapes, 40000, "", shape("hoisted"), ""},
 		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 40000, "search.ergo:«sum = sum + sort.SearchInts(xs, i)» no copy", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},

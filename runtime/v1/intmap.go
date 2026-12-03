@@ -3,8 +3,9 @@ package v1
 import (
 	"iter"
 	"math/bits"
-	"math/rand/v2"
 	"slices"
+
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // IntMap is the representation of an Ergo Map[K, V] whose key is an
@@ -25,12 +26,12 @@ type IntMap[K Integer, V any] struct {
 	shift uint
 }
 
-// intMapSeed is the process's hash seed, drawn once as Go's runtime draws
-// its map seed. Like Go's, it is visible only as the order in which a Map
+// intMapSeed is the process's hash seed, drawn once from the source Go's
+// runtime draws its map seeds from (rt.Seed). Like Go's, it is visible only as the order in which a Map
 // is iterated, which Ergo leaves unspecified (grammar.md 216), so no body
 // that uses an IntMap reaches host state through it. A draw per map would
 // change nothing a program may rely on.
-var intMapSeed = rand.Uint64()
+var intMapSeed = rt.Seed()
 
 // Integer is the key types IntMap takes: Go's integer types and the types
 // defined over them.
