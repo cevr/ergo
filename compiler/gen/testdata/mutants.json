@@ -209,6 +209,7 @@
       "killers": [
         "internal/selfhostcheck:TestCompilerGenFast"
       ]
-    }
+    },
+    {"name":"selfhost-gen-cli-optional-slice-not-flat","origin":"wf10 SELFHOST-REDS","file":"compiler/gen/cli.ergo","decl":"cliIsFlat","from":"\t\tif tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == \"\" {\n\t\t\treturn cliBasicElem(tp, tp.ElemType[om.elem]) != \"\"\n","to":"\t\tif tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == \"\" {\n\t\t\treturn false\n","rule":"A json.Optional of a plain slice is the optional flag -<name>-json, so its record keeps its other flags (cligen 507c42b60).","killers":["internal/selfhostcheck:TestCompilerGenAgrees"],"gap":"not-run-crunch"}
   ]
 }
