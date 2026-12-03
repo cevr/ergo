@@ -1,0 +1,21 @@
+// A record laid while another was open: Tree holds Node through a slice
+// and Node holds Tree by value, with no cycle by value. Node must be laid
+// with Tree's final size, not its reservation's placeholder.
+type Tree { name string, kids []Node }
+
+type Node { t Tree, w int }
+
+func size(t Tree) int {
+	let mut n = 1
+	for k in t.kids {
+		n = n + size(k.t)*k.w
+	}
+	n
+}
+
+func Main(argc int) string {
+	let leaf = Tree{name: "a", kids: []Node{}}
+	let mid = Tree{name: "b", kids: []Node{Node{t: leaf, w: 2}}}
+	let t = Tree{name: "r", kids: []Node{Node{t: leaf, w: argc}, Node{t: mid, w: 3}}}
+	"\(size(t)) \(t.kids[1].t.name) \(t.kids[1].t.kids[0].t.name) \(t.kids[0].w)\n"
+}

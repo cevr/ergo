@@ -567,8 +567,8 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
 }
-// byAddress is whether extern row s is a handle's (sync.Ref, std/queue,
-// config.Redacted), whose T values cross by address (handleCall).
+// byAddress is whether extern row s is a handle's (a cell, a queue,
+// a secret), whose T values cross by address (handleCall).
 func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new

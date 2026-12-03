@@ -808,6 +808,7 @@ func remapType(full mut mir.Table, tt mut typeTrim, ty int) int {
 		newVars = newVars.Append(remapType(full, tt, v))
 	}
 	tt.tab.Types[id] = mir.Type{..orig, Elem: newElem, Value: newVal, Params: newParams, Fields: newFields, Variants: newVars}
+	mir.CopyBoxes(*full, ty, &tt.tab, id)
 	id
 }
 

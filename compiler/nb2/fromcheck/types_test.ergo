@@ -101,6 +101,13 @@ test CheckerStillOwesHandleCalls {
 			assert r.Diagnostics[0].Message == ""
 		}
 		let mut pb = NewPb(p, false)
+		// The handle and its Len come from std's rows (handles-from-rows.md).
+		let rows = Rows("github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tc\tergo_queue_len\th\tint\n") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		SetRows(&pb, rows)
 		let mut at = -1
 		for i, d in p.Loaded {
 			if d.Path == "m" {

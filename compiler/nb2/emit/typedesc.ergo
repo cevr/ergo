@@ -37,12 +37,13 @@ let ErgoTypeDescSize uint64 = uint64(56)
 let ErgoTypeRefSize uint32 = uint32(16)
 
 // DescFlagRedacted is ERGO_DESC_FLAG_REDACTED in compiler/nativert/ergo_rt.h:
-// marks config.Redacted descriptors so no descriptor-driven formatter renders
-// the underlying secret payload.
+// marks a secret handle's descriptors (the t row kind secret, which names the
+// mir handle "secret:…") so no descriptor-driven formatter renders the
+// underlying secret payload (touched for CORE: handles from rows).
 let DescFlagRedacted uint32 = uint32(1)
 
 func tdIsRedacted(lt mir.Type) bool {
-	lt.Name == "config.Redacted" || lt.Key == "config.Redacted" || strings.HasPrefix(lt.Key, "config.Redacted[")
+	strings.HasPrefix(lt.Name, "secret:") || strings.HasPrefix(lt.Key, "secret:")
 }
 
 func tdFlagsOf(lt mir.Type) uint32 {

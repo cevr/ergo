@@ -11,7 +11,7 @@
 // calls.ergo (calls, builtins, generics), records.ergo (records, tuples,
 // slices, strings), match.ergo (unions, match, patterns), failures.ergo
 // (fails rows, try, catch, return), handles.ergo (runtime handles:
-// sync.Ref, config.Redacted, queue.Queue and queue.OpenQueue).
+// handles of std's t rows: a cell, a secret, a queue and an open queue).
 //
 // Types the checker owes. fromcheck never infers a type; two named
 // interims do, so the self-build is not held:
@@ -77,6 +77,10 @@ type Pb {
 	// none; ops are the provider's function for each operation name.
 	self int,
 	ops  Map[string, OpImpl],
+	// handles are the handle types typeIn made, by mir name; targets the
+	// Go target of each extern type asked (typeTarget), "" for none.
+	handles Map[string, handleDecl],
+	targets Map[string, string],
 	// lazy is whether a provider's operation is lowered only once a call
 	// names it (Program, which sees every call): called holds each
 	// operation a call names, "cap:<key>\t<op>", and slots the provider
@@ -200,7 +204,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
