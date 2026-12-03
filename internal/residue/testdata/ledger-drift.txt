@@ -99,7 +99,6 @@ row	internal/selfhostcheck	lower-call-name-bare	from	9072ef3820
 row	internal/selfhostcheck	lower-control-shadow-reuses-name	from	1485ae92e0
 row	internal/selfhostcheck	lower-control-tail-does-not-yield	from	1485ae92e0
 row	internal/selfhostcheck	lower-dep-alias-caller	from	9072ef3820
-row	internal/selfhostcheck	lower-fail-frame-admit-calls	from	dafb6f1b2e
 row	internal/selfhostcheck	lower-fail-frame-unit-return-operand-stops	from	1485ae92e0
 row	internal/selfhostcheck	lower-frame-task-argument-last	from	48a5de9c43
 row	internal/selfhostcheck	lower-laws-l1-erase-env-slot	from	e9ab598960
