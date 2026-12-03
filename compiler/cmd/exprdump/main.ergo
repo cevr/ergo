@@ -402,7 +402,8 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		// row pass, compiler/check/rows), "W …" (the ownership
 		// flow), "L …" (package lets), "X …" (values outside the run) and
 		// "R …" and "Q …" (refined types and their diagnostics,
-		// compiler/check/facts) after its "@pkg I"
+		// compiler/check/facts) and "B …" (builtin wrapper calls,
+		// writeBuiltins) after its "@pkg I"
 		// line.
 		let mut units = []load.Unit{}
 		for line in strings.Split(try read(argv[1]), "\n") {
@@ -516,7 +517,37 @@ func dumpPkg(i int, u load.Unit, d load.Typed) string fails os.Exit needs fs.Fil
 	writeLets(&b, u, d, "L ")
 	writeOutside(&b, u, d, "X ")
 	writeRefinements(&b, u, d, "R ")
+	writeBuiltins(&b, u, d, "B ")
 	b.String()
+}
+
+// writeBuiltins prints each call of a builtin wrapper (expr.BuiltinCall,
+// the Go checker's Call.Kind): "FILE OFFSET FUNSTART FUNEND NAME T1 ; T2 …",
+// OFFSET its instance's (the "C" line's), FUNSTART and FUNEND its callee
+// expression's.
+func writeBuiltins(b mut strings.Builder, u load.Unit, d load.Typed, prefix string) {
+	let mut s = d.S
+	let nv = infer.NoValue(&s)
+	for c in d.T.Builtins {
+		let (f, row) = bind.RowOf(d.K.Ps, c.Call)
+		let p = u.Files[f].Parsed
+		let fun = syntax.CallExprOf(p.Tree, syntax.NodeAt(p.Tree, row)).Fun
+		let mut at = -1
+		let mut fn = -1
+		for i in d.T.Insts {
+			if i.Call == c.Call {
+				let (_, r) = bind.RowOf(d.K.Ps, i.At)
+				at = r
+				fn = i.Fn
+			}
+		}
+		let mut ts = []string{}
+		for a in c.Args {
+			ts = ts.Append(typeText(s, d.K, u, nv, a, fn))
+		}
+		let pos = if at >= 0 { syntax.NodePos(p, syntax.NodeAt(p.Tree, at)) } else { -1 }
+		b.WriteString("\(prefix)\(u.Files[f].Name) \(pos) \(syntax.NodePos(p, fun)) \(syntax.NodeEnd(p, fun)) \(c.Name) \(strings.Join(ts, " ; "))\n")
+	}
 }
 
 func main() fails os.Exit needs os.Ambient {

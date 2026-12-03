@@ -85,6 +85,12 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 	if kind == store.KOwn {
 		return option.Some{Value: store.TOwn(s, ops[0])}
 	}
+	// wired[T] in a row (codec.Decode's fails wired[T] needs wired[T]):
+	// T is the function's parameter, so the importer's instance
+	// expands it as the declaring package's does.
+	if kind == store.KWired || kind == store.KWiredNeeds {
+		return option.Some{Value: store.TWired(s, ops[0], kind == store.KWiredNeeds)}
+	}
 	if kind == store.KEntry {
 		return option.Some{Value: store.TEntry(s, ops[0])}
 	}

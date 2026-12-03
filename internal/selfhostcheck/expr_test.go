@@ -100,6 +100,8 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 	writeLines(t, m, manifest)
 	gotTypes, gotCalls, gotDiags, gotOwn, gotFlow, gotLets := make([][]string, len(folders)), make([][]string, len(folders)), make([][]string, len(folders)), make([][]string, len(folders)), make([][]string, len(folders)), make([][]string, len(folders))
 	gotOutside := make([]map[string]bool, len(folders))
+	// The Ergo side's builtin wrapper calls (exprdump's B lines).
+	gotBuiltins := make([][]string, len(folders))
 	// The Ergo side's cause of each call it left untyped, by "FILE START
 	// END" (exprdump's U lines).
 	gotCauses := make([]map[string]string, len(folders))
@@ -127,6 +129,8 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 			gotFlow[at] = append(gotFlow[at], l[2:])
 		case at >= 0 && at < len(folders) && strings.HasPrefix(l, "L "):
 			gotLets[at] = append(gotLets[at], l[2:])
+		case at >= 0 && at < len(folders) && strings.HasPrefix(l, "B "):
+			gotBuiltins[at] = append(gotBuiltins[at], l[2:])
 		case at >= 0 && at < len(folders) && strings.HasPrefix(l, "X "):
 			if gotOutside[at] == nil {
 				gotOutside[at] = map[string]bool{}
@@ -146,15 +150,23 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 	calls := [2]int{}
 	// excused counts the type arguments excuseResultRows excused.
 	excused, excusedTypes := 0, 0
+	// builtinCalls and builtinTypes count what excuseBuiltinCalls excused.
+	builtinCalls, builtinTypes := 0, 0
 	values := 0
 	excluded := map[string]int{}
 	for i, fo := range folders {
-		ic, n, rows, odd := excuseResultRows(fo.wantCalls, gotCalls[i])
+		bc, bt, nc, nt, bodd := excuseBuiltinCalls(fo.wantCalls, gotCalls[i], fo.want, gotTypes[i], gotBuiltins[i])
+		builtinCalls += nc
+		builtinTypes += nt
+		for _, l := range bodd {
+			t.Errorf("%s: %s: a builtin wrapper call where the Go checker lists an instance", rel(fo.dir), l)
+		}
+		ic, n, rows, odd := excuseResultRows(fo.wantCalls, bc)
 		excused += n
 		for _, l := range odd {
 			t.Errorf("%s: %s: a row bound from the expected result where the Go checker has no empty row", rel(fo.dir), l)
 		}
-		got, n := excuseResultTypes(fo.want, dropChargedTypes(gotTypes[i]), rows)
+		got, n := excuseResultTypes(fo.want, dropChargedTypes(bt), rows)
 		excusedTypes += n
 		if d := subsetDiff(fo.want, got, 3); d != "" {
 			t.Errorf("%s: expression types differ (go -, ergo +):\n%s", rel(fo.dir), d)
@@ -250,6 +262,7 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		byExcluded = append(byExcluded, fmt.Sprintf("%7d %s", n, c))
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(byExcluded)))
+	t.Logf("%d instances at builtin wrapper calls, where Go records Call.Kind and no instance, and %d callee types Go gives as the builtin's type argument (direct-backend.md, Differs from Go on purpose)", builtinCalls, builtinTypes)
 	t.Logf("%d row arguments bound from the expected result, where Go has the empty row (types.md, Generics 6), and %d expression types that name them", excused, excusedTypes)
 	t.Logf("typed %d of %d expressions in %d folders; inferred %d of %d generic calls; %d package lets and value ifs, matches and catches, %d excluded:\n%s\n%s", all[0], all[1], len(folders), calls[0], calls[1], values, total, strings.Join(byExcluded, "\n"), strings.Join(lines, "\n"))
 	if all[0] == 0 || calls[0] == 0 {
@@ -387,6 +400,68 @@ func keyOf(l string, n int) string {
 // subsetDiff is the lines of got whose key (first n fields) want has with
 // another text, or does not have: the Ergo side may leave an expression
 // out, never type it otherwise or type what the Go checker does not.
+// excuseBuiltinCalls is gotCalls and gotTypes with what the Ergo checker
+// records at a builtin wrapper call (exprdump's B lines, "FILE POS
+// FUNSTART FUNEND NAME T1 ; T2 …") that the Go checker, which declares the
+// wrapper a Builtin and records Call.Kind, does not: the call's instance
+// line where Go lists none is dropped, and the callee's type where Go's is
+// the builtin's type argument (embed.FS for embed.File[embed.FS]) is Go's
+// (decisions.md 2026-12-03, Differs from Go on purpose). It returns the
+// counts excused and each B line at which Go lists an instance, which is
+// no excuse.
+func excuseBuiltinCalls(wantCalls, gotCalls, want, gotTypes, builtins []string) ([]string, []string, int, int, []string) {
+	if len(builtins) == 0 {
+		return gotCalls, gotTypes, 0, 0, nil
+	}
+	wantCall := map[string]bool{}
+	for _, l := range wantCalls {
+		wantCall[keyOf(l, 2)] = true
+	}
+	wantType := map[string]string{}
+	for _, l := range want {
+		wantType[keyOf(l, 3)] = l
+	}
+	calls := map[string]bool{}
+	funs := map[string][]string{}
+	var odd []string
+	for _, l := range builtins {
+		f := strings.SplitN(l, " ", 6)
+		if len(f) < 6 {
+			odd = append(odd, l)
+			continue
+		}
+		key := f[0] + " " + f[1]
+		if wantCall[key] {
+			odd = append(odd, l)
+			continue
+		}
+		calls[key] = true
+		funs[f[0]+" "+f[2]+" "+f[3]] = strings.Split(f[5], " ; ")
+	}
+	var outCalls []string
+	nc := 0
+	for _, l := range gotCalls {
+		if calls[keyOf(l, 2)] {
+			nc++
+			continue
+		}
+		outCalls = append(outCalls, l)
+	}
+	outTypes := make([]string, len(gotTypes))
+	nt := 0
+	for i, l := range gotTypes {
+		outTypes[i] = l
+		key := keyOf(l, 3)
+		args, ok := funs[key]
+		w, has := wantType[key]
+		if ok && has && w != l && slices.Contains(args, strings.TrimPrefix(w, key+" ")) {
+			outTypes[i] = w
+			nt++
+		}
+	}
+	return outCalls, outTypes, nc, nt, odd
+}
+
 // excuseResultRows is got with each type argument the Ergo checker bound
 // from the call's expected result (exprdump marks it "^", types.md,
 // Generics 6, checker ask 23) replaced by the Go checker's, where that is

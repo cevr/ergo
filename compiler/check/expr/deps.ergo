@@ -117,8 +117,7 @@ func imported(s mut store.Store, k Pkg, path string, name string, args []dense.I
 // a type d declares, or reads from one of its Ergo imports, is k's
 // reference into that package's interface (imported); one d reads from
 // its foreign table is k's foreign type of the same package and name. It
-// is none when k cannot name such a type, or dt holds a form a signature
-// of k's own cannot (a wired or row value): the member is then left
+// is none when k cannot name such a type: the member is then left
 // untyped.
 func port(s mut store.Store, k Pkg, d Dep, dt dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(ref store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, ref) }, d.K.Foreign, dt)

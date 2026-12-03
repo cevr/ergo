@@ -45,6 +45,14 @@ type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call 
 // (Recv: x is its first argument, the Go checker's Call.Recv).
 type CallTo { Call dense.ID[store.PNode], Callee Fn, Recv bool }
 
+// BuiltinCall is one call of a builtin wrapper (Fn.Builtin): embed.File[T](p)
+// is embedded with Args [T], codec.Decode[T](r) decode, codec.Encode(v, w)
+// encode, maps.Hash(k) hash, with its instance's type arguments, in a
+// generic body too (codec.Decode[T](r) inside config.Load). It is the Go
+// checker's Call.Kind (CallEmbed, CallDecode, CallEncode, CallHash); the
+// call's callee and Inst are recorded as at any generic call.
+type BuiltinCall { Call dense.ID[store.PNode], Name string, Args []dense.ID[store.TKey] }
+
 // Diag is a type error the typer found: the expression at At, in the
 // function Fn, has a basic type, or is a constant of a basic kind, that is
 // not the basic type its context assigns it to (types.md, Assignability;
@@ -136,7 +144,10 @@ type Typer {
 	// run (outsideRec), whose fields' types the typer cannot read: they
 	// are typed with no expected type.
 	Outside []dense.ID[store.PNode],
-	defs    dense.Col[store.PNode, dense.Opt[store.TKey]],
+	// Builtins is each call of a builtin wrapper, in the order the typer
+	// meets them.
+	Builtins []BuiltinCall,
+	defs     dense.Col[store.PNode, dense.Opt[store.TKey]],
 	// lets is the package's lets, typed in use order (letState: 0 not
 	// yet, 1 being typed, 2 typed); letAt maps a let's name row to it.
 	lets     []pkgLet,
@@ -416,7 +427,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -433,6 +444,14 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	}
 	packageContexts(s, k, &t)
 	for i, f in k.Fns {
+		// A builtin wrapper's body is no function's: embedded[T] and
+		// decode[T] in it are the builtins the wrapper stands for, which
+		// no route checks or lowers (the Go checker declares the wrapper
+		// a Builtin and skips it).
+		if f.Builtin != "" {
+			continue
+		}
+		builtinDirectiveOutside(*s, k, &t, f)
 		match dense.Unpack(f.Body) {
 		case option.Some[dense.ID[syntax.Node]] as b:
 			t.file = f.File
@@ -449,6 +468,22 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		checkMatchTotalityAndControl(s, k, &t)
 	}
 	t
+}
+
+// builtinDirectiveOutside reports a builtin directive on the function f
+// of the package that BuiltinWrappers does not list: the list is closed,
+// so the directive is unsupported there, never a builtin (a user package's
+// "// ergo:builtin hash" included).
+func builtinDirectiveOutside(s store.Store, k Pkg, t mut Typer, f Fn) {
+	let p = k.Parsed[f.File]
+	if !IsOwn(f) || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+		return
+	}
+	let written = DirectiveBuiltin(p, syntax.FuncDeclOf(p.Tree, f.Decl).Doc)
+	if written != "" {
+		let name = types.NameText(p, f.Name)
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: f.Name, Code: "S108", Message: "ergo:builtin \(written) on \(store.PathOf(s)).\(name): a builtin directive stands only on the declarations it lists (\(wrapperList()))"})
+	}
 }
 
 func frameCapNames(p syntax.Parsed, fd syntax.FuncDecl) []string {
@@ -2546,4 +2581,75 @@ law TupleLiteralsAreTyped(n int) {
 		}
 	}
 	seen == 1
+}
+
+// BuiltinWrapperCallsAreRecorded: a call of a builtin wrapper (maps.Hash,
+// the pair BuiltinWrappers lists) is recorded with its builtin's name and
+// its instance's type arguments, in a generic body too (Hash[K](k), as
+// config.Load's codec.Decode[T](r)), and typed as any generic call; a
+// call of another generic function is no builtin's; the wrapper's body
+// (hash(k), the builtin itself) is not checked. The Go checker's
+// Call.Kind (CallHash, CallEmbed …), which fromcheck reads.
+law BuiltinWrapperCallsAreRecorded(n int) {
+	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc Id[T](x T) T { x }\n\nfunc g(n int) uint64 {\n\tlet _ = Id(n)\n\tHash(n + \(n % 7))\n}\n\nfunc h[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let files = []bind.File{bind.File{Name: "maps.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("maps", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		let has = entryAt(t, bind.PNodeOf(ps, 0, x))
+		if w == "hash(k)" && has {
+			return false
+		}
+		if has && (w == "Hash[K](k)" || w == "Hash(n + \(n % 7))") {
+			typed = typed + 1
+		}
+	}
+	let mut names = 0
+	for b in t.Builtins {
+		if b.Name == "hash" && b.Args.Len() == 1 {
+			names = names + 1
+		}
+	}
+	let mut wrappers = 0
+	for f in k.Fns {
+		if f.Builtin != "" {
+			wrappers = wrappers + 1
+		}
+	}
+	typed == 2 && t.Builtins.Len() == 2 && names == 2 && wrappers == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// A builtin directive on a declaration BuiltinWrappers does not list is a
+// diagnostic, never a builtin: a user package's, and std's own declaration
+// naming another builtin.
+test BuiltinDirectiveOutsideTheListIsADiagnostic {
+	assert directiveDiag("p", "hash") == "S108 ergo:builtin hash on p.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)"
+	assert directiveDiag("maps", "embedded") == "S108 ergo:builtin embedded on maps.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)"
+}
+
+// directiveDiag is the one diagnostic of a package path whose Hash writes
+// "// ergo:builtin dir", its code and message; "" when it is not one.
+func directiveDiag(path string, dir string) string {
+	let src = "// ergo:builtin \(dir)\nfunc Hash[K comparable](k K) uint64 { 0 }\n\nfunc g(n int) uint64 { Hash(n) }\n"
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	if t.LookupDiags.Len() != 1 || t.Builtins.Len() != 0 {
+		return ""
+	}
+	"\(t.LookupDiags[0].Code) \(t.LookupDiags[0].Message)"
 }

@@ -1077,6 +1077,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			fun
 		}
 		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f, FromWant: fromWant})
+		if f.Builtin != "" {
+			t.Builtins = t.Builtins.Append(BuiltinCall{Call: pnode(k, t.file, x), Name: f.Builtin, Args: targs.Value})
+		}
 		for i, g in gotArgs {
 			match g {
 			case option.Some{Value: gt}:

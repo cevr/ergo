@@ -52,7 +52,42 @@ type Fn {
 	SelfBounds []types.SelfBound,
 	SelfArity  int,
 	SelfRole   dense.Opt[store.TKey],
-	fromDep    int,
+	// Builtin is the builtin a wrapper declaration stands for ("embedded"
+	// for embed.File): its "// ergo:builtin" directive names it and the
+	// declaration is one of BuiltinWrappers; "" for any other function. A
+	// wrapper's body is not checked, its calls are recorded (Builtins).
+	Builtin string,
+	fromDep int,
+}
+
+// BuiltinWrappers is the closed list of the declarations a builtin
+// directive may stand on, each "PATH.NAME BUILTIN" (std is not special:
+// a directive anywhere else is a diagnostic, never a builtin).
+let BuiltinWrappers = []string{"embed.File embedded", "codec.Encode encode", "codec.Decode decode", "maps.Hash hash"}
+
+// wrapperList is BuiltinWrappers as one line of text.
+func wrapperList() string { strings.Join(BuiltinWrappers, ", ") }
+
+// DirectiveBuiltin is the name a "// ergo:builtin NAME" line of the doc
+// comment group doc writes; "" when it has none.
+func DirectiveBuiltin(p syntax.Parsed, doc int) string {
+	if doc < 0 {
+		return ""
+	}
+	for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, doc):syntax.GroupEnd(p, doc)], "\n") {
+		let t = strings.TrimSpace(l)
+		if strings.HasPrefix(t, "// ergo:builtin ") {
+			return strings.TrimSpace(t["// ergo:builtin ".Len():t.Len()])
+		}
+	}
+	""
+}
+
+// wrapperBuiltin is written, the builtin the directive of the function
+// name of the package path names, when BuiltinWrappers lists the pair;
+// "" otherwise.
+func wrapperBuiltin(path string, name string, written string) string {
+	if written != "" && slices.Contains(BuiltinWrappers, "\(path).\(name) \(written)") { written } else { "" }
 }
 
 // IsOwn is whether f is a function of the package itself, not of one of
@@ -195,7 +230,7 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	case option.None:
 	}
 	let none = store.TRow(s, []dense.ID[store.TKey]{})
-	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), fromDep: -1}
+	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", fromDep: -1}
 }
 
 // sigFacts is what a function's declaration says of its parameters: the
@@ -467,7 +502,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				[]bool{}
 			}
 			let facts = factsOf(*s, p, types.NameText(p, fd.Name), fd.Type, sig, closers)
-			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), fromDep: -1})
+			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, fd.Doc)), fromDep: -1})
 		case _:
 		}
 	}
@@ -643,7 +678,7 @@ func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
 func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
-			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), fromDep: -1}}
+			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", fromDep: -1}}
 		}
 	}
 	option.None

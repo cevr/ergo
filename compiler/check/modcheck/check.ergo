@@ -1048,3 +1048,65 @@ func sortFindings(xs []Finding) []Finding {
 		0
 	})
 }
+
+// ImportedBuiltinWrapperCallsAreRecorded: an import's builtin wrapper
+// called from another package is recorded (expr.BuiltinCall) and typed,
+// in a generic body too: config.Load's codec.Decode[T](r), whose fails
+// wired[T] needs wired[T] rows port into the importer (types.Port), and
+// maps.Hash, inferred and written.
+law ImportedBuiltinWrapperCallsAreRecorded(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/maps", "/std/codec", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/maps/maps.ergo", "/std/codec/codec.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n",
+		"type Reader {}\n\n// ergo:builtin decode\nfunc Decode[T wire](r Reader) T fails wired[T] needs wired[T] { try decode[T](r) }\n",
+		"import codec\nimport maps\n\nfunc f[T wire](r codec.Reader) T fails wired[T] needs wired[T] { try codec.Decode[T](r) }\n\nfunc a(n int) uint64 { maps.Hash(n + \(n % 5)) }\n\nfunc b[K comparable](k K) uint64 { maps.Hash[K](k) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut calls = 0
+	let mut names = ""
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr {
+				calls = calls + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+		for c in tk.T.Builtins {
+			names = names + c.Name + " "
+		}
+	}
+	r.Checked && calls == 3 && names == "decode hash hash "
+}
