@@ -26,6 +26,32 @@
         "std/hex:law:DigitReadsEncode"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "hex-encode-low-half-first",
+      "origin": "wf10 NB2-FRONT-POLY r4 (hex native bodies)",
+      "file": "std/hex/hex.ergo",
+      "decl": "encode",
+      "from": "out.Append(digits[int(b>>4)]).Append(digits[int(b&15)])",
+      "to": "out.Append(digits[int(b&15)]).Append(digits[int(b>>4)])",
+      "rule": "encode writes a byte's high half first, as Go's hex.EncodeToString.",
+      "killers": [
+        "std/hex:law:EncodeAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hex-decode-odd-length-first",
+      "origin": "wf10 NB2-FRONT-POLY r4 (hex native bodies)",
+      "file": "std/hex/hex.ergo",
+      "decl": "decode",
+      "from": "\tfor i in 0..s.Len() {\n\t\tif Digit(s[i]) < 0 {\n\t\t\tfail Malformed{Offset: i}\n\t\t}\n\t}\n\tif s.Len()%2 != 0 {\n\t\tfail Malformed{Offset: s.Len()}\n\t}\n",
+      "to": "\tif s.Len()%2 != 0 {\n\t\tfail Malformed{Offset: s.Len()}\n\t}\n\tfor i in 0..s.Len() {\n\t\tif Digit(s[i]) < 0 {\n\t\t\tfail Malformed{Offset: i}\n\t\t}\n\t}\n",
+      "rule": "decode reports the first non-digit before an odd length, at Go's offset: DecodeAgreesWithGo (e + \"a\" with a bent byte) and hexrt's \"zz1\" kill it.",
+      "killers": [
+        "std/hex:law:DecodeAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }
