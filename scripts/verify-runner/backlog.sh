@@ -1,0 +1,90 @@
+#!/bin/sh
+# backlog.sh: the runner's owed work between landings (VERIFY-RUNNER), at the lowest priority (nice 19).
+#
+#   sh backlog.sh next <hash>   run the next item of backlog/items.txt; when the file is missing or empty, first
+#                               fill it at <hash> (the newest verified main): "go run ./scripts/mutants PKG" for each
+#                               package ledger, the most recently changed first, then the laws sweep (bin/ergo test of
+#                               each std, modules and examples folder, and of compiler/...). Exit 1 when every item
+#                               of the current list is done (the loop then stops until the next landing).
+#   sh backlog.sh init <hash>   (re)fill the list at <hash>.
+#
+# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo built. Each item's log is
+# out/backlog/<hash>/logs/<item>.log; results.txt gets "EXIT SECONDSs ITEM: RESULT", where RESULT is the
+# mutants tool's judged, killed and survived lines (or the log's last line); done.txt lists finished items.
+set -u
+V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
+M="$V/mirror.git"
+B="$V/backlog"; ITEMS="$B/items.txt"; SRC="$B/src"
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+goenv() {
+	unset GOMEMLIMIT
+	mkdir -p "$V/tmp" "$V/gocache" "$V/gopath"
+	export GOCACHE="$V/gocache" GOPATH="$V/gopath" GOMODCACHE="$V/gopath/pkg/mod" GOTMPDIR="$V/tmp" TMPDIR="$V/tmp" \
+		GOTELEMETRY=off GOTOOLCHAIN=local ERGO_FALLBACK=off
+	: "${GOMAXPROCS:=16}"; export GOMAXPROCS
+	export PATH="/usr/local/go/bin:$HOME/go/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
+}
+
+# checkout <hash>: backlog/src at the hash with bin/ergo built.
+checkout() {
+	[ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" = "$1" ] && [ -x "$SRC/bin/ergo" ] && return 0
+	rm -rf "$SRC"
+	git clone -q --shared --no-checkout "$M" "$SRC" && git -C "$SRC" checkout -q --detach "$1" \
+		&& (cd "$SRC" && nice -n 19 go build -o bin/ergo ./cmd/ergo)
+}
+
+init() {
+	h=$1
+	goenv
+	mkdir -p "$B"
+	checkout "$h" || { echo "backlog: checkout $h failed" >&2; return 2; }
+	{
+		for l in $(git -C "$SRC" ls-files '*testdata/mutants.json'); do
+			p=${l%/testdata/mutants.json}
+			case "$p" in */testdata/*) continue ;; esac
+			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
+		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p go run ./scripts/mutants $p"; done
+		for p in "$SRC"/std/*/ "$SRC"/modules/*/ "$SRC"/examples/*/; do
+			d=${p#"$SRC"/}
+			[ -d "$p" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
+		done
+		echo "laws:compiler cd compiler && ../bin/ergo test ./..."
+	} > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
+	echo "$h" > "$B/hash"
+	: > "$B/done.txt"
+	echo "backlog: $(grep -c . "$ITEMS") items at $h"
+}
+
+next() {
+	goenv
+	[ -s "$ITEMS" ] || { [ -f "$B/hash" ] && [ "$(cat "$B/hash")" = "$1" ] && return 1; init "$1" || return 1; }
+	h=$(cat "$B/hash")
+	line=$(head -1 "$ITEMS")
+	item=${line%% *} cmd=${line#* }
+	O="$V/out/backlog/$h"; mkdir -p "$O/logs"
+	slug=$(echo "$item" | tr -c 'A-Za-z0-9._-' '_')
+	log="$O/logs/$slug.log"
+	checkout "$h" > "$log" 2>&1 || { echo "backlog: checkout $h failed" >> "$log"; return 1; }
+	git -C "$SRC" checkout -q -f --detach "$h"
+	echo "$(stamp) $item: $cmd" >> "$log"
+	s=$(date +%s)
+	(cd "$SRC" && systemd-run --user --scope -q --unit=ergo-verify-backlog -p MemoryMax=32G -p MemorySwapMax=0 -- \
+		nice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c "$cmd") < /dev/null >> "$log" 2>&1
+	rc=$?
+	e=$(( $(date +%s) - s ))
+	res=$(grep -Ei 'judged|killed|survived' "$log" | tail -3 | tr '\n' ' ' | cut -c1-400)
+	[ -n "$res" ] || res=$(tail -1 "$log" | cut -c1-300)
+	[ $rc -eq 124 ] && res="timeout; $res"
+	echo "$rc ${e}s $item: $res" >> "$O/results.txt"
+	echo "$item" >> "$B/done.txt"
+	grep -vxF "$line" "$ITEMS" > "$ITEMS.new"; mv -f "$ITEMS.new" "$ITEMS"
+	echo "$(stamp) backlog $item exit $rc ${e}s; $(grep -c . "$ITEMS") left"
+	return 0
+}
+
+case "${1:-}" in
+next) next "${2:?usage: backlog.sh next <hash>}" ;;
+init) init "${2:?usage: backlog.sh init <hash>}" ;;
+*) echo "usage: sh backlog.sh next <hash> | init <hash>" >&2; exit 2 ;;
+esac
