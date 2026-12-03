@@ -7,16 +7,7 @@ import option
 import strings
 
 func tierProgram(k int) (Scoreboard, Scoreboard) {
-	let mut lines = []string{}
-	let mut body = "argc + 1"
-	for i in 0..k {
-		lines = lines.Append("extern go test/rt.Gone\(i) func gone\(i)(x int) int")
-		body = body + " + gone\(i)(argc)"
-	}
-	lines = lines.Append("func Main(argc int) int { \(body) }")
-	let src = strings.Join(lines, "\n") + "\n"
-	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
-	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let prog = externProgram(k)
 	SelfScorePair(prog, "", BuildClosureOf(prog, "p"))
 }
 
@@ -105,5 +96,59 @@ test CountedPassRefusesWhatUncountedTakes {
 		assert r.Value.Stage == "counted" && r.Value.Node == "drop"
 	case option.None:
 		assert false
+	}
+}
+
+// causeTablesSum is the law of every cause table of a by-cause score: its
+// rows' function counts sum to the count in its title, so a table holds
+// only its own stage's rows.
+func causeTablesSum(md string) bool {
+	let lines = strings.Split(md, "\n")
+	let mut want = -1
+	let mut got = 0
+	let mut inTable = false
+	for l in lines.Append("## end (0 functions)") {
+		if strings.HasPrefix(l, "## ") {
+			if inTable && got != want {
+				return false
+			}
+			inTable = false
+			got = 0
+			let open = strings.LastIndex(l, "(")
+			want = if open >= 0 && strings.HasSuffix(l, " functions)") { digitsOf(l[open+1 : l.Len()-11]) } else { -1 }
+			continue
+		}
+		if l == "| refusal cause | owning lane | functions |" {
+			inTable = want >= 0
+			continue
+		}
+		if inTable && strings.HasPrefix(l, "| ") {
+			let cells = strings.Split(l, "|")
+			got = got + digitsOf(strings.TrimSpace(cells[cells.Len()-2]))
+		}
+	}
+	true
+}
+
+func externProgram(k int) load.Program {
+	let mut lines = []string{}
+	let mut body = "argc + 1"
+	for i in 0..k {
+		lines = lines.Append("extern go test/rt.Gone\(i) func gone\(i)(x int) int")
+		body = body + " + gone\(i)(argc)"
+	}
+	lines = lines.Append("func Main(argc int) int { \(body) }")
+	let src = strings.Join(lines, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// PackageClosureCountsOnlyFuncs: a closure by package (a Markdown report
+// or pkg rows) counts the package's func declarations only: its k externs
+// are never in "self build: lowered A of B".
+test PackageClosureCountsOnlyFuncs {
+	for k in 1..3 {
+		let (build, _) = SelfScorePair(externProgram(k), "", ParseClosure("pkg\tp\tcompiler\t1\n"))
+		assert build.Total == 1
 	}
 }

@@ -197,9 +197,6 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 			let cur = stack[stack.Len()-1]
 			stack = stack[0 : stack.Len()-1]
 			let ck = syntax.KindOf(t, cur)
-			if ck == syntax.KLawDecl || ck == syntax.KTestDecl {
-				continue
-			}
 			if ck == syntax.KSelectorExpr {
 				match syntax.ViewOf(t, cur) {
 				case syntax.SelectorExpr as se:
