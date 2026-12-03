@@ -86,6 +86,13 @@ func write(b mut strings.Builder, u load.Unit, d load.Typed, calls bool, prefix 
 		for c in d.T.Insts {
 			let (f, row) = bind.RowOf(d.K.Ps, c.At)
 			let p = u.Files[f].Parsed
+			// The Go side lists its calls' instances (Info.Calls): an
+			// instance value, cmp.Compare[string] passed as an argument,
+			// is no call.
+			let (cf, crow) = bind.RowOf(d.K.Ps, c.Call)
+			if syntax.KindOf(u.Files[cf].Parsed.Tree, syntax.NodeAt(u.Files[cf].Parsed.Tree, crow)) != syntax.KCallExpr {
+				continue
+			}
 			let mut ts = []string{}
 			for a in c.Args {
 				ts = ts.Append(typeText(s, d.K, u, none, a, c.Fn))
