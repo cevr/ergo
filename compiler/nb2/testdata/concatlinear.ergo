@@ -1,6 +1,7 @@
 // concatlinear is an oracle program for the counted tier's concat and
-// AppendBytes (NB2-SEQ-LINEAR): a 4 KiB block appended argc*1000 times
-// onto one buffer, which appends in place while the buffer is unique, and
+// AppendBytes (NB2-SEQ-LINEAR): a 512-byte block appended argc*64 times
+// onto one buffer (small: the interpreters copy on every append), which
+// appends in place natively while the buffer is unique, and
 // the reference-count edges of that path: the left operand kept and read
 // after the concat (shared), the right operand the left itself, an empty
 // right, and elements that are counted (strings). It prints only lengths
@@ -16,11 +17,11 @@ func sum(xs []byte) int {
 
 func Main(argc int) string {
 	let mut block = []byte{}
-	for i in 0..4096 {
+	for i in 0..512 {
 		block = block.Append(byte(i % 251))
 	}
 	let mut buf = []byte{}
-	for i in 0..argc*1000 {
+	for i in 0..argc*64 {
 		if i%2 == 0 {
 			buf = buf.AppendBytes(block)
 		} else {
