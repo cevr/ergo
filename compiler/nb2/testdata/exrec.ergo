@@ -1,0 +1,21 @@
+// package prog
+// exrec: recursion 10,000 frames deep with one action per frame, each
+// adding into a mut parameter and a counted string of its own frame.
+import scope
+
+func rec(n int, total mut int) int {
+	let tag = "f\(n % 5)"
+	scope.OnExit() {
+		*total = *total + n + tag.Len()
+	}
+	if n == 0 {
+		return 0
+	}
+	rec(n-1, total) + 1
+}
+
+func Main(argc int) string {
+	let mut t = argc
+	let depth = rec(10000, &t)
+	"\(depth) \(t)\n"
+}

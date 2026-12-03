@@ -86,7 +86,7 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	a.AddrOf(t, fp, -480)
 	a.Store(t, fp, -24, 8)
 	appendMem(c, &a, fp, -24, -32, -40)
-	emitBufAppendNum(*c, &a, fp, -24, -8, signed)
+	emitBufAppendNum(c, &a, fp, -24, -8, signed)
 	appendMem(c, &a, fp, -24, -48, -56)
 	emitBufAppendLit(c, &a, fp, -24, "\n")
 	a.AddrOf(c.regs.args[0], fp, -480)

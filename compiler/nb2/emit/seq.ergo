@@ -195,7 +195,8 @@ func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	let bytes = if stride == 0 { 1 } else { n * stride }
 	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
 	emitOomCheck(c, e, c.regs.rets[0])
-	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let reg = c.regs.rets[0]
+	storeFrom(*c, e, ins.D, 0, reg, 8)
 	let t = scratch(*c, 0)
 	e.MoveImm(t, uint64(n))
 	storeFrom(*c, e, ins.D, 8, t, 8)
@@ -235,14 +236,14 @@ func emitBufAppendLit[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff
 	e.Store(pDst, fp, dstSlotOff, 8)
 }
 
-func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+func emitBufAppendInt[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
 	emitBufAppendNum(c, e, fp, dstSlotOff, valSlotOff, true)
 }
 
 // emitBufAppendNum appends the decimal of the integer at valSlotOff, read
 // as signed or unsigned, to the buffer whose end is at dstSlotOff. Its
 // digits go below fp-161 first.
-func emitBufAppendNum[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int, signed bool) {
+func emitBufAppendNum[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int, signed bool) {
 	let x = c.regs.rets[0]
 	let neg = c.regs.tmps[0]
 	let p = c.regs.tmps[1]
@@ -283,7 +284,7 @@ func emitBufAppendNum[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let pDst = c.regs.args[0]
 	let pSrc = c.regs.args[1]
 	let rem = c.regs.args[2]
-	let t = scratch(c, 0)
+	let t = scratch(*c, 0)
 	e.Move(pSrc, p)
 	e.AddrOf(rem, fp, -161)
 	e.Arith(objfmt.ArithSub, rem, pSrc)
@@ -311,7 +312,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.AddrOf(t, fp, -160)
 	a.Store(t, fp, -24, 8)
 	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
-	emitBufAppendInt(*c, &a, fp, -24, -8)
+	emitBufAppendInt(c, &a, fp, -24, -8)
 	let nonNeg = a.Label()
 	let emitExit = a.Label()
 	a.Load(t, fp, -8, 8, true)
@@ -321,7 +322,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Jump(emitExit)
 	a.Place(nonNeg)
 	emitBufAppendLit(c, &a, fp, -24, "] with length ")
-	emitBufAppendInt(*c, &a, fp, -24, -16)
+	emitBufAppendInt(c, &a, fp, -24, -16)
 	emitBufAppendLit(c, &a, fp, -24, "\n")
 	a.Place(emitExit)
 	a.AddrOf(c.regs.args[0], fp, -160)
@@ -363,7 +364,8 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	if at.Kind == mir.KString {
 		e.Arith(objfmt.ArithAdd, ptr, idx)
 		e.Load(t, ptr, 0, 1, false)
-		storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+		let size = typeOf(*c, ins.D).Size
+		storeFrom(*c, e, ins.D, 0, t, size)
 		return
 	}
 	let et = c.P.Types.Types[at.Elem]
@@ -844,7 +846,8 @@ func emitSliceMake[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotE
 	e.MoveImm(c.regs.args[2], uint64(0))
 	e.Call(rtSym(c, "ergo_rc_alloc"))
 	emitOomCheck(c, e, c.regs.rets[0])
-	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let reg = c.regs.rets[0]
+	storeFrom(*c, e, ins.D, 0, reg, 8)
 	e.MoveImm(t, uint64(0))
 	storeFrom(*c, e, ins.D, 8, t, 8)
 	loadTo(*c, e, t, ins.A, 0, 8, true)
@@ -1057,7 +1060,8 @@ func emitSliceGrow[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	defect(c, e, "panic: strings.Builder.Grow: negative count")
 	e.Place(ok)
 	if ins.D != ins.A {
-		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
+		let size = typeOf(*c, ins.D).Size
+		copyBytes(*c, e, ins.D, ins.A, size)
 	}
 }
 
@@ -1139,7 +1143,8 @@ func emitMapGet[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 	let done = e.Label()
 	e.CompareImm(c.regs.rets[0], 0)
 	e.JumpIf(objfmt.CondEq, missing)
-	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	let reg = c.regs.rets[0]
+	emitCopyFromPtr(*c, e, ins.D, reg, dt.Size)
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, at.Value, 0)
 	}
@@ -1203,11 +1208,13 @@ func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string)
 	e.JumpIf(objfmt.CondNe, ok)
 	try callC(c, e, rtSym(c, "ergo_map_len"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
 	e.Move(c.regs.args[1], c.regs.rets[0])
-	loadTo(*c, e, c.regs.args[0], ins.B, 0, 8, true)
+	let idxReg = c.regs.args[0]
+	loadTo(*c, e, idxReg, ins.B, 0, 8, true)
 	let oobSym = try ensureIndexOobSym(c)
 	e.Call(oobSym)
 	e.Place(ok)
-	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	let reg = c.regs.rets[0]
+	emitCopyFromPtr(*c, e, ins.D, reg, dt.Size)
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
 	}

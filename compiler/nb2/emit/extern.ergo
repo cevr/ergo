@@ -112,7 +112,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	let mut r = 0
 	match res {
 	case ThroughSret as s:
-		addrTo(*c, e, c.regs.args[0], s.D)
+		addrTo(c, e, c.regs.args[0], s.D)
 		r = 1
 	case _:
 	}
@@ -142,7 +142,8 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	case InFloat as d:
 		let size = typeOf(*c, d.D).Size
 		e.FloatToBits(c.regs.rets[0], uint8(0), size == 8)
-		storeFrom(*c, e, d.D, 0, c.regs.rets[0], size)
+		let reg = c.regs.rets[0]
+		storeFrom(*c, e, d.D, 0, reg, size)
 	case InParts as d:
 		let size = typeOf(*c, d.D).Size
 		let mut ri = 0
@@ -180,7 +181,8 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	let sp = stackOf(*e)
 	let v = ins.Xs[0]
 	e.ArithImm(objfmt.ArithSub, sp, 48)
-	loadTo(*c, e, x, v, 0, typeOf(*c, v).Size, signed)
+	let size = typeOf(*c, v).Size
+	loadTo(*c, e, x, v, 0, size, signed)
 	e.MoveImm(neg, uint64(0))
 	if signed {
 		let pos = e.Label()
@@ -290,7 +292,7 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 	case ArgK as k:
 		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 	case ArgAddr as d:
-		addrTo(*c, e, reg, d.V)
+		addrTo(c, e, reg, d.V)
 	case ArgSym as s:
 		e.AddrSym(reg, s.Sym, uint64(0))
 	case ArgMem | ArgMemWords:
@@ -315,19 +317,20 @@ func storeWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, off int, reg uint8, 
 // MEMORY over 16; a float in the next float register (SSE); an aggregate
 // of at most 16 bytes holding a float by eightbytes, each SSE when it
 // holds only floats.
-func argsOf(c Ctx, v int) []CArg fails NotEmitted {
-	let lt = typeOf(c, v)
-	if lt.Kind == mir.KFloat {
-		return []CArg{ArgFloat{V: v, Off: 0, Double: lt.Size == 8}}
+func argsOf(c mut Ctx, v int) []CArg fails NotEmitted {
+	let ltKind = typeOf(*c, v).Kind
+	let ltSize = typeOf(*c, v).Size
+	if ltKind == mir.KFloat {
+		return []CArg{ArgFloat{V: v, Off: 0, Double: ltSize == 8}}
 	}
-	if lt.Size == 0 {
+	if ltSize == 0 {
 		return []CArg{}
 	}
-	if lt.Size <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
+	if ltSize <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[v]) {
 		let sse = try eightbytes(c, c.P.Funcs[c.fn].Locals[v])
 		let mut out = []CArg{}
 		for i, s in sse {
-			let w = partWidth(lt.Size, i)
+			let w = partWidth(ltSize, i)
 			if s {
 				out = out.Append(ArgFloat{V: v, Off: 8 * i, Double: w == 8})
 			} else {
@@ -336,38 +339,39 @@ func argsOf(c Ctx, v int) []CArg fails NotEmitted {
 		}
 		return out
 	}
-	if lt.Kind == mir.KSlice {
+	if ltKind == mir.KSlice {
 		return []CArg{ArgWord{V: v, Off: 0, Width: 8, Signed: false}, ArgWord{V: v, Off: 8, Width: 8, Signed: true}, ArgWord{V: v, Off: 16, Width: 8, Signed: true}}
 	}
-	if lt.Size > 16 {
-		return []CArg{ArgMem{V: v, Size: lt.Size}}
+	if ltSize > 16 {
+		return []CArg{ArgMem{V: v, Size: ltSize}}
 	}
-	let w0 = if lt.Size > 8 { 8 } else { lt.Size }
-	if w0 != 1 && w0 != 2 && w0 != 4 && w0 != 8 || lt.Size > 8 && lt.Size != 12 && lt.Size != 16 {
-		return refuse(c, "ext", "an argument of \(lt.Size) bytes")
+	let w0 = if ltSize > 8 { 8 } else { ltSize }
+	if w0 != 1 && w0 != 2 && w0 != 4 && w0 != 8 || ltSize > 8 && ltSize != 12 && ltSize != 16 {
+		return refuse(*c, "ext", "an argument of \(ltSize) bytes")
 	}
-	let first = ArgWord{V: v, Off: 0, Width: w0, Signed: lt.Kind == mir.KInt}
-	if lt.Size <= 8 {
+	let first = ArgWord{V: v, Off: 0, Width: w0, Signed: ltKind == mir.KInt}
+	if ltSize <= 8 {
 		return []CArg{first}
 	}
-	[]CArg{first, ArgWord{V: v, Off: 8, Width: lt.Size - 8, Signed: false}}
+	[]CArg{first, ArgWord{V: v, Off: 8, Width: ltSize - 8, Signed: false}}
 }
 
 // resOf is where a C function's result of local d's type goes.
-func resOf(c Ctx, d int) CRes fails NotEmitted {
+func resOf(c mut Ctx, d int) CRes fails NotEmitted {
 	if d < 0 {
 		return NoResult
 	}
-	let lt = typeOf(c, d)
-	if lt.Kind == mir.KFloat {
+	let ltKind = typeOf(*c, d).Kind
+	let ltSize = typeOf(*c, d).Size
+	if ltKind == mir.KFloat {
 		return InFloat{D: d}
 	}
-	if lt.Size > 0 && lt.Size <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
+	if ltSize > 0 && ltSize <= 16 && hasFloat(c.P.Types, c.P.Funcs[c.fn].Locals[d]) {
 		return InParts{D: d, Sse: try eightbytes(c, c.P.Funcs[c.fn].Locals[d])}
 	}
-	if lt.Size == 0 {
+	if ltSize == 0 {
 		NoResult
-	} else if lt.Size > 16 {
+	} else if ltSize > 16 {
 		ThroughSret{D: d}
 	} else {
 		InRegs{D: d}
@@ -381,7 +385,7 @@ func partWidth(size int, i int) int { if size-8*i >= 8 { 8 } else { size - 8*i }
 // System V does: SSE (true) when every scalar in it is a float, else
 // INTEGER. A union holding a float, or a part whose width is not 4 or 8
 // (SSE) or 1, 2, 4 or 8 (INTEGER), is refused.
-func eightbytes(c Ctx, ty int) []bool fails NotEmitted {
+func eightbytes(c mut Ctx, ty int) []bool fails NotEmitted {
 	let size = c.P.Types.Types[ty].Size
 	let n = (size + 7) / 8
 	let mut ints = []bool{}
@@ -408,7 +412,7 @@ func eightbytes(c Ctx, ty int) []bool fails NotEmitted {
 				}
 			}
 		} else if t.Kind == mir.KUnion && hasFloat(c.P.Types, ti) {
-			return refuse(c, "ext", "a union holding a float through C")
+			return refuse(*c, "ext", "a union holding a float through C")
 		} else if t.Kind == mir.KFloat {
 			floats[at/8] = true
 		} else if t.Size > 0 {
@@ -422,7 +426,7 @@ func eightbytes(c Ctx, ty int) []bool fails NotEmitted {
 		let sse = floats[i] && !ints[i]
 		let w = partWidth(size, i)
 		if sse && w != 4 && w != 8 || !sse && w != 1 && w != 2 && w != 4 && w != 8 {
-			return refuse(c, "ext", "an eightbyte of \(w) bytes through C")
+			return refuse(*c, "ext", "an eightbyte of \(w) bytes through C")
 		}
 		out = out.Append(sse)
 	}
@@ -471,7 +475,7 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		return
 	}
 	let symName = if c.rcMode && ins.S == "ergo_std_str_slice" { "ergo_str_sub" } else { ins.S }
-	let res = try resOf(*c, ins.D)
+	let res = try resOf(c, ins.D)
 	let mut ints = match res {
 	case ThroughSret:
 		1
@@ -481,7 +485,7 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	let mut sses = 0
 	let mut args = []CArg{}
 	for x in ins.Xs {
-		let parts = try argsOf(*c, x)
+		let parts = try argsOf(c, x)
 		let mut ni = 0
 		let mut ns = 0
 		for p in parts {
@@ -525,7 +529,7 @@ func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	let mut i = 1
 	for i < ins.Xs.Len() {
 		let x = ins.Xs[i]
-		let parts = try argsOf(*c, x)
+		let parts = try argsOf(c, x)
 		args = args.Concat(parts)
 		i = i + 1
 	}
@@ -701,7 +705,8 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		let (tags, _) = try taskTags(*c, tyOf(x[1]).Variants, tyOf(x[0]).Elem)
 		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgK{K: tags}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_go" {
-		let (tags, poff) = try taskTags(*c, tyOf(x[0]).Variants, try descType(*c, x[2]))
+		let et = try descType(*c, x[2])
+		let (tags, poff) = try taskTags(*c, tyOf(x[0]).Variants, et)
 		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2]), ArgK{K: tags}, ArgK{K: poff}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_value" {
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
