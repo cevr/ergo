@@ -1,0 +1,21 @@
+// package prog
+// slotrec: recursion 10,000 frames deep, each frame pinning its own slot.
+func rec(n int) int {
+	let mut s = n % 7
+	let mut t = "f"
+	let bump = func() {
+		s = s + 1
+		t = t + "\(n % 3)"
+	}
+	bump()
+	if n == 0 {
+		return s + t.Len()
+	}
+	let below = rec(n - 1)
+	bump()
+	s + t.Len() + below
+}
+
+func Main(argc int) string {
+	"\(rec(10000 + argc))\n"
+}
