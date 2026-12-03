@@ -77,7 +77,7 @@ func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.
 		return f
 	case memory.InvalidInput as i:
 		return i
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused meter line \(id)"}
 	}
 	for _, ev in res.Events {
