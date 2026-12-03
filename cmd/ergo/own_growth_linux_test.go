@@ -96,7 +96,15 @@ import (
 // The guard is a ratio of counts, never of time: with d1 = I(2n) - I(n)
 // and d2 = I(4n) - I(2n) the user-space instructions of the whole process,
 // linear work gives d2/d1 near 2 and quadratic work near 4; the bound is
-// 3.0, on the medians of 3 rounds. The programs run with the collector
+// 3.0 (growthVerdict). Each size runs 3 times and counts its fewest
+// instructions: a run's start-up varies by up to about 260,000
+// instructions, one-sided above a floor that holds to about 1% (measured
+// 2026-12-03 on reuse-g1 at n = 1, 2, 4 and 20,000 to 80,000, 30 runs
+// each, alone, beside a busy loop on every core and with ASLR off, all
+// alike), so the fewest is the program's own count. A row's d1 must be at
+// least growthFloor, 20 times that spread, or the row measures start-up
+// and not growth: reuse-g1 at 20,000 had a d1 of 172,000 and read 3.13 in
+// 4 of 22 loaded runs. The programs run with the collector
 // off (ownCount), because a collector's cycles step in number between
 // sizes and moved the head's ratios between 0.56 and 5.47; with it off
 // every program gives 1.96 to 2.03 (2026-11-17). It builds Go because the claim is about
@@ -163,40 +171,40 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			}
 			return exec.Command(bin), strings.Join(lines, "\n") + "\n"
 		}, ""},
-		{"ownring", filepath.Join(ws, "cmd", "ergo", "testdata", "ownring", "ring.ergo"), 1000, "", func(bin string, n int) (*exec.Cmd, string) {
+		{"ownring", filepath.Join(ws, "cmd", "ergo", "testdata", "ownring", "ring.ergo"), 8000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n), strconv.Itoa(20*n)), ""
 		}, ""},
-		{"ownvt", filepath.Join(ws, "cmd", "ergo", "testdata", "ownvt", "vt.ergo"), 20000, "", func(bin string, n int) (*exec.Cmd, string) {
+		{"ownvt", filepath.Join(ws, "cmd", "ergo", "testdata", "ownvt", "vt.ergo"), 160000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
 		{"ownedit", filepath.Join(ws, "cmd", "ergo", "testdata", "ownedit", "edit.ergo"), 40000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
-		{"ownshrink", filepath.Join(ws, "cmd", "ergo", "testdata", "ownshrink", "shrink.ergo"), 10000, "", func(bin string, n int) (*exec.Cmd, string) {
+		{"ownshrink", filepath.Join(ws, "cmd", "ergo", "testdata", "ownshrink", "shrink.ergo"), 40000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
 		{"ownwindow", filepath.Join(ws, "cmd", "ergo", "testdata", "ownwindow", "window.ergo"), 20000, "", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
-		{"reuse-g1", reuse, 20000, "reuse.ergo:«for i in 0..n { a = Insert(a, i) }» owned call: calls Insert's owned body: s handed over", shape("g1"), ""},
-		{"reuse-g4", reuse, 200000, "", shape("g4"), ""},
-		{"reuse-f2", reuse, 200000, "", shape("f2"), ""},
-		{"reuse-f3", reuse, 200000, "", shape("f3"), ""},
-		{"reuse-r1", reuse, 200000, "", shape("r1"), ""},
-		{"reuse-r2", reuse, 200000, "", shape("r2"), ""},
-		{"reuse-r3", reuse, 200000, "", shape("r3"), ""},
+		{"reuse-g1", reuse, 800000, "reuse.ergo:«for i in 0..n { a = Insert(a, i) }» owned call: calls Insert's owned body: s handed over", shape("g1"), ""},
+		{"reuse-g4", reuse, 500000, "", shape("g4"), ""},
+		{"reuse-f2", reuse, 400000, "", shape("f2"), ""},
+		{"reuse-f3", reuse, 500000, "", shape("f3"), ""},
+		{"reuse-r1", reuse, 600000, "", shape("r1"), ""},
+		{"reuse-r2", reuse, 700000, "", shape("r2"), ""},
+		{"reuse-r3", reuse, 600000, "", shape("r3"), ""},
 		{"reuse-u1", reuse, 2000, "", shape("u1"), "RU3"},
 		{"reuse-fv", reuse, 2000, "", shape("fv"), "RU4 (a known callback takes the owning form; plan §2, Indirect calls)"},
-		{"reuse-st", reuse, 20000, "reuse.ergo:«let mut all = Store.All()» copy slice: ", shape("st"), ""},
-		{"reuse-uc", reuse, 5000, "", shape("uc"), ""},
-		{"reuse-x1", reuse, 5000, "reuse.ergo:«let mut k = v.Value» copy deep: ", shape("x1"), ""},
+		{"reuse-st", reuse, 250000, "reuse.ergo:«let mut all = Store.All()» copy slice: ", shape("st"), ""},
+		{"reuse-uc", reuse, 25000, "", shape("uc"), ""},
+		{"reuse-x1", reuse, 15000, "reuse.ergo:«let mut k = v.Value» copy deep: ", shape("x1"), ""},
 		{"reuse-kc", reuse, 200000, "", shape("kc"), ""},
 		{"reuse-gm", reuse, 200000, "", shape("gm"), ""},
-		{"reuse-gs", reuse, 200000, "", shape("gs"), ""},
+		{"reuse-gs", reuse, 400000, "", shape("gs"), ""},
 		{"borrowmut", filepath.Join(ws, "cmd", "ergo", "testdata", "borrowmut", "borrowmut.ergo"), 500, "borrowmut.ergo:«put(*p, e, len(p.xs)-1-i)» copy deep: the value rule copies it", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, "BORROW-READ-THROUGH-MUT"},
-		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 16000, "search.ergo:«sum = sum + sort.SearchInts(xs, i)» no copy", func(bin string, n int) (*exec.Cmd, string) {
+		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 40000, "search.ergo:«sum = sum + sort.SearchInts(xs, i)» no copy", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
 	}
@@ -239,27 +247,22 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 			return siteErr
 		}
 		const rounds = 3
-		var d1s, d2s []float64
-		for range rounds {
-			var counts [3]uint64
+		var fewest [3]uint64
+		for round := range rounds {
 			for k, n := range []int{p.base, 2 * p.base, 4 * p.base} {
 				cmd, stdin := p.run(b.bin, n)
 				c, err := ownCount(cmd, stdin)
 				if err != nil {
 					return errors.Join(siteErr, err)
 				}
-				counts[k] = c
+				if round == 0 || c < fewest[k] {
+					fewest[k] = c
+				}
 			}
-			d1s = append(d1s, float64(counts[1])-float64(counts[0]))
-			d2s = append(d2s, float64(counts[2])-float64(counts[1]))
 		}
-		d1, d2 := brcMedian(d1s), brcMedian(d2s)
-		ratio := d2 / d1
+		d1, d2, ratio, err := growthVerdict(fewest)
 		t.Logf("%s at %d, %d, %d: d1 %.0f, d2 %.0f instructions; d2/d1 %.2f", p.name, p.base, 2*p.base, 4*p.base, d1, d2, ratio)
-		if d1 <= 0 || ratio > 3.0 {
-			return errors.Join(siteErr, fmt.Errorf("grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", ratio, d1, d2))
-		}
-		return siteErr
+		return errors.Join(siteErr, err)
 	}
 	names := make([]string, len(programs))
 	for i, p := range programs {
@@ -267,6 +270,35 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	}
 	for _, f := range eachRow(names, func(i int) error { return row(programs[i]) }) {
 		t.Errorf("%s: %v", f.name, f.err)
+	}
+}
+
+// growthFloor is the least d1 that carries a verdict: 20 times the
+// spread of one run's start-up count (TestHandoverGrowsLinearly).
+const growthFloor = 5_000_000
+
+// growthVerdict reads the fewest instructions at n, 2n and 4n: d1, d2,
+// their ratio, and an error for a d1 under growthFloor (mutant
+// growth-floor-unasserted) or a ratio over 3.0.
+func growthVerdict(counts [3]uint64) (d1, d2, ratio float64, err error) {
+	d1 = float64(counts[1]) - float64(counts[0])
+	d2 = float64(counts[2]) - float64(counts[1])
+	ratio = d2 / d1
+	if d1 < growthFloor {
+		return d1, d2, ratio, fmt.Errorf("d1 %.0f instructions is under the floor %d: it measures start-up, not growth; raise the row's sizes", d1, growthFloor)
+	}
+	if ratio > 3.0 {
+		return d1, d2, ratio, fmt.Errorf("grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", ratio, d1, d2)
+	}
+	return d1, d2, ratio, nil
+}
+
+// TestGrowthFloorRefusesNoise holds that a row whose d1 is under the
+// floor fails as unmeasured: at a green head every row clears it, so only
+// a verdict fed a tiny delta shows the floor unasserted.
+func TestGrowthFloorRefusesNoise(t *testing.T) {
+	if _, _, _, err := growthVerdict([3]uint64{1_000_000, 1_172_000, 1_540_000}); err == nil || !strings.Contains(err.Error(), "under the floor") {
+		t.Errorf("growthVerdict of a d1 of 172000 gave %v; want the floor's refusal", err)
 	}
 }
 
@@ -321,7 +353,7 @@ func ownCount(cmd *exec.Cmd, stdin string) (uint64, error) {
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains([]string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS"}, name)
-	}), "GOMAXPROCS=1", "GOGC=off")
+	}), "GOMAXPROCS=1", "GOGC=off", "GODEBUG=asyncpreemptoff=1")
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

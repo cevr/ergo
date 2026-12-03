@@ -88,8 +88,9 @@ func TestDiagnosticCases(t *testing.T) {
 	}
 }
 
-// copyModule copies the ergo.mod and the .ergo files of the module at from
-// into to, folder by folder.
+// copyModule copies ergo.mod, go.mod (with relative replace targets resolved
+// against from) and the .ergo files of the module at from into to, folder by
+// folder.
 func copyModule(t *testing.T, from, to string) {
 	t.Helper()
 	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
@@ -103,16 +104,55 @@ func copyModule(t *testing.T, from, to string) {
 		if d.IsDir() {
 			return os.MkdirAll(filepath.Join(to, rel), 0o755)
 		}
-		if d.Name() != "ergo.mod" && !strings.HasSuffix(d.Name(), ".ergo") {
+		name := d.Name()
+		if name != "ergo.mod" && name != "go.mod" && !strings.HasSuffix(name, ".ergo") {
 			return nil
 		}
 		text, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
+		if name == "go.mod" {
+			text = []byte(rewriteGoModReplaces(string(text), filepath.Dir(path)))
+		}
 		return os.WriteFile(filepath.Join(to, rel), text, 0o644)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func rewriteGoModReplaces(text, dir string) string {
+	lines := strings.Split(text, "\n")
+	block := false
+	for i, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		switch {
+		case trimmed == "replace (":
+			block = true
+			continue
+		case block && trimmed == ")":
+			block = false
+			continue
+		case !block && !strings.HasPrefix(trimmed, "replace "):
+			continue
+		}
+		before, after, ok := strings.Cut(raw, "=>")
+		if !ok {
+			continue
+		}
+		rest := strings.TrimLeft(after, " \t")
+		lead := after[:len(after)-len(rest)]
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			continue
+		}
+		target := fields[0]
+		if !strings.HasPrefix(target, "./") && !strings.HasPrefix(target, "../") {
+			continue
+		}
+		abs := filepath.Clean(filepath.Join(dir, filepath.FromSlash(target)))
+		lines[i] = before + "=>" + lead + abs + rest[len(target):]
+	}
+	return strings.Join(lines, "\n")
 }
