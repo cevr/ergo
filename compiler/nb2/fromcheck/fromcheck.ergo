@@ -28,9 +28,10 @@
 //     use the local's own mir type, a field of it its declared type, and a
 //     method call on it the receiver's own type only where the method's
 //     declaration fixes it (a slice's Append, a slice's or string's Slice);
-//     any other method is refused by name. Each use counts in Owed; the
-//     test CheckerStillOwesPatternBoundTypes fails the day the checker
-//     types the use, and then localType is deleted.
+//     any other method is refused by name. Each use counts in Owed. The
+//     checker now types a local an imported generic variant's pattern
+//     binds (test CheckerTypesPatternBoundLocals, Owed == 0 there);
+//     localType stays until no corpus function owes a use.
 
 import compiler/check/bind
 import compiler/check/expr
