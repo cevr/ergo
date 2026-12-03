@@ -1,0 +1,440 @@
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import strconv
+
+type pwDomain {
+	span  facts.Span,
+	isLen bool,
+}
+
+func pwUnparen(p syntax.Parsed, x0 dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut x = x0
+	for syntax.KindOf(p.Tree, x) == syntax.KParenExpr {
+		x = syntax.ParenExprOf(p.Tree, x).X
+	}
+	x
+}
+
+func pwIdentIs(p syntax.Parsed, x dense.ID[syntax.Node], want string) bool {
+	syntax.KindOf(p.Tree, x) == syntax.KIdent && nameText(p, x) == want
+}
+
+func pwNegate(n facts.Num) facts.Num {
+	match n {
+	case facts.Below:
+		facts.Above
+	case facts.Above:
+		facts.Below
+	case facts.At as a:
+		if a.Mag == uint64(0) {
+			facts.At{Neg: false, Mag: uint64(0)}
+		} else {
+			facts.At{Neg: !a.Neg, Mag: a.Mag}
+		}
+	}
+}
+
+func pwClip(lo facts.Num, hi facts.Num, dom facts.Span) []facts.Span {
+	if facts.Compare(lo, hi) > 0 {
+		return []facts.Span{}
+	}
+	facts.Intersect([]facts.Span{facts.Span{Lo: lo, Hi: hi}}, []facts.Span{dom}, dom)
+}
+
+func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts.Num] {
+	let mut x = pwUnparen(p, x0)
+	let mut neg = false
+	for syntax.KindOf(p.Tree, x) == syntax.KUnaryExpr {
+		let u = syntax.UnaryExprOf(p.Tree, x)
+		let op = syntax.TokKind(p, u.Op)
+		if op != syntax.Sub && op != syntax.Add {
+			break
+		}
+		if op == syntax.Sub {
+			neg = !neg
+		}
+		x = pwUnparen(p, u.X)
+	}
+	if syntax.KindOf(p.Tree, x) != syntax.KBasicLit {
+		return option.None
+	}
+	let tok = syntax.BasicLitOf(p.Tree, x).Tok
+	if syntax.TokKind(p, tok) != syntax.Int {
+		return option.None
+	}
+	match facts.ParseInt(syntax.TokText(p, tok)) {
+	case option.Some as n:
+		option.Some{Value: if neg { pwNegate(n.Value) } else { n.Value }}
+	case option.None:
+		option.None
+	}
+}
+
+func pwIsSubject(p syntax.Parsed, subject string, isLen bool, x0 dense.ID[syntax.Node]) bool {
+	let x = pwUnparen(p, x0)
+	if !isLen {
+		return pwIdentIs(p, x, subject)
+	}
+	if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+		return false
+	}
+	let c = syntax.CallExprOf(p.Tree, x)
+	if dense.Unpack(c.Trailing) != option.None {
+		return false
+	}
+	if syntax.Len(c.Args) == 1 {
+		if !pwIdentIs(p, c.Fun, "len") {
+			return false
+		}
+		return pwIdentIs(p, pwUnparen(p, syntax.Item(p.Tree, c.Args, 0)), subject)
+	}
+	if syntax.Len(c.Args) == 0 {
+		let fun = pwUnparen(p, c.Fun)
+		if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+			return false
+		}
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		return pwIdentIs(p, se.Sel, "Len") && pwIdentIs(p, pwUnparen(p, se.X), subject)
+	}
+	false
+}
+
+func pwFlipOp(op uint8) uint8 {
+	if op == syntax.Lss {
+		syntax.Gtr
+	} else if op == syntax.Leq {
+		syntax.Geq
+	} else if op == syntax.Gtr {
+		syntax.Lss
+	} else if op == syntax.Geq {
+		syntax.Leq
+	} else {
+		op
+	}
+}
+
+func pwCompare(p syntax.Parsed, subject string, dom facts.Span, isLen bool, b syntax.BinaryExpr, op0 uint8) option.Option[[]facts.Span] {
+	let (op, lit) = if pwIsSubject(p, subject, isLen, b.X) {
+		(op0, b.Y)
+	} else if pwIsSubject(p, subject, isLen, b.Y) {
+		(pwFlipOp(op0), b.X)
+	} else {
+		return option.None
+	}
+	let v = match pwIntLiteral(p, lit) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		return option.None
+	}
+	let sp = if op == syntax.Eql {
+		pwClip(v, v, dom)
+	} else if op == syntax.Neq {
+		facts.Complement(pwClip(v, v, dom), dom)
+	} else if op == syntax.Lss {
+		pwClip(dom.Lo, facts.Dec(v), dom)
+	} else if op == syntax.Leq {
+		pwClip(dom.Lo, v, dom)
+	} else if op == syntax.Gtr {
+		pwClip(facts.Inc(v), dom.Hi, dom)
+	} else {
+		pwClip(v, dom.Hi, dom)
+	}
+	option.Some{Value: sp}
+}
+
+func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x dense.ID[syntax.Node]) option.Option[[]facts.Span] {
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KParenExpr {
+		return pwEvalExpr(p, subject, dom, isLen, syntax.ParenExprOf(tr, x).X)
+	}
+	if pwIdentIs(p, x, "true") {
+		return option.Some{Value: []facts.Span{dom}}
+	}
+	if pwIdentIs(p, x, "false") {
+		return option.Some{Value: []facts.Span{}}
+	}
+	if kd == syntax.KUnaryExpr {
+		let u = syntax.UnaryExprOf(tr, x)
+		if syntax.TokKind(p, u.Op) != syntax.Not {
+			return option.None
+		}
+		return match pwEvalExpr(p, subject, dom, isLen, u.X) {
+		case option.Some as sp:
+			option.Some{Value: facts.Complement(sp.Value, dom)}
+		case option.None:
+			option.None
+		}
+	}
+	if kd != syntax.KBinaryExpr {
+		return option.None
+	}
+	let b = syntax.BinaryExprOf(tr, x)
+	let op = syntax.TokKind(p, b.Op)
+	if op == syntax.Land || op == syntax.Lor {
+		let a = match pwEvalExpr(p, subject, dom, isLen, b.X) {
+		case option.Some as sp:
+			sp.Value
+		case option.None:
+			return option.None
+		}
+		let c = match pwEvalExpr(p, subject, dom, isLen, b.Y) {
+		case option.Some as sp:
+			sp.Value
+		case option.None:
+			return option.None
+		}
+		return option.Some{Value: if op == syntax.Land { facts.Intersect(a, c, dom) } else { facts.Union(a, c) }}
+	}
+	if op == syntax.Eql || op == syntax.Neq || op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq {
+		return pwCompare(p, subject, dom, isLen, b, op)
+	}
+	option.None
+}
+
+func pwBasicDomain(ord int) option.Option[pwDomain] {
+	if ord == 3 || ord == 7 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-9223372036854775807 - 1), Hi: facts.NumOf(9223372036854775807)}, isLen: false}}
+	}
+	if ord == 4 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-128), Hi: facts.NumOf(127)}, isLen: false}}
+	}
+	if ord == 5 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-32768), Hi: facts.NumOf(32767)}, isLen: false}}
+	}
+	if ord == 6 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-2147483648), Hi: facts.NumOf(2147483647)}, isLen: false}}
+	}
+	if ord == 8 || ord == 12 || ord == 13 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.At{Neg: false, Mag: maxU64Val}}, isLen: false}}
+	}
+	if ord == 9 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(255)}, isLen: false}}
+	}
+	if ord == 10 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(65535)}, isLen: false}}
+	}
+	if ord == 11 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(4294967295)}, isLen: false}}
+	}
+	if ord == 2 {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
+	}
+	option.None
+}
+
+func pwBaseDomain(d load.Typed, t dense.ID[store.TKey], depth int) option.Option[pwDomain] {
+	if depth <= 0 {
+		return option.None
+	}
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return pwBaseDomain(d, ops[0], depth)
+		}
+		return option.None
+	}
+	if k == store.KBasic {
+		return pwBasicDomain(store.ArgOf(s, t))
+	}
+	if k == store.KSlice {
+		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(0), Hi: facts.NumOf(9223372036854775807)}, isLen: true}}
+	}
+	if k == store.KNamed {
+		let mut su = d.S
+		return match expr.Underlying(&su, d.K, t) {
+		case option.Some as u:
+			pwBaseDomain(load.Typed{..d, S: su}, u.Value, depth-1)
+		case option.None:
+			option.None
+		}
+	}
+	option.None
+}
+
+func inspectLawParamsWithWhere(p syntax.Parsed, params dense.Opt[syntax.Node]) ([]string, []option.Option[dense.ID[syntax.Node]]) {
+	let mut names = []string{}
+	let mut wheres = []option.Option[dense.ID[syntax.Node]]{}
+	match dense.Unpack(params) {
+	case option.Some as pl:
+		match syntax.ViewOf(p.Tree, pl.Value) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as fd:
+					let wh = dense.Unpack(fd.Where)
+					let n = syntax.Len(fd.Names)
+					if n == 0 {
+						names = names.Append("")
+						wheres = wheres.Append(wh)
+					}
+					for j in 0..n {
+						names = names.Append(nameText(p, syntax.Item(p.Tree, fd.Names, j)))
+						wheres = wheres.Append(wh)
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	(names, wheres)
+}
+
+// applyParamWheres lowers decidable single-parameter where clauses on a law's
+// parameter list into synthetic entries in refs and attaches their keys onto
+// paramRefs. It returns true if any parameter where clause could not be decided
+// (e.g. relational clauses referencing another parameter, pattern predicates,
+// unsupported base types, or unsatisfiable domains), keeping the law refused.
+func applyParamWheres(refs mut Map[string, RefinedType], d load.Typed, p syntax.Parsed, params dense.Opt[syntax.Node], paramTypes []dense.ID[store.TKey], paramRefs mut []ParamRef, keyPrefix string) ([]string, bool) {
+	let (pnames, pwheres) = inspectLawParamsWithWhere(p, params)
+	let mut hasUnsupported = false
+	for pi, whOpt in pwheres {
+		let wh = match whOpt {
+		case option.Some as w:
+			w.Value
+		case option.None:
+			continue
+		}
+		if pi >= paramTypes.Len() || pi >= (*paramRefs).Len() || pnames[pi] == "" || hasMatchesInWhere(p, wh) {
+			hasUnsupported = true
+			continue
+		}
+		let dom = match pwBaseDomain(d, paramTypes[pi], 8) {
+		case option.Some as dm:
+			dm.Value
+		case option.None:
+			hasUnsupported = true
+			continue
+		}
+		let mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {
+		case option.Some as sp:
+			sp.Value
+		case option.None:
+			hasUnsupported = true
+			continue
+		}
+		if spans.Len() == 0 {
+			hasUnsupported = true
+			continue
+		}
+		let prev = (*paramRefs)[pi]
+		if prev.Key != "" {
+			match (*refs).Get(prev.Key) {
+			case option.Some as ex:
+				if ex.Value.HasPattern || ex.Value.Ref.Len != dom.isLen {
+					hasUnsupported = true
+					continue
+				}
+				spans = facts.Intersect(spans, ex.Value.Ref.Spans, dom.span)
+				if spans.Len() == 0 {
+					hasUnsupported = true
+					continue
+				}
+			case option.None:
+			}
+		}
+		let wkey = "paramwhere:" + keyPrefix + "#" + strconv.Itoa(pi)
+		*refs = (*refs).Put(wkey, RefinedType{Ref: facts.Refinement{Len: dom.isLen, Spans: spans}, HasPattern: false})
+		(*paramRefs)[pi] = ParamRef{Key: wkey, Children: prev.Children}
+	}
+	(pnames, hasUnsupported)
+}
+
+// ParamWhereBoundsTopLevelAndMemberLaws: decidable single-parameter where
+// clauses on both top-level laws and member laws bound exhaustive/seeded inputs
+// and keep shrunk counterexamples inside the where domain.
+law ParamWhereBoundsTopLevelAndMemberLaws() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type Box { v int } implements Grower\n\nfunc Grow(b Box, n int) int { b.v + n }\n\ntype Grower {\n\tGrow(n int) int,\n\n\tlaw GrowBounded(x Self, n int where 0 <= n && n < 8) { n >= 0 && n < 8 && x.Grow(n) == x.Grow(0)+n },\n}\n\nlaw InRange(n int where 0 <= n && n <= 8) { n >= 0 && n <= 8 }\n\nlaw StrLenBounded(s string where 1 <= len(s) && len(s) <= 3) { s != \"\" }\n\nlaw FailsInsideWhere(n int where 10 <= n && n <= 20) { n < 15 }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 4 || sum.Holds != 3 || sum.Refused != 0 || sum.Disagree != 1 {
+		return false
+	}
+	let mut okRange = false
+	let mut okStr = false
+	let mut okMember = false
+	let mut okFail = false
+	for r in sum.Results {
+		if r.Name == "InRange" && r.InterpStatus == VHolds && r.Exhaustive && r.CasesRun == 9 {
+			okRange = true
+		}
+		if r.Name == "StrLenBounded" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okStr = true
+		}
+		if r.Label == "law Grower.GrowBounded for Box" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okMember = true
+		}
+		if r.Name == "FailsInsideWhere" && r.InterpStatus == VDisagree && r.Input == "(n=15)" {
+			okFail = true
+		}
+	}
+	if !okRange {
+		return false
+	}
+	if !okStr {
+		return false
+	}
+	if !okMember {
+		return false
+	}
+	okFail
+}
+
+// UnsupportedParamWhereStaysRefused: a parameter where clause outside the
+// decidable single-parameter fragment (such as a relational clause referencing
+// another parameter) stays refused as "law: parameter where clause".
+law UnsupportedParamWhereStaysRefused() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "law Relational(a int, b int where a <= b) { a <= b }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	sum.Total == 1 && sum.Refused == 1 && sum.Results.Len() == 1 && sum.Results[0].InterpWhy == "law: parameter where clause"
+}
