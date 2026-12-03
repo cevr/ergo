@@ -97,8 +97,8 @@ record() {
 	return "$2"
 }
 
-# cut WHY: the signal trap; the run ends without a summary, the step's scope is stopped, the hash requeued.
-cut() {
+# cutrun WHY: the signal trap; the run ends without a summary, the step's scope is stopped, the hash requeued.
+cutrun() {
 	[ -n "${STEP:-}" ] && systemctl --user stop "$STEP.scope" 2>/dev/null
 	# The gate puts its checks in scopes of its own: stop those whose processes run in this checkout.
 	for u in $(systemctl --user list-units --no-legend --plain 'ergo-gate-*.scope' 2>/dev/null | cut -d' ' -f1); do
@@ -122,7 +122,7 @@ run_hash() {
 	rm -rf "$O" "$SRC" "$SCR"
 	mkdir -p "$O/logs" "$SCR/tests" "$V/src"
 	: > "$O/steps.txt"; : > "$O/fails.txt"; : > "$O/load.txt"; : > "$O/counts.txt"
-	trap 'cut "signal TERM"' TERM; trap 'cut "signal INT"' INT; trap 'cut "signal HUP"' HUP
+	trap 'cutrun "signal TERM"' TERM; trap 'cutrun "signal INT"' INT; trap 'cutrun "signal HUP"' HUP
 	{ echo "head $H"; echo "start $(stamp)"; uname -srm; go version; gcc --version | head -1; ld --version | head -1
 	  echo "nproc $(nproc) GOMAXPROCS $GOMAXPROCS load $(cat /proc/loadavg)"; } > "$O/host.txt" 2>&1
 	s=$(date +%s)
@@ -178,12 +178,12 @@ finish() {
 # recover: a run whose runner is gone without its trap (a power loss, a kill -9) is marked cut, never green or
 # red, and the hash goes back in the queue slot unless a newer one waits there.
 recover() {
-	h=$(cat "$RUNNING" 2>/dev/null) || return 0
+	rh=$(cat "$RUNNING" 2>/dev/null) || return 0
 	alive "$(cat "$RL/pid" 2>/dev/null)" && return 0
-	[ -f "$V/out/$h/summary.txt" ] || [ -f "$V/out/$h/cut" ] || {
-		echo "cut: the runner ended before the run did (found $(stamp)); steps ended: $(grep -c . "$V/out/$h/steps.txt" 2>/dev/null)" > "$V/out/$h/cut"
-		echo "$(stamp) cut $h: requeued" >> "$V/runner.out"
-		[ -f "$Q" ] || { printf '%s\n' "$h" > "$Q.$$" && mv -f "$Q.$$" "$Q"; }
+	[ -f "$V/out/$rh/summary.txt" ] || [ -f "$V/out/$rh/cut" ] || {
+		echo "cut: the runner ended before the run did (found $(stamp)); steps ended: $(grep -c . "$V/out/$rh/steps.txt" 2>/dev/null)" > "$V/out/$rh/cut"
+		echo "$(stamp) cut $rh: requeued" >> "$V/runner.out"
+		[ -f "$Q" ] || { printf '%s\n' "$rh" > "$Q.$$" && mv -f "$Q.$$" "$Q"; }
 	}
 	rm -f "$RUNNING"; rm -rf "$RL"
 }
