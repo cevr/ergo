@@ -1829,6 +1829,32 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				}
 			case _:
 			}
+			// Else, as a value (Free or an expected non-tuple; not a match's
+			// subject, which is Unsure and no value: Go records none),
+			// each element is its own value's type, and the tuple theirs
+			// (expr.go tupleValue): let t = (argc, 3) is (int, int).
+			let asValue = match w {
+			case Unsure:
+				false
+			case _:
+				true
+			}
+			if !asValue {
+				walk(s, k, t, x)
+				return option.None
+			}
+			let te = syntax.TupleExprOf(tr, x)
+			let mut parts = []dense.ID[store.TKey]{}
+			let mut all = true
+			for i in 0..syntax.Len(te.Elts) {
+				match expr(s, k, t, syntax.Item(tr, te.Elts, i), Free) {
+				case option.Some{Value: pt}:
+					parts = parts.Append(pt)
+				case option.None:
+					all = false
+				}
+			}
+			return if all { some(store.TTuple(s, parts)) } else { option.None }
 		}
 		walk(s, k, t, x)
 		option.None
@@ -2262,4 +2288,39 @@ law StringIndexIsAByte(n int) {
 		}
 	}
 	seen == 4
+}
+
+// TupleLiteralsAreTyped: a tuple literal no tuple type fixes is the tuple
+// of its elements' types (let t = (argc, 3) is (int, int)), as the Go
+// checker types it (expr.go tupleValue).
+law TupleLiteralsAreTyped(n int) {
+	let src = "func f(argc int) int {\n\tlet t = (argc, \(n % 7))\n\tlet (a, b) = t\n\ta + b\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KTupleExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut typed = false
+			for e in t.Entries {
+				if e.At == at {
+					typed = typed || store.KindOfType(s, e.T) == store.KTuple
+				}
+			}
+			// The pattern (a, b) is a tuple node too, and no value.
+			if typed {
+				seen = seen + 1
+			}
+		}
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr && !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			return false
+		}
+	}
+	seen == 1
 }
