@@ -6,6 +6,7 @@ import dense
 import option
 import slices
 import strconv
+import strings
 import utf8
 
 // exprTo is the local holding n's value as a want: a variant record
@@ -13,6 +14,13 @@ import utf8
 func exprTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let l = try lowerExpr(pb, fb, n, want)
 	try coerce(pb, fb, l, want)
+}
+
+// handleBase is a handle type's key without its type arguments
+// (taskset:…/v1.Set of taskset:…/v1.Set[row{}]).
+func handleBase(key string) string {
+	let i = strings.Index(key, "[")
+	if i < 0 { key } else { key[0:i] }
 }
 
 // coerce is l as a value of type want: itself when its type is want, a
@@ -44,6 +52,15 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	}
 	if wt.Kind == mir.KCap {
 		return try toIface(pb, fb, l, want)
+	}
+	// One runtime handle under two instances of its type (a generic
+	// call whose result alone binds the row records it empty: checker ask
+	// 23): a handle's type arguments do not change it, so it is the same
+	// value.
+	if ht.Kind == mir.KHandle && wt.Kind == mir.KHandle && handleBase(ht.Key) == handleBase(wt.Key) {
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OMove, d, l, -1, -1))
+		return d
 	}
 	if mir.FailsWithin(pb.tab, have, want) {
 		// A function value whose failset is within want's: the same value
