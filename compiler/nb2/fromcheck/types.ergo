@@ -452,6 +452,7 @@ func known(pb mut Pb, key string) option.Option[int] fails Refused {
 // every type made since that holds it: they were made while it was
 // unfilled.
 func spoil(pb mut Pb, i int, r Refused) Refused {
+	mir.Abandon(&pb.tab, i)
 	let mut bad = Map[int, bool]{}
 	bad = bad.Put(i, true)
 	pb.bad = pb.bad.Put(pb.tab.Types[i].Key, r.Why)
