@@ -248,7 +248,12 @@ func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 	let tr = k.Parsed[t.file].Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.SelectorExpr as se:
-		importedOp(s, k, t, se.Sel)
+		match importedOp(s, k, t, se.Sel) {
+		case option.Some{Value: o}:
+			some(o)
+		case option.None:
+			reexportedOp(s, k, t, se)
+		}
 	case _:
 		if syntax.KindOf(tr, x) != syntax.KIdent {
 			return option.None
@@ -422,7 +427,16 @@ func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) o
 	if di < 0 {
 		return option.None
 	}
-	let text = types.NameText(k.Parsed[t.file], x)
+	preludeOpNamed(s, k, types.NameText(k.Parsed[t.file], x))
+}
+
+// preludeOpNamed is the foreign type of the prelude's operation type
+// named text; none when the prelude declares no such operation type.
+func preludeOpNamed(s mut store.Store, k Pkg, text string) option.Option[dense.ID[store.TKey]] {
+	let di = depOf(k, "prelude")
+	if di < 0 {
+		return option.None
+	}
 	let r = recOf(k.Deps[di].S, k.Deps[di].K, text)
 	if r < 0 || !k.Deps[di].K.Recs[r].Op {
 		return option.None
@@ -500,4 +514,31 @@ func withoutFirst(s mut store.Store, sig dense.ID[store.TKey]) dense.ID[store.TK
 	let ops = store.OperandsOf(*s, sig)
 	let n = ops.Len()
 	store.TSig(s, ops[1:n-3], ops[n-3], ops[n-2], ops[n-1])
+}
+
+// reexportedOp is the type of q.Name when the import q re-exports Name by
+// an alias directive (time.Scheduler, time's "// ergo:alias Scheduler"):
+// the prelude's operation type of the target's name, as the Go checker
+// reads the alias. The re-export declares nothing an importer's name
+// resolves to, so the file's import and the import's interface decide.
+func reexportedOp(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) option.Option[dense.ID[store.TKey]] {
+	let p = k.Parsed[t.file]
+	if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+		return option.None
+	}
+	let path = types.ImportPath(p, types.NameText(p, se.X))
+	if path == "" {
+		return option.None
+	}
+	let name = types.NameText(p, se.Sel)
+	for ic in k.Ifaces {
+		if ic.Path == path {
+			for re in ic.Reexports {
+				if re.Name == name {
+					return preludeOpNamed(s, k, re.Target)
+				}
+			}
+		}
+	}
+	option.None
 }

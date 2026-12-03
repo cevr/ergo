@@ -1247,3 +1247,47 @@ law PreludeCallsRecordTheirCallee(n int) {
 	}
 	r.Diagnostics.Len() == 0 && got == "prelude.NewLive own.own "
 }
+
+// ReexportedCapabilityCallsAreRecorded: an operation called through a
+// std re-export of a prelude capability (time.Scheduler.Sleep, time's
+// "// ergo:alias Scheduler") records the capability call, as the
+// prelude's own name does (Scheduler.Sleep).
+law ReexportedCapabilityCallsAreRecorded(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/tm", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/tm/tm.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Scheduler {\n\tSleep(n int),\n}\n",
+		"// Scheduler is the prelude's.\n//\n// ergo:alias Scheduler\ntype Scheduler {}\n",
+		"import tm\n\nfunc nap() needs tm.Scheduler { tm.Scheduler.Sleep(\(n % 7)) }\n\nfunc nap2() needs Scheduler { Scheduler.Sleep(1) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut caps = -1
+	let mut same = false
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		caps = tk.T.Caps.Len()
+		same = caps == 2 && tk.T.Caps[0].T == tk.T.Caps[1].T
+	}
+	r.Diagnostics.Len() == 0 && same
+}
