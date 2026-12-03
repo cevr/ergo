@@ -398,7 +398,8 @@ void ergo_task_drop_payload(void *h);
    ergo_exit_defect is every panic's end: the pending actions run, held
    standard output is written, then the report of the FIRST defect (a
    defect inside an action while they run is not reported, as Go reports
-   the panic that began the unwinding first), and exit status 2.
+   the panic that began the unwinding first; one an exit action raised
+   ends " (in an exit action)", as the Go route's), and exit status 2.
    ergo_exit_unwinding is whether a defect is unwinding. */
 void ergo_exit_enter(void);
 void ergo_on_exit(void *body);

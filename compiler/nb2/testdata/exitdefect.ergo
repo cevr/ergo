@@ -1,8 +1,9 @@
 // exitdefect: exit actions (scope.OnExit) on each way a frame ends:
-// ok returns, failing fails, and dies defects through two frames. Each
-// action prints when it runs, last registered first, reading its
-// variables then; a defect runs every pending action, innermost first,
-// one that itself dies included, before the panic's report.
+// ok returns, failing fails, and dies returns but two of its actions
+// die. Each action prints when it runs, last registered first, reading
+// its variables then; a defect runs every pending action, innermost
+// first, one that itself dies included, and the report is the first
+// defect's.
 import io
 import scope
 
@@ -39,7 +40,10 @@ func dies(xs []int, i int) int needs io.Stdout {
 	scope.OnExit() {
 		io.Stdout.Print("dies b \(xs[i+1])\n")
 	}
-	xs[i]
+	scope.OnExit() {
+		io.Stdout.Print("dies c \(xs[i])\n")
+	}
+	xs[0]
 }
 
 func main() fails Stop needs Ambient {

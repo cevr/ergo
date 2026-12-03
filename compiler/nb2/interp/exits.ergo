@@ -7,9 +7,8 @@
 // the same way (Call, callRC), before its pinned slots end. An action
 // cannot fail (func() needs R); one that dies does not stop the others.
 // The report is the first defect's: the frame's own when it unwinds, else
-// the first action's that died (Go's report of a panic in a deferred
-// call names the panic that began the unwinding first; the native
-// route's ergo_exit_defect keeps the first).
+// the first action's that died, ending " (in an exit action)" as the Go
+// route's does (the native route's ergo_exit_defect keeps the first).
 
 func exitExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_exit_enter" {
@@ -39,7 +38,7 @@ func leaveExits(m mut Machine) string {
 		m.exits = m.exits[0 : m.exits.Len()-1]
 		let r = Call(m, a.N, a.Xs)
 		if r.Kind == RDefect && msg == "" {
-			msg = r.Msg
+			msg = r.Msg + inAction
 		}
 	}
 	m.exitFrames = m.exitFrames[0 : n-1]
@@ -87,7 +86,7 @@ func leaveExitsRC(h mut rcHeap) string {
 		let _ = runBodyRC(h, a, []rv{}) catch {
 		case Defect as d:
 			if msg == "" {
-				msg = d.Msg
+				msg = d.Msg + inAction
 			}
 			rcDefect(d.Msg)
 		}
@@ -103,3 +102,6 @@ func unwindExitsRC(h mut rcHeap, mark int, r rcResult) rcResult {
 	}
 	r
 }
+
+// inAction ends the report of a defect an exit action raised.
+let inAction = " (in an exit action)"

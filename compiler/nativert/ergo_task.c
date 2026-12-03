@@ -299,9 +299,13 @@ static void exit_settle(void) {
     }
 }
 
+static int exit_in_action;
+
 static void exit_run(void *a) {
     uint8_t out[16];
+    exit_in_action++;
     (void)ergo_call_closure(a, NULL, out);
+    exit_in_action--;
     ergo_closure_drop(a);
 }
 
@@ -323,6 +327,7 @@ void ergo_exit_leave(void) {
 static int exit_unwinding;
 static const uint8_t *exit_first;
 static int64_t exit_first_n;
+static int exit_first_in_action;
 
 int ergo_exit_unwinding(void) { return exit_unwinding; }
 
@@ -331,10 +336,18 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
         exit_unwinding = 1;
         exit_first = text;
         exit_first_n = n;
+        exit_first_in_action = exit_in_action > 0;
     }
     ergo_exit_unwind();
     ergo_stdout_flush();
-    (void)ergo_write(2, exit_first, exit_first_n);
+    if (exit_first_in_action && exit_first_n > 0 && exit_first[exit_first_n - 1] == '\n') {
+        /* The Go route's report of a defect an exit action raised. */
+        static const char in_action[] = " (in an exit action)\n";
+        (void)ergo_write(2, exit_first, exit_first_n - 1);
+        (void)ergo_write(2, (const uint8_t *)in_action, (int64_t)(sizeof(in_action) - 1u));
+    } else {
+        (void)ergo_write(2, exit_first, exit_first_n);
+    }
     ergo_sys_exit(2);
 }
 
