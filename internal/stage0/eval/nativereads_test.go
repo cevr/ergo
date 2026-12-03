@@ -24,7 +24,7 @@ import (
 // (EVAL-RAWPATH: http's serve passed 8 arguments to a 9-parameter handler,
 // and send read a list at a position its declaration had come to give a
 // string). Mutants only it kills (testdata/mutants.json):
-// arity-serve-handler-short, arity-send-moved.
+// arity-serve-handler-short, arity-send-moved, eval-fs-write-reads-no-host.
 func TestEveryNativeReadsItsDeclaration(t *testing.T) {
 	tb := loadedNatives()
 	var bad []string

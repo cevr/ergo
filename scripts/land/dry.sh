@@ -18,10 +18,31 @@
 #   6  a landing calls its after-landing hook (LAND_AFTER) once, with the
 #      landed hash, and ends with DONE OK while the hook still runs; the
 #      hook's failure is a line in after.log, never the landing's
+#   7  the prebuilt runtime is derived: a head that changes its generator's
+#      inputs and conflicts with main in it alone passes the pre-check, and the
+#      landing makes it again; a head that changes no input makes nothing; a
+#      host that cannot generate (LAND_PREBUILT=check) fails such a landing
+#   8  the lease outlives the landing (its default covers every line's
+#      timeout); a landing whose ledger head did not move says so, exits non-
+#      zero and names the command (land.sh observe) that records it; a start
+#      refused StaleHead prints the ledger's, hub's and origin's heads and it
+#   9  the lander's cheap checks run before the caller's lines, nb2agree last
+#  10  a failed line hides none after it: every failed line is named at the
+#      end and nothing lands; LAND_VERIFY_STOP=1 stops at the first
+#  11  a landing whose head changes scripts/land/land.sh, run from the hub's
+#      own copy as the host wrapper runs it, finishes once and correctly
+#  12  a head held because the hub's branch is behind gets the one command
+#      that fixes it, fetching from the branch's lane
+#  13  (--tools only) the real generator in a landing: a head that adds a
+#      function to a freestanding unit, without the prebuilt file, lands with
+#      the file made again in the candidate (its unit's object changed,
+#      -check passes, the file in the regenerate commit); a comment-only head
+#      leaves the unit's object as it was; LAND_PREBUILT=check fails the same
+#      head and lands nothing
 #
 # By default the derived-file tools and Go checks are logged, not run
-# (LAND_TOOLS=skip); --tools runs them for real in cases 1 and 2 (the deep
-# runner's: two regenerations of the whole tree). The scratch origin is the
+# (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
+# deep runner's: four regenerations of the whole tree). The scratch origin is the
 # lane's HEAD. The run refuses to start when the hub's origin is not a path
 # under its own temporary directory, so it can never push to a real remote.
 set -u
@@ -33,8 +54,8 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6}
-[ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2"
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12}
+[ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
 setup_fail() {
@@ -74,6 +95,24 @@ lease_open() {
     --sql "select lease_actor from run_meta where repo = 'ergo' and run = 'dry'" | grep -q CellText
 }
 lane_clean() { [ -z "$(git -C "$T/lane" status --porcelain)" ]; }
+ledger_head() {
+  orchestrate run-summary --store "$T/ledger.db" --json --repo ergo --run dry |
+    sed -n 's/.*"mainHead":{"_tag":"Some","value":"\([^"]*\)".*/\1/p'
+}
+
+# advance COMMIT [unrecorded]: main moves to COMMIT in the hub, origin and
+# base, as a landing before this one moved it; the ledger records it unless
+# the landing is one the ledger missed.
+advance() {
+  from=$(main_of)
+  git -C "$T/hub" merge -q --ff-only "$1" && git -C "$T/hub" push -q origin main &&
+    git -C "$T/base" fetch -q "$T/hub" main && git -C "$T/base" merge -q --ff-only FETCH_HEAD || return 1
+  [ "${2:-}" != unrecorded ] || return 0
+  orchestrate landing-begin --store "$T/ledger.db" --json --actor land-dry --command-id "advance-$1" --repo ergo \
+    --run dry --expected-head "$from" --lifetime-seconds 600 >/dev/null &&
+    orchestrate landing-end --store "$T/ledger.db" --json --actor land-dry --command-id "advance-end-$1" --repo ergo \
+      --run dry --new-head "$1" >/dev/null
+}
 
 # landed_once checks that origin, hub and base are one hash, not $1, and
 # the lease is ended; it prints the hash.
@@ -252,9 +291,196 @@ case6() {
   report 6 ok "the hook ran once with $(echo "$got" | cut -c1-9) after DONE OK; its exit 3 is in after.log only"
 }
 
+case7() {
+  pb=compiler/nativert/prebuilt_linux_amd64.ergo
+  in=compiler/nativert/ergo_std.c
+  before=$(main_of)
+  m=$(mkhead dry-7-main "$before" "$pb" main-side) || { report 7 fail 'mkhead main'; return; }
+  x=$(mkhead dry-7-head "$before" "$pb" head-side "$in" dry-7-input) || { report 7 fail 'mkhead head'; return; }
+  advance "$m" || { report 7 fail 'moving main'; return; }
+  pre=$(sh "$LAND" precheck --head "dry-7-head=$x" 2>&1)
+  printf '%s\n' "$pre" | grep -q "^OK dry-7-head $x (theirs)$" || { report 7 fail "a conflict in the prebuilt runtime alone was held: $pre"; return; }
+  out=$(sh "$LAND" run --group d7 --mode ordinary --head "dry-7-head=$x" 2>&1)
+  [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$m") || { report 7 fail "$got"; return; }
+  grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
+    grep -qx '== go run ./scripts/nativert-prebuilt -check' "$T/logs/gd7.log" ||
+    { report 7 fail 'the landing did not make the prebuilt runtime again'; return; }
+  y=$(mkhead dry-7-same "$got") || { report 7 fail 'mkhead same'; return; }
+  out=$(sh "$LAND" run --group d7s --mode ordinary --head "dry-7-same=$y" 2>&1)
+  [ $? = 0 ] || { report 7 fail "land exit nonzero with no input changed: $out"; return; }
+  got=$(landed_once "$got") || { report 7 fail "$got"; return; }
+  ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
+  b=$(three)
+  z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --mode ordinary --head "dry-7-check=$z" 2>&1)
+  [ $? != 0 ] || { report 7 fail "a host that cannot generate landed changed inputs: $out"; return; }
+  [ "$(three)" = "$b" ] || { report 7 fail "the hashes moved: $b -> $(three)"; return; }
+  grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*$in" "$T/logs/gd7c.log" && grep -q '^DONE FAILED' "$T/logs/gd7c.log" ||
+    { report 7 fail 'no PREBUILT FAILED line naming the input, or no DONE FAILED'; return; }
+  report 7 ok "the prebuilt runtime is derived: made again when its inputs changed, not otherwise; LAND_PREBUILT=check fails"
+}
+
+case8() {
+  before=$(main_of)
+  h=$(mkhead dry-8a "$before") || { report 8 fail 'mkhead'; return; }
+  out=$(LAND_VERIFY_TIMEOUT=1000 sh "$LAND" run --group d8a --mode ordinary --head "dry-8a=$h" \
+    --verify true --verify true --verify true --verify true --verify true 2>&1)
+  [ $? = 0 ] || { report 8 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 8 fail "$got"; return; }
+  s=$(sed -n 's/^LEASE gd8a \([0-9]*\) s .*/\1/p' "$T/logs/gd8a.log")
+  [ -n "$s" ] && [ "$s" -ge 5000 ] || { report 8 fail "the default lease (${s:-no LEASE line}) is shorter than five lines of 1000 s"; return; }
+
+  before=$got
+  h=$(mkhead dry-8b "$before") || { report 8 fail 'mkhead'; return; }
+  steal="orchestrate landing-end --store \"\$LAND_STORE\" --json --actor \"\$LAND_ACTOR\" --command-id dry-8-steal --repo ergo --run dry --new-head $before >/dev/null"
+  out=$(sh "$LAND" run --group d8b --mode ordinary --head "dry-8b=$h" --verify "$steal" 2>&1)
+  [ $? != 0 ] || { report 8 fail "a landing whose ledger head did not move exited 0: $out"; return; }
+  set -- $(three)
+  [ "$1" = "$2" ] && [ "$2" = "$3" ] && [ "$1" != "$before" ] || { report 8 fail "the head did not land: $*"; return; }
+  got=$1
+  [ "$(ledger_head)" = "$before" ] || { report 8 fail "the ledger moved after all: $(ledger_head)"; return; }
+  grep -q '^DONE OK (LEDGER NOT MOVED: ' "$T/logs/gd8b.log" || { report 8 fail 'no DONE OK (LEDGER NOT MOVED line'; return; }
+  grep -q "land.sh observe --group d8b --head $got$" "$T/logs/gd8b.log" || { report 8 fail 'no repair command'; return; }
+  out=$(sh "$LAND" observe --group d8b --head "$got" 2>&1) || { report 8 fail "observe: $out"; return; }
+  [ "$(ledger_head)" = "$got" ] || { report 8 fail "observe left the ledger at $(ledger_head)"; return; }
+
+  n=$(mkhead dry-8c "$got") || { report 8 fail 'mkhead'; return; }
+  advance "$n" unrecorded || { report 8 fail 'moving main'; return; }
+  h=$(mkhead dry-8d "$n") || { report 8 fail 'mkhead'; return; }
+  out=$(sh "$LAND" run --group d8d --mode ordinary --head "dry-8d=$h" 2>&1)
+  [ $? != 0 ] || { report 8 fail "a start on a stale ledger began: $out"; return; }
+  for want in "the ledger's head $got" "the hub's main $n" "origin's main $n" "land.sh observe --group d8d --head $n"; do
+    printf '%s\n' "$out" | grep -qF "$want" || { report 8 fail "the StaleHead refusal does not say '$want': $out"; return; }
+  done
+  out=$(sh "$LAND" observe --group d8d --head "$n" 2>&1) || { report 8 fail "observe: $out"; return; }
+  out=$(sh "$LAND" run --group d8e --mode ordinary --head "dry-8d=$h" 2>&1)
+  [ $? = 0 ] || { report 8 fail "land after observe: $out"; return; }
+  got=$(landed_once "$n") || { report 8 fail "$got"; return; }
+  report 8 ok "lease ${s} s for five lines of 1000 s; a ledger left behind is said, exits non-zero and observe repairs it; StaleHead names the heads"
+}
+
+case9() {
+  before=$(main_of)
+  h=$(mkhead dry-9 "$before" compiler/nb2/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
+  out=$(sh "$LAND" run --group d9 --mode ordinary --head "dry-9=$h" --verify 'echo dry-9 caller line' 2>&1)
+  [ $? = 0 ] || { report 9 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 9 fail "$got"; return; }
+  log=$T/logs/gd9.log
+  caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
+  for c in '-- Unreachable ratchet' 'TestFormatIsTheCorpusFixpoint' '-- the std checks' 'go run ./scripts/residue'; do
+    n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
+    [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
+  done
+  n=$(grep -n -F -- 'nb2agree' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
+  report 9 ok "ratchet, format fixpoint, std checks and residue before the caller's lines; nb2agree last"
+}
+
+case10() {
+  before=$(three)
+  h=$(mkhead dry-10 "$(main_of)") || { report 10 fail 'mkhead'; return; }
+  out=$(sh "$LAND" run --group d10 --mode ordinary --head "dry-10=$h" \
+    --verify false --verify 'touch "$LAND_DRY_ROOT/ran-10"' --verify 'exit 3' 2>&1)
+  [ $? != 0 ] || { report 10 fail "red lines landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 10 fail "the hashes moved: $before -> $(three)"; return; }
+  [ -f "$T/ran-10" ] || { report 10 fail 'the line after a failed one did not run'; return; }
+  log=$T/logs/gd10.log
+  grep -q '^VERIFY FAILED: 2 of [0-9]* lines:$' "$log" && grep -qx '  exit 1: false' "$log" && grep -qx '  exit 3: exit 3' "$log" ||
+    { report 10 fail 'the end does not name both failed lines'; return; }
+  grep -q '^DONE FAILED' "$log" || { report 10 fail 'no DONE FAILED'; return; }
+  lane_clean || { report 10 fail 'the batch lane is dirty'; return; }
+  out=$(LAND_VERIFY_STOP=1 sh "$LAND" run --group d10s --mode ordinary --head "dry-10=$h" \
+    --verify false --verify 'touch "$LAND_DRY_ROOT/ran-10s"' 2>&1)
+  [ $? != 0 ] || { report 10 fail "red lines landed: $out"; return; }
+  [ ! -e "$T/ran-10s" ] || { report 10 fail 'LAND_VERIFY_STOP=1 ran a line after the failed one'; return; }
+  report 10 ok "both failed lines named after every line ran; nothing landed; LAND_VERIFY_STOP=1 stops at the first"
+}
+
+case11() {
+  before=$(main_of)
+  new=$T/land-11.sh
+  {
+    i=0
+    while [ "$i" -lt 600 ]; do
+      echo "# dry-11: every offset of the old text moves ($i)"
+      i=$((i + 1))
+    done
+    cat "$T/hub/scripts/land/land.sh"
+    echo 'echo SELF-REPLACED-TAIL-RAN'
+    echo 'exit 42'
+  } >"$new"
+  h=$(mkhead dry-11 "$before" scripts/land/land.sh "$(cat "$new")") || { report 11 fail 'mkhead'; return; }
+  out=$(cd "$T/hub" && sh scripts/land/land.sh run --group d11 --mode ordinary --head "dry-11=$h" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 11 fail "land exit $r: $out"; return; }
+  got=$(landed_once "$before") || { report 11 fail "$got"; return; }
+  ! grep -q SELF-REPLACED "$T/logs/gd11.log" && ! printf '%s' "$out" | grep -q SELF-REPLACED ||
+    { report 11 fail 'the lander ran text of the replaced script'; return; }
+  [ "$(grep -c '^DONE OK' "$T/logs/gd11.log")" = 1 ] || { report 11 fail 'not one DONE OK in the log'; return; }
+  cmp -s "$new" "$T/hub/scripts/land/land.sh" || { report 11 fail "the hub's land.sh is not the head's"; return; }
+  report 11 ok "a landing that replaces the hub's land.sh it runs from finished once: $(echo "$got" | cut -c1-9)"
+}
+
+case12() {
+  before=$(main_of)
+  h=$(mkhead dry-12 "$before") || { report 12 fail 'mkhead'; return; }
+  git -C "$T/hub" update-ref refs/heads/dry-12 "$before" || { report 12 fail 'hub branch'; return; }
+  git clone -q --shared --no-checkout "$T/hub" "$T/dry-12" && git -C "$T/dry-12" checkout -q -b dry-12 "$h" ||
+    { report 12 fail 'the branch lane'; return; }
+  pre=$(sh "$LAND" precheck --head "dry-12=$h" 2>&1)
+  [ $? = 1 ] || { report 12 fail "the pre-check held nothing: $pre"; return; }
+  fix="git -C $T/hub fetch $T/dry-12 dry-12:dry-12"
+  printf '%s\n' "$pre" | grep -qxF "HOLD dry-12 $h: the hub's dry-12 is at $before, not $h; fix: $fix" ||
+    { report 12 fail "the HOLD line does not give the fix: $pre"; return; }
+  $fix >/dev/null 2>&1 || { report 12 fail "the fix failed: $fix"; return; }
+  pre=$(sh "$LAND" precheck --head "dry-12=$h" 2>&1) || { report 12 fail "held after the fix: $pre"; return; }
+  report 12 ok "the HOLD line gives the fetch from the branch's lane, which clears it"
+}
+
+# unit_obj prints the prebuilt file's object line of ergo_profile.c at $1.
+unit_obj() { git -C "$T/hub" show "$1:compiler/nativert/prebuilt_linux_amd64.ergo" | grep '^func prebuiltObjErgoProfile()'; }
+
+case13() {
+  [ "$tools" = run ] || { report 13 fail 'case 13 runs the real generator: dry.sh --tools 13'; return; }
+  pb=compiler/nativert/prebuilt_linux_amd64.ergo
+  in=compiler/nativert/ergo_profile.c
+  before=$(main_of)
+  text=$(git -C "$T/hub" show "$before:$in") || { report 13 fail "no $in"; return; }
+  fn=$(mkhead dry-13-fn "$before" "$in" "$text
+int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; return; }
+  b=$(three)
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
+  [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
+  grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
+    { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
+  out=$(sh "$LAND" run --group d13 --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 13 fail "$got"; return; }
+  grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
+  [ "$(unit_obj "$got")" != "$(unit_obj "$before")" ] || { report 13 fail "the unit's object did not change with a new function"; return; }
+  git -C "$T/hub" show --name-only --format= "$got" | grep -qx "$pb" || { report 13 fail 'the prebuilt file is not in the regenerate commit'; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
+    { report 13 fail "-check fails at the landed $got"; return; }
+  before=$got
+  text=$(git -C "$T/hub" show "$before:$in")
+  cm=$(mkhead dry-13-comment "$before" "$in" "$text
+/* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
+  out=$(sh "$LAND" run --group d13m --mode ordinary --head "dry-13-comment=$cm" 2>&1)
+  [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
+  got=$(landed_once "$before") || { report 13 fail "$got"; return; }
+  [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
+    { report 13 fail "-check fails at the landed $got"; return; }
+  rest=$(git -C "$T/hub" diff -U0 "$before" "$got" -- "$pb" | grep -c '^[-+][^-+]')
+  report 13 ok "the generator ran in the candidate: a new function changed the unit's object and the commit holds the file; a comment left the object equal ($rest changed lines of the file: the sources hash); LAND_PREBUILT=check landed nothing"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
