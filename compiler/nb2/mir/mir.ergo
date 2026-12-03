@@ -421,6 +421,22 @@ func Boxed(t Table, owner int, j int) bool { t.boxed.Get("\(owner).f\(j)") != op
 // OPayload reads through).
 func VariantBoxed(t Table, u int, j int) bool { t.boxed.Get("\(u).v\(j)") != option.None }
 
+// CopyBoxes gives type at of table to the boxed edges type of has in
+// from: a table that copies a type under a new index (a trimmed probe
+// program) keeps its layout.
+func CopyBoxes(from Table, of int, to mut Table, at int) {
+	for j in 0..from.Types[of].Fields.Len() {
+		if Boxed(from, of, j) {
+			to.boxed = to.boxed.Put("\(at).f\(j)", true)
+		}
+	}
+	for j in 0..from.Types[of].Variants.Len() {
+		if VariantBoxed(from, of, j) {
+			to.boxed = to.boxed.Put("\(at).v\(j)", true)
+		}
+	}
+}
+
 // PartSize and PartAlign are the bytes a part of type pt takes in its
 // owner: a boxed part a pointer.
 func PartSize(t Table, pt int, boxed bool) int { if boxed { 8 } else { t.Types[pt].Size } }
