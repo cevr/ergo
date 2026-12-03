@@ -3,10 +3,12 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import dense
+import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
+import exec
 import fs
 import fstest
 import option
@@ -220,4 +222,104 @@ law FailingAssertReportsFailLine() {
 		}
 	}
 	sawPass && sawFail && strings.Contains(rep, "ok Passes\n") && strings.Contains(rep, "FAIL Fails: assert") && strings.Contains(rep, "1 == 2\n")
+}
+
+// RunAssertsNative is RunAsserts with each test body also compiled
+// natively (emit.Linked over opts.RuntimeObjs) and run in opts.NativeDir
+// (touched for CALL): a body the interpreter passes exits 0 natively, and
+// one the interpreter stops with a report (a failed assert's
+// "assert failed at ...", nativert's ergo_assert_failed; or another
+// defect's "panic: ...") stops natively with exit status 2 and, as its
+// first line on standard error, that report after "panic: ", as the Go
+// route's panic of the assertion. A difference is a disagree; a native
+// refusal keeps the interpreter's result.
+func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Writes | exec.Runner {
+	let s = RunAsserts(loaded, opts)
+	let mut out = []AssertResult{}
+	let mut disagree = s.Disagree
+	let mut passed = s.Passed
+	let mut failed = s.Failed
+	for i, r in s.Results {
+		let mut res = r
+		let pass = match r.Status {
+		case AssertPass:
+			1
+		case AssertFail:
+			0
+		case _:
+			-1
+		}
+		if pass >= 0 {
+			let why = assertNative(loaded, r, pass == 1, opts, "assert_\(i)")
+			if why != "" {
+				res = AssertResult{..r, Status: AssertDisagree, Msg: why}
+				disagree = disagree + 1
+				if pass == 1 {
+					passed = passed - 1
+				} else {
+					failed = failed - 1
+				}
+			}
+		}
+		out = out.Append(res)
+	}
+	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Disagree: disagree}
+}
+
+// assertNative runs test r natively: "" when it ends as the interpreter's
+// run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
+// or when it is refused natively, else the difference.
+func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag string) string needs fs.Writes | exec.Runner {
+	if opts.NativeDir == "" || opts.RuntimeObjs.Len() == 0 {
+		return ""
+	}
+	let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+	case fromcheck.Refused:
+		return ""
+	}
+	let t = prog.Funcs[prog.Entry]
+	if t.Params != 0 || t.Fails.Len() != 0 {
+		return ""
+	}
+	let main = mir.Func{
+		Name:        "nb2asserts.Main",
+		Params:      1,
+		Locals:      []int{mir.TInt, mir.TInt},
+		Result:      mir.TInt,
+		Fails:       []int{},
+		Code:        []mir.Ins{mir.Ins{Op: mir.OCall, D: -1, A: prog.Entry, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}, mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}, mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let funcs = prog.Funcs.Append(main)
+	let image = emit.Linked(mir.Program{..prog, Funcs: funcs, Entry: funcs.Len() - 1}, opts.RuntimeObjs) catch {
+	case emit.NotEmitted:
+		return ""
+	}
+	fs.Writes.MkdirAll(opts.NativeDir) catch {
+	case fs.Denied | fs.Failed:
+		return ""
+	}
+	let bin = opts.NativeDir + "/" + tag
+	fs.Writes.WriteFileMode(bin, image.Text(), nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	let x = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return ""
+	}
+	if pass {
+		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(firstLine(x.Stderr)); interp passed" }
+	}
+	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
+	if x.Status == 2 && firstLine(x.Stderr) == want {
+		return ""
+	}
+	"native: exit \(x.Status): \(firstLine(x.Stderr)); interp: \(r.Msg)"
 }

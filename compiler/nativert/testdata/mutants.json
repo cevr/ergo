@@ -5,6 +5,11 @@
       "sh",
       "-c",
       "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ],
+    "nb2asserts": [
+      "sh",
+      "-c",
+      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2asserts.sh /tmp/nb2asserts-mutant"
     ]
   },
   "mutants": [
@@ -364,6 +369,17 @@
       "rule": "An action's reference is dropped after it runs.",
       "killers": [
         "compiler/nb2/emit:ExitActionsOfAFailingFrameLeakNothing"
+      ]
+    },
+    {
+      "name": "nativert-assert-no-panic-head",
+      "origin": "wf10 NB2-EMIT-CALL (ergo_assert_failed: a failed assert natively)",
+      "file": "compiler/nativert/ergo_std.c",
+      "from": "    static const char head[] = \"panic: \";",
+      "to": "    static const char head[] = \"\";",
+      "rule": "A failed assert ends as the Go route's panic of its assertion: \"panic: \" and the report on standard error, exit status 2.",
+      "killers": [
+        "command:nb2asserts"
       ]
     }
   ]

@@ -115,6 +115,26 @@ _Noreturn static void std_defect(const char *text) {
     ergo_exit_defect(std_text, std_len);
 }
 
+_Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n) {
+    static const char head[] = "panic: ";
+    const int64_t h = (int64_t)(sizeof(head) - 1u);
+    if (ergo_exit_unwinding() || n < 0) {
+        ergo_exit_defect(msg, 0);
+    }
+    uint8_t *b = (uint8_t *)ergo_alloc((size_t)(h + n + 1));
+    if (b == NULL) {
+        std_defect("fatal error: runtime: out of memory\n");
+    }
+    for (int64_t k = 0; k < h; k++) {
+        b[k] = (uint8_t)head[k];
+    }
+    for (int64_t k = 0; k < n; k++) {
+        b[h + k] = msg[k];
+    }
+    b[h + n] = (uint8_t)'\n';
+    ergo_exit_defect(b, h + n + 1);
+}
+
 /* "slice bounds out of range [:j] with length n", or "[i:j]" when i > j,
    Go's runtime/error.go boundsError texts for s[i:j]. */
 _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {

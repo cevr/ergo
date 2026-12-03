@@ -52,7 +52,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -780,13 +780,18 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 	}
 }
 
-func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | io.Stdout | modcheck.Expander {
+func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | fs.Writes | exec.Runner | io.Stdout | modcheck.Expander {
 	let mut stdDir = ""
+	let mut nativeDir = ""
 	let mut targets = []string{}
 	let mut i = 0
 	for i < args.Len() {
 		if args[i] == "-std" && i+1 < args.Len() {
 			stdDir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-native-dir" && i+1 < args.Len() {
+			// touched for CALL: each test body also runs natively.
+			nativeDir = args[i+1]
 			i = i + 2
 		} else if strings.HasPrefix(args[i], "-") {
 			return usage()
@@ -806,7 +811,12 @@ func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | io.St
 	case laws.LoadError as e:
 		return os.Exit{Code: 1, Message: "nb2 asserts: " + e.Why}
 	}
-	let sum = laws.RunAsserts(loaded, laws.DefaultOptions(""))
+	let sum = if nativeDir == "" {
+		laws.RunAsserts(loaded, laws.DefaultOptions(""))
+	} else {
+		let rt = try runtimeObjects(nativeDir + "/rt")
+		laws.RunAssertsNative(loaded, laws.Options{..laws.DefaultOptions(nativeDir), RuntimeObjs: rt})
+	}
 	io.Stdout.Print(laws.FormatAssertReport(sum))
 	if sum.Disagree > 0 {
 		return os.Exit{Code: 1, Message: ""}
