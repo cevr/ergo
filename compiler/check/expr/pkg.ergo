@@ -481,12 +481,16 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 		for i in 0..syntax.Len(fl.List) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
-				if fd.Dots >= 0 {
-					continue
-				}
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
 					let ty = types.Resolve(s, env, t)
+					if fd.Dots >= 0 {
+						// An included record (..R): its fields, at this
+						// position, once the package's records are known
+						// (expandIncludes).
+						out = out.Append(Field{Name: "..", T: ty})
+						continue
+					}
 					for j in 0..syntax.Len(fd.Names) {
 						out = out.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, j)), T: ty})
 					}
@@ -496,6 +500,50 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 			}
 		}
 	case _:
+	}
+	out
+}
+
+// expandIncludes replaces each included record member (..R, a Field
+// named "..") of recs with R's fields at its position, through any depth
+// of includes and with R's instance arguments substituted (types.md,
+// Structs 7). An include of no record of the package (an import's) is
+// dropped, as before.
+func expandIncludes(s mut store.Store, recs []Rec) []Rec {
+	let mut out = recs
+	for i in 0..recs.Len() {
+		out[i].Fields = includedFields(s, recs, recs[i].Fields, 0)
+	}
+	out
+}
+
+func includedFields(s mut store.Store, recs []Rec, fields []Field, depth int) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		if f.Name != ".." {
+			out = out.Append(f)
+			continue
+		}
+		if depth > 25 {
+			continue
+		}
+		let ty = f.T
+		let kind = store.KindOfType(*s, ty)
+		let (name, targs) = if kind == store.KNamed {
+			(store.TypeNameText(*s, store.ArgOf(*s, ty)), []dense.ID[store.TKey]{})
+		} else if kind == store.KInstance && int(store.OriginOfType(*s, ty).Import) == 0 {
+			(store.DeclText(*s, int(store.OriginOfType(*s, ty).Decl)), store.OperandsOf(*s, ty))
+		} else {
+			("", []dense.ID[store.TKey]{})
+		}
+		for r in recs {
+			if name != "" && r.Name == name && !r.Op && r.Params.Len() == targs.Len() {
+				for g in includedFields(s, recs, r.Fields, depth+1) {
+					out = out.Append(Field{Name: g.Name, T: if targs.Len() == 0 { g.T } else { store.TSubst(s, g.T, targs) }})
+				}
+				break
+			}
+		}
 	}
 	out
 }
@@ -683,6 +731,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		}
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}
+	recs = expandIncludes(s, recs)
 	// The functions by their name's node and the records by their
 	// declaration: a lookup per expression reads one slot, so typing a
 	// body costs the same in a package of any size.

@@ -1365,3 +1365,42 @@ law ConstantShiftsTakeTheExpectedType(n int) {
 	}
 	r.Diagnostics.Len() == 0
 }
+
+// IncludedRecordFieldsResolve: a field of an included record (..R)
+// resolves as the Go checker resolves it: read plainly, in an
+// interpolation, through a mut parameter, through two levels of
+// inclusion, of a generic include at its instance, and named by a
+// literal; a function of R is no method of the including record (S104),
+// as in Go (types.md, Structs 7).
+law IncludedRecordFieldsResolve(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Base { id string, n int }\n\nfunc Name(b Base) string { b.id }\n\ntype Left { ..Base, l []int }\n\ntype Top { ..Left, t bool }\n\ntype G[T] { v T }\n\ntype H[U] { ..G[U], w int }\n\ntype K[U, V] { ..G[V], w U }\n\nfunc a6(k K[int, string]) string { k.v + \"x\" }\n\nfunc a1(a Left) string { \"x \\(a.id) y\" + a.id }\n\nfunc a2(a mut Left) string { \"x \\(a.id) y\" + a.id }\n\nfunc a3(a Top, h H[int]) int { a.n + h.v + h.w + \(n % 7) }\n\nfunc a4(a Left) string { a.Name() }\n\nfunc a5() Top { Top{id: \"a\", n: 1, l: []int{}, t: true} }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Code) \(dg.Message)\n"
+	}
+	got == "23:S104 Left has no field or method Name\n"
+}
