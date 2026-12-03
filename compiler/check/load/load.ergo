@@ -179,18 +179,18 @@ func parsedOf(files []bind.File) []syntax.Parsed {
 // path: the first of have (done interfaces) with the path, else empty (an
 // import the program does not hold, or has not done).
 func Deps(s store.Store, have []types.Iface) []types.Iface {
-	let mut out = []types.Iface{}
-	for path in store.ImportPaths(s) {
-		let mut found = types.EmptyIface(path)
-		for d in have {
-			if d.Path == path {
-				found = d
-				break
-			}
+	slices.Transform(store.ImportPaths(s), func(path string) types.Iface { depOf(path, have) })
+}
+
+// depOf is the interface of path in have, or an empty one. Deps shares it
+// (no copy per importer; see loadDeps).
+func depOf(path string, have []types.Iface) types.Iface {
+	for d in have {
+		if d.Path == path {
+			return d
 		}
-		out = out.Append(found)
 	}
-	out
+	types.EmptyIface(path)
 }
 
 // Interfaces is the interfaces of pkgs, in an order where a package's
