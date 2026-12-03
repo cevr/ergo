@@ -32,15 +32,22 @@ func zeroIn(t mir.Table, ty int, stack []int) V {
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []V{}
-		for f in tt.Fields {
-			xs = xs.Append(zeroIn(t, f.T, inner))
+		for j, f in tt.Fields {
+			xs = xs.Append(if mir.Boxed(t, ty, j) { boxZero(t, f.T, inner) } else { zeroIn(t, f.T, inner) })
 		}
 		return V{..unit(), Xs: xs}
 	}
 	if k == mir.KUnion && tt.Variants.Len() > 0 {
-		return V{..unit(), N: 0, Xs: []V{zeroIn(t, tt.Variants[0], inner)}}
+		let v0 = tt.Variants[0]
+		return V{..unit(), N: 0, Xs: []V{if mir.VariantBoxed(t, ty, 0) { boxZero(t, v0, inner) } else { zeroIn(t, v0, inner) }}}
 	}
 	IntV(0)
+}
+
+// boxZero is the zero of ty in a box: the empty box where ty's zero
+// would hold itself.
+func boxZero(t mir.Table, ty int, stack []int) V {
+	if slices.Contains(stack, ty) { unit() } else { boxV(zeroIn(t, ty, stack)) }
 }
 
 func mapPutV(m V, k V, v V) V {
@@ -227,6 +234,9 @@ type RCStats {
 	TotalDups   int,
 	TotalDrops  int,
 	InPlace     int,
+	// Boxes counts the boxes made (a boxed part built, or written through
+	// a shared box): building a value of n links makes n, reading none.
+	Boxes       int,
 	Errors      []string,
 }
 
@@ -258,6 +268,7 @@ let rcKindBox = uint8(11)
 
 // allocBox is a new box holding v (moved in).
 func allocBox(h mut rcHeap, elemTy int, v rv) rv {
+	h.boxes = h.boxes + 1
 	rv{..rvZero(), cell: allocCell(h, rcCell{kind: rcKindBox, str: "", elems: []rv{v}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})}
 }
 
@@ -332,6 +343,7 @@ type rcHeap {
 	dups    int,
 	drops   int,
 	inPlace int,
+	boxes   int,
 	errors  []string,
 	globals []rv,
 	files   []HostFile,
@@ -376,7 +388,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -772,13 +784,15 @@ func toRV(h mut rcHeap, ty int, v V) rv {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []rv{}
 		for i, fld in tt.Fields {
-			let part = if i < v.Xs.Len() { toRV(h, fld.T, v.Xs[i]) } else { zeroRV(h.p.Types, fld.T) }
-			xs = xs.Append(if mir.Boxed(h.p.Types, ty, i) { allocBox(h, fld.T, part) } else { part })
+			let bx = mir.Boxed(h.p.Types, ty, i)
+			let part = if i < v.Xs.Len() { toRV(h, fld.T, if bx { unboxV(h.p.Types, fld.T, v.Xs[i]) } else { v.Xs[i] }) } else { zeroRV(h.p.Types, fld.T) }
+			xs = xs.Append(if bx { allocBox(h, fld.T, part) } else { part })
 		}
 		return rv{..rvZero(), xs: xs}
 	}
 	if k == mir.KUnion {
-		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, mir.VariantBoxed(h.p.Types, ty, v.N), tt.Variants[v.N], toRV(h, tt.Variants[v.N], v.Xs[0])) } else { rvZero() }
+		let vb = v.N >= 0 && v.N < tt.Variants.Len() && mir.VariantBoxed(h.p.Types, ty, v.N)
+		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, vb, tt.Variants[v.N], toRV(h, tt.Variants[v.N], if vb { unboxV(h.p.Types, tt.Variants[v.N], v.Xs[0]) } else { v.Xs[0] })) } else { rvZero() }
 		return rv{..rvZero(), n: v.N, xs: []rv{pay}}
 	}
 	rvInt(v.N)
@@ -824,14 +838,18 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut out = []V{}
 		for i, fld in tt.Fields {
-			out = out.Append(if i < v.xs.Len() { fromRV(h, fld.T, if mir.Boxed(h.p.Types, ty, i) { boxHeld(h, fld.T, v.xs[i], "fromRV") } else { v.xs[i] }) } else { zeroVal(h.p.Types, fld.T) })
+			let bx = mir.Boxed(h.p.Types, ty, i)
+			let part = if i < v.xs.Len() { fromRV(h, fld.T, if bx { boxHeld(h, fld.T, v.xs[i], "fromRV") } else { v.xs[i] }) } else { zeroVal(h.p.Types, fld.T) }
+			out = out.Append(if bx { boxV(part) } else { part })
 		}
 		return V{..unit(), Xs: out}
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
 			let vt = tt.Variants[v.n]
-			return V{..unit(), N: v.n, Xs: []V{fromRV(h, vt, if mir.VariantBoxed(h.p.Types, ty, v.n) { boxHeld(h, vt, v.xs[0], "fromRV") } else { v.xs[0] })}}
+			let vb = mir.VariantBoxed(h.p.Types, ty, v.n)
+			let pv = fromRV(h, vt, if vb { boxHeld(h, vt, v.xs[0], "fromRV") } else { v.xs[0] })
+			return V{..unit(), N: v.n, Xs: []V{if vb { boxV(pv) } else { pv }}}
 		}
 		return V{..unit(), N: v.n, Xs: []V{}}
 	}
@@ -2988,6 +3006,7 @@ func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFil
 		TotalDups:   h.dups,
 		TotalDrops:  h.drops,
 		InPlace:     h.inPlace,
+		Boxes:       h.boxes,
 		Errors:      h.errors,
 	}
 	(res, h.out.String(), stats)

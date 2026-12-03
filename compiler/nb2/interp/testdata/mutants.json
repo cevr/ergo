@@ -324,6 +324,30 @@
       "killers": [
         "compiler/nb2/rc:law:TheContractBalances"
       ]
+    },
+    {
+      "name": "interp-rc-box-write-unique-copies",
+      "origin": "wf10 NB2-SPIKE r13 (found NB2-FRONT-SEQ 4)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "setPart",
+      "from": "if old.cell != 0 && isUniqueCell(*h, old.cell) {",
+      "to": "if false {",
+      "rule": "A store into a unique box writes through it: building a list of n links by writing each fresh link's tail makes n boxes, not 2n.",
+      "killers": [
+        "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
+      ]
+    },
+    {
+      "name": "interp-box-holds-inline",
+      "origin": "wf10 NB2-SPIKE r13 (found NB2-FRONT-SEQ 4)",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "boxV",
+      "from": "func boxV(v V) V { V{..unit(), Box: Map[int, V]{}.Put(0, v)} }",
+      "to": "func boxV(v V) V { V{..unit(), Xs: []V{v}, Box: Map[int, V]{}.Put(0, v)} }",
+      "rule": "The plain interpreter's box holds its value in a Map a copy shares: a copy of a list copies a bounded number of nodes, not its n links (the quadratic build and walk of FOUND NB2-FRONT-SEQ 4).",
+      "killers": [
+        "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
+      ]
     }
   ]
 }

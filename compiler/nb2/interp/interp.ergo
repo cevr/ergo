@@ -6,12 +6,40 @@
 // semantics), so no aliasing is modelled.
 
 import compiler/nb2/mir
+import option
 import utf8
 import strconv
 import strings
 
 // V is one value.
-type V { N int, F float64, S string, Xs []V, Cap int }
+type V { N int, F float64, S string, Xs []V, Cap int, Box Map[int, V] }
+
+// A boxed edge's part (mir.Boxed, mir.VariantBoxed) is a V whose Box holds
+// the value at key 0. Box is a Map, which has no write path, so a copy of
+// the owner shares it: moving or reading a value that holds a long chain
+// of boxes copies one link, never the chain (Box empty: the zero of a
+// type whose zero holds itself, which the source refuses).
+func boxV(v V) V { V{..unit(), Box: Map[int, V]{}.Put(0, v)} }
+
+// CopySize is how many value nodes a copy of v copies: v and its parts,
+// down to a box, whose Map a copy shares.
+func CopySize(v V) int {
+	let mut n = 1
+	for x in v.Xs {
+		n = n + CopySize(x)
+	}
+	n
+}
+
+// unboxV is the value box b holds, of type ty.
+func unboxV(t mir.Table, ty int, b V) V {
+	match b.Box.Get(0) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		zeroIn(t, ty, []int{})
+	}
+}
 
 // Result is how a run ended: a value, a failure (Fail the index into the
 // function's failure set, V its value) or a defect (Msg its report line);
@@ -29,12 +57,14 @@ let RDefect = 2
 // slots and slotGens (touched for MIR, POLY's captured frame slots) are
 // the pinned locals of the live frames, innermost last; gen counts them.
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int }
+// Boxes counts the boxes the machine has made (a boxed part built or
+// written): building a value of n links makes n, reading it makes none.
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int }
 
-func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
+func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
 // IntV is the integer n as a value.
-func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
+func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
 // New is a machine for p with a budget of steps instructions.
 func New(p mir.Program, steps int) Machine {
@@ -51,7 +81,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -185,22 +215,38 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 		} else if op == mir.ORec {
 			let mut xs = []V{}
-			for x in ins.Xs {
-				xs = xs.Append(ls[x])
+			for j, x in ins.Xs {
+				if mir.Boxed(tab, f.Locals[ins.D], j) {
+					m.Boxes = m.Boxes + 1
+					xs = xs.Append(boxV(ls[x]))
+				} else {
+					xs = xs.Append(ls[x])
+				}
 			}
 			ls[ins.D] = V{..unit(), Xs: xs}
 		} else if op == mir.OField {
-			ls[ins.D] = ls[ins.A].Xs[ins.B]
+			let fv = ls[ins.A].Xs[ins.B]
+			ls[ins.D] = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { unboxV(tab, f.Locals[ins.D], fv) } else { fv }
 		} else if op == mir.OSetField {
 			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
-			r.Xs[ins.B] = ls[ins.A]
+			if mir.Boxed(tab, f.Locals[ins.D], ins.B) {
+				m.Boxes = m.Boxes + 1
+				r.Xs[ins.B] = boxV(ls[ins.A])
+			} else {
+				r.Xs[ins.B] = ls[ins.A]
+			}
 			ls[ins.D] = r
 		} else if op == mir.OVariant {
-			ls[ins.D] = V{..unit(), N: ins.B, Xs: []V{ls[ins.A]}}
+			let boxed = mir.VariantBoxed(tab, f.Locals[ins.D], ins.B)
+			if boxed {
+				m.Boxes = m.Boxes + 1
+			}
+			ls[ins.D] = V{..unit(), N: ins.B, Xs: []V{if boxed { boxV(ls[ins.A]) } else { ls[ins.A] }}}
 		} else if op == mir.OTag {
 			ls[ins.D] = IntV(ls[ins.A].N)
 		} else if op == mir.OPayload {
-			ls[ins.D] = ls[ins.A].Xs[0]
+			let pv = ls[ins.A].Xs[0]
+			ls[ins.D] = if mir.VariantBoxed(tab, f.Locals[ins.A], ls[ins.A].N) { unboxV(tab, f.Locals[ins.D], pv) } else { pv }
 		} else if op == mir.OSlice {
 			let mut xs = []V{}
 			for x in ins.Xs {
@@ -444,7 +490,17 @@ func deepEq(a V, b V) bool {
 			return false
 		}
 	}
-	true
+	match a.Box.Get(0) {
+	case option.Some as x:
+		match b.Box.Get(0) {
+		case option.Some as y:
+			deepEq(x.Value, y.Value)
+		case option.None:
+			false
+		}
+	case option.None:
+		b.Box.Get(0) == option.None
+	}
 }
 
 // floatToInt is Ergo's conversion of f to the integer type to (runtime/v1
