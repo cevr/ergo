@@ -135,7 +135,7 @@
       "name": "nb2-fuzz-rc-insert-noop",
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\tif f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
       "to": "\tif true || f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
       "rule": "compiler/nb2/rc.Insert must insert Perceus ODup/ODrop ops so interp.CheckRC ends with 0 live heap cells and 0 RC errors.",
@@ -219,7 +219,7 @@
       "from": "S: if t.Kind == mir.KUint { \"utoa\" } else { \"itoa\" }",
       "to": "S: if t.Kind == mir.KUint && t.Width == 8 { \"utoa\" } else { \"itoa\" }",
       "rule": "String interpolation of every unsigned width uses the unsigned extern, so a narrow value is zero-extended to 64 bits, not sign-extended.",
-      "killers": ["compiler/nb2/fuzz:UintEdgesAgreeOnEveryNativeTier"]
+      "killers": ["compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"]
     },
     {
       "name": "nb2-fuzz-emit-inttext-sign-extends-unsigned",
@@ -229,7 +229,7 @@
       "from": "\tloadTo(*c, e, x, v, 0, size, signed)",
       "to": "\tloadTo(*c, e, x, v, 0, size, true)",
       "rule": "intText extends an unsigned value with zeroes (its extern is utoa), never from its sign bit.",
-      "killers": ["compiler/nb2/fuzz:UintEdgesAgreeOnEveryNativeTier"]
+      "killers": ["compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"]
     }
   ]
 }

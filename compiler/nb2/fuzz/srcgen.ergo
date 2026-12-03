@@ -1,17 +1,10 @@
-import compiler/check/modcheck
-import compiler/contentmap
-import compiler/nb2
-
-import exec
-import fs
-import os
 import strings
 
 // SrcGenKinds names the five source-level generator templates targeting
 // "two views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC),
 // and compiler/nb2/emit.
 func SrcGenKinds() []string {
-	[]string{"formut", "clomut", "failset", "aliasmut", "uintedges"}
+	[]string{"formut", "clomut", "failset", "aliasmut", "unsigned"}
 }
 
 // SrcGen renders a deterministic standalone .ergo program for kind and seed,
@@ -27,8 +20,8 @@ func SrcGen(kind string, seed int) string {
 	if kind == "failset" {
 		return srcGenFailSet(&r, seed)
 	}
-	if kind == "uintedges" {
-		return srcGenUintEdges(&r, seed)
+	if kind == "unsigned" {
+		return srcGenUnsigned(seed)
 	}
 	srcGenAliasMut(&r, seed)
 }
@@ -261,7 +254,182 @@ func srcGenAliasMut(r mut rng, seed int) string {
 		"}\n"
 }
 
-// SrcGenProducesDistinctValidTemplates verifies all four source-level templates
+// unsignedTy is an unsigned type of the "unsigned" template: its source
+// name, the suffix of the declarations made for it and its width in bits.
+type unsignedTy { name string, sfx string, bits int }
+
+func unsignedTys() []unsignedTy {
+	[]unsignedTy{
+		unsignedTy{name: "byte", sfx: "By", bits: 8},
+		unsignedTy{name: "uint8", sfx: "U8", bits: 8},
+		unsignedTy{name: "uint16", sfx: "U16", bits: 16},
+		unsignedTy{name: "uint32", sfx: "U32", bits: 32},
+		unsignedTy{name: "uint64", sfx: "U64", bits: 64},
+		unsignedTy{name: "uint", sfx: "U", bits: 64},
+	}
+}
+
+// unsignedSites names, in order, the places the "unsigned" template loads
+// its two values from before it operates on them.
+func unsignedSites() []string {
+	[]string{"lit", "local", "slice", "field", "tuple", "union", "map", "closure", "arg", "result"}
+}
+
+func unsignedMask(bits int) uint64 {
+	let all uint64 = 0xFFFFFFFFFFFFFFFF
+	if bits == 64 { all } else { (uint64(1) << uint64(bits)) - uint64(1) }
+}
+
+// unsignedValue is value kind k of a bits-wide unsigned type: the top bit
+// alone, zero, one, the maximum, the top bit over random low bits, or a
+// random value.
+func unsignedValue(r mut rng, bits int, k int) uint64 {
+	let m = unsignedMask(bits)
+	let top = uint64(1) << uint64(bits-1)
+	if k == 0 {
+		top
+	} else if k == 1 {
+		uint64(0)
+	} else if k == 2 {
+		uint64(1)
+	} else if k == 3 {
+		m
+	} else if k == 4 {
+		(nextU64(r) & m) | top
+	} else {
+		nextU64(r) & m
+	}
+}
+
+// unsignedPair is the values a and b the "unsigned" template gives type
+// number i on seed: seeds 0 to 35 give every type every pair of the six
+// value kinds.
+func unsignedPair(seed int, i int, bits int) (uint64, uint64) {
+	let mut r = newRng(seed*131 + i)
+	let a = unsignedValue(&r, bits, (seed+i)%6)
+	let b = unsignedValue(&r, bits, (seed/6+i)%6)
+	(a, b)
+}
+
+// unsignedOps is the source of a string literal interpolating x and y of
+// type t, and of every operation the template checks on them.
+func unsignedOps(t unsignedTy, x string, y string) string {
+	let mut s = "\\(@X) \\(@Y) \\(@X < @Y) \\(@X <= @Y) \\(@X > @Y) \\(@X >= @Y) \\(@X + @Y) \\(@X - @Y) \\(@X * @Y) \\(@X / (@Y | @T(1))) \\(@X % (@Y | @T(1))) \\(@X >> (@Y % @T(\(t.bits))))"
+	if t.bits < 64 {
+		s = s + " \\(int(@X)) \\(uint64(@X)) \\(@T(uint64(@X)))"
+		if t.bits <= 16 {
+			s = s + " \\(uint32(@X))"
+		}
+	} else if t.name == "uint64" {
+		s = s + " \\(uint(@X))"
+	} else {
+		s = s + " \\(uint64(@X))"
+	}
+	s = s + " \\(@T(float64(@X / @T(2) + @X / @T(4) + @X / @T(8)))) \\(float64(@X) < float64(@Y)) \\(uint64(float64(@X) / 2.0))"
+	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "@X", x), "@Y", y), "@T", t.name) + "\""
+}
+
+// unsignedOpsWant is unsignedOps' text for the values a and b of type t,
+// computed on uint64 and cut to t's width: the Go route's answer.
+func unsignedOpsWant(t unsignedTy, a uint64, b uint64) string {
+	let m = unsignedMask(t.bits)
+	let d = b | uint64(1)
+	let mut s = "\(a) \(b) \(a < b) \(a <= b) \(a > b) \(a >= b) \((a + b) & m) \((a - b) & m) \((a * b) & m) \(a / d) \(a % d) \(a >> (b % uint64(t.bits)))"
+	if t.bits < 64 {
+		s = s + " \(int(a)) \(a) \(a)"
+		if t.bits <= 16 {
+			s = s + " \(a)"
+		}
+	} else {
+		s = s + " \(a)"
+	}
+	let v = a/uint64(2) + a/uint64(4) + a/uint64(8)
+	s + " \(uint64(float64(v))) \(float64(a) < float64(b)) \(uint64(float64(a) / 2.0))"
+}
+
+func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
+	let ops = func(x string, y string) string { unsignedOps(t, x, y) }
+	let src = "type Rec@S { f @T, g @T }\n" +
+		"type Un@S = No@S | Has@S{v @T}\n" +
+		"type No@S {}\n" +
+		"func id@S(x @T) @T { x }\n" +
+		"func arg@S(x @T, y @T) string { \(ops("x", "y")) }\n" +
+		"func group@S(argc int) string {\n" +
+		"\tlet a0 @T = \(a)\n" +
+		"\tlet b0 @T = \(b)\n" +
+		"\tlet a = a0 * @T(argc)\n" +
+		"\tlet b = b0 * @T(argc)\n" +
+		"\tlet mut out = \"@T\"\n" +
+		"\tout = out + \" | lit: \" + \(ops("a0", "b0"))\n" +
+		"\tout = out + \" | local: \" + \(ops("a", "b"))\n" +
+		"\tlet s = []@T{a, b}\n" +
+		"\tout = out + \" | slice: \" + \(ops("s[0]", "s[1]"))\n" +
+		"\tlet r = Rec@S{f: a, g: b}\n" +
+		"\tout = out + \" | field: \" + \(ops("r.f", "r.g"))\n" +
+		"\tlet tp = (a, b)\n" +
+		"\tlet (ta, tb) = tp\n" +
+		"\tout = out + \" | tuple: \" + \(ops("ta", "tb"))\n" +
+		"\tlet ua Un@S = Has@S{v: a}\n" +
+		"\tlet ub Un@S = Has@S{v: b}\n" +
+		"\tlet utext = match ua {\n" +
+		"\tcase Has@S as ha:\n" +
+		"\t\tmatch ub {\n" +
+		"\t\tcase Has@S as hb:\n" +
+		"\t\t\t\(ops("ha.v", "hb.v"))\n" +
+		"\t\tcase No@S:\n" +
+		"\t\t\t\"\"\n" +
+		"\t\t}\n" +
+		"\tcase No@S:\n" +
+		"\t\t\"\"\n" +
+		"\t}\n" +
+		"\tout = out + \" | union: \" + utext\n" +
+		"\tlet m = Map[@T, @T]{a: b}\n" +
+		"\tlet mut mtext = \"\"\n" +
+		"\tfor k, v in m {\n" +
+		"\t\tmtext = \(ops("k", "v"))\n" +
+		"\t}\n" +
+		"\tout = out + \" | map: \" + mtext\n" +
+		"\tlet cl = func() string { \(ops("a", "b")) }\n" +
+		"\tout = out + \" | closure: \" + cl()\n" +
+		"\tout = out + \" | arg: \" + arg@S(a, b)\n" +
+		"\tout = out + \" | result: \" + \(ops("id@S(a)", "id@S(b)"))\n" +
+		"\tout\n" +
+		"}\n"
+	strings.ReplaceAll(strings.ReplaceAll(src, "@S", t.sfx), "@T", t.name)
+}
+
+// srcGenUnsigned is the "unsigned" template: every unsigned type at the
+// value pair unsignedPair gives it, loaded from each of unsignedSites,
+// interpolated, compared, divided, shifted, widened, narrowed, wrapped
+// and converted to float64 and back.
+func srcGenUnsigned(seed int) string {
+	let mut decls = ""
+	let mut parts = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		decls = decls + unsignedGroup(t, a, b)
+		parts = parts.Append("group\(t.sfx)(argc)")
+	}
+	"// srcgen unsigned seed=\(seed)\n" + decls + "func Main(argc int) string {\n\t" + strings.Join(parts, " + \" || \" + ") + "\n}\n"
+}
+
+// UnsignedWant is the result Main of SrcGen("unsigned", seed) returns on
+// the Go route, from a reference model in uint64.
+func UnsignedWant(seed int) string {
+	let mut groups = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		let ops = unsignedOpsWant(t, a, b)
+		let mut g = t.name
+		for site in unsignedSites() {
+			g = g + " | \(site): " + ops
+		}
+		groups = groups.Append(g)
+	}
+	strings.Join(groups, " || ")
+}
+
+// SrcGenProducesDistinctValidTemplates verifies all five source-level templates
 // produce deterministic, non-empty Main(argc int) string programs across 50 seeds.
 law SrcGenProducesDistinctValidTemplates() {
 	let kinds = SrcGenKinds()
@@ -284,169 +452,4 @@ law SrcGenProducesDistinctValidTemplates() {
 		}
 	}
 	true
-}
-// srcGenUintEdges renders a program that carries byte/uint8, uint16, uint32,
-// uint64 and uint at zero, one, their maximum and their top bit through
-// string interpolation, ordered comparison, division and remainder, right
-// shift, widening to int and to a wider unsigned, narrowing from a wider
-// value that fits, and arithmetic that wraps; and loads a value from a local,
-// a slice element, a record field, a tuple field, a union payload, a map key
-// and a map value, a closure capture, a call argument and a result.
-func srcGenUintEdges(r mut rng, seed int) string {
-	let d8 = 1 + nextN(r, 100)
-	let d16 = 1 + nextN(r, 20000)
-	let d32 = 1 + nextN(r, 1000000)
-	let d64 = 1 + nextN(r, 120)
-	let du = 1 + nextN(r, 1000)
-	let dv16 = 2 + nextN(r, 20)
-	let dv32 = 2 + nextN(r, 40)
-	let dv64 = 2 + nextN(r, 90)
-	let dvu = 2 + nextN(r, 50)
-	let sh16 = 1 + nextN(r, 15)
-	let sh32 = 1 + nextN(r, 31)
-	let sh64 = 1 + nextN(r, 31)
-	let lines = []string{
-		"// srcgen uintedges seed=\(seed)",
-		"type EdgeRec { B byte, U16 uint16, U32 uint32, U64 uint64, U uint }",
-		"",
-		"type EdgeU = EdgeB{v byte} | EdgeW{v uint16} | EdgeD{v uint32} | EdgeQ{v uint64} | EdgeN{v uint}",
-		"",
-		"func echoB(x byte) byte { x }",
-		"func echo16(x uint16) uint16 { x }",
-		"func echo32(x uint32) uint32 { x }",
-		"func echo64(x uint64) uint64 { x }",
-		"func echoU(x uint) uint { x }",
-		"",
-		"func Main(argc int) string {",
-		"\tlet z8 = byte(argc - argc)",
-		"\tlet o8 = z8 + byte(1)",
-		"\tlet m8 = z8 - byte(1)",
-		"\tlet z16 = uint16(argc - argc)",
-		"\tlet o16 = z16 + uint16(1)",
-		"\tlet m16 = z16 - uint16(1)",
-		"\tlet z32 = uint32(argc - argc)",
-		"\tlet o32 = z32 + uint32(1)",
-		"\tlet m32 = z32 - uint32(1)",
-		"\tlet z64 = uint64(argc - argc)",
-		"\tlet o64 = z64 + uint64(1)",
-		"\tlet m64 = z64 - uint64(1)",
-		"\tlet zu = uint(argc - argc)",
-		"\tlet ou = zu + uint(1)",
-		"\tlet mu = zu - uint(1)",
-		"\tlet t8 = (m8 >> byte(1)) + o8",
-		"\tlet t16 = (m16 >> uint16(1)) + o16",
-		"\tlet t32 = (m32 >> uint32(1)) + o32",
-		"\tlet t64 = (m64 >> uint64(1)) + o64",
-		"\tlet b = t8 + byte(\(d8))",
-		"\tlet u16 = t16 + uint16(\(d16))",
-		"\tlet u32 = t32 + uint32(\(d32))",
-		"\tlet u64 = t64 + uint64(\(d64))",
-		"\tlet u = (mu >> uint(1)) + uint(\(du))",
-		"\tlet text = \"\\(z8) \\(o8) \\(m8) \\(b) \\(z16) \\(o16) \\(m16) \\(u16) \\(z32) \\(o32) \\(m32) \\(u32) \\(z64) \\(o64) \\(m64) \\(u64) \\(zu) \\(ou) \\(mu) \\(u)\"",
-		"\tlet cmp = \"\\(b < m8) \\(b <= b) \\(u16 > o16) \\(u32 >= t32) \\(m64 > uint64(9223372036854775807)) \\(u64 < m64) \\(mu >= zu)\"",
-		"\tlet div = \"\\(u16 / uint16(\(dv16))) \\(u16 % uint16(\(dv16))) \\(u32 / uint32(\(dv32))) \\(u32 % uint32(\(dv32))) \\(u64 / uint64(\(dv64))) \\(u64 % uint64(\(dv64))) \\(m64 / uint64(16)) \\(m64 % uint64(16)) \\(mu / uint(\(dvu))) \\(mu % uint(\(dvu)))\"",
-		"\tlet sh = \"\\(u16 >> uint16(\(sh16))) \\(u32 >> uint32(\(sh32))) \\(u64 >> uint64(\(sh64))) \\(m64 >> uint64(63)) \\(mu >> uint(63))\"",
-		"\tlet wide = \"\\(int(b)) \\(uint32(u16)) \\(uint64(u32)) \\(uint64(u16)) \\(int(u16)) \\(uint(mu >> uint(1)))\"",
-		"\tlet narrow = \"\\(byte(uint16(200))) \\(uint16(uint32(40000))) \\(uint32(uint64(3000000000))) \\(byte(uint32(200))) \\(byte(u64 - uint64(9223372036854775800))) \\(uint16(u64 - uint64(9223372036854775800)))\"",
-		"\tlet wrap = \"\\(b + m8) \\(m16 + o16) \\(m32 + o32) \\(m64 + o64) \\(mu + ou) \\(u32 + u32)\"",
-		"\tlet xs = []uint16{u16, o16}",
-		"\tlet xs64 = []uint64{m64, u64}",
-		"\tlet rec = EdgeRec{B: b, U16: u16, U32: u32, U64: u64, U: u}",
-		"\tlet pair = (u16, u32)",
-		"\tlet (t16v, t32v) = pair",
-		"\tlet uu EdgeU = EdgeW{v: u16}",
-		"\tlet payload = match uu {",
-		"\tcase EdgeB as p:",
-		"\t\tuint16(p.v)",
-		"\tcase EdgeW as p:",
-		"\t\tp.v",
-		"\tcase EdgeD as p:",
-		"\t\tuint16(p.v)",
-		"\tcase EdgeQ as p:",
-		"\t\tuint16(p.v)",
-		"\tcase EdgeN as p:",
-		"\t\tuint16(p.v)",
-		"\t}",
-		"\tlet uq EdgeU = EdgeQ{v: u64}",
-		"\tlet q64 = match uq {",
-		"\tcase EdgeB as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeW as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeD as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeQ as p:",
-		"\t\tp.v",
-		"\tcase EdgeN as p:",
-		"\t\tuint64(p.v)",
-		"\t}",
-		"\tlet un EdgeU = EdgeN{v: u}",
-		"\tlet n64 = match un {",
-		"\tcase EdgeB as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeW as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeD as p:",
-		"\t\tuint64(p.v)",
-		"\tcase EdgeQ as p:",
-		"\t\tp.v",
-		"\tcase EdgeN as p:",
-		"\t\tuint64(p.v)",
-		"\t}",
-		"\tlet m = Map[uint16, uint64]{u16: u64}",
-		"\tlet mut mk = uint16(0)",
-		"\tlet mut mv = uint64(0)",
-		"\tfor k, v in m {",
-		"\t\tmk = k",
-		"\t\tmv = v",
-		"\t}",
-		"\tlet cap = u32",
-		"\tlet f = func() uint32 { cap }",
-		"\tlet loads = \"\\(xs[0]) \\(xs64[0]) \\(rec.U16) \\(rec.U64) \\(t16v) \\(t32v) \\(payload) \\(q64) \\(n64) \\(mk) \\(mv) \\(f()) \\(echo16(u16)) \\(echo32(u32)) \\(echo64(u64)) \\(echoB(b)) \\(echoU(u))\"",
-		"\ttext + \" \" + cmp + \" \" + div + \" \" + sh + \" \" + wide + \" \" + narrow + \" \" + wrap + \" \" + loads",
-		"}",
-	}
-	strings.Join(lines, "\n") + "\n"
-}
-
-let onUintEdgeHost = context needs os.TestAmbient {
-	fs.Files:          fs.NewTestHost(),
-	fs.Writes:         fs.NewTestHost(),
-	exec.Runner:       exec.NewTestHost(),
-	os.Self:           os.NewTestHost(),
-	modcheck.Expander: contentmap.Expanding,
-}
-
-// UintEdgesAgreeOnEveryNativeTier: each of the first 8 uintedges programs is
-// checked and lowered from source by compiler/nb2 and must give the same
-// observation on the interpreter, emit.Linked and emit.LinkedRC; the
-// interpreter must also carry Go's texts for the narrow maxima and uint64's
-// maximum. The Go route judges the same seeds in compiler/nb2/nb2srcgen.sh
-// (SEEDS KIND). A narrow unsigned printed as its sign extension is the case
-// this property exists for.
-test UintEdgesAgreeOnEveryNativeTier {
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return
-	}
-	let rt = PrebuiltRuntime()
-	let mut fail = ""
-	with onUintEdgeHost {
-		for seed in 0..8 {
-			let mut r = newRng(seed*97 + 13)
-			let src = srcGenUintEdges(&r, seed)
-			try fs.Writes.MkdirAll("uintedge")
-			try fs.Writes.WriteFile("uintedge/ergo.mod", "module prog\n")
-			try fs.Writes.WriteFile("uintedge/prog.ergo", src)
-			let prog = try nb2.Compile("uintedge", "", []string{"."}, "prog", "Main")
-			let want = RunInterp(prog)
-			let got = RunNativeLinked(prog, rt)
-			let gotRC = RunNativeLinkedRC(prog, rt, true)
-			let anchored = strings.Contains(want.Value, "18446744073709551615") && strings.Contains(want.Value, " 65535 ") && strings.Contains(want.Value, " 4294967295 ") && strings.Contains(want.Value, "1 255 ")
-			if fail == "" && (!SameOutcome(want, got) || !SameOutcome(want, gotRC) || !anchored) {
-				fail = "seed=\(seed)\nsource:\n\(src)\ngo route: 255, 65535, 4294967295 and 18446744073709551615 are Go's maxima (judged by nb2srcgen.sh)\ninterp: \(FormatOutcome(want))\nnative: \(FormatOutcome(got))\nrc native: \(FormatOutcome(gotRC))\nreplay: bin/ergo test --fresh ./nb2/fuzz -k UintEdgesAgreeOnEveryNativeTier ; sh compiler/nb2/nb2srcgen.sh /tmp/nb2uint 8 uintedges"
-			}
-		}
-	}
-	assert fail == ""
 }

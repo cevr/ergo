@@ -204,7 +204,6 @@ row	modules/qualify	under-lists-the-whole-store	killer	-
 row	modules/work	b24-fake-answers-unmodelled-script	from	ccc48c4fa8
 row	modules/work	b4-guard-origin-only	from	ccc48c4fa8
 row	modules/work	m1-trash-purged-at-once	from	ccc48c4fa8
-row	modules/work	rb-gc-purges-tomb	from	ccc48c4fa8
 row	modules/work	wg1-gc-id-takes-all	from	ccc48c4fa8
 row	modules/work	wg1-memory-lock-shared	from	ccc48c4fa8
 row	modules/work	ws0-gc-keeps-cut-clones	from	ccc48c4fa8

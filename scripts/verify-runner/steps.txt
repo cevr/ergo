@@ -24,6 +24,9 @@ nb2stage 1800 16G sh compiler/nb2/nb2stage.sh "$SCRATCH/nb2stage"
 nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
 nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
 nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
+# N8 FIRST-RUN: the bring-up ladder (compiler/nb2/nb2ladder.sh), six oracle rows against the Go-built ergo-nb2;
+# measured 3:47 wall and 1.77 GB peak RSS while stage 1 does not link; each run inside is bounded by ulimit -v 8 GiB.
+@when compiler/nb2,compiler/check,compiler/cmd/ergo-nb2 nb2ladder 5400 16G sh compiler/nb2/nb2ladder.sh "$SCRATCH/nb2ladder"
 examples 7200 32G go run ./scripts/examples
 # gate-full leaves out internal/experimental/irspike (scripts/gate/omit.go; a gate without ERGO_GATE_OMIT runs
 # it as before), the Go route's IR build path, frozen with stage 0 (its reds are listed in known-reds.md, not
@@ -31,3 +34,6 @@ examples 7200 32G go run ./scripts/examples
 gate-full 14400 64G ERGO_GATE_OMIT=internal/experimental/irspike ./scripts/gate.sh --full
 @when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike
 background 5400 32G sh scripts/linked/background.sh
+# CLI-TEST-RACE: the killer of the mutant cmd-fresh-stores-unlocked (cmd/ergo/testdata/mutants.json) kills only
+# under the race detector; this step is its runner, when cmd/ergo changed.
+@when cmd/ergo cli-fresh-stores-race 1800 8G make -C cmd/ergo race-fresh-stores
