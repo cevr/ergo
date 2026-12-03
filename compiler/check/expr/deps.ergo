@@ -165,30 +165,7 @@ func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Nod
 		} else {
 			return option.None
 		}
-		match port(s, k, d, fn.Sig) {
-		case option.Some[dense.ID[store.TKey]] as sig:
-			let mut out = fn
-			out.Sig = sig.Value
-			out.fromDep = di
-			let mut bounds = []types.SelfBound{}
-			for bound in fn.SelfBounds {
-				match dense.Unpack(bound.Op) {
-				case option.Some{Value: op}:
-					match port(s, k, d, op) {
-					case option.Some{Value: rebased}:
-						bounds = bounds.Append(types.SelfBound{..bound, Op: dense.OptOf(rebased)})
-					case option.None:
-						return option.None
-					}
-				case option.None:
-					bounds = bounds.Append(bound)
-				}
-			}
-			out.SelfBounds = bounds
-			option.Some[Fn]{Value: out}
-		case option.None:
-			option.None
-		}
+		aliasTarget(s, k, t, portFn(s, k, di, fn))
 	case _:
 		option.None
 	}
@@ -297,4 +274,62 @@ func importedField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name strin
 		}
 	}
 	option.None
+}
+
+// portFn is fn, a function of k's dep di, with its signature and its
+// self bounds read in k's store (port); none when one does not port.
+func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
+	let d = k.Deps[di]
+	match port(s, k, d, fn.Sig) {
+	case option.Some[dense.ID[store.TKey]] as sig:
+		let mut out = fn
+		out.Sig = sig.Value
+		out.fromDep = di
+		let mut bounds = []types.SelfBound{}
+		for bound in fn.SelfBounds {
+			match dense.Unpack(bound.Op) {
+			case option.Some{Value: op}:
+				match port(s, k, d, op) {
+				case option.Some{Value: rebased}:
+					bounds = bounds.Append(types.SelfBound{..bound, Op: dense.OptOf(rebased)})
+				case option.None:
+					return option.None
+				}
+			case option.None:
+				bounds = bounds.Append(bound)
+			}
+		}
+		out.SelfBounds = bounds
+		option.Some[Fn]{Value: out}
+	case option.None:
+		option.None
+	}
+}
+
+// aliasTarget is the function a call of f calls: the prelude's function
+// of its name when f is an alias function (Fn.Alias; a re-export whose
+// body may call its own name, which as its own would recurse), else f.
+// None when the prelude has no such plain function to port.
+func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) option.Option[Fn] {
+	let fn = match f {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	if !fn.Alias {
+		return f
+	}
+	let di = depOf(k, "prelude")
+	if di < 0 {
+		return f
+	}
+	let fp = if fn.fromDep < 0 { k.Parsed[fn.File] } else { k.Deps[fn.fromDep].K.Parsed[fn.File] }
+	let d = k.Deps[di]
+	let i = fnNamed(d.S, d.K, types.NameText(fp, fn.Name))
+	if i < 0 || d.K.sameName[i] >= 0 {
+		return f
+	}
+	t.steps = t.steps + 1
+	portFn(s, k, di, d.K.Fns[i])
 }

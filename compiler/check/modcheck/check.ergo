@@ -1153,3 +1153,50 @@ law CloseTakesThroughAnIncludedCloser(n int) {
 	}
 	r.Checked && msg == "sample/app.Read false; sample/app.Close true; sample/ps.Read false; sample/ps.Close true; "
 }
+
+// AliasFunctionsCallThePrelude: a function an "// ergo:alias" directive
+// re-exports (std/time's NewLiveScheduler, whose body calls its own name)
+// is the prelude's, as stage 0's ReExports makes it: a call of it from an
+// importer, and its body's call of its own name, record the prelude's
+// function as the callee, never the re-export (which would recurse).
+law AliasFunctionsCallThePrelude(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/tm", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/tm/tm.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Live { N int }\n\nfunc NewLive() Live { Live{N: 1} }\n",
+		"// NewLive is the prelude's.\n//\n// ergo:alias NewLive\nfunc NewLive() Live { NewLive() }\n",
+		"import tm\n\nfunc g() int { tm.NewLive().N + \(n % 7) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" && d.Path != "tm" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		for c in tk.T.Calls {
+			let f = c.Callee
+			let path = if expr.IsOwn(f) { d.Path } else { tk.K.Deps[expr.DepOf(f)].Path }
+			got = got + d.Path + ">" + path + " "
+		}
+	}
+	r.Diagnostics.Len() == 0 && strings.Contains(got, "tm>prelude ") && strings.Contains(got, "sample/app>prelude ") && !strings.Contains(got, ">tm ")
+}
