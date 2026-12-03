@@ -1,0 +1,38 @@
+// A shared value written through a boxed edge: b starts as a copy of a,
+// then b's boxed field is replaced and b's inner record changed; a must
+// keep every value it had (Ergo values are values).
+type R { v int, sub Sub }
+
+type Sub = Nil | Has{r R}
+
+type Nil {}
+
+func depth(r R) int {
+	match r.sub {
+	case Nil:
+		1
+	case Has as h:
+		1 + depth(h.r)
+	}
+}
+
+func sum(r R) int {
+	match r.sub {
+	case Nil:
+		r.v
+	case Has as h:
+		r.v + sum(h.r)
+	}
+}
+
+func Main(argc int) string {
+	let a = R{v: argc, sub: Has{r: R{v: 2, sub: Has{r: R{v: 3, sub: Nil}}}}}
+	let mut b = a
+	b.v = 100
+	b.sub = Has{r: R{v: 50, sub: Nil}}
+	let mut c = a
+	c.sub = Nil
+	let d = b
+	b.sub = Nil
+	"\(depth(a)) \(sum(a)) \(depth(b)) \(sum(b)) \(depth(c)) \(sum(c)) \(depth(d)) \(sum(d)) \(a == c) \(d == a)\n"
+}
