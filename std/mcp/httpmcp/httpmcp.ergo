@@ -6,6 +6,7 @@
 // Last-Event-ID replay/resumption, per-request server resolution, and a client
 // over http.Net.
 
+import bits
 import hex
 import http
 import json
@@ -650,7 +651,7 @@ func jsonOrSSEResponse(status int, lines []string, batch bool, wantsJSON bool, s
 // and active status (404 after DELETE), protocol version validation (400),
 // 405 on unsupported methods, and live GET SSE notification delivery.
 law GetStreamSecurityAndLifecycle(seed int) {
-	let store = NewSessions(rand.NewSeededSecure(uint64(seed) + 1))
+	let store = NewSessions(rand.NewSeededSecure(bits.Unsigned64(int64(seed)) + 1))
 	let opts = Options{
 		AllowedOrigins: []string{"http://localhost:3000"},
 		MaxBodyBytes:   1048576,

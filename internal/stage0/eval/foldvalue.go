@@ -490,7 +490,7 @@ func (in *interp) symMatch(fr *frame, at syntax.Node, p *check.Pattern, v Value)
 	in.sym.blame(v)
 	what := describe(v)
 	if s, ok := v.(*symbol); ok {
-		what = fmt.Sprintf("%s, a hole of %s,", s.name, s.t)
+		what = fmt.Sprintf("%s, a hole of %s,", s.name, typeStringWithRoot(in.root, s.t))
 	}
 	return false, fr.abrupt(ctlUnsupported, at, nil, frameName(fr)+" matches on "+what+" at "+in.siteText(fr, at.Pos()))
 }

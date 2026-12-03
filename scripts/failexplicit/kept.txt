@@ -1,0 +1,167 @@
+# Packages kept (not rewritten) by scripts/failexplicit because they do not check under stage 0.
+# Row format: DIR -- REASON
+
+std -- builtin.ergo: S108 Clone is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)
+std/gostd/src/archive/tar -- gostd/src/archive/tar/tar.ergo: S110 package core is imported and not used
+std/gostd/src/archive/zip -- gostd/src/archive/zip/zip.ergo: S110 package core is imported and not used
+std/gostd/src/bufio -- gostd/src/bufio/bufio.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/bytes -- gostd/src/bytes/bytes.ergo: S110 package io is imported and not used
+std/gostd/src/cmp -- gostd/src/cmp/cmp.ergo: S108 an import alias is only for a name clash; write import cmp
+std/gostd/src/compress/bzip2 -- gostd/src/compress/bzip2/bzip2.ergo: S110 takes r has no effect: io.Reader is not a resource
+std/gostd/src/compress/flate -- gostd/src/compress/flate/flate.ergo: S110 package core is imported and not used
+std/gostd/src/compress/gzip -- gostd/src/compress/gzip/gzip.ergo: S110 package core is imported and not used
+std/gostd/src/compress/lzw -- gostd/src/compress/lzw/lzw.ergo: S110 package core is imported and not used
+std/gostd/src/compress/zlib -- gostd/src/compress/zlib/zlib.ergo: S110 package core is imported and not used
+std/gostd/src/container/heap -- gostd/src/container/heap/heap.ergo: S104 unknown type Interface
+std/gostd/src/container/list -- gostd/src/container/list/list.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/container/ring -- gostd/src/container/ring/ring.ergo: S104 unknown type Ring
+std/gostd/src/context -- gostd/src/context/context.ergo: S110 package time is imported and not used
+std/gostd/src/crypto -- gostd/src/crypto/crypto.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/aes -- gostd/src/crypto/aes/aes.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/cipher -- gostd/src/crypto/cipher/cipher.ergo: S110 package core is imported and not used
+std/gostd/src/crypto/des -- gostd/src/crypto/des/des.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/dsa -- gostd/src/crypto/dsa/dsa.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/ecdh -- gostd/src/crypto/ecdh/ecdh.ergo: S110 package option is imported and not used
+std/gostd/src/crypto/ecdsa -- gostd/src/crypto/ecdsa/ecdsa.ergo: S110 package crypto is imported and not used
+std/gostd/src/crypto/ed25519 -- gostd/src/crypto/ed25519/ed25519.ergo: S110 package crypto is imported and not used
+std/gostd/src/crypto/elliptic -- gostd/src/crypto/elliptic/elliptic.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/hmac -- gostd/src/crypto/hmac/hmac.ergo: S109 the callback parameter h of the extern New waits for Go interop (IG6): a user extern takes callbacks over basic types with no rows
+std/gostd/src/crypto/hpke -- gostd/src/crypto/hpke/hpke.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/md5 -- gostd/src/crypto/md5/md5.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/mldsa -- gostd/src/crypto/mldsa/mldsa.ergo: S110 package crypto is imported and not used
+std/gostd/src/crypto/mlkem -- gostd/src/crypto/mlkem/mlkem.ergo: S110 package option is imported and not used
+std/gostd/src/crypto/mlkem/mlkemtest -- gostd/src/crypto/mlkem/mlkemtest/mlkemtest.ergo: S110 takes ek has no effect: mut mlkem.EncapsulationKey1024 is not a resource
+std/gostd/src/crypto/rand -- gostd/src/crypto/rand/rand.ergo: S110 takes rand has no effect: io.Reader is not a resource
+std/gostd/src/crypto/rc4 -- gostd/src/crypto/rc4/rc4.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/rsa -- gostd/src/crypto/rsa/rsa.ergo: S110 package option is imported and not used
+std/gostd/src/crypto/sha1 -- gostd/src/crypto/sha1/sha1.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/sha256 -- gostd/src/crypto/sha256/sha256.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/sha3 -- gostd/src/crypto/sha3/sha3.ergo: S110 package hash is imported and not used
+std/gostd/src/crypto/sha512 -- gostd/src/crypto/sha512/sha512.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/crypto/tls -- gostd/src/crypto/tls/tls.ergo: S110 package core is imported and not used
+std/gostd/src/crypto/x509 -- gostd/src/crypto/x509/x509.ergo: S110 package big is imported and not used
+std/gostd/src/crypto/x509/pkix -- gostd/src/crypto/x509/pkix/pkix.ergo: S110 package option is imported and not used
+std/gostd/src/database/sql -- gostd/src/database/sql/sql.ergo: S110 package core is imported and not used
+std/gostd/src/database/sql/driver -- gostd/src/database/sql/driver/driver.ergo: S110 package gocontext is imported and not used
+std/gostd/src/debug/buildinfo -- gostd/src/debug/buildinfo/buildinfo.ergo: S110 takes r has no effect: io.ReaderAt is not a resource
+std/gostd/src/debug/dwarf -- gostd/src/debug/dwarf/dwarf.ergo: S110 package option is imported and not used
+std/gostd/src/debug/elf -- gostd/src/debug/elf/elf.ergo: S110 package core is imported and not used
+std/gostd/src/debug/gosym -- gostd/src/debug/gosym/gosym.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/debug/macho -- gostd/src/debug/macho/macho.ergo: S110 package core is imported and not used
+std/gostd/src/debug/pe -- gostd/src/debug/pe/pe.ergo: S110 package core is imported and not used
+std/gostd/src/debug/plan9obj -- gostd/src/debug/plan9obj/plan9obj.ergo: S110 package core is imported and not used
+std/gostd/src/embed -- gostd/src/embed/embed.ergo: S110 package fs is imported and not used
+std/gostd/src/encoding -- gostd/src/encoding/encoding.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/ascii85 -- gostd/src/encoding/ascii85/ascii85.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/asn1 -- gostd/src/encoding/asn1/asn1.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/base32 -- gostd/src/encoding/base32/base32.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/base64 -- gostd/src/encoding/base64/base64.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/binary -- gostd/src/encoding/binary/binary.ergo: S104 unknown type ByteOrder
+std/gostd/src/encoding/csv -- gostd/src/encoding/csv/csv.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/gob -- gostd/src/encoding/gob/gob.ergo: S110 package reflect is imported and not used
+std/gostd/src/encoding/hex -- gostd/src/encoding/hex/hex.ergo: S110 takes w has no effect: io.Writer is not a resource
+std/gostd/src/encoding/json -- gostd/src/encoding/json/json.ergo: S110 package jsontext is imported and not used
+std/gostd/src/encoding/json/jsontext -- gostd/src/encoding/json/jsontext/jsontext.ergo: S110 package core is imported and not used
+std/gostd/src/encoding/json/v2 -- gostd/src/encoding/json/v2/v2.ergo: S110 package jsontext is imported and not used
+std/gostd/src/encoding/pem -- gostd/src/encoding/pem/pem.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/encoding/xml -- gostd/src/encoding/xml/xml.ergo: S110 package core is imported and not used
+std/gostd/src/errors -- gostd/src/errors/errors.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/expvar -- gostd/src/expvar/expvar.ergo: S104 unknown type KeyValue
+std/gostd/src/flag -- gostd/src/flag/flag.ergo: S110 package io is imported and not used
+std/gostd/src/fmt -- gostd/src/fmt/fmt.ergo: S104 unknown type State
+std/gostd/src/github.com/cevr/ergo/runtime/v1/hostfs -- gostd/src/github.com/cevr/ergo/runtime/v1/hostfs/hostfs.ergo: S108 extern go github.com/cevr/ergo/runtime/v1/hostfs.Entry: a type names a Go type of github.com/cevr/ergo/runtime/v1 (docs/spec/stdlib.md, The body contract)
+std/gostd/src/go/ast -- gostd/src/go/ast/ast.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/go/build -- gostd/src/go/build/build.ergo: S110 package token is imported and not used
+std/gostd/src/go/build/constraint -- gostd/src/go/build/constraint/constraint.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/go/constant -- gostd/src/go/constant/constant.ergo: S104 unknown type Value
+std/gostd/src/go/doc -- gostd/src/go/doc/doc.ergo: S110 package comment is imported and not used
+std/gostd/src/go/doc/comment -- gostd/src/go/doc/comment/comment.ergo: S110 package option is imported and not used
+std/gostd/src/go/format -- gostd/src/go/format/format.ergo: S110 takes dst has no effect: io.Writer is not a resource
+std/gostd/src/go/importer -- gostd/src/go/importer/importer.ergo: S109 the callback parameter lookup of the extern For waits for Go interop (IG6): a user extern takes callbacks over basic types with no rows
+std/gostd/src/go/parser -- gostd/src/go/parser/parser.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/go/printer -- gostd/src/go/printer/printer.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/go/scanner -- gostd/src/go/scanner/scanner.ergo: S110 package token is imported and not used
+std/gostd/src/go/token -- gostd/src/go/token/token.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/go/types -- gostd/src/go/types/types.ergo: S110 package core is imported and not used
+std/gostd/src/hash -- gostd/src/hash/hash.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/hash/adler32 -- gostd/src/hash/adler32/adler32.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/hash/crc32 -- gostd/src/hash/crc32/crc32.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/hash/crc64 -- gostd/src/hash/crc64/crc64.ergo: S110 takes tab has no effect: mut invalid type is not a resource
+std/gostd/src/hash/maphash -- gostd/src/hash/maphash/maphash.ergo: S110 package hash is imported and not used
+std/gostd/src/html/template -- gostd/src/html/template/template.ergo: S108 an import alias is only for a name clash; write import text/template
+std/gostd/src/image -- gostd/src/image/image.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/image/color -- gostd/src/image/color/color.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/image/draw -- gostd/src/image/draw/draw.ergo: S110 package color is imported and not used
+std/gostd/src/image/gif -- gostd/src/image/gif/gif.ergo: S110 package draw is imported and not used
+std/gostd/src/image/jpeg -- gostd/src/image/jpeg/jpeg.ergo: S110 takes r has no effect: io.Reader is not a resource
+std/gostd/src/image/png -- gostd/src/image/png/png.ergo: S110 package option is imported and not used
+std/gostd/src/index/suffixarray -- gostd/src/index/suffixarray/suffixarray.ergo: S110 package io is imported and not used
+std/gostd/src/io -- gostd/src/io/io.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/io/fs -- gostd/src/io/fs/fs.ergo: S110 package io is imported and not used
+std/gostd/src/io/ioutil -- gostd/src/io/ioutil/ioutil.ergo: S110 takes r has no effect: io.Reader is not a resource
+std/gostd/src/log -- gostd/src/log/log.ergo: S104 unknown type Logger
+std/gostd/src/log/slog -- gostd/src/log/slog/slog.ergo: S110 package gocontext is imported and not used
+std/gostd/src/log/syslog -- gostd/src/log/syslog/syslog.ergo: S110 package core is imported and not used
+std/gostd/src/maps -- gostd/src/maps/maps.ergo: S108 the extern Clone has the type parameter K; a user extern writes the types it calls its Go target at, and Go infers the type arguments
+std/gostd/src/math -- gostd/src/math/math.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/math/big -- gostd/src/math/big/big.ergo: S110 package fmt is imported and not used
+std/gostd/src/math/bits -- gostd/src/math/bits/bits.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/math/rand -- gostd/src/math/rand/rand.ergo: S104 unknown type Source
+std/gostd/src/math/rand/v2 -- gostd/src/math/rand/v2/v2.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/mime -- gostd/src/mime/mime.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/mime/multipart -- gostd/src/mime/multipart/multipart.ergo: S110 package core is imported and not used
+std/gostd/src/mime/quotedprintable -- gostd/src/mime/quotedprintable/quotedprintable.ergo: S110 package core is imported and not used
+std/gostd/src/net -- gostd/src/net/net.ergo: S110 package core is imported and not used
+std/gostd/src/net/http -- gostd/src/net/http/http.ergo: S110 package core is imported and not used
+std/gostd/src/net/http/cgi -- gostd/src/net/http/cgi/cgi.ergo: S110 package option is imported and not used
+std/gostd/src/net/http/cookiejar -- gostd/src/net/http/cookiejar/cookiejar.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/net/http/fcgi -- gostd/src/net/http/fcgi/fcgi.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/net/http/httptest -- gostd/src/net/http/httptest/httptest.ergo: S110 package core is imported and not used
+std/gostd/src/net/http/httptrace -- gostd/src/net/http/httptrace/httptrace.ergo: S110 package net is imported and not used
+std/gostd/src/net/http/httputil -- gostd/src/net/http/httputil/httputil.ergo: S110 package core is imported and not used
+std/gostd/src/net/http/pprof -- gostd/src/net/http/pprof/pprof.ergo: S110 takes w has no effect: http.ResponseWriter is not a resource
+std/gostd/src/net/mail -- gostd/src/net/mail/mail.ergo: S110 package mime is imported and not used
+std/gostd/src/net/netip -- gostd/src/net/netip/netip.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/net/rpc -- gostd/src/net/rpc/rpc.ergo: S110 package core is imported and not used
+std/gostd/src/net/smtp -- gostd/src/net/smtp/smtp.ergo: S110 package core is imported and not used
+std/gostd/src/net/textproto -- gostd/src/net/textproto/textproto.ergo: S110 package core is imported and not used
+std/gostd/src/net/url -- gostd/src/net/url/url.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/os -- gostd/src/os/os.ergo: S110 package core is imported and not used
+std/gostd/src/os/exec -- gostd/src/os/exec/exec.ergo: S110 package io is imported and not used
+std/gostd/src/os/signal -- gostd/src/os/signal/signal.ergo: S110 takes sig has no effect: []os.Signal is not a resource
+std/gostd/src/os/user -- gostd/src/os/user/user.ergo: S104 unknown type User
+std/gostd/src/path -- gostd/src/path/path.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/path/filepath -- gostd/src/path/filepath/filepath.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/plugin -- gostd/src/plugin/plugin.ergo: S104 unknown type Plugin
+std/gostd/src/reflect -- gostd/src/reflect/reflect.ergo: S110 package core is imported and not used
+std/gostd/src/regexp -- gostd/src/regexp/regexp.ergo: S104 unknown type Regexp
+std/gostd/src/regexp/syntax -- gostd/src/regexp/syntax/syntax.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/runtime -- gostd/src/runtime/runtime.ergo: S110 package option is imported and not used
+std/gostd/src/runtime/coverage -- gostd/src/runtime/coverage/coverage.ergo: S110 takes w has no effect: io.Writer is not a resource
+std/gostd/src/runtime/debug -- gostd/src/runtime/debug/debug.ergo: S110 package time is imported and not used
+std/gostd/src/runtime/metrics -- gostd/src/runtime/metrics/metrics.ergo: S110 package option is imported and not used
+std/gostd/src/runtime/pprof -- gostd/src/runtime/pprof/pprof.ergo: S104 unknown type LabelSet
+std/gostd/src/runtime/trace -- gostd/src/runtime/trace/trace.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/slices -- gostd/src/slices/slices.ergo: S108 the extern AppendSeq has the type parameter E; a user extern writes the types it calls its Go target at, and Go infers the type arguments
+std/gostd/src/sort -- gostd/src/sort/sort.ergo: S108 the extern Find has the type parameter CR; a user extern writes the types it calls its Go target at, and Go infers the type arguments
+std/gostd/src/strconv -- gostd/src/strconv/strconv.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/strings -- gostd/src/strings/strings.ergo: S110 package io is imported and not used
+std/gostd/src/structs -- gostd/src/structs/structs.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/sync -- gostd/src/sync/sync.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/sync/atomic -- gostd/src/sync/atomic/atomic.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/syscall -- gostd/src/syscall/syscall.ergo: S110 package option is imported and not used
+std/gostd/src/testing -- gostd/src/testing/testing.ergo: S110 package gocontext is imported and not used
+std/gostd/src/testing/cryptotest -- gostd/src/testing/cryptotest/cryptotest.ergo: S110 takes t has no effect: mut testing.T is not a resource
+std/gostd/src/testing/fstest -- gostd/src/testing/fstest/fstest.ergo: S110 package time is imported and not used
+std/gostd/src/testing/iotest -- gostd/src/testing/iotest/iotest.ergo: S110 takes r has no effect: io.Reader is not a resource
+std/gostd/src/testing/quick -- gostd/src/testing/quick/quick.ergo: S110 package option is imported and not used
+std/gostd/src/testing/slogtest -- gostd/src/testing/slogtest/slogtest.ergo: S109 the callback parameter newHandler of the extern Run waits for Go interop (IG6): a user extern takes callbacks over basic types with no rows
+std/gostd/src/testing/synctest -- gostd/src/testing/synctest/synctest.ergo: S109 the callback parameter f of the extern Test waits for Go interop (IG6): a user extern takes callbacks over basic types with no rows
+std/gostd/src/text/scanner -- gostd/src/text/scanner/scanner.ergo: S110 package option is imported and not used
+std/gostd/src/text/tabwriter -- gostd/src/text/tabwriter/tabwriter.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/text/template -- gostd/src/text/template/template.ergo: S110 package parse is imported and not used
+std/gostd/src/text/template/parse -- gostd/src/text/template/parse/parse.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/time -- gostd/src/time/time.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/unicode -- gostd/src/unicode/unicode.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/unicode/utf8 -- gostd/src/unicode/utf8/utf8.ergo: S109 a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet
+std/gostd/src/uuid -- gostd/src/uuid/uuid.ergo: S104 unknown type UUID

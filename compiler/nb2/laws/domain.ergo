@@ -1,3 +1,4 @@
+import bits
 import compiler/check/facts
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -102,6 +103,12 @@ func nextU64(r mut rng) uint64 {
 	z ^ (z >> uint64(31))
 }
 
+// wordOf is x's bits as a uint64, and intOf the int of a word's bits: the
+// generators draw a value of any integer type as the bits of an int.
+func wordOf(x int) uint64 { bits.Unsigned64(int64(x)) }
+
+func intOf(w uint64) int { int(bits.Signed64(w)) }
+
 func nextIntn(r mut rng, n int) int {
 	if n <= 1 {
 		return 0
@@ -171,8 +178,8 @@ func enumRefinedInts(t mir.Type, r facts.Refinement) option.Option[[]interp.V] {
 			return option.None
 		}
 		if t.Kind == mir.KUint && t.Width == 8 {
-			let ulo = uint64(lo)
-			let uhi = uint64(hi)
+			let ulo = wordOf(lo)
+			let uhi = wordOf(hi)
 			if uhi < ulo || uhi-ulo >= uint64(MaxTypeSize) {
 				return option.None
 			}
@@ -181,13 +188,13 @@ func enumRefinedInts(t mir.Type, r facts.Refinement) option.Option[[]interp.V] {
 				return option.None
 			}
 			for j in 0..cnt {
-				out = out.Append(interp.IntV(int(ulo + uint64(j))))
+				out = out.Append(interp.IntV(intOf(ulo + uint64(j))))
 			}
 		} else {
 			if hi < lo {
 				continue
 			}
-			let diff = uint64(hi) - uint64(lo)
+			let diff = wordOf(hi) - wordOf(lo)
 			if diff >= uint64(MaxTypeSize) {
 				return option.None
 			}
@@ -412,25 +419,25 @@ func drawRefinedInt(r mut rng, t mir.Type, rf facts.Refinement) int {
 		return wrapInt(t, hi)
 	}
 	if t.Kind == mir.KUint && t.Width == 8 {
-		let ulo = uint64(lo)
-		let uhi = uint64(hi)
+		let ulo = wordOf(lo)
+		let uhi = wordOf(hi)
 		if uhi <= ulo {
-			return int(ulo)
+			return intOf(ulo)
 		}
 		let w = (uhi - ulo) + uint64(1)
 		if w == uint64(0) {
-			return int(nextU64(r))
+			return intOf(nextU64(r))
 		}
-		return int(ulo + (nextU64(r) % w))
+		return intOf(ulo + (nextU64(r) % w))
 	}
 	if hi <= lo {
 		return wrapInt(t, lo)
 	}
-	let w = (uint64(hi) - uint64(lo)) + uint64(1)
+	let w = (wordOf(hi) - wordOf(lo)) + uint64(1)
 	if w == uint64(0) {
-		return wrapInt(t, int(nextU64(r)))
+		return wrapInt(t, intOf(nextU64(r)))
 	}
-	wrapInt(t, lo+int(nextU64(r)%w))
+	wrapInt(t, intOf(wordOf(lo)+nextU64(r)%w))
 }
 
 func minRefinedLen(refs Map[string, RefinedType], key string) int {
@@ -505,7 +512,7 @@ func drawInt(r mut rng, t mir.Type, caseIdx int) int {
 	} else if k < 17 {
 		genSmallInt(r, 10000)
 	} else {
-		int(nextU64(r))
+		intOf(nextU64(r))
 	}
 	if t.Kind == mir.KUint && raw < 0 && t.Width == 8 {
 		return int(uint64(0 - raw))
@@ -742,7 +749,7 @@ func inRefinement(t mir.Type, rf facts.Refinement, n int) bool {
 			continue
 		}
 		if t.Kind == mir.KUint && t.Width == 8 {
-			if uint64(n) >= uint64(lo) && uint64(n) <= uint64(hi) {
+			if wordOf(n) >= wordOf(lo) && wordOf(n) <= wordOf(hi) {
 				return true
 			}
 		} else if n >= lo && n <= hi {
@@ -963,7 +970,7 @@ func FormatVal(tab mir.Table, ty int, v interp.V) string {
 	}
 	if k == mir.KUint {
 		if t.Width == 8 {
-			let u = uint64(v.N)
+			let u = wordOf(v.N)
 			return "\(u)"
 		}
 		return strconv.Itoa(v.N)

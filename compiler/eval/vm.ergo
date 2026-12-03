@@ -581,6 +581,14 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	if op == OpConvert {
 		let x = popVMVal(vm)
 		let targetT = resolveFrameType(*prog, *vm, insn.A)
+		if insn.Aux == convChecks && (x.Tag == TagInt || x.Tag == TagUint) && UnderlyingKind(prog.Types, targetT) == KindInt {
+			let msg = convFault(prog.Types, targetT, x)
+			if msg != "" {
+				ReleaseVal(&prog.Arena, x)
+				setVMFault(vm, CtlDefect, msg, insn.File, insn.Node)
+				return
+			}
+		}
 		let (res, err) = ConvertVal(prog.Types, &prog.Arena, targetT, x)
 		ReleaseVal(&prog.Arena, x)
 		if err != "" {

@@ -119,6 +119,10 @@ func (d *Defect) Position() string {
 		if x != nil {
 			return x.At
 		}
+	case *ConversionDefect:
+		if x != nil {
+			return x.At
+		}
 	}
 	return ""
 }

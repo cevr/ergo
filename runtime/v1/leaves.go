@@ -30,3 +30,12 @@ func (r *HostRoot) OSRoot() *os.Root { return r.root }
 // FlushStdout is flushStdout for a leaf: a flush point, such as exec's
 // before a child starts (stdlib.md, io 11).
 func FlushStdout() { flushStdout() }
+
+// StdinPeek is the peek of io's one shared reader of standard input for a
+// leaf (signal's TermPeek, which watches the window's size): it waits on t
+// until the buffer holds more than have bytes, the input ends, or a value
+// comes on resized, and gives a copy of the buffer, whether the input
+// ended, whether the size changed, a read failure, and whether t went on.
+func StdinPeek(t *rt.Task, have int, resized <-chan os.Signal) ([]byte, bool, bool, error, bool) {
+	return stdinReader().peek(t, have, resized)
+}

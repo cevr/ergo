@@ -138,8 +138,8 @@ func TestRuntime199NoWaitBindings(t *testing.T) {
 // seventh fails here, as one that stops waiting does.
 var goRouteHostWaits = map[string]string{
 	"FSLockFile":                   "runtime/v1/host.go:980 -> takeTurn host.go:895: a wall-clock timer up to wait",
-	"ChildProc.ReadLineWithin":     "runtime/v1/process.go:390: a line or a wall-clock timer up to d",
-	"ChildProc.Close":              "runtime/v1/process.go:462 -> stopAndReap process.go:468: the child's reap and its streams' drain",
+	"ChildProc.ReadLineWithin":     "runtime/v1/process/process.go:390: a line or a wall-clock timer up to d",
+	"ChildProc.Close":              "runtime/v1/process/process.go:462 -> stopAndReap process.go:468: the child's reap and its streams' drain",
 	"Running.Detach":               "runtime/v1/exec/exec_pty.go:582 -> detachRunning: the session's hand-over",
 	"Running.WriteStdin":           "runtime/v1/exec/exec_start.go:405 -> forwardInput: the stdin pump's turn",
 	"MemSessions.StartInteractive": "runtime/v1/exec/exec_pty_mem.go:867 -> forwardInput: the stdin pump's turn",

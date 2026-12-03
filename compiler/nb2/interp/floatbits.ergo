@@ -2,13 +2,14 @@
 // as Go's math computes them. In a file of their own: they need Go's math,
 // whose name the interpreter's Ergo math holds in poly.ergo.
 
+import bits
 import go math
 
 // float64Bits is f's IEEE 754 bits, as an int.
-func float64Bits(f float64) int { int(math.Float64bits(f)) }
+func float64Bits(f float64) int { int(bits.Signed64(math.Float64bits(f))) }
 
 // float64FromBits is the float64 of the IEEE 754 bits n.
-func float64FromBits(n int) float64 { math.Float64frombits(uint64(n)) }
+func float64FromBits(n int) float64 { math.Float64frombits(bits.Unsigned64(int64(n))) }
 
 // float32Bits is the bits of f rounded to a float32, as an int.
 func float32Bits(f float64) int { int(math.Float32bits(float32(f))) }

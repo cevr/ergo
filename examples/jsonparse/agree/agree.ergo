@@ -8,6 +8,7 @@
 // TestJSONParseAgreesWithControl (wf10 TP-BUILT) and kill its mutants
 // (testdata/mutants.json, killer examples:jsonparse).
 
+import bits
 import text
 import jsonparse/flat
 import jsonparse/json
@@ -149,7 +150,7 @@ func broken(seed int) string needs rand.Random {
 // into both trees, as the generator built them, and fail where the first
 // byte that is not JSON stands.
 test GeneratedDocumentsReadAsBuilt(seed int) {
-	let bad = with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	let bad = with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		broken(seed)
 	}
 	assert bad == ""

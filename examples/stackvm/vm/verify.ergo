@@ -10,6 +10,7 @@
 // ties the two loops: on every program that Verify accepts, Exec gives
 // Checked's result or Checked's trap, for any fuel.
 
+import bits
 import option
 import rand
 import slices
@@ -608,7 +609,7 @@ law ExecAgreesWithChecked(seed int, fuel int) {
 	let n = if seed < 0 { -(seed + 1) } else { seed }
 	let calls = Called(seed)
 	let mut bent = Called(seed)
-	let mut d = rand.SplitMix(uint64(seed + 5))
+	let mut d = rand.SplitMix(bits.Unsigned64(int64(seed + 5)))
 	bent[d.IntN(bent.Len())] = Program(seed+11, bent.Len())[d.IntN(bent.Len())]
 	for p in [][]Instr{Stacked(seed, 16), Bent(seed, 16), Program(seed, 16), countdown(seed % 8), Joined(n % 2), calls, bent, Down(n % 4), Uneven(n % 2), Short(n)} {
 		if !agrees(p, f) {
@@ -706,7 +707,7 @@ law VerifyAcceptsStacked(seed int) {
 // depth the jump leaves, or forward to the end. Its loops need not end;
 // fuel ends them.
 func Stacked(seed int, size int) []Instr {
-	let mut d = rand.SplitMix(uint64(seed))
+	let mut d = rand.SplitMix(bits.Unsigned64(int64(seed)))
 	let mut out = []Instr{}
 	let mut depths = []int{}
 	let mut depth = 0
@@ -763,7 +764,7 @@ func earlier(depths []int, depth int, from int) int {
 // below the bottom, meets another depth or jumps outside.
 func Bent(seed int, size int) []Instr {
 	let mut p = Stacked(seed, size)
-	let mut d = rand.SplitMix(uint64(seed + 7))
+	let mut d = rand.SplitMix(bits.Unsigned64(int64(seed + 7)))
 	p[d.IntN(size)] = Program(seed+13, size)[d.IntN(size)]
 	p
 }

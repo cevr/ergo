@@ -1,0 +1,53 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// SelfScoreNamesUnboundExternsAndCountsThemAtLink: a build closure whose
+// Main lowers and calls two externs this road binds to nothing (a Go
+// function with no native.externs row, and the generic builtin cap) names
+// both in the build table, counts them in "externs bound 0 of 2", and the
+// partial link walk counts both as missing callees, undefined at link.
+test SelfScoreNamesUnboundExternsAndCountsThemAtLink {
+	let src = strings.Join([]string{
+		"extern go test/rt.Gone func gone(x int) int",
+		"extern go cap func room[T](xs []T) int",
+		"func Main(argc int) int { gone(argc) + room([]int{argc}) }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	assert build.Total == 1 && build.Lowered == 1
+	assert ExternsLine(build) == "self build: externs bound 0 of 2"
+	assert CalleesLine(build) == "self build: refused callees 2, outside the function count 2"
+	let md = FormatByCausePair(build, wide)
+	assert strings.Contains(md, "- p.gone: extern: no native.externs row for test/rt.Gone [lane POLY] (extern, called by 1, outside the function count)")
+	assert strings.Contains(md, "- p.room[int]: extern: no native.externs row for cap [lane POLY] (extern, called by 1, outside the function count)")
+	assert strings.Contains(md, "| extern: no native.externs row for test/rt.Gone | POLY | 1 |")
+	assert !build.Link.Links
+	assert MissingLine(build) == "self build: missing callees 2"
+	assert build.Link.Missing[0].Symbol == "ergo_missing.p.gone" && build.Link.Missing[0].Lane == "POLY"
+	assert build.Link.Missing[1].Symbol == "ergo_missing.p.room[int]"
+	let mut undef = []string{}
+	for x in build.Link.Undefined {
+		undef = undef.Append(x.Lane + " " + x.Symbol)
+	}
+	assert strings.Join(undef, ",") == "POLY ergo_missing.p.gone,POLY ergo_missing.p.room[int]"
+}
+
+// BuiltinWrapperBodyIsItsOwnRow: a refusal inside a function whose doc
+// carries "// ergo:builtin NAME" is the builtin-call unit's row, one
+// cause whatever the body's own refusal says; a plain function's stays.
+test BuiltinWrapperBodyIsItsOwnRow {
+	let p = syntax.Parse("// File embeds.\n//\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\n// Plain is one.\nfunc Plain() int { 1 }\n")
+	let ds = syntax.TopDecls(p)
+	assert isBuiltinWrapper(p, ds[0])
+	assert !isBuiltinWrapper(p, ds[1])
+	let r = Refusal{Func: "embed.File[[]uint8]", Stage: "lower", Node: "untyped", Lane: "CHECKER", Why: "untyped: the checker left the call of an index expression untyped"}
+	let b = builtinBody(true, r)
+	assert b.Lane == "NB2-BUILTIN-CALLS"
+	assert CauseKey(b.Why) == "builtin wrapper body lowered"
+	assert builtinBody(false, r) == r
+}

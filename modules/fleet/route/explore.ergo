@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
 import json
@@ -344,7 +345,7 @@ func rdraw(w rwalk, r rand.PCG) (int, int) {
 func Explore(seed int, p func(v view) bool, end func(w rwalk) bool) objstore.Verdict fails objstore.Unavailable needs owner.Ownership {
 	let clock = time.NewManual(0)
 	with context { time.Clock: clock } {
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let mut w = try walkStart(clock)
 		for s in 0..steps {
 			let (k, i) = rdraw(w, r)
@@ -447,7 +448,7 @@ let names = []string{"Send", "SendIdem", "Route", "Deliver", "Reply", "Answer", 
 func Trace(seed int) []string fails objstore.Unavailable needs owner.Ownership {
 	let clock = time.NewManual(0)
 	with context { time.Clock: clock } {
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let mut w = try walkStart(clock)
 		let mut before = try abstract(w)
 		let mut out = []string{}

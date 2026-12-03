@@ -285,7 +285,7 @@ func sizeNow(_ Host) option.Option[Window] {
 
 // peeked is what hostPeek found in standard input's buffer, not taken.
 extern go github.com/cevr/ergo/runtime/v1.TermPeeked type peeked { Bytes string, End bool, Resized bool }
-extern go github.com/cevr/ergo/runtime/v1.TermPeek func hostPeek(have int) peeked fails io.ReadFailed
+extern go github.com/cevr/ergo/runtime/v1/signal.TermPeek func hostPeek(have int) peeked fails io.ReadFailed
 extern go github.com/cevr/ergo/runtime/v1.TermDrop func hostDrop(n int)
 extern go github.com/cevr/ergo/runtime/v1.TermGetSize func hostSize() Window fails NotTerminal
 

@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cevr/ergo/internal/stage0/build"
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/syntax"
 )
@@ -297,8 +298,8 @@ func irKeyed(files []File) []File {
 		if at < 0 {
 			continue
 		}
-		sum := sha256.Sum256(ir.Data)
-		out[at].Data = slices.Concat(out[at].Data, []byte("\n// "+IRFileName+" sha256 "+hex.EncodeToString(sum[:])+"\n"))
+		// The line build's go build guard reads (build.irKeys).
+		out[at].Data = slices.Concat(out[at].Data, []byte(build.IRKeyLine(ir.Data)))
 	}
 	return out
 }
