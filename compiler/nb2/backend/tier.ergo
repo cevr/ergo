@@ -1,11 +1,14 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/store
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
+import dense
 import option
 import strings
 
@@ -28,12 +31,14 @@ type TierSummary {
 	Links     bool,
 	Bytes     int,
 	Entry     string,
+	Hidden    HiddenSummary,
+	Largest   []FuncSize,
 }
 
 type countedRow { ref Refusal, inBuild bool }
 
 func emptyTier() TierSummary {
-	TierSummary{Checked: false, Counted: []Refusal{}, Globals: []Refusal{}, Whole: []Refusal{}, Sized: false, Undefined: []UndefSymbol{}, Text: 0, Data: 0, Real: false, Links: false, Bytes: 0, Entry: ""}
+	TierSummary{Checked: false, Counted: []Refusal{}, Globals: []Refusal{}, Whole: []Refusal{}, Sized: false, Undefined: []UndefSymbol{}, Text: 0, Data: 0, Real: false, Links: false, Bytes: 0, Entry: "", Hidden: emptyHidden(), Largest: []FuncSize{}}
 }
 
 // probeCountedOne is f's refusal on the counted tier: f alone with its
@@ -87,7 +92,7 @@ func globalsRefusal(p mir.Program) []Refusal {
 // missing symbol (signature from its first caller); a slot nothing
 // reaches is an empty stub. It has no initialisers: fromcheck lowers them
 // only on the whole-program path.
-func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry mir.Func, reach ReachSummary) mir.Program {
+func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry mir.Func, reach ReachSummary) assembled {
 	let n = snap.Funcs.Len()
 	let mut funcs = []mir.Func{}
 	let mut done = []bool{}
@@ -97,6 +102,8 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 	}
 	funcs = funcs.Append(entry)
 	let mut queue = []int{n}
+	let mut reached = Map[string, bool]{}
+	let mut stubbed = []string{}
 	let mut qi = 0
 	for qi < queue.Len() {
 		let caller = funcs[queue[qi]]
@@ -108,6 +115,7 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 			}
 			done[ins.A] = true
 			let key = snap.Funcs[ins.A].Name
+			reached = reached.Put(declKeyOf(key), true)
 			match bodies.Get(key) {
 			case option.Some as b:
 				funcs[ins.A] = b.Value
@@ -120,12 +128,18 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 					let mut st = probeStubFor(snap, caller, ins, recv)
 					st.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: missingSymbol(reach, key)}}.Concat(st.Code)
 					funcs[ins.A] = st
+					stubbed = stubbed.Append(key)
 				}
 			}
 		}
 	}
-	mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: n, Globals: snap.Globals, Inits: []int{}}
+	assembled{prog: mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: n, Globals: snap.Globals, Inits: []int{}}, reached: reached, stubbed: stubbed}
 }
+
+// assembled is an assembled closure: its program, the declaration keys
+// it reaches, and the slot keys it stubs (each a refused function whose
+// body, and so whose callees, the program lacks).
+type assembled { prog mir.Program, reached Map[string, bool], stubbed []string }
 
 // wholeTier measures the build closure as one program on the counted
 // tier. The real program (fromcheck.Program: entry and initialisers) is
@@ -134,7 +148,7 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 // and the counted emitter run over it: a refusal is one row, else its
 // object gives the undefined symbols and the sizes; a real program with
 // no refusal, no undefined symbol and no unbound extern is linked.
-func wholeTier(p load.Program, root string, externsText string, snap mut mir.Program, bodies Map[string, mir.Func], before int, reach ReachSummary, globals []Refusal, counted []Refusal) TierSummary {
+func wholeTier(p load.Program, root string, externsText string, snap mut mir.Program, bodies Map[string, mir.Func], before int, reach ReachSummary, globals []Refusal, counted []Refusal, decls Map[string, hiddenDecl]) TierSummary {
 	let mut t = TierSummary{..emptyTier(), Checked: true, Counted: counted, Globals: globals}
 	let at = loadedIndex(p, root)
 	let entryName = if at >= 0 { entryFuncName(p.Loaded[at]) } else { "" }
@@ -162,7 +176,9 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 		let ek = root + "#\(entryIndex(p.Loaded[at], entryName))"
 		match bodies.Get(ek) {
 		case option.Some as e:
-			prog = assembleClosure(snap, bodies, e.Value, reach)
+			let a = assembleClosure(snap, bodies, e.Value, reach)
+			prog = a.prog
+			t.Hidden = hiddenBehind(p, decls, a.reached, a.stubbed)
 		case option.None:
 			return t
 		}
@@ -190,6 +206,7 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 	}
 	t.Undefined = sortUndefs(undefs)
 	let (text, data) = objectSizes(obj)
+	t.Largest = largestFuncs(obj, inserted)
 	t.Sized = true
 	t.Text = text
 	t.Data = data
@@ -254,7 +271,10 @@ func undefinedCount(s Scoreboard) int {
 // Headline is the first line of every self score: the distance to a
 // linked counted self-build.
 func Headline(s Scoreboard) string {
-	"to link: \(RefusalRows(s).Len()) refusals, \(undefinedCount(s)) undefined symbols, \(s.Reach.ExternsTotal - s.Reach.ExternsBound) externs unbound (counted tier)"
+	let h = s.Tier.Hidden
+	let n = h.Unbound.Len() + h.Refused.Len()
+	let u = if n > 0 { "\(undefinedCount(s)) undefined symbols needed today (lower bound: \(n) more behind \(h.Behind) refused functions)" } else { "\(undefinedCount(s)) undefined symbols" }
+	"to link: \(RefusalRows(s).Len()) refusals, " + u + ", \(s.Reach.ExternsTotal - s.Reach.ExternsBound) externs unbound (counted tier)"
 }
 
 // CountedLine counts the functions the counted tier refuses that the
@@ -303,4 +323,317 @@ func writeRows(out mut strings.Builder, s Scoreboard) {
 	for r in rows {
 		out.WriteString("- \(r.Stage): " + FormatRefusal(r) + "\n")
 	}
+}
+
+// HiddenSummary is what the refused functions of the assembled whole
+// program reach that the program does not: a refused function has no
+// body there, so its callees are never walked. It walks the checker's
+// call facts (calls and generic calls, by the enclosing function of each
+// typed call node) from each refused function, through every callee the
+// program lacks: Unbound and Refused are the symbols that would be
+// undefined once those bodies lower, Bound and Bodies the rest.
+type HiddenSummary {
+	Checked bool,
+	Behind  int,
+	Refused []string,
+	Unbound []string,
+	Bound   int,
+	Bodies  int,
+}
+
+func emptyHidden() HiddenSummary {
+	HiddenSummary{Checked: false, Behind: 0, Refused: []string{}, Unbound: []string{}, Bound: 0, Bodies: 0}
+}
+
+// hiddenDecl is one declaration for the hidden walk: its display name,
+// whether this road lowers it (an extern: binds it), whether an extern.
+type hiddenDecl { name string, lowered bool, isExt bool }
+
+func hiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl] {
+	let mut m = Map[string, hiddenDecl]{}
+	for oi, o in outcomes {
+		let md = metas[oi]
+		if !(md.IsFunc || md.IsExtern) {
+			continue
+		}
+		m = m.Put(md.Pkg+"#\(md.Fi)", hiddenDecl{name: md.Pkg + "." + md.Name, lowered: md.IsGeneric || o.Lowered, isExt: md.IsExtern})
+	}
+	m
+}
+
+// declKeyOf is the declaration key (PATH#INDEX) of a slot key, its type
+// arguments dropped.
+func declKeyOf(key string) string {
+	let at = strings.Index(key, "[")
+	if at < 0 { key } else { key[0:at] }
+}
+
+func hiddenBehind(p load.Program, decls Map[string, hiddenDecl], reached Map[string, bool], stubbed []string) HiddenSummary {
+	let mut h = HiddenSummary{..emptyHidden(), Checked: true}
+	let mut seen = Map[string, bool]{}
+	let mut queue = []string{}
+	for s in stubbed {
+		let k = declKeyOf(s)
+		if seen.Get(k) == option.None {
+			seen = seen.Put(k, true)
+			queue = queue.Append(k)
+		}
+	}
+	h.Behind = stubbed.Len()
+	let mut cache = Map[int, Map[int, []string]]{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let key = queue[qi]
+		qi = qi + 1
+		let hash = strings.LastIndex(key, "#")
+		if hash < 0 {
+			continue
+		}
+		let at = loadedIndex(p, key[0:hash])
+		let fi = digitsOf(key[hash+1 : key.Len()])
+		if at < 0 || fi < 0 {
+			continue
+		}
+		if cache.Get(at) == option.None {
+			cache = cache.Put(at, callsOf(p, at))
+		}
+		let calls = match cache.Get(at) {
+		case option.Some as c:
+			lookupCalls(c.Value, fi)
+		case option.None:
+			[]string{}
+		}
+		for ck in calls {
+			if seen.Get(ck) != option.None || reached.Get(ck) != option.None {
+				continue
+			}
+			seen = seen.Put(ck, true)
+			match decls.Get(ck) {
+			case option.Some as hd:
+				if hd.Value.isExt {
+					if hd.Value.lowered {
+						h.Bound = h.Bound + 1
+					} else {
+						h.Unbound = h.Unbound.Append(hd.Value.name)
+					}
+					continue
+				}
+				if hd.Value.lowered {
+					h.Bodies = h.Bodies + 1
+				} else {
+					h.Refused = h.Refused.Append(hd.Value.name)
+				}
+			case option.None:
+				h.Bodies = h.Bodies + 1
+			}
+			queue = queue.Append(ck)
+		}
+	}
+	h
+}
+
+func lookupCalls(m Map[int, []string], fi int) []string {
+	match m.Get(fi) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		[]string{}
+	}
+}
+
+// callsOf is each function's callees in the package at p.Loaded[at], by
+// the checker's call facts: a call's enclosing function is its typed
+// node's; a generic call's is its instance row's.
+func callsOf(p load.Program, at int) Map[int, []string] {
+	let d = load.TypeAt(p, at)
+	let mut fnOf = dense.NewSide[store.PNode, int](0)
+	for e in d.T.Entries {
+		if e.Fn >= 0 {
+			dense.SideSet(&fnOf, e.At, e.Fn+1)
+		}
+	}
+	let mut out = Map[int, []string]{}
+	for c in d.T.Calls {
+		let caller = dense.SideOf(fnOf, c.Call) - 1
+		let key = calleeKey(p, d, at, c.Callee)
+		if caller >= 0 && key != "" {
+			out = out.Put(caller, lookupCalls(out, caller).Append(key))
+		}
+	}
+	for c in d.T.Insts {
+		let key = calleeKey(p, d, at, c.Callee)
+		if c.Fn >= 0 && key != "" {
+			out = out.Put(c.Fn, lookupCalls(out, c.Fn).Append(key))
+		}
+	}
+	out
+}
+
+func calleeKey(p load.Program, d load.Typed, at int, f expr.Fn) string {
+	let dep = expr.DepOf(f)
+	let path = if dep < 0 { p.Loaded[at].Path } else if dep < d.K.Deps.Len() { d.K.Deps[dep].Path } else { "" }
+	let ci = loadedIndex(p, path)
+	if ci < 0 {
+		return ""
+	}
+	let k = p.Loaded[ci].K
+	let fi = expr.FnAt(k, bind.PNodeOf(k.Ps, f.File, f.Name))
+	if fi < 0 { "" } else { path + "#\(fi)" }
+}
+
+// FuncSize is one function of the whole-program counted object: its
+// symbol, text bytes, MIR instructions and locals (after rc.Insert), the
+// frame its prologue reserves (sub rsp, imm32), its relocations (calls and
+// address loads) and its three most frequent MIR opcodes.
+type FuncSize { Name string, Bytes int, Ins int, Locals int, Frame int, Relocs int, Ops string }
+
+// largestFuncs is the ten largest functions of obj by text bytes, then
+// the ten largest by frame.
+func largestFuncs(obj []byte, p mir.Program) []FuncSize {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return []FuncSize{}
+	}
+	let mut all = []FuncSize{}
+	for si, name in d.SymNames {
+		let size = int(d.SymSizes[si])
+		let sec = int(d.SymShndx[si])
+		if size == 0 || !strings.HasPrefix(name, "nb2.") || sec <= 0 || sec >= d.SecOffsets.Len() {
+			continue
+		}
+		let parts = strings.Split(name, ".")
+		let fi = digitsOf(parts[1])
+		let start = int(d.SecOffsets[sec]) + int(d.SymValues[si])
+		if start+size > obj.Len() {
+			continue
+		}
+		let code = obj[start : start+size]
+		let mut frame = 0
+		for j in 0..(if code.Len()-7 < 16 { code.Len() - 7 } else { 16 }) {
+			if code[j] == byte(0x48) && code[j+1] == byte(0x81) && code[j+2] == byte(0xEC) {
+				frame = int(code[j+3]) + int(code[j+4])*256 + int(code[j+5])*65536 + int(code[j+6])*16777216
+				break
+			}
+		}
+		let mut relocs = 0
+		for ri, off in d.RelocOffs {
+			if int(d.RelocSecIdx[ri]) == sec+1 || true {
+				if int(off) >= int(d.SymValues[si]) && int(off) < int(d.SymValues[si])+size {
+					relocs = relocs + 1
+				}
+			}
+		}
+		let f = if fi >= 0 && fi < p.Funcs.Len() { option.Some{p.Funcs[fi]} } else { option.None }
+		all = all.Append(match f {
+		case option.Some as g:
+			FuncSize{Name: name, Bytes: size, Ins: g.Value.Code.Len(), Locals: g.Value.Locals.Len(), Frame: frame, Relocs: relocs, Ops: topOps(g.Value)}
+		case option.None:
+			FuncSize{Name: name, Bytes: size, Ins: 0, Locals: 0, Frame: frame, Relocs: relocs, Ops: ""}
+		})
+	}
+	let mut byText = []FuncSize{}
+	let mut byFrame = []FuncSize{}
+	for f in all {
+		byText = keepTop(byText, f, false)
+		byFrame = keepTop(byFrame, f, true)
+	}
+	byText.Concat(byFrame)
+}
+
+func topOps(f mir.Func) string {
+	let mut counts = Map[int, int]{}
+	for ins in f.Code {
+		counts = counts.Put(int(ins.Op), lookupInt(counts, int(ins.Op))+1)
+	}
+	let mut rows = []string{}
+	for _ in 0..3 {
+		let mut best = -1
+		let mut bestN = 0
+		for op, n in counts {
+			if n > bestN || (n == bestN && op < best) {
+				best = op
+				bestN = n
+			}
+		}
+		if best < 0 {
+			break
+		}
+		rows = rows.Append("op\(best)x\(bestN)")
+		counts = counts.Delete(best)
+	}
+	strings.Join(rows, " ")
+}
+
+func lookupInt(m Map[int, int], k int) int {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+func writeLargest(out mut strings.Builder, s Scoreboard) {
+	let l = s.Tier.Largest
+	if l.Len() == 0 {
+		return
+	}
+	let half = l.Len() / 2
+	out.WriteString("\n## Whole-program counted object: largest functions by text (top \(half)), then by frame (top \(half))\n\n| function | text bytes | MIR ins | locals | frame bytes | relocs | top MIR ops |\n|---|---|---|---|---|---|---|\n")
+	for i, f in l {
+		if i == half {
+			out.WriteString("| (by frame) | | | | | | |\n")
+		}
+		out.WriteString("| \(f.Name) | \(f.Bytes) | \(f.Ins) | \(f.Locals) | \(f.Frame) | \(f.Relocs) | \(f.Ops) |\n")
+	}
+}
+
+func writeHidden(out mut strings.Builder, h HiddenSummary) {
+	if !h.Checked {
+		return
+	}
+	out.WriteString("\n## Behind the \(h.Behind) refused functions of the whole program (checker call facts; lower bound on U)\n\n")
+	out.WriteString("- reached only through them: \(h.Unbound.Len()) unbound externs, \(h.Refused.Len()) refused functions, \(h.Bound) bound externs, \(h.Bodies) lowered functions\n")
+	for n in h.Unbound {
+		out.WriteString("- unbound extern: \(n)\n")
+	}
+	for n in h.Refused {
+		out.WriteString("- refused function: \(n)\n")
+	}
+}
+
+// keepTop is top (at most ten, largest first) with f in its place, by
+// frame or by text bytes.
+func keepTop(top []FuncSize, f FuncSize, byFrame bool) []FuncSize {
+	let v = if byFrame { f.Frame } else { f.Bytes }
+	let mut out = []FuncSize{}
+	let mut placed = false
+	for g in top {
+		let w = if byFrame { g.Frame } else { g.Bytes }
+		if !placed && v > w {
+			out = out.Append(f)
+			placed = true
+		}
+		out = out.Append(g)
+	}
+	if !placed {
+		out = out.Append(f)
+	}
+	if out.Len() > 10 { out[0:10] } else { out }
+}
+
+// digitsOf is the decimal s, or -1 when s is empty or not all digits.
+func digitsOf(s string) int {
+	if s.Len() == 0 {
+		return -1
+	}
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(48) || c > byte(57) {
+			return -1
+		}
+		n = n*10 + int(c-byte(48))
+	}
+	n
 }

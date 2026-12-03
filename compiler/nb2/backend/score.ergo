@@ -555,7 +555,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					bodies = bodies.Put(key, f)
 				}
 			}
-			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted)}
+			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, hiddenDecls(metas, outcomes))}
 			return (build, Scoreboard{..wide, Tier: wideTier})
 		}
 		build = Scoreboard{..build, Tier: wideTier}
@@ -1360,6 +1360,8 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 		writeStageTable(&out, "Build-closure whole program (entry/inits first refusal only; counted whole-program emission)", "whole", build.Tier.Whole.Len(), tierCauses)
 		writeUndefinedTable(&out, "Whole-program counted object undefined symbols", LinkSummary{..build.Link, Undefined: build.Tier.Undefined, LinkError: ""})
 		writeRows(&out, build)
+		writeHidden(&out, build.Tier.Hidden)
+		writeLargest(&out, build)
 	}
 	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
 	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
