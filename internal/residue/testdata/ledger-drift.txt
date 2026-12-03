@@ -59,8 +59,6 @@ row	compiler/ir	ir-read-escape-dropped	killer	-
 row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
 row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
 row	compiler/objfmt	objfmt-link-section-copied-twice	killer	-
-row	examples/domain-search	fd2-route-available-dropped	from	ded5c6776e
-row	examples/gallery	fk9g1-click-is-emit	from	ccc48c4fa8
 row	hosts/opentui	OTUL-feed-records-len-plus-one	from	1b2e89518d
 row	hosts/opentui	OTUL-read-output-len-plus-one	from	1b2e89518d
 row	hosts/opentui	OTUL-resolved-chars-len-plus-one	from	1b2e89518d
