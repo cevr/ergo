@@ -30,6 +30,37 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "6"
+    ],
+    "dry-7": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "7"
+    ],
+    "dry-8": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "8"
+    ],
+    "dry-9": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "9"
+    ],
+    "dry-10": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "10"
+    ],
+    "dry-12": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "12"
+    ],
+    "dry-13": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "--tools",
+      "13"
     ]
   },
   "mutants": [
@@ -59,8 +90,8 @@
       "name": "land-derived-set-short",
       "origin": "wf10 HOST-SCRIPTS (gap 1: the pre-check knew three derived files)",
       "file": "scripts/land/land.sh",
-      "from": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;\n",
-      "to": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go) return 0 ;;\n",
+      "from": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
+      "to": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
       "rule": "One derived set, all six entries, for the pre-check and the merge: a conflict only in them holds no head.",
       "killers": [
         "command:dry-5"
@@ -81,8 +112,8 @@
       "name": "land-restart-dirty-lane",
       "origin": "wf10 HOST-SCRIPTS",
       "file": "scripts/land/land.sh",
-      "from": "    clean_lane\n    lease_begin \"$attempt\"",
-      "to": "    lease_begin \"$attempt\"",
+      "from": "    clean_lane\n    out=$(lease_begin \"$attempt\")",
+      "to": "    out=$(lease_begin \"$attempt\")",
       "rule": "A restart starts from a clean batch lane: what a killed tool left is never landed.",
       "killers": [
         "command:dry-4"
@@ -119,6 +150,172 @@
       "rule": "Deep verification never delays a landing: the lander ends while its hook still runs.",
       "killers": [
         "command:dry-6"
+      ],
+      "hangs": "The mutated lander waits on its hook, and dry case 6's hook ends only once the case has seen the landing end: the landing never ends, which is the rule broken."
+    },
+    {
+      "name": "land-prebuilt-not-derived",
+      "origin": "wf10 HOST-SCRIPTS r2 (three runtime-C heads queued behind one another for the prebuilt file)",
+      "file": "scripts/land/land.sh",
+      "from": "      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
+      "to": "      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;\n",
+      "rule": "The prebuilt runtime is derived: a conflict in it alone holds no head.",
+      "killers": [
+        "command:dry-7"
+      ]
+    },
+    {
+      "name": "land-prebuilt-never-made",
+      "origin": "wf10 HOST-SCRIPTS r2 (the lander only checked the prebuilt runtime)",
+      "file": "scripts/land/land.sh",
+      "from": "  mark merged\n  prebuilt_make\n",
+      "to": "  mark merged\n",
+      "rule": "When the prebuilt runtime's inputs changed, the landing makes it again and checks it.",
+      "killers": [
+        "command:dry-7"
+      ]
+    },
+    {
+      "name": "land-prebuilt-always",
+      "origin": "wf10 HOST-SCRIPTS r2 (slower is a bug)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -z \"$ch\" ]; then\n    echo \"-- the prebuilt runtime: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "A landing whose heads change no input of the prebuilt runtime does not make it.",
+      "killers": [
+        "command:dry-7"
+      ]
+    },
+    {
+      "name": "land-prebuilt-check-silent",
+      "origin": "wf10 HOST-SCRIPTS r2 (the old box cannot generate)",
+      "file": "scripts/land/land.sh",
+      "from": "    failed 1\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
+      "to": "    return 0\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
+      "rule": "A host that cannot generate (LAND_PREBUILT=check) fails a landing whose prebuilt inputs changed, with a line saying so; it never skips silently.",
+      "killers": [
+        "command:dry-7"
+      ]
+    },
+    {
+      "name": "land-lease-fixed-hour",
+      "origin": "wf10 HOST-SCRIPTS r2 (Landing 440: 98 minutes on the 3600 s default, landing-end NoLease)",
+      "file": "scripts/land/land.sh",
+      "from": "  LEASE_SECONDS=${LAND_LEASE_SECONDS:-}\n",
+      "to": "  LEASE_SECONDS=${LAND_LEASE_SECONDS:-3600}\n",
+      "rule": "The default lease covers the longest landing its lines' timeouts allow.",
+      "killers": [
+        "command:dry-8"
+      ]
+    },
+    {
+      "name": "land-ledger-behind-done-ok",
+      "origin": "wf10 HOST-SCRIPTS r2 (Landing 440 printed DONE OK with the ledger at the old main; 441 was refused StaleHead)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -z \"$why\" ]; then\n",
+      "to": "  if true; then\n",
+      "rule": "A landing-end that leaves the ledger's head behind ends DONE OK (LEDGER NOT MOVED: ...), exits non-zero and names the observe command.",
+      "killers": [
+        "command:dry-8"
+      ]
+    },
+    {
+      "name": "land-observe-noop",
+      "origin": "wf10 HOST-SCRIPTS r2 (the pair typed by hand after 440)",
+      "file": "scripts/land/land.sh",
+      "from": "  out=$(\"$ORCH\" landing-end --store \"$STORE\" --json --actor \"$ACTOR\" --command-id \"oe-g$G-$NEW\" \\\n    --repo \"$REPO\" --run \"$RUN\" --new-head \"$NEW\") || fail \"landing-end refused: $out\"\n",
+      "to": "",
+      "rule": "land.sh observe moves the ledger's head to the landing already on origin's main.",
+      "killers": [
+        "command:dry-8"
+      ]
+    },
+    {
+      "name": "land-stale-says-nothing",
+      "origin": "wf10 HOST-SCRIPTS r2 (441's first start refused StaleHead)",
+      "file": "scripts/land/land.sh",
+      "from": "fail \"landing-begin refused: $out$(stale_said \"$out\")\"; }",
+      "to": "fail \"landing-begin refused: $out\"; }",
+      "rule": "A start refused StaleHead prints the ledger's, the hub's and origin's heads and the observe command.",
+      "killers": [
+        "command:dry-8"
+      ]
+    },
+    {
+      "name": "land-cheap-last",
+      "origin": "wf10 HOST-SCRIPTS r2 (Landing 441 failed at minute 73 on a 21-second check)",
+      "file": "scripts/land/land.sh",
+      "from": "  lander_cheap && caller_lines && lander_agree\n",
+      "to": "  caller_lines && lander_cheap && lander_agree\n",
+      "rule": "The lander's cheap checks run before the heads' lines; nb2agree runs last.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-agree-first",
+      "origin": "wf10 HOST-SCRIPTS r2 (nb2agree is the longest check)",
+      "file": "scripts/land/land.sh",
+      "from": "  lander_cheap && caller_lines && lander_agree\n",
+      "to": "  lander_cheap && lander_agree && caller_lines\n",
+      "rule": "nb2agree runs after the heads' lines.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-first-failure-hides",
+      "origin": "wf10 HOST-SCRIPTS r2 (one failure never hides the checks after it)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$VERIFY_STOP\" != 1 ]\n}",
+      "to": "  return 1\n}",
+      "rule": "After a failed line the remaining lines still run.",
+      "killers": [
+        "command:dry-10"
+      ]
+    },
+    {
+      "name": "land-failures-unnamed",
+      "origin": "wf10 HOST-SCRIPTS r2 (one failure never hides the checks after it)",
+      "file": "scripts/land/land.sh",
+      "from": "  printf '%s' \"$FAILS\"\n",
+      "to": "",
+      "rule": "The end names every failed line.",
+      "killers": [
+        "command:dry-10"
+      ]
+    },
+    {
+      "name": "land-verify-stop-ignored",
+      "origin": "wf10 HOST-SCRIPTS r2 (LAND_VERIFY_STOP=1 keeps the old behaviour)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$VERIFY_STOP\" != 1 ]\n}",
+      "to": "  true\n}",
+      "rule": "LAND_VERIFY_STOP=1 stops the Light verify at its first failed line.",
+      "killers": [
+        "command:dry-10"
+      ]
+    },
+    {
+      "name": "land-hold-no-fix",
+      "origin": "wf10 HOST-SCRIPTS r2 (442's first start held on a hub branch fetched to FETCH_HEAD only)",
+      "file": "scripts/land/land.sh",
+      "from": "      fix=$(lane_fix \"$b\" \"$h\" \"$tip\") && reason=\"$reason; fix: $fix\"\n",
+      "to": "",
+      "rule": "A head held because the hub's branch is behind gets the fetch from its lane that fixes it.",
+      "killers": [
+        "command:dry-12"
+      ]
+    },
+    {
+      "name": "land-prebuilt-in-hub",
+      "origin": "wf10 HOST-SCRIPTS r2 (orchestrator: the generator run in the hub's checkout instead of the candidate)",
+      "file": "scripts/land/land.sh",
+      "from": "  tool go run ./scripts/nativert-prebuilt\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "to": "  tool sh -c \"cd '$HUB' && go run ./scripts/nativert-prebuilt\"\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
+      "killers": [
+        "command:dry-13"
       ]
     }
   ]

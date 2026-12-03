@@ -723,15 +723,17 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	e.CompareImm(t, 0)
 	e.JumpIf(objfmt.CondEq, emptyB)
 	if c.rcMode {
-		// touched for SEQ-LINEAR: a unique left operand whose capacity holds
-		// b appends in place; the result shares a's block, so it takes a
+		// touched for SEQ-LINEAR: a unique left operand whose block has room
+		// for b (ergo_slice_room: a sub-slice's block may hold less than its
+		// cap) appends in place; the result shares a's block, so it takes a
 		// reference of its own (a is borrowed and keeps its one).
 		let shared = e.Label()
 		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
 		e.CompareImm(c.regs.rets[0], 0)
 		e.JumpIf(objfmt.CondEq, shared)
+		try callC(c, e, rtSym(c, "ergo_slice_room"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 16, Width: 8, Signed: true}, ArgK{K: et.Size}}, NoResult)
 		let t1 = scratch(*c, 1)
-		loadTo(*c, e, t, a, 16, 8, true)
+		e.Move(t, c.regs.rets[0])
 		loadTo(*c, e, t1, a, 8, 8, true)
 		e.Arith(objfmt.ArithSub, t, t1)
 		loadTo(*c, e, t1, b, 8, 8, true)

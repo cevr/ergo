@@ -489,7 +489,7 @@ func registerProcess(t nativeTables) {
 	})
 	write := func(appendTo bool, exact bool) func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-			given, text := args[0].(string), args[1].(string)
+			given, text := args[1].(string), args[2].(string)
 			p := h.abs(given)
 			if ab := parentDir(h, fn, fr, at, given, p); ab != nil {
 				return nil, ab
@@ -506,7 +506,7 @@ func registerProcess(t nativeTables) {
 				h.files[p] = f
 			}
 			if exact {
-				f.perm = int(args[2].(int64)) & 0o777
+				f.perm = int(args[3].(int64)) & 0o777
 			}
 			if appendTo {
 				f.data += text
@@ -516,18 +516,18 @@ func registerProcess(t nativeTables) {
 			return unit{}, nil
 		}
 	}
-	t.reads["fs.hostWriteFile"] = "string string"
+	t.reads["fs.hostWriteFile"] = "*record string string"
 	hostNative(t, "fs.hostWriteFile", write(false, false))
-	t.reads["fs.hostWriteFileMode"] = "string string int64"
+	t.reads["fs.hostWriteFileMode"] = "*record string string int64"
 	hostNative(t, "fs.hostWriteFileMode", write(false, true))
-	t.reads["fs.hostAppendFile"] = "string string"
+	t.reads["fs.hostAppendFile"] = "*record string string"
 	hostNative(t, "fs.hostAppendFile", write(true, false))
 	mkdir := func(exact bool) func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-			given := args[0].(string)
+			given := args[1].(string)
 			perm := 0o755
 			if exact {
-				perm = int(args[1].(int64)) & 0o777
+				perm = int(args[2].(int64)) & 0o777
 			}
 			var missing []string
 			for d := h.abs(given); ; d = path.Dir(d) {
@@ -545,23 +545,23 @@ func registerProcess(t nativeTables) {
 			return unit{}, nil
 		}
 	}
-	t.reads["fs.hostMkdirAll"] = "string"
+	t.reads["fs.hostMkdirAll"] = "*record string"
 	hostNative(t, "fs.hostMkdirAll", mkdir(false))
-	t.reads["fs.hostMkdirAllMode"] = "string int64"
+	t.reads["fs.hostMkdirAllMode"] = "*record string int64"
 	hostNative(t, "fs.hostMkdirAllMode", mkdir(true))
-	t.reads["fs.hostChmod"] = "string int64"
+	t.reads["fs.hostChmod"] = "*record string int64"
 	hostNative(t, "fs.hostChmod", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		given := args[0].(string)
+		given := args[1].(string)
 		f := h.files[h.abs(given)]
 		if f == nil {
 			return nil, fail(fn, fr, at, "NotFound", given, "")
 		}
-		f.perm = int(args[1].(int64)) & 0o777
+		f.perm = int(args[2].(int64)) & 0o777
 		return unit{}, nil
 	})
-	t.reads["fs.hostRemove"] = "string"
+	t.reads["fs.hostRemove"] = "*record string"
 	hostNative(t, "fs.hostRemove", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		given := args[0].(string)
+		given := args[1].(string)
 		p := h.abs(given)
 		f := h.files[p]
 		switch {
@@ -575,9 +575,9 @@ func registerProcess(t nativeTables) {
 		delete(h.files, p)
 		return unit{}, nil
 	})
-	t.reads["fs.hostRename"] = "string string"
+	t.reads["fs.hostRename"] = "*record string string"
 	hostNative(t, "fs.hostRename", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		from, to := args[0].(string), args[1].(string)
+		from, to := args[1].(string), args[2].(string)
 		pf, pt := h.abs(from), h.abs(to)
 		f := h.files[pf]
 		if f == nil {
@@ -613,9 +613,9 @@ func registerProcess(t nativeTables) {
 		run := natives[name]
 		natives[name] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 			if h := in.host; h != nil {
-				paths := args[:1] // a rename's two paths
+				paths := args[1:2] // after the Host; a rename's two paths
 				if name == "fs.hostRename" {
-					paths = args[:2]
+					paths = args[1:3]
 				}
 				for _, p := range paths {
 					if h.linked(h.abs(p.(string))) {
