@@ -9,9 +9,9 @@
 #   2. check of a one-file package (examples/native-hello/hello);
 #   3. build hello, bytes equal;
 #   4. check compiler/syntax;
-#   5. build itself: the oracle builds ./cmd/ergo-nb2 into stage 1, and
-#      stage 1 builds stage 2, equal to stage 1;
-#   6. stage 2 builds stage 3, bytes equal to stage 2.
+#   5. build itself: the oracle and the native each build ./cmd/ergo-nb2
+#      (stage 1 and stage 2), compared as every rung is;
+#   6. stage 2 (the native's build) builds stage 3, bytes equal to stage 2.
 # NATIVE defaults to stage 1.
 #
 # While stage 1 does not link, rungs 1 to 4 run the oracle twice. Such a row
@@ -143,32 +143,19 @@ rung check-one-file "$root/examples/native-hello" check ./hello
 rung build-hello "$root/examples/native-hello" build -o @BIN@ ./hello
 rung check-syntax "$root/compiler" check ./syntax
 
+rung build-itself "$root/compiler" build -o @BIN@ ./cmd/ergo-nb2
 if [ -z "$native" ]; then
-	verdict build-itself no "$note"
 	verdict stage3 no "$note"
+elif [ -f "$out/build-itself.native.bin" ]; then
+	if bounded stage3 "$root/compiler" "$out/build-itself.native.bin" build -o "$out/stage3" ./cmd/ergo-nb2 && cmp -s "$out/build-itself.native.bin" "$out/stage3"; then
+		verdict stage3 yes ""
+	else
+		verdict stage3 no "stage 3 differs from stage 2 or was not built"
+		status=1
+	fi
 else
-	if bounded stage2 "$root/compiler" "$native" build -o "$out/stage2" ./cmd/ergo-nb2; then
-		if [ -f "$out/stage1" ] && cmp -s "$out/stage1" "$out/stage2"; then
-			verdict build-itself yes ""
-		else
-			verdict build-itself no "stage 2 differs from stage 1"
-			status=1
-		fi
-	else
-		verdict build-itself no "stage 2 refused: $(head -1 "$out/stage2.stderr")"
-		status=1
-	fi
-	if [ -f "$out/stage2" ] && bounded stage3 "$root/compiler" "$out/stage2" build -o "$out/stage3" ./cmd/ergo-nb2; then
-		if cmp -s "$out/stage2" "$out/stage3"; then
-			verdict stage3 yes ""
-		else
-			verdict stage3 no "stage 3 differs from stage 2"
-			status=1
-		fi
-	else
-		verdict stage3 no "stage 3 not built"
-		status=1
-	fi
+	verdict stage3 no "stage 2 not built"
+	status=1
 fi
 echo "ladder: $equal of 6 rungs equal; first not equal: ${first:-none}"
 exit $status
