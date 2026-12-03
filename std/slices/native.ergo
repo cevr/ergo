@@ -171,12 +171,10 @@ law SortedStringsAgree(ss []string) {
 func clipBody[E](s own []E) []E { s.Slice(0, s.Len()) }
 
 // growBody is Go's slices.Grow, which the Go builder emits: s with room
-// for n more elements; a negative n is a defect, as Go's panics.
+// for n more elements; a negative n is a defect, as Go's panics (the
+// conversion of n to uint).
 func growBody[E](s own []E, n int) []E {
-	if n < 0 {
-		Unreachable("cannot be negative")
-	}
-	let mut out = MakeSlice[E](s.Len() + n)
+	let mut out = MakeSlice[E](s.Len() + int(uint(n)))
 	for x in s {
 		out = out.Append(x)
 	}
@@ -215,12 +213,10 @@ func concatBody[E](xs []E, ys []E) []E {
 }
 
 // repeatBody is the prelude's Repeat: xs n times over in a new array; a
-// negative n is a defect, as Go's slices.Repeat panics.
+// negative n is a defect, as Go's slices.Repeat panics (the conversion of
+// n to uint).
 func repeatBody[E](xs []E, n int) []E {
-	if n < 0 {
-		Unreachable("cannot be negative")
-	}
-	let mut out = MakeSlice[E](xs.Len() * n)
+	let mut out = MakeSlice[E](xs.Len() * int(uint(n)))
 	for _ in 0..n {
 		for x in xs {
 			out = out.Append(x)
