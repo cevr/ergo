@@ -31,7 +31,9 @@ func ready(xs []int) int {
 		case queue.Closed:
 			return -2
 		}
-		sum = sum*31 + e.V + e.At
+		// The pop order is the jobs' finishing order, which Go's scheduler
+		// picks: the sum weighs each result by its slot, not by its order.
+		sum = sum + (e.V+e.At)*(e.At+1)
 	}
 	crew.Wait() catch {
 	case queue.Closed:
@@ -103,7 +105,8 @@ func single(k int) int {
 func Main(argc int) int {
 	let xs = []int{argc + 1, 4, 6, argc + 8}
 	let r = ready(xs)
-	let f = failing([]int{2, 4, argc + 4, 8, 10})
+	// Only the last job fails, so every Go starts before the Set closes.
+	let f = failing([]int{2, 4, 6, 8, argc + 8})
 	let m = mapped([]int{2, 4, 6}) + mapped([]int{2, 3, 4})
 	((r%100000)*7+f)*13 + m + single(argc) + single(argc+5)
 }

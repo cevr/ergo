@@ -58,25 +58,15 @@ test NativeLinkedRCAgreesAndLeaksZeroOn100Seeds {
 		let leakP = mir.Program{
 			Types: mir.NewTable(),
 			Funcs: []mir.Func{mir.Func{
-				Name:   "fuzz.leak_check",
-				Params: 1,
-				Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt},
-				Result: mir.TInt,
-				Fails:  []int{},
-				Code:   []mir.Ins{
+				..mir.NewFunc("fuzz.leak_check", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+				Code: []mir.Ins{
 					mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 					mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 					mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: int(mir.BAdd), K: 0, F: 0.0, Xs: []int{}, S: ""},
 					mir.Ins{Op: mir.OLen, D: 4, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 					mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 				},
-				Labels:      0,
-				MutArgs:     []bool{false},
-				SSA:         false,
-				LabelParams: [][]int{},
-				EdgeA:       [][]int{},
-				EdgeB:       [][]int{},
-				Outs:        [][]int{},
+				MutArgs: []bool{false},
 			}},
 			Strs:    []string{"leak-", "probe"},
 			Entry:   0,

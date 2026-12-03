@@ -85,9 +85,9 @@ func closureCheckSource() func() {
 
 // SSA calls a local function value of clone directly, so the construction
 // is a site the manifest must list.
-func cloneValue(c *checker, p *syntax.Ident) syntax.Node {
+func ctlCloneValue(c *checker, p *syntax.Ident) syntax.Node {
 	f := clone[syntax.Ident, *syntax.Ident]
-	return f(c, p) // want `construction site cloneValue makes a Ident and is not in the manifest`
+	return f(c, p) // want `construction site ctlCloneValue makes a Ident and is not in the manifest`
 }
 
 var cloneIdent func(*checker, *syntax.Ident) *syntax.Ident = clone // want `clone is used as a value in init; it may only be called`

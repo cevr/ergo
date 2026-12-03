@@ -5,19 +5,8 @@ import strings
 
 func makeFunc(name string, params int, locals []int, result int, failTys []int, code []mir.Ins, labels int, mutArgs []bool) mir.Func {
 	mir.Func{
-		Name:        name,
-		Params:      params,
-		Locals:      locals,
-		Result:      result,
-		Fails:       failTys,
-		Code:        code,
-		Labels:      labels,
-		MutArgs:     mutArgs,
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc(name, params, locals, result, failTys, code, labels),
+		MutArgs: mutArgs,
 	}
 }
 
