@@ -18,7 +18,7 @@ func LayoutErrs(t Table, roots []int) []string {
 	let holding = SelfHolding(t)
 	for work.Len() > 0 {
 		let i = work[work.Len()-1]
-		work = work[0:work.Len()-1]
+		work = work[0 : work.Len()-1]
 		if i < 0 || i >= t.Types.Len() || seen[i] {
 			continue
 		}
@@ -62,27 +62,27 @@ type genGroup {
 	by    [][]int,
 }
 
-func lcg(s int) int { (s * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
+func lcg(s int) int { (s*6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
 
 // Part codes for a group of k: 0 int; 1..k a slice of type r-1;
 // k+1..2k type r-k-1 by value; 2k+1..3k an Option of type r-2k-1;
 // 3k+1..4k a [2] array of type r-3k-1.
 func newGroup(seed int) genGroup {
 	let mut s = lcg(seed + 1)
-	let k = 2 + s % 4
+	let k = 2 + s%4
 	let mut g = genGroup{union: []bool{}, parts: [][]int{}, by: [][]int{}}
 	for _ in 0..k {
 		s = lcg(s)
-		g.union = g.union.Append(s % 2 == 0)
+		g.union = g.union.Append(s%2 == 0)
 		s = lcg(s)
-		let np = 1 + s % 3
+		let np = 1 + s%3
 		let mut ps = []int{}
 		let mut bs = []int{}
 		for _ in 0..np {
 			s = lcg(s)
-			let r = s % (4 * k + 1)
+			let r = s % (4*k + 1)
 			ps = ps.Append(r)
-			if r > k && r <= 3 * k {
+			if r > k && r <= 3*k {
 				bs = bs.Append((r - k - 1) % k)
 			}
 		}
@@ -100,7 +100,7 @@ func cyclic(g genGroup) bool {
 		let mut work = g.by[i]
 		for work.Len() > 0 {
 			let j = work[work.Len()-1]
-			work = work[0:work.Len()-1]
+			work = work[0 : work.Len()-1]
 			if j == i {
 				return true
 			}
@@ -132,7 +132,7 @@ func optionType(t mut Table, e int, seal bool) int {
 	case option.None:
 	}
 	let u = Reserve(t, key)
-	let some = Reserve(t, key + ".Some")
+	let some = Reserve(t, key+".Some")
 	fillAs(t, some, Type{..scalar(KRecord, "Some", 0, 1), Fields: []Field{Field{Name: "Value", T: e, Off: 0}}}, seal)
 	let none = Intern(t, Type{..scalar(KRecord, "None", 0, 1), Key: "None"})
 	fillAs(t, u, Type{..scalar(KUnion, "Option", 0, 1), Variants: []int{some, none}}, seal)
@@ -157,15 +157,15 @@ func buildType(t mut Table, g genGroup, i int, seed int, seal bool) int {
 			ts = ts.Append(TInt)
 		} else if r <= k {
 			ts = ts.Append(SliceOf(t, buildType(t, g, r-1, seed, seal)))
-		} else if r <= 2 * k {
+		} else if r <= 2*k {
 			ts = ts.Append(buildType(t, g, r-k-1, seed, seal))
-		} else if r <= 3 * k {
+		} else if r <= 3*k {
 			ts = ts.Append(optionType(t, buildType(t, g, r-2*k-1, seed, seal), seal))
 		} else {
 			let e = buildType(t, g, r-3*k-1, seed, seal)
 			ts = ts.Append(Intern(t, Type{..scalar(KSlice, "[2]", SliceBytes, 8), Elem: e, Key: "[2]" + t.Types[e].Key}))
 		}
-		direct = direct.Append(r > k && r <= 2 * k)
+		direct = direct.Append(r > k && r <= 2*k)
 	}
 	if g.union[i] {
 		let mut vs = []int{}
@@ -191,7 +191,7 @@ func buildType(t mut Table, g genGroup, i int, seed int, seal bool) int {
 func buildGroup(t mut Table, g genGroup, seed int, start int, seal bool) []int {
 	let mut roots = []int{}
 	for j in 0..g.by.Len() {
-		roots = roots.Append(buildType(t, g, (start + j) % g.by.Len(), seed, seal))
+		roots = roots.Append(buildType(t, g, (start+j)%g.by.Len(), seed, seal))
 	}
 	roots
 }
@@ -222,7 +222,7 @@ func stable(t Table) bool {
 law LayoutRefusesSelfHoldingTypes(seed int) {
 	let g = newGroup(seed)
 	let mut t = NewTable()
-	let start = (seed % g.by.Len() + g.by.Len()) % g.by.Len()
+	let start = (seed%g.by.Len() + g.by.Len()) % g.by.Len()
 	let roots = buildGroup(&t, g, seed, start, false)
 	(LayoutErrs(t, roots).Len() == 0) == (!cyclic(g) && stable(t))
 }
@@ -251,7 +251,7 @@ law SealedGroupsLayOut(seed int) {
 	let mut a = NewTable()
 	let mut b = NewTable()
 	let ra = buildGroup(&a, g, seed, 0, true)
-	let rb = buildGroup(&b, g, seed, (seed % n + n) % n, true)
+	let rb = buildGroup(&b, g, seed, (seed%n+n)%n, true)
 	if LayoutErrs(a, ra).Len() > 0 || LayoutErrs(b, rb).Len() > 0 || a.Types.Len() != b.Types.Len() {
 		return false
 	}
@@ -275,7 +275,7 @@ func BoxedReach(t Table, roots []int) string {
 	let mut work = roots
 	for work.Len() > 0 {
 		let i = work[work.Len()-1]
-		work = work[0:work.Len()-1]
+		work = work[0 : work.Len()-1]
 		if i < 0 || i >= t.Types.Len() || seen[i] {
 			continue
 		}
@@ -333,7 +333,7 @@ func Verify(p Program, fi int) []string {
 			if x.Op == OLabel && i != blk.Start {
 				errs = errs.Append("\(f.Name): label \(x.A) inside a block")
 			}
-			if IsTerm(x) != (i == blk.End - 1) {
+			if IsTerm(x) != (i == blk.End-1) {
 				errs = errs.Append("\(f.Name): block \(b): op \(x.Op) at \(i) is \(if IsTerm(x) { "a terminator before the end" } else { "no terminator at the end" })")
 			}
 			for l in Succs(x) {

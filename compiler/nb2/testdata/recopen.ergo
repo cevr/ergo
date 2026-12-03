@@ -8,7 +8,7 @@ type Node { t Tree, w int }
 func size(t Tree) int {
 	let mut n = 1
 	for k in t.kids {
-		n = n + size(k.t) * k.w
+		n = n + size(k.t)*k.w
 	}
 	n
 }
