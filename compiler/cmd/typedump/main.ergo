@@ -237,6 +237,13 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 	}
 	let closers = types.CloserTypes(&s, parsed, kinds, ext2, table, deps)
+	let tnames = types.Names{Params: []string{}, Foreign: table, Pkg: pkgName, Deps: deps}
+	for sh in types.NormalShapes(&s, parsed, kinds, ext2, table, deps) {
+		let r = types.Text(s, tnames, sh.Recv)
+		let k = types.Text(s, tnames, sh.Key)
+		out = out.Append("func NormalForm func(\(r)) bool")
+		out = out.Append("func NormalKey func(\(r), \(k)) \(k)")
+	}
 	for f in types.SolveFuncKinds(s, parsed, ext2, kinds) {
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {

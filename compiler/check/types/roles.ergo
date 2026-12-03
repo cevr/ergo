@@ -6,6 +6,8 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import slices
+import strings
 
 type Bracket { Name string, Cons string }
 type RoleMember { Name string, Own []Bracket, Mut bool, Fallible bool, Sig dense.ID[store.TKey], Positions []int }
@@ -526,6 +528,118 @@ func CloserTypes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ex
 				}
 			}
 		case _:
+		}
+	}
+	out
+}
+
+// NormalShape is the NormalForm and NormalKey the checker writes beside a
+// provider's Hash (types.md, Maps 6; CONSTRAINTS C5d): Recv and Key are
+// the types Hash writes for its receiver and its key, so they are
+// func(Recv) bool and func(Recv, Key) Key.
+type NormalShape { Recv dense.ID[store.TKey], Key dense.ID[store.TKey] }
+
+// NormalShapes is the shape of each type the files declare that
+// implements Hashing, writes neither NormalForm nor NormalKey and has a
+// Hash of the files' own with a body: the checker declares the two
+// beside its Hash, as the Go checker's writeShapes does (stage 0
+// mapshape.go). Whether NormalForm is true, which reads the bodies, is
+// no part of the type.
+func NormalShapes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []NormalShape {
+	let names = Names{Params: []string{}, Foreign: foreign, Pkg: "", Deps: deps}
+	let mut providers = []string{}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		let env = NewEnv(*s, files, p, []string{}, kinds, ext, foreign, deps)
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				for j in 0..syntax.Len(td.Implements) {
+					let t = Resolve(s, env, syntax.Item(p.Tree, td.Implements, j))
+					if strings.HasPrefix(Text(*s, names, t), "Hashing[") {
+						providers = providers.Append(nameText(p, td.Name))
+					}
+				}
+			case _:
+			}
+		}
+	}
+	let mut written = []string{}
+	let mut hashes = []NormalShape{}
+	let mut hashOf = []string{}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		let env = NewEnv(*s, files, p, []string{}, kinds, ext, foreign, deps)
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				let name = nameText(p, fd.Name)
+				if name != "Hash" && name != "NormalForm" && name != "NormalKey" {
+					continue
+				}
+				let ps = writtenParamTypes(p, fd.Type)
+				if ps.Len() == 0 {
+					continue
+				}
+				let recv = Resolve(s, env, ps[0])
+				let rt = Text(*s, names, recv)
+				if !slices.Contains(providers, rt) {
+					continue
+				}
+				if name != "Hash" {
+					written = written.Append(rt)
+					continue
+				}
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: _}:
+					if ps.Len() == 2 {
+						hashes = hashes.Append(NormalShape{Recv: recv, Key: Resolve(s, env, ps[1])})
+						hashOf = hashOf.Append(rt)
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	let mut out = []NormalShape{}
+	for i, h in hashes {
+		if !slices.Contains(written, hashOf[i]) {
+			out = out.Append(h)
+		}
+	}
+	out
+}
+
+// writtenParamTypes is the written type of each parameter of the
+// function type ft, one per name ("a, b int" gives two).
+func writtenParamTypes(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if syntax.KindOf(p.Tree, ft) != syntax.KFuncType {
+		return out
+	}
+	let ps = syntax.FuncTypeOf(p.Tree, ft).Params
+	if syntax.KindOf(p.Tree, ps) != syntax.KFieldList {
+		return out
+	}
+	let fl = syntax.FieldListOf(p.Tree, ps).List
+	for i in 0..syntax.Len(fl) {
+		let f = syntax.Item(p.Tree, fl, i)
+		if syntax.KindOf(p.Tree, f) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, f)
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			let k = syntax.Len(fd.Names)
+			for _ in 0..(if k == 0 { 1 } else { k }) {
+				out = out.Append(ty)
+			}
+		case option.None:
 		}
 	}
 	out
