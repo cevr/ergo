@@ -37,7 +37,7 @@ func many(n int, seed int) []int {
 	let mut v = seed
 	for _ in 0..n {
 		v = (v*1103515245 + 12345) % 2147483648
-		out = out.Append(v % 997 - 400)
+		out = out.Append(v%997 - 400)
 	}
 	out
 }
