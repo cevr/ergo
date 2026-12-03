@@ -1,0 +1,22 @@
+// capvalue: a capability value bound in a context as it is (with
+// context { Counter: c }), not converted from a provider.
+type Counter {
+	Next(n int) int,
+}
+
+type Adder { Step int } implements Counter
+
+func Next(a Adder, n int) int { n + a.Step }
+
+func twice(n int) int needs Counter { Counter.Next(Counter.Next(n)) }
+
+func run(c Counter, n int) int {
+	with context { Counter: c } {
+		twice(n)
+	}
+}
+
+func Main(argc int) int {
+	let c Counter = Adder{Step: argc + 2}
+	run(c, 10)
+}

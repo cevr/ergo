@@ -681,7 +681,7 @@ func genKinds(seed uint32) string {
 		case 0:
 			return "[]" + ty(ps, d-1)
 		case 1:
-			return "*" + ty(ps, d-1)
+			return "[2]" + ty(ps, d-1)
 		case 2:
 			return "Option[" + ty(ps, d-1) + "]"
 		case 3:
@@ -893,7 +893,7 @@ func genTypes(seed uint32) string {
 				case k < 0.3:
 					params = append(params, fmt.Sprintf("f%d entry func(int)", i))
 				case k < 0.4:
-					params = append(params, fmt.Sprintf("p%d *%s", i, ty(0, ps)))
+					params = append(params, fmt.Sprintf("p%d mut %s", i, ty(0, ps)))
 				case k < 0.55:
 					params = append(params, fmt.Sprintf("x%d, y%d %s", i, i, ty(d-1, ps)))
 				default:
@@ -1028,13 +1028,13 @@ func typeForms() map[string]*regexp.Regexp {
 		"map type":                 regexp.MustCompile(`(^| |\[)Map\[`),
 		"own Map":                  regexp.MustCompile(`main\.Map\[`),
 		"option":                   regexp.MustCompile(`Option\[`),
-		"pointer":                  regexp.MustCompile(`\*`),
+		"borrow":                   regexp.MustCompile(`mut `),
 		"tuple":                    regexp.MustCompile(`\) \(`),
 		"row":                      regexp.MustCompile(`\| `),
 		"byte":                     regexp.MustCompile(`uint8`),
 		"rune":                     regexp.MustCompile(`int32`),
 		"instance":                 regexp.MustCompile(`main\.(Box|Job|Cap)\[`),
-		"empty row":                regexp.MustCompile(`, \]`),
+		"empty row":                regexp.MustCompile(`main\.Cap\[[^\[\],|]*\]`), // trailing empty rows print dropped
 		"variant":                  regexp.MustCompile(`^R\dV\d \[`),
 		"variant with a parameter": regexp.MustCompile(`^R\dV\d \[T\]`),
 		"func":                     regexp.MustCompile(`^func f\d `),

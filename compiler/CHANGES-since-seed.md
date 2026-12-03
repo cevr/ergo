@@ -14,3 +14,8 @@ A seed bump empties the table.
 | `unexpected character '~'` | `~` is a token since type sets (a constraint's `~T` member), so a stray `~` is a parse error at the same place (`expected …, found "~"`) where the seed's lexer refused the character. | CN ROW-PARAM r3 (e0878beb2) |
 | `catch { case ` | A `catch` with one arm of at most one statement, written on one line, stays on that line; the seed broke it into the block form ([tooling.md, Formatter](../docs/tooling.md#formatter)). | RSI-MUT-SLICE-AND-PATTERNS item 6 |
 | `the alternatives of a case are separated by commas` | `\|` separates a case's top-level alternatives as a comma does and gives the same pattern list ([grammar.md](../docs/spec/grammar.md), Nested alternatives), so the seed's S001 at `case A \| B:` is gone. | RSI-MUT-SLICE-AND-PATTERNS item 1 |
+| `leadsto` | A machine law may be `leadsto` or `never leadsto`, so the parser's lists of what may follow a law's name or `never` name it. | X-LIVE (ab573b562) |
+| `exit or fair` | A machine may declare `exit` and `fair`, so the list of a machine's fields names them. | X-LIVE (ab573b562) |
+| `provides is gone` | The keyword `provides` is deleted: a context exposes every entry it binds, and the parser names the removal where the seed parsed the clause or stopped later. | RSI-SURFACE-DIET-KEYWORDS (e090aa5da) |
+| `found "provides"` | With `provides` deleted, `context provides` is an error at `provides` (`expected "{" after context`). | RSI-SURFACE-DIET-KEYWORDS (e090aa5da) |
+| `takes is gone` | The keyword `takes` is deleted (`own` before a parameter's type or an operation), and the parser names the removal where the seed formatted the source. | RSI-SURFACE-DIET-KEYWORDS (1d50c8ed4) |

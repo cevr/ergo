@@ -513,12 +513,41 @@ func seededProgram(rawSeed int) mir.Program {
 	let doDelete = s%2 == 0
 	s = seedNext(s)
 	let retStr = s%3 == 0
+	// The mut-call family: 0, 1 or 2 fallible calls taking the counted
+	// record mut (two-exit calls whose Outs name it anew), each caught
+	// (a branch to a defect arm) or uncaught (the failure goes on).
+	s = seedNext(s)
+	let nMut = s % 3
+	s = seedNext(s)
+	let rethrow = s % 4
 
 	let mut t = mir.NewTable()
 	let ints = mir.SliceOf(&t, mir.TInt)
 	let strs = mir.SliceOf(&t, mir.TString)
 	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
 	let boxT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Box", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}, mir.Field{Name: "Xs", T: ints, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rc.Box"})
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
+
+	// mutFail(b mut Box, k int) int fails string: b.S = b.S + "!", then
+	// fails with "alt" when k > 4, else returns k.
+	let mutFail = mir.Func{
+		..mir.NewFunc("mut_fail", 2, []int{boxT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString}, mir.TInt, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			rcIns(mir.OStr, 5, 3, -1, -1),
+			rcIns(mir.OBin, 2, 2, 5, mir.BAdd),
+			rcIns(mir.OSetField, 0, 2, 0, -1),
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 4, F: 0.0, Xs: []int{}, S: ""},
+			rcIns(mir.OBin, 4, 3, 1, mir.BLt),
+			rcIns(mir.OBranch, -1, 4, 0, 1),
+			mkLabel(0),
+			rcIns(mir.OStr, 5, 2, -1, -1),
+			rcIns(mir.OFail, -1, 5, 0, -1),
+			mkLabel(1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		},
+		MutArgs: []bool{true, false},
+	}
 
 	// Helper takes (a string, b string, unused []int) -> string: exercises dup on
 	// same-arg calls and entry drop of an unused counted parameter.
@@ -586,6 +615,35 @@ func seededProgram(rawSeed int) mir.Program {
 	// Build a counted record, update its string field in place, read its slice.
 	code = code.Append(mir.Ins{Op: mir.ORec, D: 8, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 3}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.OSetField, D: 8, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	// Locals 17: the failure, 18: a call's result, 19: its payload.
+	let mut labels = 6
+	for i in 0..nMut {
+		let lf = labels
+		let lj = labels + 1
+		let ld = labels + 2
+		labels = labels + 3
+		let k = if i == 0 { 0 } else { 15 }
+		if i > 0 {
+			code = code.Append(mir.Ins{Op: mir.OConst, D: 15, A: -1, B: -1, C: -1, K: 5, F: 0.0, Xs: []int{}, S: ""})
+			code = code.Append(rcIns(mir.OBin, 15, 0, 15, mir.BAdd))
+		}
+		code = code.Append(mir.Ins{Op: mir.OCall, D: 18, A: 2, B: lf, C: 17, K: 0, F: 0.0, Xs: []int{8, k}, S: ""})
+		code = code.Append(mkJump(lj))
+		code = code.Append(mkLabel(lf))
+		code = code.Append(rcIns(mir.OPayload, 19, 17, -1, -1))
+		if (rethrow>>i)&1 == 1 {
+			code = code.Append(rcIns(mir.OFail, -1, 19, 0, -1))
+		} else {
+			code = code.Append(rcIns(mir.OLen, 15, 19, -1, -1))
+			code = code.Append(mir.Ins{Op: mir.OConst, D: 18, A: -1, B: -1, C: -1, K: -1, F: 0.0, Xs: []int{}, S: ""})
+			code = code.Append(rcIns(mir.OBin, 11, 15, 13, mir.BLt))
+			code = code.Append(rcIns(mir.OBranch, -1, 11, ld, lj))
+		}
+		code = code.Append(mkLabel(ld))
+		code = code.Append(rcIns(mir.ODefect, -1, 4, -1, -1))
+		code = code.Append(mkLabel(lj))
+		code = code.Append(rcIns(mir.OBin, 14, 14, 18, mir.BAdd))
+	}
 	code = code.Append(mir.Ins{Op: mir.OField, D: 16, A: 8, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.OLen, D: 15, A: 16, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
@@ -600,28 +658,53 @@ func seededProgram(rawSeed int) mir.Program {
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	}
 	let entry = mir.Func{
-		..mir.NewFunc("seeded_main", 1, []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString}, if retStr { mir.TString } else { mir.TInt }, []int{}, code, 6),
+		..mir.NewFunc("seeded_main", 1, []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, failU, mir.TInt, mir.TString}, if retStr { mir.TString } else { mir.TInt }, []int{mir.TString}, code, labels),
 		MutArgs: []bool{false},
 	}
-	mir.Program{Types: t, Funcs: []mir.Func{entry, helper}, Strs: []string{"x", "y", "alt"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	mir.Program{Types: t, Funcs: []mir.Func{entry, helper, mutFail}, Strs: []string{"x", "y", "alt", "!", "boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
-// PerceusPreservesValueAndBalancesSeeded: for seeded functions exercising
-// loops, branches, aliasing, maps, records and calls, RC'd mir (both pre-SSA
-// and SSA) and plain mir give the same value with 0 live cells, 0 RC errors,
-// and valid post-RC SSA.
-law PerceusPreservesValueAndBalancesSeeded(seed int) {
+// seededReport is "" when seed's program keeps its value and balance under
+// rc.Insert (pre-SSA and SSA) and every function of the counted SSA form
+// verifies; else what broke, the replay command and the program.
+func seededReport(seed int) string {
 	let p = seededProgram(seed)
 	let rcp = Insert(p)
 	let rcSSA = Insert(mir.ProgramToSSA(p))
 	let args = []interp.V{interp.IntV(seed % 11)}
 	let mut m = interp.New(p, 100000)
 	let plain = interp.Call(&m, 0, args)
-	let rcErr = interp.CheckRC(rcp, args, plain, m.Out.String())
-	let ssaErr = interp.CheckRC(rcSSA, args, plain, m.Out.String())
-	let v0 = mir.Verify(rcSSA, 0)
-	let v1 = mir.Verify(rcSSA, 1)
-	plain.Kind == interp.RValue && rcErr == "" && ssaErr == "" && v0.Len() == 0 && v1.Len() == 0
+	let mut why = []string{}
+	if plain.Kind == interp.RDefect {
+		why = why.Append("plain run: defect " + plain.Msg)
+	}
+	for fi in 0..rcSSA.Funcs.Len() {
+		why = why.Concat(mir.Verify(rcSSA, fi))
+	}
+	if why.Len() == 0 {
+		let rcErr = interp.CheckRC(rcp, args, plain, m.Out.String())
+		if rcErr != "" {
+			why = why.Append("pre-SSA: " + rcErr)
+		}
+		let ssaErr = interp.CheckRC(rcSSA, args, plain, m.Out.String())
+		if ssaErr != "" {
+			why = why.Append("SSA: " + ssaErr)
+		}
+	}
+	if why.Len() == 0 {
+		return ""
+	}
+	"seed \(seed): \(why[0])\nreplay: bin/ergo test --fresh -k PerceusPreservesValueAndBalancesSeeded ./nb2/rc # rc.seededProgram(\(seed))\n--- mir ---\n\(mir.Text(p))--- counted SSA ---\n\(mir.Text(rcSSA))"
+}
+
+// PerceusPreservesValueAndBalancesSeeded: for seeded functions exercising
+// loops, branches, aliasing, maps, records, calls and fallible calls that
+// take a counted record mut (caught or not), RC'd mir (both pre-SSA and SSA)
+// and plain mir give the same outcome with 0 live cells, 0 RC errors, and
+// every function of the post-RC SSA form verifies.
+law PerceusPreservesValueAndBalancesSeeded(seed int) {
+	assert seededReport(seed) == ""
+	true
 }
 
 // PerceusBalancesMutParams: mut parameters (copy-in/copy-out across both

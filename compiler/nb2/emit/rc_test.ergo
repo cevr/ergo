@@ -180,8 +180,8 @@ test EmitRcOpsLifecycleAndLeakZero {
 	a.Load(r.args[0], r.frame, rcLocalOff(c, 4), 8, false)
 	a.AddrSym(r.args[1], dStr, uint64(0))
 	a.AddrSym(r.args[2], dSlInt, uint64(0))
-	addrTo(c, &a, r.args[3], 0)
-	addrTo(c, &a, r.args[4], 5)
+	addrTo(&c, &a, r.args[3], 0)
+	addrTo(&c, &a, r.args[4], 5)
 	a.Call(c.Obj.EnsureUndefSym("ergo_map_put"))
 	storeFrom(c, &a, 4, 0, r.rets[0], 8)
 	EmitIsUnique(&c, &a, 1, 4) catch {
