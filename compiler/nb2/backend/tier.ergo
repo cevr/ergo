@@ -394,14 +394,13 @@ func hiddenBehind(p load.Program, decls Map[string, hiddenDecl], reached Map[str
 		if at < 0 || fi < 0 {
 			continue
 		}
-		if cache.Get(at) == option.None {
-			cache = cache.Put(at, callsOf(p, at))
-		}
 		let calls = match cache.Get(at) {
 		case option.Some as c:
 			lookupCalls(c.Value, fi)
 		case option.None:
-			[]string{}
+			let fresh = callsOf(p, at)
+			cache = cache.Put(at, fresh)
+			lookupCalls(fresh, fi)
 		}
 		for ck in calls {
 			if seen.Get(ck) != option.None || reached.Get(ck) != option.None {
@@ -484,8 +483,10 @@ func calleeKey(p load.Program, d load.Typed, at int, f expr.Fn) string {
 // FuncSize is one function of the whole-program counted object: its
 // symbol, text bytes, MIR instructions and locals (after rc.Insert), the
 // frame its prologue reserves (sub rsp, imm32), its relocations (calls and
-// address loads) and its three most frequent MIR opcodes.
-type FuncSize { Name string, Bytes int, Ins int, Locals int, Frame int, Relocs int, Ops string }
+// address loads), the bytes of its 64-bit frame moves (mov between a
+// register and [rbp+disp32], 7 bytes each, counted by their encoding) and
+// its three most frequent MIR opcodes.
+type FuncSize { Name string, Bytes int, Ins int, Locals int, Frame int, Relocs int, Moves int, Ops string }
 
 // largestFuncs is the ten largest functions of obj by text bytes, then
 // the ten largest by frame.
@@ -515,6 +516,14 @@ func largestFuncs(obj []byte, p mir.Program) []FuncSize {
 				break
 			}
 		}
+		let mut moves = 0
+		for j in 0..code.Len()-2 {
+			let rex = code[j]
+			let op = code[j+1]
+			if (rex == byte(0x48) || rex == byte(0x4C)) && (op == byte(0x8B) || op == byte(0x89)) && (code[j+2]&byte(0xC7)) == byte(0x85) {
+				moves = moves + 7
+			}
+		}
 		let mut relocs = 0
 		for ri, off in d.RelocOffs {
 			if int(d.RelocSecIdx[ri]) == sec+1 || true {
@@ -526,9 +535,9 @@ func largestFuncs(obj []byte, p mir.Program) []FuncSize {
 		let f = if fi >= 0 && fi < p.Funcs.Len() { option.Some{p.Funcs[fi]} } else { option.None }
 		all = all.Append(match f {
 		case option.Some as g:
-			FuncSize{Name: name, Bytes: size, Ins: g.Value.Code.Len(), Locals: g.Value.Locals.Len(), Frame: frame, Relocs: relocs, Ops: topOps(g.Value)}
+			FuncSize{Name: name, Bytes: size, Ins: g.Value.Code.Len(), Locals: g.Value.Locals.Len(), Frame: frame, Relocs: relocs, Moves: moves, Ops: topOps(g.Value)}
 		case option.None:
-			FuncSize{Name: name, Bytes: size, Ins: 0, Locals: 0, Frame: frame, Relocs: relocs, Ops: ""}
+			FuncSize{Name: name, Bytes: size, Ins: 0, Locals: 0, Frame: frame, Relocs: relocs, Moves: moves, Ops: ""}
 		})
 	}
 	let mut byText = []FuncSize{}
@@ -579,12 +588,12 @@ func writeLargest(out mut strings.Builder, s Scoreboard) {
 		return
 	}
 	let half = l.Len() / 2
-	out.WriteString("\n## Whole-program counted object: largest functions by text (top \(half)), then by frame (top \(half))\n\n| function | text bytes | MIR ins | locals | frame bytes | relocs | top MIR ops |\n|---|---|---|---|---|---|---|\n")
+	out.WriteString("\n## Whole-program counted object: largest functions by text (top \(half)), then by frame (top \(half))\n\n| function | text bytes | MIR ins | locals | frame bytes | relocs | frame-move bytes | top MIR ops |\n|---|---|---|---|---|---|---|---|\n")
 	for i, f in l {
 		if i == half {
-			out.WriteString("| (by frame) | | | | | | |\n")
+			out.WriteString("| (by frame) | | | | | | | |\n")
 		}
-		out.WriteString("| \(f.Name) | \(f.Bytes) | \(f.Ins) | \(f.Locals) | \(f.Frame) | \(f.Relocs) | \(f.Ops) |\n")
+		out.WriteString("| \(f.Name) | \(f.Bytes) | \(f.Ins) | \(f.Locals) | \(f.Frame) | \(f.Relocs) | \(f.Moves) | \(f.Ops) |\n")
 	}
 }
 
