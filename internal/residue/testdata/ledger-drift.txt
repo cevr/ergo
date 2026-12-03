@@ -59,9 +59,6 @@ row	compiler/ir	ir-read-escape-dropped	killer	-
 row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
 row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
 row	compiler/objfmt	objfmt-link-section-copied-twice	killer	-
-row	hosts/opentui	OTUL-feed-records-len-plus-one	from	1b2e89518d
-row	hosts/opentui	OTUL-read-output-len-plus-one	from	1b2e89518d
-row	hosts/opentui	OTUL-resolved-chars-len-plus-one	from	1b2e89518d
 row	internal/budget	budget-no-slice-cap	from	37496caff3
 row	internal/experimental/irspike	adapted-seq-refused	from	39a63d295c
 row	internal/experimental/irspike	f7b-witness-order-reversed	from	16a1ba9f0f
