@@ -1,0 +1,220 @@
+import compiler/nb2/mir
+
+// coalesce is f as the interpreter runs it: an update (OSetIndex,
+// OSetField, OAppend) or a move whose source ends there is given its
+// source's slot, so a loop that fills a slice writes one element per step
+// rather than copying the slice (FOUND NB2-FRONT-SEQ 6; interp.ergo's
+// takeFrom writes in place when the two slots are one).
+//
+// In SSA form every local has one def point (an instruction, a block's
+// entry for a block parameter, the entry for a parameter), which
+// dominates its uses. When the source has no use reachable from the
+// update without passing its def point again (deadAfter), the two never
+// live at once: a path from the new local's def through the source's def
+// point to a use of the new local would reach that use from the entry
+// without the new local's def. So they share a slot, and so do chains of
+// them (a loop's slice parameter, its appended value and the move back).
+// In the plain form the one shape fromcheck gives xs = xs.Append(x)
+// (OAppend t <- xs, x, then OMove xs <- t, with t defined and read there
+// alone) appends into xs and zeroes t.
+// A local a ref takes (OLocalRef) keeps its slot.
+func coalesce(f mir.Func) mir.Func {
+	let n = f.Locals.Len()
+	let mut uses = []int{}
+	let mut defs = []int{}
+	let mut fixed = []bool{}
+	for _ in 0..n {
+		uses = uses.Append(0)
+		defs = defs.Append(0)
+		fixed = fixed.Append(false)
+	}
+	for at, x in f.Code {
+		for u in usesAt(f, at) {
+			uses[u] = uses[u] + 1
+		}
+		for d in mir.Defs(x) {
+			defs[d] = defs[d] + 1
+		}
+		for d in mir.OutsAt(f, at) {
+			defs[d] = defs[d] + 1
+		}
+		if x.Op == mir.OLocalRef && x.A >= 0 && x.A < n {
+			fixed[x.A] = true
+		}
+	}
+	if f.SSA {
+		return ssaCoalesce(f, uses, fixed)
+	}
+	plainCoalesce(f, uses, defs, fixed)
+}
+
+// usesAt is the locals the instruction at pc reads, its edges' arguments
+// included.
+func usesAt(f mir.Func, pc int) []int { mir.Uses(f.Code[pc]).Concat(edgeAt(f.EdgeA, pc)).Concat(edgeAt(f.EdgeB, pc)) }
+
+func edgeAt(es [][]int, at int) []int { if at < es.Len() { es[at] } else { []int{} } }
+
+// fromOf is the local an update or a move x reads its value from, -1
+// for any other instruction.
+func fromOf(x mir.Ins) int {
+	if x.Op == mir.OSetIndex || x.Op == mir.OSetField {
+		return x.C
+	}
+	if x.Op == mir.OAppend || x.Op == mir.OMove {
+		return x.A
+	}
+	-1
+}
+
+// ssaFlow is an SSA function's blocks as deadAfter walks them: each
+// instruction's block, each local's def block (-1: the entry's
+// parameters) and the positions that read each local.
+type ssaFlow { bs []mir.Block, labelAt []int, blockOf []int, defBlock []int, readAt [][]int }
+
+func flowOf(f mir.Func) ssaFlow {
+	let (bs, labelAt) = mir.Blocks(f)
+	let mut blockOf = []int{}
+	for bi, b in bs {
+		for _ in b.Start..b.End {
+			blockOf = blockOf.Append(bi)
+		}
+	}
+	let mut defBlock = []int{}
+	let mut readAt = [][]int{}
+	for _ in 0..f.Locals.Len() {
+		defBlock = defBlock.Append(-1)
+		readAt = readAt.Append([]int{})
+	}
+	for l, ps in f.LabelParams {
+		for p in ps {
+			if l < labelAt.Len() {
+				defBlock[p] = labelAt[l]
+			}
+		}
+	}
+	for pc, x in f.Code {
+		for d in mir.Defs(x).Concat(mir.OutsAt(f, pc)) {
+			defBlock[d] = blockOf[pc]
+		}
+		for u in usesAt(f, pc) {
+			readAt[u] = readAt[u].Append(pc)
+		}
+	}
+	ssaFlow{bs: bs, labelAt: labelAt, blockOf: blockOf, defBlock: defBlock, readAt: readAt}
+}
+
+// deadAfter is whether no read of l but the one at pc is reachable from
+// pc without passing l's def point again.
+func deadAfter(f mir.Func, fl ssaFlow, l int, pc int) bool {
+	let b0 = fl.blockOf[pc]
+	let mut inB = []bool{}
+	for _ in fl.bs {
+		inB = inB.Append(false)
+	}
+	for r in fl.readAt[l] {
+		if r != pc {
+			inB[fl.blockOf[r]] = true
+			if fl.blockOf[r] == b0 && r > pc {
+				return false
+			}
+		}
+	}
+	let mut seen = []bool{}
+	for _ in fl.bs {
+		seen = seen.Append(false)
+	}
+	let mut work = succBlocks(f, fl, b0)
+	for work.Len() > 0 {
+		let b = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if b < 0 || seen[b] || b == fl.defBlock[l] {
+			continue
+		}
+		seen[b] = true
+		if inB[b] {
+			return false
+		}
+		work = work.Concat(succBlocks(f, fl, b))
+	}
+	true
+}
+
+func succBlocks(f mir.Func, fl ssaFlow, b int) []int {
+	let mut out = []int{}
+	for lab in mir.Succs(f.Code[fl.bs[b].End-1]) {
+		out = out.Append(if lab >= 0 && lab < fl.labelAt.Len() { fl.labelAt[lab] } else { -1 })
+	}
+	out
+}
+
+func ssaCoalesce(f mir.Func, uses []int, fixed []bool) mir.Func {
+	let mut to = []int{}
+	for l in 0..f.Locals.Len() {
+		to = to.Append(l)
+	}
+	let mut flow = ssaFlow{bs: []mir.Block{}, labelAt: []int{}, blockOf: []int{}, defBlock: []int{}, readAt: [][]int{}}
+	let mut flowed = false
+	let mut merged = false
+	for pc, x in f.Code {
+		let from = fromOf(x)
+		if from < 0 || x.D < 0 || from == x.D || fixed[from] || fixed[x.D] || f.Locals[from] != f.Locals[x.D] {
+			continue
+		}
+		if uses[from] != 1 {
+			if x.Op == mir.OMove {
+				continue
+			}
+			if !flowed {
+				flow = flowOf(f)
+				flowed = true
+			}
+			if !deadAfter(f, flow, from, pc) {
+				continue
+			}
+		}
+		to[x.D] = rootOf(to, from)
+		merged = true
+	}
+	if !merged {
+		return f
+	}
+	let mut flat = []int{}
+	for l in 0..to.Len() {
+		flat = flat.Append(rootOf(to, l))
+	}
+	mir.RenameLocals(f, flat)
+}
+
+// rootOf follows to from l to the local whose slot l shares.
+func rootOf(to []int, l int) int {
+	let mut r = l
+	let mut left = to.Len()
+	for to[r] != r && left > 0 {
+		r = to[r]
+		left = left - 1
+	}
+	r
+}
+
+func plainCoalesce(f mir.Func, uses []int, defs []int, fixed []bool) mir.Func {
+	let mut code = f.Code
+	let mut changed = false
+	for pc in 0..(code.Len() - 1) {
+		let x = code[pc]
+		let y = code[pc+1]
+		if x.Op != mir.OAppend || y.Op != mir.OMove || y.A != x.D || y.D != x.A || x.D < f.Params || x.B == x.A {
+			continue
+		}
+		let t = x.D
+		if uses[t] != 1 || defs[t] != 1 || fixed[t] || fixed[x.A] || f.Locals[t] != f.Locals[x.A] {
+			continue
+		}
+		code[pc] = mir.Ins{..x, D: x.A}
+		code[pc+1] = mir.Ins{..y, Op: mir.OZero, D: t, A: -1}
+		changed = true
+	}
+	if !changed {
+		return f
+	}
+	mir.Func{..f, Code: code}
+}

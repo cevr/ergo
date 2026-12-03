@@ -353,6 +353,78 @@
         "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
       ]
     },
+    {
+      "name": "interp-ssa-store-copies-again",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/coalesce.ergo",
+      "decl": "fromOf",
+      "from": "\tif x.Op == mir.OSetIndex || x.Op == mir.OSetField {\n",
+      "to": "\tif x.Op == mir.OSetField {\n",
+      "rule": "An SSA index store whose source slice ends there takes its slot and writes in place: a store loop copies nothing per step.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
+    },
+    {
+      "name": "interp-ssa-append-copies-again",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/coalesce.ergo",
+      "decl": "fromOf",
+      "from": "\tif x.Op == mir.OAppend || x.Op == mir.OMove {\n",
+      "to": "\tif x.Op == mir.OMove {\n",
+      "rule": "An SSA Append whose source slice ends there takes its slot and appends in place: an Append loop copies nothing per step.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
+    },
+    {
+      "name": "interp-plain-append-copies-again",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/coalesce.ergo",
+      "decl": "plainCoalesce",
+      "from": "\t\tif x.Op != mir.OAppend || y.Op != mir.OMove",
+      "to": "\t\tif true || y.Op != mir.OMove",
+      "rule": "In the plain form xs = xs.Append(x) (OAppend into a temporary, then the move back) appends into xs in place.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
+    },
+    {
+      "name": "interp-coalesce-ignores-a-later-read",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/coalesce.ergo",
+      "decl": "ssaCoalesce",
+      "from": "\t\t\tif !deadAfter(f, flow, from, pc) {\n",
+      "to": "\t\t\tif !deadAfter(f, flow, from, pc) && uses[from] > 2 {\n",
+      "rule": "An update shares its source's slot only when no later read of the source is reachable: ys = xs.Append(1) with xs read after keeps xs.",
+      "killers": [
+        "compiler/nb2/rc:UpdateKeepsALiveSource"
+      ]
+    },
+    {
+      "name": "rc-store-copies-again",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "sliceSetIndexRC",
+      "from": "\tif isUniqueCell(*h, s.cell) {\n\t\th.inPlace = h.inPlace + 1\n\t\tlet held = h.cells[s.cell].elems[idx]\n",
+      "to": "\tif false {\n\t\th.inPlace = h.inPlace + 1\n\t\tlet held = h.cells[s.cell].elems[idx]\n",
+      "rule": "The counted interpreter stores into a unique slice's cell in place: a store loop copies no element.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
+    },
+    {
+      "name": "rc-append-copies-again",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "sliceAppendRC",
+      "from": "\tif isUniqueCell(*h, s.cell) {\n\t\th.inPlace = h.inPlace + 1\n\t\tif s.slen < h.cells[s.cell].elems.Len() {\n",
+      "to": "\tif false {\n\t\th.inPlace = h.inPlace + 1\n\t\tif s.slen < h.cells[s.cell].elems.Len() {\n",
+      "rule": "The counted interpreter appends to a unique slice's cell in place: an Append loop copies no element.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
+    },
     {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]}
   ]
 }

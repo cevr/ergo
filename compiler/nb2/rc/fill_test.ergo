@@ -1,0 +1,128 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// fillLoops is FOUND NB2-FRONT-SEQ 6's three loops as fromcheck lowers
+// them, on n (local 0): xs = xs.Append(i) for i below n (OAppend into a
+// temporary, then a move back; entry 0, the length), the same and then
+// xs[i] = i for each i (entry 1, the length), and n calls of a one-line
+// function (entry 2, n).
+func fillLoops() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	// 0 n, 1 xs, 2 i, 3 one, 4 i < n, 5 the appended xs, 6 zero, 7 len,
+	// 8 a call's result.
+	let locals = []int{mir.TInt, ints, mir.TInt, mir.TInt, mir.TBool, ints, mir.TInt, mir.TInt, mir.TInt}
+	let fill = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 2, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 0, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OAppend, D: 5, A: 1, B: 2, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 2, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let store = []mir.Ins{
+		mir.Ins{Op: mir.OMove, D: 2, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 0, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 4, C: 5, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSetIndex, D: 1, A: 2, B: 2, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 2, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let ret = []mir.Ins{
+		mir.Ins{Op: mir.OLen, D: 7, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let calls = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 2, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 0, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OCall, D: 8, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 2, A: 8, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let one = []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}
+	let appendF = mir.NewFunc("fill.append", 1, locals, mir.TInt, []int{}, fill.Concat(ret), 3)
+	let storeF = mir.NewFunc("fill.store", 1, locals, mir.TInt, []int{}, fill.Concat(store).Concat(ret), 6)
+	let callsF = mir.NewFunc("fill.calls", 1, locals, mir.TInt, []int{}, calls, 3)
+	let idF = mir.NewFunc("fill.id", 1, []int{mir.TInt}, mir.TInt, []int{}, one, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{appendF, storeF, callsF, idF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// copiedBy is what entry fi of p copied on n, on the plain interpreter
+// (interp.Machine.Copied: value nodes) and the counted one
+// (interp.RCStats.Copied: elements), and whether both gave n, the
+// counted one with no error and no cell left.
+func copiedBy(p mir.Program, fi int, n int) (int, int, bool) {
+	let args = []interp.V{interp.IntV(n)}
+	let mut m = interp.New(p, 10000000)
+	let r = interp.Call(&m, fi, args)
+	let (rr, _, st) = interp.CallChecked(Insert(p), fi, args, 10000000)
+	let ok = r.Kind == interp.RValue && r.V.N == n && rr.Kind == interp.RValue && rr.V.N == n && st.Errors.Len() == 0 && st.LiveCells == 0
+	(m.Copied, st.Copied, ok)
+}
+
+// FillLoopsCopyNothingPerStep is FOUND NB2-FRONT-SEQ 6's growth guard: a
+// loop that fills a slice by Append or by index stores, and a loop of
+// calls, copy no more at 4n than at n, in the plain form and in SSA, on
+// both interpreters: their copies per step go to 0. Counted, never timed:
+// an Append or store that copies its slice copies i elements at step i,
+// and a call that clones its function copies it at every step.
+test FillLoopsCopyNothingPerStep {
+	let plain = fillLoops()
+	let ssa = mir.ProgramToSSA(plain)
+	for p in []mir.Program{plain, ssa} {
+		for fi in 0..3 {
+			let (a1, b1, ok1) = copiedBy(p, fi, 16)
+			let (a2, b2, ok2) = copiedBy(p, fi, 32)
+			let (a4, b4, ok4) = copiedBy(p, fi, 64)
+			assert ok1 && ok2 && ok4
+			assert a2 <= a1 && a4 <= a1
+			assert b2 <= b1 && b4 <= b1
+		}
+	}
+}
+
+// UpdateKeepsALiveSource: ys = xs.Append(1) where xs is read again after
+// gives xs its own slot (coalesce's deadAfter), so len(xs) + len(ys) is
+// 1 + 2 in both forms on both interpreters.
+test UpdateKeepsALiveSource {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let locals = []int{mir.TInt, ints, mir.TInt, mir.TInt, mir.TBool, ints, mir.TInt, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3}, S: ""},
+		mir.Ins{Op: mir.OAppend, D: 5, A: 1, B: 3, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 7, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 8, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 7, A: 7, B: 8, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let plain = mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("fill.keep", 1, locals, mir.TInt, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	for p in []mir.Program{plain, mir.ProgramToSSA(plain)} {
+		let mut m = interp.New(p, 1000)
+		let r = interp.Call(&m, 0, []interp.V{interp.IntV(0)})
+		assert r.Kind == interp.RValue && r.V.N == 3
+		let (rr, _, st) = interp.CallChecked(Insert(p), 0, []interp.V{interp.IntV(0)}, 1000)
+		assert rr.Kind == interp.RValue && rr.V.N == 3 && st.Errors.Len() == 0
+	}
+}

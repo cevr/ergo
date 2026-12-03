@@ -237,6 +237,10 @@ type RCStats {
 	// Boxes counts the boxes made (a boxed part built, or written through
 	// a shared box): building a value of n links makes n, reading none.
 	Boxes  int,
+	// Copied counts the elements an Append or an index store copied
+	// because its slice was shared: a fill loop of a unique slice copies
+	// none.
+	Copied int,
 	Errors []string,
 }
 
@@ -344,6 +348,9 @@ type rcHeap {
 	drops   int,
 	inPlace int,
 	boxes   int,
+	// copied counts the elements an Append or an index store copied
+	// because its slice's cell was shared (RCStats.Copied).
+	copied  int,
 	errors  []string,
 	globals []rv,
 	files   []HostFile,
@@ -393,7 +400,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, copied: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -973,21 +980,20 @@ func sliceAppendRC(h mut rcHeap, s rv, elemTy int, elem rv, ctx string) rv {
 	}
 	if isUniqueCell(*h, s.cell) {
 		h.inPlace = h.inPlace + 1
-		let c = h.cells[s.cell]
-		if s.slen < c.elems.Len() {
-			dropVal(h, elemTy, c.elems[s.slen], ctx)
-			let mut next = slices.Clone(c.elems)
-			next[s.slen] = elem
-			h.cells[s.cell] = rcCell{..c, elems: next}
+		if s.slen < h.cells[s.cell].elems.Len() {
+			let held = h.cells[s.cell].elems[s.slen]
+			dropVal(h, elemTy, held, ctx)
+			h.cells[s.cell].elems[s.slen] = elem
 		} else {
-			h.cells[s.cell] = rcCell{..c, elems: c.elems.Append(elem)}
+			h.cells[s.cell].elems = h.cells[s.cell].elems.Append(elem)
 		}
 		return rv{..rvZero(), cell: s.cell, slen: s.slen + 1}
 	}
-	let old = h.cells[s.cell]
+	h.copied = h.copied + s.slen
 	let mut next = []rv{}
 	for i in 0..s.slen {
-		next = next.Append(dupVal(h, elemTy, old.elems[i], ctx))
+		let e = h.cells[s.cell].elems[i]
+		next = next.Append(dupVal(h, elemTy, e, ctx))
 	}
 	next = next.Append(elem)
 	dropCell(h, s.cell, ctx)
@@ -1003,20 +1009,19 @@ func sliceSetIndexRC(h mut rcHeap, s rv, elemTy int, idx int, val rv, ctx string
 	}
 	if isUniqueCell(*h, s.cell) {
 		h.inPlace = h.inPlace + 1
-		let c = h.cells[s.cell]
-		dropVal(h, elemTy, c.elems[idx], ctx)
-		let mut next = slices.Clone(c.elems)
-		next[idx] = val
-		h.cells[s.cell] = rcCell{..c, elems: next}
+		let held = h.cells[s.cell].elems[idx]
+		dropVal(h, elemTy, held, ctx)
+		h.cells[s.cell].elems[idx] = val
 		return s
 	}
-	let old = h.cells[s.cell]
+	h.copied = h.copied + s.slen
 	let mut next = []rv{}
 	for i in 0..s.slen {
 		if i == idx {
 			next = next.Append(val)
 		} else {
-			next = next.Append(dupVal(h, elemTy, old.elems[i], ctx))
+			let e = h.cells[s.cell].elems[i]
+			next = next.Append(dupVal(h, elemTy, e, ctx))
 		}
 	}
 	dropCell(h, s.cell, ctx)
@@ -3027,6 +3032,7 @@ func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFil
 		TotalDrops:  h.drops,
 		InPlace:     h.inPlace,
 		Boxes:       h.boxes,
+		Copied:      h.copied,
 		Errors:      h.errors,
 	}
 	(res, h.out.String(), stats)

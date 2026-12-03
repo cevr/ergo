@@ -59,9 +59,13 @@ let RDefect = 2
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
 // Boxes counts the boxes the machine has made (a boxed part built or
 // written): building a value of n links makes n, reading it makes none.
+// Copied counts the value nodes (CopySize) an update or Append copied
+// because it could not write its value in place (takeFrom).
 // exits and exitFrames (touched for MIR, CALL) are the exit stack and
 // its frames' segments (exits.ergo).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int }
+// ready marks the functions of P a call has given their slots
+// (coalesce.ergo), on its first call.
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, Copied int, exits []V, exitFrames []int, ready []bool }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -71,7 +75,9 @@ func IntV(n int) V { V{N: n, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{
 // New is a machine for p with a budget of steps instructions.
 func New(p mir.Program, steps int) Machine {
 	let mut labels = [][]int{}
+	let mut ready = []bool{}
 	for f in p.Funcs {
+		ready = ready.Append(false)
 		let mut at = []int{}
 		for _ in 0..f.Labels {
 			at = at.Append(-1)
@@ -83,7 +89,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}}
+	Machine{P: p, labels: labels, ready: ready, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, Copied: 0, exits: []V{}, exitFrames: []int{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -117,6 +123,10 @@ func Call(m mut Machine, fi int, args []V) Result {
 	// slots end with it.
 	let mark = m.slots.Len()
 	let em = m.exitFrames.Len()
+	if fi >= 0 && fi < m.ready.Len() && !m.ready[fi] {
+		m.P.Funcs[fi] = coalesce(m.P.Funcs[fi])
+		m.ready[fi] = true
+	}
 	let mut r = callFrame(m, fi, args)
 	if r.Kind == RDefect {
 		r = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end
@@ -155,7 +165,9 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OStr {
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
-			ls[ins.D] = ls[ins.A]
+			if ins.D != ins.A {
+				ls[ins.D] = ls[ins.A]
+			}
 		} else if op == mir.OBin {
 			let r = binary(tab, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
 			case Defect as d:
@@ -234,14 +246,14 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			let fv = ls[ins.A].Xs[ins.B]
 			ls[ins.D] = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { unboxV(tab, f.Locals[ins.D], fv) } else { fv }
 		} else if op == mir.OSetField {
-			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
-			if mir.Boxed(tab, f.Locals[ins.D], ins.B) {
+			let v = if mir.Boxed(tab, f.Locals[ins.D], ins.B) {
 				m.Boxes = m.Boxes + 1
-				r.Xs[ins.B] = boxV(ls[ins.A])
+				boxV(ls[ins.A])
 			} else {
-				r.Xs[ins.B] = ls[ins.A]
+				ls[ins.A]
 			}
-			ls[ins.D] = r
+			takeFrom(m, &ls, ins.C, ins.D)
+			ls[ins.D].Xs[ins.B] = v
 		} else if op == mir.OVariant {
 			let boxed = mir.VariantBoxed(tab, f.Locals[ins.D], ins.B)
 			if boxed {
@@ -268,18 +280,23 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { x.Xs[i] }
 		} else if op == mir.OSetIndex {
-			let mut x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
 			let i = ls[ins.B].N
-			if i < 0 || i >= x.Xs.Len() {
-				return defect(indexDefect(i, x.Xs.Len()))
+			let n = ls[if ins.C >= 0 { ins.C } else { ins.D }].Xs.Len()
+			if i < 0 || i >= n {
+				return defect(indexDefect(i, n))
 			}
-			x.Xs[i] = ls[ins.A]
-			ls[ins.D] = x
+			let v = ls[ins.A]
+			takeFrom(m, &ls, ins.C, ins.D)
+			ls[ins.D].Xs[i] = v
 		} else if op == mir.OLen {
 			let x = ls[ins.A]
 			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() })
 		} else if op == mir.OAppend {
-			ls[ins.D] = V{..unit(), Xs: ls[ins.A].Xs.Append(ls[ins.B]), Cap: grownCap(ls[ins.A].Cap, ls[ins.A].Xs.Len())}
+			let c = grownCap(ls[ins.A].Cap, ls[ins.A].Xs.Len())
+			let v = ls[ins.B]
+			takeFrom(m, &ls, ins.A, ins.D)
+			ls[ins.D].Xs = ls[ins.D].Xs.Append(v)
+			ls[ins.D].Cap = c
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, ls[ins.A].Xs.Len()))
 		} else if op == mir.OSub {
@@ -624,15 +641,29 @@ func indexDefect(i int, n int) string {
 	"panic: runtime error: index out of range [\(i)] with length \(n)"
 }
 
+// takeFrom puts in d the value an update of d reads (from, or d itself
+// when from is -1 or d): in place when it is d, else a copy, counted in
+// Copied. coalesce gives most updates their source's slot.
+func takeFrom(m mut Machine, ls mut []V, from int, d int) {
+	if from >= 0 && from != d {
+		m.Copied = m.Copied + CopySize((*ls)[from])
+		(*ls)[d] = (*ls)[from]
+	}
+}
+
 // enter passes a block's arguments: its parameters ps take the values of
 // the locals args, all read before any is written (a parallel copy).
+// A parameter that shares its argument's slot (coalesce) keeps it: a
+// loop's slice goes round with no copy.
 func enter(ls mut []V, ps []int, args []int) {
 	let mut vs = []V{}
-	for a in args {
-		vs = vs.Append((*ls)[a])
+	for j, a in args {
+		vs = vs.Append(if j < ps.Len() && ps[j] == a { unit() } else { (*ls)[a] })
 	}
 	for j, p in ps {
-		(*ls)[p] = vs[j]
+		if p != args[j] {
+			(*ls)[p] = vs[j]
+		}
 	}
 }
 

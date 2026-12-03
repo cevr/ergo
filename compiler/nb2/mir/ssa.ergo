@@ -74,6 +74,57 @@ func Defs(i Ins) []int {
 	d
 }
 
+// RenameLocals is f with each local l it names, read or defined, named
+// to[l] (to holds one entry per local, an identity entry for a local that
+// keeps its name): the fields Uses and Defs read, a local a ref takes
+// (OLocalRef's A), the block parameters, the edges' arguments and the
+// calls' Outs. Two locals given one name share a slot; the caller keeps
+// their lives apart (interp's coalesce).
+func RenameLocals(f Func, to []int) Func {
+	let mut code = []Ins{}
+	for x in f.Code {
+		code = code.Append(renameIns(x, to))
+	}
+	Func{..f, Code: code, LabelParams: renameAll(f.LabelParams, to), EdgeA: renameAll(f.EdgeA, to), EdgeB: renameAll(f.EdgeB, to), Outs: renameAll(f.Outs, to)}
+}
+
+func renameIns(x Ins, to []int) Ins {
+	let r = func(l int) int { if l >= 0 && l < to.Len() { to[l] } else { l } }
+	let mut y = x
+	if readsA(x.Op) || x.Op == OLocalRef {
+		y.A = r(x.A)
+	}
+	if readsB(x.Op) {
+		y.B = r(x.B)
+	}
+	if readsC(x.Op) || updates(x.Op) || twoExit(x) {
+		y.C = r(x.C)
+	}
+	if Defs(x).Len() > 0 || updates(x.Op) {
+		y.D = r(x.D)
+	}
+	if readsXs(x.Op) {
+		y.Xs = renameList(x.Xs, to)
+	}
+	y
+}
+
+func renameList(xs []int, to []int) []int {
+	let mut out = []int{}
+	for l in xs {
+		out = out.Append(if l >= 0 && l < to.Len() { to[l] } else { l })
+	}
+	out
+}
+
+func renameAll(xss [][]int, to []int) [][]int {
+	let mut out = [][]int{}
+	for xs in xss {
+		out = out.Append(renameList(xs, to))
+	}
+	out
+}
+
 // Succs is the labels the terminator i goes to, first successor first.
 func Succs(i Ins) []int {
 	if i.Op == OJump {
