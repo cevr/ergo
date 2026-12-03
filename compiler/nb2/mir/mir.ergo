@@ -800,6 +800,21 @@ law ShownNameTakesAnyEntry() {
 	ShownName(miss, "a/p.main") == "Miss" && ShownName(miss, "b.main") == "p.Miss" && ShownName(miss, "main") == "p.Miss"
 }
 
+// touched for MIR (NB2-FRONT-CORE r6): SameHandle is whether a and b are
+// the one runtime handle kind under two instances of its type (taskset:…
+// Set[row{}] and Set[row{X}]): the type arguments do not change a handle,
+// so a value of one is moved as one of the other.
+func SameHandle(t Table, a int, b int) bool {
+	let x = t.Types[a]
+	let y = t.Types[b]
+	if x.Kind != KHandle || y.Kind != KHandle {
+		return false
+	}
+	let i = strings.Index(x.Key, "[")
+	let j = strings.Index(y.Key, "[")
+	(if i < 0 { x.Key } else { x.Key[0:i] }) == (if j < 0 { y.Key } else { y.Key[0:j] })
+}
+
 // FailsWithin is whether a function value of type from can be used as
 // one of type to: both function types of the same parameters and result,
 // every failure of from in to's failset (in any order). A call through
