@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -71,7 +72,14 @@ import (
 //     arm form of the entry move-out (moveout.go) hands the entry with no
 //     copy; gm and gs (LWR-ELEM-APPEND, D1's naive GroupBy): n values into
 //     16 groups grown in place, in a Map's entry (the arm form) and in an
-//     element of a [][]int (sameElem).
+//     element of a [][]int (sameElem);
+//   - testdata/borrowmut, the read through a mut parameter (register
+//     R-VAL-08) on n: a record of n rows read through a mut parameter n
+//     times into read-only places (*p and (*ls)[0] passed to a generic
+//     callee's read-only parameter beside another operand that reads the
+//     root, and a let no later write reaches); each read is a borrow, but
+//     the Go route deep-copies it, n² in all: at 500, 1000, 2000 the base
+//     gives d2/d1 3.98 (2026-12-03; red until BORROW-READ-THROUGH-MUT).
 //
 // A row marked red names the unit that turns it green: the test skips its
 // count (the build and the report's site still run) until that unit
@@ -119,7 +127,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	if cli == "" {
 		cli = buildTestCLI(t)
 	}
-	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownshrink", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/reuse", "cmd/ergo/testdata/hostsearch")
+	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownshrink", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/reuse", "cmd/ergo/testdata/hostsearch", "cmd/ergo/testdata/borrowmut")
 	dir := t.TempDir()
 	type program struct {
 		name string
@@ -185,42 +193,62 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		{"reuse-kc", reuse, 200000, "", shape("kc"), ""},
 		{"reuse-gm", reuse, 200000, "", shape("gm"), ""},
 		{"reuse-gs", reuse, 200000, "", shape("gs"), ""},
-		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 16000, "search.ergo:13:31 no copy", func(bin string, n int) (*exec.Cmd, string) {
+		{"borrowmut", filepath.Join(ws, "cmd", "ergo", "testdata", "borrowmut", "borrowmut.ergo"), 500, "borrowmut.ergo:«put(*p, e, len(p.xs)-1-i)» copy deep: the value rule copies it", func(bin string, n int) (*exec.Cmd, string) {
+			return exec.Command(bin, strconv.Itoa(n)), ""
+		}, "BORROW-READ-THROUGH-MUT"},
+		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 16000, "search.ergo:«sum = sum + sort.SearchInts(xs, i)» no copy", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
 	}
 	knownRed := os.Getenv("OWN_GROWTH_KNOWN_RED") == "1"
-	built := map[string]string{}
-	reports := map[string]string{}
-	for _, p := range programs {
-		bin, ok := built[p.path]
+	type build struct {
+		bin, report string
+		err         error
+	}
+	builds := map[string]build{}
+	row := func(p program) error {
+		b, ok := builds[p.path]
 		if !ok {
-			bin = filepath.Join(dir, p.name)
-			build := exec.Command(cli, "build", "-report", "copies", "-o", bin, p.path)
+			b.bin = filepath.Join(dir, p.name)
+			cmd := exec.Command(cli, "build", "-report", "copies", "-o", b.bin, p.path)
 			var out bytes.Buffer
-			build.Stdout, build.Stderr = &out, &out
-			if err := proclimit.Run(build, 4<<30); err != nil {
-				t.Fatalf("ergo build %s: %v\n%s", p.path, err, out.Bytes())
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := proclimit.Run(cmd, 4<<30); err != nil {
+				b.err = fmt.Errorf("ergo build %s: %v\n%s", p.path, err, out.Bytes())
 			}
-			built[p.path], reports[p.path] = bin, out.String()
+			b.report = out.String()
+			builds[p.path] = b
 		}
-		out := bytes.NewBufferString(reports[p.path])
+		if b.err != nil {
+			return b.err
+		}
 		// The copy report names the growing site's form (a report that
 		// lists no site, or the wrong form, fails here).
-		if p.site != "" && !siteReported(t, p.path, p.site, out.String()) {
-			t.Errorf("ergo build -report copies %s: no line for %q in\n%s", p.name, p.site, out.Bytes())
+		var siteErr error
+		if p.site != "" {
+			found, err := siteReported(p.path, p.site, b.report)
+			if err != nil {
+				return err
+			}
+			if !found {
+				siteErr = fmt.Errorf("ergo build -report copies %s: no line for %q in\n%s", p.name, p.site, b.report)
+			}
 		}
 		if p.red != "" && !knownRed {
 			t.Logf("%s: known red until %s (OWN_GROWTH_KNOWN_RED=1 counts it)", p.name, p.red)
-			continue
+			return siteErr
 		}
 		const rounds = 3
 		var d1s, d2s []float64
 		for range rounds {
 			var counts [3]uint64
 			for k, n := range []int{p.base, 2 * p.base, 4 * p.base} {
-				cmd, stdin := p.run(bin, n)
-				counts[k] = ownCount(t, cmd, stdin)
+				cmd, stdin := p.run(b.bin, n)
+				c, err := ownCount(cmd, stdin)
+				if err != nil {
+					return errors.Join(siteErr, err)
+				}
+				counts[k] = c
 			}
 			d1s = append(d1s, float64(counts[1])-float64(counts[0]))
 			d2s = append(d2s, float64(counts[2])-float64(counts[1]))
@@ -229,16 +257,59 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		ratio := d2 / d1
 		t.Logf("%s at %d, %d, %d: d1 %.0f, d2 %.0f instructions; d2/d1 %.2f", p.name, p.base, 2*p.base, 4*p.base, d1, d2, ratio)
 		if d1 <= 0 || ratio > 3.0 {
-			t.Errorf("%s grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", p.name, ratio, d1, d2)
+			return errors.Join(siteErr, fmt.Errorf("grows faster than linearly: d2/d1 = %.2f (d1 %.0f, d2 %.0f), want at most 3.0", ratio, d1, d2))
 		}
+		return siteErr
+	}
+	names := make([]string, len(programs))
+	for i, p := range programs {
+		names[i] = p.name
+	}
+	for _, f := range eachRow(names, func(i int) error { return row(programs[i]) }) {
+		t.Errorf("%s: %v", f.name, f.err)
+	}
+}
+
+type rowFailure struct {
+	name string
+	err  error
+}
+
+// eachRow runs row on every index of names, in order, and returns the
+// failures; a failing row never stops the rows after it (mutant
+// growth-row-hides-rest).
+func eachRow(names []string, row func(i int) error) []rowFailure {
+	var failed []rowFailure
+	for i, name := range names {
+		if err := row(i); err != nil {
+			failed = append(failed, rowFailure{name, err})
+		}
+	}
+	return failed
+}
+
+// TestGrowthRowsReportEveryRow holds that one bad row of the growth table
+// hides none after it: the growth test itself never sees a bad row at a
+// green head, so only a row loop fed a failing row shows the mutant.
+func TestGrowthRowsReportEveryRow(t *testing.T) {
+	var ran []string
+	names := []string{"a", "b", "c"}
+	failed := eachRow(names, func(i int) error {
+		ran = append(ran, names[i])
+		if names[i] == "b" {
+			return errors.New("bad site")
+		}
+		return nil
+	})
+	if !slices.Equal(ran, names) || len(failed) != 1 || failed[0].name != "b" {
+		t.Errorf("eachRow ran %v and failed %v; want every row run and b alone failed", ran, failed)
 	}
 }
 
 // ownCount runs cmd with stdin under the instructions counter
 // (internal/opcount), with GOMAXPROCS=1, and returns its user-space
-// instructions; a refused or failed run fails the test.
-func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
-	t.Helper()
+// instructions; a refused or failed run is an error.
+func ownCount(cmd *exec.Cmd, stdin string) (uint64, error) {
 	// The count is the mutator's: the collector is off (GOGC=off, no
 	// GOMEMLIMIT), whatever the caller's environment. With it on, a run's
 	// few whole-heap cycles step in number between sizes and move the ratio
@@ -256,12 +327,12 @@ func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
 	cmd.Stdout, cmd.Stderr = &out, &out
 	r, err := opcount.Count(cmd, 2<<30)
 	if err != nil {
-		t.Fatal(err)
+		return 0, err
 	}
 	if refusal, why := r.Refusal(); refusal != "" {
-		t.Fatalf("%v: %s: %s\n%.2000s", cmd.Args, refusal, why, out.Bytes())
+		return 0, fmt.Errorf("%v: %s: %s\n%.2000s", cmd.Args, refusal, why, out.Bytes())
 	}
-	return r.Instructions
+	return r.Instructions, nil
 }
 
 // siteReported says whether report, an ergo build -report copies of the
@@ -272,13 +343,13 @@ func ownCount(t *testing.T, cmd *exec.Cmd, stdin string) uint64 {
 // position. The site is found by its text, not pinned by its line, so an
 // edit elsewhere in the file does not fail the guard (I22 Q10: mdhtml's
 // rewrite moved the pinned line); a report that names no line of TEXT in
-// FORM fails it (own-copy-report-silent).
-func siteReported(t *testing.T, path, site, report string) bool {
-	t.Helper()
+// FORM fails it (own-copy-report-silent). A site not in that form, or
+// whose TEXT is on no line or on two, is an error.
+func siteReported(path, site, report string) (bool, error) {
 	file, rest, ok := strings.Cut(site, ":«")
 	text, form, ok2 := strings.Cut(rest, "»")
 	if !ok || !ok2 {
-		t.Fatalf("site %q is not FILE:«TEXT» FORM", site)
+		return false, fmt.Errorf("site %q is not FILE:«TEXT» FORM", site)
 	}
 	root := path
 	if strings.HasSuffix(path, ".ergo") {
@@ -290,26 +361,26 @@ func siteReported(t *testing.T, path, site, report string) bool {
 			}
 			parent := filepath.Dir(root)
 			if parent == root {
-				t.Fatalf("no ergo.mod above %s", path)
+				return false, fmt.Errorf("no ergo.mod above %s", path)
 			}
 			root = parent
 		}
 	}
 	source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 	if err != nil {
-		t.Fatal(err)
+		return false, err
 	}
 	line := 0
 	for i, l := range strings.Split(string(source), "\n") {
 		if strings.Contains(l, text) {
 			if line != 0 {
-				t.Fatalf("%s: %q is on lines %d and %d; name the site by text on one line", file, text, line, i+1)
+				return false, fmt.Errorf("%s: %q is on lines %d and %d; name the site by text on one line", file, text, line, i+1)
 			}
 			line = i + 1
 		}
 	}
 	if line == 0 {
-		t.Fatalf("%s: no line holds %q", file, text)
+		return false, fmt.Errorf("%s: no line holds %q", file, text)
 	}
 	prefix := fmt.Sprintf("%s:%d:", file, line)
 	for _, l := range strings.Split(report, "\n") {
@@ -318,8 +389,8 @@ func siteReported(t *testing.T, path, site, report string) bool {
 			continue
 		}
 		if _, words, ok := strings.Cut(after, " "); ok && strings.HasPrefix(" "+words, form) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
