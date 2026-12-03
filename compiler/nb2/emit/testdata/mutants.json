@@ -550,7 +550,7 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "callC",
-      "from": "\t\taddrTo(*c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
+      "from": "\t\taddrTo(c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
       "to": "\t\tr = 0\n",
       "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
       "killers": [
@@ -742,8 +742,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
-      "from": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, want, outArea, inArea)\n",
-      "to": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, f.Fails, outArea, inArea)\n",
+      "from": "\temitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)\n",
+      "to": "\temitAdaptReturn[E](*c, e, s, ws, fFails, fFails, outArea, inArea)\n",
       "rule": "A closure's thunk maps its function's failure tag to the tag of that failure in the value's set (cloorder.ergo).",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -754,8 +754,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
-      "from": "\temitAdaptReturn[E](*c, e, s, ws, f.Fails, want, outArea, inArea)\n",
-      "to": "\temitAdaptReturn[E](*c, e, s, s, f.Fails, want, outArea, inArea)\n",
+      "from": "\temitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)\n",
+      "to": "\temitAdaptReturn[E](*c, e, s, s, fFails, want, outArea, inArea)\n",
       "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -910,7 +910,7 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "writeBack",
-      "from": "\t\t\t\tstoreFrom(c, e, x, off, t, w)\n",
+      "from": "\t\t\t\tstoreFrom(*c, e, x, off, t, w)\n",
       "to": "",
       "rule": "A call copies each mut parameter's final value back into the argument it passed.",
       "killers": ["compiler/nb2/emit:InternalCallsAgreeWithInterp"]
@@ -1003,9 +1003,9 @@
       "name": "emit-iface-make-failset-guard-skipped",
       "origin": "wf10 NB2-EMIT-DESC r5",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMapFailTags",
-      "from": "\t\t\tif ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
-      "to": "\t\t\tif false && ct.Kind == mir.KUnion && !tdIntsEqual(callee.Fails, ct.Variants) {\n",
+      "decl": "ifaceCallsAgree",
+      "from": "\t\t\tif ct.Kind == mir.KUnion && !tdIntsEqual(want, ct.Variants) {\n",
+      "to": "\t\t\tif false && ct.Kind == mir.KUnion && !tdIntsEqual(want, ct.Variants) {\n",
       "rule": "OIfaceMake must refuse a legacy FuncOf(..., true) method whose failset differs in types or order from the operation's union at OIfaceCall.",
       "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
     },
@@ -1014,8 +1014,8 @@
       "origin": "wf10 NB2-EMIT-DESC r7",
       "file": "compiler/nb2/emit/iface.ergo",
       "decl": "ifaceMapFailTags",
-      "from": "\t\t\tif dstIdx < 0 {\n\t\t\t\treturn refuse(c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
-      "to": "\t\t\tif false && dstIdx < 0 {\n\t\t\t\treturn refuse(c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
+      "from": "\t\t\tif dstIdx < 0 {\n\t\t\t\treturn refuse(*c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
+      "to": "\t\t\tif false && dstIdx < 0 {\n\t\t\t\treturn refuse(*c, \"ifacemake\", \"method failset differs from the operation's\")\n\t\t\t}\n",
       "rule": "OIfaceMake must refuse a method that fails with a type outside opTy.Variants (mir.FailTag < 0).",
       "killers": ["compiler/nb2/emit:EmitIfaceMakeRefusesMismatchedMethodFailset"]
     },
@@ -1316,7 +1316,7 @@
       "origin": "wf10 NB2-EMIT-DESC r9 head 2 (found-rc-1: emitIfaceMakeOp drops consumed OFuncRef cells under rcMode)",
       "file": "compiler/nb2/emit/iface.ergo",
       "decl": "emitIfaceMakeOp",
-      "from": "\tif c.rcMode {\n\t\tfor x in ins.Xs {\n\t\t\ttry rcEmitDropAt(c, e, x, f.Locals[x], 0)\n\t\t}\n\t}\n",
+      "from": "\tif c.rcMode {\n\t\tfor x in ins.Xs {\n\t\t\ttry rcEmitDropAt(c, e, x, c.P.Funcs[c.fn].Locals[x], 0)\n\t\t}\n\t}\n",
       "to": "",
       "rule": "Under rcMode, emitIfaceMakeOp must drop each consumed OFuncRef closure cell in ins.Xs after resolving its static method thunk so OIfaceMake does not leak closure cells.",
       "killers": [
@@ -1513,6 +1513,18 @@
       "rule": "Each exit of a frame drops what its pinned slots hold: the frame owns them.",
       "killers": [
         "compiler/nb2/emit:PinnedSlotsCountWhatTheyHold"
+      ]
+    },
+    {
+      "name": "ectx-emitbin-by-value",
+      "origin": "wf10 EMIT-CTX-BORROW",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "emitBin",
+      "from": "\tlet size = typeOf(*c, ins.D).Size\n\tstoreFrom(*c, e, ins.D, 0, x, size)\n}",
+      "to": "\tstoreFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)\n}",
+      "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction (TestNb2EmitCopiesNoContext).",
+      "killers": [
+        "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
     }
   ]

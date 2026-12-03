@@ -38,7 +38,8 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		if !moveKeepsFails(*c, ins) {
 			try coerceClosure(c, e, ins)
 		} else {
-			copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
+			let size = typeOf(*c, ins.D).Size
+			copyBytes(*c, e, ins.D, ins.A, size)
 		}
 	} else if op == mir.OJump {
 		e.Jump(label(*c, ins.A))
@@ -153,7 +154,8 @@ func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
 			return refuse(*c, "ret", "a result of \(lt.Size) bytes (the call ABI, E3)")
 		}
 		for w in 0..n {
-			loadTo(*c, e, c.regs.rets[w], v, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+			let reg = c.regs.rets[w]
+			loadTo(*c, e, reg, v, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
 		}
 	}
 	objfmt.Close(e, c.shape)
@@ -197,7 +199,8 @@ func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 			e.Arith(arithOf(op), x, y)
 		}
 	}
-	storeFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)
+	let size = typeOf(*c, ins.D).Size
+	storeFrom(*c, e, ins.D, 0, x, size)
 }
 
 // arithOf is the Emitter's Arith operator of mir's BAdd, BSub, BMul, BAnd,

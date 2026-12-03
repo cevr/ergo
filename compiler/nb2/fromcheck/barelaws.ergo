@@ -1,0 +1,89 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// Bare-operation member laws (docs/spec/types.md, Laws 10): an operation
+// type's law that calls bare operations and names no Self receives its
+// provider at local 0 (fb.selfLoc) and dispatches bare Op(args) calls
+// to the bound provider operation in pb.ops.
+
+func typeHasSelf(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KSelf {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if typeHasSelf(s, o) {
+			return true
+		}
+	}
+	false
+}
+
+func hasSelfParam(s store.Store, ps []dense.ID[store.TKey]) bool {
+	for p in ps {
+		if typeHasSelf(s, p) {
+			return true
+		}
+	}
+	false
+}
+
+func bindBareSelf(self int, p syntax.Parsed, f expr.Fn, s store.Store, params []dense.ID[store.TKey], fb mut Fb) int {
+	if self < 0 || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || hasSelfParam(s, params) {
+		return 0
+	}
+	fb.selfLoc = newLocal(fb, self)
+	fb.params = fb.params + 1
+	1
+}
+
+func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	if pb.self < 0 || !fb.open || fb.selfLoc < 0 {
+		return option.None
+	}
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, ce.Fun)) {
+	case bind.Declared as dc:
+		if fb.vars.Get(dense.Index(dc.At)) != option.None {
+			return option.None
+		}
+	case _:
+	}
+	let name = text(fb, ce.Fun)
+	let op = match pb.ops.Get(name) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return option.None
+	}
+	let cd = try typedAt(pb, op.Pkg)
+	let cf = cd.K.Fns[op.Fn]
+	let ops = store.OperandsOf(cd.S, cf.Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs+1 {
+		return refuse("law: \(nargs + 1) arguments for \(name)'s \(np) parameters")
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{fb.selfLoc}
+	for i in 0..nargs {
+		let pt = try typeIn(pb, op.Pkg, ops[i+1], op.Targs)
+		let an = syntax.Item(tr, ce.Args, i)
+		args = args.Append(if store.KindOfType(cd.S, ops[i+1]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
+	}
+	let rt = try typeIn(pb, op.Pkg, ops[np], op.Targs)
+	let failset = try failsOf(pb, op.Pkg, ops[np+1], op.Targs)
+	let r = try funcRef(pb, op.Pkg, op.Fn, op.Targs)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}

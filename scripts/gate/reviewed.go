@@ -36,6 +36,14 @@ var (
 		name: "gofmt",
 		text: `unformatted=$(gofmt -l "$@"); if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi`,
 	}
+	// vetScript vets every package with every analyzer, but internal/linked
+	// without unreachable and assign: the frozen stage 0 lowering generates
+	// its unreachable code and self-assignments (known-reds.md, stage 0,
+	// frozen), and every other analyzer stays on there.
+	vetScript = &reviewedScript{
+		name: "go vet",
+		text: `go vet $(go list ./... | grep -v -e '/internal/linked$' -e '/internal/linked/') && go vet -unreachable=false -assign=false ./internal/linked/...`,
+	}
 	// stagedBuildScript builds $3 to the staging file $1 and renames it onto
 	// $2 only when the bytes differ (stagedBuild), with the ergo tool's
 	// build flags (internal/ergobuild, Flags).
@@ -56,4 +64,4 @@ go build -C tools/provenance -buildvcs=false -o "$bin" ./cmd/provenance &&
 )
 
 // reviewedScripts is the registry of the scripts a step may run.
-var reviewedScripts = []*reviewedScript{bytecodeScript, gofmtScript, stagedBuildScript, provenanceScript}
+var reviewedScripts = []*reviewedScript{bytecodeScript, gofmtScript, vetScript, stagedBuildScript, provenanceScript}
