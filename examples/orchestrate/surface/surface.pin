@@ -23,6 +23,7 @@ cli commitment-land -command-id string | input.CommandID (orchestrate.CommandID)
 cli commitment-land -id string | input.ID (string) (required)
 cli commitment-land -landed-sha string | input.LandedSHA (string) (required)
 cli commitment-list -owner string | input.Owner (json.Optional[string]) (optional)
+cli commitment-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli commitment-list -status string | input.Status (json.Optional[string]) (optional)
 cli decision-list -category string | input.Category (json.Optional[string]) (optional)
 cli decision-list -limit int | input.Limit (json.Optional[int]) (optional)
@@ -48,6 +49,21 @@ cli decision-record -status string | input.Status (json.Optional[string]) (optio
 cli decision-record -supersedes string | input.Supersedes (json.Optional[string]) (optional)
 cli decision-record -title string | input.Title (string) (required)
 cli decision-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli doc-get -name string | input.Name (string) (required)
+cli doc-get -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-get -revision int | input.Revision (json.Optional[int]) (optional)
+cli doc-get -run string | input.Run (string) (required)
+cli doc-get -unit string | input.Unit (json.Optional[string]) (optional)
+cli doc-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-list -run string | input.Run (json.Optional[string]) (optional)
+cli doc-list -unit string | input.Unit (json.Optional[string]) (optional)
+cli doc-put -actor string | input.Actor (string) (required)
+cli doc-put -body string | input.Body (string) (required)
+cli doc-put -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli doc-put -name string | input.Name (string) (required)
+cli doc-put -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-put -run string | input.Run (string) (required)
+cli doc-put -unit string | input.Unit (json.Optional[string]) (optional)
 cli dock -repo string | input.Repo (json.Optional[string]) (optional)
 cli dock -run string | input.Run (json.Optional[string]) (optional)
 cli edge-add -actor string | input.Actor (string) (required)
@@ -129,9 +145,28 @@ cli import-plan -command-id string | input.CommandID (orchestrate.CommandID) (re
 cli import-plan -repo string | input.Repo (string) (required)
 cli import-plan -run string | input.Run (string) (required)
 cli import-plan -text string | input.Text (string) (required)
+cli land-queue-add -actor string | input.Actor (string) (required)
+cli land-queue-add -branch string | input.Branch (string) (required)
+cli land-queue-add -checks string | input.Checks ([]string) (repeated)
+cli land-queue-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli land-queue-add -head string | input.Head (string) (required)
+cli land-queue-add -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-add -run string | input.Run (string) (required)
+cli land-queue-add -what string | input.What (string) (required)
+cli land-queue-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-list -state string | input.State (json.Optional[string]) (optional)
+cli land-queue-set -actor string | input.Actor (string) (required)
+cli land-queue-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli land-queue-set -head string | input.Head (string) (required)
+cli land-queue-set -landing int | input.Landing (json.Optional[int]) (optional)
+cli land-queue-set -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-set -state string | input.State (string) (required)
+cli land-queue-set -why string | input.Why (json.Optional[string]) (optional)
 cli landing-begin -actor string | input.Actor (string) (required)
 cli landing-begin -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli landing-begin -expected-head string | input.ExpectedHead (string) (required)
+cli landing-begin -heads-json string | input.Heads ([]string, as JSON) (optional)
+cli landing-begin -landing-number int | input.LandingNumber (json.Optional[int]) (optional)
 cli landing-begin -lifetime-seconds int | input.LifetimeSeconds (int) (required)
 cli landing-begin -repo string | input.Repo (string) (required)
 cli landing-begin -run string | input.Run (string) (required)
@@ -172,12 +207,21 @@ cli lane-report -session string | input.Session (json.Optional[string]) (optiona
 cli lane-report -uncommitted int | input.Uncommitted (int) (required)
 cli lane-report -unit string | input.Unit (json.Optional[string]) (optional)
 cli leftover -at string | input.At (json.Optional[string]) (optional)
+cli leftover -repo string | input.Repo (json.Optional[string]) (optional)
 cli planning-open -actor string | input.Actor (string) (required)
 cli planning-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli planning-open -id string | input.ID (string) (required)
 cli planning-open -repo string | input.Repo (string) (required)
 cli planning-open -run string | input.Run (string) (required)
 cli planning-open -title string | input.Title (string) (required)
+cli project-list
+cli project-resolve
+cli project-set -actor string | input.Actor (string) (required)
+cli project-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli project-set -host string | input.Host (json.Optional[string]) (optional)
+cli project-set -key string | input.Key (string) (required)
+cli project-set -path string | input.Path (json.Optional[string]) (optional)
+cli project-set -remote string | input.Remote (json.Optional[string]) (optional)
 cli query -limit int | input.Limit (json.Optional[int]) (optional)
 cli query -sql string | input.SQL (string) (required)
 cli question-answer -actor string | input.Actor (string) (required)
@@ -194,9 +238,12 @@ cli question-ask -id int | input.ID (json.Optional[int]) (optional)
 cli question-ask -meta string | input.Meta (json.Optional[string]) (optional)
 cli question-ask -prompt string | input.Prompt (string) (required)
 cli question-ask -refs-json string | input.Refs ([]string, as JSON) (optional)
+cli question-ask -repo string | input.Repo (json.Optional[string]) (optional)
 cli question-ask -session string | input.Session (json.Optional[string]) (optional)
 cli question-ask -target string | input.Target (json.Optional[string]) (optional)
 cli question-list -open-only | input.OpenOnly (bool)
+cli question-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli queue-list -session string | input.Session (json.Optional[string]) (optional)
 cli queue-list -status string | input.Status (json.Optional[string]) (optional)
 cli queue-remove -actor string | input.Actor (string) (required)
@@ -211,6 +258,7 @@ cli queue-upsert -key string | input.Key (string) (required)
 cli queue-upsert -meta string | input.Meta (json.Optional[string]) (optional)
 cli queue-upsert -priority int | input.Priority (int) (required)
 cli queue-upsert -refs-json string | input.Refs ([]string, as JSON) (optional)
+cli queue-upsert -repo string | input.Repo (json.Optional[string]) (optional)
 cli queue-upsert -session string | input.Session (json.Optional[string]) (optional)
 cli queue-upsert -status string | input.Status (string) (required)
 cli queue-upsert -tags string | input.Tags ([]string) (repeated)
@@ -397,6 +445,7 @@ mcp commitment-land commandID {"type":"string"} required
 mcp commitment-land id {"type":"string"} required
 mcp commitment-land landedSHA {"type":"string"} required
 mcp commitment-list owner {"type":"string"}
+mcp commitment-list repo {"type":"string"}
 mcp commitment-list status {"type":"string"}
 mcp decision-list category {"type":"string"}
 mcp decision-list limit {"type":"integer"}
@@ -422,6 +471,21 @@ mcp decision-record status {"type":"string"}
 mcp decision-record supersedes {"type":"string"}
 mcp decision-record title {"type":"string"} required
 mcp decision-record unitID {"type":"string"}
+mcp doc-get name {"type":"string"} required
+mcp doc-get repo {"type":"string"}
+mcp doc-get revision {"type":"integer"}
+mcp doc-get run {"type":"string"} required
+mcp doc-get unit {"type":"string"}
+mcp doc-list repo {"type":"string"}
+mcp doc-list run {"type":"string"}
+mcp doc-list unit {"type":"string"}
+mcp doc-put actor {"type":"string"} required
+mcp doc-put body {"type":"string"} required
+mcp doc-put commandID {"type":"string"} required
+mcp doc-put name {"type":"string"} required
+mcp doc-put repo {"type":"string"}
+mcp doc-put run {"type":"string"} required
+mcp doc-put unit {"type":"string"}
 mcp dock repo {"type":"string"}
 mcp dock run {"type":"string"}
 mcp edge-add actor {"type":"string"} required
@@ -506,9 +570,28 @@ mcp import-plan commandID {"type":"string"} required
 mcp import-plan repo {"type":"string"} required
 mcp import-plan run {"type":"string"} required
 mcp import-plan text {"type":"string"} required
+mcp land-queue-add actor {"type":"string"} required
+mcp land-queue-add branch {"type":"string"} required
+mcp land-queue-add checks {"type":"array","items":{"type":"string"}} required
+mcp land-queue-add commandID {"type":"string"} required
+mcp land-queue-add head {"type":"string"} required
+mcp land-queue-add repo {"type":"string"}
+mcp land-queue-add run {"type":"string"} required
+mcp land-queue-add what {"type":"string"} required
+mcp land-queue-list repo {"type":"string"}
+mcp land-queue-list state {"type":"string"}
+mcp land-queue-set actor {"type":"string"} required
+mcp land-queue-set commandID {"type":"string"} required
+mcp land-queue-set head {"type":"string"} required
+mcp land-queue-set landing {"type":"integer"}
+mcp land-queue-set repo {"type":"string"}
+mcp land-queue-set state {"type":"string"} required
+mcp land-queue-set why {"type":"string"}
 mcp landing-begin actor {"type":"string"} required
 mcp landing-begin commandID {"type":"string"} required
 mcp landing-begin expectedHead {"type":"string"} required
+mcp landing-begin heads {"type":"array","items":{"type":"string"}}
+mcp landing-begin landingNumber {"type":"integer"}
 mcp landing-begin lifetimeSeconds {"type":"integer"} required
 mcp landing-begin repo {"type":"string"} required
 mcp landing-begin run {"type":"string"} required
@@ -549,12 +632,21 @@ mcp lane-report session {"type":"string"}
 mcp lane-report uncommitted {"type":"integer"} required
 mcp lane-report unit {"type":"string"}
 mcp leftover at {"type":"string"}
+mcp leftover repo {"type":"string"}
 mcp planning-open actor {"type":"string"} required
 mcp planning-open commandID {"type":"string"} required
 mcp planning-open id {"type":"string"} required
 mcp planning-open repo {"type":"string"} required
 mcp planning-open run {"type":"string"} required
 mcp planning-open title {"type":"string"} required
+mcp project-list
+mcp project-resolve
+mcp project-set actor {"type":"string"} required
+mcp project-set commandID {"type":"string"} required
+mcp project-set host {"type":"string"}
+mcp project-set key {"type":"string"} required
+mcp project-set path {"type":"string"}
+mcp project-set remote {"type":"string"}
 mcp query limit {"type":"integer"}
 mcp query sql {"type":"string"} required
 mcp question-answer actor {"type":"string"} required
@@ -571,9 +663,12 @@ mcp question-ask id {"type":"integer"}
 mcp question-ask meta {"type":"string"}
 mcp question-ask prompt {"type":"string"} required
 mcp question-ask refs {"type":"array","items":{"type":"string"}}
+mcp question-ask repo {"type":"string"}
 mcp question-ask session {"type":"string"}
 mcp question-ask target {"type":"string"}
 mcp question-list openOnly {"type":"boolean"} required
+mcp question-list repo {"type":"string"}
+mcp queue-list repo {"type":"string"}
 mcp queue-list session {"type":"string"}
 mcp queue-list status {"type":"string"}
 mcp queue-remove actor {"type":"string"} required
@@ -588,6 +683,7 @@ mcp queue-upsert key {"type":"string"} required
 mcp queue-upsert meta {"type":"string"}
 mcp queue-upsert priority {"type":"integer"} required
 mcp queue-upsert refs {"type":"array","items":{"type":"string"}}
+mcp queue-upsert repo {"type":"string"}
 mcp queue-upsert session {"type":"string"}
 mcp queue-upsert status {"type":"string"} required
 mcp queue-upsert tags {"type":"array","items":{"type":"string"}} required
@@ -795,6 +891,7 @@ out commitment-assign $.owner.value string
 out commitment-assign $.refs array
 out commitment-assign $.repo object
 out commitment-assign $.repo._tag string
+out commitment-assign $.repo.value string
 out commitment-assign $.run object
 out commitment-assign $.run._tag string
 out commitment-assign $.status object
@@ -819,6 +916,7 @@ out commitment-decide $.owner._tag string
 out commitment-decide $.refs array
 out commitment-decide $.repo object
 out commitment-decide $.repo._tag string
+out commitment-decide $.repo.value string
 out commitment-decide $.run object
 out commitment-decide $.run._tag string
 out commitment-decide $.status object
@@ -845,6 +943,7 @@ out commitment-land $.owner.value string
 out commitment-land $.refs array
 out commitment-land $.repo object
 out commitment-land $.repo._tag string
+out commitment-land $.repo.value string
 out commitment-land $.run object
 out commitment-land $.run._tag string
 out commitment-land $.status object
@@ -929,6 +1028,39 @@ out decision-record $.supersedes._tag string
 out decision-record $.title string
 out decision-record $.unitID object
 out decision-record $.unitID._tag string
+out doc-get $ object
+out doc-get $.body string
+out doc-get $.key object
+out doc-get $.key.name string
+out doc-get $.key.repo string
+out doc-get $.key.run string
+out doc-get $.key.unit string
+out doc-get $.revision object
+out doc-get $.revision.at string
+out doc-get $.revision.author string
+out doc-get $.revision.bytes number
+out doc-get $.revision.digest string
+out doc-get $.revision.revision number
+out doc-list $ array
+out doc-list $[] object
+out doc-list $[].key object
+out doc-list $[].key.name string
+out doc-list $[].key.repo string
+out doc-list $[].key.run string
+out doc-list $[].key.unit string
+out doc-list $[].revisions array
+out doc-list $[].revisions[] object
+out doc-list $[].revisions[].at string
+out doc-list $[].revisions[].author string
+out doc-list $[].revisions[].bytes number
+out doc-list $[].revisions[].digest string
+out doc-list $[].revisions[].revision number
+out doc-put $ object
+out doc-put $.at string
+out doc-put $.author string
+out doc-put $.bytes number
+out doc-put $.digest string
+out doc-put $.revision number
 out dock $ array
 out dock $[] object
 out dock $[].agent string
@@ -1037,6 +1169,62 @@ out hand-back-route $.session.value string
 out hand-back-route $.verdict string
 out hand-back-route $.why object
 out hand-back-route $.why._tag string
+out land-queue-add $ object
+out land-queue-add $.at string
+out land-queue-add $.branch string
+out land-queue-add $.by string
+out land-queue-add $.checks array
+out land-queue-add $.checks[] string
+out land-queue-add $.key object
+out land-queue-add $.key.head string
+out land-queue-add $.key.repo string
+out land-queue-add $.landing object
+out land-queue-add $.landing._tag string
+out land-queue-add $.run string
+out land-queue-add $.state object
+out land-queue-add $.state._tag string
+out land-queue-add $.what string
+out land-queue-add $.why object
+out land-queue-add $.why._tag string
+out land-queue-list $ array
+out land-queue-list $[] object
+out land-queue-list $[].at string
+out land-queue-list $[].branch string
+out land-queue-list $[].by string
+out land-queue-list $[].checks array
+out land-queue-list $[].checks[] string
+out land-queue-list $[].key object
+out land-queue-list $[].key.head string
+out land-queue-list $[].key.repo string
+out land-queue-list $[].landing object
+out land-queue-list $[].landing._tag string
+out land-queue-list $[].landing.value number
+out land-queue-list $[].run string
+out land-queue-list $[].state object
+out land-queue-list $[].state._tag string
+out land-queue-list $[].what string
+out land-queue-list $[].why object
+out land-queue-list $[].why._tag string
+out land-queue-list $[].why.value string
+out land-queue-set $ object
+out land-queue-set $.at string
+out land-queue-set $.branch string
+out land-queue-set $.by string
+out land-queue-set $.checks array
+out land-queue-set $.checks[] string
+out land-queue-set $.key object
+out land-queue-set $.key.head string
+out land-queue-set $.key.repo string
+out land-queue-set $.landing object
+out land-queue-set $.landing._tag string
+out land-queue-set $.landing.value number
+out land-queue-set $.run string
+out land-queue-set $.state object
+out land-queue-set $.state._tag string
+out land-queue-set $.what string
+out land-queue-set $.why object
+out land-queue-set $.why._tag string
+out land-queue-set $.why.value string
 out landing-begin $ object
 out landing-begin $.actor string
 out landing-begin $.baseHead string
@@ -1128,6 +1316,22 @@ out leftover $[].reviewBy._tag string
 out leftover $[].run string
 out leftover $[].title string
 out leftover $[].why string
+out project-list $ array
+out project-list $[] object
+out project-list $[].key string
+out project-list $[].paths array
+out project-list $[].paths[] object
+out project-list $[].paths[].host string
+out project-list $[].paths[].path string
+out project-list $[].remote string
+out project-resolve $ string
+out project-set $ object
+out project-set $.key string
+out project-set $.paths array
+out project-set $.paths[] object
+out project-set $.paths[].host string
+out project-set $.paths[].path string
+out project-set $.remote string
 out query $ object
 out query $.columns array
 out query $.columns[] string
@@ -1155,6 +1359,7 @@ out question-ask $.meta string
 out question-ask $.prompt string
 out question-ask $.refs array
 out question-ask $.refs[] string
+out question-ask $.repo string
 out question-ask $.session string
 out question-ask $.status object
 out question-ask $.status._tag string
@@ -1176,6 +1381,7 @@ out question-list $[].meta string
 out question-list $[].prompt string
 out question-list $[].refs array
 out question-list $[].refs[] string
+out question-list $[].repo string
 out question-list $[].session string
 out question-list $[].status object
 out question-list $[].status._tag string
@@ -1188,6 +1394,7 @@ out queue-list $[].meta string
 out queue-list $[].priority number
 out queue-list $[].refs array
 out queue-list $[].refs[] string
+out queue-list $[].repo string
 out queue-list $[].session string
 out queue-list $[].status string
 out queue-list $[].tags array
@@ -1202,6 +1409,7 @@ out queue-upsert $.meta string
 out queue-upsert $.priority number
 out queue-upsert $.refs array
 out queue-upsert $.refs[] string
+out queue-upsert $.repo string
 out queue-upsert $.session string
 out queue-upsert $.status string
 out queue-upsert $.tags array
@@ -1232,6 +1440,7 @@ out reconcile $.run string
 out reconcile $.skipped array
 out review-set $ object
 out review-set $.owner string
+out review-set $.repo string
 out review-set $.reviewBy string
 out review-set $.setAt string
 out review-set $.setBy string
@@ -1245,6 +1454,7 @@ out run-close $.by string
 out run-close $.kind object
 out run-close $.kind._tag string
 out run-close $.reason string
+out run-close $.repo string
 out run-close $.thing object
 out run-close $.thing.key string
 out run-close $.thing.kind string

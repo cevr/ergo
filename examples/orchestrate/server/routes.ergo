@@ -245,6 +245,7 @@ func DispatchHTTP(hub ControlHub, ep httpmcp.Endpoint, req http.Request) http.Re
 		let resp = httpmcp.Handle(ep, req)
 		if req.Method == "POST" {
 			let _ = PollLedgerAndNotify(hub)
+			return http.Response{..resp, Body: WithProjectMeta(hub, resp.Body)}
 		}
 		return resp
 	}

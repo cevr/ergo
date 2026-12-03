@@ -285,8 +285,6 @@ type LandQueueAddInput {
 type LandQueueListInput {
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 	State       json.Optional[string],
 }
 
@@ -335,7 +333,7 @@ func queuedHead(s Service, repo string, head string) QueuedHead fails StoreFaile
 	StoreFailed{"queued head missing after execute"}
 }
 
-// LandQueueList lists the landing queue of the caller's project (every project with AllProjects), in one state when given.
+// LandQueueList lists the landing queue of the caller's project (every project with --all-projects), in one state when given.
 func LandQueueList(s Service, req LandQueueListInput) []QueuedHead fails InvalidInput | NoProject | StoreFailed {
 	let st = match req.State {
 	case json.Present[string] as t:
@@ -343,5 +341,5 @@ func LandQueueList(s Service, req LandQueueListInput) []QueuedHead fails Invalid
 	case json.Absent:
 		option.None
 	}
-	try s.store.LandQueue(try readProject(s, req.Repo, req.AllProjects), st)
+	try s.store.LandQueue(try readProject(s, req.Repo), st)
 }

@@ -31,8 +31,6 @@ type DockInput {
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
 	Run  json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 }
 
 // DockRows is one row per session, jobs and shells alike, ordered by first start (rows without one last) then session id, so a later report never moves a row. Phase is the unit's stage (implement, verify, land), "planning" or "closed"; Status is the verdict or outcome of an ended session, what a running session's unit waits on, or "running".
@@ -133,7 +131,7 @@ func dockStatus(state State, s Session) string {
 // Dock reads the dock's rows from the store's state: what is left over now first (of the repo and run asked, and the things of none), then DockRows.
 func Dock(s Service, req DockInput) []DockRow fails InvalidInput | NoProject | StoreFailed {
 	let _ = try optTextFilter("repo", req.Repo)
-	let repo = try readProject(s, req.Repo, req.AllProjects)
+	let repo = try readProject(s, req.Repo)
 	let run = try optTextFilter("run", req.Run)
 	let state = try s.store.Snapshot()
 	let now = try unixAt(s.clock.Now().Format(time.RFC3339))

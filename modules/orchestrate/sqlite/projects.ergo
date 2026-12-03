@@ -13,8 +13,9 @@ let projectsDDL = "CREATE TABLE IF NOT EXISTS projects (key TEXT PRIMARY KEY, re
 	"CREATE TABLE IF NOT EXISTS land_queue (repo TEXT NOT NULL, head TEXT NOT NULL, run TEXT NOT NULL, branch TEXT NOT NULL, what TEXT NOT NULL, checks_json TEXT NOT NULL, state TEXT NOT NULL, landing INTEGER, moved_by TEXT NOT NULL, moved_at TEXT NOT NULL, why TEXT, PRIMARY KEY (repo, head));" +
 	"CREATE INDEX IF NOT EXISTS idx_land_queue_state ON land_queue (repo, state, moved_at);"
 
-// v11Columns are the columns schema 11 adds: the project of a queue entry, a question, a review and a close.
+// v11Columns are the columns schema 11 adds: the project of a queue entry, a question, a review and a close; and the references of a hand-back, which a store made by an early schema 9 build lacks (every hand-back it holds has none).
 let v11Columns = [][]string{
+	[]string{"hand_backs", "refs_json", "TEXT NOT NULL DEFAULT '[]'"},
 	[]string{"queue", "repo", "TEXT"},
 	[]string{"questions", "repo", "TEXT"},
 	[]string{"reviews", "repo", "TEXT"},

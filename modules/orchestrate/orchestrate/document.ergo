@@ -21,8 +21,8 @@ type PutDocument { Key DocKey, Body string }
 // DocumentWasPut records a new revision of a document, its body with it.
 type DocumentWasPut { Key DocKey, Revision DocRevision, Body string }
 
-// DocumentCap is the largest body a revision holds, in bytes: 4 MiB, twice wf10's largest prose (plan.md, about 2 MB), small enough for one MCP message and one SQLite row; run logs do not go in documents.
-let DocumentCap = 4194304
+// DocumentCap is the largest body a revision holds, in bytes: 8 MiB, over twice wf10's largest prose (plan.md, 3.6 MB on 2026-12-03), small enough for one MCP message and one SQLite row; run logs do not go in documents.
+let DocumentCap = 8388608
 
 // DocumentDigest is the hex SHA-256 of a body.
 func DocumentDigest(body string) string { hex.Encode(sha256.Sum(body)) }
@@ -128,8 +128,6 @@ type DocGetInput {
 type DocListInput {
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 	Run         json.Optional[string],
 	Unit        json.Optional[string],
 }
@@ -170,9 +168,9 @@ func revisionText(r json.Optional[int]) string {
 	}
 }
 
-// DocList lists the documents of the caller's project (every project with AllProjects), of a run and a unit when given.
+// DocList lists the documents of the caller's project (every project with --all-projects), of a run and a unit when given.
 func DocList(s Service, req DocListInput) []DocumentEntry fails InvalidInput | NoProject | StoreFailed {
-	try s.store.Documents(DocFilter{Repo: try readProject(s, req.Repo, req.AllProjects), Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit)})
+	try s.store.Documents(DocFilter{Repo: try readProject(s, req.Repo), Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit)})
 }
 
 

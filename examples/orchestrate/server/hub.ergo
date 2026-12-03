@@ -8,6 +8,7 @@ import os/host
 import queue
 import slices
 import strconv
+import strings
 import sync
 import time
 
@@ -44,6 +45,7 @@ type ControlHub {
 	httpSessions   option.Option[httpmcp.Sessions],
 	sseSubscribers sync.Ref[sseHubState],
 	sseWait        queue.Queue[int],
+	project        sync.Ref[option.Option[string]],
 }
 
 // NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy.
@@ -57,7 +59,8 @@ func NewControlHub(
 	httpSessions option.Option[httpmcp.Sessions],
 ) ControlHub needs orchestrate.Api {
 	let tracker = sync.NewRef(orchestrate.NewReadinessTracker(policy))
-	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withTableDDL(store, orchestratemcp.Tools())}
+	let project = sync.NewRef[option.Option[string]](option.None)
+	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withCwd(service, withTableDDL(store, orchestratemcp.Tools()), project)}
 	let resources = BuildResourceSet(store, service, sys, clock, tracker)
 	let full = mcp.WithResources(srv, resources)
 	let initStored = store.Events(0) catch {
@@ -83,8 +86,142 @@ func NewControlHub(
 		httpSessions:   httpSessions,
 		sseSubscribers: sync.NewRef(sseHubState{nextID: 1, slots: []sseSlot{}}),
 		sseWait:        queue.New[int](8),
+		project:        project,
 	}
 }
+
+// withCwd gives every tool a "cwd" argument, the directory whose git origin remote names the call's project, and an "allProjects" argument, as the CLI's --cwd and --all-projects do. A call that names one runs against the service answering for that directory; every call records the project it resolved, for WithProjectMeta.
+func withCwd(service orchestrate.Service, tools []mcp.Tool, project sync.Ref[option.Option[string]]) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for tool in tools {
+		let name = tool.Name
+		let call = tool.Call
+		out = out.Append(mcp.Tool{..tool, Input: withCwdProperty(tool.Input), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+			let (cwd, all, rest) = takeCwd(arguments)
+			let scoped = if all { orchestrate.WithAllProjects(service) } else { service }
+			let named = match mcp.Field(rest, "repo") {
+			case option.Some[json.Value] as r:
+				match r.Value {
+				case json.Str as s:
+					option.Some[string]{s.Value}
+				case _:
+					option.None
+				}
+			case option.None:
+				option.None
+			}
+			match cwd {
+			case option.Some[string] as d:
+				let svc = orchestrate.WithCaller(scoped, d.Value, true)
+				project.Set(if named != option.None { named } else { resolvedProject(svc) })
+				let fresh = with context { orchestrate.Api: svc } { orchestratemcp.Tools() }
+				for t in fresh {
+					if t.Name == name {
+						return try t.Call(rest)
+					}
+				}
+				mcp.ToolError{"unknown tool " + name}
+			case option.None:
+				project.Set(if named != option.None { named } else { resolvedProject(service) })
+				if all {
+					let fresh = with context { orchestrate.Api: scoped } { orchestratemcp.Tools() }
+					for t in fresh {
+						if t.Name == name {
+							return try t.Call(rest)
+						}
+					}
+				}
+				try call(rest)
+			}
+		}})
+	}
+	out
+}
+
+func resolvedProject(svc orchestrate.Service) option.Option[string] {
+	let key = svc.ProjectResolve(orchestrate.ProjectResolveInput) catch {
+	case _:
+		return option.None
+	}
+	option.Some[string]{key}
+}
+
+let allProjectsProperty = json.Member{Key: "allProjects", Value: json.Object{Members: []json.Member{
+	json.Member{Key: "type", Value: json.Str{"boolean"}},
+	json.Member{Key: "description", Value: json.Str{"Reads show every project, not only the call's."}},
+}}}
+
+let cwdProperty = json.Member{Key: "cwd", Value: json.Object{Members: []json.Member{
+	json.Member{Key: "type", Value: json.Str{"string"}},
+	json.Member{Key: "description", Value: json.Str{"The directory whose git origin remote names the project of the call; the server's working directory when absent."}},
+}}}
+
+func withCwdProperty(schema json.Value) json.Value {
+	match schema {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		let mut has = false
+		for m in o.Members {
+			if m.Key == "properties" {
+				has = true
+				match m.Value {
+				case json.Object as p:
+					members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: p.Members.Append(cwdProperty).Append(allProjectsProperty)}})
+				case _:
+					members = members.Append(m)
+				}
+			} else {
+				members = members.Append(m)
+			}
+		}
+		if !has {
+			members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: []json.Member{cwdProperty, allProjectsProperty}}})
+		}
+		json.Object{Members: members}
+	case _:
+		schema
+	}
+}
+
+func takeCwd(arguments json.Value) (option.Option[string], bool, json.Value) {
+	match arguments {
+	case json.Object as o:
+		let mut cwd option.Option[string] = option.None
+		let mut all = false
+		let mut rest = []json.Member{}
+		for m in o.Members {
+			match (m.Key, m.Value) {
+			case ("cwd", json.Str as s):
+				cwd = option.Some[string]{s.Value}
+			case ("allProjects", json.Boolean as b):
+				all = b.Value
+			case _:
+				rest = rest.Append(m)
+			}
+		}
+		(cwd, all, json.Object{Members: rest})
+	case _:
+		(option.None, false, arguments)
+	}
+}
+
+// WithProjectMeta is answer with the project the tool call it answers resolved as its result's _meta {"project": key}; an answer to no tool call, or to one whose project could not be told, is unchanged.
+func WithProjectMeta(hub ControlHub, answer string) string {
+	let key = hub.project.Get()
+	hub.project.Set(option.None)
+	match key {
+	case option.Some[string] as k:
+		let at = strings.Index(answer, ",\"result\":{")
+		if at < 0 {
+			return answer
+		}
+		let cut = at + 11
+		answer[:cut] + "\"_meta\":{\"project\":" + json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, k.Value) + "}," + answer[cut:]
+	case option.None:
+		answer
+	}
+}
+
 
 // withTableDDL appends the store's own CREATE TABLE statements, read from
 // sqlite_master, to the query tool's description, so a client writes its SQL

@@ -1,5 +1,6 @@
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"case","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"project","method":"tools/call","params":{"name":"project-set","arguments":{"commandID":"project-ergo","actor":"root","key":"ergo"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"unit-open","arguments":{"commandID":"pd-u1","actor":"root","repo":"ergo","run":"main-run","id":"U-1","title":"Schema migration","requires":["acceptance"]}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"unit-open","arguments":{"commandID":"pd-u2","actor":"root","repo":"ergo","run":"main-run","id":"U-2","title":"Query layer","requires":["acceptance"]}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"receipt-record","arguments":{"commandID":"pd-r2","actor":"root","repo":"ergo","run":"main-run","id":"U-2","kind":"acceptance","command":"ergo test","head":"h2","exitCode":0,"exitLines":"PASS (57 tests) huge-blob-kept-out-of-unit-list"}}}

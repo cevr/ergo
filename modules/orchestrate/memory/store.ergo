@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import json
 import option
 import os/host
+import slices
 import sync
 import time
 
@@ -320,4 +321,88 @@ func Documents(s Store, filter orchestrate.DocFilter) []orchestrate.DocumentEntr
 // LandQueue lists the queued heads of a project and in a state when given.
 func LandQueue(s Store, repo option.Option[string], state option.Option[orchestrate.HeadState]) []orchestrate.QueuedHead fails orchestrate.StoreFailed {
 	orchestrate.LandQueueOf(s.cell.Get().state, repo, state)
+}
+
+// ServiceReadsKeepProjectsApart verifies over two projects' generated command sequences on one store, against a model folded from the stored events alone, that each project's reads (queue-list, question-list, commitment-list, doc-list, land-queue-list) show exactly its rows and none of the other's, and that each read for all projects shows the union, which is the whole model.
+law ServiceReadsKeepProjectsApart(codes []int) {
+	let store = New()
+	let pa = Projected(orchestrate.NewService(store, time.NewManual(1795737600)), NewGit(), "pa")
+	let pb = Projected(orchestrate.NewService(store, time.NewManual(1795737600)), NewGit(), "pb")
+	for i, c in codes {
+		let a = ((c % 10000) + 10000) % 10000
+		let svc = if a % 2 == 0 { pa } else { pb }
+		let n = (a / 2) % 3
+		let id = orchestrate.CommandID("sep-\(i)")
+		match (a / 6) % 5 {
+		case 0:
+			let _ = svc.QueueUpsert(orchestrate.QueueUpsertInput{CommandID: id, Actor: "a", Key: "q\(n)", Priority: n, Title: "Q", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case _: orchestrate.QueueItem{Key: "", Priority: 0, Title: "", Body: "", Status: "", Tags: []string{}, UpdatedAt: "", Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent} }
+		case 1:
+			let _ = svc.QuestionAsk(orchestrate.QuestionAskInput{CommandID: id, Actor: "a", ID: json.Absent, Prompt: "Which?", Assumption: "this", ConcreteAction: "answer", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case _: return false }
+		case 2:
+			let _ = svc.CommitmentAdd(orchestrate.CommitmentAddInput{CommandID: id, Actor: "a", ID: "c\(i)", Title: "C", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch { case _: return false }
+		case 3:
+			let _ = svc.DocPut(orchestrate.DocPutInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Unit: json.Absent, Name: "d\(n).md", Body: "b\(a)"}) catch { case _: return false }
+		case _:
+			let _ = svc.LandQueueAdd(orchestrate.LandQueueAddInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Branch: "b", Head: "h\(n)", What: "w", Checks: []string{"gate"}}) catch { case _: orchestrate.QueuedHead{Key: orchestrate.QueuedHeadKey{Repo: "", Head: ""}, Run: "", Branch: "", What: "", Checks: []string{}, State: orchestrate.HeadQueued, Landing: option.None, By: "", At: "", Why: option.None} }
+		}
+	}
+	let model = eventModel(store.Events(0) catch { case _: return false })
+	let ra = projectReads(pa) catch { case _: return false }
+	let rb = projectReads(pb) catch { case _: return false }
+	let all = projectReads(orchestrate.WithAllProjects(pa)) catch { case _: return false }
+	let mut apart = true
+	for row in ra {
+		apart = apart && !slices.Contains(rb, row)
+	}
+	ra == rowsOf(model, "pa") && rb == rowsOf(model, "pb") && apart && all == slices.Sorted(slices.Values(ra.Concat(rb))) && all == rowsOf(model, "")
+}
+
+func projectReads(s orchestrate.Service) []string fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	let mut out = []string{}
+	for q in try s.QueueList(orchestrate.QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) {
+		out = out.Append("queue " + q.Key)
+	}
+	for q in try s.QuestionList(orchestrate.QuestionListInput{OpenOnly: false, Repo: json.Absent}) {
+		out = out.Append("question \(q.ID)")
+	}
+	for c in try s.CommitmentList(orchestrate.CommitmentListInput{Status: json.Absent, Owner: json.Absent, Repo: json.Absent}) {
+		out = out.Append("commitment " + c.ID)
+	}
+	for d in try s.DocList(orchestrate.DocListInput{Repo: json.Absent, Run: json.Absent, Unit: json.Absent}) {
+		out = out.Append("document " + d.Key.Repo + "/" + d.Key.Name)
+	}
+	for h in try s.LandQueueList(orchestrate.LandQueueListInput{Repo: json.Absent, State: json.Absent}) {
+		out = out.Append("head " + h.Key.Repo + "@" + h.Key.Head)
+	}
+	slices.Sorted(slices.Values(out))
+}
+
+func eventModel(evs []orchestrate.StoredEvent) Map[string, string] {
+	let mut m = Map[string, string]{}
+	for item in evs {
+		match item.Event {
+		case orchestrate.QueueUpserted as e:
+			m = m.Put("queue " + e.Item.Key, option.GetOr(json.OptionOf(e.Item.Repo), ""))
+		case orchestrate.QuestionAsked as e:
+			m = m.Put("question \(e.Question.ID)", option.GetOr(json.OptionOf(e.Question.Repo), ""))
+		case orchestrate.CommitmentAdded as e:
+			m = m.Put("commitment " + e.ID, option.GetOr(json.OptionOf(e.Repo), ""))
+		case orchestrate.DocumentWasPut as e:
+			m = m.Put("document " + e.Key.Repo + "/" + e.Key.Name, e.Key.Repo)
+		case orchestrate.QueuedHeadWasSet as e:
+			m = m.Put("head " + e.Head.Key.Repo + "@" + e.Head.Key.Head, e.Head.Key.Repo)
+		case _:
+		}
+	}
+	m
+}
+
+func rowsOf(m Map[string, string], repo string) []string {
+	let mut out = []string{}
+	for k, r in m {
+		if repo == "" || r == repo {
+			out = out.Append(k)
+		}
+	}
+	slices.Sorted(slices.Values(out))
 }

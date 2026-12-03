@@ -109,8 +109,6 @@ type CommitmentListInput {
 	Owner  json.Optional[string],
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 }
 
 // QueueUpsertInput inserts or replaces a prioritized queue entry by key, in the queue of session when it names one, with its JSON object document meta (owner, who, at, after, on, choices).
@@ -148,8 +146,6 @@ type QueueListInput {
 	Session json.Optional[string],
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 }
 
 // QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action; session is the asking session, target the session it is put to, and meta its JSON object document (header, options).
@@ -185,8 +181,6 @@ type QuestionListInput {
 	OpenOnly bool,
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 }
 
 // Api is the operation contract the orchestrate CLI and MCP tools are generated from: units, verdicts, commitments, queue entries, async questions, and progressive-disclosure ledger queries.
@@ -272,7 +266,7 @@ type Api {
 	// ProjectResolve prints the project of the caller's directory (--cwd, else the working directory), or refuses NoProject.
 	ProjectResolve(input ProjectResolveInput) string fails NoProject | StoreFailed,
 
-	// DocPut puts a document's next revision (body from --file, else stdin); the same body as the latest puts nothing. A revision holds at most 4 MiB.
+	// DocPut puts a document's next revision (body from --file, else stdin); the same body as the latest puts nothing. A revision holds at most 8 MiB.
 	DocPut(input DocPutInput) DocRevision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
 	// DocGet reads a document at a revision, the latest when none.
@@ -497,18 +491,18 @@ type Api {
 			return false
 		}
 		let mut badFilter = false
-		let _ = CommitmentList(CommitmentListInput{Status: json.Present{"bogus"}, Owner: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let _ = CommitmentList(CommitmentListInput{Status: json.Present{"bogus"}, Owner: json.Absent, Repo: json.Absent}) catch {
 		case InvalidInput as inv:
 			badFilter = inv.Field == "status"
 			[]Commitment{}
 		case _:
 			return false
 		}
-		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -526,11 +520,11 @@ type Api {
 		case _:
 			return false
 		}
-		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -544,7 +538,7 @@ type Api {
 		case _:
 			return false
 		}
-		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent, AllProjects: json.Absent}) catch { case _: return false }
+		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) catch { case _: return false }
 		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
 	},
 
@@ -565,7 +559,7 @@ type Api {
 		case _:
 			return false
 		}
-		let openBefore = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let openBefore = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -585,11 +579,11 @@ type Api {
 		case _:
 			return false
 		}
-		let openAfter = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let openAfter = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
-		let allAfter = QuestionList(QuestionListInput{OpenOnly: false, Repo: json.Absent, AllProjects: json.Absent}) catch {
+		let allAfter = QuestionList(QuestionListInput{OpenOnly: false, Repo: json.Absent}) catch {
 		case _:
 			return false
 		}
@@ -927,12 +921,12 @@ type Service { store Store, clock time.Clock, host host.System, git Git, caller 
 
 // NewService constructs an Api Service backed by store and clock, with host telemetry and git unconfigured.
 func NewService(store Store, clock time.Clock) Service {
-	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false}}
+	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false}}
 }
 
 // NewServiceWithHost constructs an Api Service backed by store, clock, and sys, with git unconfigured.
 func NewServiceWithHost(store Store, clock time.Clock, sys host.System) Service {
-	Service{store: store, clock: clock, host: sys, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false}}
+	Service{store: store, clock: clock, host: sys, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false}}
 }
 
 func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
@@ -1057,7 +1051,7 @@ func CommitmentList(s Service, req CommitmentListInput) []Commitment fails Inval
 	let status = try parseCommitmentStatusFilter(req.Status)
 	let owner = json.OptionOf[string](req.Owner)
 	try requireOptionalText("owner", owner)
-	let project = try readProject(s, req.Repo, req.AllProjects)
+	let project = try readProject(s, req.Repo)
 	let mut out = []Commitment{}
 	for c in try s.store.ListCommitments(status, owner) {
 		if InProject(optionalText(c.Repo), project) {
@@ -1105,7 +1099,7 @@ func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | N
 	try requireOptionalText("status", status)
 	let session = json.OptionOf[string](req.Session)
 	try requireOptionalText("session", session)
-	let project = try readProject(s, req.Repo, req.AllProjects)
+	let project = try readProject(s, req.Repo)
 	let mut items = []QueueItem{}
 	for item in try s.store.ListQueue(status) {
 		if !InProject(item.Repo, project) {
@@ -1150,7 +1144,7 @@ func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound 
 
 // QuestionList returns async question projections, optionally filtered to open questions only.
 func QuestionList(s Service, req QuestionListInput) []Question fails NoProject | StoreFailed {
-	let project = try readProject(s, req.Repo, req.AllProjects)
+	let project = try readProject(s, req.Repo)
 	let mut out = []Question{}
 	for q in try s.store.ListQuestions(req.OpenOnly) {
 		if InProject(q.Repo, project) {

@@ -864,8 +864,6 @@ type LeftoverInput {
 	At json.Optional[string],
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
-	// AllProjects shows every project.
-	AllProjects json.Optional[bool],
 }
 
 // ReviewSet executes SetReview and returns the thing's review.
@@ -955,7 +953,7 @@ func LaneList(s Service, req LaneListInput) []Lane fails InvalidInput | StoreFai
 // Leftover reads what is left over from the store's state.
 func Leftover(s Service, req LeftoverInput) []LeftoverRow fails InvalidInput | NoProject | StoreFailed {
 	let at = optionalOr(req.At, s.clock.Now().Format(time.RFC3339))
-	let project = try readProject(s, req.Repo, req.AllProjects)
+	let project = try readProject(s, req.Repo)
 	ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(at)), project)
 }
 

@@ -1,12 +1,17 @@
 import json
 import option
 
-// Caller is where a call comes from: the directory whose git origin remote names its project ("" when unknown), and whether the caller named it (--cwd) or it is only the process's working directory.
-type Caller { Dir string, Explicit bool }
+// Caller is where a call comes from: the directory whose git origin remote names its project ("" when unknown), whether the caller named it (--cwd) or it is only the process's working directory, and whether its reads show every project (--all-projects).
+type Caller { Dir string, Explicit bool, AllProjects bool }
 
 // WithCaller is s answering for a caller in dir; explicit when the caller named dir (--cwd), so every repo it gives must be dir's project.
 func WithCaller(s Service, dir string, explicit bool) Service {
-	Service{..s, caller: Caller{Dir: dir, Explicit: explicit}}
+	Service{..s, caller: Caller{..s.caller, Dir: dir, Explicit: explicit}}
+}
+
+// WithAllProjects is s whose reads (queue-list, question-list, commitment-list, dock, leftover, doc-list, land-queue-list) show every project, as --all-projects asks.
+func WithAllProjects(s Service) Service {
+	Service{..s, caller: Caller{..s.caller, AllProjects: true}}
 }
 
 // callerProject is the project of the caller's directory: its origin remote through the projects table.
@@ -55,9 +60,9 @@ func projectFor(s Service, repo json.Optional[string]) string fails NoProject | 
 	}
 }
 
-// readProject is the project a read shows: none (every project) with allProjects, else the call's project.
-func readProject(s Service, repo json.Optional[string], allProjects json.Optional[bool]) option.Option[string] fails NoProject | StoreFailed {
-	if allProjects == (json.Present[bool]{true}) {
+// readProject is the project a read shows: none (every project) for a caller of all projects, else the call's project.
+func readProject(s Service, repo json.Optional[string]) option.Option[string] fails NoProject | StoreFailed {
+	if s.caller.AllProjects {
 		return option.None
 	}
 	option.Some[string]{try projectFor(s, repo)}
