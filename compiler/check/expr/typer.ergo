@@ -101,9 +101,11 @@ type Typer {
 	// Narrows is each integer conversion that narrows, with its proof
 	// (narrow.ergo; types.md, Conversions 5).
 	Narrows []Narrow,
-	// convHi is, at each integer conversion known never below zero, the
-	// largest value it gives (narrow.ergo, noteConvHi).
-	convHi Map[int, uint64],
+	// convHi is, at each integer conversion known never below zero (convHas),
+	// the largest value it gives (narrow.ergo, noteConvHi): sides by node,
+	// as a Map's Put per conversion cost the checker 0.45% of a self-check.
+	convHi  dense.Side[store.PNode, uint64],
+	convHas dense.Side[store.PNode, bool],
 	// Lits is each function literal whose signature resolves, with the
 	// rows its body is checked against: the ones it writes, else its
 	// context's function type's when closed; none for a row it infers
@@ -363,7 +365,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: Map[int, uint64]{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: dense.NewSide[store.PNode, uint64](uint64(0)), convHas: dense.NewSide[store.PNode, bool](false), Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
