@@ -569,7 +569,7 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 }
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -583,9 +583,38 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try refCall(c, e, ins, s)
 	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
 		try taskCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_timeline_") {
+		try timelineCall(c, e, ins)
 	} else {
 		try queueCall(c, e, ins)
 	}
+}
+
+// timelineCall calls time.Manual's timeline rows (ergo_timeline.c;
+// touched for CORE: handles from rows): new takes the seconds and the
+// nanoseconds as signed words and gives the handle in a register; read
+// writes the Reading's three int64s at its local's address, which must
+// hold them at offsets 0, 8 and 16.
+func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	if ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with no destination")
+	}
+	let sym = rtSym(c, s)
+	if s == "ergo_timeline_new" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: true}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_timeline_read" && x.Len() == 1 {
+		let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
+		if dt.Fields.Len() != 3 || dt.Fields[0].Off != 0 || dt.Fields[1].Off != 8 || dt.Fields[2].Off != 16 {
+			return refuse(*c, "ext", "\(s) into a record not laid out as three int64s")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 }
 
 // queueCall calls a std/queue row (mir announce, NB2-EXTERN; ergo_queue.c):
