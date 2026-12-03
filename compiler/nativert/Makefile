@@ -12,7 +12,9 @@ SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_aren
 # routines the compiler may call.
 FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
-# ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
+# ergo_std_test.c, run hosted under ASan and UBSan and freestanding, linked
+# with MAP_SRCS and REF_SRCS: a std defect ends through ergo_task.c's
+# ergo_exit_defect.
 STD_SRCS = ergo_std.c
 # Type descriptors, maps and slices of any element type (NB2-RT), over std's
 # growth rule; their laws are ergo_map_test.c (make test-map).
@@ -114,13 +116,13 @@ test-ref-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref
 
 test-map: test-map-asan test-map-freestanding
 
-test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
+test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
 
-test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
+test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
 	./ergo_map_test_free_bin
 	rm -f ergo_map_test_free_bin
 
@@ -133,13 +135,13 @@ test-std-compile: $(STD_SRCS) ergo_std_test.c ergo_rt.h
 	$(CC) $(CFLAGS) -c ergo_std_test.c -o ergo_std_test_compile.o
 	rm -f ergo_std_compile.o ergo_std_test_compile.o
 
-test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
+test-std-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
 	$(BOUND) ./ergo_std_test_asan_bin
 	rm -f ergo_std_test_asan_bin
 
-test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o ergo_std_test_free_bin
+test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o ergo_std_test_free_bin
 	./ergo_std_test_free_bin
 	rm -f ergo_std_test_free_bin
 
@@ -253,7 +255,7 @@ ARM64_TESTS ?= sched actor
 test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_start.c free_test_libc.c
 	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o rt_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./rt_test_a64_bin --layout
-	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
+	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./std_test_a64_bin
 	rm -f std_test_a64_bin ergo_profile_test.*
 	for t in $(ARM64_TESTS); do \
