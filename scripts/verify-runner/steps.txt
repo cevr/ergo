@@ -34,3 +34,6 @@ examples 7200 32G go run ./scripts/examples
 gate-full 14400 64G ERGO_GATE_OMIT=internal/experimental/irspike ./scripts/gate.sh --full
 @when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike
 background 5400 32G sh scripts/linked/background.sh
+# CLI-TEST-RACE: the killer of the mutant cmd-fresh-stores-unlocked (cmd/ergo/testdata/mutants.json) kills only
+# under the race detector; this step is its runner, when cmd/ergo changed.
+@when cmd/ergo cli-fresh-stores-race 1800 8G make -C cmd/ergo race-fresh-stores
