@@ -1230,12 +1230,15 @@ func (s *stdImporter) Import(path string) (*Package, error) {
 			}
 		}
 		e.pkg, e.err = s.load(path)
-		s.available(path)
+		if e.err == nil {
+			s.available(path)
+		}
 	})
 	return e.pkg, e.err
 }
 
-// available records that the package at path is checked or decoded.
+// available records that the package at path is checked or decoded; a
+// path that failed to load is neither, and StdSnapshotNow reads this order.
 func (s *stdImporter) available(path string) {
 	s.mu.Lock()
 	if !s.ready[path] {
