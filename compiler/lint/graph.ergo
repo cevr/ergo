@@ -4,6 +4,7 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -154,6 +155,12 @@ type graphBuilder {
 	domainPkgs    Map[string, bool],
 	implPkgs      Map[string, bool],
 	subModIDs     []int,
+	// preludeAlias is, for each name a package's type re-exports to the
+	// prelude (// ergo:alias T), keyed by the package's path and T joined
+	// by a zero byte, the type's name. The binder reads T in that package
+	// as the prelude's (Outside); the package's own declaration is in
+	// scope there, and the Go facts read the use as it.
+	preludeAlias Map[string, string],
 }
 
 func newGraphBuilder() graphBuilder {
@@ -179,6 +186,7 @@ func newGraphBuilder() graphBuilder {
 		domainPkgs:    Map[string, bool]{},
 		implPkgs:      Map[string, bool]{},
 		subModIDs:     []int{},
+		preludeAlias:  Map[string, string]{},
 	}
 }
 
@@ -885,6 +893,33 @@ func resolveOwnerMember(b mut graphBuilder, pnodeNodes mut [][]uint32, ctx edgeC
 	}
 }
 
+// ownAliasDecl is the declaration of the type the unit uIdx re-exports to
+// the prelude as text (// ergo:alias text), or NoID: in its own package the
+// name is that declaration, though the binder reads it as the prelude's.
+func ownAliasDecl(b mut graphBuilder, ctx edgeCtx, uIdx int, text string) uint32 {
+	if uIdx < 0 || uIdx >= ctx.units.Len() {
+		return NoID
+	}
+	let path = unitPkgPath(ctx.units[uIdx])
+	match (*b).preludeAlias.Get(path + "\x00" + text) {
+	case option.Some{Value: name}:
+		let mod = match ctx.modByPkg.Get(path) {
+		case option.Some{Value: m}:
+			m
+		case option.None:
+			""
+		}
+		match (*b).handleMap.Get(mod + "\x00" + path + "\x00" + name) {
+		case option.Some{Value: id}:
+			id
+		case option.None:
+			NoID
+		}
+	case option.None:
+		NoID
+	}
+}
+
 func resolveIdentUse(b mut graphBuilder, ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, row dense.ID[syntax.Node], text string) uint32 {
 	if fIdx < 0 || fIdx >= typed.K.Parsed.Len() || !validTreeNode(typed.K.Parsed[fIdx], row) {
 		return NoID
@@ -900,7 +935,7 @@ func resolveIdentUse(b mut graphBuilder, ctx edgeCtx, typed load.Typed, uIdx int
 	case bind.Imported as im:
 		resolveXRefDecl(b, ctx, typed, im.Ref, text)
 	case bind.Outside:
-		NoID
+		ownAliasDecl(b, ctx, uIdx, text)
 	case bind.NotUse:
 		NoID
 	}
@@ -2413,11 +2448,45 @@ func BuildProgramGraph(inp Input) ProgramGraph {
 	BuildProgramGraphWithIndexes(inp, BuildFileIndexes(inp.Units))
 }
 
+// addPreludeAliases adds to out each type of p, in package path, whose doc
+// re-exports it to the prelude (// ergo:alias T): path and T to the
+// type's name.
+func addPreludeAliases(out mut Map[string, string], path string, p syntax.Parsed) {
+	if p.Failed {
+		return
+	}
+	let t = p.Tree
+	let fl = syntax.FileOf(t, syntax.Root(t))
+	for i in 0..syntax.Len(fl.Decls) {
+		let d = syntax.Item(t, fl.Decls, i)
+		if syntax.KindOf(t, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(t, d)
+		if td.Doc < 0 {
+			continue
+		}
+		for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, td.Doc):syntax.GroupEnd(p, td.Doc)], "\n") {
+			let line = strings.TrimSpace(l)
+			if strings.HasPrefix(line, "// ergo:alias ") {
+				let target = strings.TrimSpace(line["// ergo:alias ".Len():line.Len()])
+				if target != "" {
+					(*out)[path+"\x00"+target] = NodeText(p, td.Name)
+				}
+				break
+			}
+		}
+	}
+}
+
 // BuildProgramGraphWithIndexes constructs ProgramGraph using prebuilt per-file FileIndex values.
 func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramGraph {
 	let mut b = newGraphBuilder()
 	for u in inp.Units {
 		let up = unitPkgPath(u)
+		for f in u.Files {
+			addPreludeAliases(&b.preludeAlias, up, f.Parsed)
+		}
 		if up != "" {
 			b.modByPkg[up] = u.Module
 			if u.Name != "" {
@@ -2906,4 +2975,54 @@ test ProgramGraphBuildsDeclImportAndLineRows {
 	let pl = codegraph.PhysicalLines(g.Rows, g.ModuleIDs)
 	assert pl.Files.Len() == 2
 	assert g.Rows.Nodes[pl.Files[0].File].Lines == 5
+}
+
+// typedGraphOf is the graph of package m/p of the files srcs (p/f0.ergo,
+// p/f1.ergo, …), typed with no std.
+func typedGraphOf(srcs []string) ProgramGraph {
+	let mut bfiles = []bind.File{}
+	let mut files = []FileInput{}
+	let mut paths = []string{}
+	for i, src in srcs {
+		let p = syntax.Parse(src)
+		bfiles = bfiles.Append(bind.File{Name: "f\(i).ergo", Parsed: p})
+		files = files.Append(FileInput{Rel: "p/f\(i).ergo", Src: src, Parsed: p})
+		paths = paths.Append("p/f\(i).ergo")
+	}
+	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, paths)
+	lu.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
+	let typed = if prog.Units.Len() > 0 { option.Some{Value: load.TypeAt(prog, 0)} } else { option.None }
+	BuildProgramGraph(Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      files, BindFiles: bfiles, Typed: typed,
+		}},
+	})
+}
+
+// usesEdge is whether g has a uses edge of how from the declaration from
+// to the node named to.
+func usesEdge(g ProgramGraph, from string, how string, to string) bool {
+	for e in g.Rows.Edges {
+		if e.Kind == "uses" && e.How == how && g.Rows.Nodes[e.From].Name == from && g.Rows.Nodes[e.To].Name == to {
+			return true
+		}
+	}
+	false
+}
+
+test GraphOwnAliasNameIsTheDeclaration {
+	// The binder reads Cap, which p re-exports to the prelude, as the
+	// prelude's; in p it is p's Cap.
+	let g = typedGraphOf([]string{
+		"// ergo:alias Cap\ntype Cap {}\n",
+		"func H() int needs Cap { 1 }\n",
+	})
+	assert usesEdge(g, "H", "needs", "Cap")
 }
