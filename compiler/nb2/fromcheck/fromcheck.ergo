@@ -84,6 +84,8 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// opsOf is capOps of each capability key read so far.
+	opsOf Map[string, []expr.Field],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -196,7 +198,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or

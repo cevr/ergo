@@ -1,4 +1,5 @@
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -65,6 +66,19 @@ func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 	if c.name == "" {
 		return []expr.Field{}
 	}
+	match pb.opsOf.Get(c.key) {
+	case option.Some as o:
+		return o.Value
+	case option.None:
+	}
+	let ops = try declaredOps(pb, c)
+	pb.opsOf = pb.opsOf.Put(c.key, ops)
+	ops
+}
+
+// declaredOps is capOps read from the declaration of c: its own
+// operations, then each included type's not already named.
+func declaredOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 	let d = try typedAt(pb, c.at)
 	for r in d.K.Recs {
 		if r.Name == c.name {
@@ -84,6 +98,10 @@ func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 			}
 			return out
 		}
+	}
+	let target = aliasOf(d, c.name)
+	if target != "" {
+		return try capOps(pb, capRef{key: "prelude." + target, at: try pkgIndex(pb, "prelude"), name: target})
 	}
 	refuse("capability: no type \(c.key)")
 }
@@ -140,6 +158,9 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 		return
 	}
 	for t in store.OperandsOf(s, row) {
+		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], fb.subst) {
+			continue
+		}
 		let c = try capOf(pb, fb.pkg, t)
 		let b = bundleType(pb, s, t, fb.subst)
 		let l = newLocal(fb, if b >= 0 { b } else { try capType(pb, c) })
@@ -266,6 +287,9 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[sto
 		return out
 	}
 	for t0 in store.OperandsOf(s, row) {
+		if wiredBound(s, t0, inst, fb.subst) {
+			continue
+		}
 		let packed = try packRow(pb, fb, t0, inst)
 		if packed >= 0 {
 			out = out.Append(packed)
@@ -777,4 +801,59 @@ func hasOp(fs []expr.Field, name string) bool {
 		}
 	}
 	false
+}
+
+// wiredBound is whether t, a member of a callee's needs row, is wired[U]
+// whose U the call binds to a concrete type (inst's, or under subst, the
+// caller's instance): the codec of a concrete type is a set of functions
+// nb2 calls directly, so the instance takes no value for it (capParams)
+// and the call passes none. A capability those functions need is looked
+// up where they are called.
+func wiredBound(s store.Store, t dense.ID[store.TKey], inst []dense.ID[store.TKey], subst []int) bool {
+	if store.KindOfType(s, t) != store.KWiredNeeds {
+		return false
+	}
+	let p = store.OperandsOf(s, t)[0]
+	if inst.Len() == 0 || store.KindOfType(s, p) != store.KParam {
+		return concrete(s, p, subst)
+	}
+	let i = store.ArgOf(s, p)
+	i < inst.Len() && concrete(s, inst[i], subst)
+}
+
+// concrete is whether every type parameter t names has an argument in
+// subst: t is a concrete type in the function lowered.
+func concrete(s store.Store, t dense.ID[store.TKey], subst []int) bool {
+	if store.KindOfType(s, t) == store.KParam {
+		return store.ArgOf(s, t) < subst.Len()
+	}
+	for o in store.OperandsOf(s, t) {
+		if !concrete(s, o, subst) {
+			return false
+		}
+	}
+	true
+}
+
+// aliasOf is the prelude type the declaration name of d re-exports by an
+// `// ergo:alias T` directive (io.Console is Console), "" when none.
+func aliasOf(d load.Typed, name string) string {
+	for p in d.K.Parsed {
+		for decl in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, decl)
+			if td.Doc < 0 || nameText(p, td.Name) != name {
+				continue
+			}
+			for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, td.Doc):syntax.GroupEnd(p, td.Doc)], "\n") {
+				let t = strings.TrimSpace(l)
+				if strings.HasPrefix(t, "// ergo:alias ") {
+					return strings.TrimSpace(t["// ergo:alias ".Len():t.Len()])
+				}
+			}
+		}
+	}
+	""
 }
