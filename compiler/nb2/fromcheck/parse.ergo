@@ -19,7 +19,8 @@ import strings
 // when f is no parse function.
 func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNodes []dense.ID[syntax.Node]) int fails Refused {
 	let dep = expr.DepOf(f)
-	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, fb.d.K.Deps[dep].Path) }
+	// touched for CORE: read extracted depPaths (K.Deps stripped in typedAt).
+	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, pb.depPaths[fb.pkg][dep]) }
 	let cd = try typedAt(pb, pkg)
 	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name)) >= 0 {
 		return -1

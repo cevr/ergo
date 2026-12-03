@@ -1,0 +1,23 @@
+// Recursion where each depth captures its mut parameter in a closure and
+// writes it after the recursive call; every depth's writes add up in the
+// one caller place.
+type T { sum int, depth int }
+
+func down(t mut T, n int) int {
+	let note = func(v int) { t.sum = t.sum + v }
+	if n == 0 {
+		note(1)
+		return t.sum
+	}
+	note(n)
+	let inner = down(t, n-1)
+	t.depth = t.depth + 1
+	note(inner)
+	t.sum
+}
+
+func Main(argc int) string {
+	let mut t = T{sum: 0, depth: 0}
+	let r = down(&t, 4+argc)
+	"\(r) \(t.sum) \(t.depth)\n"
+}

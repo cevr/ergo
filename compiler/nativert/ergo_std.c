@@ -72,28 +72,73 @@ static int std_itoa(int64_t v, uint8_t out[24]) {
     return n;
 }
 
+/* A panic's report is built in std_text (touched for CALL) and ended by
+   ergo_exit_defect, which runs the pending exit actions first; a fatal
+   error is written at once and runs none, as Go's. */
+static uint8_t std_text[192];
+static int64_t std_len;
+
 static void std_put(const char *s) {
-    int64_t n = 0;
-    while (s[n] != '\0') {
-        n++;
+    for (int64_t k = 0; s[k] != '\0' && std_len < (int64_t)sizeof(std_text); k++) {
+        std_text[std_len++] = (uint8_t)s[k];
     }
-    (void)ergo_write(2, (const uint8_t *)s, n);
+}
+
+/* std_report starts a panic's report; a panic inside an exit action that
+   a defect runs is not reported (the first one is). */
+static void std_report(void) {
+    if (ergo_exit_unwinding()) {
+        ergo_exit_defect(std_text, 0);
+    }
+    std_len = 0;
 }
 
 static void std_put_int(int64_t v) {
-    uint8_t b[24];
+    uint8_t b[25];
     int n = std_itoa(v, b);
-    (void)ergo_write(2, b, n);
+    b[n] = 0u;
+    std_put((const char *)b);
 }
 
 _Noreturn static void std_defect(const char *text) {
+    if (text[0] == 'f') {
+        /* "fatal error: ...": no exit action runs. */
+        int64_t n = 0;
+        while (text[n] != '\0') {
+            n++;
+        }
+        (void)ergo_write(2, (const uint8_t *)text, n);
+        ergo_sys_exit(2);
+    }
+    std_report();
     std_put(text);
-    ergo_sys_exit(2);
+    ergo_exit_defect(std_text, std_len);
+}
+
+_Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n) {
+    static const char head[] = "panic: ";
+    const int64_t h = (int64_t)(sizeof(head) - 1u);
+    if (ergo_exit_unwinding() || n < 0) {
+        ergo_exit_defect(msg, 0);
+    }
+    uint8_t *b = (uint8_t *)ergo_alloc((size_t)(h + n + 1));
+    if (b == NULL) {
+        std_defect("fatal error: runtime: out of memory\n");
+    }
+    for (int64_t k = 0; k < h; k++) {
+        b[k] = (uint8_t)head[k];
+    }
+    for (int64_t k = 0; k < n; k++) {
+        b[h + k] = msg[k];
+    }
+    b[h + n] = (uint8_t)'\n';
+    ergo_exit_defect(b, h + n + 1);
 }
 
 /* "slice bounds out of range [:j] with length n", or "[i:j]" when i > j,
    Go's runtime/error.go boundsError texts for s[i:j]. */
 _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {
+    std_report();
     std_put("panic: runtime error: slice bounds out of range [");
     if (j < 0 || j > n) {
         std_put(":");
@@ -107,7 +152,7 @@ _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {
         std_put("]");
     }
     std_put("\n");
-    ergo_sys_exit(2);
+    ergo_exit_defect(std_text, std_len);
 }
 
 /* A buffer of cap bytes: as large as memory allows, as in Go; a size the
@@ -258,12 +303,13 @@ ErgoBytes ergo_std_append_bytes(uint8_t *p, int64_t len, int64_t cap, const uint
 ErgoBytes ergo_std_append_from(uint8_t *p, int64_t len, int64_t cap, int64_t start, int64_t n) {
     if (start < 0 || start >= len || n < 0) {
         if (!(n == 0 && start >= 0 && start <= len)) {
+            std_report();
             std_put("panic: runtime error: index out of range [");
             std_put_int(start);
             std_put("] with length ");
             std_put_int(len);
             std_put("\n");
-            ergo_sys_exit(2);
+            ergo_exit_defect(std_text, std_len);
         }
     }
     ErgoBytes b = std_room(p, len, cap, n);
