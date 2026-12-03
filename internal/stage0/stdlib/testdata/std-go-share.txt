@@ -218,6 +218,7 @@ http	RedirectLimit	type
 http	Response	type
 http	SendFailed	type
 http	SinkFailed	type
+http	Started	type
 http	StatusRefused	type
 http	WriteFailed	type
 http	fetch	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as send; plus the origin and redirect policy over http.Client.CheckRedirect, a Go callback field
@@ -383,8 +384,8 @@ sql	hostRollback	host
 sql	hostTxExec	host
 sql	hostTxQuery	host
 sql	pool	type
-strconv	AppendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
-strconv	AppendUint	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
+strconv	appendInt64	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
+strconv	appendUint64	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	Atoi	computation	NP4f-7
 strconv	goParseFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 strconv	Malformed	type

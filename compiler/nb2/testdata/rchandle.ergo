@@ -11,7 +11,7 @@ func Main(argc int) string {
 	let slots = []Slot{Slot{r: r, q: queue.New[[]string](3)}, Slot{r: sync.NewRef("s"), q: queue.New[[]string](1)}}
 	let m = Map[int, Slot]{}.Put(1, slots[0]).Put(2, slots[1])
 	for i in 0..5 {
-		let s = slots[i % 2]
+		let s = slots[i%2]
 		s.r.Update(func(v string) string { v + "\(i)" })
 		s.q.Offer([]string{s.r.Get(), "x\(i)"}) catch {
 		case queue.Full, queue.Closed:
@@ -27,7 +27,7 @@ func Main(argc int) string {
 	}
 	let mut lens = 0
 	for k, s in m {
-		lens = lens + s.q.Len() * (if k == 1 { 10 } else { 1 })
+		lens = lens + s.q.Len()*(if k == 1 { 10 } else { 1 })
 	}
 	"\(r.Get()) \(slots[1].r.Get()) \(lens)\n"
 }

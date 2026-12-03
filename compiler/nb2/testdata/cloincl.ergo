@@ -24,7 +24,7 @@ func Main(argc int) string {
 	let fs = []func(int) int{add, twice, h.f, compose(add, h.f)}
 	let mut acc = 0
 	for f in fs {
-		acc = acc * 100 + f(1)
+		acc = acc*100 + f(1)
 	}
 	let counter = func() func() int {
 		let c = sync.NewRef(0)

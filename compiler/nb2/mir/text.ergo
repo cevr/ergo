@@ -4,18 +4,18 @@ import strings
 
 // opNames names each op for Text (an op with no entry prints its number).
 let opNames = Map[uint8, string]{
-	OConst: "const", OMove: "move", OBin: "bin", OUn: "un", OConv: "conv", OZero: "zero",
-	OJump: "jump", OBranch: "branch", OLabel: "label", ORet: "ret", OFail: "fail", ODefect: "defect",
-	ORec: "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
-	OStr: "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub", OCap: "cap",
-	OCall: "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue", OTypeDesc: "typedesc",
-	OGlobal: "global", OSetGlobal: "setglobal",
+	OConst:   "const", OMove: "move", OBin: "bin", OUn: "un", OConv: "conv", OZero: "zero",
+	OJump:    "jump", OBranch: "branch", OLabel: "label", ORet: "ret", OFail: "fail", ODefect: "defect",
+	ORec:     "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
+	OStr:     "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub", OCap: "cap",
+	OCall:    "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue", OTypeDesc: "typedesc",
+	OGlobal:  "global", OSetGlobal: "setglobal",
 	OClosure: "closure", OCallClo: "callclo",
 	// touched for MIR (POLY, captured frame slots).
-	OLocalRef: "localref", ORefLoad: "refload", ORefStore: "refstore",
-	ODup: "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
-	OIfaceMake: "ifacemake", OIfaceIs: "ifaceis", OIfaceData: "ifacedata", OIfaceCall: "ifacecall",
-	OMapLit: "maplit", OMapHas: "maphas", OMapGet: "mapget", OMapPut: "mapput", OMapDelete: "mapdelete", OMapNext: "mapnext", OMapKeyAt: "mapkeyat", OMapValAt: "mapvalat",
+	OLocalRef:    "localref", ORefLoad: "refload", ORefStore: "refstore",
+	ODup:         "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
+	OIfaceMake:   "ifacemake", OIfaceIs: "ifaceis", OIfaceData: "ifacedata", OIfaceCall: "ifacecall",
+	OMapLit:      "maplit", OMapHas: "maphas", OMapGet: "mapget", OMapPut: "mapput", OMapDelete: "mapdelete", OMapNext: "mapnext", OMapKeyAt: "mapkeyat", OMapValAt: "mapvalat",
 	OSliceRepeat: "slicerepeat", OSliceClone: "sliceclone", OSliceMake: "slicemake", OSliceTakeAt: "slicetakeat", OStringBytes: "stringbytes", OBytesText: "bytestext", OBytesAppendStr: "bytesappendstr", OBytesAppendFrom: "bytesappendfrom", OSliceGrow: "slicegrow",
 }
 

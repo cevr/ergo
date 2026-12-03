@@ -844,4 +844,3 @@ func NewSupervisedSet[E](s Supervision) tasks.Set[E] needs time.Scheduler | time
 }
 
 extern go github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet func newSupervisedSet[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler
-

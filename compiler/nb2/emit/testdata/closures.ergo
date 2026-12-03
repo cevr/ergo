@@ -5,7 +5,7 @@ func Main(argc int) int {
 	let b = int16(300)
 	let s = "cap"
 	let r = 1000000007 * argc
-	let f = func(x int) int { x + int(a) + int(b) + s.Len() + r % 1000 }
+	let f = func(x int) int { x + int(a) + int(b) + s.Len() + r%1000 }
 	let g = func(x int) int { f(x) * 2 }
 	apply(f, 1) + apply(g, 2) + g(3)
 }

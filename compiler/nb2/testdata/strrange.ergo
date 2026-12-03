@@ -11,8 +11,7 @@ func Main(argc int) string {
 	}
 	let mut sum = 0
 	for c in s {
-		sum = sum + int(c) * argc
+		sum = sum + int(c)*argc
 	}
 	"\(sum)" + out
 }
-
