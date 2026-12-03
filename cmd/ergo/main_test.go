@@ -272,7 +272,7 @@ func TestFileCommandsRefuseOptionsTheyDoNotTake(t *testing.T) {
 		{[]string{"build", path, "--receipt", "receipt.json"}, "--receipt is only supported by test"},
 		{[]string{"build", path, "--target", "wasm"}, "EF110: unsupported target wasm; the only target is go"},
 		{[]string{"build", path, "--platform", "windows/amd64"}, "EF110: unsupported target go on windows/amd64; the platforms are darwin/amd64, darwin/arm64, linux/amd64, linux/arm64, ios/arm64, android/arm64, android/amd64"},
-		{[]string{"build", path, "--platform", "linux"}, `--platform takes OS/ARCH, such as linux/arm64, not "linux"`},
+		{[]string{"build", path, "--platform", "linux"}, `--platform takes OS/ARCH or OS/ARCH/LEVEL, such as linux/arm64 or linux/amd64/v3, not "linux"`},
 		{[]string{"run", "--platform", "linux/arm64", path}, "--platform is only supported by build"},
 		{[]string{"build", path, path}, "incorrect arguments for build"},
 		{[]string{"check", filepath.Join(root, "main.txt")}, "source file must have .ergo extension"},
