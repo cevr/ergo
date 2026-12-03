@@ -149,13 +149,13 @@ func storeFrom[E objfmt.Emitter](c Ctx, e mut E, v int, off int, reg uint8, widt
 
 // addrTo puts local v's address in reg; an Imm's constant is written to
 // its slot first.
-func addrTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int) {
+func addrTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, v int) {
 	match c.homes[v] {
 	case Stack as s:
 		e.AddrOf(reg, c.regs.frame, -s.Off)
 	case Imm as k:
 		e.MoveImm(reg, uint64(k.K))
-		e.Store(reg, c.regs.frame, -k.Off, typeOf(c, v).Size)
+		e.Store(reg, c.regs.frame, -k.Off, typeOf(*c, v).Size)
 		e.AddrOf(reg, c.regs.frame, -k.Off)
 	}
 }

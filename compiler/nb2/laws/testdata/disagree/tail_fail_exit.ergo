@@ -1,0 +1,16 @@
+type Boom { Code int }
+
+func failTail(n int) fails Boom {
+	if n == 0 {
+		return
+	}
+	Boom{Code: n}
+}
+
+law TailFailFails(n int) {
+	failTail(n) catch {
+	case Boom as e:
+		return e.Code == n && n != 0
+	}
+	n == 0
+}

@@ -243,7 +243,7 @@ func BenchmarkText(b *testing.B) {
 
 // TestStrconvFailures: each parse fails Malformed for a text it cannot
 // read and OutOfRange for a number that does not fit, as Go's ErrSyntax
-// and ErrRange; an invalid base is a defect.
+// and ErrRange; an invalid base or bit size fails Malformed (std/strconv).
 func TestStrconvFailures(t *testing.T) {
 	malformed := func(err error, s string) bool {
 		var m Malformed
@@ -290,12 +290,9 @@ func TestStrconvFailures(t *testing.T) {
 	if got := (OutOfRange{Text: "9"}).Error(); got != "strconv.OutOfRange{Text:9}" {
 		t.Errorf("OutOfRange text %q", got)
 	}
-	defer func() {
-		if recover() == nil {
-			t.Error("ParseInt with base 1 did not panic")
-		}
-	}()
-	_, _ = StrconvParseInt("1", 1, 64)
+	if _, err := StrconvParseInt("1", 1, 64); !malformed(err, "1") {
+		t.Errorf("ParseInt(1, 1, 64): %v", err)
+	}
 }
 
 // TestStrconvAtoiFailsMalformed: every text Go's strconv.Atoi refuses as
