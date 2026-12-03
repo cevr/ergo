@@ -33,8 +33,10 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	}
 	c.labels = ls
 	// touched for E1: boxed edges (mir.Boxed / mir.VariantBoxed) are emitted by E2.
+	if !exempt(c.P, f) {
+		stackGuard(c, e, funcUse(c.P, f))
+	}
 	objfmt.Open(e, c.shape)
-	probe(*c, e)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
 	for ins in f.Code {

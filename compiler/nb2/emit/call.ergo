@@ -449,6 +449,7 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
 	let mut a = objfmt.NewAmd64Asm()
 	let r = c.regs
+	stackGuard(c, &a, 16+16+helperArea)
 	objfmt.Open(&a, shape)
 	let done = a.Label()
 	a.Load(r.args[1], r.args[0], cloDesc, 8, false)
@@ -565,6 +566,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let sp = stackOf(*e)
 	let t = scratch(*c, 0)
 	let q = scratch(*c, 1)
+	stackGuard(c, e, 16+frame+outArea+bufBytes(s)+spillBytes)
 	objfmt.Open(e, shape)
 	e.Store(c.regs.args[0], fr, -8, 8)
 	for i, p in own {
@@ -649,11 +651,12 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let sp = stackOf(*e)
 	let t = scratch(*c, 0)
 	let p = scratch(*c, 1)
+	let total = area + bufBytes(s)
+	stackGuard(c, e, 16+48+total+spillBytes)
 	objfmt.Open(e, shape)
 	e.Store(c.regs.args[0], fr, -8, 8)
 	e.Store(c.regs.args[1], fr, -16, 8)
 	e.Store(c.regs.args[2], fr, -24, 8)
-	let total = area + bufBytes(s)
 	subArea(*c, e, total)
 	if own {
 		let size = tab.Types[pts[0]].Size
@@ -857,8 +860,9 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 	let fr = c.regs.frame
 	let sp = stackOf(a)
 	let t = scratch(*c, 0)
-	objfmt.Open(&a, shape)
 	let total = area + bufBytes(s)
+	stackGuard(c, &a, 16+16+total+spillBytes)
+	objfmt.Open(&a, shape)
 	subArea(*c, &a, total)
 	let mut off = 0
 	for off < area {

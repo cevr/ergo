@@ -1528,27 +1528,52 @@
       ]
     },
     {
-      "name": "emit-call-area-not-probed",
-      "origin": "wf10 NB2-EMIT-CALL r14 (N5 CALL-STACK-PROBE)",
-      "file": "compiler/nb2/emit/call.ergo",
-      "decl": "callInternal",
-      "from": "\tlet total = back + wb\n\tsubArea(*c, e, total)\n",
-      "to": "\tlet total = back + wb\n\tif total > 0 {\n\t\te.ArithImm(objfmt.ArithSub, sp, total)\n\t}\n",
-      "rule": "A call's area over a page has each page touched, top down, before sp moves below it (interim until NB2-MAIN-STACK's prologue limit compare).",
+      "name": "emit-stack-compare-dropped",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f))\n\t}\n",
+      "to": "",
+      "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
       "killers": [
-        "compiler/nb2/emit:law:AreaOfACallIsProbed"
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove",
+        "compiler/nb2/emit:MainStackReservesAndOverflows"
       ]
     },
     {
-      "name": "emit-area-probe-skips-pages",
-      "origin": "wf10 NB2-EMIT-CALL r14 (N5 CALL-STACK-PROBE)",
+      "name": "emit-stack-compare-on-sp",
+      "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/frame.ergo",
-      "decl": "subArea",
-      "from": "\tfor k <= n {\n\t\te.Load(scratch(c, 0), sp, -k, 1, false)",
-      "to": "\tfor k <= n && false {\n\t\te.Load(scratch(c, 0), sp, -k, 1, false)",
-      "rule": "subArea loads a byte of every page of an area over 4 KiB before it subtracts the area from sp.",
+      "decl": "stackGuard",
+      "from": "\te.AddrOf(t0, stackOf(*e), -use)\n",
+      "to": "\te.AddrOf(t0, stackOf(*e), 0)\n",
+      "rule": "The compare takes sp minus the routine's use (frame and largest area), not sp: a frame larger than the margin is caught before it is written.",
       "killers": [
-        "compiler/nb2/emit:law:AreaOfACallIsProbed"
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
+      ]
+    },
+    {
+      "name": "emit-stack-use-forgets-iface",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "StackUseOf",
+      "from": "\t\t\ta = args + bufBytes(shapeOf(p.Types, res, failset))\n",
+      "to": "\t\t\ta = 0 * (args + bufBytes(shapeOf(p.Types, res, failset)))\n",
+      "rule": "StackUseOf counts every call kind's area (here an interface call's arguments and result buffer): the compared number is the true maximum of every sp excursion.",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
+      ]
+    },
+    {
+      "name": "emit-exempt-past-leaflimit",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "exempt",
+      "from": "\t16+frame <= leafLimit\n",
+      "to": "\t16+frame <= leafLimit || true\n",
+      "rule": "Only a function that calls nothing AND takes at most 1 KiB is exempt from the compare (ruling 2).",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
       ]
     }
   ]

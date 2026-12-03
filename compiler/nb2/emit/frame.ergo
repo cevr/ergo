@@ -116,144 +116,216 @@ func arrive[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmitted {
 	try arriveParams(c, e, f)
 }
 
-// probe loads a byte of each 4 KiB page of a frame over 4 KiB, from the
-// top down, so a stack's guard page traps at its first page and a large
-// frame never steps over it.
-func probe[E objfmt.Emitter](c Ctx, e mut E) {
-	let mut k = 4096
-	for k <= int(c.shape.Bytes) {
-		e.Load(scratch(c, 0), c.regs.frame, -k, 1, false)
-		k = k + 4096
-	}
-}
-
-// StackUse is the stack a function's code takes on x86-64: its frame's
-// bytes, and the largest call area (arguments, mut write-back and result
-// buffer) any of its internal or closure calls opens below it.
+// StackUse is the stack a function's code takes below its caller's sp
+// on x86-64: its frame's bytes, and the most its code moves sp below the
+// frame (a call's area of arguments, mut write-back and result buffer; a
+// C call's stack words; the words a runtime call's code spills).
 type StackUse { Frame int, Area int }
 
-// StackUseOf is f's StackUse in p, as emitFunc and callInternal lay them
-// out (the numbers NB2-MAIN-STACK's prologue compare needs).
+// spillBytes is the most the code of one instruction moves sp below the frame
+// besides a call's area: the 16 to 48 bytes a runtime call's code spills
+// (seq.ergo, extern.ergo), nested under a C call's stack words.
+let spillBytes = 64
+
+// StackUseOf is f's StackUse in p, as emitFunc lays it out: an internal,
+// closure or interface call's area exactly (callInternal,
+// emitIfaceCallWithFail), and for any other instruction a bound on the C
+// call it makes (every argument and the result on the stack, and 128
+// bytes of constants and addresses), each with spillBytes added.
 func StackUseOf(p mir.Program, f mir.Func) StackUse {
 	let (_, frame) = frameOf(p.Types, f)
 	let nregs = objfmt.NewAmd64Asm().ArgCount()
 	let mut area = 0
 	for ins in f.Code {
-		let mut a = -1
+		let mut ps = []int{}
+		for x in ins.Xs {
+			ps = ps.Append(f.Locals[x])
+		}
+		let mut a = 0
 		if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
 			let g = p.Funcs[ins.A]
 			let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
 			let (_, wb) = mutPlan(p.Types, g)
 			a = args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb
 		} else if ins.Op == mir.OCallClo {
-			let mut ps = []int{}
-			for x in ins.Xs {
-				ps = ps.Append(f.Locals[x])
-			}
 			let failset = if ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
 			let (_, args) = planOf(p.Types, ps, 1, nregs)
 			a = args + bufBytes(shapeOf(p.Types, p.Types.Types[f.Locals[ins.A]].Elem, failset))
+		} else if ins.Op == mir.OIfaceCall {
+			let res = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
+			let failset = if ins.B >= 0 && ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+			let (_, args) = planOf(p.Types, ps, 1, nregs)
+			a = args + bufBytes(shapeOf(p.Types, res, failset))
+		} else {
+			let mut words = 128
+			for t in ps {
+				words = words + roundTo(p.Types.Types[t].Size, 8)
+			}
+			if ins.D >= 0 {
+				words = words + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+			}
+			a = roundTo(words, 16)
 		}
-		if a > area {
-			area = a
+		if a+spillBytes > area {
+			area = a + spillBytes
 		}
 	}
 	StackUse{Frame: frame, Area: area}
 }
 
+// helperArea bounds what an emitted runtime routine (an equality, hash,
+// drop or bounds report) moves sp below its frame: the stack words of the
+// C calls it makes.
+let helperArea = 256
+
+// leafOps are the instructions whose code calls nothing (no function, no
+// closure, no runtime routine, no defect): a function of only these, on
+// integers and booleans, with a small frame, need not compare.
+func leafOp(t mir.Table, f mir.Func, ins mir.Ins) bool {
+	let op = ins.Op
+	if op == mir.OJump || op == mir.OBranch || op == mir.OLabel {
+		return true
+	}
+	if op == mir.OMove {
+		// a counted value's move counts it (a runtime call); a wide one may copy through one
+		let mt = if ins.D >= 0 { t.Types[f.Locals[ins.D]] } else { t.Types[mir.TUnit] }
+		return !mt.Desc.Drop && mt.Size <= 16
+	}
+	if op == mir.OConst || op == mir.OUn || op == mir.OBin {
+		if ins.D < 0 {
+			return false
+		}
+		let k = t.Types[f.Locals[ins.D]].Kind
+		let scalar = k == mir.KInt || k == mir.KUint || k == mir.KBool
+		if op != mir.OBin {
+			return scalar
+		}
+		let ak = if ins.A >= 0 { t.Types[f.Locals[ins.A]].Kind } else { k }
+		return scalar && (ak == mir.KInt || ak == mir.KUint || ak == mir.KBool) && ins.C != mir.BDiv && ins.C != mir.BRem && ins.C != mir.BShl && ins.C != mir.BShr
+	}
+	op == mir.ORet
+}
+
+// leafLimit is the most stack a function that need not compare may take
+// (NB2-MAIN-STACK ruling 2); the margin below the limit holds it.
+let leafLimit = 1024
+
+// exempt is whether f need not compare: it calls nothing (each of its
+// instructions is a leafOp, it returns in registers and pins no
+// captured slot) and its frame and return address fit leafLimit.
+func exempt(p mir.Program, f mir.Func) bool {
+	let s = shapeOf(p.Types, f.Result, f.Fails)
+	let (_, wb) = mutPlan(p.Types, f)
+	if s.Fails || !s.Regs || wb > 0 {
+		return false
+	}
+	for ins in f.Code {
+		if !leafOp(p.Types, f, ins) {
+			return false
+		}
+	}
+	let (_, frame) = frameOf(p.Types, f)
+	16+frame <= leafLimit
+}
+
+// stackGuard is the limit compare at the head of a routine that takes
+// use bytes below the sp it was called with: when sp - use is below
+// ergo_stack_limit (ergo_stack.c) the run ends with the stack-overflow
+// defect (ergo_stack_overflow), before any byte of the frame is written.
+// The limit's operand comes from limitInto alone. Scratch 0 and 1 hold
+// nothing at a routine's head.
+func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
+	if !c.guard {
+		return
+	}
+	let ok = e.Label()
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	e.AddrOf(t0, stackOf(*e), -use)
+	limitInto(c, e, t1)
+	e.Compare(t0, t1)
+	e.JumpIf(objfmt.CondHs, ok)
+	e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
+	e.Call(rtSym(c, "ergo_stack_overflow"))
+	e.Trap()
+	e.Place(ok)
+}
+
+// limitInto loads the stack limit into dst: the runtime's global
+// ergo_stack_limit, through its address (NB2-SCHEDULER changes this one
+// place when the limit moves to a task's context).
+func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
+	e.AddrSym(dst, rtSym(c, "ergo_stack_limit"), uint64(0))
+	e.Load(dst, dst, 0, 8, false)
+}
+
+// funcUse is the bytes function f's code takes below the sp it is
+// called with: the return address's word, the saved frame pointer, the
+// frame and the most its code moves sp below the frame.
+func funcUse(p mir.Program, f mir.Func) int {
+	let u = StackUseOf(p, f)
+	16 + u.Frame + u.Area
+}
+
 // subArea moves the stack pointer down by n bytes, a call's area of
-// arguments, write-back and result buffer. An area over 4 KiB has a byte
-// of each of its pages loaded first, from the top down, before the
-// stack pointer moves below it, as probe does for a frame: an unprobed
-// area wider than the kernel's stack guard gap would step over it into
-// another mapping. Interim: NB2-MAIN-STACK's prologue limit compare
-// (sp minus the frame and the largest call area against the stack's
-// limit) replaces both probes. Uses scratch 0, which holds nothing live
-// where a call's area opens.
+// arguments, write-back and result buffer; the routine's prologue
+// compare counted it.
 func subArea[E objfmt.Emitter](c Ctx, e mut E, n int) {
 	if n <= 0 {
 		return
 	}
-	let sp = stackOf(*e)
-	let mut k = 4096
-	for k <= n {
-		e.Load(scratch(c, 0), sp, -k, 1, false)
-		k = k + 4096
-	}
-	e.ArithImm(objfmt.ArithSub, sp, n)
+	e.ArithImm(objfmt.ArithSub, stackOf(*e), n)
 }
 
-// AreaOfACallIsProbed: on x86-64, a call whose argument area is n bytes
-// (a tuple from 3 to 300 pages and part of one) loads a byte at sp-4096,
-// sp-8192, … down to the last whole page within the area, in that
-// order, and only then subtracts the area from sp: nothing is stored
-// below sp before its page was touched. StackUseOf names that area.
-law AreaOfACallIsProbed(pages int, rest int) {
-	let n = (3+((pages%298)+298)%298)*4096 + 8*(((rest%512)+512)%512)
-	let mut t = mir.NewTable()
-	let mut elems = []int{}
-	for _ in 0..n/8 {
-		elems = elems.Append(mir.TInt)
-	}
-	let big = mir.TupleOf(&t, elems)
-	let ret = mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
-	let callee = mir.Func{..mir.NewFunc("callee", 1, []int{big}, mir.TUnit, []int{}, []mir.Ins{ret}, 0), MutArgs: []bool{false}}
-	let call = mir.Ins{Op: mir.OCall, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""}
-	let caller = mir.NewFunc("caller", 0, []int{big, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{call, ret}, 0)
-	let p = mir.Program{Types: t, Funcs: []mir.Func{callee, caller}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
-	let mut c = newCtx(p)
-	for i, f in p.Funcs {
-		c.fnSyms = c.fnSyms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
-	}
-	let mut a = objfmt.NewAmd64Asm()
-	emitFunc(&c, &a, 1) catch {
-	case NotEmitted:
-		return false
-	}
-	let (code, _) = a.Finish() catch {
-	case objfmt.UndefinedLabel, objfmt.Unencodable:
-		return false
-	}
-	let got = areaProbes(code)
-	got.Len() > 0 && got == areaWant(got[got.Len()-1]) && got[got.Len()-1] >= n && got[got.Len()-1] == StackUseOf(p, caller).Area
-}
-
-// areaProbes reads code from its first probe load (movzx r10, byte
-// [rsp+disp32]) to the sub rsp, imm32 that ends the run: each load's
-// displacement, then the subtracted amount; an empty list when no such
-// run is there.
-func areaProbes(code []byte) []int {
+// spDepth reads x86-64 code as the routine's prologue left it and
+// answers the most bytes below the sp it was called with that its code
+// moves sp to on any straight-line run: the return address's word, push
+// rbp (0x55 at the head), and each sub rsp, imm32 (48 81 ec) and add rsp,
+// imm32 (48 81 c4), never above the frame once opened. The emitter moves
+// sp by these forms only. 0 when the code does not open with them.
+func spDepth(code []byte) int {
 	let mut i = 0
-	for i+5 <= code.Len() && !probeAt(code, i) {
+	let mut d = 8
+	let mut most = 8
+	let mut floor = 8
+	for i < code.Len() {
+		if code[i] == byte(0x55) && floor == 8 && i+4 <= code.Len() && code[i+1] == byte(0x48) && code[i+2] == byte(0x89) && code[i+3] == byte(0xe5) {
+			d = 16
+			floor = 16
+			i = i + 4
+			if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && code[i+2] == byte(0xec) {
+				d = d + int(int32(le32(code, i+3)))
+				floor = d
+				i = i + 7
+			}
+		} else if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && (code[i+2] == byte(0xec) || code[i+2] == byte(0xc4)) {
+			let n = int(int32(le32(code, i+3)))
+			d = if code[i+2] == byte(0xec) { d + n } else { if d-n < floor { floor } else { d - n } }
+			i = i + 7
+		} else {
+			i = i + 1
+		}
+		if d > most {
+			most = d
+		}
+	}
+	most
+}
+
+// guardUse is the use a routine's prologue compares: the displacement of
+// its first lea r10, [rsp+disp32] (4c 8d 94 24), negated; -1 when it has
+// none.
+func guardUse(code []byte) int {
+	let mut i = 0
+	for i+8 <= code.Len() {
+		if code[i] == byte(0x4c) && code[i+1] == byte(0x8d) && code[i+2] == byte(0x94) && code[i+3] == byte(0x24) {
+			return -int(int32(le32(code, i+4)))
+		}
 		i = i + 1
 	}
-	let mut out = []int{}
-	for i+9 <= code.Len() && probeAt(code, i) {
-		out = out.Append(int(int32(le32(code, i+5))))
-		i = i + 9
-	}
-	if out.Len() == 0 || i+7 > code.Len() || code[i] != byte(0x48) || code[i+1] != byte(0x81) || code[i+2] != byte(0xec) {
-		return []int{}
-	}
-	out.Append(int(le32(code, i+3)))
-}
-
-func probeAt(code []byte, i int) bool {
-	code[i] == byte(0x4c) && code[i+1] == byte(0x0f) && code[i+2] == byte(0xb6) && code[i+3] == byte(0x94) && code[i+4] == byte(0x24)
+	-1
 }
 
 func le32(b []byte, at int) uint32 {
 	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
-}
-
-// areaWant is the displacements a probed area of n bytes loads, top
-// down, then n.
-func areaWant(n int) []int {
-	let mut out = []int{}
-	let mut k = 4096
-	for k <= n {
-		out = out.Append(-k)
-		k = k + 4096
-	}
-	out.Append(n)
 }
