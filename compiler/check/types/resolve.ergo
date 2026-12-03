@@ -436,7 +436,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	if k == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(e.p.Tree, x)
 		let q = nameText(e.p, se.X)
-		match importDep(s, e.deps, q) {
+		match importDep(s, e.p, e.deps, q) {
 		case option.Some[int] as imp:
 			let sel = nameText(e.p, se.Sel)
 			let i = declOf(e.deps[imp.Value-1], sel)
