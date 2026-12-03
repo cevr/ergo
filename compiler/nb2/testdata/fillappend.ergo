@@ -5,7 +5,7 @@
 // 64 MiB (emit test NativeFillsInPlace).
 func Main(argc int) string {
 	let mut out = []int{}
-	for i in 0..2000 * argc {
+	for i in 0..2000*argc {
 		out = out.Append(i)
 	}
 	"\(out.Len()) \(out[out.Len()-1])\n"
