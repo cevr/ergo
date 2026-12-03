@@ -119,8 +119,8 @@ test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
 
-test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
+test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
 	./ergo_map_test_free_bin
 	rm -f ergo_map_test_free_bin
 
