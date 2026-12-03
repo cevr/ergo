@@ -483,7 +483,7 @@ func edgeGraph(codes []int) ([]Command, []Command) {
 		if (a/4)%2 == 0 {
 			targets = targets.Append(RecordLanding{Repo: "repo", Run: "g", LandingNumber: i + 1, GroupID: "g", Head: "h", Tips: []string{}, Summary: "s", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent})
 		}
-		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent})
+		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}})
 		if (a/8)%2 == 0 {
 			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0, Close: json.Present[string]{"dropped"}})
 		}
@@ -543,9 +543,9 @@ func metSet(s State) []string {
 }
 
 // EdgeAdd executes AddEdge and returns the edge as recorded.
-func EdgeAdd(s Service, req EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func EdgeAdd(s Service, req EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let cmd = AddEdge{Repo: req.Repo, Run: req.Run, Subject: req.Subject, On: req.On, Ref: req.Ref, Until: json.OptionOf[string](req.Until), Why: req.Why, Next: req.Next}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {
 		match ev {
 		case EdgeAdded as e:
@@ -563,8 +563,8 @@ func EdgeAdd(s Service, req EdgeAddInput) Edge fails NotFound | AlreadyExists | 
 }
 
 // EdgeMeet executes MeetEdge and returns the run's edges on the reported fact, now met.
-func EdgeMeet(s Service, req EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, MeetEdge{Repo: req.Repo, Run: req.Run, On: req.On, Ref: req.Ref}))
+func EdgeMeet(s Service, req EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, MeetEdge{Repo: req.Repo, Run: req.Run, On: req.On, Ref: req.Ref}))
 	let mut ref = req.Ref
 	for ev in done.Events {
 		match ev {
