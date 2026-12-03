@@ -107,6 +107,7 @@ strslice=compiler/nb2/emit/testdata/strslice.ergo
 taskgo=compiler/nb2/testdata/taskgo.ergo
 trynocall=compiler/nb2/testdata/trynocall.ergo
 tuplelet=compiler/nb2/testdata/tuplelet.ergo
+tuplematch=compiler/nb2/testdata/tuplematch.ergo
 tuplenest=compiler/nb2/testdata/tuplenest.ergo
 tuplepat=compiler/nb2/testdata/tuplepat.ergo
 uintindex=compiler/nb2/testdata/uintindex.ergo
