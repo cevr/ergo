@@ -69,7 +69,7 @@ step() {
 	rc=$?
 	STEP=
 	e=$(( $(date +%s) - s ))
-	[ $rc -eq 124 ] && echo "run.sh: timeout $tmo s passed" >> "$log"
+	[ $rc -eq 124 ] && [ $e -ge "$tmo" ] && echo "run.sh: timeout $tmo s passed" >> "$log"
 	f=$(tail -n +2 "$log" | grep -c '^--- FAIL'); p=$(tail -n +2 "$log" | grep -c '^panic:')
 	echo "$name exit $rc fail $f panic $p" >> "$O/counts.txt"
 	st=$rc
@@ -144,15 +144,15 @@ run_hash() {
 		case "$line" in '' | '#'*) continue ;; esac
 		set -f; set -- $line; set +f
 		if [ "$1" = @tests ]; then
-			pkg=$2 tmo=$3 mem=$4 bin="$SCR/tests/$(echo "$2" | tr -c 'A-Za-z0-9\n' '_').test"
+			pkg=$2 ttmo=$3 tmem=$4 bin="$SCR/tests/$(echo "$2" | tr -c 'A-Za-z0-9\n' '_').test"
 			if [ ! -x "$bin" ]; then
 				i=$(( i + 1 ))
 				step "$(printf %03d $i)" "$pkg:build" 1800 8G "go test -c -o '$bin' $pkg"
 			fi
 			for t in $(cd "$SRC/$pkg" && "$bin" -test.list '.*' 2>/dev/null | grep '^Test'); do
 				i=$(( i + 1 ))
-				step "$(printf %03d $i)" "$pkg:$t" "$tmo" "$mem" \
-					"ERGO_TEST_CLI=$SRC/bin/ergo ERGO_TEST_SELF_CLI=$SCR/ergo-self '$bin' -test.count=1 -test.timeout ${tmo}s -test.v -test.run '^$t\$'" "$SRC/$pkg"
+				step "$(printf %03d $i)" "$pkg:$t" "$ttmo" "$tmem" \
+					"ERGO_TEST_CLI=$SRC/bin/ergo ERGO_TEST_SELF_CLI=$SCR/ergo-self '$bin' -test.count=1 -test.timeout ${ttmo}s -test.v -test.run '^$t\$'" "$SRC/$pkg"
 			done
 			continue
 		fi
