@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std process, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "process-scripted-defect-loses-text",
+      "origin": "wf10 NB2-EMIT-CALL r14 (Landing 439: the die text lost its data word; the law now reads the text on both Runners)",
+      "file": "std/process/process.ergo",
+      "decl": "played",
+      "from": "\t\tdie p.Text\n",
+      "to": "\t\tdie p.Text + \"!\"\n",
+      "rule": "A script's Panics end dies with its text as the payload, so the Local Runner's Crashed reason is the report's text of it: \"die at <site>: <text>\".",
+      "killers": [
+        "std/process:law:Runner.DefectIsCrashed"
+      ]
+    }
+  ]
+}

@@ -329,7 +329,7 @@ func runWorkerPlay(sc *bufio.Scanner, reqID string, req procWirePlay) procWireRe
 		case "Fails":
 			return procWireReport{Kind: "Fails", Code: req.Script.End.Code}, nil
 		default:
-			return procWireReport{Kind: "Crashed", Text: "die at process.ergo:280: {" + req.Script.End.Text + "}"}, nil
+			return procWireReport{Kind: "Crashed", Text: "die at process.ergo:280: " + req.Script.End.Text}, nil
 		}
 	})
 	res.Cleaned = cleaned
