@@ -57,7 +57,7 @@ voidwhy() {
 # step NN NAME TIMEOUT MEMORY COMMAND [DIR]: one bounded step in the scope ergo-verify-step-NN.
 step() {
 	n=$1 name=$2 tmo=$3 mem=$4 cmd=$5 dir=${6:-$SRC}
-	slug=$(echo "$name" | tr -c 'A-Za-z0-9._-\n' '_')
+	slug=$(echo "$name" | tr -c 'A-Za-z0-9._\n-' '_')
 	log="$O/logs/$n-$slug.log"; s=$(date +%s)
 	echo "$(stamp) $name: $cmd" > "$log"
 	git -C "$SRC" checkout -q -f --detach "$H" >> "$log" 2>&1
