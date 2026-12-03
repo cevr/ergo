@@ -1,1 +1,0 @@
-callprobe native [value ] and rc native crash exit 139: SIGSEGV ("Segmentation fault", empty stdout, no defect line); 2000 levels of about 18.6 KiB need about 37 MiB and the main stack is the kernel's 8 MiB: NB2-MAIN-STACK

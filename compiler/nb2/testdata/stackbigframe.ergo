@@ -1,0 +1,17 @@
+// stackbigframe: unbounded recursion of a function whose frame (a
+// 72,000-byte array) is larger than the 64 KiB margin below the stack's
+// limit: its compare must take sp minus its whole use, not sp
+// (NB2-MAIN-STACK). Each level fills its array, so the interpreter's
+// step budget ends its run (refused) long before its memory grows.
+
+func down(n int) int {
+	let mut a = [9000]int{}
+	for i in 0..9000 {
+		a[i] = n + i
+	}
+	down(n+1) + a[n%9000]
+}
+
+func Main(argc int) int {
+	down(argc)
+}
