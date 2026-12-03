@@ -1,14 +1,11 @@
 //go:build darwin || dragonfly || freebsd || netbsd || openbsd
 
-package v1
+package process
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"strconv"
-	"strings"
 	"syscall"
 )
 
@@ -26,34 +23,14 @@ func init() {
 		_ = os.Unsetenv(processTargetEnv)
 		_ = os.Unsetenv(processBytesEnv)
 		if target == "" {
-			fmt.Fprintln(os.Stderr, "ergo process wrapper: missing target binary")
-			os.Exit(127)
+			processWrapperExit(127, "ergo process wrapper: missing target binary")
 		}
 		if rawBytes != "" {
 			if limitBytes, err := strconv.ParseInt(rawBytes, 10, 64); err == nil && limitBytes > 0 {
 				_ = applyProcessBytesLimit(limitBytes)
 			}
 		}
-		resolved := target
-		if !strings.Contains(target, "/") {
-			var err error
-			resolved, err = exec.LookPath(target)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "ergo process wrapper: %v\n", err)
-				os.Exit(127)
-			}
-		}
-		argv := append([]string{target}, os.Args[1:]...)
-		envSlice, err := buildChildEnv(OSEnviron(), "", 0)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ergo process wrapper: %v\n", err)
-			os.Exit(126)
-		}
-		if err := syscall.Exec(resolved, argv, envSlice); err != nil {
-			fmt.Fprintf(os.Stderr, "ergo process wrapper: exec %s: %v\n", resolved, err)
-			os.Exit(127)
-		}
-		os.Exit(127)
+		processWrapperExec(target)
 	}
 	if rawBytes := os.Getenv(processBytesEnv); rawBytes != "" {
 		_ = os.Unsetenv(processBytesEnv)
