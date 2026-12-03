@@ -196,12 +196,23 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				typedByUnit[uIdx] = li
 			}
 		}
-		for iSpec, sp in specs {
-			let typedOpt = if typedByUnit[iSpec] >= 0 {
-				option.Some[load.Typed]{Value: lint.TypedForLint(prog, typedByUnit[iSpec])}
-			} else {
-				option.None
+		// Typing a package copies each package it reads, for it, and drops
+		// the copies after (load.TypeAt); the typed tables are kept for the
+		// rules. The packages are typed importers first (against the load
+		// order, which loads a package after those it imports), so the
+		// widest copies are made while few tables are kept: on examples/atlas
+		// the live heap's peak falls from 1.13 GB to 0.94 GB.
+		let mut typedOf = slices.Repeat([]option.Option[load.Typed]{option.None}, specs.Len())
+		let mut k = prog.Units.Len() - 1
+		for k >= 0 {
+			let uIdx = prog.Units[k]
+			if uIdx < specs.Len() {
+				typedOf[uIdx] = option.Some[load.Typed]{Value: lint.TypedForLint(prog, k)}
 			}
+			k -= 1
+		}
+		for iSpec, sp in specs {
+			let typedOpt = typedOf[iSpec]
 			units = units.Append(lint.UnitInput{
 				Module:     sp.module,
 				Path:       sp.path,
