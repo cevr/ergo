@@ -169,36 +169,6 @@ func isOpParam(d load.Typed, t dense.ID[store.TKey]) bool {
 	false
 }
 
-func inspectLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) ([]string, bool) {
-	let mut names = []string{}
-	let mut hasWhere = false
-	match dense.Unpack(params) {
-	case option.Some as pl:
-		match syntax.ViewOf(p.Tree, pl.Value) {
-		case syntax.FieldList as fl:
-			for i in 0..syntax.Len(fl.List) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
-				case syntax.Field as fd:
-					if dense.Unpack(fd.Where) != option.None {
-						hasWhere = true
-					}
-					let n = syntax.Len(fd.Names)
-					if n == 0 {
-						names = names.Append("")
-					}
-					for j in 0..n {
-						names = names.Append(nameText(p, syntax.Item(p.Tree, fd.Names, j)))
-					}
-				case _:
-				}
-			}
-		case _:
-		}
-	case option.None:
-	}
-	(names, hasWhere)
-}
-
 func hasMatchesInWhere(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
 	let tr = p.Tree
 	let mut stack = []uint32{uint32(dense.Index(root))}
@@ -389,7 +359,7 @@ func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, Refi
 	emptyParamRef()
 }
 
-func selectLaws(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
+func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
 	for i, f in d.K.Fns {
@@ -434,13 +404,13 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs Map[string, Refined
 				capParam = true
 				break
 			}
-			paramRefs = paramRefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
+			paramRefs = paramRefs.Append(buildParamRef(loaded, byPath, *refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
 		}
 		if capParam {
 			continue
 		}
-		let (pnames, hasWhere) = inspectLawParams(p, ld.Params)
 		let nm = nameText(p, f.Name)
+		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
 		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites})
 	}
@@ -482,10 +452,10 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 			continue
 		}
 		let typed = load.TypeAt(loaded.Program, i)
-		for c in selectLaws(loaded, byPath, refs, typed, dep.Path, i) {
+		for c in selectLaws(loaded, byPath, &refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
-		for c in selectMemberLaws(loaded, byPath, refs, typed, dep.Path, i) {
+		for c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
 	}
