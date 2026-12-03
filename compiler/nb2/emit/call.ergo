@@ -184,7 +184,14 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		if c.P.Funcs[c.fn].Fails.Len() == 0 {
 			return refuse(*c, "fail", "a failure from a function that cannot fail")
 		}
+		try dropPinned(c, e)
 		try retWith(c, e, ins.A, ins.B+1)
+	} else if op == mir.OLocalRef {
+		try localRef(c, e, ins)
+	} else if op == mir.ORefLoad {
+		try refLoad(c, e, ins)
+	} else if op == mir.ORefStore {
+		try refStore(c, e, ins)
 	} else if op == mir.OClosure || op == mir.OFuncRef {
 		try makeClosure(c, e, ins)
 	} else if op == mir.OCallClo {
@@ -872,4 +879,104 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 	objfmt.Close(&a, shape)
 	try place(c, &a, sym)
 	sym
+}
+
+// The captured frame slots (POLY's NEW OPS, mir-announce.md): a let mut
+// local that a non-escaping closure captures and that is written after the
+// capture is pinned: no op but OLocalRef names it, and it is reached only
+// through its ref (ORefLoad, ORefStore), in its own frame too. Its slot is
+// one of the frame's (frameOf gives it a Stack home: it has no write),
+// zeroed at entry (pinSlots) and dropped at each return and failure
+// (dropPinned): the frame owns it. A ref lives no longer than its frame:
+// only a non-escaping closure captures one (types.md, Function values 3;
+// fromcheck refuses an escaping capture by name), and a non-escaping
+// closure is dead when its frame returns. A captured ref is 8 bytes of the
+// closure, never dup'd or dropped (KRef's descriptor has no Drop).
+
+// pinSlots zeroes each local f's OLocalRef names and records them in c.
+func pinSlots[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) {
+	let mut ps = []int{}
+	for ins in f.Code {
+		if ins.Op == mir.OLocalRef && indexOf(ps, ins.A) < 0 {
+			ps = ps.Append(ins.A)
+		}
+	}
+	c.pinned = ps
+	for l in ps {
+		zeroRange(*c, e, l, 0, typeOf(*c, l).Size)
+	}
+}
+
+// dropPinned drops what each pinned slot holds, at an exit of its frame.
+func dropPinned[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
+	if !c.rcMode {
+		return
+	}
+	for l in c.pinned {
+		try rcEmitDropAt(c, e, l, c.P.Funcs[c.fn].Locals[l], 0)
+	}
+}
+
+// localRef is OLocalRef: ins.D is the address of pinned local ins.A's slot.
+func localRef[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KRef || dt.Elem != c.P.Funcs[c.fn].Locals[ins.A] {
+		return refuse(*c, "localref", "destination is \(dt.Name), not a ref of the local's type")
+	}
+	match c.homes[ins.A] {
+	case Imm:
+		return refuse(*c, "localref", "the pinned local has a constant's home")
+	case Stack:
+	}
+	let t = scratch(*c, 0)
+	addrTo(*c, e, t, ins.A)
+	storeFrom(*c, e, ins.D, 0, t, 8)
+}
+
+// refLoad is ORefLoad: ins.D is a copy of the value ref ins.A addresses,
+// dup'd on the counted path as a field read of a place is.
+func refLoad[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let rt = typeOf(*c, ins.A)
+	if rt.Kind != mir.KRef {
+		return refuse(*c, "refload", "source is \(rt.Name), not a ref")
+	}
+	let n = c.P.Types.Types[rt.Elem].Size
+	let p = scratch(*c, 0)
+	let t = scratch(*c, 1)
+	loadTo(*c, e, p, ins.A, 0, 8, false)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		e.Load(t, p, off, w, false)
+		storeFrom(*c, e, ins.D, off, t, w)
+		off = off + w
+	}
+	if c.rcMode {
+		try rcEmitDupAt(c, e, ins.D, rt.Elem, 0)
+	}
+}
+
+// refStore is ORefStore: the slot ref ins.A addresses takes ins.B, moved
+// in; on the counted path the value it held is dropped first, as
+// OSetField drops a field's.
+func refStore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let rt = typeOf(*c, ins.A)
+	if rt.Kind != mir.KRef {
+		return refuse(*c, "refstore", "destination is \(rt.Name), not a ref")
+	}
+	let p = scratch(*c, 0)
+	if c.rcMode {
+		loadTo(*c, e, p, ins.A, 0, 8, false)
+		try rcEmitDropAtBase(c, e, rt.Elem, p, 0)
+	}
+	let n = c.P.Types.Types[rt.Elem].Size
+	let t = scratch(*c, 1)
+	loadTo(*c, e, p, ins.A, 0, 8, false)
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		loadTo(*c, e, t, ins.B, off, w, false)
+		e.Store(t, p, off, w)
+		off = off + w
+	}
 }

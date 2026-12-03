@@ -9,7 +9,7 @@ import compiler/nb2/mir
 // it held are balanced.
 law RefCellsBalance() {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "sync.Ref", mir.TString)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TString)
 	let ins = func(op uint8, d int, a int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
 	// 0 desc, 1 "a", 2 h, 3 copy, 4 "b", 5 unit, 6 got, 7 len
 	let code = []mir.Ins{
@@ -39,7 +39,7 @@ law RefCellsBalance() {
 // queue holds are counted in and out and freed with it.
 law QueueCellsBalance() {
 	let mut t = mir.NewTable()
-	let q = mir.Handle(&t, "queue.Queue", mir.TString)
+	let q = mir.Handle(&t, "queue:t.Queue", mir.TString)
 	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
 	let ins = func(op uint8, d int, a int, b int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
 	let code = []mir.Ins{

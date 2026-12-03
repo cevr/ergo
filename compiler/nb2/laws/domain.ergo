@@ -1081,7 +1081,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 	refs = refs.Put("demo.Port", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(10, 1000)}}, HasPattern: false})
 	refs = refs.Put("demo.Small", RefinedType{Ref: facts.Refinement{Len: false, Spans: []facts.Span{spanBounds(3, 7)}}, HasPattern: false})
 	refs = refs.Put("demo.Tag", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(2, 4)}}, HasPattern: false})
-	refs = refs.Put("flag.ShortName", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(1, 1)}}, HasPattern: true})
+	refs = refs.Put("demo.Short", RefinedType{Ref: facts.Refinement{Len: true, Spans: []facts.Span{spanBounds(1, 1)}}, HasPattern: true})
 
 	// 1. Finite refined int (0..255): exhaustive 256 cases, all in [0, 255].
 	let bytePR = []ParamRef{ParamRef{Key: "term.byteValue", Children: []ParamRef{}}}
@@ -1140,7 +1140,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 	}
 
 	// 5. Pattern-refined string: refused rather than drawing outside pattern.
-	let patPR = []ParamRef{ParamRef{Key: "flag.ShortName", Children: []ParamRef{}}}
+	let patPR = []ParamRef{ParamRef{Key: "demo.Short", Children: []ParamRef{}}}
 	let (_, ePat) = PlanInputs(tab, refs, "flag.PatLaw", []int{mir.TString}, patPR, uint64(1), 8)
 	ePat == "input: refined pattern type"
 }

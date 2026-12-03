@@ -40,13 +40,13 @@ test MainNeedingAmbientRunsNatively {
 	}
 }
 
-// handleFail is a program whose entry prog.main() fails Bad{r sync.Ref,
-// s config.Redacted[string], n int}, with zero handle words: the report
+// handleFail is a program whose entry prog.main() fails Bad{r a cell,
+// s a secret of string, n int}, with zero handle words: the report
 // must not read them.
 func handleFail() mir.Program {
 	let mut t = mir.NewTable()
-	let h = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "sync.Ref", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TInt, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "sync.Ref[int]"})
-	let s = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "config.Redacted[string]", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TString, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "config.Redacted[string]"})
+	let h = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "cell:t.Ref", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TInt, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cell:t.Ref[int]"})
+	let s = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "secret:t.Redacted", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TString, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "secret:t.Redacted[string]"})
 	let bad = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Bad", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "r", T: h, Off: 0}, mir.Field{Name: "s", T: s, Off: 0}, mir.Field{Name: "n", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "prog.Bad"})
 	let f = mir.NewFunc("prog.main", 0, []int{h, s, mir.TInt, bad}, mir.TUnit, []int{bad}, []mir.Ins{
 		mkIns(mir.OZero, 0, -1, -1, -1),
