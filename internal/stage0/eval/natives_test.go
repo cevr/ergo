@@ -184,7 +184,7 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 		if got, want := outcome(func() (Value, *abrupt) { return hs.(opObject).opCall(in, fr, fr.decl, "Digest", nil) }), describe(href.Digest()); got != want {
 			t.Fatalf("seed %d: sha256.Hasher: the evaluator's Digest gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, got, want, seed)
 		}
-		// dense's room is Go's cap, which interop.md (Go builtins 13)
+		// dense's room is Go's cap, which interop.md (Lowering 13)
 		// leaves unspecified past "room for at least" what was reserved:
 		// so on WithCapacity(n) and k <= n appends the two agree exactly,
 		// and on a slice grown past its room each only keeps len <= cap.

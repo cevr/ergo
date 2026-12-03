@@ -29,7 +29,7 @@ func registerNativesmore(t nativeTables) {
 		// Room for n is a number on the store, never n slots (coll.go).
 		return sliceV{b: &backing{room: int(n)}}, nil
 	}
-	// dense's room is Go's builtin cap (interop.md, Go builtins 13): the
+	// dense's room is Go's builtin cap (interop.md, Lowering 13): the
 	// capacity the evaluator's store carries.
 	t.reads["dense.room"] = "sliceV"
 	natives["dense.room"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {

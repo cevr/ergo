@@ -60,7 +60,7 @@ type backing struct {
 	owner *token
 	elem  int64 // the Go bytes of one slot, 0 when not known (slotBytes)
 	// room is the store's capacity when it is more than len(data): the
-	// number cap reads, never slots. interop.md (Go builtins 13) leaves cap
+	// number cap reads, never slots. interop.md (Lowering 13) leaves cap
 	// unspecified past "room for at least" what was reserved, so the
 	// evaluator gives the least a build may: WithCapacity's n exactly, an
 	// append that fits keeps it, and one that does not makes it the new
