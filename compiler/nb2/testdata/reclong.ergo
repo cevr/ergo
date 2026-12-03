@@ -1,0 +1,37 @@
+// A list of 2,000 cells, built, summed and dropped: each tail is a box.
+// (The native drop of 1,000,000 cells in constant stack is the emitter's
+// acceptance: recursive-layout.md, the emit contract.)
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func empty() List { Nil }
+
+func build(n int) List {
+	let mut l = empty()
+	for i in 0..n {
+		l = Cons{head: i % 7, tail: l}
+	}
+	l
+}
+
+func sum(l List) int {
+	let mut s = 0
+	let mut cur = l
+	let mut more = true
+	for more {
+		match cur {
+		case Cons as c:
+			s = s + c.head
+			cur = c.tail
+		case Nil:
+			more = false
+		}
+	}
+	s
+}
+
+func Main(argc int) string {
+	let l = build(2000 + argc - 1)
+	"\(sum(l))\n"
+}
