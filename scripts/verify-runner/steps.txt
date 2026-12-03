@@ -1,0 +1,32 @@
+# The Linux runner's step list (run.sh): one step per line, "NAME TIMEOUT MEMORY COMMAND", or
+# "@tests PKG TIMEOUT MEMORY": one step per test of PKG, each from the package's test binary.
+# "@when PATHS NAME TIMEOUT MEMORY COMMAND": the step runs only when a file under one of PATHS
+# (comma-separated) changed since the last verified main (run.sh), else it reads "skipped".
+# NAME has no spaces; TIMEOUT is seconds; MEMORY is the step's systemd MemoryMax; COMMAND runs
+# under sh -c from the checkout's root, with SCRATCH (a scratch folder for this hash) and HASH set.
+# The MacBook's 18 steps (MAC-WIRE mac-verify.ts and mac-runner.sh) are here, its fetch and checkout
+# being run.sh's own first two, except the checks every landing already makes before it pushes
+# (scripts/land/land.sh: go build ./..., TestStdSnapshotIsCurrent, TestBodyTableIsCurrent,
+# TestLinkedGoIsFresh): a landed hash has passed them. Its three ./internal/selfhostcheck steps (lint
+# ceilings, native agreement, checker agreement) are three of the @tests steps, which run every test
+# of that package as its own step. The rest are Linux-only. void.txt beside this file names the steps
+# whose result a known host defect voids.
+mod-download 1800 8G r=0; for m in $(git ls-files '*go.mod'); do d=$(dirname "$m"); (cd "$d" && go mod download) || { echo "go mod download failed in $d"; r=1; }; done; exit $r
+build-ergo 1800 8G go build -o bin/ergo ./cmd/ergo
+residue 1800 8G go run ./scripts/residue
+lint 1800 8G bin/ergo lint
+self-build 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-self" ./cmd/ergo
+selfhostcheck-c 1800 8G GOOS=linux GOARCH=amd64 go test -c -o "$SCRATCH/selfhostcheck.test" ./internal/selfhostcheck
+std-short 3600 16G go test -count=1 -short ./std/... ./internal/stage0/stdlib
+check-builds-agree 3600 16G go test -count=1 -run '^TestCheckBuildsAgreeOnEveryPath$' ./internal/stage0front
+@tests ./internal/selfhostcheck 5400 48G
+nb2stage 1800 16G sh compiler/nb2/nb2stage.sh "$SCRATCH/nb2stage"
+nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
+nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
+nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
+examples 7200 32G go run ./scripts/examples
+gate-full 14400 64G ./scripts/gate.sh --full
+# internal/experimental/irspike, the Go route's IR build path (frozen with stage 0: its reds are listed in
+# known-reds.md, not fixed): on a bump (std/ changed) or a diff under itself, internal/stage0 or internal/linked.
+@when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike
+background 5400 32G sh scripts/linked/background.sh
