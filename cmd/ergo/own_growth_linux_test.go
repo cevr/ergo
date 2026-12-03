@@ -71,7 +71,14 @@ import (
 //     arm form of the entry move-out (moveout.go) hands the entry with no
 //     copy; gm and gs (LWR-ELEM-APPEND, D1's naive GroupBy): n values into
 //     16 groups grown in place, in a Map's entry (the arm form) and in an
-//     element of a [][]int (sameElem).
+//     element of a [][]int (sameElem);
+//   - testdata/borrowmut, the read through a mut parameter (register
+//     R-VAL-08) on n: a record of n rows read through a mut parameter n
+//     times into read-only places (*p and (*ls)[0] passed to a generic
+//     callee's read-only parameter beside another operand that reads the
+//     root, and a let no later write reaches); each read is a borrow, but
+//     the Go route deep-copies it, n² in all: at 500, 1000, 2000 the base
+//     gives d2/d1 3.98 (2026-12-03; red until BORROW-READ-THROUGH-MUT).
 //
 // A row marked red names the unit that turns it green: the test skips its
 // count (the build and the report's site still run) until that unit
@@ -119,7 +126,7 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 	if cli == "" {
 		cli = buildTestCLI(t)
 	}
-	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownshrink", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/reuse", "cmd/ergo/testdata/hostsearch")
+	ws := smokeWorkspace(t, "examples/mdhtml", "examples/router", "cmd/ergo/testdata/ownring", "cmd/ergo/testdata/ownvt", "cmd/ergo/testdata/ownedit", "cmd/ergo/testdata/ownshrink", "cmd/ergo/testdata/ownwindow", "cmd/ergo/testdata/reuse", "cmd/ergo/testdata/hostsearch", "cmd/ergo/testdata/borrowmut")
 	dir := t.TempDir()
 	type program struct {
 		name string
@@ -185,6 +192,9 @@ func TestHandoverGrowsLinearly(t *testing.T) {
 		{"reuse-kc", reuse, 200000, "", shape("kc"), ""},
 		{"reuse-gm", reuse, 200000, "", shape("gm"), ""},
 		{"reuse-gs", reuse, 200000, "", shape("gs"), ""},
+		{"borrowmut", filepath.Join(ws, "cmd", "ergo", "testdata", "borrowmut", "borrowmut.ergo"), 500, "borrowmut.ergo:«put(*p, e, len(p.xs)-1-i)» copy deep: the value rule copies it", func(bin string, n int) (*exec.Cmd, string) {
+			return exec.Command(bin, strconv.Itoa(n)), ""
+		}, "BORROW-READ-THROUGH-MUT"},
 		{"host-search", filepath.Join(ws, "cmd", "ergo", "testdata", "hostsearch", "search.ergo"), 16000, "search.ergo:13:31 no copy", func(bin string, n int) (*exec.Cmd, string) {
 			return exec.Command(bin, strconv.Itoa(n)), ""
 		}, ""},
