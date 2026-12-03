@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/build"
 	"github.com/cevr/ergo/internal/toolchain"
 )
 
@@ -32,12 +33,15 @@ func TestModuleBuildReadsEachPackagesIR(t *testing.T) {
 	// its own, so the expected line is checked with none.
 	t.Setenv("GOFLAGS", "")
 	dir := t.TempDir()
+	// Each Go file names its package's IR, as lower.irKeyed writes it
+	// (the go build action refuses one that does not).
+	ir := `{"funcs":[]}`
 	write(t, dir, map[string]string{
 		"go.mod":            "module ergo.local/program\n\ngo 1.27\n",
-		"main.go":           "package main\n",
-		"ergoir.json":       `{"funcs":[]}`,
-		"pkg/a/a.go":        "package a\n",
-		"pkg/a/ergoir.json": `{"funcs":[]}`,
+		"main.go":           "package main\n" + build.IRKeyLine([]byte(ir)),
+		"ergoir.json":       ir,
+		"pkg/a/a.go":        "package a\n" + build.IRKeyLine([]byte(ir)),
+		"pkg/a/ergoir.json": ir,
 		"pkg/b/b.go":        "package b\n",
 	})
 	release := toolchain.Patched{Root: "/patched/goroot", Go: "/patched/goroot/bin/go"}
