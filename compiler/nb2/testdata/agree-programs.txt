@@ -83,6 +83,7 @@ recopen=compiler/nb2/testdata/recopen.ergo
 recshare=compiler/nb2/testdata/recshare.ergo
 rectemporal=compiler/nb2/testdata/rectemporal.ergo
 recursion=compiler/nb2/emit/testdata/recursion.ergo
+recursionshallow=compiler/nb2/testdata/recursionshallow.ergo
 redacted=compiler/nb2/testdata/redacted.ergo
 redactedcells=compiler/nb2/testdata/redactedcells.ergo
 ref=compiler/nb2/testdata/ref.ergo
