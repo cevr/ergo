@@ -242,12 +242,10 @@ func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.No
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 }
 
-// dieText is a die payload's text as the Go route's rt.Text writes it: a
+// dieText is a die payload's text as the Go route's DieAt writes it: a
 // string, number or boolean as interpolation does; a record or a union
-// (whatever variant it holds) as Go's runtime writes a value of a type
-// with no Error or String method: "(PKG.Name) 0xWORD". WORD is the
-// interface's data pointer, which no two runs share and no Ergo code reads
-// (the corpus observes a defect, not its text): nb2 writes 0.
+// (whatever variant it holds) as its type's name in parentheses,
+// "(PKG.Name)".
 func dieText(pb mut Pb, fb mut Fb, v int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[v]]
 	if t.Kind == mir.KRecord || t.Kind == mir.KUnion {
@@ -256,7 +254,7 @@ func dieText(pb mut Pb, fb mut Fb, v int) int fails Refused {
 	try textOf(pb, fb, v)
 }
 
-// opaqueText is "(PKG.Name) 0x0" for the record or union type t, PKG
+// opaqueText is "(PKG.Name)" for the record or union type t, PKG
 // its package's last path element.
 func opaqueText(t mir.Type) string {
 	let key0 = if strings.HasPrefix(t.Key, "exit:") { t.Key[5:t.Key.Len()] } else { t.Key }
@@ -265,7 +263,7 @@ func opaqueText(t mir.Type) string {
 	let dot = strings.LastIndex(key, ".")
 	let path = if dot < 0 { "" } else { key[0:dot] }
 	let pkg = path[strings.LastIndex(path, "/")+1 : path.Len()]
-	"(" + (if pkg == "" { "" } else { pkg + "." }) + t.Name + ") 0x0"
+	"(" + (if pkg == "" { "" } else { pkg + "." }) + t.Name + ")"
 }
 
 // assertStmt is assert x (a test's or a law's body), or always x (a law's
@@ -933,6 +931,10 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 		}
 		if st.Kind == mir.KString {
 			try stringRange(pb, fb, rs, seq)
+			return
+		}
+		if st.Kind == mir.KFunc {
+			try funcRange(pb, fb, rs, seq)
 			return
 		}
 		if st.Kind != mir.KSlice {
