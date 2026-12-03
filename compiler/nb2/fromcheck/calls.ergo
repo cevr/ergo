@@ -95,7 +95,10 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	if ii == 0 && tparams > 0 {
 		// The checker recorded no instance (a call with a trailing block):
 		// infer the arguments from the types it recorded around the call.
-		inst = try inferInst(pb, fb, n, ops, argNodes, trailing, tparams)
+		inst = inferInst(pb, fb, n, ops, argNodes, trailing, tparams) catch {
+		case Refused as r:
+			fail refuse(r.Why + ": " + pb.paths[pkg] + "." + nameText(cd.K.Parsed[cf.File], cf.Name))
+		}
 		for a in inst {
 			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
 		}
