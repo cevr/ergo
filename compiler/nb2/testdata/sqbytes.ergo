@@ -1,0 +1,13 @@
+// probe (orchestrator): AppendBytes twice from one unique buffer with room: the second
+// result must not overwrite the first's tail; the buffer keeps its length.
+func Main(argc int) string {
+	let mut buf = []byte{}
+	for i in 0..6*argc {
+		buf = buf.Append(byte(i))
+	}
+	let g1 = buf.AppendBytes([]byte{100})
+	let g2 = buf.AppendBytes([]byte{200})
+	let g3 = g1.AppendBytes([]byte{50})
+	let g4 = g1.AppendBytes([]byte{60})
+	"\(g1[6]) \(g2[6]) \(buf.Len()) \(g1.Len()) \(g3[7]) \(g4[7]) \(g3[6]) \(g4[6])"
+}

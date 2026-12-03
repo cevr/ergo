@@ -135,7 +135,7 @@
       "name": "nb2-fuzz-rc-insert-noop",
       "origin": "wf10 NB2-FUZZ",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\tif f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
       "to": "\tif true || f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
       "rule": "compiler/nb2/rc.Insert must insert Perceus ODup/ODrop ops so interp.CheckRC ends with 0 live heap cells and 0 RC errors.",
