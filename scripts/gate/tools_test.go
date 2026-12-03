@@ -80,58 +80,17 @@ var startEnvironment []string
 // testScratch is TestMain's directory, removed when the tests end.
 var testScratch string
 
-// probeSource is a small executable standing in for a tool. It prints a
-// version that never changes. Beside a file <self>.hang it first sleeps for
-// the duration the file holds, as a tool that never answers. Asked --exec-path, as git is, it
-// prints the content of <self>.exec-path. self is its file with symlinks
-// resolved: tests run it through a link on PATH, and os.Executable names the
-// link on darwin (measured on darwin/arm64), the file on Linux.
-const probeSource = `package main
-
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"time"
-)
-
-var build = "` + probeBuildMarker + `"
-
-func main() {
-	self, err := os.Executable()
-	if err == nil {
-		self, err = filepath.EvalSymlinks(self)
-	}
-	if err != nil {
-		os.Exit(2)
-	}
-	if hang, err := os.ReadFile(self + ".hang"); err == nil {
-		d, _ := time.ParseDuration(string(hang))
-		time.Sleep(d)
-	}
-	if len(os.Args) > 1 && os.Args[1] == "--build" {
-		fmt.Println(build)
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "--exec-path" {
-		path, err := os.ReadFile(self + ".exec-path")
-		if err != nil {
-			os.Exit(2)
-		}
-		fmt.Println(string(path))
-		return
-	}
-	fmt.Println("v1.0.0")
-}
-`
-
-// probeCSource is probeSource in single-threaded C. A Go binary starts
-// runtime threads (sysmon, GOMAXPROCS workers) before main and exits via
-// exit_group while those threads are still starting or exiting; on Linux
-// wait4 can then return before the kernel finishes releasing mm->exe_file's
-// deny_write_access, so rewriteInPlace's immediate open(O_WRONLY) fails
-// with ETXTBSY under load. A single-threaded C binary drops its sole mm
-// reference synchronously before exit_notify wakes wait4.
+// probeCSource is a small single-threaded C executable standing in for a
+// tool. It prints a version that never changes ("v1.0.0"), prints
+// build_marker on --build, prints <self>.exec-path on --exec-path, and
+// sleeps for the duration in <self>.hang when present (with symlinks
+// resolved on self).
+//
+// Measured on this box under load: with the Go-built probe, rewriteInPlace's
+// open for writing failed with ETXTBSY ("text file busy") in 9 of 12 runs
+// right after the probe had been run and waited for; with a single-threaded
+// C probe, 0 of 30. The likely cause is a Go program's other threads still
+// exiting when wait returns, so the executable is still mapped.
 const probeCSource = `#define _POSIX_C_SOURCE 200809L
 #include <limits.h>
 #include <stdio.h>
@@ -225,47 +184,32 @@ var probeOnce struct {
 	err  error
 }
 
-// probe builds a standalone executable standing in for a tool once per test
-// binary and returns a fresh copy of it at path. It prefers a single-threaded
-// C binary (gcc or clang) so exit_group cannot race with rewriteInPlace on
-// Linux, falling back to go build when no C compiler is on PATH.
+// probe builds probeCSource once per test binary with the first C compiler
+// on PATH (gcc or clang) and returns a fresh copy of it at path.
 func probe(t *testing.T, path string) string {
 	t.Helper()
 	_, hasGCC := exec.LookPath("gcc")
 	_, hasClang := exec.LookPath("clang")
-	if hasGCC != nil && hasClang != nil && realTools["go"] == "" {
-		t.Skip("no compiler to build the probe")
+	if hasGCC != nil && hasClang != nil {
+		t.Skip("no C compiler (gcc or clang) on PATH to build the single-threaded probe")
 	}
 	probeOnce.Do(func() {
 		dir := filepath.Join(testScratch, "probe")
 		if probeOnce.err = os.MkdirAll(dir, 0o755); probeOnce.err != nil {
 			return
 		}
+		if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.c"), []byte(probeCSource), 0o644); probeOnce.err != nil {
+			return
+		}
 		probeOnce.path = filepath.Join(dir, "probe")
 		var build *exec.Cmd
-		switch {
-		case hasGCC == nil:
-			if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.c"), []byte(probeCSource), 0o644); probeOnce.err != nil {
-				return
-			}
+		if hasGCC == nil {
 			build = exec.Command("gcc", "-O2", "-o", probeOnce.path, "main.c")
-			build.Env = slices.Clone(startEnvironment)
-		case hasClang == nil:
-			if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.c"), []byte(probeCSource), 0o644); probeOnce.err != nil {
-				return
-			}
+		} else {
 			build = exec.Command("clang", "-O2", "-o", probeOnce.path, "main.c")
-			build.Env = slices.Clone(startEnvironment)
-		default:
-			if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.go"), []byte(probeSource), 0o644); probeOnce.err != nil {
-				return
-			}
-			build = exec.Command(realTools["go"], "build", "-o", probeOnce.path, "main.go")
-			// The environment TestMain started with: tests set HOME, which
-			// would move the build cache.
-			build.Env = append(slices.Clone(startEnvironment), "GOFLAGS=", "GOWORK=off", "GO111MODULE=off")
 		}
 		build.Dir = dir
+		build.Env = slices.Clone(startEnvironment)
 		if output, err := build.CombinedOutput(); err != nil {
 			probeOnce.err = fmt.Errorf("building the probe: %v\n%s", err, output)
 		}
