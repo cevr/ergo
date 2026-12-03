@@ -448,27 +448,8 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let cmp = op >= mir.BEq
 	// An operand's type: the checker's for each side; a constant side
 	// takes the other side's.
-	// A call side the checker left untyped (checker ask 26) has the
-	// type its callee declares: it lowers first, in its own order, and
-	// its value's type is the side's (counted in Owed).
-	let mut x = -1
-	let mut y = -1
-	let mut xt0 = optType(pb, fb, b.X)
-	if xt0 < 0 && syntax.KindOf(fb.p.Tree, b.X) == syntax.KCallExpr {
-		x = try lowerExpr(pb, fb, b.X, -1)
-		xt0 = fb.locals[x]
-		pb.owed = pb.owed + 1
-	}
-	let mut yt0 = optType(pb, fb, b.Y)
-	if yt0 < 0 && syntax.KindOf(fb.p.Tree, b.Y) == syntax.KCallExpr {
-		// X goes first when it can: a side with a type of its own.
-		if x < 0 && xt0 >= 0 {
-			x = try exprTo(pb, fb, b.X, xt0)
-		}
-		y = try lowerExpr(pb, fb, b.Y, -1)
-		yt0 = fb.locals[y]
-		pb.owed = pb.owed + 1
-	}
+	let xt0 = optType(pb, fb, b.X)
+	let yt0 = optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
 	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
 	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
@@ -477,8 +458,8 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let wide = if cmp { widerOf(pb, xt1, yt1) } else { -1 }
 	let xt = if wide >= 0 { wide } else { xt1 }
 	let yt = if wide >= 0 { wide } else { yt1 }
-	x = if x >= 0 { try coerce(pb, fb, x, xt) } else { try exprTo(pb, fb, b.X, xt) }
-	y = if y >= 0 { try coerce(pb, fb, y, yt) } else { try exprTo(pb, fb, b.Y, yt) }
+	let x = try exprTo(pb, fb, b.X, xt)
+	let y = try exprTo(pb, fb, b.Y, yt)
 	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
