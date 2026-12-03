@@ -20,5 +20,5 @@ func stopsAt(s collections.Seq[int], k int) int {
 }
 
 func Main(argc int) int {
-	stopsAt(stubborn, argc)
+	stopsAt(collections.Seq[int](stubborn), argc)
 }

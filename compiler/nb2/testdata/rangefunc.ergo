@@ -109,18 +109,18 @@ func pairs(a collections.Seq[int], b collections.Seq[int]) int {
 func add(acc int, x int) int { acc + x }
 
 func Main(argc int) int {
-	let s collections.Seq[int] = upTen
+	let s = collections.Seq[int](upTen)
 	let _ = argc
-	let e1 = evenSum(bad) catch {
+	let e1 = evenSum(collections.Seq[int](bad)) catch {
 	case Odd as o:
 		1000 * o.n
 	}
-	let e2 = evenSum(good) catch {
+	let e2 = evenSum(collections.Seq[int](good)) catch {
 	case Odd as o:
 		1000 * o.n
 	}
 	let got = collections.Collect(s)
 	let folded = s.Fold(0, add)
-	let n = sum(s) + firstOver(s, 5) + upTo(s, 7) + e1 + e2 + got.Len()*100000 + folded*1000000 + pairs(s, upSix)
+	let n = sum(s) + firstOver(s, 5) + upTo(s, 7) + e1 + e2 + got.Len()*100000 + folded*1000000 + pairs(s, collections.Seq[int](upSix))
 	n
 }
