@@ -144,6 +144,8 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 	causes := map[string]map[string]int{}
 	kindNames := syntaxKindNames(t)
 	calls := [2]int{}
+	// excused counts the type arguments excuseResultRows excused.
+	excused := 0
 	values := 0
 	excluded := map[string]int{}
 	for i, fo := range folders {
@@ -201,7 +203,12 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		if len(gotFlow[i]) > 0 {
 			t.Errorf("%s: the Go checker accepts the package, the Ergo side reports %d ownership flow errors: %s", rel(fo.dir), len(gotFlow[i]), strings.Join(gotFlow[i][:min(3, len(gotFlow[i]))], "; "))
 		}
-		if d := subsetDiff(fo.wantCalls, gotCalls[i], 2); d != "" {
+		ic, n, odd := excuseResultRows(fo.wantCalls, gotCalls[i])
+		excused += n
+		for _, l := range odd {
+			t.Errorf("%s: %s: a row bound from the expected result where the Go checker has no empty row", rel(fo.dir), l)
+		}
+		if d := subsetDiff(fo.wantCalls, ic, 2); d != "" {
 			t.Errorf("%s: inferred type arguments differ (go -, ergo +):\n%s", rel(fo.dir), d)
 		}
 		calls[0] += len(gotCalls[i])
@@ -242,6 +249,7 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		byExcluded = append(byExcluded, fmt.Sprintf("%7d %s", n, c))
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(byExcluded)))
+	t.Logf("%d row arguments bound from the expected result, where Go has the empty row (types.md, Generics 6)", excused)
 	t.Logf("typed %d of %d expressions in %d folders; inferred %d of %d generic calls; %d package lets and value ifs, matches and catches, %d excluded:\n%s\n%s", all[0], all[1], len(folders), calls[0], calls[1], values, total, strings.Join(byExcluded, "\n"), strings.Join(lines, "\n"))
 	if all[0] == 0 || calls[0] == 0 {
 		t.Fatal("the Ergo side typed no expression or inferred no call")
@@ -378,6 +386,54 @@ func keyOf(l string, n int) string {
 // subsetDiff is the lines of got whose key (first n fields) want has with
 // another text, or does not have: the Ergo side may leave an expression
 // out, never type it otherwise or type what the Go checker does not.
+// excuseResultRows is got with each type argument the Ergo checker bound
+// from the call's expected result (exprdump marks it "^", types.md,
+// Generics 6, checker ask 23) replaced by the Go checker's, where that is
+// the empty row: the one difference from Go named for it (the direct
+// backend's "Differs from Go on purpose"). It returns the count excused
+// and every line whose marked argument meets anything else, which is no
+// excuse; an unmarked argument is compared as before.
+func excuseResultRows(want, got []string) ([]string, int, []string) {
+	byKey := map[string]string{}
+	for _, l := range want {
+		byKey[keyOf(l, 2)] = l
+	}
+	out := make([]string, 0, len(got))
+	excused := 0
+	var odd []string
+	for _, l := range got {
+		if !strings.Contains(l, "^") {
+			out = append(out, l)
+			continue
+		}
+		key := keyOf(l, 2)
+		ga := strings.Split(strings.TrimPrefix(l, key+" "), " ; ")
+		w, ok := byKey[key]
+		var wa []string
+		if ok {
+			wa = strings.Split(strings.TrimPrefix(w, key+" "), " ; ")
+		}
+		fine := ok && len(wa) == len(ga)
+		for j := range ga {
+			if !fine || !strings.HasPrefix(ga[j], "^") {
+				continue
+			}
+			if strings.TrimSpace(wa[j]) != "" {
+				fine = false
+				continue
+			}
+			ga[j] = wa[j]
+			excused++
+		}
+		if !fine {
+			odd = append(odd, l)
+			continue
+		}
+		out = append(out, key+" "+strings.Join(ga, " ; "))
+	}
+	return out, excused, odd
+}
+
 func subsetDiff(want, got []string, n int) string {
 	byKey := map[string]string{}
 	for _, l := range want {

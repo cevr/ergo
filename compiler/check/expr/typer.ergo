@@ -35,8 +35,10 @@ type Entry { At dense.ID[store.PNode], T dense.ID[store.TKey], Fn int }
 
 // Inst is one inferred call to a generic function: the callee's name
 // node, its type arguments and the calling function; the call, and the
-// callee (whose own marks the call reads: types.md, Generics 9).
-type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call dense.ID[store.PNode], Callee Fn }
+// callee (whose own marks the call reads: types.md, Generics 9); FromWant
+// marks each row argument bound from the call's expected type, not its
+// arguments (types.md, Generics 6; checker ask 23), empty when none is.
+type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call dense.ID[store.PNode], Callee Fn, FromWant []bool }
 
 // CallTo is one call whose callee is a function the typer resolved: of the
 // package or of an import by name, or x.f(…) of a function f on x's type
@@ -351,7 +353,7 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	}
 	checkCallConstraints(s, k, t, x, head, f, args)
 	let named = if hk == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, head).Sel } else { head }
-	t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: args, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
+	t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: args, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f, FromWant: []bool{}})
 	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
 }
 
@@ -1725,7 +1727,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		return ident(s, k, t, x)
 	}
 	if kd == syntax.KCallExpr {
-		return call(s, k, t, x, syntax.CallExprOf(tr, x))
+		return call(s, k, t, x, syntax.CallExprOf(tr, x), w)
 	}
 	if kd == syntax.KSelectorExpr {
 		return selector(s, k, t, syntax.SelectorExprOf(tr, x))

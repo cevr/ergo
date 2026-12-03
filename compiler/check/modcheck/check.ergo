@@ -695,6 +695,102 @@ law PatternBoundArgumentsInfer(n int) {
 	r.Checked && seen == 2
 }
 
+// ResultBindsAnUnboundRow: a row parameter no argument of a generic call
+// binds takes the row at its place in the call's expected type, known
+// exactly (New's tail mk(n) is a Set[E] at New's E, not at the empty row;
+// types.md, Generics 6, checker ask 23, as tasks.NewSet's arms over
+// newSetPolicy); a written argument (Fixed), one an argument binds (Pass)
+// and a call with no expected type (Loose) mark none.
+law ResultBindsAnUnboundRow(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Odd {}\n\ntype Set[E] { f func() int fails E }\n\nfunc mk[E](n int) Set[E] {\n\tSet[E]{f: func() int { n }}\n}\n\nfunc keep[E](s Set[E]) Set[E] { s }\n\nfunc New[E](n int) Set[E] { mk(n) }\n\nfunc Fixed(n int) Set[Odd] { mk[Odd](n) }\n\nfunc Pass[E](s Set[E]) Set[E] { keep(s) }\n\nfunc Loose(n int) int {\n\tlet _ = mk(n)\n\tn + \(n % 3)\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let pf = tk.K.Parsed[0]
+		for e in tk.T.Insts {
+			let caller = types.NameText(pf, tk.K.Fns[e.Fn].Name)
+			seen = seen + 1
+			if caller == "New" {
+				let a = e.Args[0]
+				let empty = store.KindOfType(tk.S, a) == store.KRow && store.OperandsOf(tk.S, a).Len() == 0
+				if e.FromWant.Len() != 1 || !e.FromWant[0] || empty {
+					return false
+				}
+			} else if slices.Contains(e.FromWant, true) {
+				return false
+			}
+		}
+	}
+	r.Checked && seen == 4
+}
+
+// TypeParametersStillNeedTheirArguments: the expected result binds only a
+// row no argument binds; a type parameter it would fix stays S108 "cannot
+// infer" (UseP: Pair[int, Odd] expected, pk's T written by no argument),
+// and a written row that the expected one does not admit stays a mismatch
+// (Clash: mk[Even] where a Set[Odd] is the result).
+test TypeParametersStillNeedTheirArguments {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"type Odd {}\n\ntype Even {}\n\ntype Set[E] { f func() int fails E }\n\ntype Pair[T, E] { v T, f func() int fails E }\n\nfunc mk[E](n int) Set[E] {\n\tSet[E]{f: func() int { n }}\n}\n\nfunc pk[T, E](n int) Pair[T, E] { pk[T, E](n) }\n\nfunc UseP(n int) Pair[int, Odd] { pk(n) }\n\nfunc Clash(n int) Set[Odd] { mk[Even](n) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+	}
+	let mut got = []string{}
+	for f in r.Diagnostics {
+		got = got.Append("\(f.Code)@\(f.Line) \(f.Message)")
+	}
+	assert got.Len() == 2
+	assert strings.HasPrefix(got[0], "S108@15 cannot infer T")
+	assert strings.HasPrefix(got[1], "S108@17 ")
+}
+
 // InstanceValuesAreTyped: an instance value of an import's generic
 // function, its type arguments written (cmpx.Compare[string] passed for a
 // func parameter, as compiler/check/lowerfacts passes cmp.Compare[string]
