@@ -10,8 +10,9 @@
 #                                         (compiler/nb2/nb2laws-full.sh); nb2agree and nb2order are steps of every run
 #                               2 laws:   the laws sweep, bin/ergo test of each std, modules and examples folder and of
 #                                         compiler/...
-#                               3 mutants: "go run ./scripts/mutants PKG" for each package ledger, the most recently
-#                                         changed first
+#                               3 mutants: first "go run ./scripts/mutants -measure" (the coverage store a fresh host
+#                                         lacks), then "go run ./scripts/mutants PKG" for each package ledger, the
+#                                         most recently changed first
 #                               4 (the conversion sites, once checked conversion is on main: not yet)
 #                               5 floor:, budget: the counted floors (scripts/checkfloor, scripts/dodfloor -measure)
 #                                         and the size budgets (internal/sizes/cmd/sizes)
@@ -55,6 +56,7 @@ init() {
 			[ -d "$p" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
 		done
 		echo "laws:compiler cd compiler && ../bin/ergo test ./..."
+		echo "mutants-measure go run ./scripts/mutants -measure"
 		for l in $(git -C "$SRC" ls-files '*testdata/mutants.json'); do
 			p=${l%/testdata/mutants.json}
 			case "$p" in */testdata/*) continue ;; esac
