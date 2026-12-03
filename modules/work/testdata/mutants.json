@@ -4662,8 +4662,8 @@
       "name": "registry-first-write-omits-format",
       "origin": "WORK-REGISTRY-FORMAT-VERSION",
       "file": "modules/work/journal/registry.ergo",
-      "from": "(if versioned { \"\" } else { formatLine(r.writer) }) + complete + line",
-      "to": "complete + line",
+      "from": "(if versioned { \"\" } else { formatLine(r.writer) })+complete+line",
+      "to": "complete+line",
       "rule": "RegistryUpgradeKeepsCompleteRecords requires the format and writer stamp to appear on the very first legacy-journal mutation.",
       "anchor": {
         "tests": [

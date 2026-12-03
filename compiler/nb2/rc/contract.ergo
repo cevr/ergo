@@ -24,24 +24,24 @@ import compiler/nb2/mir
 import option
 
 let opClasses = Map[uint8, string]{
-	mir.OConst: "borrow", mir.OBin: "borrow", mir.OUn: "borrow", mir.OConv: "borrow", mir.OZero: "borrow",
-	mir.OJump: "borrow", mir.OBranch: "borrow", mir.OLabel: "borrow", mir.ODefect: "borrow",
-	mir.OField: "borrow", mir.OTag: "borrow", mir.OPayload: "borrow", mir.OIsFail: "borrow",
-	mir.OStr: "borrow", mir.OIndex: "borrow", mir.OLen: "borrow", mir.OSub: "borrow", mir.OCap: "borrow",
-	mir.OFuncRef: "borrow", mir.OTypeDesc: "borrow", mir.OGlobal: "borrow",
-	mir.OIfaceIs: "borrow", mir.OIfaceData: "borrow",
-	mir.OMapHas: "borrow", mir.OMapGet: "borrow", mir.OMapNext: "borrow", mir.OMapKeyAt: "borrow", mir.OMapValAt: "borrow",
+	mir.OConst:       "borrow", mir.OBin: "borrow", mir.OUn: "borrow", mir.OConv: "borrow", mir.OZero: "borrow",
+	mir.OJump:        "borrow", mir.OBranch: "borrow", mir.OLabel: "borrow", mir.ODefect: "borrow",
+	mir.OField:       "borrow", mir.OTag: "borrow", mir.OPayload: "borrow", mir.OIsFail: "borrow",
+	mir.OStr:         "borrow", mir.OIndex: "borrow", mir.OLen: "borrow", mir.OSub: "borrow", mir.OCap: "borrow",
+	mir.OFuncRef:     "borrow", mir.OTypeDesc: "borrow", mir.OGlobal: "borrow",
+	mir.OIfaceIs:     "borrow", mir.OIfaceData: "borrow",
+	mir.OMapHas:      "borrow", mir.OMapGet: "borrow", mir.OMapNext: "borrow", mir.OMapKeyAt: "borrow", mir.OMapValAt: "borrow",
 	mir.OSliceRepeat: "borrow", mir.OSliceClone: "borrow", mir.OSliceMake: "borrow", mir.OStringBytes: "borrow", mir.OBytesText: "borrow",
-	mir.OMove: "consume", mir.OVariant: "consume", mir.ORec: "consume", mir.OSlice: "consume", mir.OMapLit: "consume",
-	mir.OAppend: "consume", mir.OClosure: "consume", mir.OIfaceMake: "consume", mir.OMapDelete: "consume",
+	mir.OMove:        "consume", mir.OVariant: "consume", mir.ORec: "consume", mir.OSlice: "consume", mir.OMapLit: "consume",
+	mir.OAppend:      "consume", mir.OClosure: "consume", mir.OIfaceMake: "consume", mir.OMapDelete: "consume",
 	mir.OSliceTakeAt: "consume", mir.OBytesAppendStr: "consume", mir.OBytesAppendFrom: "consume", mir.OSliceGrow: "consume",
-	mir.OSetField: "overwrite", mir.OSetIndex: "overwrite", mir.OSetGlobal: "overwrite", mir.OMapPut: "overwrite",
+	mir.OSetField:    "overwrite", mir.OSetIndex: "overwrite", mir.OSetGlobal: "overwrite", mir.OMapPut: "overwrite",
 	// touched for MIR (POLY, captured frame slots): a ref load reads
 	// through its ref as OGlobal does, a store replaces as OSetGlobal does.
 	mir.OLocalRef: "borrow", mir.ORefLoad: "borrow", mir.ORefStore: "overwrite",
-	mir.OCall: "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call",
-	mir.ORet: "exit", mir.OFail: "exit",
-	mir.ODup: "rc", mir.ODrop: "rc", mir.OShare: "rc", mir.OIsUnique: "rc",
+	mir.OCall:     "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call",
+	mir.ORet:      "exit", mir.OFail: "exit",
+	mir.ODup:      "rc", mir.ODrop: "rc", mir.OShare: "rc", mir.OIsUnique: "rc",
 }
 
 // ClassOf is op's class in the contract, "" for an op it does not know.

@@ -19,8 +19,8 @@ type facts { below int, moved int, changes int }
 
 func step(f facts, before int, beforeLen int, after int, afterLen int) facts {
 	facts{
-		below: f.below + (if after < afterLen { 1 } else { 0 }),
-		moved: f.moved + (if beforeLen < before && after != before { 1 } else { 0 }),
+		below:   f.below + (if after < afterLen { 1 } else { 0 }),
+		moved:   f.moved + (if beforeLen < before && after != before { 1 } else { 0 }),
 		changes: f.changes + (if after != before { 1 } else { 0 }),
 	}
 }
@@ -43,7 +43,7 @@ func Main(argc int) string {
 	let mut fstr = zero
 	let mut fw = zero
 	let mut ff = zero
-	for i in 0..argc + 1099 {
+	for i in 0..argc+1099 {
 		let (cb, ci, cs, cw, cf) = (room(bs), room(is), room(ss), room(ws), room(fs))
 		bs = bs.Append(uint8(i))
 		is = is.Append(i)

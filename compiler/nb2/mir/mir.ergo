@@ -501,7 +501,7 @@ func strong(t Table, s mut sccState, i int) {
 		let mut done = false
 		for !done {
 			let j = s.stack[s.stack.Len()-1]
-			s.stack = s.stack[0:s.stack.Len()-1]
+			s.stack = s.stack[0 : s.stack.Len()-1]
 			s.on[j] = false
 			s.comp[j] = s.ncomp
 			done = j == i
@@ -580,7 +580,7 @@ func Handle(t mut Table, name string, elem int) int {
 // RefOf is the type of a ref to a local of type elem (KRef). touched for
 // MIR (POLY, captured frame slots).
 func RefOf(t mut Table, elem int) int {
-	Intern(t, Type{..scalar(KRef, "*" + t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
+	Intern(t, Type{..scalar(KRef, "*"+t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
 }
 
 // MapOf is the map type of keys k and values v.
@@ -708,7 +708,7 @@ func LayoutKey(t Table, i int) string { layoutKey(t, i, []int{}) }
 func layoutKey(t Table, i int, seen []int) string {
 	for j, s in seen {
 		if s == i {
-			return "@\(seen.Len()-j)"
+			return "@\(seen.Len() - j)"
 		}
 	}
 	let ty = t.Types[i]
@@ -759,12 +759,12 @@ func ShownName(t Type, entry string) string {
 	let root = if dot < 0 { "" } else { entry[0:dot] }
 	let at = strings.Index(t.Key, "[")
 	let key = if at < 0 { t.Key } else { t.Key[0:at] }
-	if !strings.HasSuffix(key, "." + t.Name) {
+	if !strings.HasSuffix(key, "."+t.Name) {
 		return t.Name
 	}
 	let path = key[0 : key.Len()-t.Name.Len()-1]
 	if path == root {
 		return t.Name
 	}
-	path[strings.LastIndex(path, "/")+1 : path.Len()] + "." + t.Name
+	path[strings.LastIndex(path, "/")+1:path.Len()] + "." + t.Name
 }

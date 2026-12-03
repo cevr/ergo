@@ -35,30 +35,30 @@ let KindImage = uint8(6)
 // SX, SY of SW by SH of image A[i] into its rectangle.
 type Scene {
 	Clear uint32,
-	Kind []uint8,
-	X []float32,
-	Y []float32,
-	W []float32,
-	H []float32,
+	Kind  []uint8,
+	X     []float32,
+	Y     []float32,
+	W     []float32,
+	H     []float32,
 	// Radii holds four for each op: top left, top right, bottom right, bottom
 	// left, fitted to the rectangle.
 	Radii []float32,
 	Color []uint32,
-	Line []float32,
+	Line  []float32,
 	// A and B are a glyph run's glyphs, from A up to B; an image op's
 	// image in A and its source part in B.
-	A []uint32,
-	B []uint32,
-	GX []int32,
-	GY []int32,
-	GU []uint32,
-	GV []uint32,
-	GW []uint32,
-	GH []uint32,
-	SX []float32,
-	SY []float32,
-	SW []float32,
-	SH []float32,
+	A    []uint32,
+	B    []uint32,
+	GX   []int32,
+	GY   []int32,
+	GU   []uint32,
+	GV   []uint32,
+	GW   []uint32,
+	GH   []uint32,
+	SX   []float32,
+	SY   []float32,
+	SW   []float32,
+	SH   []float32,
 	open int,
 }
 
