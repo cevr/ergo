@@ -186,8 +186,8 @@ func registerNativespure(t nativeTables) {
 		return string(out), nil
 	})
 
-	// base64: Go's padded standard and URL alphabets; a failure is
-	// Malformed at Go's CorruptInputError offset.
+	// base64's oracle twins: Go's padded standard and URL alphabets; a
+	// failure is Malformed at Go's CorruptInputError offset.
 	decode64 := func(enc *base64.Encoding) func(fn *check.Func, a []Value) (Value, Value) {
 		return func(fn *check.Func, a []Value) (Value, Value) {
 			b, err := enc.DecodeString(str(a[0]))
@@ -198,10 +198,14 @@ func registerNativespure(t nativeTables) {
 			return string(b), nil
 		}
 	}
-	t.reads["base64.decodeStd"] = "string"
-	pureFail(natives, "base64.decodeStd", decode64(base64.StdEncoding))
-	t.reads["base64.decodeURL"] = "string"
-	pureFail(natives, "base64.decodeURL", decode64(base64.URLEncoding))
+	t.reads["base64.goDecodeStd"] = "string"
+	pureFail(natives, "base64.goDecodeStd", decode64(base64.StdEncoding))
+	t.reads["base64.goDecodeURL"] = "string"
+	pureFail(natives, "base64.goDecodeURL", decode64(base64.URLEncoding))
+	t.reads["base64.goEncodeStd"] = "string"
+	pure("base64.goEncodeStd", func(a []Value) Value { return base64.StdEncoding.EncodeToString([]byte(str(a[0]))) })
+	t.reads["base64.goEncodeURL"] = "string"
+	pure("base64.goEncodeURL", func(a []Value) Value { return base64.URLEncoding.EncodeToString([]byte(str(a[0]))) })
 
 	// filepath.Rel is Go's filepath.Rel; any error is NotRelative{base,
 	// target}. Split is Go's, which std reaches through import go.
@@ -299,10 +303,10 @@ func registerNativespure(t nativeTables) {
 			return v, nil
 		}
 	}
-	t.reads["strconv.AppendInt"] = "sliceV int64 int64"
-	appender("strconv.AppendInt", func(a []Value) string { return strconv.FormatInt(a[0].(int64), int(a[1].(int64))) })
-	t.reads["strconv.AppendUint"] = "sliceV uint64 int64"
-	appender("strconv.AppendUint", func(a []Value) string { return strconv.FormatUint(u64(a[0]), int(a[1].(int64))) })
+	t.reads["strconv.appendInt64"] = "sliceV int64 int64"
+	appender("strconv.appendInt64", func(a []Value) string { return strconv.FormatInt(a[0].(int64), int(a[1].(int64))) })
+	t.reads["strconv.appendUint64"] = "sliceV uint64 int64"
+	appender("strconv.appendUint64", func(a []Value) string { return strconv.FormatUint(u64(a[0]), int(a[1].(int64))) })
 	t.reads["strconv.AppendFloat"] = "sliceV float64 uint8 int64"
 	appender("strconv.AppendFloat", func(a []Value) string {
 		return strconv.FormatFloat(a[0].(float64), a[1].(uint8), int(a[2].(int64)), 64)
