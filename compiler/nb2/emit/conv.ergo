@@ -118,7 +118,7 @@ func appendMem[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, ptrOf
 // t = x & K then d = T(t), where K holds every bit of T, t is written
 // once and read once, K's local is written once by a constant, and
 // neither x nor any label comes between, becomes d = T(x), the and
-// dropped. The conversion stores T's low bytes, which are x & K's, so
+// dropped, with the mask's constant when nothing else reads it. The conversion stores T's low bytes, which are x & K's, so
 // byte(w >> 16 & 0xff) costs what Go's byte(w >> 16) does. A checked
 // conversion (B 1) keeps its and: its check reads the masked value. A dropped
 // and is a skip of true at its index.
@@ -173,6 +173,13 @@ func maskFolds(p mir.Program, f mir.Func) ([]mir.Ins, []bool) {
 		}
 		code[j] = mir.Ins{..ins, A: x}
 		skip[i] = true
+		// The mask's own writes go too when the and was their one reader.
+		let mut m = k
+		for m >= 0 && uses[m] == 1 {
+			let c = f.Code[at[m]]
+			skip[at[m]] = true
+			m = if c.Op == mir.OConv { c.A } else { -1 }
+		}
 	}
 	(code, skip)
 }
