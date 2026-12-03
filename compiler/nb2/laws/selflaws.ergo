@@ -1238,6 +1238,7 @@ law MemberLawRunsOnFunctionClaimProviders() {
 // BareOpMemberLawRunsUnderEachProvider: an operation type's law that calls
 // bare operations and names no Self runs under each provider of the operation
 // type (both direct mut providers and constructor-built New<P> providers),
+// keeping refined provider/constructor parameters and provider input names,
 // holding on sound providers and catching a broken provider with a shrunk input.
 law BareOpMemberLawRunsUnderEachProvider() {
 	let mem = fstest.NewMemory()
@@ -1249,7 +1250,7 @@ law BareOpMemberLawRunsUnderEachProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let src = "type Counter {\n\tmut Put(n int),\n\tGet() int,\n\n\tlaw PutThenGet(n int) { Put(n); Get() == n },\n\tlaw ZeroAfterReset() { Put(0); Get() == 0 },\n}\n\ntype Good { v int } implements Counter\n\nfunc Put(g mut Good, n int) { g.v = n }\n\nfunc Get(g Good) int { g.v }\n\ntype Built { v int } implements Counter\n\nfunc NewBuilt(start int) Built { Built{v: start} }\n\nfunc Put(b mut Built, n int) { b.v = n }\n\nfunc Get(b Built) int { b.v }\n\ntype Broken { v int } implements Counter\n\nfunc Put(b mut Broken, n int) { b.v = n + 1 }\n\nfunc Get(b Broken) int { b.v }\n"
+	let src = "type Pos int where it >= 1 && it <= 15\n\ntype Counter {\n\tmut Put(n int),\n\tGet() int,\n\tReady() bool,\n\n\tlaw PutThenGet(n int) { Put(n); Get() == n },\n\tlaw ZeroAfterReset() { Put(0); Get() == 0 },\n\tlaw StartsReady() { Ready() },\n}\n\ntype Good { v int, ready Pos } implements Counter\n\nfunc Put(g mut Good, n int) { g.v = n }\n\nfunc Get(g Good) int { g.v }\n\nfunc Ready(g Good) bool { int(g.ready) > 0 }\n\ntype Built { v int, init bool } implements Counter\n\nfunc NewBuilt(start Pos) Built { Built{v: int(start), init: true} }\n\nfunc Put(b mut Built, n int) { b.v = n }\n\nfunc Get(b Built) int { b.v }\n\nfunc Ready(b Built) bool { b.init && b.v > 0 }\n\ntype Broken { v int } implements Counter\n\nfunc Put(b mut Broken, n int) { b.v = n + 1 }\n\nfunc Get(b Broken) int { b.v }\n\nfunc Ready(b Broken) bool { true }\n"
 	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
@@ -1261,15 +1262,18 @@ law BareOpMemberLawRunsUnderEachProvider() {
 		}
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
-	if sum.Total != 6 || sum.Holds != 4 || sum.Refused != 0 || sum.Disagree != 2 {
+	if sum.Total != 9 || sum.Holds != 7 || sum.Refused != 0 || sum.Disagree != 2 {
 		return false
 	}
 	let mut okGoodPut = false
 	let mut okGoodZero = false
+	let mut okGoodReady = false
 	let mut okBuiltPut = false
 	let mut okBuiltZero = false
+	let mut okBuiltReady = false
 	let mut okBrokenPut = false
 	let mut okBrokenZero = false
+	let mut okBrokenReady = false
 	for r in sum.Results {
 		if r.Label == "law Counter.PutThenGet for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
 			okGoodPut = true
@@ -1277,18 +1281,27 @@ law BareOpMemberLawRunsUnderEachProvider() {
 		if r.Label == "law Counter.ZeroAfterReset for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
 			okGoodZero = true
 		}
+		if r.Label == "law Counter.StartsReady for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okGoodReady = true
+		}
 		if r.Label == "law Counter.PutThenGet for Built" && r.InterpStatus == VHolds && r.CasesRun > 0 {
 			okBuiltPut = true
 		}
 		if r.Label == "law Counter.ZeroAfterReset for Built" && r.InterpStatus == VHolds && r.CasesRun > 0 {
 			okBuiltZero = true
 		}
-		if r.Label == "law Counter.PutThenGet for Broken" && r.InterpStatus == VDisagree && r.Input != "" {
+		if r.Label == "law Counter.StartsReady for Built" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okBuiltReady = true
+		}
+		if r.Label == "law Counter.PutThenGet for Broken" && r.InterpStatus == VDisagree && strings.Contains(r.Input, "provider=Broken{") && strings.Contains(r.Input, "n=") {
 			okBrokenPut = true
 		}
-		if r.Label == "law Counter.ZeroAfterReset for Broken" && r.InterpStatus == VDisagree && r.Input != "" {
+		if r.Label == "law Counter.ZeroAfterReset for Broken" && r.InterpStatus == VDisagree && strings.Contains(r.Input, "provider=Broken{") {
 			okBrokenZero = true
 		}
+		if r.Label == "law Counter.StartsReady for Broken" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okBrokenReady = true
+		}
 	}
-	okGoodPut && okGoodZero && okBuiltPut && okBuiltZero && okBrokenPut && okBrokenZero
+	okGoodPut && okGoodZero && okGoodReady && okBuiltPut && okBuiltZero && okBuiltReady && okBrokenPut && okBrokenZero && okBrokenReady
 }
