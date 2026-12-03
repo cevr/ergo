@@ -1,0 +1,110 @@
+// Exit actions (scope.OnExit; touched for MIR, CALL): the reference model
+// of the frames fromcheck's exitFrames brackets. ergo_exit_enter opens a
+// frame's segment of the exit stack, ergo_on_exit(action) puts the action
+// on the innermost segment, and ergo_exit_leave runs the segment's
+// actions, last registered first, each taken off before it runs, and
+// closes it. A frame that ends by a defect runs its open segments' actions
+// the same way (Call, callRC), before its pinned slots end. An action
+// cannot fail (func() needs R); one that dies does not stop the others,
+// and the frame ends with the last such defect (the native route's
+// ergo_exit_unwind runs the others too; the Go route joins the defects
+// into one release defect: the same status, another text).
+
+func exitExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_exit_enter" {
+		m.exitFrames = m.exitFrames.Append(m.exits.Len())
+	} else if name == "ergo_on_exit" {
+		m.exits = m.exits.Append(args[0])
+	} else {
+		let msg = leaveExits(m)
+		if msg != "" {
+			fail Defect{Msg: msg}
+		}
+	}
+	unit()
+}
+
+// leaveExits runs and closes the innermost segment: the last action's
+// defect text, "" when none died.
+func leaveExits(m mut Machine) string {
+	let n = m.exitFrames.Len()
+	if n == 0 {
+		return ""
+	}
+	let mark = m.exitFrames[n-1]
+	let mut msg = ""
+	for m.exits.Len() > mark {
+		let a = m.exits[m.exits.Len()-1]
+		m.exits = m.exits[0 : m.exits.Len()-1]
+		let r = Call(m, a.N, a.Xs)
+		if r.Kind == RDefect {
+			msg = r.Msg
+		}
+	}
+	m.exitFrames = m.exitFrames[0 : n-1]
+	msg
+}
+
+// unwindExits ends r, a frame's defect, after the segments opened above
+// mark: their actions run as at a leave, innermost first.
+func unwindExits(m mut Machine, mark int, r Result) Result {
+	let mut out = r
+	for m.exitFrames.Len() > mark {
+		let msg = leaveExits(m)
+		if msg != "" {
+			out = defect(msg)
+		}
+	}
+	out
+}
+
+func exitExternRC(h mut rcHeap, name string, args []rv, argTys []int) rv fails Defect {
+	if name == "ergo_exit_enter" {
+		h.exitFrames = h.exitFrames.Append(h.exits.Len())
+	} else if name == "ergo_on_exit" {
+		// The stack holds a reference: OExt borrows its argument.
+		h.exits = h.exits.Append(dupVal(h, argTys[0], args[0], "exit:push"))
+		h.exitTys = h.exitTys.Append(argTys[0])
+	} else {
+		let msg = leaveExitsRC(h)
+		if msg != "" {
+			fail Defect{Msg: msg}
+		}
+	}
+	rvZero()
+}
+
+func leaveExitsRC(h mut rcHeap) string {
+	let n = h.exitFrames.Len()
+	if n == 0 {
+		return ""
+	}
+	let mark = h.exitFrames[n-1]
+	let mut msg = ""
+	for h.exits.Len() > mark {
+		let k = h.exits.Len() - 1
+		let a = h.exits[k]
+		let ty = h.exitTys[k]
+		h.exits = h.exits[0:k]
+		h.exitTys = h.exitTys[0:k]
+		let _ = runBodyRC(h, a, []rv{}) catch {
+		case Defect as d:
+			msg = d.Msg
+			rcDefect(d.Msg)
+		}
+		dropVal(h, ty, a, "exit:run")
+	}
+	h.exitFrames = h.exitFrames[0 : n-1]
+	msg
+}
+
+func unwindExitsRC(h mut rcHeap, mark int, r rcResult) rcResult {
+	let mut out = r
+	for h.exitFrames.Len() > mark {
+		let msg = leaveExitsRC(h)
+		if msg != "" {
+			out = rcDefect(msg)
+		}
+	}
+	out
+}

@@ -29,7 +29,9 @@ let RDefect = 2
 // slots and slotGens (touched for MIR, POLY's captured frame slots) are
 // the pinned locals of the live frames, innermost last; gen counts them.
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int }
+// exits and exitFrames (touched for MIR, CALL) are the exit stack and
+// its frames' segments (exits.ergo).
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, exits []V, exitFrames []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0} }
 
@@ -51,7 +53,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, exits: []V{}, exitFrames: []int{}}
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -84,7 +86,11 @@ func Call(m mut Machine, fi int, args []V) Result {
 	// touched for MIR (POLY, captured frame slots): the frame's pinned
 	// slots end with it.
 	let mark = m.slots.Len()
-	let r = callFrame(m, fi, args)
+	let em = m.exitFrames.Len()
+	let mut r = callFrame(m, fi, args)
+	if r.Kind == RDefect {
+		r = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end
+	}
 	m.slots = m.slots[0:mark]
 	m.slotGens = m.slotGens[0:mark]
 	r
@@ -516,6 +522,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
+		return try exitExtern(m, name, args) // touched for MIR (CALL)
 	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)

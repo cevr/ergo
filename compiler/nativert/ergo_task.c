@@ -40,6 +40,7 @@ static void task_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
 }
 
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
+    ergo_exit_unwind();
     ergo_stdout_flush();
     (void)ergo_write(2, text, n);
     ergo_sys_exit(2);
@@ -266,4 +267,68 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
     ergo_free(buf);
     *(ErgoSlice *)((uint8_t *)out + s_off) = acc;
     *(int64_t *)out = 0;
+}
+/* scope.OnExit (touched for CALL). The exit stack holds the live frames'
+   actions, innermost last; a NULL entry opens a frame's segment. An action
+   is a counted closure the stack holds one reference to. Each is taken off
+   before it runs, so a defect inside one (which unwinds) runs the others
+   once. The stack's block is freed when it empties: a program that ends
+   leaves no live block. */
+static void **exit_stack;
+static uint64_t exit_len;
+static uint64_t exit_cap;
+
+static void exit_push(void *p) {
+    if (exit_len == exit_cap) {
+        uint64_t cap = exit_cap == 0u ? 8u : exit_cap * 2u;
+        void **next = (void **)ergo_alloc((size_t)(cap * sizeof(void *)));
+        for (uint64_t i = 0; i < exit_len; i++) {
+            next[i] = exit_stack[i];
+        }
+        if (exit_stack != NULL) {
+            ergo_free(exit_stack);
+        }
+        exit_stack = next;
+        exit_cap = cap;
+    }
+    exit_stack[exit_len++] = p;
+}
+
+static void exit_settle(void) {
+    if (exit_len == 0u && exit_stack != NULL) {
+        ergo_free(exit_stack);
+        exit_stack = NULL;
+        exit_cap = 0u;
+    }
+}
+
+static void exit_run(void *a) {
+    uint8_t out[16];
+    (void)ergo_call_closure(a, NULL, out);
+    ergo_closure_drop(a);
+}
+
+void ergo_exit_enter(void) { exit_push(NULL); }
+
+void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }
+
+void ergo_exit_leave(void) {
+    while (exit_len > 0u) {
+        void *a = exit_stack[--exit_len];
+        if (a == NULL) {
+            break;
+        }
+        exit_run(a);
+    }
+    exit_settle();
+}
+
+void ergo_exit_unwind(void) {
+    while (exit_len > 0u) {
+        void *a = exit_stack[--exit_len];
+        if (a != NULL) {
+            exit_run(a);
+        }
+    }
+    exit_settle();
 }

@@ -187,6 +187,7 @@ func flushThenDefect[E objfmt.Emitter](c mut Ctx, e mut E, raw uint32) {
 	e.Enter(uint32(16))
 	e.Store(r.args[0], r.frame, -8, 8)
 	e.Store(r.args[1], r.frame, -16, 8)
+	e.Call(rtSym(c, "ergo_exit_unwind")) // touched for CALL: a defect runs the pending exit actions first
 	e.Call(rtSym(c, "ergo_stdout_flush"))
 	e.Load(r.args[0], r.frame, -8, 8, false)
 	e.Load(r.args[1], r.frame, -16, 8, false)

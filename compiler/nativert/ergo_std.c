@@ -86,7 +86,16 @@ static void std_put_int(int64_t v) {
     (void)ergo_write(2, b, n);
 }
 
+/* A panic's start (touched for CALL): the pending exit actions run and
+   held standard output is written before the report, as the emitter's
+   defect does. */
+static void std_panic_start(void) {
+    ergo_exit_unwind();
+    ergo_stdout_flush();
+}
+
 _Noreturn static void std_defect(const char *text) {
+    std_panic_start();
     std_put(text);
     ergo_sys_exit(2);
 }
@@ -94,6 +103,7 @@ _Noreturn static void std_defect(const char *text) {
 /* "slice bounds out of range [:j] with length n", or "[i:j]" when i > j,
    Go's runtime/error.go boundsError texts for s[i:j]. */
 _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {
+    std_panic_start();
     std_put("panic: runtime error: slice bounds out of range [");
     if (j < 0 || j > n) {
         std_put(":");
@@ -258,6 +268,7 @@ ErgoBytes ergo_std_append_bytes(uint8_t *p, int64_t len, int64_t cap, const uint
 ErgoBytes ergo_std_append_from(uint8_t *p, int64_t len, int64_t cap, int64_t start, int64_t n) {
     if (start < 0 || start >= len || n < 0) {
         if (!(n == 0 && start >= 0 && start <= len)) {
+            std_panic_start();
             std_put("panic: runtime error: index out of range [");
             std_put_int(start);
             std_put("] with length ");

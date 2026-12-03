@@ -54,6 +54,7 @@ _Noreturn static void q_defect(ErgoQueue *q, const char *text, int64_t n) {
     if (q != NULL) {
         ergo_unlock(&q->lock);
     }
+    ergo_exit_unwind();
     ergo_stdout_flush();
     (void)ergo_write(2, (const uint8_t *)text, n);
     ergo_sys_exit(2);

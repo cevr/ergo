@@ -390,6 +390,16 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* scope.OnExit on the single-task runtime (ergo_task.c): enter opens the
+   calling frame's segment of the exit stack, on_exit puts the closure
+   action on the innermost segment (holding a reference of its own), and
+   leave runs the segment's actions, last registered first, and closes it.
+   unwind runs every open segment's actions, innermost first: a defect
+   calls it before it prints. */
+void ergo_exit_enter(void);
+void ergo_on_exit(void *body);
+void ergo_exit_leave(void);
+void ergo_exit_unwind(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
