@@ -247,9 +247,9 @@ func calleeOf(pb mut Pb, fb mut Fb, f expr.Fn) (int, int) fails Refused {
 	let target = funcAliasOf(cd, cd.K.Fns[fi])
 	if target != "" && callsOwnName(cd, cd.K.Fns[fi], target) {
 		// Its body calls its own name, which the checker resolves to the
-		// function itself, not to the prelude's (checker ask 31): lowered,
+		// function itself, not to the prelude's (checker ask 34): lowered,
 		// it would call itself until the stack ran out.
-		return refuse("call: \(pb.paths[pkg]).\(target) re-exports the prelude's \(target) (ergo:alias), which the checker resolves to its own declaration (checker ask 31)")
+		return refuse("call: \(pb.paths[pkg]).\(target) re-exports the prelude's \(target) (ergo:alias), which the checker resolves to its own declaration (checker ask 34)")
 	}
 	(pkg, fi)
 }

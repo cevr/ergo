@@ -3,7 +3,7 @@
 // holds native.laws' HostAlarms row (agree:hostalarms): only code that
 // holds Ambient makes a LiveScheduler, so no law can make one. Native refuses it by name until
 // the checker resolves time.NewLiveScheduler to the prelude's (checker
-// ask 31; lowered as the checker resolves it, it calls itself).
+// ask 34; lowered as the checker resolves it, it calls itself).
 import io
 import time
 
