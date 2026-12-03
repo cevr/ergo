@@ -1322,7 +1322,9 @@ func FormatByCause(s Scoreboard) string {
 func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	if build.Tier.Checked {
-		out.WriteString(Headline(build) + "\n\n")
+		out.WriteString(Headline(build) + "\n")
+		out.WriteString(ClosureHeadline(build) + "\n")
+		out.WriteString(ReachLine(build) + "\n\n")
 	}
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(BuildSummaryLine(build) + "\n")
@@ -1360,6 +1362,7 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 		writeStageTable(&out, "Build-closure whole program (entry/inits first refusal only; counted whole-program emission)", "whole", build.Tier.Whole.Len(), tierCauses)
 		writeUndefinedTable(&out, "Whole-program counted object undefined symbols", LinkSummary{..build.Link, Undefined: build.Tier.Undefined, LinkError: ""})
 		writeRows(&out, build)
+		writeReachByPkg(&out, build)
 		writeHidden(&out, build.Tier.Hidden)
 		writeLargest(&out, build)
 	}

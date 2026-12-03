@@ -340,6 +340,86 @@
       "to": "\t\t\tif int(d.RelocSecIdx[ri]) == sec || true {\n",
       "rule": "The largest-functions table's relocs column counts only the relocations in the function's own text section, never another section's at the same offsets.",
       "killers": ["compiler/nb2/backend:LargestCountsOwnSectionRelocs"]
+    },
+    {
+      "name": "nb2-backend-reach-drops-funcrefs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "assembleClosure",
+      "from": "\t\t\tif !(ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {\n",
+      "to": "\t\t\tif !(ins.Op == mir.OCall || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {\n",
+      "rule": "The entry reach follows function references taken as values: an extern reached only through a function value stays a row of the headline.",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-drops-inits",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\tfor ck in rp.letCalls[ix.Value] {\n",
+      "to": "\t\t\tfor ck in []string{} {\n",
+      "rule": "The entry reach follows the calls of every reached package's package-let initialisers, and their absence from the measured program is a row of the headline.",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-native-drops-callees",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\t\t\tqueue = queue.Append(ck)\n",
+      "to": "\t\t\t\tqueue = queue\n",
+      "rule": "A native.externs row's function and everything it calls are native-route bodies, not reached functions outside the closure (which would make the reach unsound).",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-real-keys-by-name",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "wholeTier",
+      "from": "\t\t\tmatch byName.Get(declKeyOf(f.Name)) {\n",
+      "to": "\t\t\tmatch byName.Get(declKeyOf(f.Name) + \"!\") {\n",
+      "rule": "A real whole program's functions key the entry reach by declaration (PATH#INDEX), not by display name.",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-walk-drops-refs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\tfor ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "to": "\t\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
+      "rule": "The walk behind a function the whole program lacks follows the functions it names as values, not only its calls (the checker records calls only).",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-native-drops-refs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\tfor ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "to": "\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
+      "rule": "A native-route body's function values (mapText(s, lowerRune)) are native-route bodies too, never unsound functions outside the closure.",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-outside-as-native",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\t\t\tr.Outside = r.Outside.Append(hd.Value.name)\n",
+      "to": "\t\t\t\t\tr.Native = r.Native.Append(hd.Value.name)\n",
+      "rule": "A reached function in neither the build closure nor the derived native-route bodies is unsound, never a native-route body.",
+      "killers": ["compiler/nb2/backend:ReachOutsideClosureAndNativeIsUnsound"]
+    },
+    {
+      "name": "nb2-backend-unsound-ignores-outside",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "Unsound",
+      "from": "s.Tier.Reach.Outside.Len() > 0 || unsoundSymbols(s).Len() > 0",
+      "to": "unsoundSymbols(s).Len() > 0",
+      "rule": "A reached function outside the closure and the native-route bodies fails the self score (UNSOUND).",
+      "killers": ["compiler/nb2/backend:ReachOutsideClosureAndNativeIsUnsound"]
     }
   ]
 }
