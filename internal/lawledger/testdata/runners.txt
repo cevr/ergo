@@ -406,6 +406,7 @@ fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Files.LstatDirIsStatDir	TestFSMemoryAgreesWithHost
 fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
 fs HostBodiesAgreeWithGo	none
+fs MapBoundedAgreesWithGo	none
 fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
 fs MapTextSizesItsText	none

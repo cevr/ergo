@@ -186,6 +186,9 @@ fs	goStat	oracle
 fs	rawConfine	host
 fs	rawConfineLast	host
 fs	rawLstat	host
+fs	rawMappedID	provider
+fs	rawMappedOf	provider
+fs	rawOpenBounded	host
 fs	rawReadDir	host
 fs	rawReadFile	host
 fs	rawRemove	host
