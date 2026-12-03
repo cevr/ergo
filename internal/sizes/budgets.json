@@ -794,7 +794,7 @@
         "^hash/crc32\\.",
         "^encoding/base64\\.",
         "^math/rand",
-        "^ergo\\.local/prototype/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
+        "^github\\.com/cevr/ergo/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
         "^main\\.init\\.[1-9]"
       ],
       "base": {
@@ -931,7 +931,7 @@
       "ergoOnlyStripped": 992461,
       "goPackages": 83,
       "forbid": [
-        "^ergo\\.local/prototype/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
+        "^github\\.com/cevr/ergo/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
         "^main\\.init\\.[1-9]",
         "^net/",
         "^encoding/json\\.",
