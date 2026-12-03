@@ -1,5 +1,17 @@
-# Known disagreements in nb2laws.sh's light set, one per line:
-#   PKG.LAW ROUTE OWNER: reason
-# A listed row that disagrees prints KNOWN FOUND and counts apart; a listed
-# row that no longer disagrees fails nb2laws.sh with STALE ROW so the fixing
-# head deletes its row.
+# known-found-laws.txt: failures of compiler/nb2/nb2laws.sh's laws whose owner
+# lane is fixing them; the fixing head deletes its row (or the tier from it).
+# A row is one line, "NAME TIERS KIND TEXT -- REASON" (# starts a comment):
+#   NAME    the law, PKG.LAW as nb2 laws prints it (json.RoundTrip,
+#           compiler/syntax.Law);
+#   TIERS   the tiers it excuses, comma-separated: interp, native, rcnative
+#           (nb2 laws' route rc-native);
+#   KIND    what it excuses there: disagree on interp or native, leak or
+#           crash on rcnative (a FOUND rc-native line starting "rc native
+#           leak:" is a leak, any other a crash);
+#   TEXT    up to the first " -- ": a fixed text the FOUND line's text, after
+#           "ROUTE: ", must contain;
+#   REASON  why, and who fixes it.
+# A (NAME, tier) pair has one row at most. Any other failure of a listed law
+# counts, and a tier a row names that no longer fails, of a law whose package
+# the run covered, makes the row stale: both fail the run (scripts/agreejudge
+# -laws judges them, as it judges nb2agree.sh's known-found.txt).

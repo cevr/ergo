@@ -120,4 +120,4 @@ while read -r name _ _ result; do
 		tier rcnative refused ""
 	fi
 done <"$out/corpus/manifest.txt"
-exec "$out/agreejudge" -outcomes "$outcomes" -lists "$root/compiler/nb2/testdata" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
+exec "$out/agreejudge" -outcomes "$outcomes" -wrong "$root/compiler/nb2/testdata/oracle-wrong.txt" -known "$root/compiler/nb2/testdata/known-found.txt" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"

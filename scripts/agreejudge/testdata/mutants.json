@@ -1,5 +1,5 @@
 {
-  "about": "scripts/agreejudge's mutant ledger: the judge of compiler/nb2/nb2agree.sh's run (which failures a row of oracle-wrong.txt or known-found.txt excuses). Its tests run in process and build nothing.",
+  "about": "scripts/agreejudge's mutant ledger: the judge of compiler/nb2/nb2agree.sh's and nb2laws.sh's runs (which failures a row of oracle-wrong.txt, known-found.txt or known-found-laws.txt excuses). Its tests run in process and build nothing.",
   "mutants": [
     {
       "name": "agreejudge-known-found-excuses-every-failure",
@@ -7,11 +7,12 @@
       "file": "scripts/agreejudge/main.go",
       "decl": "excuses",
       "from": "\treturn has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
-      "to": "\treturn r.list == \"known-found.txt\" || has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "to": "\treturn !r.wrong || has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
       "rule": "A known-found row excuses only the tier, kind and text it names; the base reset all five counters of its program.",
       "killers": [
         "scripts/agreejudge:TestTaskheapCrashIsNotHiddenByAnInterpRow",
-        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames"
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
       ]
     },
     {
@@ -20,7 +21,7 @@
       "file": "scripts/agreejudge/main.go",
       "decl": "excuses",
       "from": "\treturn has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
-      "to": "\treturn (has(r.tiers, tier) || r.list == \"oracle-wrong.txt\") && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "to": "\treturn (has(r.tiers, tier) || r.wrong) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
       "rule": "An oracle-wrong row excuses a disagreement only on the tiers it names.",
       "killers": [
         "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames"
@@ -31,12 +32,13 @@
       "origin": "wf10 AGREE-ROW-SCOPE (taskheap 2026-12-03)",
       "file": "scripts/agreejudge/main.go",
       "decl": "judge",
-      "from": "if o := got[name][tier]; !failing(o.kind) {",
-      "to": "if o := got[name][tier]; !failing(o.kind) && !failing(got[name][\"interp\"].kind) && !failing(got[name][\"native\"].kind) && !failing(got[name][\"rcnative\"].kind) {",
+      "from": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) {",
+      "to": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) && !failing(v.got[r.name][\"interp\"].kind) && !failing(v.got[r.name][\"native\"].kind) && !failing(v.got[r.name][\"rcnative\"].kind) {",
       "rule": "A row is stale on each tier it names that does not fail, whatever its program's other tiers do.",
       "killers": [
         "scripts/agreejudge:TestARowOnAnAgreeingTierIsStaleWhileAnotherFails",
-        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames"
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
       ]
     },
     {
@@ -48,7 +50,20 @@
       "to": "r.kind == o.kind\n}",
       "rule": "A failure is excused only when its detail holds the row's text.",
       "killers": [
-        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames"
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
+      ]
+    },
+    {
+      "name": "agreejudge-laws-stale-ignores-scope",
+      "origin": "wf10 AGREE-ROW-SCOPE r2 (nb2laws.sh's judge)",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) {",
+      "to": "if o := v.got[r.name][tier]; !failing(o.kind) {",
+      "rule": "A laws row is stale only for a law the run covered (its package in the run's @scope); a law outside a partial run is not judged.",
+      "killers": [
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
       ]
     }
   ]
