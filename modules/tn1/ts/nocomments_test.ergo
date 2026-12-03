@@ -1,3 +1,4 @@
+import bits
 import rand
 import strings
 
@@ -58,7 +59,7 @@ func genProse(index int) string {
 }
 
 func genTS(seed int) string {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let nl = if rand.Random.IntN(3) == 0 { "\r\n" } else { "\n" }
 		let mut parts = []string{}
 		if rand.Random.IntN(2) == 0 {
@@ -99,7 +100,7 @@ func genTS(seed int) string {
 }
 
 func genTSX(seed int) string {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let nl = if rand.Random.IntN(3) == 0 { "\r\n" } else { "\n" }
 		let mut lines = []string{}
 		if rand.Random.IntN(2) == 0 {

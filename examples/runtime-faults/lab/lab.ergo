@@ -4,6 +4,7 @@
 // (ui.OnSlow). No phase is timed: every phase's work is counted (ui.Stats), so a
 // warning is the same on every run and every host.
 
+import bits
 import actor
 import core
 import machines
@@ -140,7 +141,7 @@ law StepFollowsTheModel(seed int, steps int) {
 	true
 }
 
-func seeded(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed)) }
+func seeded(seed int) rand.SplitMix64 { rand.SplitMix(bits.Unsigned64(int64(seed))) }
 
 func phaseOf(k int) Phase {
 	match k % 4 {

@@ -1,3 +1,4 @@
+import bits
 import github.com/cevr/ergo/modules/objstore/objstore
 import json
 import option
@@ -161,7 +162,7 @@ func traceLine(signal string, i int, v view) string {
 func Trace(seed int) []string fails objstore.Unavailable needs Ownership {
 	let clock = time.NewManual(0)
 	with context { time.Clock: clock } {
-		let r = rand.Seeded(uint64(seed))
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
 		let mut w = try start("", clock)
 		let mut before = try abstract(w)
 		let mut out = []string{}

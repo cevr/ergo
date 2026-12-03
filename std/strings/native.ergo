@@ -488,12 +488,10 @@ func join(xs []string, sep string) string {
 	b.Text()
 }
 
-// repeat is n copies of s; a negative n is a defect, as in Go.
+// repeat is n copies of s; a negative n is a defect, as in Go (the
+// conversion of n to uint).
 func repeat(s string, n int) string {
-	if n < 0 {
-		Unreachable("strings: negative Repeat count")
-	}
-	let mut b = MakeSlice[byte](s.Len() * n)
+	let mut b = MakeSlice[byte](s.Len() * int(uint(n)))
 	for _ in 0..n {
 		b = b.AppendString(s)
 	}

@@ -3,6 +3,7 @@
 // reads back. Samples binds Random to rand.Seeded(seed), so a law that
 // takes a seed replays from it.
 
+import bits
 import rand
 
 // Names are the names the generator uses.
@@ -138,7 +139,7 @@ func GenStmt(depth int) Stmt needs rand.Random {
 
 // Samples is ten programs of depth at most 4 from seed.
 func Samples(seed int) [][]Stmt {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut out = [][]Stmt{}
 		for _ in 0..10 {
 			out = out.Append(GenStmts(4))

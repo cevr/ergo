@@ -3,6 +3,7 @@
 // ASCII, and numbers in each of their forms. Samples binds Random to
 // rand.Seeded(seed), so a law that takes a seed replays from it.
 
+import bits
 import stdtext text
 import rand
 
@@ -43,7 +44,7 @@ func GenValue(depth int) Value needs rand.Random {
 
 // Samples is ten values of depth at most 4 from seed.
 func Samples(seed int) []Value {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut out = []Value{}
 		for _ in 0..10 {
 			out = out.Append(GenValue(4))

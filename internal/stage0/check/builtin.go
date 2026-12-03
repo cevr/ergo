@@ -110,6 +110,46 @@ func builtinDirective(doc *syntax.CommentGroup) string {
 	return ""
 }
 
+// intBitsDirective reports whether doc holds "// ergo:builtin intbits":
+// the function keeps its body, its meaning, and a call of it lowers to
+// the unchecked conversion of its argument (types.md, Conversions 6).
+func intBitsDirective(doc *syntax.CommentGroup) bool {
+	if doc == nil {
+		return false
+	}
+	for _, cm := range doc.List {
+		if strings.TrimSpace(cm.Text) == "// ergo:builtin intbits" {
+			return true
+		}
+	}
+	return false
+}
+
+// intBitsSig reports whether sig takes one integer and gives one integer
+// of the same width and the other sign, with no bracket parameters, rows
+// or defects.
+func intBitsSig(sig *Signature) bool {
+	if sig == nil || len(sig.TParams) != 0 || len(sig.Params) != 1 || len(sig.Results) != 1 || sig.Defects {
+		return false
+	}
+	from, to := sig.Params[0].Type, sig.Results[0]
+	return isInteger(from) && isInteger(to) && isUnsigned(from) != isUnsigned(to) && intWidth(from) == intWidth(to)
+}
+
+// intWidth is the bits of the integer type t: int, uint and uintptr are
+// 64 bits on every target Ergo builds for.
+func intWidth(t Type) int {
+	switch under(t).(*Basic).Kind {
+	case Int8, Uint8:
+		return 8
+	case Int16, Uint16:
+		return 16
+	case Int32, Uint32:
+		return 32
+	}
+	return 64
+}
+
 // aliasDirective returns the parent-scope function name re-exported by a
 // `// ergo:alias <name>` doc directive during a two-spelling migration window,
 // or "" if none.
