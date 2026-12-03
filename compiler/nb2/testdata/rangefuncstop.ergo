@@ -1,0 +1,24 @@
+// A Seq that ignores what yield returns: after the body breaks, its next
+// yield is Go's defect "range function continued iteration after function
+// for loop body returned false" (wf10 NB2-FRONT-CORE r6).
+import collections
+
+func stubborn(yield func(v int) bool) {
+	let _ = yield(1)
+	let _ = yield(2)
+}
+
+func stopsAt(s collections.Seq[int], k int) int {
+	let mut n = 0
+	for v in s {
+		if v == k {
+			break
+		}
+		n = n + v
+	}
+	n
+}
+
+func Main(argc int) int {
+	stopsAt(stubborn, argc)
+}
