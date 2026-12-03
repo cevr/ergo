@@ -221,3 +221,53 @@ func TestProcessBytesLimitLinux(t *testing.T) {
 		t.Fatalf("rt.Run: %v", runErr)
 	}
 }
+
+// TestProcessWrapperMessages runs this binary as the process wrapper and
+// holds its exit codes and stderr bytes, which the wrapper wrote through
+// fmt before it moved off fmt and os/exec (HELLO-SIZE), and its lookup of
+// a bare target on the child's PATH.
+func TestProcessWrapperMessages(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(exe, bin+"/loop-probe-target"); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, target, bytes, path string
+		code                      int
+		stderr                    string
+	}{
+		{name: "missing target", code: 127, stderr: "ergo process wrapper: missing target binary\n"},
+		{name: "exec fails", target: "/nonexistent/loop-probe-x", code: 127, stderr: "ergo process wrapper: exec /nonexistent/loop-probe-x: no such file or directory\n"},
+		{name: "bare target on PATH", target: "loop-probe-target", path: bin, code: 0},
+	}
+	if runtime.GOOS == "linux" {
+		cases = append(cases, struct {
+			name, target, bytes, path string
+			code                      int
+			stderr                    string
+		}{name: "bad limit", target: exe, bytes: "1\t2", code: 126, stderr: "ergo process wrapper: invalid memory limit \"1\\t2\"\n"})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command(exe, "-test.run=^TestProcessHelper$")
+			cmd.Dir = t.TempDir()
+			cmd.Env = []string{"__ERGO_PROCESS_WRAP=1", "__ERGO_PROCESS_TARGET=" + c.target, "__ERGO_PROCESS_BYTES=" + c.bytes, "PATH=" + c.path, "ERGO_V1_PROCESS_HELPER=exit-zero"}
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			code := 0
+			if ee, ok := err.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != c.code || stderr.String() != c.stderr {
+				t.Fatalf("exit %d stderr %q, want exit %d stderr %q", code, stderr.String(), c.code, c.stderr)
+			}
+		})
+	}
+}
