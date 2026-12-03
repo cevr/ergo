@@ -301,11 +301,12 @@ func (c *canonical) sourceIndex(n syntax.Node) int {
 }
 
 // less orders two nodes of the program's sources by source file, then by
-// offset; a node that no source file holds comes last. An offset alone is
-// no order: it counts from the start of each file.
+// offset; a node that no source file holds (a std body's) comes last, and
+// two such nodes are unordered, so a stable sort keeps the checker's order.
+// An offset alone is no order: it counts from the start of each file.
 func (c *canonical) less(a, b syntax.Node) bool {
 	i, j := c.sourceIndex(a), c.sourceIndex(b)
-	return i < j || i == j && a != nil && b != nil && a.Pos() < b.Pos()
+	return i < j || i == j && i < len(c.srcs) && a != nil && b != nil && a.Pos() < b.Pos()
 }
 
 // declOrder is list in canonical order: by the source file and offset of

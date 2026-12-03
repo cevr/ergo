@@ -2528,10 +2528,10 @@
       "name": "lower-fail-frame-admit-calls",
       "origin": "wf10/selfhost/S4-PORT FAIL-FRAME-SHAPES",
       "file": "compiler/lower/fail_frame.ergo",
-      "decl": "fallibleHasCall",
-      "from": "\t\tif bi == option.None {\n\t\t\treturn true\n\t\t}",
-      "to": "\t\tif bi == option.None {\n\t\t\treturn false\n\t\t}",
-      "rule": "A fallible frame whose body calls a declared function stops at CALLS; only builtins are admitted.",
+      "decl": "fallibleCalls",
+      "from": "\t\t\tlet _ = callee(st, emptyLocalBinds(), x, ce) catch {\n\t\t\tcase Unported as u:\n\t\t\t\treturn stop(\"CALLS: \" + u.Cause)\n\t\t\t}",
+      "to": "\t\t\tlet _ = callee(st, emptyLocalBinds(), x, ce) catch {\n\t\t\tcase Unported:\n\t\t\t}",
+      "rule": "A fallible frame whose body calls what callee() cannot make a direct call (a function value) stops at CALLS with its cause; builtins and proved pure direct calls are admitted.",
       "killers": [
         "internal/selfhostcheck:TestIRFailFrameShapes"
       ],

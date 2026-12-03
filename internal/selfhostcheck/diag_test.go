@@ -2,6 +2,7 @@ package selfhostcheck
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
@@ -30,6 +31,16 @@ var unusedTemplates = []*regexp.Regexp{
 	regexp.MustCompile(`^the binding \S+ is read nowhere in its arm; (write _ in its place|drop ` + "`as \\S+`" + `|write case _)(; no type is named \S+, so the pattern binds a new name)? \(rows\.md, Totality 1\)$`),
 }
 
+// unusedForm is whether an S110 message has one of unusedTemplates' forms.
+func unusedForm(msg string) bool {
+	for _, re := range unusedTemplates {
+		if re.MatchString(msg) {
+			return true
+		}
+	}
+	return false
+}
+
 // goUnused is the Go checker's diagnostics of ds that compiler/check/diag
 // reports, as "L:C: S110 MESSAGE" in the checker's order.
 func goUnused(ds []check.Diagnostic) []string {
@@ -38,11 +49,8 @@ func goUnused(ds []check.Diagnostic) []string {
 		if d.Code != check.CodeUnused {
 			continue
 		}
-		for _, re := range unusedTemplates {
-			if re.MatchString(d.Message) {
-				out = append(out, d.String())
-				break
-			}
+		if unusedForm(d.Message) {
+			out = append(out, d.String())
 		}
 	}
 	return out
@@ -50,127 +58,14 @@ func goUnused(ds []check.Diagnostic) []string {
 
 // unusedCase is one package of the agreement: its files and the Go
 // checker's lines ("FILE L:C: S110 MESSAGE"), or for a corpus folder none.
-// exempt is the positions ("FILE L:C") of the locals the Go checker counts
-// as read because their let's value holds another of its diagnostics (D3:
-// the local has the invalid type, so no cascade). compiler/check/diag
-// reports no such error yet (S104, S108 are later units), so the Ergo
-// side's line there is dropped and counted.
-// It also holds the locals the Go checker releases at a scope end (D4:
-// d4Exempt), which binddump, untyped, cannot tell from unread ones.
 type unusedCase struct {
-	name   string
-	files  []string
-	want   []string
-	exempt map[string]bool
-	src    string // a generated case's source, printed when it fails
-	seed   uint32
-}
-
-// d3Exempt is the "FILE L:C" of each local of src whose let's value holds
-// a diagnostic of ds other than S110, and of each name of an arm whose
-// patterns hold one: the Go checker binds a refused pattern's names at the
-// invalid type, as placeholders, so they add no S110 (D3).
-func d3Exempt(file, src string, ds []check.Diagnostic) map[string]bool {
-	out := map[string]bool{}
-	f, err := syntax.Parse(src)
-	if err != nil {
-		return out
-	}
-	holds := func(from, to int) bool {
-		for _, g := range ds {
-			if g.Code != check.CodeUnused && g.Offset >= from && g.Offset < to {
-				return true
-			}
-		}
-		return false
-	}
-	exemptNames := func(pats []syntax.Expr) {
-		for _, x := range pats {
-			syntax.Inspect(x, func(n syntax.Node) bool {
-				if id, ok := n.(*syntax.Ident); ok {
-					line, col := lineCol(src, int(id.Pos()))
-					out[fmt.Sprintf("%s %d:%d", file, line, col)] = true
-				}
-				return true
-			})
-		}
-	}
-	arm := func(list, written []syntax.Expr, colon syntax.Pos) {
-		pats := list
-		if written != nil {
-			pats = written
-		}
-		if len(pats) > 0 && holds(int(pats[0].Pos()), int(colon)) {
-			exemptNames(pats)
-		}
-	}
-	syntax.Inspect(f, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.CaseClause:
-			arm(n.List, n.Written, n.Colon)
-			return true
-		case *syntax.CatchArm:
-			arm(n.Types, n.Written, n.Colon)
-			return true
-		}
-		d, ok := n.(*syntax.VarDecl)
-		if !ok {
-			return true
-		}
-		for _, sp := range d.Specs {
-			if len(sp.Values) == 0 {
-				continue
-			}
-			if !holds(int(sp.Values[0].Pos()), int(sp.Values[len(sp.Values)-1].End())) {
-				continue
-			}
-			for _, id := range sp.Names {
-				line, col := lineCol(src, int(id.Pos()))
-				out[fmt.Sprintf("%s %d:%d", file, line, col)] = true
-			}
-		}
-		return true
-	})
-	return out
-}
-
-// d4Exempt adds to out (nil for a new set) the "FILE L:C" of each local
-// the Go checker releases at a scope's end (Info.Releases): a let whose
-// type holds a resource is held for that release, not unused (rows.go
-// reportUnused, R42; D4). binddump binds without types, so it cannot
-// tell; checkdump types, and TestCompilerCheckAgrees compares those lets
-// (diag.Held). A local's offset is matched in each file of the package by
-// its name's text there.
-func d4Exempt(t *testing.T, pkg *check.Package, files []string, out map[string]bool) map[string]bool {
-	if out == nil {
-		out = map[string]bool{}
-	}
-	if pkg == nil || pkg.Info == nil {
-		return out
-	}
-	var srcs []string
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		srcs = append(srcs, string(b))
-	}
-	for _, rs := range pkg.Info.Releases {
-		for _, r := range rs {
-			if r.Var == nil {
-				continue
-			}
-			at := int(r.Var.Pos)
-			for i, src := range srcs {
-				if at >= 0 && at+len(r.Var.Name) <= len(src) && src[at:at+len(r.Var.Name)] == r.Var.Name {
-					line, col := lineCol(src, at)
-					out[fmt.Sprintf("%s %d:%d", filepath.Base(files[i]), line, col)] = true
-				}
-			}
-		}
-	}
-	return out
+	name         string
+	path         string   // its import path, as checkdump -corpus reads it
+	ext, foreign []string // the Go side's tables for the Ergo side
+	files        []string
+	want         []string
+	src          string // a generated case's source, printed when it fails
+	seed         uint32
 }
 
 // lineCol is the 1-based line and byte column of offset in src.
@@ -185,8 +80,11 @@ func lineCol(src string, offset int) (int, int) {
 }
 
 // TestCompilerUnusedAgreesWithChecker is S3-DIAG's agreement: the S110
-// diagnostics compiler/check/diag reports for unread locals and imports
-// (binddump -unused) are the Go checker's, text, position and order, over
+// diagnostics compiler/check/diag reports for unread locals and imports,
+// as the checker reports them (checkdump -corpus: modcheck.Diags, with
+// derives expanded, imports read through typing, the D3 cascade and the
+// D4 lets held for release), are the Go checker's, text, position and
+// order, over
 //   - every corpus folder the Go checker accepts (none on either side),
 //   - the negative fixtures of internal/stage0/check (fixtures/negative,
 //     v1/*.neg.ergo), each a package of one file, and
@@ -201,7 +99,7 @@ func lineCol(src string, offset int) (int, int) {
 //
 // A failing seed prints the source, both outputs and the replay command.
 //
-// It builds Go because binddump is the Ergo program under test: only its
+// It builds Go because checkdump is the Ergo program under test: only its
 // lowered, built form runs over the corpus.
 func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 	needsBuild(t)
@@ -216,7 +114,9 @@ func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 			continue
 		}
 		files := ergoFiles(t, dir)
-		cases = append(cases, unusedCase{name: rel(dir), files: files, exempt: d4Exempt(t, pkg, files, nil)})
+		_, ext := goKinds(pkg)
+		_, foreign := goTypes(pkg)
+		cases = append(cases, unusedCase{name: rel(dir), path: importPath(dir, pkg), ext: ext, foreign: foreign, files: files})
 	}
 	corpus := len(cases)
 	// The negative fixtures, each alone.
@@ -243,7 +143,12 @@ func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 			}
 			f := filepath.Join(dir, filepath.Base(p))
 			writeLines(t, f, []string{strings.TrimSuffix(string(src), "\n")})
-			cases = append(cases, unusedCase{name: rel(p), files: []string{f}, want: prefixed(filepath.Base(p), goUnused(ds)), exempt: d4Exempt(t, pkg, []string{f}, d3Exempt(filepath.Base(p), string(src), ds))})
+			var ext, foreign []string
+			if pkg != nil {
+				_, ext = goKinds(pkg)
+				_, foreign = goTypes(pkg)
+			}
+			cases = append(cases, unusedCase{name: rel(p), path: "main", ext: ext, foreign: foreign, files: []string{f}, want: prefixed(filepath.Base(p), goUnused(ds))})
 			fixtures++
 		}
 	}
@@ -270,42 +175,45 @@ func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 		}
 		f := filepath.Join(dir, "p.ergo")
 		writeLines(t, f, []string{strings.TrimSuffix(src, "\n")})
-		cases = append(cases, unusedCase{name: d.name, files: []string{f}, want: prefixed("p.ergo", want), exempt: d4Exempt(t, pkg, []string{f}, nil), src: src, seed: d.seed})
+		_, ext := goKinds(pkg)
+		_, foreign := goTypes(pkg)
+		cases = append(cases, unusedCase{name: d.name, path: "main", ext: ext, foreign: foreign, files: []string{f}, want: prefixed("p.ergo", want), src: src, seed: d.seed})
 		seeds++
 	}
-	// One binddump run over every case, a package per manifest line.
+	// One checkdump run over every case, a package per manifest line: the
+	// checker's own diagnostics (modcheck.Diags, as ergo check reports
+	// them: derives expanded, imports read through typing counted), of
+	// which the S110 lines in the templates' forms are compared.
 	var manifest []string
-	for _, c := range cases {
-		manifest = append(manifest, strings.Join(c.files, " "))
+	for i, c := range cases {
+		e, f := filepath.Join(tmp, fmt.Sprintf("ext%d", i)), filepath.Join(tmp, fmt.Sprintf("foreign%d", i))
+		writeLines(t, e, c.ext)
+		writeLines(t, f, c.foreign)
+		manifest = append(manifest, strings.Join(append([]string{c.path, e, f}, c.files...), " "))
 	}
 	m := filepath.Join(tmp, "manifest")
 	writeLines(t, m, manifest)
 	got := make([][]string, len(cases))
 	at := -1
-	for _, l := range runDump(t, ctx, bindDump(t, ctx), "-std", stdDir(), "-unused", "-batch", m) {
+	for _, l := range runDump(t, ctx, checkDump(t, ctx), "-std", stdDir(), "-threads", "1", "-corpus", m) {
 		if strings.HasPrefix(l, "@pkg ") {
 			at++
 			continue
 		}
-		if at >= 0 && at < len(cases) {
-			got[at] = append(got[at], l)
+		var c checkLine
+		if err := json.Unmarshal([]byte(l), &c); err != nil {
+			t.Fatalf("checkdump wrote a line that is no diagnostic object: %v\n%s", err, l)
+		}
+		if at >= 0 && at < len(cases) && c.Code == check.CodeUnused && unusedForm(c.Message) {
+			got[at] = append(got[at], fmt.Sprintf("%s %d:%d: %s %s", c.File, c.Line, c.Col, c.Code, c.Message))
 		}
 	}
 	if at != len(cases)-1 {
-		t.Fatalf("binddump -unused -batch wrote %d packages, want %d", at+1, len(cases))
+		t.Fatalf("checkdump -corpus wrote %d packages, want %d", at+1, len(cases))
 	}
-	failed, reported, dropped := 0, 0, 0
+	failed, reported := 0, 0
 	for i, c := range cases {
 		reported += len(c.want)
-		var kept []string
-		for _, l := range got[i] {
-			if fs := strings.SplitN(l, " ", 3); len(fs) == 3 && c.exempt[fs[0]+" "+strings.TrimSuffix(fs[1], ":")] {
-				dropped++
-				continue
-			}
-			kept = append(kept, l)
-		}
-		got[i] = kept
 		if strings.Join(c.want, "\n") == strings.Join(got[i], "\n") {
 			continue
 		}
@@ -319,7 +227,7 @@ func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 		}
 		t.Error(msg)
 	}
-	t.Logf("%d corpus folders, %d fixtures, %d seeds; %d Go lines compared; %d Ergo lines dropped as D3 (a local bound to an erroneous value, or a name of a refused pattern) or D4 (a let held for its release); %d cases differ", corpus, fixtures, seeds, reported, dropped, failed)
+	t.Logf("%d corpus folders, %d fixtures, %d seeds; %d Go lines compared; %d cases differ", corpus, fixtures, seeds, reported, failed)
 	if reported == 0 {
 		t.Fatal("no unused diagnostic was compared")
 	}
@@ -334,12 +242,12 @@ func prefixed(file string, ls []string) []string {
 	return out
 }
 
-// bindDump builds compiler/cmd/binddump.
-func bindDump(t *testing.T, ctx context.Context) string {
+// checkDump builds compiler/cmd/checkdump.
+func checkDump(t *testing.T, ctx context.Context) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "binddump")
-	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/binddump"); err != nil {
-		t.Fatalf("ergo build ./cmd/binddump: %v\n%s", err, o)
+	bin := filepath.Join(t.TempDir(), "checkdump")
+	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/checkdump"); err != nil {
+		t.Fatalf("ergo build ./cmd/checkdump: %v\n%s", err, o)
 	}
 	return bin
 }
