@@ -835,6 +835,84 @@ func MainKindSource(kind string, k int) string {
 // Program is the seeded program of a kind of Programs for seed k.
 func Program(kind string, k int) []Package { importsProgram(k) }
 
+// FailTags are the multi-package kinds nb2's corpus runs alone (touched
+// for CALL): each is a callee in one package failing with every member
+// of a set of failure types declared in another, and a caller whose
+// catch names each member, so a failure read as the wrong member shows.
+func FailTags() []string { []string{"failtags"} }
+
+// FailTagProgram is seed k's failtags program: 2 to 5 failure types,
+// declared, listed in the callee's fails row, first named by the caller
+// and caught in four different orders, so each package's pool holds them
+// in an order of its own.
+func FailTagProgram(k int) []Package {
+	let pool = []string{"Zeta", "Alpha", "Mu", "Beta", "Omega", "Kappa"}
+	let n = 2 + k%4
+	let start = (k / 4) % 6
+	let mut ms = []string{}
+	for j in 0..n {
+		ms = ms.Append(pool[(start+j)%6])
+	}
+	let decl = rotated(ms, k/24)
+	let row = rotated(reversed(ms), k/7)
+	let first = rotated(ms, k/3+1)
+	let arms = rotated(reversed(ms), k/11+2)
+	let mut errs = strings.NewBuilder()
+	for m in decl {
+		errs.WriteString("type \(m) { V int }\n\n")
+	}
+	let mut lib = strings.NewBuilder()
+	lib.WriteString("import prog/errs\n\nfunc Pick(i int) int fails ")
+	for j, m in row {
+		lib.WriteString(if j == 0 { "errs." + m } else { " | errs." + m })
+	}
+	lib.WriteString(" {\n")
+	for j, m in ms {
+		lib.WriteString("\tif i == \(j) {\n\t\tfail errs.\(m){V: \(j + 1)}\n\t}\n")
+	}
+	lib.WriteString("\ti * 3\n}\n")
+	let mut root = strings.NewBuilder()
+	root.WriteString("import prog/errs\nimport prog/lib\n\nfunc touch(argc int) int {\n\tlet mut t = 0\n")
+	for m in first {
+		root.WriteString("\tt = t + errs.\(m){V: argc}.V\n")
+	}
+	root.WriteString("\tt\n}\n\nfunc Main(argc int) int {\n\tlet mut total = touch(argc)\n\tfor i in 0..\(n + 1) {\n")
+	root.WriteString("\t\tlet r = lib.Pick((i + argc + \(k % 5)) % \(n + 1)) catch {\n")
+	for m in arms {
+		let at = indexOf(ms, m)
+		root.WriteString("\t\tcase errs.\(m) as e:\n\t\t\t\((at + 1) * 100) + e.V\n")
+	}
+	root.WriteString("\t\t}\n\t\ttotal = total*7 + r\n\t}\n\ttotal\n}\n")
+	[]Package{Package{Path: "prog/errs", Text: errs.String()}, Package{Path: "prog/lib", Text: lib.String()}, Package{Path: "prog", Text: root.String()}}
+}
+
+func rotated(xs []string, by int) []string {
+	let mut out = []string{}
+	for j in 0..xs.Len() {
+		out = out.Append(xs[((j+by)%xs.Len()+xs.Len())%xs.Len()])
+	}
+	out
+}
+
+func reversed(xs []string) []string {
+	let mut out = []string{}
+	let mut j = xs.Len()
+	for j > 0 {
+		j = j - 1
+		out = out.Append(xs[j])
+	}
+	out
+}
+
+func indexOf(xs []string, x string) int {
+	for j, y in xs {
+		if y == x {
+			return j
+		}
+	}
+	-1
+}
+
 // Eval runs src's Main(1) in compiler/eval; result is Main's result type.
 func Eval(src string, result string) Reference {
 	EvalProgram([]Package{Package{Path: "prog", Text: src}}, result)

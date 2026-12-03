@@ -133,7 +133,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	for i, an in argNodes {
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
 		let lit = try bundledLit(pb, fb, an, ops[i], sub)
-		args = args.Append(if lit >= 0 { lit } else { try argTo(pb, fb, an, ops[i], pt) })
+		args = args.Append(if lit >= 0 { lit } else { try rebundled(pb, fb, an, try argTo(pb, fb, an, ops[i], pt), ops[i], sub) })
 	}
 	match trailing {
 	case option.Some as b:
@@ -360,6 +360,24 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	case syntax.IndexExpr as ix:
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && text(fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
+		}
+		// A conversion to an instance of a generic newtype
+		// (collections.Seq[int](f)): the checker types the call, never its
+		// type operand, and a newtype lowers as the type it is defined
+		// over, so the operand is the value. (An indexed value called,
+		// fs[i](x), is typed: checker ask 7.)
+		if nargs == 1 && checkedType(fb, ce.Fun) == option.None {
+			match checkedType(fb, n) {
+			case option.Some as t:
+				let to = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+				let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+				if fb.locals[x] != to {
+					return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
+				}
+				return x
+			case option.None:
+				return refuse("untyped: the checker left the call of an index expression untyped (a conversion to a generic newtype?)")
+			}
 		}
 		try valueCall(pb, fb, n, ce)
 	case _:

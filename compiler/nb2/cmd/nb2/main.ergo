@@ -53,7 +53,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -239,6 +239,16 @@ func corpusEntries(extra []entry) []entry {
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
 		}
 	}
+	for kind in agree.FailTags() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			let mut ps = []Source{}
+			for p in agree.FailTagProgram(k) {
+				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
+			}
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
+		}
+	}
 	for kind in agree.Frontiers() {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
@@ -346,6 +356,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 	let mut std = ""
 	let mut srcgen = 0
 	let mut onlySrcgen = false
+	let mut onlyKind = ""
 	let mut i = 0
 	for i < args.Len() {
 		if args[i] == "-only-srcgen" {
@@ -355,6 +366,8 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		}
 		if args[i] == "-o" && i+1 < args.Len() {
 			dir = args[i+1]
+		} else if args[i] == "-kind" && i+1 < args.Len() {
+			onlyKind = args[i+1]
 		} else if args[i] == "-std" && i+1 < args.Len() {
 			std = args[i+1]
 		} else if args[i] == "-srcgen" && i+1 < args.Len() {
@@ -400,7 +413,17 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		return os.Exit{Code: 1, Message: "nb2: cannot make \(dir)"}
 	}
 	let rt = nativert.PrebuiltLinuxAmd64()
-	let es = if onlySrcgen { sgEntries.Concat(extra) } else { corpusEntries(extra).Concat(sgEntries) }
+	let mut es = if onlySrcgen { sgEntries.Concat(extra) } else { corpusEntries(extra).Concat(sgEntries) }
+	if onlyKind != "" {
+		// -kind K: the generated programs of kind K alone.
+		let mut kept = []entry{}
+		for e in es {
+			if e.kind == onlyKind {
+				kept = kept.Append(e)
+			}
+		}
+		es = kept
+	}
 	let mut manifest = strings.NewBuilder()
 	for e in es {
 		let mut all = strings.NewBuilder()
