@@ -90,6 +90,12 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Reserves len bytes as ergo_sys_mmap does, with no commit charge
+   (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
+void *ergo_sys_mmap_reserve(size_t len);
+/* The soft limit of resource (RLIMIT_STACK 3, RLIMIT_AS 9); all ones
+   when unlimited or unreadable. */
+uint64_t ergo_sys_rlimit(int32_t resource);
 _Noreturn void ergo_sys_exit(int32_t code);
 /* Whether fd is a terminal (TCGETS succeeds). */
 bool ergo_sys_is_terminal(int32_t fd);
@@ -417,7 +423,9 @@ void ergo_task_drop_payload(void *h);
    defect inside an action while they run is not reported, as Go reports
    the panic that began the unwinding first; one an exit action raised
    ends " (in an exit action)", as the Go route's), and exit status 2.
-   ergo_exit_unwinding is whether a defect is unwinding. */
+   ergo_exit_unwinding is whether a defect is unwinding.
+   The message outlives the dying frame: text is static or task-owned,
+   never a buffer an exit action can free (it is read after they run). */
 void ergo_exit_enter(void);
 void ergo_on_exit(void *body);
 void ergo_exit_leave(void);
@@ -430,6 +438,15 @@ int ergo_exit_unwinding(void);
    ": left L, right R" for a shown comparison) on standard error after the
    pending exit actions and held output, exit status 2 (ergo_exit_defect). */
 _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
+/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). ergo_stack_limit is the
+   lowest stack address an Ergo frame may reach: every comparing
+   function's prologue compares sp minus its use against it and below it
+   calls ergo_stack_overflow. ergo_stack_start maps Main's stack and sets
+   the limit; it answers the stack's top, or NULL when Main stays on the
+   kernel's stack (the limit then from RLIMIT_STACK). */
+extern uint64_t ergo_stack_limit;
+void *ergo_stack_start(void);
+_Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full

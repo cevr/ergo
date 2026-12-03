@@ -43,6 +43,7 @@ let queueC = embed.File[[]byte]("ergo_queue.c")
 let timelineC = embed.File[[]byte]("ergo_timeline.c")
 let mappedC = embed.File[[]byte]("ergo_mapped.c")
 let taskC = embed.File[[]byte]("ergo_task.c")
+let stackC = embed.File[[]byte]("ergo_stack.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
@@ -98,6 +99,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_timeline.c", Bytes: timelineC},
 		Source{Name: "ergo_mapped.c", Bytes: mappedC},
 		Source{Name: "ergo_task.c", Bytes: taskC},
+		Source{Name: "ergo_stack.c", Bytes: stackC},
 		Source{Name: "ergo_profile.c", Bytes: profileC},
 		Source{Name: "ergo_sys_fs.c", Bytes: sysFsC},
 		Source{Name: "ergo_fs.c", Bytes: fsC},
