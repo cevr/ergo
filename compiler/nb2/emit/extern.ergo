@@ -398,9 +398,13 @@ func eightbytes(c Ctx, ty int) []bool fails NotEmitted {
 		stack = stack[0 : stack.Len()-1]
 		offs = offs[0 : offs.Len()-1]
 		if t.Kind == mir.KRecord || t.Kind == mir.KTuple {
-			for f in t.Fields {
-				stack = stack.Append(f.T)
-				offs = offs.Append(at + f.Off)
+			for j, f in t.Fields {
+				if mir.Boxed(c.P.Types, ti, j) {
+					ints[(at+f.Off)/8] = true
+				} else {
+					stack = stack.Append(f.T)
+					offs = offs.Append(at + f.Off)
+				}
 			}
 		} else if t.Kind == mir.KUnion && hasFloat(c.P.Types, ti) {
 			return refuse(c, "ext", "a union holding a float through C")
@@ -430,13 +434,13 @@ func hasFloat(t mir.Table, i int) bool {
 	if ty.Kind == mir.KFloat {
 		return true
 	}
-	for f in ty.Fields {
-		if hasFloat(t, f.T) {
+	for j, f in ty.Fields {
+		if !mir.Boxed(t, i, j) && hasFloat(t, f.T) {
 			return true
 		}
 	}
-	for v in ty.Variants {
-		if hasFloat(t, v) {
+	for j, v in ty.Variants {
+		if !mir.VariantBoxed(t, i, j) && hasFloat(t, v) {
 			return true
 		}
 	}

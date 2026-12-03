@@ -1,11 +1,12 @@
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"case","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"project","method":"tools/call","params":{"name":"project-set","arguments":{"commandID":"project-ergo","actor":"root","key":"ergo"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"unit-open","arguments":{"commandID":"open-a","actor":"root","repo":"ergo","run":"wf10","id":"A","title":"schema","requires":["acceptance"]}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"session-report","arguments":{"commandID":"agy:1","actor":"host","rev":1,"session":"agy","repo":"ergo","run":"wf10","unit":"A","role":"verifier","agent":"agy","model":"gemini-3-pro","harness":"agy-subagent","started":"2025-11-26T08:00:00Z"}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"session-report","arguments":{"commandID":"sh:1","actor":"host","rev":1,"session":"sh","harness":"shell","started":"2025-11-26T08:05:00Z"}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"session-report","arguments":{"commandID":"impl:1","actor":"host","rev":1,"session":"impl","repo":"ergo","run":"wf10","unit":"A","role":"implementor","agent":"claude","model":"claude-opus-5-5","harness":"opencode-subagent","started":"2025-11-26T07:50:00Z"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"edge-add","arguments":{"commandID":"edge-a","actor":"root","repo":"ergo","run":"wf10","subject":"A","on":"owner","ref":"1","why":"which audience","next":"go on"}}}
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dock","arguments":{}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dock","arguments":{"repo":"ergo"}}}
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"session-report","arguments":{"commandID":"impl:2","actor":"host","session":"impl","rev":2,"started":"2025-11-26T09:00:00Z","ended":"2025-11-26T09:30:00Z","outcome":"succeeded","verdict":"ready"}}}
 {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"dock","arguments":{"repo":"ergo"}}}
 {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"query","arguments":{"sql":"SELECT id, harness, model, first_start FROM sessions ORDER BY first_start, id"}}}

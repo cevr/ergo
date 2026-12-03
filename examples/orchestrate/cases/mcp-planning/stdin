@@ -1,5 +1,6 @@
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"case","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"project","method":"tools/call","params":{"name":"project-set","arguments":{"commandID":"project-ergo","actor":"root","key":"ergo"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planning-open","arguments":{"commandID":"open-p","actor":"root","repo":"ergo","run":"wf10","id":"P","title":"plan the reader"}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"edge-add","arguments":{"commandID":"edge-p","actor":"root","repo":"ergo","run":"wf10","subject":"P","on":"owner","ref":"1","why":"which audience","next":"write the plan"}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"unit-result","arguments":{"commandID":"result-p","actor":"root","repo":"ergo","run":"wf10","id":"P","result":"docs/plans/reader.md"}}}

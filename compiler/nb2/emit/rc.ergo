@@ -15,8 +15,8 @@ func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	}
 	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
 		let next = seen.Append(ty)
-		for f in lt.Fields {
-			if rcContainsUnion(t, f.T, next) {
+		for j, f in lt.Fields {
+			if mir.Boxed(t, ty, j) || rcContainsUnion(t, f.T, next) {
 				return true
 			}
 		}
@@ -55,8 +55,14 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 			try rcCallDescAt(c, e, "ergo_desc_dup", dSym, v, baseOff)
 			return
 		}
-		for f in lt.Fields {
-			try rcEmitDupAt[E](c, e, v, f.T, baseOff+f.Off)
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + f.Off, Width: 8, Signed: false}}, NoResult)
+				}
+			} else {
+				try rcEmitDupAt[E](c, e, v, f.T, baseOff+f.Off)
+			}
 		}
 		return
 	}
@@ -64,14 +70,21 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 		let done = e.Label()
 		let t0 = scratch(*c, 0)
 		for vi, vTy in lt.Variants {
-			if !c.P.Types.Types[vTy].Desc.Drop {
+			let bx = mir.VariantBoxed(c.P.Types, ty, vi)
+			if !bx && !c.P.Types.Types[vTy].Desc.Drop {
 				continue
 			}
 			let nextV = e.Label()
 			loadTo(*c, e, t0, v, baseOff, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try rcEmitDupAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + lt.PayloadOff, Width: 8, Signed: false}}, NoResult)
+				}
+			} else {
+				try rcEmitDupAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			}
 			e.Jump(done)
 			e.Place(nextV)
 		}
@@ -130,8 +143,15 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 			try rcCallDescAt(c, e, "ergo_desc_drop", dSym, v, baseOff)
 			return
 		}
-		for f in lt.Fields {
-			try rcEmitDropAt[E](c, e, v, f.T, baseOff+f.Off)
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, f.T)
+					try callC(c, e, dropBox, []CArg{ArgWord{V: v, Off: baseOff + f.Off, Width: 8, Signed: false}}, NoResult)
+				}
+			} else {
+				try rcEmitDropAt[E](c, e, v, f.T, baseOff+f.Off)
+			}
 		}
 		return
 	}
@@ -139,14 +159,22 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		let done = e.Label()
 		let t0 = scratch(*c, 0)
 		for vi, vTy in lt.Variants {
-			if !c.P.Types.Types[vTy].Desc.Drop {
+			let bx = mir.VariantBoxed(c.P.Types, ty, vi)
+			if !bx && !c.P.Types.Types[vTy].Desc.Drop {
 				continue
 			}
 			let nextV = e.Label()
 			loadTo(*c, e, t0, v, baseOff, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try rcEmitDropAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, vTy)
+					try callC(c, e, dropBox, []CArg{ArgWord{V: v, Off: baseOff + lt.PayloadOff, Width: 8, Signed: false}}, NoResult)
+				}
+			} else {
+				try rcEmitDropAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			}
 			e.Jump(done)
 			e.Place(nextV)
 		}
@@ -224,8 +252,17 @@ func rcEmitDropAtSym[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, ty int, b
 			e.Call(rtSym(c, "ergo_desc_drop"))
 			return
 		}
-		for f in lt.Fields {
-			try rcEmitDropAtSym[E](c, e, sym, f.T, baseOff+f.Off)
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, f.T)
+					e.AddrSym(c.regs.args[0], sym, uint64(baseOff+f.Off))
+					e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+					e.Call(dropBox)
+				}
+			} else {
+				try rcEmitDropAtSym[E](c, e, sym, f.T, baseOff+f.Off)
+			}
 		}
 		return
 	}
@@ -233,7 +270,8 @@ func rcEmitDropAtSym[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, ty int, b
 		let done = e.Label()
 		let t0 = scratch(*c, 0)
 		for vi, vTy in lt.Variants {
-			if !c.P.Types.Types[vTy].Desc.Drop {
+			let bx = mir.VariantBoxed(c.P.Types, ty, vi)
+			if !bx && !c.P.Types.Types[vTy].Desc.Drop {
 				continue
 			}
 			let nextV = e.Label()
@@ -241,7 +279,16 @@ func rcEmitDropAtSym[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, ty int, b
 			e.Load(t0, t0, 0, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try rcEmitDropAtSym[E](c, e, sym, vTy, baseOff+lt.PayloadOff)
+			if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, vTy)
+					e.AddrSym(c.regs.args[0], sym, uint64(baseOff+lt.PayloadOff))
+					e.Load(c.regs.args[0], c.regs.args[0], 0, 8, false)
+					e.Call(dropBox)
+				}
+			} else {
+				try rcEmitDropAtSym[E](c, e, sym, vTy, baseOff+lt.PayloadOff)
+			}
 			e.Jump(done)
 			e.Place(nextV)
 		}
@@ -332,8 +379,15 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 			try rcCallDescAt(c, e, "ergo_desc_share", dSym, v, baseOff)
 			return
 		}
-		for f in lt.Fields {
-			try rcEmitShareAt[E](c, e, v, f.T, baseOff+f.Off)
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					let bDesc = try BoxDescSym(c, f.T)
+					try rcCallDescAt(c, e, "ergo_desc_share", bDesc, v, baseOff+f.Off)
+				}
+			} else {
+				try rcEmitShareAt[E](c, e, v, f.T, baseOff+f.Off)
+			}
 		}
 		return
 	}
@@ -341,14 +395,22 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		let done = e.Label()
 		let t0 = scratch(*c, 0)
 		for vi, vTy in lt.Variants {
-			if !c.P.Types.Types[vTy].Desc.Drop {
+			let bx = mir.VariantBoxed(c.P.Types, ty, vi)
+			if !bx && !c.P.Types.Types[vTy].Desc.Drop {
 				continue
 			}
 			let nextV = e.Label()
 			loadTo(*c, e, t0, v, baseOff, 1, false)
 			e.CompareImm(t0, vi)
 			e.JumpIf(objfmt.CondNe, nextV)
-			try rcEmitShareAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					let bDesc = try BoxDescSym(c, vTy)
+					try rcCallDescAt(c, e, "ergo_desc_share", bDesc, v, baseOff+lt.PayloadOff)
+				}
+			} else {
+				try rcEmitShareAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
+			}
 			e.Jump(done)
 			e.Place(nextV)
 		}
@@ -356,6 +418,302 @@ func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff 
 		return
 	}
 	refuse(*c, "share", "share of \(lt.Name) (kind \(k))")
+}
+
+// rcLastTailField returns the index of the last boxed field of recTy whose
+// held type equals targetTy (so dropping a box of targetTy can iterate along
+// that edge in constant stack), or -1 if none.
+func rcLastTailField(t mir.Table, recTy int, targetTy int) int {
+	let lt = t.Types[recTy]
+	if lt.Kind != mir.KRecord && lt.Kind != mir.KTuple {
+		return -1
+	}
+	let mut idx = -1
+	for j, f in lt.Fields {
+		if mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {
+			idx = j
+		}
+	}
+	idx
+}
+
+// emitDropAtFramePtr drops a value of type ty stored at *(fp + ptrSlotOff) + valOff
+// without freeing the cell at *(fp + ptrSlotOff), dispatching boxed edges through
+// ensureBoxDropFn.
+func emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ptrSlotOff int, ty int, valOff int) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	if !lt.Desc.Drop {
+		return
+	}
+	let fp = c.regs.frame
+	let k = lt.Kind
+	if k == mir.KHandle {
+		a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[0], c.regs.args[0], valOff, 8, false)
+		a.Call(rtSym(c, "ergo_handle_drop"))
+		return
+	}
+	if k == mir.KFunc {
+		let dropFn = try closureDropSym(c)
+		a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[0], c.regs.args[0], valOff, 8, false)
+		a.AddrSym(c.regs.args[1], dropFn, uint64(0))
+		a.Call(rtSym(c, "ergo_rc_drop"))
+		return
+	}
+	if k == mir.KString {
+		a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[0], c.regs.args[0], valOff, 8, false)
+		a.MoveImm(c.regs.args[1], uint64(0))
+		a.Call(rtSym(c, "ergo_rc_drop"))
+		return
+	}
+	if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[0], c.regs.args[0], valOff, 8, false)
+		if !et.Desc.Drop {
+			a.MoveImm(c.regs.args[1], uint64(0))
+			a.Call(rtSym(c, "ergo_rc_drop"))
+			return
+		}
+		let elemDesc = try TypeDescSym(c, lt.Elem)
+		a.AddrSym(c.regs.args[1], elemDesc, uint64(0))
+		a.Call(rtSym(c, "ergo_rc_drop_elems"))
+		return
+	}
+	if k == mir.KMap {
+		a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[0], c.regs.args[0], valOff, 8, false)
+		a.Call(rtSym(c, "ergo_map_drop"))
+		return
+	}
+	if tdIsIface(lt) {
+		let skip = a.Label()
+		let t0 = scratch(*c, 0)
+		a.Load(t0, fp, ptrSlotOff, 8, false)
+		a.Load(c.regs.args[1], t0, valOff, 8, false)
+		a.CompareImm(c.regs.args[1], 0)
+		a.JumpIf(objfmt.CondEq, skip)
+		a.Load(c.regs.args[0], t0, valOff+8, 8, false)
+		a.Call(rtSym(c, "ergo_rc_drop_elems"))
+		a.Place(skip)
+		return
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		if !rcContainsUnion(c.P.Types, ty, []int{}) {
+			let dSym = try TypeDescSym(c, ty)
+			a.AddrSym(c.regs.args[0], dSym, uint64(0))
+			a.Load(c.regs.args[1], fp, ptrSlotOff, 8, false)
+			if valOff > 0 {
+				a.ArithImm(objfmt.ArithAdd, c.regs.args[1], valOff)
+			}
+			a.Call(rtSym(c, "ergo_desc_drop"))
+			return
+		}
+		for j, f in lt.Fields {
+			if mir.Boxed(c.P.Types, ty, j) {
+				if c.P.Types.Types[f.T].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, f.T)
+					a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+					a.Load(c.regs.args[0], c.regs.args[0], valOff+f.Off, 8, false)
+					a.Call(dropBox)
+				}
+			} else {
+				try emitDropAtFramePtr(c, a, ptrSlotOff, f.T, valOff+f.Off)
+			}
+		}
+		return
+	}
+	if k == mir.KUnion {
+		let done = a.Label()
+		let t0 = scratch(*c, 0)
+		for vi, vTy in lt.Variants {
+			let bx = mir.VariantBoxed(c.P.Types, ty, vi)
+			if !bx && !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = a.Label()
+			a.Load(t0, fp, ptrSlotOff, 8, false)
+			a.Load(t0, t0, valOff, 1, false)
+			a.CompareImm(t0, vi)
+			a.JumpIf(objfmt.CondNe, nextV)
+			if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, vTy)
+					a.Load(c.regs.args[0], fp, ptrSlotOff, 8, false)
+					a.Load(c.regs.args[0], c.regs.args[0], valOff+lt.PayloadOff, 8, false)
+					a.Call(dropBox)
+				}
+			} else {
+				try emitDropAtFramePtr(c, a, ptrSlotOff, vTy, valOff+lt.PayloadOff)
+			}
+			a.Jump(done)
+			a.Place(nextV)
+		}
+		a.Place(done)
+		return
+	}
+	refuse(*c, "drop", "drop of \(lt.Name) (kind \(k))")
+}
+
+// ensureValDropFn emits (once per object per MIR type) a local helper
+// .L.nb2.valdrop.t<ty>(void *v) that drops the held value at v without
+// freeing v, used by OSetField unique box reuse.
+func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let name = ".L.nb2.valdrop.t\(ty)"
+	let prev = tdLookup(*c, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	a.Enter(uint32(16))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	try emitDropAtFramePtr(c, &a, -8, ty, 0)
+	a.Leave(uint32(16))
+	try place(c, &a, sym)
+	sym
+}
+
+// ensureBoxDropFn emits (once per object per held MIR type) a local helper
+// .L.nb2.boxdrop.t<heldTy>(void *p) that releases one reference to box cell p,
+// drops its held value and frees p on the last release, iterating in constant
+// stack along any last boxed edge that reaches heldTy again (tail drop).
+func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
+	let name = ".L.nb2.boxdrop.t\(heldTy)"
+	let prev = tdLookup(*c, name)
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
+	let lt = c.P.Types.Types[heldTy]
+	let mut a = objfmt.NewAmd64Asm()
+	let fp = c.regs.frame
+	let t0 = scratch(*c, 0)
+	let loop = a.Label()
+	let done = a.Label()
+	a.Enter(uint32(32))
+	a.Store(c.regs.args[0], fp, -8, 8)
+	a.Place(loop)
+	a.Load(c.regs.args[0], fp, -8, 8, false)
+	a.CompareImm(c.regs.args[0], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	a.Call(rtSym(c, "ergo_rc_release"))
+	a.CompareImm(c.regs.rets[0], 0)
+	a.JumpIf(objfmt.CondEq, done)
+	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
+		let tailIdx = rcLastTailField(c.P.Types, heldTy, heldTy)
+		if tailIdx >= 0 {
+			a.Load(t0, fp, -8, 8, false)
+			a.Load(t0, t0, lt.Fields[tailIdx].Off, 8, false)
+			a.Store(t0, fp, -16, 8)
+			for j, f in lt.Fields {
+				if j == tailIdx {
+					continue
+				}
+				if mir.Boxed(c.P.Types, heldTy, j) {
+					if c.P.Types.Types[f.T].Size > 0 {
+						let dropBox = try ensureBoxDropFn(c, f.T)
+						a.Load(c.regs.args[0], fp, -8, 8, false)
+						a.Load(c.regs.args[0], c.regs.args[0], f.Off, 8, false)
+						a.Call(dropBox)
+					}
+				} else {
+					try emitDropAtFramePtr(c, &a, -8, f.T, f.Off)
+				}
+			}
+			a.Load(c.regs.args[0], fp, -8, 8, false)
+			a.Call(rtSym(c, "ergo_rc_free"))
+			a.Load(t0, fp, -16, 8, false)
+			a.Store(t0, fp, -8, 8)
+			a.Jump(loop)
+		} else {
+			try emitDropAtFramePtr(c, &a, -8, heldTy, 0)
+			a.Load(c.regs.args[0], fp, -8, 8, false)
+			a.Call(rtSym(c, "ergo_rc_free"))
+			a.Jump(done)
+		}
+	} else if lt.Kind == mir.KUnion {
+		for vi, vTy in lt.Variants {
+			let bx = mir.VariantBoxed(c.P.Types, heldTy, vi)
+			let tailIdx = if !bx { rcLastTailField(c.P.Types, vTy, heldTy) } else { -1 }
+			if !bx && tailIdx < 0 && !c.P.Types.Types[vTy].Desc.Drop {
+				continue
+			}
+			let nextV = a.Label()
+			a.Load(t0, fp, -8, 8, false)
+			a.Load(t0, t0, 0, 1, false)
+			a.CompareImm(t0, vi)
+			a.JumpIf(objfmt.CondNe, nextV)
+			if bx && vTy == heldTy && lt.Size > 0 {
+				a.Load(t0, fp, -8, 8, false)
+				a.Load(t0, t0, lt.PayloadOff, 8, false)
+				a.Store(t0, fp, -16, 8)
+				a.Load(c.regs.args[0], fp, -8, 8, false)
+				a.Call(rtSym(c, "ergo_rc_free"))
+				a.Load(t0, fp, -16, 8, false)
+				a.Store(t0, fp, -8, 8)
+				a.Jump(loop)
+			} else if bx {
+				if c.P.Types.Types[vTy].Size > 0 {
+					let dropBox = try ensureBoxDropFn(c, vTy)
+					a.Load(c.regs.args[0], fp, -8, 8, false)
+					a.Load(c.regs.args[0], c.regs.args[0], lt.PayloadOff, 8, false)
+					a.Call(dropBox)
+				}
+				a.Load(c.regs.args[0], fp, -8, 8, false)
+				a.Call(rtSym(c, "ergo_rc_free"))
+				a.Jump(done)
+			} else if tailIdx >= 0 {
+				let vt = c.P.Types.Types[vTy]
+				a.Load(t0, fp, -8, 8, false)
+				a.Load(t0, t0, lt.PayloadOff+vt.Fields[tailIdx].Off, 8, false)
+				a.Store(t0, fp, -16, 8)
+				for j, f in vt.Fields {
+					if j == tailIdx {
+						continue
+					}
+					if mir.Boxed(c.P.Types, vTy, j) {
+						if c.P.Types.Types[f.T].Size > 0 {
+							let dropBox = try ensureBoxDropFn(c, f.T)
+							a.Load(c.regs.args[0], fp, -8, 8, false)
+							a.Load(c.regs.args[0], c.regs.args[0], lt.PayloadOff+f.Off, 8, false)
+							a.Call(dropBox)
+						}
+					} else {
+						try emitDropAtFramePtr(c, &a, -8, f.T, lt.PayloadOff+f.Off)
+					}
+				}
+				a.Load(c.regs.args[0], fp, -8, 8, false)
+				a.Call(rtSym(c, "ergo_rc_free"))
+				a.Load(t0, fp, -16, 8, false)
+				a.Store(t0, fp, -8, 8)
+				a.Jump(loop)
+			} else {
+				try emitDropAtFramePtr(c, &a, -8, vTy, lt.PayloadOff)
+				a.Load(c.regs.args[0], fp, -8, 8, false)
+				a.Call(rtSym(c, "ergo_rc_free"))
+				a.Jump(done)
+			}
+			a.Place(nextV)
+		}
+		a.Load(c.regs.args[0], fp, -8, 8, false)
+		a.Call(rtSym(c, "ergo_rc_free"))
+		a.Jump(done)
+	} else {
+		try emitDropAtFramePtr(c, &a, -8, heldTy, 0)
+		a.Load(c.regs.args[0], fp, -8, 8, false)
+		a.Call(rtSym(c, "ergo_rc_free"))
+		a.Jump(done)
+	}
+	a.Place(done)
+	a.Leave(uint32(32))
+	try place(c, &a, sym)
+	sym
 }
 
 func rcCheckLocal(c Ctx, op string, v int) int fails NotEmitted {

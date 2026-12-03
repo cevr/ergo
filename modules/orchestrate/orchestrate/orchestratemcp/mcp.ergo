@@ -13,7 +13,7 @@ type Request = orchestrateapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of orchestrate.Api, in its order.
-let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "verify-record", "hand-back-record", "hand-back-route", "start-record", "review-set", "run-close", "lane-report", "lane-list", "leftover", "run-receipt", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-list", "queue-upsert", "queue-remove", "queue-list", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
+let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "verify-record", "hand-back-record", "hand-back-route", "start-record", "review-set", "run-close", "lane-report", "lane-list", "leftover", "run-receipt", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-list", "project-set", "project-list", "project-resolve", "doc-put", "doc-get", "doc-list", "land-queue-add", "land-queue-list", "land-queue-set", "queue-upsert", "queue-remove", "queue-list", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -67,6 +67,24 @@ func Description(name string) string {
 		orchestrateapi.Doc(orchestrateapi.CommitmentDecideOp)
 	case "commitment-list":
 		orchestrateapi.Doc(orchestrateapi.CommitmentListOp)
+	case "project-set":
+		orchestrateapi.Doc(orchestrateapi.ProjectSetOp)
+	case "project-list":
+		orchestrateapi.Doc(orchestrateapi.ProjectListOp)
+	case "project-resolve":
+		orchestrateapi.Doc(orchestrateapi.ProjectResolveOp)
+	case "doc-put":
+		orchestrateapi.Doc(orchestrateapi.DocPutOp)
+	case "doc-get":
+		orchestrateapi.Doc(orchestrateapi.DocGetOp)
+	case "doc-list":
+		orchestrateapi.Doc(orchestrateapi.DocListOp)
+	case "land-queue-add":
+		orchestrateapi.Doc(orchestrateapi.LandQueueAddOp)
+	case "land-queue-list":
+		orchestrateapi.Doc(orchestrateapi.LandQueueListOp)
+	case "land-queue-set":
+		orchestrateapi.Doc(orchestrateapi.LandQueueSetOp)
 	case "queue-upsert":
 		orchestrateapi.Doc(orchestrateapi.QueueUpsertOp)
 	case "queue-remove":
@@ -189,6 +207,24 @@ func Input(name string) json.Value {
 		orchestrateapi.Schema(orchestrateapi.CommitmentDecideOp)
 	case "commitment-list":
 		orchestrateapi.Schema(orchestrateapi.CommitmentListOp)
+	case "project-set":
+		orchestrateapi.Schema(orchestrateapi.ProjectSetOp)
+	case "project-list":
+		orchestrateapi.Schema(orchestrateapi.ProjectListOp)
+	case "project-resolve":
+		orchestrateapi.Schema(orchestrateapi.ProjectResolveOp)
+	case "doc-put":
+		orchestrateapi.Schema(orchestrateapi.DocPutOp)
+	case "doc-get":
+		orchestrateapi.Schema(orchestrateapi.DocGetOp)
+	case "doc-list":
+		orchestrateapi.Schema(orchestrateapi.DocListOp)
+	case "land-queue-add":
+		orchestrateapi.Schema(orchestrateapi.LandQueueAddOp)
+	case "land-queue-list":
+		orchestrateapi.Schema(orchestrateapi.LandQueueListOp)
+	case "land-queue-set":
+		orchestrateapi.Schema(orchestrateapi.LandQueueSetOp)
 	case "queue-upsert":
 		orchestrateapi.Schema(orchestrateapi.QueueUpsertOp)
 	case "queue-remove":
@@ -311,6 +347,24 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("CommitmentDecideRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "commitment-list":
 		rpc.Tagged("CommitmentListRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "project-set":
+		rpc.Tagged("ProjectSetRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "project-list":
+		rpc.Tagged("ProjectListRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "project-resolve":
+		rpc.Tagged("ProjectResolveRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "doc-put":
+		rpc.Tagged("DocPutRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "doc-get":
+		rpc.Tagged("DocGetRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "doc-list":
+		rpc.Tagged("DocListRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "land-queue-add":
+		rpc.Tagged("LandQueueAddRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "land-queue-list":
+		rpc.Tagged("LandQueueListRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "land-queue-set":
+		rpc.Tagged("LandQueueSetRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "queue-upsert":
 		rpc.Tagged("QueueUpsertRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "queue-remove":
@@ -436,6 +490,24 @@ func Arguments(r Request) (string, json.Value) {
 		("commitment-decide", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentListRequest as x:
 		("commitment-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.ProjectSetRequest as x:
+		("project-set", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.ProjectListRequest as x:
+		("project-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.ProjectResolveRequest as x:
+		("project-resolve", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.DocPutRequest as x:
+		("doc-put", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.DocGetRequest as x:
+		("doc-get", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.DocListRequest as x:
+		("doc-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.LandQueueAddRequest as x:
+		("land-queue-add", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.LandQueueListRequest as x:
+		("land-queue-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.LandQueueSetRequest as x:
+		("land-queue-set", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QueueUpsertRequest as x:
 		("queue-upsert", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QueueRemoveRequest as x:
@@ -558,6 +630,24 @@ func Show(o orchestrateapi.Outcome) json.Value fails mcp.ToolError {
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentListReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.ProjectSetReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.ProjectListReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.ProjectResolveReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.DocPutReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.DocGetReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.DocListReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.LandQueueAddReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.LandQueueListReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.LandQueueSetReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QueueUpsertReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QueueRemoveReply:
@@ -649,6 +739,8 @@ func Show(o orchestrateapi.Outcome) json.Value fails mcp.ToolError {
 			return mcp.ToolError{Message: rpc.Tagged("StaleHead", rpc.Encode(failure.E))}
 		case orchestrateapi.NoLease as failure:
 			return mcp.ToolError{Message: rpc.Tagged("NoLease", rpc.Encode(failure.E))}
+		case orchestrateapi.NoProject as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoProject", rpc.Encode(failure.E))}
 		case orchestrateapi.StoreFailed as failure:
 			return mcp.ToolError{Message: rpc.Tagged("StoreFailed", rpc.Encode(failure.E))}
 		case orchestrateapi.Unavailable as failure:
@@ -750,6 +842,33 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 		case orchestrateapi.CommitmentListRequest:
 			let v = try rpc.Decode[[]orchestrate.Commitment]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.CommitmentListReply{Value: v}}
+		case orchestrateapi.ProjectSetRequest:
+			let v = try rpc.Decode[orchestrate.Project]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.ProjectSetReply{Value: v}}
+		case orchestrateapi.ProjectListRequest:
+			let v = try rpc.Decode[[]orchestrate.Project]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.ProjectListReply{Value: v}}
+		case orchestrateapi.ProjectResolveRequest:
+			let v = try rpc.Decode[string]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.ProjectResolveReply{Value: v}}
+		case orchestrateapi.DocPutRequest:
+			let v = try rpc.Decode[orchestrate.DocRevision]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.DocPutReply{Value: v}}
+		case orchestrateapi.DocGetRequest:
+			let v = try rpc.Decode[orchestrate.Document]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.DocGetReply{Value: v}}
+		case orchestrateapi.DocListRequest:
+			let v = try rpc.Decode[[]orchestrate.DocumentEntry]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.DocListReply{Value: v}}
+		case orchestrateapi.LandQueueAddRequest:
+			let v = try rpc.Decode[orchestrate.QueuedHead]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LandQueueAddReply{Value: v}}
+		case orchestrateapi.LandQueueListRequest:
+			let v = try rpc.Decode[[]orchestrate.QueuedHead]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LandQueueListReply{Value: v}}
+		case orchestrateapi.LandQueueSetRequest:
+			let v = try rpc.Decode[orchestrate.QueuedHead]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LandQueueSetReply{Value: v}}
 		case orchestrateapi.QueueUpsertRequest:
 			let v = try rpc.Decode[orchestrate.QueueItem]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.QueueUpsertReply{Value: v}}
@@ -889,6 +1008,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -933,6 +1055,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -991,6 +1116,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1035,6 +1163,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1079,6 +1210,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1123,6 +1257,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1134,6 +1271,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "InvalidInput":
 				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1178,6 +1318,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1222,6 +1365,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1266,6 +1412,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1310,6 +1459,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1354,6 +1506,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1398,6 +1553,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1442,6 +1600,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1464,6 +1625,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "InvalidInput":
 				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1508,6 +1672,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1552,6 +1719,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1596,6 +1766,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1640,6 +1813,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1684,6 +1860,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1728,6 +1907,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1739,11 +1921,266 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "InvalidInput":
 				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool commitment-list answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.ProjectSetRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool project-set answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.ProjectListRequest:
+			match rpc.TagOf(text) {
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool project-list answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.ProjectResolveRequest:
+			match rpc.TagOf(text) {
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool project-resolve answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.DocPutRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool doc-put answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.DocGetRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool doc-get answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.DocListRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool doc-list answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.LandQueueAddRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool land-queue-add answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.LandQueueListRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool land-queue-list answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.LandQueueSetRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool land-queue-set answered an undeclared failure: " + text}
 			}
 		case orchestrateapi.QueueUpsertRequest:
 			match rpc.TagOf(text) {
@@ -1783,6 +2220,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1827,6 +2267,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1838,6 +2281,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "InvalidInput":
 				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1882,6 +2328,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1926,6 +2375,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1934,6 +2386,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			}
 		case orchestrateapi.QuestionListRequest:
 			match rpc.TagOf(text) {
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -1978,6 +2433,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2022,6 +2480,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2066,6 +2527,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2132,6 +2596,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2187,6 +2654,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2242,6 +2712,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2297,6 +2770,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2408,6 +2884,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2452,6 +2931,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2496,6 +2978,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2551,6 +3036,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2595,6 +3083,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2650,6 +3141,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
@@ -2694,6 +3188,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 			case "NoLease":
 				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "NoProject":
+				let e = try rpc.Decode[orchestrate.NoProject]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoProject{E: e}}
 			case "StoreFailed":
 				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}

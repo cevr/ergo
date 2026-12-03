@@ -19,6 +19,10 @@ type LandingBeginInput {
 	Run             string,
 	ExpectedHead    string,
 	LifetimeSeconds int,
+	// Heads are queued heads of the project this landing takes into landing LandingNumber.
+	Heads json.Optional[[]string],
+	// LandingNumber is the landing the taken heads enter; required with Heads.
+	LandingNumber json.Optional[int],
 }
 
 // LandingEndInput moves the run head to NewHead and frees the caller's live landing lease.
@@ -239,14 +243,14 @@ func optTextFilter(field string, v json.Optional[string]) option.Option[string] 
 }
 
 // UnitTransfer executes TransferUnit and returns the Unit under its new owner.
-func UnitTransfer(s Service, req UnitTransferInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func UnitTransfer(s Service, req UnitTransferInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
 	runUnitCommand(s, req.CommandID, req.Actor, key, TransferUnit{Unit: key, To: req.To})
 }
 
 // LandingBegin executes BeginLanding and returns the caller's lease.
-func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, BeginLanding{Repo: req.Repo, Run: req.Run, ExpectedHead: req.ExpectedHead, LifetimeSeconds: req.LifetimeSeconds}))
+func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, BeginLanding{Repo: req.Repo, Run: req.Run, ExpectedHead: req.ExpectedHead, LifetimeSeconds: req.LifetimeSeconds, Heads: req.Heads, LandingNumber: req.LandingNumber}))
 	for ev in done.Events {
 		match ev {
 		case LandingLeaseTaken as e:
@@ -263,8 +267,8 @@ func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound 
 }
 
 // LandingEnd executes EndLanding and returns the run's RunMeta at its new head.
-func LandingEnd(s Service, req LandingEndInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, EndLanding{Repo: req.Repo, Run: req.Run, NewHead: req.NewHead}))
+func LandingEnd(s Service, req LandingEndInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, EndLanding{Repo: req.Repo, Run: req.Run, NewHead: req.NewHead}))
 	match try s.store.RunMeta(req.Repo, req.Run) {
 	case option.Some[RunMeta] as m:
 		m.Value
@@ -292,7 +296,7 @@ func UnitList(s Service, req UnitListInput) UnitPage fails InvalidInput | StoreF
 }
 
 // DecisionRecord executes RecordDecision and returns the recorded Decision.
-func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let status = match try parseDecisionStatusOpt(req.Status) {
 	case option.Some[DecisionStatus] as st:
 		st.Value
@@ -315,7 +319,7 @@ func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound 
 		Owner:      req.Owner,
 		ReviewBy:   req.ReviewBy,
 	}
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Decision(req.Repo, req.Run, req.ID) {
 	case option.Some[Decision] as d:
 		d.Value
@@ -340,7 +344,7 @@ func DecisionList(s Service, req DecisionListInput) DecisionPage fails InvalidIn
 }
 
 // LandingRecord executes RecordLanding and returns the recorded Landing.
-func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let cmd = RecordLanding{
 		Repo:          req.Repo,
 		Run:           req.Run,
@@ -354,7 +358,7 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 		BaseHead:      req.BaseHead,
 		Coverage:      req.Coverage,
 	}
-	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Landing(req.Repo, req.Run, req.LandingNumber) {
 	case option.Some[Landing] as l:
 		l.Value
@@ -375,7 +379,7 @@ func LandingList(s Service, req LandingListInput) LandingPage fails InvalidInput
 }
 
 // EventRecord executes RecordLedgerEvent and returns the appended LedgerEvent.
-func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let cmd = RecordLedgerEvent{
 		Repo:      req.Repo,
 		Run:       req.Run,
@@ -385,7 +389,7 @@ func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | A
 		SourceKey: json.OptionOf[string](req.SourceKey),
 		CreatedAt: json.OptionOf[string](req.CreatedAt),
 	}
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {
 		match ev {
 		case LedgerEventAppended as e:
@@ -426,9 +430,9 @@ func EventLog(s Service, req EventLogInput) EventPage fails InvalidInput | Store
 }
 
 // ImportPlan executes IngestPlan and returns a summary of imported and skipped items.
-func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let env = envelope(s, req.CommandID, req.Actor, IngestPlan{Repo: req.Repo, Run: req.Run, Text: req.Text})
-	let done = try s.store.Execute(env)
+	let done = try execute(s, env)
 	let parsed = ParsePlanLines(req.Repo, req.Run, req.Actor, env.At, req.Text)
 	if !done.Duplicate {
 		return reportFromEvents(req.Repo, req.Run, parsed, done.Events)
@@ -461,7 +465,7 @@ func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | Al
 			if matched {
 				head = option.Some[string]{h.Head}
 			}
-		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded:
+		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
@@ -492,7 +496,7 @@ func reportFromEvents(repo string, run string, parsed ParsedPlan, evs []Event) I
 			added = added + 1
 		case RunHeadUpdated as h:
 			head = option.Some[string]{h.Head}
-		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded:
+		case CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet:
 		}
 	}
 	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }

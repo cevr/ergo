@@ -15,7 +15,8 @@ func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fai
 	}
 	let mut out = []int{}
 	for t in store.OperandsOf(d.S, row) {
-		for x in rowElems(pb, try typeIn(pb, at, t, subst)) {
+		let xs = if store.KindOfType(d.S, t) == store.KWired { try wiredFails(pb, d.S, t, subst) } else { rowElems(pb, try typeIn(pb, at, t, subst)) }
+		for x in xs {
 			if !slices.Contains(out, x) {
 				out = out.Append(x)
 			}
@@ -305,4 +306,106 @@ func tagIs(fb mut Fb, tag int, i int, no int) fails Refused {
 	let hit = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, c, hit, no))
 	label(fb, hit)
+}
+
+// wiredFails is the failures wired[P] stands for in an instance whose
+// argument for P is subst's: the row of decode[A] the checker recorded at
+// a call that made the instance (recordWired), in that call's order.
+func wiredFails(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) []int fails Refused {
+	let p = store.OperandsOf(s, t)[0]
+	if store.KindOfType(s, p) != store.KParam || store.ArgOf(s, p) >= subst.Len() {
+		fail refuse("fails: wired[T] of a type parameter no instance binds")
+	}
+	let a = subst[store.ArgOf(s, p)]
+	match pb.wired.Get(pb.tab.Types[a].Key) {
+	case option.Some as xs:
+		return xs.Value
+	case option.None:
+	}
+	fail refuse("fails: wired[\(pb.tab.Types[a].Name)] with no call that recorded its row (checker)")
+}
+
+// recordWired keeps, for the call n of a callee whose fails row is row
+// (its type parameters standing for sub) and writes wired[P], the row of
+// decode[A] the checker recorded at n (Typer.Wired), A sub's argument for
+// P: the recorded row less the row's other members. wiredFails reads it
+// for the call and for the instance's body.
+func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
+	let s = fb.d.S
+	let mut wired = []dense.ID[store.TKey]{}
+	let mut others = []int{}
+	for m in store.OperandsOf(s, row) {
+		if store.KindOfType(s, m) == store.KWired {
+			wired = wired.Append(m)
+		} else {
+			others = others.Concat(rowElems(pb, try typeIn(pb, fb.pkg, m, sub)))
+		}
+	}
+	if wired.Len() == 0 {
+		return
+	}
+	if wired.Len() > 1 {
+		fail refuse("fails: a row of \(wired.Len()) wired members")
+	}
+	let p = store.OperandsOf(s, wired[0])[0]
+	if store.KindOfType(s, p) != store.KParam || store.ArgOf(s, p) >= sub.Len() {
+		return
+	}
+	let key = pb.tab.Types[sub[store.ArgOf(s, p)]].Key
+	if pb.wired.Get(key) != option.None {
+		return
+	}
+	let at = pnode(fb, n)
+	for w in fb.d.T.Wired {
+		if w.Call != at {
+			continue
+		}
+		let mut exp = []int{}
+		for e in w.Errs {
+			let xs = if store.KindOfType(s, e) == store.KWired { try wiredFails(pb, s, e, fb.subst) } else { rowElems(pb, try typeIn(pb, fb.pkg, e, fb.subst)) }
+			for x in xs {
+				if !slices.Contains(others, x) && !slices.Contains(exp, x) {
+					exp = exp.Append(x)
+				}
+			}
+		}
+		pb.wired = pb.wired.Put(key, exp)
+		wireParts(pb, sub[store.ArgOf(s, p)], exp, []int{})
+		return
+	}
+	fail refuse("fails: no decode row recorded at a call whose row writes wired[T] (checker)")
+}
+
+// wireParts gives each type a value of t holds (its elements, fields,
+// variants, a map's values), when none has one yet, the row exp of
+// decode[t]: decode[t] reaches the decode of each part, so exp holds each
+// part's row (the walk of check/expr wireEach), and an instance decoding a
+// part inside t's fails with no failure outside it.
+func wireParts(pb mut Pb, t int, exp []int, seen []int) {
+	if t < 0 || t >= pb.tab.Types.Len() || slices.Contains(seen, t) {
+		return
+	}
+	let mut sn = seen.Append(t)
+	let ty = pb.tab.Types[t]
+	let mut parts = ty.Variants.Concat(ty.Params)
+	for f in ty.Fields {
+		parts = parts.Append(f.T)
+	}
+	if ty.Elem >= 0 {
+		parts = parts.Append(ty.Elem)
+	}
+	if ty.Value >= 0 {
+		parts = parts.Append(ty.Value)
+	}
+	for x in parts {
+		if x < 0 || x >= pb.tab.Types.Len() || slices.Contains(sn, x) {
+			continue
+		}
+		let k = pb.tab.Types[x].Key
+		if pb.wired.Get(k) == option.None {
+			pb.wired = pb.wired.Put(k, exp)
+		}
+		wireParts(pb, x, exp, sn)
+		sn = sn.Append(x)
+	}
 }
