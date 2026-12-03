@@ -216,20 +216,14 @@ func fileReaches(adj [][]int, seenGen mut []int, work mut []int, gen mut int, fr
 }
 
 type cycleEdgeRec {
-	to   int,
-	off  uint32,
 	ei   int,
 	bIdx int,
 	b    int,
 }
 
+// cmpCycleEdge is the graph's row order, in which the Go rule meets a
+// file's uses: the first use of each file on a cycle is the one reported.
 func cmpCycleEdge(a cycleEdgeRec, b cycleEdgeRec) int {
-	if a.to != b.to {
-		return if a.to < b.to { -1 } else { 1 }
-	}
-	if a.off != b.off {
-		return if a.off < b.off { -1 } else { 1 }
-	}
 	if a.ei < b.ei { -1 } else if a.ei > b.ei { 1 } else { 0 }
 }
 
@@ -291,7 +285,7 @@ func CheckFileCycle(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 			if bIdx < 0 {
 				continue
 			}
-			cands = cands.Append(cycleEdgeRec{to: e.To, off: g.EdgeOff[ei], ei: ei, bIdx: bIdx, b: int(bNode)})
+			cands = cands.Append(cycleEdgeRec{ei: ei, bIdx: bIdx, b: int(bNode)})
 		}
 		cands = slices.SortFunc(cands, cmpCycleEdge)
 		for ce in cands {

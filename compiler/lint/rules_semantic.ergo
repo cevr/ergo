@@ -618,6 +618,10 @@ func markCasePatternDefs(t syntax.Tree, pat dense.ID[syntax.Node], isDef mut []b
 				let el = syntax.Item(t, cl.Elts, i)
 				if syntax.KindOf(t, el) == syntax.KKeyValueExpr {
 					markPatternDefs(t, syntax.KeyValueExprOf(t, el).Value, isDef)
+				} else if syntax.KindOf(t, el) == syntax.KIdent {
+					// A positional element binds, as a tuple's does
+					// (option.Some{shape}).
+					(*isDef)[dense.Index(el)] = true
 				} else {
 					stack = stack.Append(uint32(dense.Index(el)))
 				}
@@ -1568,6 +1572,9 @@ func inferContextExprOwner(
 					return inferContextExprOwner(inp, unitByPkg, uIdx, vfIdx, typed, pnodeTypes, unitAliases, vv, depth+1)
 				case option.None:
 				}
+			} else if unitDeclaresType(u, NodeText(f.Parsed, cur)) {
+				// A record of no fields is its own value (NoDerives).
+				return (uPath, NodeText(f.Parsed, cur), false)
 			}
 		case _:
 		}
@@ -1576,6 +1583,21 @@ func inferContextExprOwner(
 	if k == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(t, cur)
 		let sel = NodeText(f.Parsed, se.Sel)
+		if syntax.KindOf(t, se.X) == syntax.KIdent {
+			// An imported record of no fields as a value
+			// (contentmap.Expanding).
+			match unitAliases[fIdx].Get(NodeText(f.Parsed, se.X)) {
+			case option.Some{Value: pkgPath}:
+				match unitByPkg.Get(pkgPath) {
+				case option.Some{Value: tuIdx}:
+					if unitDeclaresType(inp.Units[tuIdx], sel) {
+						return (pkgPath, sel, false)
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		}
 		let (xPkg, xType, _) = inferContextExprOwner(inp, unitByPkg, uIdx, fIdx, typed, pnodeTypes, unitAliases, se.X, depth+1)
 		if xPkg != "" && xType != "" {
 			if (xPkg == "option" || strings.HasSuffix(xPkg, "/option")) && sel == "Value" {
@@ -1603,6 +1625,23 @@ func inferContextExprOwner(
 		}
 	}
 	("", "", false)
+}
+
+// unitDeclaresType reports whether a file of u declares the type name.
+func unitDeclaresType(u UnitInput, name string) bool {
+	for f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		for i in 0..syntax.NumNodes(t) {
+			let n = syntax.NodeAt(t, i)
+			if syntax.KindOf(t, n) == syntax.KTypeDecl && NodeText(f.Parsed, syntax.TypeDeclOf(t, n).Name) == name {
+				return true
+			}
+		}
+	}
+	false
 }
 
 func contextBodyPicksProgramType(

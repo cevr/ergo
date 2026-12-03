@@ -533,13 +533,9 @@ func addTypeMembers(b mut graphBuilder, pnodeNodes mut []uint32, env declEnv, td
 
 func importSpecInfo(p syntax.Parsed, is syntax.ImportSpec) (string, bool) {
 	let path = strings.TrimRight(strings.TrimLeft(NodeText(p, is.Path), "\"`"), "\"`")
-	let isGo = match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
-		NodeText(p, n) == "go"
-	case option.None:
-		is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
-	}
-	(path, isGo)
+	// NamePos is the go keyword's token when there is one, an alias or not
+	// (import go goos os).
+	(path, is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go)
 }
 
 func typeNodeLastIdent(p syntax.Parsed, t syntax.Tree, node dense.ID[syntax.Node]) string {
@@ -2384,10 +2380,6 @@ func compareAtEdgeEntry(a atEdgeEntry, b atEdgeEntry) int {
 	cmp.Compare(a.seq, b.seq)
 }
 
-func isTestCodeFileName(rel string, fi FileIndex) bool {
-	strings.HasSuffix(rel, "_test.ergo") || strings.HasSuffix(rel, "_law.ergo") || fi.TestFile
-}
-
 // BuildFileIndexes builds per-unit, per-file FileIndex tables once for reuse across rules.
 func BuildFileIndexes(units []UnitInput) [][]FileIndex {
 	let mut out = slices.WithCapacity[[]FileIndex](units.Len())
@@ -2502,7 +2494,7 @@ func BuildProgramGraphWithIndexes(inp Input, fileIndexes [][]FileIndex) ProgramG
 			fileNodes = fileNodes.Append(fn)
 			fileUnitIdx = fileUnitIdx.Append(uint32(uIdx))
 			fileRelIdx = fileRelIdx.Append(uint32(fIdx))
-			testCodeFile = testCodeFile.Append(isTestCodeFileName(f.Rel, fi))
+			testCodeFile = testCodeFile.Append(fi.TestFile)
 			let nSyntax = if !f.Parsed.Failed { syntax.NumNodes(f.Parsed.Tree) } else { 0 }
 			let mut declRows = slices.Repeat([]uint32{NoID}, nSyntax)
 			let env = declEnv{
