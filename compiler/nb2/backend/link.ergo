@@ -159,10 +159,14 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 					case option.Some as cf:
 						work = work.Append(cf.Value)
 					case option.None:
-						let sym = missingSymbol(reach, cname)
-						let lane = lookupOr(reach.Lanes, cname, "MIR")
-						missing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})
-						missingLane = missingLane.Put(sym, lane)
+						if snap.Funcs[ins.A].Code.Len() > 0 {
+							work = work.Append(snap.Funcs[ins.A])
+						} else {
+							let sym = missingSymbol(reach, cname)
+							let lane = lookupOr(reach.Lanes, cname, "MIR")
+							missing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})
+							missingLane = missingLane.Put(sym, lane)
+						}
 					}
 				}
 			}
@@ -191,7 +195,7 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 					refs = refs.Put(ins.S, true)
 				}
 				let ck = reachCallee(ins, names)
-				if ck != "" && emittedByName.Get(ck) == option.None {
+				if ck != "" && emittedByName.Get(ck) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
 					refs = refs.Put(missingSymbol(reach, ck), true)
 				}
 			}
@@ -266,7 +270,7 @@ func buildLinkProbe(snap mut mir.Program, f mir.Func, emittedByName Map[string, 
 	for ins in f.Code {
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < snap.Funcs.Len() {
 			let cname = snap.Funcs[ins.A].Name
-			if cname != "" && emittedByName.Get(cname) == option.None {
+			if cname != "" && emittedByName.Get(cname) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
 				missing = missing.Put(cname, missingSymbol(reach, cname))
 			}
 		}

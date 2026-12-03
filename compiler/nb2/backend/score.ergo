@@ -570,6 +570,11 @@ func reachOf(metas []declMeta, outcomes []fnOutcome, lowerFuncs []mir.Func, lowe
 	let mut names = []string{}
 	for f in snap.Funcs {
 		names = names.Append(f.Name)
+		// A function literal, a range-over-func body or a front-end helper
+		// is lowered into its slot as its parent lowers: a body on this road.
+		if f.Code.Len() > 0 && nodes.Get(f.Name) == option.None {
+			nodes = nodes.Put(f.Name, reachNode{display: f.Name, lowered: true, hasRef: false, ref: Refusal{Func: f.Name, Stage: "", Node: "", Lane: "", Why: ""}, isExt: false, counted: false, code: f.Code})
+		}
 	}
 	buildReach(nodes, roots, names)
 }

@@ -266,8 +266,8 @@
       "origin": "wf10 NB2-LINK r20",
       "file": "compiler/nb2/backend/link.ergo",
       "decl": "linkClosure",
-      "from": "\t\t\t\t\t\tmissing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})\n",
-      "to": "\t\t\t\t\t\tmissing = missing.Concat([]UndefSymbol{})\n",
+      "from": "\t\t\t\t\t\t\tmissing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})\n",
+      "to": "\t\t\t\t\t\t\tmissing = missing.Concat([]UndefSymbol{})\n",
       "rule": "The partial link walk reports each callee it cannot add (no emitted body) as a missing callee.",
       "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
     },
