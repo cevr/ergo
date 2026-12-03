@@ -142,7 +142,7 @@ func exitIs(fb mut Fb, ex int, k int) int {
 // et; its result is whether s goes on.
 func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int, held []int, capKeys []string, slotRefs []int, ret bool, et int) int fails Refused {
 	let i = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TBool, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TBool, []int{}, []mir.Ins{}, 0))
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, i)
 	let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: fb.result, failset: fb.failset, open: false, params: 0, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
@@ -225,6 +225,6 @@ func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int
 	for _ in 0..cfb.params {
 		muts = muts.Append(false)
 	}
-	pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: mir.TBool, Fails: []int{}, Code: cfb.code, Labels: cfb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, mir.TBool, []int{}, cfb.code, cfb.labels), MutArgs: muts}
 	i
 }

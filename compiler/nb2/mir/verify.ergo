@@ -1,5 +1,6 @@
 import option
 import slices
+import strings
 
 // Verify checks a function in SSA form and gives what is wrong (empty:
 // valid): every block ends in its one terminator and its labels exist;
@@ -758,15 +759,108 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 		if x.Xs.Len() != g.Params {
 			errs = errs.Append("\(f.Name): \(x.Xs.Len()) arguments to \(g.Name) of \(g.Params) parameters at \(i)")
 		} else {
+			let outs = OutsAt(f, i)
+			let mut k = 0
 			for j, a in x.Xs {
-				if tyOf(f, a) != g.Locals[j] {
-					errs = errs.Append("\(f.Name): argument \(j) of type \(tyOf(f, a)) to \(g.Name)'s parameter of type \(g.Locals[j]) at \(i)")
+				if !passes(p.Types, g, tyOf(f, a), g.Locals[j]) {
+					errs = errs.Append("\(f.Name): argument \(j) (local \(a)) of type \(tyOf(f, a)) to \(g.Name)'s parameter of type \(g.Locals[j])\(bindWord(g)) at \(i)")
+				}
+				if j < g.MutArgs.Len() && g.MutArgs[j] {
+					if k < outs.Len() && !passes(p.Types, g, tyOf(f, outs[k]), g.Locals[j]) {
+						errs = errs.Append("\(f.Name): mut argument \(j) comes back as local \(outs[k]) of type \(tyOf(f, outs[k])), not \(g.Name)'s parameter type \(g.Locals[j])\(bindWord(g)) at \(i)")
+					}
+					k = k + 1
+				}
+			}
+		}
+		if x.D >= 0 && !passes(p.Types, g, tyOf(f, x.D), g.Result) {
+			errs = errs.Append("\(f.Name): result of \(g.Name) of type \(g.Result) into local \(x.D) of type \(tyOf(f, x.D))\(bindWord(g)) at \(i)")
+		}
+		// A failure lands in C's union by its type id (FailTag), in both
+		// interpreters and natively, so a failure type binds by id even when
+		// the signature is read up to layout.
+		if x.B >= 0 && x.C >= 0 {
+			for ft in g.Fails {
+				if FailTag(p.Types, tyOf(f, x.C), ft) < 0 {
+					errs = errs.Append("\(f.Name): \(g.Name) fails with type \(ft), which the union of local \(x.C) (type \(tyOf(f, x.C))) does not hold, at \(i)")
 				}
 			}
 		}
 	}
 	errs
 }
+
+// SameLayout is whether types a and b have one layout: one LayoutKey, the
+// relation fromcheck's instanceKey shares a generic body by.
+func SameLayout(t Table, a int, b int) bool {
+	a >= 0 && b >= 0 && a < t.Types.Len() && b < t.Types.Len() && LayoutKey(t, a) == LayoutKey(t, b)
+}
+
+// passes is whether a value of type a binds a slot of type q of g: by id,
+// or by layout when g's signature is read up to layout (Func.ByLayout).
+func passes(t Table, g Func, a int, q int) bool { a == q || g.ByLayout && SameLayout(t, a, q) }
+
+func bindWord(g Func) string { if g.ByLayout { " (read up to layout)" } else { "" } }
+
+// SharedBodiesBindByLayout: a body shared by layout (Func.ByLayout, one
+// instance for two newtypes) takes an argument of another type of its
+// parameter's layout, gives its result to one and gives a mut argument
+// back as one (in SSA, which keeps the column). A
+// value of another layout (an integer field wider, or the counted field
+// moved) is refused, naming the argument or the result. A function not
+// shared by layout takes its parameter's type id alone.
+law SharedBodiesBindByLayout(seed int) {
+	let mut t = NewTable()
+	let pool = []int{Int(&t, 1, true), Int(&t, 2, false), TInt, SliceOf(&t, TInt)}
+	let mut s = lcg(seed)
+	let mut parts = []int{Int(&t, 4, true)}
+	for _ in 0..(s % 3) {
+		s = lcg(s)
+		parts = parts.Append(pool[s%pool.Len()])
+	}
+	s = lcg(s)
+	let at = s % (parts.Len() + 1)
+	parts = parts[0:at].Append(TString).Concat(parts[at:parts.Len()])
+	let mut wide = slices.Clone(parts)
+	for i, p in wide {
+		if p != TString && t.Types[p].Size < 8 && (i == 0 || wide[i-1] != TInt) {
+			wide[i] = TInt
+			break
+		}
+	}
+	let mut moved = slices.Clone(parts)
+	let to = if at == 0 { 1 } else { 0 }
+	moved[at] = moved[to]
+	moved[to] = TString
+	let a = recordOf(&t, "A", parts)
+	let b = recordOf(&t, "B", parts)
+	let w = recordOf(&t, "W", wide)
+	let m = recordOf(&t, "M", moved)
+	bindErrs(t, a, b, b, true).Len() == 0 && bindErrs(t, a, a, a, false).Len() == 0 && names(bindErrs(t, a, w, a, true), "argument 0 (local 0)") && names(bindErrs(t, a, m, a, true), "argument 0 (local 0)") && names(bindErrs(t, a, a, w, true), "result of g") && names(bindErrs(t, a, b, b, false), "argument 0 (local 0)")
+}
+
+func recordOf(t mut Table, name string, ps []int) int {
+	let mut fs = []Field{}
+	for i, p in ps {
+		fs = fs.Append(Field{Name: "f\(i)", T: p, Off: 0})
+	}
+	Intern(t, Type{..scalar(KRecord, name, 0, 1), Fields: fs, Key: "p." + name})
+}
+
+// bindErrs is what Verify says of main(x arg) calling g(y mut a) a into a
+// local of type res, in SSA, with g shared by layout when by.
+func bindErrs(t Table, a int, arg int, res int, by bool) []string {
+	let g = Func{..NewFunc("g", 1, []int{a}, a, []int{}, []Ins{plain(ORet, -1, 0)}, 0), MutArgs: []bool{true}, ByLayout: by}
+	let main = NewFunc("main", 1, []int{arg, res, TInt}, TInt, []int{}, []Ins{Ins{..plain(OCall, 1, 0), Xs: []int{0}}, Ins{..plain(OConst, 2, -1), K: 0}, plain(ORet, -1, 2)}, 0)
+	let p = Program{Types: t, Funcs: []Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let q = ProgramToSSA(p)
+	if q.Funcs[0].ByLayout != by {
+		return []string{"ToSSA dropped ByLayout"}
+	}
+	Verify(q, 1)
+}
+
+func names(es []string, what string) bool { slices.Any(es, func(e string) bool { strings.Contains(e, what) }) }
 
 func tyOf(f Func, l int) int { if l >= 0 && l < f.Locals.Len() { f.Locals[l] } else { -1 } }
 

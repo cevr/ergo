@@ -325,7 +325,7 @@ func drain(pb mut Pb) fails Refused {
 		let w = pb.pending[pb.pending.Len()-1]
 		pb.pending = pb.pending[0 : pb.pending.Len()-1]
 		let f = try Func(pb, w.pkg, w.fn, w.targs)
-		pb.funcs[w.at] = f
+		pb.funcs[w.at] = mir.Func{..f, ByLayout: pb.funcs[w.at].ByLayout} // touched for NB2-SPIKE
 	}
 }
 
@@ -371,7 +371,8 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	case option.None:
 	}
 	let at = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
+	// touched for NB2-SPIKE: instanceKey keys by layout exactly when there are type arguments; its body reads its signature up to layout.
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
 	if pb.follow {

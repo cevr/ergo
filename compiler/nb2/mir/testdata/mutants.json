@@ -192,6 +192,55 @@
       "killers": [
         "compiler/nb2/mir:law:SealedGroupsLayOut"
       ]
+    },
+    {
+      "name": "mir-verify-call-compares-nothing",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "passes",
+      "from": "a == q || g.ByLayout && SameLayout(t, a, q)",
+      "to": "true",
+      "rule": "Verify refuses a call whose argument, result or returned mut argument has another type than the callee's slot (another layout, when the callee is shared by layout).",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
+    },
+    {
+      "name": "mir-verify-call-layout-everywhere",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "passes",
+      "from": "a == q || g.ByLayout && SameLayout(t, a, q)",
+      "to": "a == q || SameLayout(t, a, q)",
+      "rule": "Only a body shared by layout (Func.ByLayout) reads its signature up to layout; any other call binds by type id.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
+    },
+    {
+      "name": "mir-layoutkey-ignores-int-size",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"i\\(ty.Size)\"",
+      "to": "return \"i\"",
+      "rule": "A layout key names an integer's size, so a shared body is never called with a field of another width.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout",
+        "compiler/nb2/mir:law:LayoutKeysShareNewtypes"
+      ]
+    },
+    {
+      "name": "mir-ssa-drops-bylayout",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "toSSA",
+      "from": "SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}",
+      "to": "SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs, ByLayout: false}",
+      "rule": "ToSSA keeps Func.ByLayout.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
     }
   ]
 }
