@@ -156,6 +156,7 @@ github.com/cevr/ergo/runtime/v1.UTF8RuneText	slices.TextPrimitivesAgree	runetext
 github.com/cevr/ergo/runtime/v1.CivilText	slices.TextPrimitivesAgree	text
 github.com/cevr/ergo/runtime/v1.SlicesClone	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesConcat	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.SlicesReverse	slices.ReverseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.SlicesRepeat	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesTake	slices.CopyBodiesAgree
 slices.Clone	slices.CopyBodiesAgree

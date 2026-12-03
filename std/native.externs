@@ -143,6 +143,7 @@ github.com/cevr/ergo/runtime/v1.SlicesTake	slices	takeAtBody
 slices.Clone	slices	cloneBody
 github.com/cevr/ergo/runtime/v1.MapsClone	slices	mapCloneBody
 maps.Clone	slices	mapCloneBody
+github.com/cevr/ergo/runtime/v1.SlicesReverse	slices	reverseBody
 github.com/cevr/ergo/runtime/v1.StringsHint	strings	hintBody
 github.com/cevr/ergo/runtime/v1.StringsBorrow	strings	borrowBody
 github.com/cevr/ergo/runtime/v1.StringsGive	strings	giveBody
