@@ -526,7 +526,7 @@ func largestFuncs(obj []byte, p mir.Program) []FuncSize {
 		}
 		let mut relocs = 0
 		for ri, off in d.RelocOffs {
-			if int(d.RelocSecIdx[ri]) == sec+1 || true {
+			if int(d.RelocSecIdx[ri]) == sec {
 				if int(off) >= int(d.SymValues[si]) && int(off) < int(d.SymValues[si])+size {
 					relocs = relocs + 1
 				}

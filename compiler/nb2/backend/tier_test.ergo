@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
 import compiler/nb2/mir
+import compiler/objfmt
 import compiler/syntax
 import option
 import strings
@@ -151,4 +152,27 @@ test PackageClosureCountsOnlyFuncs {
 		let (build, _) = SelfScorePair(externProgram(k), "", ParseClosure("pkg\tp\tcompiler\t1\n"))
 		assert build.Total == 1
 	}
+}
+
+// LargestCountsOwnSectionRelocs: a function's relocs column counts the
+// relocations in its own text section within its bytes, never another
+// section's at the same offsets (one call in f's text; one 8-byte address
+// at the same offset of the data section).
+test LargestCountsOwnSectionRelocs {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let target = o.EnsureUndefSym("ergo_target")
+	let code = []byte{byte(0xE8), byte(0), byte(0), byte(0), byte(0), byte(0xC3), byte(0x90), byte(0x90), byte(0x90), byte(0x90)}
+	let off = o.AppendText(code)
+	let _ = o.AddSym(objfmt.SymSpec{Name: "nb2.0.f", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(off), Size: uint64(code.Len())})
+	o.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + 1, Kind: objfmt.RelocCall, Sym: target, Addend: 0})
+	let doff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	o.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: doff + 1, Kind: objfmt.RelocAbs64, Sym: target, Addend: 0})
+	let obj = objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError:
+		assert false
+		[]byte{}
+	}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let l = largestFuncs(obj, p)
+	assert l.Len() == 2 && l[0].Name == "nb2.0.f" && l[0].Relocs == 1
 }

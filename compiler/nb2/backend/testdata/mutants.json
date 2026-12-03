@@ -330,6 +330,16 @@
       "to": "\tlet prog = mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: base.Funcs.Len()}\n",
       "rule": "The per-function counted pass runs rc.Insert before the counted emitter, so a function the uncounted emitter takes and the counted one refuses is a refusal row.",
       "killers": ["compiler/nb2/backend:CountedPassRefusesWhatUncountedTakes"]
+    },
+    {
+      "name": "nb2-backend-largest-relocs-any-section",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "largestFuncs",
+      "from": "\t\t\tif int(d.RelocSecIdx[ri]) == sec {\n",
+      "to": "\t\t\tif int(d.RelocSecIdx[ri]) == sec || true {\n",
+      "rule": "The largest-functions table's relocs column counts only the relocations in the function's own text section, never another section's at the same offsets.",
+      "killers": ["compiler/nb2/backend:LargestCountsOwnSectionRelocs"]
     }
   ]
 }
