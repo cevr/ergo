@@ -272,7 +272,9 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 
 // directedNames is the names of the top-level types and functions of
 // parsed whose doc writes ergo:alias, and the functions whose doc writes
-// ergo:builtin.
+// ergo:builtin, but for "ergo:builtin intbits": that function is the
+// package's own for the Go checker too, its directive a fact of its calls
+// (std/bits).
 func directedNames(parsed []syntax.Parsed) []string {
 	let mut out = []string{}
 	for p in parsed {
@@ -288,7 +290,8 @@ func directedNames(parsed []syntax.Parsed) []string {
 						out = out.Append(types.NameText(p, td.Name))
 					}
 				case syntax.FuncDecl as fd:
-					if syntax.HasAliasDirective(p, fd.Doc) || expr.DirectiveBuiltin(p, fd.Doc) != "" {
+					let b = expr.DirectiveBuiltin(p, fd.Doc)
+					if syntax.HasAliasDirective(p, fd.Doc) || b != "" && b != "intbits" {
 						out = out.Append("func " + types.NameText(p, fd.Name))
 					}
 				case _:
