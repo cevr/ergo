@@ -1,3 +1,4 @@
+import bits
 import io
 import log
 import option
@@ -467,7 +468,7 @@ func initialFieldsFromLog() []Field {
 }
 
 func makeSpanHandle(name string, service ServiceMeta, incoming option.Option[TraceContext], explicitGen option.Option[IDGenerator], sampled bool, start time.Time) activeHandle {
-	let seed = uint64(start.UnixSeconds()) ^ (uint64(start.Nanosecond()) << uint64(17)) ^ uint64(0x517cc1b727220a95)
+	let seed = bits.Unsigned64(start.UnixSeconds()) ^ (uint64(start.Nanosecond()) << uint64(17)) ^ uint64(0x517cc1b727220a95)
 	let gen = match explicitGen {
 	case option.Some[IDGenerator] as g:
 		g.Value
