@@ -148,8 +148,13 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let key = path + "." + name + argKey(pb, args)
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.
-		if isHandleType(path+"."+name) && args.Len() == 1 {
-			return mir.Handle(&pb.tab, path+"."+name, args[0])
+		let dep0 = try pkgIndex(pb, path)
+		if args.Len() == 1 {
+			match try handleOf(pb, dep0, name, args[0]) {
+			case option.Some as h:
+				return h.Value
+			case option.None:
+			}
 		}
 		if path+"."+name == "prelude.Task" && args.Len() == 2 {
 			return taskType(pb, args[0], args[1])
@@ -244,11 +249,6 @@ func sliceOfArray(pb mut Pb, t int) int {
 	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
 }
 
-// isHandleType is whether the extern go type q (path.Name) lowers as a
-// mir handle: the runtime types of NB2-EXTERN whose operations nb2 maps
-// to runtime symbols (handles.ergo).
-func isHandleType(q string) bool { q == "sync.Ref" || q == "config.Redacted" || q == "queue.Queue" || q == "queue.OpenQueue" || q == "tasks.Set" }
-
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when
 // name is no newtype there. A grown store is kept as newtypeIn keeps it.
@@ -269,11 +269,50 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 	u
 }
 
+// typeTarget is the Go target of the extern go type name of package at,
+// "" when it is no extern type.
+func typeTarget(pb mut Pb, at int, name string) string fails Refused {
+	let key = pb.paths[at] + "." + name
+	match pb.targets.Get(key) {
+	case option.Some as t:
+		return t.Value
+	case option.None:
+	}
+	let d = try typedAt(pb, at)
+	let mut out = ""
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) == name {
+						match dense.Unpack(td.Extern) {
+						case option.Some as ex:
+							let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+							out = syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+						case option.None:
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	pb.targets = pb.targets.Put(key, out)
+	out
+}
+
 // hostType refuses the type name of package at when its values are no
 // Ergo data nb2 lowers: an extern go type of methods (a host value, whose
 // methods the host gives) or a generic operation type used as a value
 // (the checker lists only non-generic ones among its records). An extern
 // type over a data spec (a record of fields, int, string) is that data.
+// A handle (handles.ergo) is decided before it is asked.
 func hostType(pb mut Pb, at int, name string) fails Refused {
 	let d = try typedAt(pb, at)
 	for p in d.K.Parsed {
@@ -348,7 +387,11 @@ func argKey(pb mut Pb, args []int) string {
 // recordOf is the record type key of fields (types of package at, its
 // parameters standing for subst), reserved first so a record that holds
 // itself through a slice ends.
-func recordOf(pb mut Pb, at int, key string, name string, fields []expr.Field, subst []int) int fails Refused {
+func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, subst []int) int fails Refused {
+	// The failure that ends the program (a t row of kind exit) is keyed
+	// "exit:" so the entry finds it with no std name (handles-from-rows.md).
+	let (kind, _) = try typeRowKind(pb, at, name)
+	let key = if kind == "exit" { "exit:" + key0 } else { key0 }
 	match try known(pb, key) {
 	case option.Some as i:
 		return i.Value
@@ -402,6 +445,7 @@ func known(pb mut Pb, key string) option.Option[int] fails Refused {
 // every type made since that holds it: they were made while it was
 // unfilled.
 func spoil(pb mut Pb, i int, r Refused) Refused {
+	mir.Abandon(&pb.tab, i)
 	let mut bad = Map[int, bool]{}
 	bad = bad.Put(i, true)
 	pb.bad = pb.bad.Put(pb.tab.Types[i].Key, r.Why)

@@ -848,6 +848,7 @@ pubsub CapacityWhere	none
 pubsub ClosedSubscriberIsSkipped	TestStdPubsubLawsRun
 pubsub EverySubscriberSeesEveryValueAfterItJoined	TestStdPubsubLawsRun
 pubsub SlowSubscriberBoundsThePublisher	TestStdPubsubLawsRun
+queue CapIsTheCapacity	none
 queue DrainReleasesLeft	TestStdLawsRun
 queue DroppingKeepsTheOldest	TestStdPubsubLawsRun
 queue EndKeepsValues	TestStdLawsRun

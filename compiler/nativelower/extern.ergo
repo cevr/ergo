@@ -16,6 +16,10 @@ import strings
 func externsUsed(file ir.File, rows []nativert.Row) []nativert.Extern fails nativeplan.NotLowered {
 	let mut table = nativert.Externs()
 	for r in rows {
+		// touched for CORE: nb2's handle rows are not this route's.
+		if nativert.IsHandleRow(r) {
+			continue
+		}
 		if r.Function != "" {
 			for f in file.Funcs {
 				let b = f.Body

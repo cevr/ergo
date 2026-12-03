@@ -9,7 +9,16 @@ func isSeqOp(op uint8) bool {
 	mir.Family(op) == mir.FRc || (mir.Family(op) == mir.FSeq && op >= mir.OMapLit)
 }
 
-func zeroVal(t mir.Table, ty int) V {
+func zeroVal(t mir.Table, ty int) V { zeroIn(t, ty, []int{}) }
+
+// zeroIn is zeroVal of ty made inside the types on stack: a zero that
+// reaches a type it is making stops there with unit (only a type whose
+// zero holds itself, refused where a program makes one, gets there).
+func zeroIn(t mir.Table, ty int, stack []int) V {
+	if slices.Contains(stack, ty) {
+		return unit()
+	}
+	let inner = stack.Append(ty)
 	let tt = t.Types[ty]
 	let k = tt.Kind
 	if k == mir.KFloat {
@@ -24,12 +33,12 @@ func zeroVal(t mir.Table, ty int) V {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []V{}
 		for f in tt.Fields {
-			xs = xs.Append(zeroVal(t, f.T))
+			xs = xs.Append(zeroIn(t, f.T, inner))
 		}
 		return V{..unit(), Xs: xs}
 	}
 	if k == mir.KUnion && tt.Variants.Len() > 0 {
-		return V{..unit(), N: 0, Xs: []V{zeroVal(t, tt.Variants[0])}}
+		return V{..unit(), N: 0, Xs: []V{zeroIn(t, tt.Variants[0], inner)}}
 	}
 	IntV(0)
 }
@@ -242,6 +251,47 @@ let rcKindQueue = uint8(8)
 let rcKindSet = uint8(9)
 let rcKindTask = uint8(10)
 
+// rcKindBox is a box: a boxed field's or variant's cell (mir.Boxed), its
+// one element the held value of elemTy. Cell 0 is the empty box: it holds
+// the zero of its type.
+let rcKindBox = uint8(11)
+
+// allocBox is a new box holding v (moved in).
+func allocBox(h mut rcHeap, elemTy int, v rv) rv {
+	rv{..rvZero(), cell: allocCell(h, rcCell{kind: rcKindBox, str: "", elems: []rv{v}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})}
+}
+
+// boxIf is v boxed when boxed, else v.
+func boxIf(h mut rcHeap, boxed bool, elemTy int, v rv) rv { if boxed { allocBox(h, elemTy, v) } else { v } }
+
+// boxHeld is the value box b holds, borrowed: the zero of elemTy for the
+// empty box.
+func boxHeld(h mut rcHeap, elemTy int, b rv, ctx string) rv {
+	if b.cell == 0 || !checkCellLive(h, b.cell, "box:"+ctx) {
+		return zeroRV(h.p.Types, elemTy)
+	}
+	h.cells[b.cell].elems[0]
+}
+
+// setPart is a record part old replaced by v (moved in): a plain part
+// drops old; a boxed one writes through its cell when the cell is unique
+// (dropping the value it held) and otherwise gives old back and boxes v
+// in a new cell, so a box shared by two values never changes.
+func setPart(h mut rcHeap, boxed bool, ty int, old rv, v rv, ctx string) rv {
+	if !boxed {
+		dropVal(h, ty, old, ctx)
+		return v
+	}
+	if old.cell != 0 && isUniqueCell(*h, old.cell) {
+		dropVal(h, ty, h.cells[old.cell].elems[0], ctx)
+		h.cells[old.cell] = rcCell{..h.cells[old.cell], elems: []rv{v}}
+		h.inPlace = h.inPlace + 1
+		return old
+	}
+	dropCell(h, old.cell, ctx)
+	allocBox(h, ty, v)
+}
+
 type rv {
 	n    int,
 	f    float64,
@@ -405,14 +455,22 @@ func checkValLive(h mut rcHeap, ty int, v rv, ctx string) {
 	if k == mir.KRecord || k == mir.KTuple {
 		for i, fld in tt.Fields {
 			if i < v.xs.Len() {
-				checkValLive(h, fld.T, v.xs[i], ctx)
+				if mir.Boxed(h.p.Types, ty, i) {
+					let _ = checkCellLive(h, v.xs[i].cell, ctx)
+				} else {
+					checkValLive(h, fld.T, v.xs[i], ctx)
+				}
 			}
 		}
 		return
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
-			checkValLive(h, tt.Variants[v.n], v.xs[0], ctx)
+			if mir.VariantBoxed(h.p.Types, ty, v.n) {
+				let _ = checkCellLive(h, v.xs[0].cell, ctx)
+			} else {
+				checkValLive(h, tt.Variants[v.n], v.xs[0], ctx)
+			}
 		}
 	}
 }
@@ -444,14 +502,22 @@ func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
 	if k == mir.KRecord || k == mir.KTuple {
 		for i, fld in tt.Fields {
 			if i < v.xs.Len() {
-				let _ = dupVal(h, fld.T, v.xs[i], ctx)
+				if mir.Boxed(h.p.Types, ty, i) {
+					dupCell(h, v.xs[i].cell, ctx)
+				} else {
+					let _ = dupVal(h, fld.T, v.xs[i], ctx)
+				}
 			}
 		}
 		return v
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
-			let _ = dupVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			if mir.VariantBoxed(h.p.Types, ty, v.n) {
+				dupCell(h, v.xs[0].cell, ctx)
+			} else {
+				let _ = dupVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			}
 		}
 	}
 	v
@@ -478,7 +544,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 	}
 	h.cells[id] = rcCell{..c, rc: 0, freed: true}
 	h.live = h.live - 1
-	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue || c.kind == rcKindBox {
 		for e in c.elems {
 			dropVal(h, c.elemTy, e, ctx)
 		}
@@ -512,14 +578,22 @@ func dropVal(h mut rcHeap, ty int, v rv, ctx string) {
 	if k == mir.KRecord || k == mir.KTuple {
 		for i, fld in tt.Fields {
 			if i < v.xs.Len() {
-				dropVal(h, fld.T, v.xs[i], ctx)
+				if mir.Boxed(h.p.Types, ty, i) {
+					dropCell(h, v.xs[i].cell, ctx)
+				} else {
+					dropVal(h, fld.T, v.xs[i], ctx)
+				}
 			}
 		}
 		return
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
-			dropVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			if mir.VariantBoxed(h.p.Types, ty, v.n) {
+				dropCell(h, v.xs[0].cell, ctx)
+			} else {
+				dropVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			}
 		}
 	}
 }
@@ -536,7 +610,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 		return
 	}
 	h.cells[id] = rcCell{..c, shared: true}
-	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue {
+	if c.kind == rcKindSlice || c.kind == rcKindRef || c.kind == rcKindRefPoisoned || c.kind == rcKindQueue || c.kind == rcKindBox {
 		for e in c.elems {
 			shareVal(h, c.elemTy, e, ctx)
 		}
@@ -570,14 +644,22 @@ func shareVal(h mut rcHeap, ty int, v rv, ctx string) {
 	if k == mir.KRecord || k == mir.KTuple {
 		for i, fld in tt.Fields {
 			if i < v.xs.Len() {
-				shareVal(h, fld.T, v.xs[i], ctx)
+				if mir.Boxed(h.p.Types, ty, i) {
+					shareCell(h, v.xs[i].cell, ctx)
+				} else {
+					shareVal(h, fld.T, v.xs[i], ctx)
+				}
 			}
 		}
 		return
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
-			shareVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			if mir.VariantBoxed(h.p.Types, ty, v.n) {
+				shareCell(h, v.xs[0].cell, ctx)
+			} else {
+				shareVal(h, tt.Variants[v.n], v.xs[0], ctx)
+			}
 		}
 	}
 }
@@ -595,13 +677,13 @@ func zeroRV(t mir.Table, ty int) rv {
 	let k = tt.Kind
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []rv{}
-		for f in tt.Fields {
-			xs = xs.Append(zeroRV(t, f.T))
+		for i, f in tt.Fields {
+			xs = xs.Append(if mir.Boxed(t, ty, i) { rvZero() } else { zeroRV(t, f.T) })
 		}
 		return rv{..rvZero(), xs: xs}
 	}
 	if k == mir.KUnion && tt.Variants.Len() > 0 {
-		return rv{..rvZero(), n: 0, xs: []rv{zeroRV(t, tt.Variants[0])}}
+		return rv{..rvZero(), n: 0, xs: []rv{if mir.VariantBoxed(t, ty, 0) { rvZero() } else { zeroRV(t, tt.Variants[0]) }}}
 	}
 	rvZero()
 }
@@ -627,7 +709,8 @@ func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		for i, fld in tt.Fields {
-			if !deepEqRC(h, fld.T, a.xs[i], b.xs[i]) {
+			let bx = mir.Boxed(h.p.Types, ty, i)
+			if !deepEqRC(h, fld.T, if bx { boxHeld(h, fld.T, a.xs[i], "eq") } else { a.xs[i] }, if bx { boxHeld(h, fld.T, b.xs[i], "eq") } else { b.xs[i] }) {
 				return false
 			}
 		}
@@ -640,7 +723,11 @@ func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
 		if a.xs.Len() == 0 && b.xs.Len() == 0 {
 			return true
 		}
-		return deepEqRC(h, tt.Variants[a.n], a.xs[0], b.xs[0])
+		let vt = tt.Variants[a.n]
+		if mir.VariantBoxed(h.p.Types, ty, a.n) {
+			return deepEqRC(h, vt, boxHeld(h, vt, a.xs[0], "eq"), boxHeld(h, vt, b.xs[0], "eq"))
+		}
+		return deepEqRC(h, vt, a.xs[0], b.xs[0])
 	}
 	if k == mir.KSlice {
 		if a.slen != b.slen {
@@ -685,12 +772,13 @@ func toRV(h mut rcHeap, ty int, v V) rv {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []rv{}
 		for i, fld in tt.Fields {
-			xs = xs.Append(if i < v.Xs.Len() { toRV(h, fld.T, v.Xs[i]) } else { zeroRV(h.p.Types, fld.T) })
+			let part = if i < v.Xs.Len() { toRV(h, fld.T, v.Xs[i]) } else { zeroRV(h.p.Types, fld.T) }
+			xs = xs.Append(if mir.Boxed(h.p.Types, ty, i) { allocBox(h, fld.T, part) } else { part })
 		}
 		return rv{..rvZero(), xs: xs}
 	}
 	if k == mir.KUnion {
-		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { toRV(h, tt.Variants[v.N], v.Xs[0]) } else { rvZero() }
+		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, mir.VariantBoxed(h.p.Types, ty, v.N), tt.Variants[v.N], toRV(h, tt.Variants[v.N], v.Xs[0])) } else { rvZero() }
 		return rv{..rvZero(), n: v.N, xs: []rv{pay}}
 	}
 	rvInt(v.N)
@@ -736,13 +824,14 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut out = []V{}
 		for i, fld in tt.Fields {
-			out = out.Append(if i < v.xs.Len() { fromRV(h, fld.T, v.xs[i]) } else { zeroVal(h.p.Types, fld.T) })
+			out = out.Append(if i < v.xs.Len() { fromRV(h, fld.T, if mir.Boxed(h.p.Types, ty, i) { boxHeld(h, fld.T, v.xs[i], "fromRV") } else { v.xs[i] }) } else { zeroVal(h.p.Types, fld.T) })
 		}
 		return V{..unit(), Xs: out}
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
-			return V{..unit(), N: v.n, Xs: []V{fromRV(h, tt.Variants[v.n], v.xs[0])}}
+			let vt = tt.Variants[v.n]
+			return V{..unit(), N: v.n, Xs: []V{fromRV(h, vt, if mir.VariantBoxed(h.p.Types, ty, v.n) { boxHeld(h, vt, v.xs[0], "fromRV") } else { v.xs[0] })}}
 		}
 		return V{..unit(), N: v.n, Xs: []V{}}
 	}
@@ -1625,7 +1714,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 						}
 					}
 				}
-				xs = xs.Append(ls[x])
+				xs = xs.Append(boxIf(h, mir.Boxed(tab, f.Locals[ins.D], xs.Len()), f.Locals[x], ls[x]))
 			}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1640,7 +1729,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "field-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			let fv = dupVal(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx)
+			let held = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx) } else { ls[ins.A].xs[ins.B] }
+			let fv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1679,9 +1769,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if r.xs.Len() == 0 {
 					r = zeroRV(tab, f.Locals[ins.C])
 				}
-				dropVal(h, fty, r.xs[ins.B], ctx)
 				let mut fxs = slices.Clone(r.xs)
-				fxs[ins.B] = ls[ins.A]
+				fxs[ins.B] = setPart(h, mir.Boxed(tab, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -1707,9 +1796,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
 			let r = ls[ins.D]
-			dropVal(h, fty, r.xs[ins.B], ctx)
 			let mut fxs = slices.Clone(r.xs)
-			fxs[ins.B] = ls[ins.A]
+			fxs[ins.B] = setPart(h, mir.Boxed(tab, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
 			ls[ins.D] = rv{..r, xs: fxs}
 			continue
 		}
@@ -1725,7 +1813,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 				}
 			}
-			let pay = ls[ins.A]
+			let pay = boxIf(h, mir.VariantBoxed(tab, f.Locals[ins.D], ins.B), f.Locals[ins.A], ls[ins.A])
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1746,7 +1834,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "payload-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			let pv = dupVal(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx)
+			let held = if mir.VariantBoxed(tab, f.Locals[ins.A], ls[ins.A].n) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx) } else { ls[ins.A].xs[0] }
+			let pv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
