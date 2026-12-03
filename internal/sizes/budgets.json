@@ -19,7 +19,8 @@
         "^math/rand",
         "^crypto/",
         "^hash/crc32\\.",
-        "^encoding/base64\\."
+        "^encoding/base64\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "packages": [
         "context",
@@ -180,7 +181,8 @@
         "^math/rand",
         "^crypto/",
         "^hash/crc32\\.",
-        "^encoding/base64\\."
+        "^encoding/base64\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "packages": [
         "context",
@@ -344,7 +346,8 @@
         "^encoding/base64\\.",
         "^strings\\.ToUpper$",
         "^github\\.com/cevr/ergo/runtime/v1/csv\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/digest\\."
+        "^github\\.com/cevr/ergo/runtime/v1/digest\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "packages": [
         "context",
@@ -505,7 +508,8 @@
         "^hash/crc32\\.",
         "^encoding/base64\\.",
         "^math/rand",
-        "^bufio\\."
+        "^bufio\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "base": {
         "ergoOnly": 301405,
@@ -645,7 +649,8 @@
         "^os/exec\\.",
         "^crypto/",
         "^hash/crc32\\.",
-        "^encoding/base64\\."
+        "^encoding/base64\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "base": {
         "ergoOnly": 979670,
@@ -795,7 +800,8 @@
         "^encoding/base64\\.",
         "^math/rand",
         "^github\\.com/cevr/ergo/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
-        "^main\\.init\\.[1-9]"
+        "^main\\.init\\.[1-9]",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "base": {
         "ergoOnly": 635690,
@@ -940,7 +946,8 @@
         "^crypto/",
         "^hash/crc32\\.",
         "^encoding/base64\\.",
-        "^math/rand"
+        "^math/rand",
+        "^github\\.com/cevr/ergo/runtime/v1/process\\."
       ],
       "base": {
         "ergoOnly": 1304670,
