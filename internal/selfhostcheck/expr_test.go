@@ -145,11 +145,17 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 	kindNames := syntaxKindNames(t)
 	calls := [2]int{}
 	// excused counts the type arguments excuseResultRows excused.
-	excused := 0
+	excused, excusedTypes := 0, 0
 	values := 0
 	excluded := map[string]int{}
 	for i, fo := range folders {
-		got := dropChargedTypes(gotTypes[i])
+		ic, n, rows, odd := excuseResultRows(fo.wantCalls, gotCalls[i])
+		excused += n
+		for _, l := range odd {
+			t.Errorf("%s: %s: a row bound from the expected result where the Go checker has no empty row", rel(fo.dir), l)
+		}
+		got, n := excuseResultTypes(fo.want, dropChargedTypes(gotTypes[i]), rows)
+		excusedTypes += n
 		if d := subsetDiff(fo.want, got, 3); d != "" {
 			t.Errorf("%s: expression types differ (go -, ergo +):\n%s", rel(fo.dir), d)
 		}
@@ -203,11 +209,6 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		if len(gotFlow[i]) > 0 {
 			t.Errorf("%s: the Go checker accepts the package, the Ergo side reports %d ownership flow errors: %s", rel(fo.dir), len(gotFlow[i]), strings.Join(gotFlow[i][:min(3, len(gotFlow[i]))], "; "))
 		}
-		ic, n, odd := excuseResultRows(fo.wantCalls, gotCalls[i])
-		excused += n
-		for _, l := range odd {
-			t.Errorf("%s: %s: a row bound from the expected result where the Go checker has no empty row", rel(fo.dir), l)
-		}
 		if d := subsetDiff(fo.wantCalls, ic, 2); d != "" {
 			t.Errorf("%s: inferred type arguments differ (go -, ergo +):\n%s", rel(fo.dir), d)
 		}
@@ -249,7 +250,7 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		byExcluded = append(byExcluded, fmt.Sprintf("%7d %s", n, c))
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(byExcluded)))
-	t.Logf("%d row arguments bound from the expected result, where Go has the empty row (types.md, Generics 6)", excused)
+	t.Logf("%d row arguments bound from the expected result, where Go has the empty row (types.md, Generics 6), and %d expression types that name them", excused, excusedTypes)
 	t.Logf("typed %d of %d expressions in %d folders; inferred %d of %d generic calls; %d package lets and value ifs, matches and catches, %d excluded:\n%s\n%s", all[0], all[1], len(folders), calls[0], calls[1], values, total, strings.Join(byExcluded, "\n"), strings.Join(lines, "\n"))
 	if all[0] == 0 || calls[0] == 0 {
 		t.Fatal("the Ergo side typed no expression or inferred no call")
@@ -392,8 +393,10 @@ func keyOf(l string, n int) string {
 // the empty row: the one difference from Go named for it (the direct
 // backend's "Differs from Go on purpose"). It returns the count excused
 // and every line whose marked argument meets anything else, which is no
-// excuse; an unmarked argument is compared as before.
-func excuseResultRows(want, got []string) ([]string, int, []string) {
+// excuse; an unmarked argument is compared as before. rows holds each
+// excused call's bound rows by its key (file and position).
+func excuseResultRows(want, got []string) ([]string, int, map[string][]string, []string) {
+	rows := map[string][]string{}
 	byKey := map[string]string{}
 	for _, l := range want {
 		byKey[keyOf(l, 2)] = l
@@ -422,6 +425,7 @@ func excuseResultRows(want, got []string) ([]string, int, []string) {
 				fine = false
 				continue
 			}
+			rows[key] = append(rows[key], strings.TrimPrefix(ga[j], "^"))
 			ga[j] = wa[j]
 			excused++
 		}
@@ -431,7 +435,40 @@ func excuseResultRows(want, got []string) ([]string, int, []string) {
 		}
 		out = append(out, key+" "+strings.Join(ga, " ; "))
 	}
-	return out, excused, odd
+	return out, excused, rows, odd
+}
+
+// excuseResultTypes is got with each expression type at an excused call
+// (its callee and the call, which start at the call's position) replaced
+// by the Go checker's where that is the Ergo text with each bound row
+// argument left out ("tasks.Set[E]" is Go's "tasks.Set"); any other
+// difference there is compared as before. It returns the count excused.
+func excuseResultTypes(want, got []string, rows map[string][]string) ([]string, int) {
+	if len(rows) == 0 {
+		return got, 0
+	}
+	byKey := map[string]string{}
+	for _, l := range want {
+		byKey[keyOf(l, 3)] = l
+	}
+	out := make([]string, len(got))
+	n := 0
+	for i, l := range got {
+		out[i] = l
+		rs, ok := rows[keyOf(l, 2)]
+		if !ok {
+			continue
+		}
+		stripped := l
+		for _, r := range rs {
+			stripped = strings.ReplaceAll(stripped, "["+r+"]", "")
+		}
+		if w, ok := byKey[keyOf(l, 3)]; ok && w != l && w == stripped {
+			out[i] = w
+			n++
+		}
+	}
+	return out, n
 }
 
 func subsetDiff(want, got []string, n int) string {
