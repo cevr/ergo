@@ -15,7 +15,7 @@
 # Needs Linux, perf events (kernel.perf_event_paranoid 2 or lower) and a
 # systemd user session.
 set -u
-repo=$(git rev-parse --show-toplevel) || exit 2
+repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 2
 cd "$repo" || exit 2
 rounds=${1:-5}
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/b64count.XXXXXX") || exit 2
