@@ -149,9 +149,6 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.
 		let dep0 = try pkgIndex(pb, path)
-		if path+"."+name == "tasks.Set" && args.Len() == 1 {
-			return mir.Handle(&pb.tab, "tasks.Set", args[0])
-		}
 		if args.Len() == 1 {
 			match try handleOf(pb, dep0, name, args[0]) {
 			case option.Some as h:

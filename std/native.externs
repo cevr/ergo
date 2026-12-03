@@ -203,6 +203,7 @@ github.com/cevr/ergo/runtime/v1/redacted.Redacted	t	secret
 github.com/cevr/ergo/runtime/v1.Queue	t	queue
 github.com/cevr/ergo/runtime/v1.OpenQueue	t	openqueue
 github.com/cevr/ergo/runtime/v1.Exit	t	exit
+github.com/cevr/ergo/runtime/v1.Set	t	taskset
 github.com/cevr/ergo/runtime/v1.NewRef	c	ergo_ref_new	desc,T	h
 github.com/cevr/ergo/runtime/v1.RefModify	c	ergo_ref_modify	h,func	R
 github.com/cevr/ergo/runtime/v1.Ref.Get	c	ergo_ref_get	h	T
