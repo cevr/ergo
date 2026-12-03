@@ -99,6 +99,28 @@
       "killers": [
         "internal/sizes:TestBudgetRaiseNamesItsBytes"
       ]
+    },
+    {
+      "name": "unused-csv-fact-retired-path",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/budgets.json",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1/csv\\\\.\",",
+      "to": "\"^ergo\\\\.local/prototype/runtime/v1/csv\\\\.\",",
+      "rule": "A forbid pattern names this module's path (go.mod), not a retired one that matches nothing: here the unused fixture's csv fact.",
+      "killers": [
+        "internal/sizes:TestForbidPatternsNameThisModule"
+      ]
+    },
+    {
+      "name": "deploys-registry-fact-retired-path",
+      "origin": "wf10 HELLO-SIZE",
+      "file": "internal/sizes/budgets.json",
+      "from": "\"^github\\\\.com/cevr/ergo/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\"\n",
+      "to": "\"^ergo\\\\.local/prototype/runtime/v1\\\\.(RegisterMachine|RegisteredGraph)\\\\[\",\n        \"^main\\\\.init\\\\.[1-9]\"\n",
+      "rule": "A forbid pattern names this module's path (go.mod), not a retired one that matches nothing: here the deploys fixture's registry fact.",
+      "killers": [
+        "internal/sizes:TestForbidPatternsNameThisModule"
+      ]
     }
   ]
 }

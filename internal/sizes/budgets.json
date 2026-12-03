@@ -343,8 +343,8 @@
         "^hash/crc32\\.",
         "^encoding/base64\\.",
         "^strings\\.ToUpper$",
-        "^ergo\\.local/prototype/runtime/v1/csv\\.",
-        "^ergo\\.local/prototype/runtime/v1/digest\\."
+        "^github\\.com/cevr/ergo/runtime/v1/csv\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/digest\\."
       ],
       "packages": [
         "context",
