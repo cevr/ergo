@@ -2,7 +2,7 @@
 // lowered to mir (compiler/nb2/fromcheck) and run by mir's interpreter
 // (compiler/nb2/interp).
 //
-//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
+//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-manifest | -shard I/K]
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
@@ -16,7 +16,10 @@
 // executable: it copies on every write and frees nothing; removed with the
 // tier), each or its .why (its refusal), and a line "NAME KIND SEED RESULT" of DIR/manifest.txt; and the Go
 // route's module DIR/goroute, one package per program and a main that runs
-// the one its argument names (nb2agree.sh builds and compares it). build
+// the one its argument names (nb2agree.sh builds and compares it).
+// -manifest writes only manifest.txt and goroute, every entry, lowering
+// none; -shard I/K writes only shard I's programs and their lines in
+// DIR/manifest-I.txt (shard). build
 // writes the counted native executable of the one-file program FILE
 // (emit.Native: it frees what it allocates and writes in place a block it
 // alone holds), or OUT.why with emit's refusal. gap checks the program rooted at
@@ -56,7 +59,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -357,15 +360,23 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 	let mut srcgen = 0
 	let mut onlySrcgen = false
 	let mut onlyKind = ""
+	let mut onlyManifest = false
+	let mut at = 0
+	let mut shards = 0
 	let mut i = 0
 	for i < args.Len() {
-		if args[i] == "-only-srcgen" {
-			onlySrcgen = true
+		if args[i] == "-only-srcgen" || args[i] == "-manifest" {
+			onlySrcgen = onlySrcgen || args[i] == "-only-srcgen"
+			onlyManifest = onlyManifest || args[i] == "-manifest"
 			i = i + 1
 			continue
 		}
 		if args[i] == "-o" && i+1 < args.Len() {
 			dir = args[i+1]
+		} else if args[i] == "-shard" && i+1 < args.Len() {
+			let (si, sk) = try shardFlag(args[i+1])
+			at = si
+			shards = sk
 		} else if args[i] == "-kind" && i+1 < args.Len() {
 			onlyKind = args[i+1]
 		} else if args[i] == "-std" && i+1 < args.Len() {
@@ -396,7 +407,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		}
 		i = i + 2
 	}
-	if dir == "" {
+	if dir == "" || (onlyManifest && shards > 0) {
 		return usage()
 	}
 	let mut sgEntries = []entry{}
@@ -425,7 +436,16 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		es = kept
 	}
 	let mut manifest = strings.NewBuilder()
-	for e in es {
+	if onlyManifest {
+		// -manifest: every entry's line and the Go route's module; nothing lowered.
+		for e in es {
+			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
+		}
+		try write(dir+"/manifest.txt", manifest.String())
+		try goRoute(dir+"/goroute", es)
+		return
+	}
+	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
@@ -445,6 +465,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
+	}
+	if shards > 0 {
+		// -shard I/K: shard I's entries and DIR/manifest-I.txt; -manifest writes the rest.
+		try write(dir+"/manifest-\(at).txt", manifest.String())
+		return
 	}
 	try write(dir+"/manifest.txt", manifest.String())
 	try goRoute(dir+"/goroute", es)

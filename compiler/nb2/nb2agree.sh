@@ -9,18 +9,43 @@
 # interpreter and "native agree A refused R disagree D of N (oracle ...)",
 # naming the Go the oracle ran on; exit 1 when either disagrees, 0 otherwise (a refusal is
 # never agreement).
+# The work runs in K jobs, NB2AGREE_JOBS (default: half the CPUs this process
+# may run on, at most 8; K changes no output): nb2 corpus -manifest writes
+# OUT/corpus/manifest.txt and the Go route's module, every program; the Go
+# route builds once while K shards (nb2 corpus -shard I/K) lower, interpret and
+# compile their programs; K jobs then run shard I's programs (manifest-I.txt),
+# each program's lines and counts in OUT/res/NAME; the fold reads those in the
+# manifest's order and prints what one serial loop prints. A shard or the Go
+# route's build that does not exit 0, shards that do not split the manifest
+# exactly once, a manifest whose listed programs are not the list's, or a
+# missing or truncated result fails the run with exit 2 and a line naming it.
+# "nb2agree.sh -fold OUT" folds a finished OUT again. NB2AGREE_LIST names
+# another list, NB2AGREE_ONLY_LIST=1 leaves the generated programs out, and
+# NB2AGREE_NB2 names an nb2 already built (the fold's tests:
+# compiler/nb2/cmd/nb2/testdata/agreefold.sh).
 # Run from the repository root.
 set -e
-out=${1:?usage: nb2agree.sh OUT}
+fold_only=
+if [ "$1" = -fold ]; then
+	fold_only=1
+	shift
+fi
+out=${1:?usage: nb2agree.sh [-fold] OUT}
 root=$(pwd)
+case $out in /*) ;; *) out=$root/$out ;; esac
+c=$out/corpus
+die() {
+	printf 'nb2agree: %s\n' "$*" >&2
+	exit 2
+}
 mkdir -p "$out"
-(cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
 # The corpus's own programs: compiler/nb2/testdata/agree-programs.txt, one
 # NAME=PATH per line (# starts a comment); a missing file or a repeated
 # name fails the run.
-list="$root/compiler/nb2/testdata/agree-programs.txt"
+list=${NB2AGREE_LIST:-$root/compiler/nb2/testdata/agree-programs.txt}
 set --
 seen=" "
+: >"$out/list.txt"
 while read -r spec; do
 	case "$spec" in '' | '#'*) continue ;; esac
 	name=${spec%%=*}
@@ -35,20 +60,31 @@ while read -r spec; do
 		;;
 	esac
 	seen="$seen$name "
+	printf '%s\n' "$name" >>"$out/list.txt"
 	set -- "$@" -pkg "$name=$path"
 done <"$list"
-"$out/nb2" corpus -o "$out/corpus" -std "$root/std" "$@"
-"$root/bin/ergo" build -o "$out/goroute.bin" "$out/corpus/goroute"
+[ "${NB2AGREE_ONLY_LIST:-}" != 1 ] || set -- "$@" -kind pkg
+if [ -n "$fold_only" ]; then
+	jobs=$(cat "$out/jobs") || die "$out/jobs: no job count"
+else
+	jobs=${NB2AGREE_JOBS:-}
+	if [ -z "$jobs" ]; then
+		jobs=$(($(nproc) / 2))
+		[ "$jobs" -ge 1 ] || jobs=1
+		[ "$jobs" -le 8 ] || jobs=8
+	fi
+fi
+case $jobs in '' | *[!0-9]* | 0*) die "NB2AGREE_JOBS=$jobs: not a count from 1" ;; esac
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
 observation() {
 	first=$(head -n 1 "$4")
 	stdout=$(cat "$3")
 	if [ "$1" = main ]; then
-		echo "exit $2 $first|$stdout"
+		printf '%s\n' "exit $2 $first|$stdout"
 	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
-		echo "defect"
+		printf '%s\n' "defect"
 	else
-		echo "value $stdout"
+		printf '%s\n' "value $stdout"
 	fi
 }
 # Two lists name programs whose disagreement is known, one line each, "NAME
@@ -60,90 +96,181 @@ observation() {
 listed() {
 	sed -n "s/^$2 //p" "$root/compiler/nb2/testdata/$1" | head -n 1
 }
+# judge NAME RESULT DIR: one program on the three routes, DIR its scratch;
+# prints its lines, then "= " and its fourteen counts (the fold's order).
+judge() {
+	name=$1 result=$2 d=$3
+	agree=0; refused=0; disagree=0
+	nagree=0; nrefused=0; ndisagree=0
+	rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
+	owrong=0; kfound=0; stale=0
+	ow=$(listed oracle-wrong.txt "$name")
+	kf=$(listed known-found.txt "$name")
+	set +e
+	"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
+	status=$?
+	set -e
+	goobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
+	nb=$(cat "$c/$name.nb2")
+	case "$nb" in
+	refused*) refused=1; printf '%s\n' "REFUSED $name: $nb" ;;
+	*)
+		if [ "$nb" = "$goobs" ]; then
+			agree=1
+		else
+			disagree=1
+			printf '%s\n' "DISAGREE $name: nb2 [$nb] go [$goobs]"
+		fi ;;
+	esac
+	if [ -f "$c/$name.native" ]; then
+		set +e
+		(ulimit -v 1048576; exec "$c/$name.native") >"$d/stdout" 2>"$d/stderr"
+		status=$?
+		set -e
+		nobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
+		if [ "$nobs" = "$goobs" ]; then
+			nagree=1
+		else
+			ndisagree=1
+			printf '%s\n' "NATIVE DISAGREE $name: native [$nobs] go [$goobs]"
+		fi
+	else
+		nrefused=1
+	fi
+	if [ -f "$c/$name.native.rc" ]; then
+		set +e
+		(ulimit -v 1048576; exec "$c/$name.native.rc") >"$d/stdout" 2>"$d/stderr"
+		status=$?
+		set -e
+		if grep -q 'rc: live blocks at exit' "$d/stderr"; then
+			rcleak=1
+			printf '%s\n' "RC NATIVE LEAK $name: $(head -n 1 "$d/stderr")"
+		else
+			rcobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
+			if [ "$rcobs" = "$goobs" ]; then
+				rcagree=1
+			elif [ "$status" -gt 128 ]; then
+				rccrash=1
+				printf '%s\n' "RC NATIVE CRASH $name: exit $status"
+			else
+				rcdisagree=1
+				printf '%s\n' "RC NATIVE DISAGREE $name: rc [$rcobs] go [$goobs]"
+			fi
+		fi
+	else
+		rcrefused=1
+	fi
+	if [ -n "$ow$kf" ]; then
+		if [ -n "$ow" ] && [ "$rcleak$rccrash" = 00 ] && [ "$disagree$ndisagree$rcdisagree" != 000 ]; then
+			disagree=0; ndisagree=0; rcdisagree=0
+			owrong=1; printf '%s\n' "ORACLE WRONG $name: $ow"
+		elif [ -n "$kf" ] && [ "$disagree$ndisagree$rcleak$rccrash$rcdisagree" != 00000 ]; then
+			disagree=0; ndisagree=0; rcleak=0; rccrash=0; rcdisagree=0
+			kfound=1; printf '%s\n' "KNOWN FOUND $name ($kf)"
+		elif [ "$disagree$ndisagree$rcleak$rccrash$rcdisagree" = 00000 ] && [ "$agree$nagree$rcagree" != 000 ]; then
+			stale=1; printf '%s\n' "STALE ROW $name: listed but agrees; delete its row"
+		fi
+	fi
+	printf '= %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' $agree $refused $disagree $nagree $nrefused $ndisagree \
+		$rcagree $rcleak $rccrash $rcdisagree $rcrefused $owrong $kfound $stale
+}
+# runjob I: judge shard I's programs, each result written whole (a rename).
+runjob() {
+	d=$out/run/$1
+	mkdir -p "$d"
+	while read -r name kind seed result; do
+		[ -n "$name" ] || continue
+		judge "$name" "$result" "$d" >"$d/result"
+		mv "$d/result" "$out/res/$name"
+	done <"$c/manifest-$1.txt"
+}
+# built: every shard and the Go route's build exited 0.
+built() {
+	[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
+	i=0
+	while [ "$i" -lt "$jobs" ]; do
+		s=$(cat "$out/shard-$i.status" 2>/dev/null) || s=none
+		[ "$s" = 0 ] || die "shard $i of $jobs died (exit $s)"
+		i=$((i+1))
+	done
+}
+if [ -z "$fold_only" ]; then
+	rm -rf "$out/res" "$out/run"
+	rm -f "$out/jobs" "$out/goroute.status" "$out"/shard-*.status "$c"/manifest*.txt
+	mkdir -p "$out/res" "$out/run"
+	printf '%s\n' "$jobs" >"$out/jobs"
+	nb2=${NB2AGREE_NB2:-$out/nb2}
+	# The builds print their output's path: to stderr, so OUT changes no line of stdout.
+	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
+	"$nb2" corpus -o "$c" -std "$root/std" -manifest "$@"
+	(
+		set +e
+		"$root/bin/ergo" build -o "$out/goroute.bin" "$c/goroute" >&2
+		echo $? >"$out/goroute.status"
+	) &
+	i=0
+	while [ "$i" -lt "$jobs" ]; do
+		(
+			set +e
+			"$nb2" corpus -o "$c" -std "$root/std" -shard "$i/$jobs" "$@"
+			echo $? >"$out/shard-$i.status"
+		) &
+		i=$((i+1))
+	done
+	wait
+	built
+	i=0
+	while [ "$i" -lt "$jobs" ]; do
+		runjob "$i" &
+		i=$((i+1))
+	done
+	wait
+else
+	built
+fi
+# The fold: the manifest's listed programs are the list's, in its order;
+# the shards' manifests hold the manifest's lines once each; every program
+# has one whole result.
+sed -n 's/^\([^ ]*\) pkg .*/\1/p' "$c/manifest.txt" >"$out/fold.listed"
+cmp -s "$out/fold.listed" "$out/list.txt" || die "the manifest's listed programs are not $list's"
+i=0
+: >"$out/fold.shards"
+while [ "$i" -lt "$jobs" ]; do
+	[ ! -f "$c/manifest-$i.txt" ] || cat "$c/manifest-$i.txt" >>"$out/fold.shards"
+	i=$((i+1))
+done
+LC_ALL=C sort "$out/fold.shards" >"$out/fold.a"
+LC_ALL=C sort "$c/manifest.txt" >"$out/fold.b"
+miss=$(LC_ALL=C comm -3 "$out/fold.a" "$out/fold.b" | head -n 1)
+[ -z "$miss" ] && cmp -s "$out/fold.a" "$out/fold.b" || die "the $jobs shards do not split the manifest once: $miss"
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
 rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
 owrong=0; kfound=0; stale=0
+add() {
+	agree=$((agree+$2)); refused=$((refused+$3)); disagree=$((disagree+$4))
+	nagree=$((nagree+$5)); nrefused=$((nrefused+$6)); ndisagree=$((ndisagree+$7))
+	rcagree=$((rcagree+$8)); rcleak=$((rcleak+$9)); rccrash=$((rccrash+${10})); rcdisagree=$((rcdisagree+${11})); rcrefused=$((rcrefused+${12}))
+	owrong=$((owrong+${13})); kfound=$((kfound+${14})); stale=$((stale+${15}))
+}
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
-	ow=$(listed oracle-wrong.txt "$name")
-	kf=$(listed known-found.txt "$name")
-	da=$disagree; dn=$ndisagree; drl=$rcleak; drc=$rccrash; drd=$rcdisagree
-	ag=$((agree+nagree+rcagree))
-	set +e
-	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
-	status=$?
-	set -e
-	goobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
-	nb=$(cat "$out/corpus/$name.nb2")
-	case "$nb" in
-	refused*) refused=$((refused+1)); echo "REFUSED $name: $nb" ;;
-	*)
-		if [ "$nb" = "$goobs" ]; then
-			agree=$((agree+1))
-		else
-			disagree=$((disagree+1))
-			echo "DISAGREE $name: nb2 [$nb] go [$goobs]"
-		fi ;;
-	esac
-	if [ -f "$out/corpus/$name.native" ]; then
-		set +e
-		(ulimit -v 1048576; exec "$out/corpus/$name.native") >"$out/stdout" 2>"$out/stderr"
-		status=$?
-		set -e
-		nobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
-		if [ "$nobs" = "$goobs" ]; then
-			nagree=$((nagree+1))
-		else
-			ndisagree=$((ndisagree+1))
-			echo "NATIVE DISAGREE $name: native [$nobs] go [$goobs]"
-		fi
-	else
-		nrefused=$((nrefused+1))
-	fi
-	if [ -f "$out/corpus/$name.native.rc" ]; then
-		set +e
-		(ulimit -v 1048576; exec "$out/corpus/$name.native.rc") >"$out/stdout" 2>"$out/stderr"
-		status=$?
-		set -e
-		if grep -q 'rc: live blocks at exit' "$out/stderr"; then
-			rcleak=$((rcleak+1))
-			echo "RC NATIVE LEAK $name: $(head -n 1 "$out/stderr")"
-		else
-			rcobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
-			if [ "$rcobs" = "$goobs" ]; then
-				rcagree=$((rcagree+1))
-			elif [ "$status" -gt 128 ]; then
-				rccrash=$((rccrash+1))
-				echo "RC NATIVE CRASH $name: exit $status"
-			else
-				rcdisagree=$((rcdisagree+1))
-				echo "RC NATIVE DISAGREE $name: rc [$rcobs] go [$goobs]"
-			fi
-		fi
-	else
-		rcrefused=$((rcrefused+1))
-	fi
-	if [ -n "$ow$kf" ]; then
-		if [ -n "$ow" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcdisagree" != "$drd" ]; }; then
-			disagree=$da; ndisagree=$dn; rcdisagree=$drd
-			owrong=$((owrong+1)); echo "ORACLE WRONG $name: $ow"
-		elif [ -n "$kf" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcleak" != "$drl" ] || [ "$rccrash" != "$drc" ] || [ "$rcdisagree" != "$drd" ]; }; then
-			disagree=$da; ndisagree=$dn; rcleak=$drl; rccrash=$drc; rcdisagree=$drd
-			kfound=$((kfound+1)); echo "KNOWN FOUND $name ($kf)"
-		elif [ "$disagree" = "$da" ] && [ "$ndisagree" = "$dn" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && [ "$rcdisagree" = "$drd" ] && [ "$((agree+nagree+rcagree))" != "$ag" ]; then
-			stale=$((stale+1)); echo "STALE ROW $name: listed but agrees; delete its row"
-		fi
-	fi
-done <"$out/corpus/manifest.txt"
+	r=$out/res/$name
+	[ -f "$r" ] || die "no result for $name"
+	counts=$(tail -n 1 "$r")
+	printf '%s\n' "$counts" | grep -Eq '^= [0-9]+( [0-9]+){13}$' || die "the result for $name is truncated"
+	sed '$d' "$r"
+	# shellcheck disable=SC2086
+	add $counts
+done <"$c/manifest.txt"
 oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
-echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
-echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
+printf '%s\n' "agree $agree refused $refused disagree $disagree of $n ($oracle)"
+printf '%s\n' "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
 if [ "$rcdisagree" = 0 ]; then
-	echo "rc native agree $rcagree leak $rcleak crash $rccrash refused $rcrefused of $n ($oracle)"
+	printf '%s\n' "rc native agree $rcagree leak $rcleak crash $rccrash refused $rcrefused of $n ($oracle)"
 else
-	echo "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
+	printf '%s\n' "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
 fi
-echo "oracle wrong $owrong known found $kfound stale rows $stale"
+printf '%s\n' "oracle wrong $owrong known found $kfound stale rows $stale"
 [ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]
