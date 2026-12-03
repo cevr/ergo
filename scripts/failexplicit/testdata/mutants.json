@@ -17,7 +17,7 @@
       "origin": "wf10 FAIL-EXPLICIT",
       "file": "scripts/failexplicit/main.go",
       "from": "if !decided || value {",
-      "to": "if !decided {",
+      "to": "if !decided || (value && false) {",
       "rule": "A returned or yielded error value the checker classifies as the success value stays a return.",
       "killers": [
         "scripts/failexplicit:TestSitesAreTheCheckersFailures"
