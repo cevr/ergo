@@ -95,7 +95,7 @@ func projectsTx() Map[string, orchestrate.Project] fails orchestrate.StoreFailed
 
 func documentsWhereTx(where string, args []sql.Value) Map[orchestrate.DocKey, []orchestrate.DocRevision] fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = Map[orchestrate.DocKey, []orchestrate.DocRevision]{}
-	for row in try queryTx("SELECT repo, run, unit_id, name, revision, digest, bytes, author, at FROM documents" + where + " ORDER BY repo, run, unit_id, name, revision", args) {
+	for row in try queryTx("SELECT repo, run, unit_id, name, revision, digest, bytes, author, at FROM documents"+where+" ORDER BY repo, run, unit_id, name, revision", args) {
 		let key = orchestrate.DocKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), Unit: try textAt(row, 2, "unit_id"), Name: try textAt(row, 3, "name")}
 		let rev = orchestrate.DocRevision{Revision: try intAt(row, 4, "revision"), Digest: try textAt(row, 5, "digest"), Bytes: try intAt(row, 6, "bytes"), Author: try textAt(row, 7, "author"), At: try textAt(row, 8, "at")}
 		let revs = match out.Get(key) {
@@ -114,9 +114,9 @@ func documentAtTx(key orchestrate.DocKey, revision option.Option[int]) option.Op
 	let args = []sql.Value{sql.Text{key.Repo}, sql.Text{key.Run}, sql.Text{key.Unit}, sql.Text{key.Name}}
 	let rows = match revision {
 	case option.Some[int] as r:
-		try queryTx(base + " AND revision = ?", args.Append(sql.Int{int64(r.Value)}))
+		try queryTx(base+" AND revision = ?", args.Append(sql.Int{int64(r.Value)}))
 	case option.None:
-		try queryTx(base + " ORDER BY revision DESC LIMIT 1", args)
+		try queryTx(base+" ORDER BY revision DESC LIMIT 1", args)
 	}
 	if rows.Len() == 0 {
 		return option.None
@@ -161,7 +161,7 @@ func documentsTx(f orchestrate.DocFilter) []orchestrate.DocumentEntry fails orch
 
 func landQueueWhereTx(where string, args []sql.Value) Map[orchestrate.QueuedHeadKey, orchestrate.QueuedHead] fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = Map[orchestrate.QueuedHeadKey, orchestrate.QueuedHead]{}
-	for row in try queryTx("SELECT repo, head, run, branch, what, checks_json, state, landing, moved_by, moved_at, why FROM land_queue" + where, args) {
+	for row in try queryTx("SELECT repo, head, run, branch, what, checks_json, state, landing, moved_by, moved_at, why FROM land_queue"+where, args) {
 		let key = orchestrate.QueuedHeadKey{Repo: try textAt(row, 0, "repo"), Head: try textAt(row, 1, "head")}
 		let stText = try textAt(row, 6, "state")
 		let st = match orchestrate.ParseHeadState(stText) {
@@ -260,7 +260,7 @@ func placeProjectsTx() fails orchestrate.StoreFailed needs sql.Tx {
 		}
 	}
 	for table in []string{"reviews", "closes"} {
-		for row in try queryTx("SELECT kind, key FROM " + table + " WHERE repo IS NULL ORDER BY kind, key", []sql.Value{}) {
+		for row in try queryTx("SELECT kind, key FROM "+table+" WHERE repo IS NULL ORDER BY kind, key", []sql.Value{}) {
 			let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
 			match placeIn(try thingRepoTx(thing, queueRepo, questionRepo), keys, single) {
 			case option.Some[string] as r:
@@ -281,7 +281,7 @@ func placeProjectsTx() fails orchestrate.StoreFailed needs sql.Tx {
 		match placed.Get(k) {
 		case option.Some[orchestrate.ProjectRowsPlaced] as p:
 			let v = p.Value
-			if v.Queue.Len() + v.Questions.Len() + v.Reviews.Len() + v.Closes.Len() > 0 {
+			if v.Queue.Len()+v.Questions.Len()+v.Reviews.Len()+v.Closes.Len() > 0 {
 				evs = evs.Append(v)
 			}
 		case option.None:

@@ -192,7 +192,7 @@ law QueuedHeadsInOneLanding(codes []int) {
 	for i, c in codes {
 		let a = ((c % 1000) + 1000) % 1000
 		let head = "h\(a % 4)"
-		let landing = 1 + (a / 4) % 2
+		let landing = 1 + (a/4)%2
 		let cmd Command = match (a / 8) % 5 {
 		case 0:
 			QueueHead{Repo: "repo", Run: "run", Branch: "b-" + head, Head: head, What: "w", Checks: []string{"gate"}}
@@ -264,7 +264,7 @@ func LandQueueOf(state State, repo option.Option[string], st option.Option[HeadS
 		}
 	}
 	slices.SortFunc(out, func(a QueuedHead, b QueuedHead) int {
-		cmp.Compare(a.Key.Repo + "\u0000" + a.At + "\u0000" + a.Key.Head, b.Key.Repo + "\u0000" + b.At + "\u0000" + b.Key.Head)
+		cmp.Compare(a.Key.Repo+"\u0000"+a.At+"\u0000"+a.Key.Head, b.Key.Repo+"\u0000"+b.At+"\u0000"+b.Key.Head)
 	})
 }
 
@@ -284,8 +284,8 @@ type LandQueueAddInput {
 // LandQueueListInput lists the landing queue, in one state (queued, landing, landed, failed) when given.
 type LandQueueListInput {
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
-	Repo json.Optional[string],
-	State       json.Optional[string],
+	Repo  json.Optional[string],
+	State json.Optional[string],
 }
 
 // LandQueueSetInput moves a queued head to state (queued, landing, landed, failed): landing names its landing, failed says why.

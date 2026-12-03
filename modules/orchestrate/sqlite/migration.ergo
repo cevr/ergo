@@ -847,9 +847,14 @@ func CheckMigrationV10ToV11(_ livePersistence) bool needs go.Foreign {
 		let doc = again.DocumentAt(key, option.None) catch { case orchestrate.StoreFailed: return false }
 		let heads = again.LandQueue(option.Some{"repo"}, option.Some[orchestrate.HeadState]{orchestrate.HeadQueued}) catch { case orchestrate.StoreFailed: return false }
 		let projects = again.Projects() catch { case orchestrate.StoreFailed: return false }
-		placed && replays && heads.Len() == 1 &&
+			placed && replays && heads.Len() == 1 &&
 			projects == []orchestrate.Project{orchestrate.Project{Key: "repo", Remote: "github.com/cevr/repo", Paths: []orchestrate.ProjectPath{orchestrate.ProjectPath{Host: "box", Path: "/w/repo"}}}} &&
-			(match doc { case option.Some[orchestrate.Document] as d: d.Value.Body == "# plan" && d.Value.Revision.Revision == 1; case option.None: false })
+			(match doc {
+			case option.Some[orchestrate.Document] as d:
+				d.Value.Body == "# plan" && d.Value.Revision.Revision == 1
+			case option.None:
+				false
+			})
 	})
 	kept && migRefusesUnplaced()
 }

@@ -246,7 +246,7 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Session:   c.Session,
 				Meta:      c.Meta,
 				Refs:      c.Refs,
-Repo: c.Repo,
+				Repo:      c.Repo,
 			},
 		}}
 	case RemoveQueueItem as c:
@@ -290,7 +290,7 @@ Repo: c.Repo,
 				Target:         c.Target,
 				Meta:           c.Meta,
 				Refs:           c.Refs,
-Repo: c.Repo,
+				Repo:           c.Repo,
 			},
 		}}
 	case AnswerQuestion as c:

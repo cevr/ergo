@@ -330,7 +330,7 @@ law ServiceReadsKeepProjectsApart(codes []int) {
 	let pb = Projected(orchestrate.NewService(store, time.NewManual(1795737600)), NewGit(), "pb")
 	for i, c in codes {
 		let a = ((c % 10000) + 10000) % 10000
-		let svc = if a % 2 == 0 { pa } else { pb }
+		let svc = if a%2 == 0 { pa } else { pb }
 		let n = (a / 2) % 3
 		let id = orchestrate.CommandID("sep-\(i)")
 		match (a / 6) % 5 {
@@ -382,15 +382,15 @@ func eventModel(evs []orchestrate.StoredEvent) Map[string, string] {
 	for item in evs {
 		match item.Event {
 		case orchestrate.QueueUpserted as e:
-			m = m.Put("queue " + e.Item.Key, option.GetOr(json.OptionOf(e.Item.Repo), ""))
+			m = m.Put("queue "+e.Item.Key, option.GetOr(json.OptionOf(e.Item.Repo), ""))
 		case orchestrate.QuestionAsked as e:
 			m = m.Put("question \(e.Question.ID)", option.GetOr(json.OptionOf(e.Question.Repo), ""))
 		case orchestrate.CommitmentAdded as e:
-			m = m.Put("commitment " + e.ID, option.GetOr(json.OptionOf(e.Repo), ""))
+			m = m.Put("commitment "+e.ID, option.GetOr(json.OptionOf(e.Repo), ""))
 		case orchestrate.DocumentWasPut as e:
-			m = m.Put("document " + e.Key.Repo + "/" + e.Key.Name, e.Key.Repo)
+			m = m.Put("document "+e.Key.Repo+"/"+e.Key.Name, e.Key.Repo)
 		case orchestrate.QueuedHeadWasSet as e:
-			m = m.Put("head " + e.Head.Key.Repo + "@" + e.Head.Key.Head, e.Head.Key.Repo)
+			m = m.Put("head "+e.Head.Key.Repo+"@"+e.Head.Key.Head, e.Head.Key.Repo)
 		case _:
 		}
 	}

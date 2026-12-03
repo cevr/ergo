@@ -1576,8 +1576,8 @@
       "name": "v11-same-body-adds-revision",
       "origin": "wf10/ORCH-MODS-V9",
       "file": "modules/orchestrate/orchestrate/document.ergo",
-      "from": "\tif revs.Len() > 0 && revs[revs.Len() - 1].Digest == digest {\n",
-      "to": "\tif false && revs.Len() > 0 && revs[revs.Len() - 1].Digest == digest {\n",
+      "from": "\tif revs.Len() > 0 && revs[revs.Len()-1].Digest == digest {\n",
+      "to": "\tif false && revs.Len() > 0 && revs[revs.Len()-1].Digest == digest {\n",
       "rule": "A put of the latest body adds no revision: DocumentGetReturnsThePutBytes.",
       "killers": [
         "modules/orchestrate/memory:law:orchestrate.Store.DocumentGetReturnsThePutBytes"

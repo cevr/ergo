@@ -677,7 +677,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 					Session:  json.Absent,
 					Meta:     json.Absent,
 					Refs:     json.Absent,
-Repo: json.Present[string]{"repo"},
+					Repo:     json.Present[string]{"repo"},
 				},
 			}) catch {
 			case _:

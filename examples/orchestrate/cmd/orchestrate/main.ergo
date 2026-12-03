@@ -40,7 +40,7 @@ func globalFlag(args []string, name string, what string) (option.Option[string],
 		if !stop && a == "--" {
 			stop = true
 		}
-		if !stop && (a == "--" + name || a == "-" + name) {
+		if !stop && (a == "--"+name || a == "-"+name) {
 			if i+1 >= args.Len() {
 				return os.Exit{Code: 2, Message: "orchestrate: --\(name) requires \(what)"}
 			}
@@ -48,8 +48,8 @@ func globalFlag(args []string, name string, what string) (option.Option[string],
 			i = i + 2
 			continue
 		}
-		if !stop && strings.HasPrefix(a, "--" + name + "=") {
-			path = option.Some[string]{strings.TrimPrefix(a, "--" + name + "=")}
+		if !stop && strings.HasPrefix(a, "--"+name+"=") {
+			path = option.Some[string]{strings.TrimPrefix(a, "--"+name+"=")}
 			i = i + 1
 			continue
 		}
@@ -387,7 +387,7 @@ func boolFlag(args []string, name string) (bool, []string) {
 		if !stop && a == "--" {
 			stop = true
 		}
-		if !stop && (a == "--" + name || a == "-" + name) {
+		if !stop && (a == "--"+name || a == "-"+name) {
 			found = true
 			continue
 		}

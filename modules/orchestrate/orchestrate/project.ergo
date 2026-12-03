@@ -24,18 +24,18 @@ func NormalizeRemote(url string) string {
 	let scheme = strings.Index(s, "://")
 	let hadScheme = scheme >= 0
 	if hadScheme {
-		s = s[scheme + 3:]
+		s = s[scheme+3:]
 	}
 	let at = strings.Index(s, "@")
 	let slash = strings.Index(s, "/")
 	if at >= 0 && (slash < 0 || at < slash) {
-		s = s[at + 1:]
+		s = s[at+1:]
 	}
 	if !hadScheme {
 		let colon = strings.Index(s, ":")
 		let firstSlash = strings.Index(s, "/")
 		if colon >= 0 && (firstSlash < 0 || colon < firstSlash) {
-			s = s[:colon] + "/" + s[colon + 1:]
+			s = s[:colon] + "/" + s[colon+1:]
 		}
 	}
 	s = strings.TrimSuffix(strings.TrimSuffix(s, "/"), ".git")
@@ -83,7 +83,7 @@ law ResolveReadsOnlyTheRemote(owner int, name int, paths []int) {
 		alike = alike && ResolveProject(option.Some[string]{f}, table) == (option.Some[string]{"mine"})
 	}
 	let moved = []Project{Project{..table[0], Paths: []ProjectPath{}}, table[1]}
-	alike &&
+		alike &&
 		ResolveProject(option.Some[string]{"git@github.com:\(o)/\(n).git"}, moved) == (option.Some[string]{"mine"}) &&
 		ResolveProject(option.Some[string]{"https://gitlab.com/\(o)/\(n)"}, table) == (option.Some[string]{"other"}) &&
 		ResolveProject(option.Some[string]{"https://github.com/\(o)/elsewhere"}, table) == option.None &&
@@ -288,7 +288,7 @@ law ProjectsNeverSeeEachOther(codes []int) {
 	let mut evs = []Event{}
 	for i, c in codes {
 		let a = ((c % 10000) + 10000) % 10000
-		let repo = if a % 2 == 0 { "pa" } else { "pb" }
+		let repo = if a%2 == 0 { "pa" } else { "pb" }
 		let n = (a / 2) % 3
 		let unit = UnitKey{Repo: repo, Run: "r", ID: "u\(n)"}
 		let cmd Command = match (a / 6) % 8 {
@@ -322,7 +322,7 @@ law ProjectsNeverSeeEachOther(codes []int) {
 	for row in pa {
 		apart = apart && !slices.Contains(pb, row)
 	}
-	pa == modelRows(model, "pa") && pb == modelRows(model, "pb") && apart &&
+		pa == modelRows(model, "pa") && pb == modelRows(model, "pb") && apart &&
 		all == slices.Sorted(slices.Values(pa.Concat(pb))) &&
 		all == modelRows(model, "")
 }
@@ -332,23 +332,23 @@ func projectModel(evs []Event) Map[string, string] {
 	for ev in evs {
 		match ev {
 		case QueueUpserted as e:
-			m = m.Put("queue " + e.Item.Key, optionalOr(e.Item.Repo, ""))
+			m = m.Put("queue "+e.Item.Key, optionalOr(e.Item.Repo, ""))
 		case QueueRemoved as e:
 			m = m.Delete("queue " + e.Key)
 		case QuestionAsked as e:
-			m = m.Put("question " + QuestionThing(e.Question.ID).Key, optionalOr(e.Question.Repo, ""))
+			m = m.Put("question "+QuestionThing(e.Question.ID).Key, optionalOr(e.Question.Repo, ""))
 		case CommitmentAdded as e:
-			m = m.Put("commitment " + e.ID, optionalOr(e.Repo, ""))
+			m = m.Put("commitment "+e.ID, optionalOr(e.Repo, ""))
 		case UnitOpened as e:
-			m = m.Put("unit " + UnitKeyText(e.Key), e.Key.Repo)
+			m = m.Put("unit "+UnitKeyText(e.Key), e.Key.Repo)
 		case ReviewWasSet as e:
-			m = m.Put("review " + e.Review.Thing.Kind + " " + e.Review.Thing.Key, optionalOr(e.Review.Repo, ""))
+			m = m.Put("review "+e.Review.Thing.Kind+" "+e.Review.Thing.Key, optionalOr(e.Review.Repo, ""))
 		case ThingWasClosed as e:
-			m = m.Put("close " + e.Closed.Thing.Kind + " " + e.Closed.Thing.Key, optionalOr(e.Closed.Repo, ""))
+			m = m.Put("close "+e.Closed.Thing.Kind+" "+e.Closed.Thing.Key, optionalOr(e.Closed.Repo, ""))
 		case DocumentWasPut as e:
-			m = m.Put("document " + e.Key.Repo + "/" + e.Key.Run + "/" + e.Key.Unit + "/" + e.Key.Name, e.Key.Repo)
+			m = m.Put("document "+e.Key.Repo+"/"+e.Key.Run+"/"+e.Key.Unit+"/"+e.Key.Name, e.Key.Repo)
 		case QueuedHeadWasSet as e:
-			m = m.Put("head " + e.Head.Key.Repo + "@" + e.Head.Key.Head, e.Head.Key.Repo)
+			m = m.Put("head "+e.Head.Key.Repo+"@"+e.Head.Key.Head, e.Head.Key.Repo)
 		case _:
 		}
 	}

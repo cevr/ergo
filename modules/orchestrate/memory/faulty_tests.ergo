@@ -83,7 +83,7 @@ law ServiceHandlesFaultyStoreCleanly() {
 			case orchestrate.StoreFailed:
 				return false
 			}
-			if after1.Len() != 3 || after1[0].Seq != base + 2 || after2.Len() != 2 || after2[0].Seq != base + 3 {
+			if after1.Len() != 3 || after1[0].Seq != base+2 || after2.Len() != 2 || after2[0].Seq != base+3 {
 				gen.Draws.Show("events-cursor", "Events(fromSeq) was not strictly exclusive")
 				return false
 			}

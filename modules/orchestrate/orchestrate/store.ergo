@@ -111,8 +111,8 @@ type Store {
 		let mut ok = true
 		for i, c in codes {
 			let a = ((c % 1000) + 1000) % 1000
-			let key = DocKey{Repo: "repo", Run: "run-\(tag)", Unit: if a % 2 == 0 { "" } else { "u" }, Name: "doc.md"}
-			let body = []string{"", "plan\n", "é ünïcode \u0000 bytes"}[(a / 2) % 3]
+			let key = DocKey{Repo: "repo", Run: "run-\(tag)", Unit: if a%2 == 0 { "" } else { "u" }, Name: "doc.md"}
+			let body = []string{"", "plan\n", "é ünïcode \u0000 bytes"}[(a/2)%3]
 			let env = Envelope{ID: CommandID("doc-\(tag)-\(i)"), Actor: "a", At: lawAt(i), Command: PutDocument{Key: key, Body: body}}
 			let _ = Execute(env) catch {
 			case StoreFailed:
@@ -126,7 +126,7 @@ type Store {
 			case option.None:
 				[]string{}
 			}
-			if revs.Len() == 0 || revs[revs.Len() - 1] != body {
+			if revs.Len() == 0 || revs[revs.Len()-1] != body {
 				model = model.Put(key, revs.Append(body))
 			}
 			match DocumentAt(key, option.None) catch { case StoreFailed: return true } {
@@ -140,7 +140,7 @@ type Store {
 			for n, body in revs {
 				match DocumentAt(key, option.Some[int]{n + 1}) catch { case StoreFailed: return true } {
 				case option.Some[Document] as d:
-					ok = ok && d.Value.Body == body && d.Value.Revision.Revision == n + 1 && d.Value.Revision.Digest == DocumentDigest(body)
+					ok = ok && d.Value.Body == body && d.Value.Revision.Revision == n+1 && d.Value.Revision.Digest == DocumentDigest(body)
 				case option.None:
 					ok = false
 				}

@@ -222,7 +222,6 @@ func WithProjectMeta(hub ControlHub, answer string) string {
 	}
 }
 
-
 // withTableDDL appends the store's own CREATE TABLE statements, read from
 // sqlite_master, to the query tool's description, so a client writes its SQL
 // against the schema the ledger has; a store without SQL tables adds none.
