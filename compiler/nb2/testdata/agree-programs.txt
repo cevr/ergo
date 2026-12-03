@@ -94,6 +94,7 @@ die=compiler/nb2/testdata/die.ergo
 fallcap=compiler/nb2/emit/testdata/fallcap.ergo
 cloorder=compiler/nb2/emit/testdata/cloorder.ergo
 fswrites=compiler/nb2/testdata/fswrites.ergo
+fsedges=compiler/nb2/testdata/fsedges.ergo
 eprint=compiler/nb2/testdata/eprint.ergo
 execrun=compiler/nb2/testdata/execrun.ergo
 failorder=compiler/nb2/emit/testdata/failorder.ergo
