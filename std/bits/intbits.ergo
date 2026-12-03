@@ -244,3 +244,18 @@ law SmallWidthsExhaustive() {
 	}
 	ok
 }
+
+// ConversionsKeepTheirValue: a conversion of a value its target holds is
+// that value, between every pair of widths and signs (types.md,
+// Conversions 5): through the masks the checker proves, and through
+// checked conversions of values that fit.
+law ConversionsKeepTheirValue(x int64) {
+	let a = x & 0x7f
+	let b = x & 0x7fff
+	let c = x & 0x7fffffff
+	let r = x % 100
+	let proven = int64(int8(a)) == a && int64(uint8(x&0xff)) == x&0xff && int64(int16(b)) == b && int64(uint16(x&0xffff)) == x&0xffff && int64(int32(c)) == c && int64(uint32(x&0xffffffff)) == x&0xffffffff && int64(uint64(x&maxInt64)) == x&maxInt64
+	let checked = int64(int8(r)) == r && int64(int16(r)) == r && int64(int32(r)) == r && int(r) == int(x%100)
+	let unsigned = x < 0 || int64(uint8(x%256)) == x%256 && int64(uint16(x%65536)) == x%65536 && int64(uint32(x%4294967296)) == x%4294967296 && int64(uint64(x)) == x && int64(uint(x)) == x
+	proven && checked && unsigned
+}
