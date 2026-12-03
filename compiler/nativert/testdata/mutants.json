@@ -19,6 +19,50 @@
   },
   "mutants": [
     {
+      "name": "host-root-closed-still-reads",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (r->closed) {\n        return ROOT_CLOSED;\n    }\n    RootParts parts",
+      "to": "    RootParts parts",
+      "rule": "A read of a root its release closed fails \"file already closed\" (Go's closed os.Root: ErrClosed), never a read of the closed descriptor. nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-dotdot-past-root",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if (count > i) {\n                err = ROOT_ESCAPES;",
+      "to": "            if (count > i + 1) {\n                err = ROOT_ESCAPES;",
+      "rule": "A \"..\" that would remove more components than precede it escapes the root (Go's doInRoot: count > i). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-absolute-stays",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (s[0] == '/') {\n        return ROOT_ESCAPES;\n    }",
+      "to": "",
+      "rule": "A path or a link target starting \"/\" escapes the root (Go's splitPathInRoot: errPathEscapes). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-trailing-slash-ignored",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if (endsInSlash) {\n                HostKStat st;",
+      "to": "            if (false && endsInSlash) {\n                HostKStat st;",
+      "rule": "A path ending in \"/\" names a folder: a file there is ENOTDIR, a link is followed first (Go's doInRoot terminal slash). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
       "name": "host-lock-no-turn",
       "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
       "file": "compiler/nativert/ergo_fs.c",
@@ -85,8 +129,8 @@
       "name": "host-resolve-notdir-einval",
       "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
       "file": "compiler/nativert/ergo_fs.c",
-      "from": "                err = H_ENOTDIR;",
-      "to": "                err = H_EINVAL;",
+      "from": "end < path.n) {\n                err = H_ENOTDIR;",
+      "to": "end < path.n) {\n                err = H_EINVAL;",
       "rule": "Resolve through a file with more path after it fails \"not a directory\" (ENOTDIR), as Go's walkSymlinks gives syscall.ENOTDIR. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": ["command:nb2agree-prebuilt"]
     },

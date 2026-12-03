@@ -248,3 +248,13 @@ github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_rea
 github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink
 github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.LocksAgreeWithGo	ergo_fs_lock
 github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.LocksAgreeWithGo	ergo_fs_unlock
+github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	fs.RootAgreesWithGo	ergo_root_open
+github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root_read_file
+github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
+github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
+github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root

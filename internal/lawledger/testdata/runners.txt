@@ -409,6 +409,7 @@ fs HostBodiesAgreeWithGo	none
 fs MapBoundedAgreesWithGo	none
 fs EntriesAgreeWithGo	none
 fs LocksAgreeWithGo	none
+fs rootAgreement.RootAgreesWithGo	none
 fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
 fs MapTextSizesItsText	none

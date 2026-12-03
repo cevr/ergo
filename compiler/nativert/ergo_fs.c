@@ -218,18 +218,10 @@ int64_t ergo_host_read_grow(int64_t cap) {
     return n > (uint64_t)INT64_MAX ? cap + 1 : (int64_t)n;
 }
 
-/* Go's os.ReadFile: the whole file, read into one block, as large as
-   memory allows. */
-ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
-    char c[HOST_PATH_MAX];
-    int64_t e = ergo_host_cpath(p, n, c);
-    if (e < 0) {
-        return text_fail(-e);
-    }
-    int64_t fd = host_open(c, 0);
-    if (fd < 0) {
-        return text_fail(-fd);
-    }
+/* The whole file open at fd, read into one block as Go's os.ReadFile
+   reads it (its stat size + 1, at least 512, grown as append grows);
+   closes fd. */
+static ErgoHostText read_fd_text(int64_t fd) {
     HostKStat st;
     int64_t size = 0;
     if (ergo_sys_fstat((int32_t)fd, &st) == 0) {
@@ -267,6 +259,21 @@ ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
     out.v.len = len;
     out.err = 0;
     return out;
+}
+
+/* Go's os.ReadFile: the whole file, read into one block, as large as
+   memory allows. */
+ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e < 0) {
+        return text_fail(-e);
+    }
+    int64_t fd = host_open(c, 0);
+    if (fd < 0) {
+        return text_fail(-fd);
+    }
+    return read_fd_text(fd);
 }
 
 static ErgoHostStat stat_of(const uint8_t *p, int64_t n, int32_t flags) {
@@ -480,18 +487,10 @@ static ErgoHostNames names_fail(int64_t e) {
     return r;
 }
 
-/* Go's os.ReadDir's names: open with O_DIRECTORY (os.openDir), every
-   getdents64 entry but ".", ".." and an inode of 0, sorted by bytes. */
-ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n) {
-    char c[HOST_PATH_MAX];
-    int64_t e = ergo_host_cpath(p, n, c);
-    if (e < 0) {
-        return names_fail(-e);
-    }
-    int64_t fd = host_open(c, H_O_DIRECTORY);
-    if (fd < 0) {
-        return names_fail(-fd);
-    }
+/* The names of the folder open at fd, as Go's (*File).ReadDir gives
+   them: every getdents64 entry but ".", ".." and an inode of 0, sorted by
+   bytes; closes fd. */
+static ErgoHostNames read_dir_fd(int64_t fd) {
     int64_t cap = 16;
     int64_t len = 0;
     ErgoStr *v = (ErgoStr *)(void *)ergo_host_block(cap * (int64_t)sizeof(ErgoStr));
@@ -549,6 +548,21 @@ ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n) {
     out.v.cap = cap;
     out.err = 0;
     return out;
+}
+
+/* Go's os.ReadDir's names: open with O_DIRECTORY (os.openDir), every
+   getdents64 entry but ".", ".." and an inode of 0, sorted by bytes. */
+ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n) {
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e < 0) {
+        return names_fail(-e);
+    }
+    int64_t fd = host_open(c, H_O_DIRECTORY);
+    if (fd < 0) {
+        return names_fail(-fd);
+    }
+    return read_dir_fd(fd);
 }
 
 /* Confinement (runtime/v1 Confine, FSConfine, FSConfineLast): Go's
@@ -1547,7 +1561,10 @@ ErgoHostDone ergo_fs_symlink(const uint8_t *tp, int64_t tn, const uint8_t *p, in
    each try at once and then after pauses of 1 ms doubling to 32 ms until
    the deadline (Go's flockFile, flockUntil). A held lock's entry lives
    outside the counted heap (its own mapping), so a lock held at exit is
-   no rc leak, as a descriptor is none. */
+   no rc leak: Go keeps the same entry in a process-global table
+   (fileLocks.held), so the leak check and Go agree on what held at exit
+   means. With one task, a held turn is never handed over during a wait
+   (state.md Follow-ups: NB2-SCHEDULER parks it instead). */
 
 typedef struct LockEntry {
     struct LockEntry *next;
@@ -1758,4 +1775,558 @@ void ergo_fs_unlock(int64_t n) {
             return;
         }
     }
+}
+
+
+/* fs.HostRoot (runtime/v1 HostRoot over Go's os.Root on Linux): a handle
+   (the t row kind root) whose cell holds the root's directory descriptor
+   and the name it was opened by. Every read below it walks the path as
+   Go's doInRoot does (os/root_openat.go): a component at a time with
+   openat O_NOFOLLOW from the root's descriptor, ".." restarting the walk
+   from the root with the components it removes (Escapes when it would
+   leave), a symbolic link's target spliced into the path and walked again
+   (a target that starts "/" escapes), at most 8 links (ELOOP) and, past
+   255 steps and 8 restarts together, ENAMETOOLONG. A failure is e: an
+   errno; ROOT_ESCAPES for Escapes; -1 with the reason Go gives that is no
+   errno ("empty path", "file already closed"). Close (the acquire row's
+   release, fs.OpenRoot's caller's exit) closes the descriptor once and
+   marks the cell closed: a read after it fails "file already closed", as
+   Go's closed os.Root does; the cell's drop closes a descriptor no Close
+   closed. */
+
+typedef struct ErgoRoot {
+    ErgoDropFn drop;
+    int64_t fd;
+    int64_t closed;
+    ErgoStr name;
+} ErgoRoot;
+
+enum {
+    ROOT_ESCAPES = -2,
+    ROOT_EMPTY = -3,
+    ROOT_CLOSED = -4,
+    ROOT_NOT_DIR = -6,
+    ROOT_LINK = -5,
+    ROOT_MAX_LINKS = 8,
+    ROOT_MAX_STEPS = 255,
+    ROOT_MAX_RESTARTS = 8,
+    H_ELOOP = 40,
+    H_EMLINK = 31,
+    H_ENOTSUP = 95,
+    H_O_NOFOLLOW = 0400000
+};
+
+void ergo_root_drop_payload(void *h) {
+    ErgoRoot *r = (ErgoRoot *)h;
+    if (!r->closed && r->fd >= 0) {
+        (void)ergo_sys_close((int32_t)r->fd);
+    }
+    ergo_rc_drop((void *)(uintptr_t)r->name.ptr, NULL);
+}
+
+static ErgoRoot *root_new(int64_t fd, ErgoStr name) {
+    ErgoRoot *r = (ErgoRoot *)ergo_rc_alloc((uint64_t)sizeof(ErgoRoot), 0u, ERGO_RC_FLAG_SHARED);
+    if (r == NULL) {
+        host_oom();
+    }
+    r->drop = ergo_root_drop_payload;
+    r->fd = fd;
+    r->closed = fd < 0;
+    r->name = name;
+    return r;
+}
+
+/* The errno word a primitive gives for the walk's failure w: the errno,
+   or -1 when Go's error is none (its text is root_reason's). */
+static int64_t root_err(int64_t w) { return w < 0 ? -1 : w; }
+
+/* Go's text of a failure w that is no errno: "empty path" (splitPathInRoot),
+   "file already closed" (os.ErrClosed), "path escapes from parent"
+   (errPathEscapes, which runtime/v1's rootErr reads as Escapes) and
+   "not a directory" (newRoot's error of a root that is none); "" for an
+   errno. */
+static ErgoStr root_reason(int64_t w) {
+    const char *t = w == ROOT_EMPTY ? "empty path" : w == ROOT_CLOSED ? "file already closed" : w == ROOT_ESCAPES ? "path escapes from parent" : w == ROOT_NOT_DIR ? "not a directory" : "";
+    int64_t n = 0;
+    while (t[n] != 0) {
+        n++;
+    }
+    return ergo_host_text((const uint8_t *)t, n);
+}
+
+
+/* A path's components (Go's []string parts): spans into a pool. */
+typedef struct RootPart {
+    int64_t off;
+    int64_t len;
+} RootPart;
+
+typedef struct RootParts {
+    HBuf pool;
+    HBuf spans;
+} RootParts;
+
+static int64_t parts_len(const RootParts *ps) { return ps->spans.n / (int64_t)sizeof(RootPart); }
+
+static RootPart part_at(const RootParts *ps, int64_t i) {
+    RootPart sp;
+    __builtin_memcpy(&sp, ps->spans.p + i * (int64_t)sizeof(RootPart), sizeof sp);
+    return sp;
+}
+
+static const uint8_t *part_bytes(const RootParts *ps, int64_t i) { return ps->pool.p + part_at(ps, i).off; }
+
+static bool part_is(const RootParts *ps, int64_t i, const char *lit, int64_t n) {
+    RootPart sp = part_at(ps, i);
+    return sp.len == n && __builtin_memcmp(ps->pool.p + sp.off, lit, (size_t)n) == 0;
+}
+
+static void parts_add(RootParts *ps, const uint8_t *s, int64_t n) {
+    RootPart sp = {ps->pool.n, n};
+    hb_put(&ps->pool, s, n);
+    hb_put(&ps->spans, (const uint8_t *)&sp, (int64_t)sizeof sp);
+}
+
+static void parts_pop(RootParts *ps) { ps->spans.n -= (int64_t)sizeof(RootPart); }
+
+static void parts_free(RootParts *ps) {
+    hb_free(&ps->pool);
+    hb_free(&ps->spans);
+}
+
+/* Go's splitPathInRoot: s's components after prefix's first k, then
+   from's components from j on; 0, ROOT_EMPTY or ROOT_ESCAPES. */
+static int64_t split_in_root(const uint8_t *s, int64_t sn, const RootParts *from, int64_t k, int64_t j0, RootParts *out, bool *endsInSlash) {
+    *endsInSlash = false;
+    if (sn == 0) {
+        return ROOT_EMPTY;
+    }
+    if (s[0] == '/') {
+        return ROOT_ESCAPES;
+    }
+    for (int64_t x = 0; x < k; x++) {
+        RootPart sp = part_at(from, x);
+        parts_add(out, from->pool.p + sp.off, sp.len);
+    }
+    int64_t i = 0;
+    int64_t j = 1;
+    for (;;) {
+        if (j < sn && s[j] != '/') {
+            j++;
+            continue;
+        }
+        parts_add(out, s + i, j - i);
+        int64_t partEnd = j;
+        while (j < sn && s[j] == '/') {
+            j++;
+        }
+        if (j == sn) {
+            if (sn > partEnd) {
+                *endsInSlash = true;
+            }
+            break;
+        }
+        int64_t last = parts_len(out) - 1;
+        if (part_is(out, last, ".", 1)) {
+            parts_pop(out);
+        }
+        i = j;
+    }
+    int64_t suffix = from == NULL ? 0 : parts_len(from) - j0;
+    if (suffix > 0 && parts_len(out) > 0 && part_is(out, parts_len(out) - 1, ".", 1)) {
+        parts_pop(out);
+    }
+    for (int64_t x = j0; from != NULL && x < parts_len(from); x++) {
+        RootPart sp = part_at(from, x);
+        parts_add(out, from->pool.p + sp.off, sp.len);
+    }
+    return 0;
+}
+
+/* Component i as a C string in c: 0, or the errno Go's system call
+   gives the name before the kernel sees it (EINVAL for a NUL in it,
+   syscall.BytePtrFromString) or the kernel's for a name longer than a
+   path (ENAMETOOLONG). */
+static int64_t part_cstr(const RootParts *ps, int64_t i, char *c) {
+    RootPart sp = part_at(ps, i);
+    const uint8_t *b = ps->pool.p + sp.off;
+    for (int64_t k = 0; k < sp.len; k++) {
+        if (b[k] == 0) {
+            return H_EINVAL;
+        }
+    }
+    if (sp.len >= HOST_PATH_MAX) {
+        return H_ENAMETOOLONG;
+    }
+    __builtin_memcpy(c, b, (size_t)sp.len);
+    c[sp.len] = 0;
+    return 0;
+}
+
+/* Go's checkSymlink: the target of the link name at dirfd into link and
+   ROOT_LINK, or orig when it is no link. */
+
+static int64_t check_symlink(int64_t dirfd, const char *name, int64_t orig, HBuf *link) {
+    for (int64_t len = 128;; len *= 2) {
+        link->n = 0;
+        hb_reserve(link, len);
+        int64_t r;
+        do {
+            r = ergo_sys_readlinkat((int32_t)dirfd, name, (char *)link->p, (size_t)len);
+        } while (r == -H_EINTR);
+        if (r < 0) {
+            return orig;
+        }
+        if (r < len) {
+            link->n = r;
+            return ROOT_LINK;
+        }
+    }
+}
+
+/* The operation at the walk's last component: open it to read (ROOT_OPEN,
+   rootOpenFileNolog's O_RDONLY), stat it (ROOT_STAT, rootStat) or open it
+   as a root (ROOT_SUB, openRootInRoot: a link is followed, ENOTDIR is
+   not one). */
+enum { ROOT_OPEN = 0, ROOT_STAT = 1, ROOT_SUB = 2 };
+
+typedef struct RootLast {
+    int64_t fd;
+    HostKStat st;
+} RootLast;
+
+static int64_t root_last(int op, int64_t dirfd, const char *name, RootLast *out, HBuf *link) {
+    if (op == ROOT_STAT) {
+        int64_t e;
+        do {
+            e = ergo_sys_newfstatat((int32_t)dirfd, name, &out->st, H_AT_SYMLINK_NOFOLLOW);
+        } while (e == -H_EINTR);
+        if (e < 0) {
+            return -e;
+        }
+        if ((out->st.mode & H_S_IFMT) == H_S_IFLNK) {
+            return check_symlink(dirfd, name, H_ELOOP, link);
+        }
+        return 0;
+    }
+    int64_t fd;
+    do {
+        fd = ergo_sys_openat((int32_t)dirfd, name, H_O_NOFOLLOW | H_O_RDONLY_CLOEXEC, 0);
+    } while (fd == -H_EINTR);
+    if (fd < 0) {
+        int64_t e = -fd;
+        if (e == H_ELOOP || e == H_EMLINK || (op == ROOT_OPEN && e == H_ENOTDIR)) {
+            return check_symlink(dirfd, name, e, link);
+        }
+        return e;
+    }
+    out->fd = fd;
+    return 0;
+}
+
+/* Go's rootOpenDir: a directory component below dirfd. */
+static int64_t root_open_dir(int64_t dirfd, const char *name, int64_t *fd, HBuf *link) {
+    int64_t r;
+    do {
+        r = ergo_sys_openat((int32_t)dirfd, name, H_O_NOFOLLOW | H_O_RDONLY_CLOEXEC | H_O_DIRECTORY, 0);
+    } while (r == -H_EINTR);
+    if (r >= 0) {
+        *fd = r;
+        return 0;
+    }
+    int64_t e = -r;
+    if (e == H_ELOOP || e == H_EMLINK || e == H_ENOTDIR) {
+        return check_symlink(dirfd, name, e, link);
+    }
+    if (e == H_ENOTSUP) {
+        return H_ENOTDIR;
+    }
+    return e;
+}
+
+/* Go's doInRoot of path below the root r, with op at its last component:
+   0 and out, or the failure. */
+static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootLast *out) {
+    if (r->closed) {
+        return ROOT_CLOSED;
+    }
+    RootParts parts = {{NULL, 0, 0}, {NULL, 0, 0}};
+    bool endsInSlash = false;
+    int64_t err = split_in_root(p, n, NULL, 0, 0, &parts, &endsInSlash);
+    if (err != 0) {
+        parts_free(&parts);
+        return err;
+    }
+    HBuf link = {NULL, 0, 0};
+    int64_t rootfd = r->fd;
+    int64_t dirfd = rootfd;
+    int64_t i = 0, steps = 0, restarts = 0, symlinks = 0;
+    char c[HOST_PATH_MAX];
+    for (;;) {
+        steps++;
+        if (steps > ROOT_MAX_STEPS && restarts > ROOT_MAX_RESTARTS) {
+            err = H_ENAMETOOLONG;
+            break;
+        }
+        int64_t np = parts_len(&parts);
+        if (part_is(&parts, i, "..", 2)) {
+            restarts++;
+            int64_t end = i + 1;
+            while (end < np && part_is(&parts, end, "..", 2)) {
+                end++;
+            }
+            int64_t count = end - i;
+            if (count > i) {
+                err = ROOT_ESCAPES;
+                break;
+            }
+            RootParts next = {{NULL, 0, 0}, {NULL, 0, 0}};
+            for (int64_t x = 0; x < np; x++) {
+                if (x < i - count || x >= end) {
+                    parts_add(&next, part_bytes(&parts, x), part_at(&parts, x).len);
+                }
+            }
+            if (parts_len(&next) == 0) {
+                parts_add(&next, (const uint8_t *)".", 1);
+            }
+            parts_free(&parts);
+            parts = next;
+            i = 0;
+            if (dirfd != rootfd) {
+                (void)ergo_sys_close((int32_t)dirfd);
+            }
+            dirfd = rootfd;
+            continue;
+        }
+        err = part_cstr(&parts, i, c);
+        if (err != 0) {
+            break;
+        }
+        if (i == np - 1) {
+            err = 0;
+            if (endsInSlash) {
+                HostKStat st;
+                int64_t e;
+                do {
+                    e = ergo_sys_newfstatat((int32_t)dirfd, c, &st, H_AT_SYMLINK_NOFOLLOW);
+                } while (e == -H_EINTR);
+                if (e < 0) {
+                    err = -e;
+                    break;
+                }
+                uint32_t t = st.mode & H_S_IFMT;
+                if (t == H_S_IFLNK) {
+                    err = check_symlink(dirfd, c, H_ENOTDIR, &link);
+                } else if (t != H_S_IFDIR) {
+                    err = H_ENOTDIR;
+                    break;
+                }
+            }
+            if (err == 0) {
+                err = root_last(op, dirfd, c, out, &link);
+                if (err == 0) {
+                    break;
+                }
+            }
+        } else {
+            int64_t fd = -1;
+            err = root_open_dir(dirfd, c, &fd, &link);
+            if (err == 0) {
+                if (dirfd != rootfd) {
+                    (void)ergo_sys_close((int32_t)dirfd);
+                }
+                dirfd = fd;
+            }
+        }
+        if (err == 0) {
+            i++;
+            continue;
+        }
+        if (err != ROOT_LINK) {
+            break;
+        }
+        if (++symlinks > ROOT_MAX_LINKS) {
+            err = H_ELOOP;
+            break;
+        }
+        bool lastPart = i == np - 1;
+        bool newEnds = false;
+        RootParts next = {{NULL, 0, 0}, {NULL, 0, 0}};
+        err = split_in_root(link.p, link.n, &parts, i, i + 1, &next, &newEnds);
+        if (err != 0) {
+            parts_free(&next);
+            break;
+        }
+        if (lastPart && newEnds) {
+            endsInSlash = true;
+        }
+        bool same = parts_len(&next) >= i;
+        for (int64_t x = 0; same && x < i; x++) {
+            RootPart a = part_at(&parts, x);
+            RootPart b = part_at(&next, x);
+            same = a.len == b.len && __builtin_memcmp(parts.pool.p + a.off, next.pool.p + b.off, (size_t)a.len) == 0;
+        }
+        if (!same) {
+            i = 0;
+            if (dirfd != rootfd) {
+                (void)ergo_sys_close((int32_t)dirfd);
+            }
+            dirfd = rootfd;
+        }
+        parts_free(&parts);
+        parts = next;
+    }
+    if (dirfd != rootfd) {
+        (void)ergo_sys_close((int32_t)dirfd);
+    }
+    parts_free(&parts);
+    hb_free(&link);
+    return err;
+}
+
+/* FSHostOpenRoot's results: the root (a closed cell when it failed), the
+   failure's errno word and its text. */
+typedef struct ErgoRootOpen {
+    void *h;
+    int64_t err;
+    ErgoStr reason;
+} ErgoRootOpen;
+
+typedef struct ErgoRootText {
+    ErgoStr v;
+    int64_t err;
+    ErgoStr reason;
+} ErgoRootText;
+
+typedef struct ErgoRootNames {
+    ErgoSlice v;
+    int64_t err;
+    ErgoStr reason;
+} ErgoRootNames;
+
+typedef struct ErgoRootStat {
+    int64_t size;
+    int64_t mode;
+    int64_t err;
+    ErgoStr reason;
+} ErgoRootStat;
+
+/* Go's os.OpenRoot(dir): open(dir, O_CLOEXEC), and a descriptor that is no
+   directory is closed and refused "not a directory" (newRoot). */
+ErgoRootOpen ergo_root_open(const uint8_t *p, int64_t n) {
+    ErgoRootOpen r;
+    char c[HOST_PATH_MAX];
+    int64_t w = 0;
+    int64_t fd = ergo_host_cpath(p, n, c);
+    if (fd == 0) {
+        do {
+            fd = ergo_sys_openat(H_AT_FDCWD, c, H_O_RDONLY_CLOEXEC, 0);
+        } while (fd == -H_EINTR);
+    }
+    if (fd < 0) {
+        w = -fd;
+    } else {
+        HostKStat st;
+        if (ergo_sys_fstat((int32_t)fd, &st) == 0 && (st.mode & H_S_IFMT) != H_S_IFDIR) {
+            (void)ergo_sys_close((int32_t)fd);
+            w = ROOT_NOT_DIR;
+        }
+    }
+    r.h = root_new(w == 0 ? fd : -1, w == 0 ? ergo_host_text(p, n) : no_text());
+    r.err = root_err(w);
+    r.reason = root_reason(w);
+    return r;
+}
+
+/* Go's Root.OpenRoot(path) below the root h: the folder the walk reaches,
+   named by Go's joinPath of h's name and path, refused "not a directory"
+   when it is none (newRoot). */
+ErgoRootOpen ergo_root_open_root(void *h, const uint8_t *p, int64_t n) {
+    ErgoRoot *parent = (ErgoRoot *)h;
+    RootLast last = {-1, {0}};
+    int64_t w = root_walk(parent, p, n, ROOT_SUB, &last);
+    if (w == 0) {
+        HostKStat st;
+        if (ergo_sys_fstat((int32_t)last.fd, &st) == 0 && (st.mode & H_S_IFMT) != H_S_IFDIR) {
+            (void)ergo_sys_close((int32_t)last.fd);
+            w = ROOT_NOT_DIR;
+        }
+    }
+    ErgoRootOpen r;
+    if (w != 0) {
+        r.h = root_new(-1, no_text());
+    } else {
+        HBuf name = {NULL, 0, 0};
+        hb_put(&name, parent->name.ptr, parent->name.len);
+        if (name.n == 0 || name.p[name.n - 1] != '/') {
+            hb_byte(&name, '/');
+        }
+        hb_put(&name, p, n);
+        r.h = root_new(last.fd, ergo_host_text(name.p, name.n));
+        hb_free(&name);
+    }
+    r.err = root_err(w);
+    r.reason = root_reason(w);
+    return r;
+}
+
+/* Close (the acquire row's release): the descriptor closes once; every
+   later read of the root fails "file already closed". */
+void ergo_root_close(void *h) {
+    ErgoRoot *r = (ErgoRoot *)h;
+    if (!r->closed) {
+        (void)ergo_sys_close((int32_t)r->fd);
+    }
+    r->closed = 1;
+}
+
+/* Name: the directory the root was opened at (os.Root.Name), closed or not. */
+ErgoStr ergo_root_name(void *h) {
+    ErgoRoot *r = (ErgoRoot *)h;
+    return ergo_host_text(r->name.ptr, r->name.len);
+}
+
+/* ReadFile: the file at path below the root, read as Go's os.ReadFile
+   reads it (Root.ReadFile: Root.Open, then its descriptor's whole text). */
+ErgoRootText ergo_root_read_file(void *h, const uint8_t *p, int64_t n) {
+    RootLast last = {-1, {0}};
+    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_OPEN, &last);
+    ErgoRootText r;
+    if (w != 0) {
+        r.v = no_text();
+        r.err = root_err(w);
+        r.reason = root_reason(w);
+        return r;
+    }
+    ErgoHostText t = read_fd_text(last.fd);
+    r.v = t.v;
+    r.err = t.err;
+    r.reason = no_text();
+    return r;
+}
+
+/* ReadDir: the names of the folder at path below the root (Root.Open,
+   then (*File).ReadDir), sorted. */
+ErgoRootNames ergo_root_read_dir(void *h, const uint8_t *p, int64_t n) {
+    RootLast last = {-1, {0}};
+    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_OPEN, &last);
+    ErgoRootNames r;
+    ErgoHostNames t = w != 0 ? names_fail(root_err(w)) : read_dir_fd(last.fd);
+    r.v = t.v;
+    r.err = t.err;
+    r.reason = root_reason(w);
+    return r;
+}
+
+/* Stat: the size and mode of the file at path below the root, links
+   followed (Root.Stat). */
+ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n) {
+    RootLast last = {-1, {0}};
+    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_STAT, &last);
+    ErgoRootStat r;
+    r.size = w == 0 ? last.st.size : 0;
+    r.mode = w == 0 ? (int64_t)last.st.mode : 0;
+    r.err = root_err(w);
+    r.reason = root_reason(w);
+    return r;
 }

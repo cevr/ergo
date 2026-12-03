@@ -46,6 +46,19 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
 	let to = typedOf(fb).T.Calls[ix-1]
+	// An operation of a runtime handle whose type the checker resolved
+	// through an embedded type (fs.HostRoot's ..Root) is the handle's
+	// row's, as an unresolved one is.
+	if to.Recv {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			let rt = optType(pb, fb, se.X)
+			if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle && handleRowed(pb, rt, text(fb, se.Sel)) {
+				return try handleMethod(pb, fb, n, ce, se, rt, text(fb, se.Sel))
+			}
+		case _:
+		}
+	}
 	// An array's Len is its length (arrays lower as slices; arrayOf). The
 	// receiver's kind is read from the checker's type: no lowering of it.
 	if to.Recv && syntax.Len(ce.Args) == 0 {

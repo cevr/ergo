@@ -2,6 +2,45 @@
   "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
   "mutants": [
     {
+      "name": "fs-root-escapes-as-failed",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootFails",
+      "from": "reason == \"path escapes from parent\"",
+      "to": "reason == \"path escapes\"",
+      "rule": "A step out of the root is Escapes, read from the primitive's os.Root text as runtime/v1's rootErr reads it. (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-root-open-failure-at-nothing",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "std/fs/roots.ergo",
+      "decl": "openRootOf",
+      "from": "\ttry rawFails(dir, e, reason)\n\tr",
+      "to": "\ttry rawFails(\"\", e, reason)\n\tr",
+      "rule": "OpenRoot's failure names the folder it was given, as Go's fsErr(dir). (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-root-stat-name-is-dot",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootStat",
+      "from": "\ttry statOf(path, size, mode, 0)",
+      "to": "\ttry statOf(\".\", size, mode, 0)",
+      "rule": "A root's Stat names the last element of the path given, as os.Root.Stat's FileInfo. (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "fs-locks-gate-failure-at-path",
       "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
       "file": "std/fs/locks.ergo",

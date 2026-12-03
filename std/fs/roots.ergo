@@ -1,0 +1,164 @@
+import os
+import strings
+
+// The native rows of fs's HostRoot (native.externs: FSOpenRoot, whose row
+// carries the acquire attribute, and HostRoot.ReadFile, ReadDir and Stat;
+// HostRoot.Name is a c row): Ergo bodies over the host primitives, each
+// answering what its Go binding answers. A step out of the root comes from
+// the primitive as -1 with os.Root's own text, "path escapes from parent",
+// which the Go route's rootErr reads as Escapes too.
+
+// openRootHost is OpenRoot's body: the root of dir, held by nothing. The
+// row's acquire attribute registers its release (the root's close) on the
+// caller's exit, as Go's FSOpenRoot registers it on the caller's frame.
+func openRootHost(dir string) HostRoot fails NotFound | Denied | Failed needs os.Ambient {
+	let (r, e, reason) = rawOpenRoot(dir)
+	try openRootOf(dir, r, e, reason)
+}
+
+// openRootOf is the root rawOpenRoot(dir) gives as r, e and reason.
+func openRootOf(dir string, r HostRoot, e int, reason string) HostRoot fails NotFound | Denied | Failed {
+	try rawFails(dir, e, reason)
+	r
+}
+
+// rootReadFile is r.ReadFile(path).
+func rootReadFile(r HostRoot, path string) string fails NotFound | Denied | Failed | Escapes {
+	let (text, e, reason) = rawRootReadFile(r, path)
+	try rootFails(path, e, reason)
+	text
+}
+
+// rootReadDir is r.ReadDir(path).
+func rootReadDir(r HostRoot, path string) []string fails NotFound | Denied | Failed | Escapes {
+	let (names, e, reason) = rawRootReadDir(r, path)
+	try rootFails(path, e, reason)
+	names
+}
+
+// rootStat is r.Stat(path): Info named by path's last element.
+func rootStat(r HostRoot, path string) Info fails NotFound | Denied | Failed | Escapes {
+	let (size, mode, e, reason) = rawRootStat(r, path)
+	try rootFails(path, e, reason)
+	try statOf(path, size, mode, 0)
+}
+
+// rootFails is a root primitive's failure e and reason at path: Escapes
+// for a step out of the root, else rawFails's.
+func rootFails(path string, e int, reason string) fails NotFound | Denied | Failed | Escapes {
+	if e == -1 && reason == "path escapes from parent" {
+		return Escapes{Path: path}
+	}
+	try rawFails(path, e, reason)
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostOpenRoot func rawOpenRoot(dir string) (HostRoot, int, string) needs os.Ambient
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot func rawRootOpenRoot(parent HostRoot, dir string) (HostRoot, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootReadFile func rawRootReadFile(r HostRoot, path string) (string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootReadDir func rawRootReadDir(r HostRoot, path string) ([]string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootStat func rawRootStat(r HostRoot, path string) (int, int, int, string)
+
+// rootAgreement is RootAgreesWithGo's verdict: what HostRoot's Go
+// bindings and its bodies answered over the same tree, as text. Its work
+// (checkRootAgreement) needs the test's ambient, so it runs below the
+// case folder; the law reads the verdict (as rootOpeningCheck does).
+type rootAgreement {
+	RootTexts() (string, string),
+	// RootAgreesWithGo: HostRoot's bodies answer what its Go bindings
+	// answer, over a hostile tree below the case folder: a root r with a
+	// file, a folder, links inside it, a link out by "..", a link to an
+	// absolute path, a link to itself and one to nowhere, beside a file
+	// outside the root; each read by paths that stay, that leave by "..",
+	// that start "/", that end in "/", that are empty or have a component
+	// longer than a name. Opening, as openRootOf gives it, agrees for a
+	// file, nothing, a link to a folder, a folder, the empty path and a
+	// folder removed between the open and the first read; Name is the
+	// folder opened.
+	law RootAgreesWithGo() {
+		let (viaGo, viaBody) = rootAgreement.RootTexts()
+		assert viaGo == viaBody
+		true
+	},
+}
+
+type rootVerdict { viaGo string, viaBody string } implements rootAgreement
+
+func RootTexts(v rootVerdict) (string, string) { (v.viaGo, v.viaBody) }
+
+let onRootAgreement = context fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	rootAgreement: try checkRootAgreement(),
+}
+
+// checkRootAgreement builds the tree below the case folder, opens its
+// roots below the folder's (OpenTestRoot, then rawRootOpenRoot) and reads
+// each path through the Go bindings and through the bodies.
+func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	let h = NewTestHost()
+	for d in []string{"r", "r/d", "gone"} {
+		try Mkdir(h, d, PrivateDir())
+	}
+	try WriteFile(h, "r/f", "inside")
+	try WriteFile(h, "r/d/g", "deep")
+	try WriteFile(h, "outside", "secret")
+	let base = try OpenTestRoot(TestRootFolder(), ".")
+	let links = [][]string{[]string{"f", "r/l"}, []string{"d", "r/ld"}, []string{"../outside", "r/out"}, []string{TestFolder() + "/outside", "r/abs"}, []string{"loop", "r/loop"}, []string{"nope", "r/dang"}, []string{"d/..", "r/up"}, []string{"r", "rl"}}
+	for link in links {
+		try Symlink(h, link[0], link[1])
+	}
+	let mut viaGo = ""
+	let mut viaBody = ""
+	for dir in []string{"r/f", "nope", "rl", "r", "gone", ""} {
+		let (sub, oe, reason) = rawRootOpenRoot(base, dir)
+		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			// Go's failure as rootErr gives it (rootFailure's e and reason).
+			if oe == 2 {
+				return NotFound{Path: dir}
+			}
+			if oe == 13 {
+				return Denied{Path: dir}
+			}
+			if oe != 0 && reason == "path escapes from parent" {
+				return Escapes{Path: dir}
+			}
+			if oe != 0 {
+				return Failed{Path: dir, Reason: reason}
+			}
+			"open \(sub.Name())"
+		})
+		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			let g = try openRootOf(dir, sub, oe, reason)
+			"open \(g.Name())"
+		})
+		if dir == "gone" && oe == 0 {
+			try Remove(h, dir)
+			viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try sub.ReadDir("."), ",") })
+			viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try rootReadDir(sub, "."), ",") })
+		}
+	}
+	let (root, _, _) = rawRootOpenRoot(base, "r")
+	let paths = []string{"f", "d", "d/g", "l", "ld/g", "ld/../f", "up/f", "out", "abs", "loop", "dang", "", ".", "..", "../outside", "d/../f", "d/../../outside", "d/./g", "f/", "d/", "l/", "f/x", "/f", "nope", "nope/x", strings.Repeat("x", 300), strings.Repeat("y", 5000)}
+	for p in paths {
+		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { try root.ReadFile(p) })
+		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { try rootReadFile(root, p) })
+		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try root.ReadDir(p), ",") })
+		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try rootReadDir(root, p), ",") })
+		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try root.Stat(p)) })
+		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try rootStat(root, p)) })
+	}
+	rootVerdict{viaGo: viaGo, viaBody: viaBody}
+}
+
+// rootOutcome is f's text, or its failure's.
+func rootOutcome(f func() string fails NotFound | Denied | Failed | Escapes) string {
+	let t = f() catch {
+	case Escapes as x:
+		return "Escapes \(x.Path)"
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}

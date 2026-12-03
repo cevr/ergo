@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"os"
 	"path/filepath"
 	"time"
 )
@@ -120,4 +121,90 @@ func FSHostLockFile(path string, wait int64) (int, int, bool, string) {
 		return -1, e, at != path, reason
 	}
 	return n, 0, false, ""
+}
+
+// The raw twins of fs.HostRoot's bodies (roots.ergo): what the native
+// route's primitives give (ergo_fs.c, ergo_root_*), a failure as e and
+// reason as rawFailure gives it, and a step out of the root as -1 with
+// os.Root's own text (rootErrEscapes), which fs's body reads as Escapes.
+
+// rootFailure is a HostRoot failure err as e and reason.
+func rootFailure(err error) (int, string) {
+	if _, escapes := err.(Escapes); escapes {
+		return -1, rootErrEscapes
+	}
+	e, _, reason := rawFailure(err)
+	return e, reason
+}
+
+// FSHostOpenRoot is os.OpenRoot(dir) held by nothing (no frame closes it;
+// fs's OpenRoot body registers its release), or its failure.
+//
+//ergo:host
+//ergo:wait none
+func FSHostOpenRoot(dir string) (*HostRoot, int, string) {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		e, _, reason := rawFailure(fsErr(dir, err))
+		return nil, e, reason
+	}
+	return &HostRoot{root: r}, 0, ""
+}
+
+// FSHostRootOpenRoot is r's os.Root.OpenRoot(dir), held by nothing, or
+// its failure (Escapes for a step out of r).
+//
+//ergo:host
+//ergo:wait none
+func FSHostRootOpenRoot(r *HostRoot, dir string) (*HostRoot, int, string) {
+	sub, err := r.root.OpenRoot(dir)
+	if err != nil {
+		e, reason := rootFailure(rootErr(dir, err))
+		return nil, e, reason
+	}
+	return &HostRoot{root: sub}, 0, ""
+}
+
+// FSHostRootReadFile is r.ReadFile(path), or its failure.
+//
+//ergo:host
+//ergo:wait none
+func FSHostRootReadFile(r *HostRoot, path string) (string, int, string) {
+	text, err := r.ReadFile(nil, path)
+	if err != nil {
+		e, reason := rootFailure(err)
+		return "", e, reason
+	}
+	return text, 0, ""
+}
+
+// FSHostRootReadDir is r.ReadDir(path), or its failure.
+//
+//ergo:host
+//ergo:wait none
+func FSHostRootReadDir(r *HostRoot, path string) ([]string, int, string) {
+	names, err := r.ReadDir(nil, path)
+	if err != nil {
+		e, reason := rootFailure(err)
+		return []string{}, e, reason
+	}
+	return names, 0, ""
+}
+
+// FSHostRootStat is r.Stat(path)'s size and mode (its type bits and
+// permissions), or its failure.
+//
+//ergo:host
+//ergo:wait none
+func FSHostRootStat(r *HostRoot, path string) (int, int, int, string) {
+	info, err := r.Stat(nil, path)
+	if err != nil {
+		e, reason := rootFailure(err)
+		return 0, 0, e, reason
+	}
+	mode := info.Perm
+	if info.Dir {
+		mode |= 0o040000
+	}
+	return info.Size, mode, 0, ""
 }
