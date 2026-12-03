@@ -274,13 +274,14 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = V{..unit(), Xs: xs}
 		} else if op == mir.OIndex {
-			let x = ls[ins.A]
+			// Read in place: a let of ls[ins.A] would copy the whole slice.
 			let i = ls[ins.B].N
-			let n = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() }
+			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			let n = if isStr { ls[ins.A].S.Len() } else { ls[ins.A].Xs.Len() }
 			if i < 0 || i >= n {
 				return defect(indexDefect(i, n))
 			}
-			ls[ins.D] = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { x.Xs[i] }
+			ls[ins.D] = if isStr { IntV(int(ls[ins.A].S[i])) } else { ls[ins.A].Xs[i] }
 		} else if op == mir.OSetIndex {
 			let i = ls[ins.B].N
 			let n = ls[if ins.C >= 0 { ins.C } else { ins.D }].Xs.Len()
@@ -291,8 +292,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			takeFrom(m, &ls, ins.C, ins.D)
 			ls[ins.D].Xs[i] = v
 		} else if op == mir.OLen {
-			let x = ls[ins.A]
-			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() })
+			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { ls[ins.A].S.Len() } else { ls[ins.A].Xs.Len() })
 		} else if op == mir.OAppend {
 			let c = grownCap(ls[ins.A].Cap, ls[ins.A].Xs.Len())
 			let v = ls[ins.B]
@@ -302,15 +302,14 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, ls[ins.A].Xs.Len()))
 		} else if op == mir.OSub {
-			let x = ls[ins.A]
 			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
-			let n = if isStr { x.S.Len() } else { x.Xs.Len() }
+			let n = if isStr { ls[ins.A].S.Len() } else { ls[ins.A].Xs.Len() }
 			let lo = if ins.B >= 0 { ls[ins.B].N } else { 0 }
 			let hi = if ins.C >= 0 { ls[ins.C].N } else { n }
 			if lo < 0 || hi > n || lo > hi {
 				return defect(boundsText(lo, hi, n, isStr))
 			}
-			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi], Cap: capOf(x.Cap, n) - lo} }
+			ls[ins.D] = if isStr { V{..unit(), S: ls[ins.A].S[lo:hi]} } else { V{..unit(), Xs: ls[ins.A].Xs[lo:hi], Cap: capOf(ls[ins.A].Cap, n) - lo} }
 		} else if op == mir.OJump {
 			if f.SSA {
 				enter(m, &ls, f.LabelParams[ins.A], f.EdgeA[at])

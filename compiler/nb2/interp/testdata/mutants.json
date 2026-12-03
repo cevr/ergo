@@ -234,8 +234,8 @@
       "origin": "wf10 NB2-SPIKE r11 (OCap)",
       "file": "compiler/nb2/interp/interp.ergo",
       "decl": "callFrame",
-      "from": "Cap: capOf(x.Cap, n) - lo}",
-      "to": "Cap: capOf(x.Cap, n)}",
+      "from": "Cap: capOf(ls[ins.A].Cap, n) - lo}",
+      "to": "Cap: capOf(ls[ins.A].Cap, n)}",
       "rule": "s[lo:hi] has capacity cap - lo.",
       "killers": [
         "compiler/nb2/rc:law:CapacityIsOnePolicy"
