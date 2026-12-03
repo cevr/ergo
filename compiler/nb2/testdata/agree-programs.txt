@@ -2,6 +2,7 @@
 # NAME=PATH per line, the path from the repository root, sorted by name.
 # A line per program, so lanes that add programs merge (merge=ergo-lines).
 aliasing=compiler/nb2/emit/testdata/aliasing.ergo
+aliasparam=compiler/nb2/testdata/aliasparam.ergo
 arith=compiler/nb2/emit/testdata/arith.ergo
 armjumps=compiler/nb2/testdata/armjumps.ergo
 arrays=compiler/nb2/testdata/arrays.ergo

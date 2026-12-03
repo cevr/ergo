@@ -1,0 +1,28 @@
+// aliasparam is an oracle-wrong program (oracle-wrong.txt): a read-only
+// parameter fed from a mut root's subtree beside the borrow of that root.
+// viaParam(&m, m.P) passes m.P to the read-only p; touch(m) then writes
+// m.P's first instruction. p is a value (types.md, Value rule 1), so it
+// keeps 1: Main gives 13 (p's 1, then m's 3). The Go route passes p
+// without a copy and reads the write: it gives 33.
+
+type Ins { Op int, Xs []int }
+
+type Func { Name string, Code []Ins }
+
+type Program { Funcs []Func }
+
+type Machine { P Program, Steps int }
+
+func viaParam(m mut Machine, p Program) int {
+	touch(m)
+	p.Funcs[0].Code[0].Op
+}
+
+func touch(m mut Machine) { m.P.Funcs[0].Code[0].Op = 3 }
+
+// Main gives 13 by the spec: the parameter's 1, then the root's 3.
+func Main(argc int) int {
+	let mut m = Machine{P: Program{Funcs: []Func{Func{Name: "a", Code: []Ins{Ins{Op: argc, Xs: []int{}}}}}}, Steps: 0}
+	let r = viaParam(&m, m.P)
+	r*10 + m.P.Funcs[0].Code[0].Op
+}
