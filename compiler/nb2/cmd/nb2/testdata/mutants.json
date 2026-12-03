@@ -47,7 +47,7 @@
       "to": "\t\tif j%k == i && i != k-1 {\n",
       "rule": "Shards 0 to k-1 hold every entry: the last shard is not dropped.",
       "killers": [
-        "compiler/nb2/cmd/nb2:ShardsSplitTheList"
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
       ]
     },
     {
@@ -59,7 +59,7 @@
       "to": "\t\tif j%k == i || j%k == (i+1)%k {\n",
       "rule": "Each entry falls in exactly one shard.",
       "killers": [
-        "compiler/nb2/cmd/nb2:ShardsSplitTheList"
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
       ]
     },
     {
@@ -71,7 +71,7 @@
       "to": "\t\tif j%k == i+1 {\n",
       "rule": "Shard i takes the entries whose index is i modulo k, not i+1.",
       "killers": [
-        "compiler/nb2/cmd/nb2:ShardsSplitTheList"
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
       ]
     },
     {
