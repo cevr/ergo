@@ -450,7 +450,7 @@ func stepLimitState(s LimitState, a LimitAct) machines.Decision[LimitState, stri
 		ActCancelStale{Reason: "manual_cancel"}
 	}
 	let next = StepLimitRecovery(s, act) catch {
-	case _:
+	case ResetTimestampInvalid, ResetOverdueBeyond24h, ThreadArchivedRefusal, SessionExpiredRefusal, PendingRequestBlocking, DuplicateLimitKey, ResetNotReachedYet, LimitAlreadySettled:
 		return machines.Ignore
 	}
 	machines.Enter[LimitState]{Next: next}
