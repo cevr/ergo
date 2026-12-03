@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -6,34 +7,78 @@ import option
 import strings
 
 // Member laws (self-laws-contract.md): a law of an operation type over
-// x Self runs once per provider. The law runner binds Self to the
-// provider's type and each operation to the provider's function
-// (BindSelf); typeIn reads Self from that binding, and selfOpCall lowers
-// x.Op(args) on a Self receiver as a call of the bound function.
+// x Self runs once per provider, and a bare-op member law that names no
+// Self receives its provider at local 0 (fb.selfLocal). The law runner
+// binds Self to the provider's type and each operation to the provider's
+// function (BindSelf); typeIn reads Self from that binding, and selfOpCall
+// lowers x.Op(args) on a Self receiver or bare Op(args) on fb.selfLocal.
+
+func typeHasSelf(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KSelf {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if typeHasSelf(s, o) {
+			return true
+		}
+	}
+	false
+}
+
+func hasSelfParam(s store.Store, ps []dense.ID[store.TKey]) bool {
+	for p in ps {
+		if typeHasSelf(s, p) {
+			return true
+		}
+	}
+	false
+}
 
 // selfOpCall is x.name(args) when x's checked type is Self and pb binds
-// name: the provider's function called with x first. None otherwise.
+// name, or bare name(args) inside a bare-op member law (fb.open &&
+// fb.selfLocal >= 0): the provider's function called with x (or
+// fb.selfLocal) first. None otherwise.
 func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) option.Option[int] fails Refused {
 	if pb.self < 0 {
 		return option.None
 	}
 	let tr = fb.p.Tree
-	let se = match syntax.ViewOf(tr, ce.Fun) {
-	case syntax.SelectorExpr as s:
-		s
+	let mut name = ""
+	let mut recv = -1
+	let mut bare = false
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		let rk = match checkedType(fb, se.X) {
+		case option.Some as t:
+			store.KindOfType(fb.d.S, t.Value)
+		case option.None:
+			return option.None
+		}
+		if rk != store.KSelf {
+			return option.None
+		}
+		name = text(fb, se.Sel)
+		recv = try exprTo(pb, fb, se.X, pb.self)
+	case syntax.Name:
+		if !fb.open || fb.selfLocal < 0 {
+			return option.None
+		}
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, ce.Fun)) {
+		case bind.Declared as dc:
+			if fb.vars.Get(dense.Index(dc.At)) != option.None {
+				return option.None
+			}
+		case _:
+		}
+		name = text(fb, ce.Fun)
+		if pb.ops.Get(name) == option.None {
+			return option.None
+		}
+		recv = fb.selfLocal
+		bare = true
 	case _:
 		return option.None
 	}
-	let rk = match checkedType(fb, se.X) {
-	case option.Some as t:
-		store.KindOfType(fb.d.S, t.Value)
-	case option.None:
-		return option.None
-	}
-	if rk != store.KSelf {
-		return option.None
-	}
-	let name = text(fb, se.Sel)
 	let op = match pb.ops.Get(name) {
 	case option.Some as o:
 		o.Value
@@ -48,11 +93,12 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if np != nargs+1 {
 		return refuse("law: \(nargs + 1) arguments for \(name)'s \(np) parameters")
 	}
-	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
 	let mark = fb.backs.Len()
+	let mut args = []int{recv}
 	for i in 0..nargs {
 		let pt = try typeIn(pb, op.Pkg, ops[i+1], op.Targs)
-		args = args.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+		let an = syntax.Item(tr, ce.Args, i)
+		args = args.Append(if bare && store.KindOfType(cd.S, ops[i+1]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
 	}
 	let rt = try typeIn(pb, op.Pkg, ops[np], op.Targs)
 	let failset = try failsOf(pb, op.Pkg, ops[np+1], op.Targs)
