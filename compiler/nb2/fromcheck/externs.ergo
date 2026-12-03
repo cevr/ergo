@@ -132,8 +132,8 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		return refuse("extern: no body")
 	}
 	let ops = store.OperandsOf(d.S, f.Sig)
-	if target == "len" {
-		return try lenFunc(pb, pkg, f, ops, targs)
+	if target == "len" || target == "cap" {
+		return try lenFunc(pb, pkg, f, ops, targs, target)
 	}
 	if target == "append" || target == "delete" {
 		return try builtinFunc(pb, pkg, f, target, ops, targs)
@@ -416,19 +416,21 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	option.Some{Value: d}
 }
 
-// lenFunc is an extern of Go's len (extern go len func Len(xs []T) int):
-// the length of its one parameter.
-func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int) mir.Func fails Refused {
+// lenFunc is an extern of Go's len or cap (extern go len func Len(xs []T)
+// int; extern go cap func room[T](xs []T) int): the length of its one
+// parameter (a slice, string or map), or a slice's capacity (mir.OCap,
+// nb2's growth policy: it differs from Go's numbers on purpose, mir.md).
+func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int, target string) mir.Func fails Refused {
 	let d = try typedAt(pb, pkg)
 	if ops.Len() != 4 {
-		return refuse("extern: len of \(ops.Len() - 3) parameters")
+		return refuse("extern: \(target) of \(ops.Len() - 3) parameters")
 	}
 	let x = try typeIn(pb, pkg, ops[0], targs)
 	let k = pb.tab.Types[x].Kind
-	if k != mir.KSlice && k != mir.KString && k != mir.KMap {
-		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
+	if k != mir.KSlice && (target == "cap" || k != mir.KString && k != mir.KMap) {
+		return refuse("extern: \(target) of a \(pb.tab.Types[x].Name)")
 	}
-	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
+	let code = []mir.Ins{ins(if target == "cap" { mir.OCap } else { mir.OLen }, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
 	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), 1, []int{x, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
 }
 
