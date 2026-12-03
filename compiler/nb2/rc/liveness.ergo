@@ -1,4 +1,7 @@
+import bits
 import compiler/nb2/mir
+import compiler/perceus
+import slices
 
 func isCounted(t mir.Table, f mir.Func, loc int) bool {
 	if loc < 0 || loc >= f.Locals.Len() {
@@ -207,9 +210,12 @@ func insDef(ins mir.Ins) int {
 	ins.D
 }
 
+// liveness is a function's live sets, word-packed (compiler/perceus's
+// bit words): block bi's set sits at bi*words in liveIn and liveOut.
 type liveness {
-	liveIn  [][]bool,
-	liveOut [][]bool,
+	words   int,
+	liveIn  []uint64,
+	liveOut []uint64,
 }
 
 func newBoolVec(n int) []bool {
@@ -220,27 +226,140 @@ func newBoolVec(n int) []bool {
 	v
 }
 
-func cloneBoolVec(v []bool) []bool {
-	let mut out = []bool{}
-	for b in v {
-		out = out.Append(b)
-	}
-	out
-}
-
-func computeLiveness(t mir.Table, f mir.Func, g cfg) liveness {
-	let nb = g.blocks.Len()
+func countedLocals(t mir.Table, f mir.Func) []bool {
 	let nl = f.Locals.Len()
 	let mut counted = newBoolVec(nl)
 	for i in 0..nl {
 		counted[i] = isCounted(t, f, i)
 	}
-	let mut liveIn = [][]bool{}
-	let mut liveOut = [][]bool{}
-	for _ in 0..nb {
-		liveIn = liveIn.Append(newBoolVec(nl))
-		liveOut = liveOut.Append(newBoolVec(nl))
+	counted
+}
+
+// The live sets below count every word they write into work: a new set
+// its words, a copy its words, a flipped bit one.
+
+func zeroWords(n int, work mut int) []uint64 {
+	let mut xs = slices.WithCapacity[uint64](n)
+	for _ in 0..n {
+		xs = xs.Append(uint64(0))
 	}
+	*work = *work + n
+	xs
+}
+
+func liveAt(s []uint64, off int, l int) bool {
+	l >= 0 && perceus.BitTest(s, off, uint32(l))
+}
+
+// setLive and clearLive report whether the bit flipped.
+func setLive(s mut []uint64, l int, work mut int) bool {
+	if l < 0 || perceus.BitTest(*s, 0, uint32(l)) {
+		return false
+	}
+	perceus.BitSet(s, 0, uint32(l))
+	*work = *work + 1
+	true
+}
+
+func clearLive(s mut []uint64, l int, work mut int) bool {
+	if l < 0 || !perceus.BitTest(*s, 0, uint32(l)) {
+		return false
+	}
+	perceus.BitClear(s, 0, uint32(l))
+	*work = *work + 1
+	true
+}
+
+func flipLive(s mut []uint64, l int, work mut int) {
+	if perceus.BitTest(*s, 0, uint32(l)) {
+		perceus.BitClear(s, 0, uint32(l))
+	} else {
+		perceus.BitSet(s, 0, uint32(l))
+	}
+	*work = *work + 1
+}
+
+func copyWords(dst mut []uint64, dstOff int, src []uint64, srcOff int, n int, work mut int) {
+	perceus.BitCopyRange(dst, dstOff, src, srcOff, n)
+	*work = *work + n
+}
+
+func sameWords(a []uint64, aOff int, b []uint64, bOff int, n int) bool {
+	for i in 0..n {
+		if a[aOff+i] != b[bOff+i] {
+			return false
+		}
+	}
+	true
+}
+
+// orWordsExcept unions src's set at srcOff, less the bits kill names, into
+// dst's set at 0.
+func orWordsExcept(dst mut []uint64, src []uint64, srcOff int, n int, kill []int, work mut int) {
+	for i in 0..n {
+		let mut x = src[srcOff+i]
+		for k in kill {
+			if k >= 0 && k/64 == i {
+				x = x &^ (uint64(1) << uint64(k%64))
+			}
+		}
+		let prev = (*dst)[i]
+		if prev|x != prev {
+			(*dst)[i] = prev | x
+			*work = *work + 1
+		}
+	}
+}
+
+// liveBits is the locals, ascending, in a's set at aOff and (when useB)
+// not in b's set at bOff, with force added when it is not negative.
+func liveBits(a []uint64, aOff int, b []uint64, bOff int, useB bool, force int, n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		let mut x = a[aOff+i]
+		if useB {
+			x = x &^ b[bOff+i]
+		}
+		if force >= 0 && force/64 == i {
+			x = x | (uint64(1) << uint64(force%64))
+		}
+		for x != uint64(0) {
+			out = out.Append(i*64 + bits.TrailingZeros64(x))
+			x = x & (x - uint64(1))
+		}
+	}
+	out
+}
+
+// walkBack moves the set cur from after the instruction at k to before it:
+// its def dies (not a two-exit call's, which defines on its edges only),
+// its counted uses come alive. When log is true each flipped bit is
+// appended to flips.
+func walkBack(f mir.Func, ins mir.Ins, skipDef bool, counted []bool, cur mut []uint64, log bool, flips mut []int, work mut int) {
+	let nl = counted.Len()
+	if !skipDef {
+		let d = insDef(ins)
+		if d >= 0 && d < nl && clearLive(cur, d, work) && log {
+			*flips = (*flips).Append(d)
+		}
+	}
+	for u in insUsesIn(f, ins) {
+		if u >= 0 && u < nl && counted[u] && setLive(cur, u, work) && log {
+			*flips = (*flips).Append(u)
+		}
+	}
+}
+
+func computeLiveness(t mir.Table, f mir.Func, g cfg, work mut int) liveness {
+	let nb = g.blocks.Len()
+	let nl = f.Locals.Len()
+	let w = perceus.BitWords(nl)
+	let counted = countedLocals(t, f)
+	let mut liveIn = zeroWords(nb*w, work)
+	let mut liveOut = zeroWords(nb*w, work)
+	let mut outV = zeroWords(w, work)
+	let mut cur = zeroWords(w, work)
+	let mut flips = []int{}
 	let mut changed = true
 	for changed {
 		changed = false
@@ -251,60 +370,34 @@ func computeLiveness(t mir.Table, f mir.Func, g cfg) liveness {
 				continue
 			}
 			let b = g.blocks[bi]
-			let mut outV = newBoolVec(nl)
+			perceus.BitClearRange(&outV, 0, w)
+			*work = *work + w
 			if b.failCall {
 				let callIns = f.Code[b.end-1]
 				if b.normSucc >= 0 {
-					let ns = b.normSucc
-					for l in 0..nl {
-						if liveIn[ns][l] && l != callIns.D {
-							outV[l] = true
-						}
-					}
+					orWordsExcept(&outV, liveIn, b.normSucc*w, w, []int{callIns.D}, work)
 				}
 				if b.failSucc >= 0 {
-					let fs = b.failSucc
-					for l in 0..nl {
-						if liveIn[fs][l] && l != callIns.C {
-							outV[l] = true
-						}
-					}
+					orWordsExcept(&outV, liveIn, b.failSucc*w, w, []int{callIns.C}, work)
 				}
 			} else {
 				for s in b.succs {
-					for l in 0..nl {
-						if liveIn[s][l] {
-							outV[l] = true
-						}
-					}
+					orWordsExcept(&outV, liveIn, s*w, w, []int{}, work)
 				}
 			}
-			let mut cur = cloneBoolVec(outV)
+			copyWords(&cur, 0, outV, 0, w, work)
 			let mut k = b.end - 1
 			for k >= b.start {
-				let ins = f.Code[k]
-				if !(b.failCall && k == b.end-1) {
-					let d = insDef(ins)
-					if d >= 0 && d < nl {
-						cur[d] = false
-					}
-				}
-				for u in insUsesIn(f, ins) {
-					if u >= 0 && u < nl && counted[u] {
-						cur[u] = true
-					}
-				}
+				walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, false, &flips, work)
 				k = k - 1
 			}
-			for l in 0..nl {
-				if outV[l] != liveOut[bi][l] || cur[l] != liveIn[bi][l] {
-					changed = true
-				}
+			if !sameWords(outV, 0, liveOut, bi*w, w) || !sameWords(cur, 0, liveIn, bi*w, w) {
+				changed = true
+				copyWords(&liveOut, bi*w, outV, 0, w, work)
+				copyWords(&liveIn, bi*w, cur, 0, w, work)
 			}
-			liveOut[bi] = outV
-			liveIn[bi] = cur
 			bi = bi - 1
 		}
 	}
-	liveness{liveIn: liveIn, liveOut: liveOut}
+	liveness{words: w, liveIn: liveIn, liveOut: liveOut}
 }

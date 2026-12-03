@@ -41,6 +41,9 @@ _Static_assert(offsetof(ErgoBytes, ptr) == 0, "ErgoBytes.ptr offset");
 _Static_assert(offsetof(ErgoBytes, len) == 8, "ErgoBytes.len offset");
 _Static_assert(offsetof(ErgoBytes, cap) == 16, "ErgoBytes.cap offset");
 
+/* A slice's block (an ErgoBytes' too) may hold fewer values than its cap (a sub-slice keeps
+   cap - i but copies only its j - i values: ergo_slice_sub), so a write
+   in place past len asks ergo_slice_room, never cap alone. */
 typedef struct ErgoSlice {
     void *ptr;
     int64_t len;
@@ -460,10 +463,15 @@ void ergo_rc_drop_elems(void *p, const ErgoTypeDesc *elem);
    and s's values move into it (unique) or are dup'd (shared, static). */
 ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *src, int64_t n);
 /* s[i:j], Go's bounds defects. s is borrowed. i == 0 shares s's block
-   (one dup); else the values from i to s's capacity are copied into a
-   fresh block (each dup'd), so the result's capacity is s.cap - i as in
-   Go. */
+   (one dup); else the j - i values are copied into a fresh block (each
+   dup'd; none and no block when j == i), and the result's capacity is
+   s.cap - i as in Go: more than its block holds. */
 ErgoSlice ergo_slice_sub(ErgoSlice s, const ErgoTypeDesc *elem, int64_t i, int64_t j);
+/* The values of size bytes the block p holds from its start, at most cap
+   (ergo_std.c): what an append may write in place, up to it. 0 for NULL.
+   Every in-place writer (ergo_slice_append, the bytes appends' std_room,
+   the emitted concat) asks it. */
+int64_t ergo_slice_room(const void *p, int64_t cap, uint64_t size);
 /* Go's growslice capacity (nextslicecap, in elements) for a slice of cap
    that must hold need (ergo_std.c). */
 int64_t ergo_std_grown(int64_t cap, int64_t need);

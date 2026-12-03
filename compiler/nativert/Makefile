@@ -114,13 +114,13 @@ test-ref-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref
 
 test-map: test-map-asan test-map-freestanding
 
-test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
+test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
 
-test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) ergo_map_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
+test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
 	./ergo_map_test_free_bin
 	rm -f ergo_map_test_free_bin
 
@@ -133,13 +133,13 @@ test-std-compile: $(STD_SRCS) ergo_std_test.c ergo_rt.h
 	$(CC) $(CFLAGS) -c ergo_std_test.c -o ergo_std_test_compile.o
 	rm -f ergo_std_compile.o ergo_std_test_compile.o
 
-test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
+test-std-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
 	$(BOUND) ./ergo_std_test_asan_bin
 	rm -f ergo_std_test_asan_bin
 
-test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o ergo_std_test_free_bin
+test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o ergo_std_test_free_bin
 	./ergo_std_test_free_bin
 	rm -f ergo_std_test_free_bin
 
