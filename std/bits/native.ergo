@@ -157,11 +157,11 @@ func spread(x uint64, k int) uint64 {
 }
 
 func countsBody(x uint64, k int) string {
-	"\(onesCount64(x)) \(trailingZeros64(x)) \(leadingZeros64(x)) \(len64(x)) \(onesCount(uint(x))) \(trailingZeros(uint(x))) \(leadingZeros(uint(x))) \(lenUint(uint(x))) \(rotateLeft64(x, k)) \(rotateLeft32(uint32(x & 0xffffffff), k))"
+	"\(onesCount64(x)) \(trailingZeros64(x)) \(leadingZeros64(x)) \(len64(x)) \(onesCount(uint(x))) \(trailingZeros(uint(x))) \(leadingZeros(uint(x))) \(lenUint(uint(x))) \(rotateLeft64(x, k)) \(rotateLeft32(uint32(x&0xffffffff), k))"
 }
 
 func countsGo(x uint64, k int) string {
-	"\(OnesCount64(x)) \(TrailingZeros64(x)) \(LeadingZeros64(x)) \(Len64(x)) \(OnesCount(uint(x))) \(TrailingZeros(uint(x))) \(LeadingZeros(uint(x))) \(Len(uint(x))) \(RotateLeft64(x, k)) \(RotateLeft32(uint32(x & 0xffffffff), k))"
+	"\(OnesCount64(x)) \(TrailingZeros64(x)) \(LeadingZeros64(x)) \(Len64(x)) \(OnesCount(uint(x))) \(TrailingZeros(uint(x))) \(LeadingZeros(uint(x))) \(Len(uint(x))) \(RotateLeft64(x, k)) \(RotateLeft32(uint32(x&0xffffffff), k))"
 }
 
 // CountsAgreeWithGo: the bit counts, lengths and rotations equal Go's,
