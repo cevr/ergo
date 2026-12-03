@@ -351,11 +351,15 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}
 		// A conversion to an instance of a generic newtype
-		// (collections.Seq[int](f)): the checker types the call, never its
-		// type operand, and a newtype lowers as the type it is defined
-		// over, so the operand is the value. (An indexed value called,
-		// fs[i](x), is typed: checker ask 7.)
-		if nargs == 1 && checkedType(fb, ce.Fun) == option.None {
+		// (collections.Seq[int](f), core.Seq[string](func…) in io.Lines and
+		// strings.Lines): the checker types the call and records its type
+		// operand at the type, as the Go checker records a type expression,
+		// so the call and its operand have one type (an indexed value
+		// called, fs[i](x), has its result's: checker ask 7). A newtype
+		// lowers as the type it is defined over, so the operand is the
+		// value. Touched for the generics lane (POLY) by the checker lane:
+		// it compares two types the checker recorded and infers none.
+		if nargs == 1 && (checkedType(fb, ce.Fun) == option.None || checkedType(fb, ce.Fun) == checkedType(fb, n)) {
 			match checkedType(fb, n) {
 			case option.Some as t:
 				let to = try typeIn(pb, fb.pkg, t.Value, fb.subst)
