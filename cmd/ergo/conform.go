@@ -320,7 +320,9 @@ func conformSource(root *check.Package, name, trace string, hidden int, stutter 
 	var b strings.Builder
 	b.WriteString("// Added by ergo conform; not a file of the package.\n\nimport explore\nimport json\n\n")
 	fmt.Fprintf(&b, "func %s() string {\n", conformEntry)
-	fmt.Fprintf(&b, "\tlet g = explore.Taken(%s{}, []%s{%s})\n", name, signalText, strings.Join(sigs, ", "))
+	// A machine's one value is its name alone (runtime.md, Machines and
+	// actors 8).
+	fmt.Fprintf(&b, "\tlet g = explore.Taken(%s, []%s{%s})\n", name, signalText, strings.Join(sigs, ", "))
 	fmt.Fprintf(&b, "\tlet c = json.Codec[explore.Conformance]{MaxBytes: 0, MaxDepth: 0}\n")
 	fmt.Fprintf(&b, "\tlet trace = explore.ReadTrace(%s) catch {\n\tcase explore.TraceError as t:\n\t\tlet v explore.Conformance = t\n\t\treturn json.Encode(c, v)\n\t}\n", strconv.Quote(trace))
 	fmt.Fprintf(&b, "\tlet v = explore.Conform(g, trace, explore.Options{Hidden: %d, Stutter: %s, Limit: %d}, []explore.Invariant[%s]{%s})\n", hidden, stut, limit, stateText, strings.Join(invs, ", "))
