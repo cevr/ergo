@@ -1526,6 +1526,30 @@
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
+    },
+    {
+      "name": "emit-call-area-not-probed",
+      "origin": "wf10 NB2-EMIT-CALL r14 (N5 CALL-STACK-PROBE)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "callInternal",
+      "from": "\tlet total = back + wb\n\tsubArea(*c, e, total)\n",
+      "to": "\tlet total = back + wb\n\tif total > 0 {\n\t\te.ArithImm(objfmt.ArithSub, sp, total)\n\t}\n",
+      "rule": "A call's area over a page has each page touched, top down, before sp moves below it (interim until NB2-MAIN-STACK's prologue limit compare).",
+      "killers": [
+        "compiler/nb2/emit:law:AreaOfACallIsProbed"
+      ]
+    },
+    {
+      "name": "emit-area-probe-skips-pages",
+      "origin": "wf10 NB2-EMIT-CALL r14 (N5 CALL-STACK-PROBE)",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "subArea",
+      "from": "\tfor k <= n {\n\t\te.Load(scratch(c, 0), sp, -k, 1, false)",
+      "to": "\tfor k <= n && false {\n\t\te.Load(scratch(c, 0), sp, -k, 1, false)",
+      "rule": "subArea loads a byte of every page of an area over 4 KiB before it subtracts the area from sp.",
+      "killers": [
+        "compiler/nb2/emit:law:AreaOfACallIsProbed"
+      ]
     }
   ]
 }

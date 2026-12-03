@@ -126,3 +126,134 @@ func probe[E objfmt.Emitter](c Ctx, e mut E) {
 		k = k + 4096
 	}
 }
+
+// StackUse is the stack a function's code takes on x86-64: its frame's
+// bytes, and the largest call area (arguments, mut write-back and result
+// buffer) any of its internal or closure calls opens below it.
+type StackUse { Frame int, Area int }
+
+// StackUseOf is f's StackUse in p, as emitFunc and callInternal lay them
+// out (the numbers NB2-MAIN-STACK's prologue compare needs).
+func StackUseOf(p mir.Program, f mir.Func) StackUse {
+	let (_, frame) = frameOf(p.Types, f)
+	let nregs = objfmt.NewAmd64Asm().ArgCount()
+	let mut area = 0
+	for ins in f.Code {
+		let mut a = -1
+		if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
+			let g = p.Funcs[ins.A]
+			let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
+			let (_, wb) = mutPlan(p.Types, g)
+			a = args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb
+		} else if ins.Op == mir.OCallClo {
+			let mut ps = []int{}
+			for x in ins.Xs {
+				ps = ps.Append(f.Locals[x])
+			}
+			let failset = if ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+			let (_, args) = planOf(p.Types, ps, 1, nregs)
+			a = args + bufBytes(shapeOf(p.Types, p.Types.Types[f.Locals[ins.A]].Elem, failset))
+		}
+		if a > area {
+			area = a
+		}
+	}
+	StackUse{Frame: frame, Area: area}
+}
+
+// subArea moves the stack pointer down by n bytes, a call's area of
+// arguments, write-back and result buffer. An area over 4 KiB has a byte
+// of each of its pages loaded first, from the top down, before the
+// stack pointer moves below it, as probe does for a frame: an unprobed
+// area wider than the kernel's stack guard gap would step over it into
+// another mapping. Interim: NB2-MAIN-STACK's prologue limit compare
+// (sp minus the frame and the largest call area against the stack's
+// limit) replaces both probes. Uses scratch 0, which holds nothing live
+// where a call's area opens.
+func subArea[E objfmt.Emitter](c Ctx, e mut E, n int) {
+	if n <= 0 {
+		return
+	}
+	let sp = stackOf(*e)
+	let mut k = 4096
+	for k <= n {
+		e.Load(scratch(c, 0), sp, -k, 1, false)
+		k = k + 4096
+	}
+	e.ArithImm(objfmt.ArithSub, sp, n)
+}
+
+// AreaOfACallIsProbed: on x86-64, a call whose argument area is n bytes
+// (a tuple from 3 to 300 pages and part of one) loads a byte at sp-4096,
+// sp-8192, … down to the last whole page within the area, in that
+// order, and only then subtracts the area from sp: nothing is stored
+// below sp before its page was touched. StackUseOf names that area.
+law AreaOfACallIsProbed(pages int, rest int) {
+	let n = (3+((pages%298)+298)%298)*4096 + 8*(((rest%512)+512)%512)
+	let mut t = mir.NewTable()
+	let mut elems = []int{}
+	for _ in 0..n/8 {
+		elems = elems.Append(mir.TInt)
+	}
+	let big = mir.TupleOf(&t, elems)
+	let ret = mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let callee = mir.Func{..mir.NewFunc("callee", 1, []int{big}, mir.TUnit, []int{}, []mir.Ins{ret}, 0), MutArgs: []bool{false}}
+	let call = mir.Ins{Op: mir.OCall, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""}
+	let caller = mir.NewFunc("caller", 0, []int{big, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{call, ret}, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{callee, caller}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	for i, f in p.Funcs {
+		c.fnSyms = c.fnSyms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	emitFunc(&c, &a, 1) catch {
+	case NotEmitted:
+		return false
+	}
+	let (code, _) = a.Finish() catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable:
+		return false
+	}
+	let got = areaProbes(code)
+	got.Len() > 0 && got == areaWant(got[got.Len()-1]) && got[got.Len()-1] >= n && got[got.Len()-1] == StackUseOf(p, caller).Area
+}
+
+// areaProbes reads code from its first probe load (movzx r10, byte
+// [rsp+disp32]) to the sub rsp, imm32 that ends the run: each load's
+// displacement, then the subtracted amount; an empty list when no such
+// run is there.
+func areaProbes(code []byte) []int {
+	let mut i = 0
+	for i+5 <= code.Len() && !probeAt(code, i) {
+		i = i + 1
+	}
+	let mut out = []int{}
+	for i+9 <= code.Len() && probeAt(code, i) {
+		out = out.Append(int(int32(le32(code, i+5))))
+		i = i + 9
+	}
+	if out.Len() == 0 || i+7 > code.Len() || code[i] != byte(0x48) || code[i+1] != byte(0x81) || code[i+2] != byte(0xec) {
+		return []int{}
+	}
+	out.Append(int(le32(code, i+3)))
+}
+
+func probeAt(code []byte, i int) bool {
+	code[i] == byte(0x4c) && code[i+1] == byte(0x0f) && code[i+2] == byte(0xb6) && code[i+3] == byte(0x94) && code[i+4] == byte(0x24)
+}
+
+func le32(b []byte, at int) uint32 {
+	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
+}
+
+// areaWant is the displacements a probed area of n bytes loads, top
+// down, then n.
+func areaWant(n int) []int {
+	let mut out = []int{}
+	let mut k = 4096
+	for k <= n {
+		out = out.Append(-k)
+		k = k + 4096
+	}
+	out.Append(n)
+}

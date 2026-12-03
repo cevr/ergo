@@ -82,9 +82,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		words = words + stackBytes(a)
 	}
 	let area = roundTo(words, 16)
-	if area > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, area)
-	}
+	subArea(*c, e, area)
 	let t = scratch(*c, 0)
 	let mut at = 0
 	for a in stack {
