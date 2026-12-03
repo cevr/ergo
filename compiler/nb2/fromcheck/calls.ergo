@@ -122,7 +122,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	for i, an in argNodes {
 		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
 		let lit = try bundledLit(pb, fb, an, ops[i], sub)
-		args = args.Append(if lit >= 0 { lit } else { try argTo(pb, fb, an, ops[i], pt) })
+		args = args.Append(if lit >= 0 { lit } else { try rebundled(pb, fb, an, try argTo(pb, fb, an, ops[i], pt), ops[i], sub) })
 	}
 	match trailing {
 	case option.Some as b:

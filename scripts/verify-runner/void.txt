@@ -4,8 +4,11 @@
 # red, agreeing or refusing. When the fix lands, replace "none" with its commit; drop the row once every
 # hash the runner may see contains it.
 #
-# The runner box's toolchain (gcc 15.2, binutils 2.46) refuses every native program: "ELF section offset
-# violates sh_addralign", a defect of the native link (the link worker's fix is not on main yet).
-./internal/selfhostcheck:TestNative* none native tier: binutils 2.46 refuses the native link (ELF section offset violates sh_addralign)
-./internal/selfhostcheck:TestClaimLookupNative none native tier: binutils 2.46 refuses the native link (ELF section offset violates sh_addralign)
-nb2agree none native and rc native lines: binutils 2.46 refuses the native link (ELF section offset violates sh_addralign); the interpreter line in the log stays valid
+# The runner box's toolchain (gcc 15.2, binutils 2.46) refused every native program before the decoder fix
+# 97fb152bd (Landing 429): "ELF section offset violates sh_addralign". From that commit on these steps count:
+# measured at main 3760b534b, TestClaimLookupNative, TestNativeHostPrimitivesAgreeWithGo, TestNativeHostOracle
+# and TestNativeRatchetNamesItsOracle pass; TestNativeAgreesWithGoRoute fails on its own C compile (scope.h and
+# ergo_rt.h declare ergo_task_go two ways), a red of the code, not of the host.
+./internal/selfhostcheck:TestNative* 97fb152bdb3b6e8767b13ac74038356a87a49f49 native tier: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix
+./internal/selfhostcheck:TestClaimLookupNative 97fb152bdb3b6e8767b13ac74038356a87a49f49 native tier: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix
+nb2agree 97fb152bdb3b6e8767b13ac74038356a87a49f49 native and rc native lines: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix; the interpreter line in the log stays valid

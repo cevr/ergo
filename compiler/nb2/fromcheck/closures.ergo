@@ -5,6 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // funcLit is a function literal's value: a closure of the function its
 // body lowers to, over the enclosing locals the body reads.
@@ -38,10 +39,11 @@ func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[stor
 		return -1
 	}
 	let s = typedOf(fb).S
-	if store.KindOfType(s, sig) != store.KSig {
+	let sg = ownedSig(s, sig)
+	if store.KindOfType(s, sg) != store.KSig {
 		return -1
 	}
-	let ops = store.OperandsOf(s, sig)
+	let ops = store.OperandsOf(s, sg)
 	let row = ops[ops.Len()-1]
 	let mut bound = false
 	for t in capMembers(s, row) {
@@ -53,6 +55,144 @@ func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[stor
 		return -1
 	}
 	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, sub)
+}
+
+// ownedSig is t with its own and entry wrappers taken off (an own func
+// parameter's signature; touched for CALL).
+func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry {
+		return ownedSig(s, store.OperandsOf(s, t)[0])
+	}
+	t
+}
+
+// rebundled is the function value v (the argument n) passed for a
+// parameter of type sig (its type parameters standing for sub) whose
+// needs row has a row variable bound to concrete capabilities, while v
+// takes each capability of its own type's row on its own (no literal,
+// so bundledLit did not lower it against sig): a closure over v that
+// takes what the instance passes, bundles included, and calls v with
+// the capabilities it takes read from them (touched for CALL). v itself
+// when sig binds no such row or v takes a bundle already.
+func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = typedOf(fb).S
+	let sg = ownedSig(s, sig)
+	if store.KindOfType(s, sg) != store.KSig {
+		return v
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	if store.KindOfType(s, prow) != store.KRow {
+		return v
+	}
+	let mut bound = false
+	for t in store.OperandsOf(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			bound = true
+		}
+	}
+	if !bound {
+		return v
+	}
+	let vt = match checkedType(fb, n) {
+	case option.Some as t:
+		try sigOf(s, t.Value)
+	case option.None:
+		return refuse("untyped: the checker left a function argument untyped")
+	}
+	let vops = store.OperandsOf(s, vt)
+	let vrow = vops[vops.Len()-1]
+	let mut vmembers = []dense.ID[store.TKey]{}
+	if store.KindOfType(s, vrow) == store.KRow {
+		for t in store.OperandsOf(s, vrow) {
+			if bundleType(pb, s, t, fb.subst) >= 0 {
+				return v
+			}
+			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
+				vmembers = vmembers.Append(t)
+			}
+		}
+	}
+	let mut pmembers = []dense.ID[store.TKey]{}
+	for t in store.OperandsOf(s, prow) {
+		if !wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
+			pmembers = pmembers.Append(t)
+		}
+	}
+	let mut ptys = []int{}
+	for t in pmembers {
+		let b = bundleType(pb, s, t, sub)
+		ptys = ptys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+	}
+	let mut vkeys = []string{}
+	for t in vmembers {
+		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key)
+	}
+	let ct = pb.tab.Types[fb.locals[v]]
+	let mut key = "nb2.rebundle[" + ct.Key + ";"
+	for p in ptys {
+		key = key + pb.tab.Types[p].Key + ","
+	}
+	key = key + ";" + strings.Join(vkeys, ",") + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + ct.Params.Len() + ptys.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		let f = newLocal(&af, fb.locals[v])
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut ps = []int{}
+		for p in ptys {
+			ps = ps.Append(newLocal(&af, p))
+		}
+		let mut have = Map[string, int]{}
+		for j, t in pmembers {
+			if bundleType(pb, s, t, sub) < 0 {
+				have = have.Put((try capOf(pb, fb.pkg, t)).key, ps[j])
+				continue
+			}
+			for k, fd in pb.tab.Types[ptys[j]].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				if !strings.HasPrefix(fk, "cap:") {
+					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
+				}
+				let part = newLocal(&af, fd.T)
+				emit(&af, ins(mir.OField, part, ps[j], k, -1))
+				have = have.Put(fk[4:fk.Len()], part)
+			}
+		}
+		let mut cs = []int{}
+		for k in vkeys {
+			match have.Get(k) {
+			case option.Some as l:
+				cs = cs.Append(l.Value)
+			case option.None:
+				return refuse("capability: \(k) is in no bundle the instance passes")
+			}
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let d = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, fb.locals[v])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
 }
 
 // paramNames is the parameter name nodes of the function type ft, in

@@ -1484,6 +1484,7 @@ utf8 EncodeAgreesWithGo	none
 strings WordSearchAgreesWithGo	none
 strings PoolBodiesAgree	none
 slices CopyBodiesAgree	none
+slices ReverseAgreesWithGo	none
 math PureElementaryAgreesWithGo	none
 math ElementaryIsWithinAnUlpOfTheReference	none
 math ElementaryIsMonotonic	none
