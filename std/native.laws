@@ -12,6 +12,13 @@ strconv.FormatInt	strconv.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSMapFile	fs.MapFileAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSMapBounded	fs.MapBoundedAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSSameAs	fs.MapBoundedAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSLstatEntry	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSScanDir	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadDirPage	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSIsLink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadlink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSSymlink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSResolve	fs.EntriesAgreeWithGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -232,3 +239,8 @@ github.com/cevr/ergo/runtime/v1.FSClone	fs.MapTextIsText	ergo_mapped_clone
 github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	fs.MapBoundedAgreesWithGo	ergo_fs_open_bounded
 github.com/cevr/ergo/runtime/v1.FSHostMappedOf	fs.MapBoundedAgreesWithGo	ergo_mapped_of
 github.com/cevr/ergo/runtime/v1.FSHostMappedID	fs.MapBoundedAgreesWithGo	ergo_mapped_id
+github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	fs.EntriesAgreeWithGo	ergo_fs_lstat_entry
+github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_page
+github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
+github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
+github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink

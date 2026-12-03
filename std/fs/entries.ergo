@@ -1,0 +1,283 @@
+import filepath
+import os
+import strings
+
+// The native rows of fs's entry readers, links and Resolve
+// (native.externs: FSLstatEntry, FSScanDir, FSReadDirPage, FSIsLink,
+// FSReadlink, FSSymlink, FSResolve): Ergo
+// bodies over the host primitives, each answering what its Go binding
+// answers, failure and path included.
+
+// lstatEntryHost is hostLstatEntry: path itself, never followed.
+func lstatEntryHost(path string) rawEntry fails NotFound | Denied | Failed needs os.Ambient {
+	let (f, e, reason) = rawLstatEntry(path)
+	try lstatEntryOf(path, f, e, reason)
+}
+
+// lstatEntryOf is the entry rawLstatEntry(path) gives as f, e and reason.
+func lstatEntryOf(path string, f []int, e int, reason string) rawEntry fails NotFound | Denied | Failed {
+	try rawFails(path, e, reason)
+	entryAt(f, 0)
+}
+
+// scanDirHost is hostScanDir: every child of the folder at path, each
+// with its non-following metadata, sorted by Name.
+func scanDirHost(path string) []rawDirEntry fails NotFound | Denied | Failed needs os.Ambient {
+	byName((try readDirPageHost(path, int64(0), 9223372036854775807)).Children)
+}
+
+// readDirPageHost is hostReadDirPage: at most limit children of the
+// folder at path from the kernel offset from, in the kernel's order, Next
+// the offset after the last one kept and More whether one more exists.
+func readDirPageHost(path string, from int64, limit int) rawDirPage fails NotFound | Denied | Failed needs os.Ambient {
+	let (names, f, next, more, e, name, reason) = rawPageOf(path, from, if limit < 1 { 1 } else { limit })
+	try pageOf(path, names, f, next, more, e, name, reason)
+}
+
+// pageOf is the page rawPageOf(path, …) gives as its seven results: a
+// child's failure is at the child's path.
+func pageOf(path string, names []string, f []int, next int64, more bool, e int, name string, reason string) rawDirPage fails NotFound | Denied | Failed {
+	try rawFails(if name == "" { path } else { filepath.Join([]string{path, name}) }, e, reason)
+	let mut kids = []rawDirEntry{}
+	for i, n in names {
+		kids = kids.Append(rawDirEntry{Name: n, Entry: entryAt(f, i*10)})
+	}
+	rawDirPage{Children: kids, Next: next, More: more}
+}
+
+// isLinkHost is hostIsLink: whether path itself, not followed, is a
+// symbolic link.
+func isLinkHost(path string) bool fails NotFound | Denied | Failed needs os.Ambient {
+	let (_, mode, _, _, e) = rawLstat(path)
+	try isLinkOf(path, mode, e)
+}
+
+// isLinkOf is whether rawLstat(path)'s mode and e say a link.
+func isLinkOf(path string, mode int, e int) bool fails NotFound | Denied | Failed {
+	try errnoFails(path, e)
+	(mode & 0xF000) == 0xA000
+}
+
+// readlinkHost is hostReadlink: the target of the link at path, as it
+// was written.
+func readlinkHost(path string) string fails NotFound | Denied | Failed needs os.Ambient {
+	let (t, e, reason) = rawReadlink(path)
+	try textOf(path, t, e, reason)
+}
+
+// symlinkHost is hostSymlink: a link at path whose target is target.
+func symlinkHost(target string, path string) fails NotFound | Denied | Failed needs os.Ambient {
+	let (e, reason) = rawSymlink(target, path)
+	try rawFails(path, e, reason)
+}
+
+// resolveHost is hostResolve: path with every symbolic link replaced by
+// its target, cleaned (Go's filepath.EvalSymlinks).
+func resolveHost(path string) string fails NotFound | Denied | Failed needs os.Ambient {
+	let (p, e, reason) = rawResolve(path)
+	try textOf(path, p, e, reason)
+}
+
+// textOf is t, the text a primitive gave for path, or its failure.
+func textOf(path string, t string, e int, reason string) string fails NotFound | Denied | Failed {
+	try rawFails(path, e, reason)
+	t
+}
+
+// rawFails fails at path as the primitives' e and reason say: an errno
+// (os.ErrnoText its reason), or -1 with Go's reason.
+func rawFails(path string, e int, reason string) fails NotFound | Denied | Failed {
+	if e < 0 {
+		return Failed{Path: path, Reason: reason}
+	}
+	try errnoFails(path, e)
+}
+
+// entryAt is the entry whose ten fields start at f[at], in FSEntry's
+// order.
+func entryAt(f []int, at int) rawEntry {
+	rawEntry{Kind: f[at], Size: f[at+1], AllocatedBytes: f[at+2], ModSec: int64(f[at+3]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+5]), AccessNsec: int64(f[at+6]), Nlink: f[at+7], Dev: uint64(f[at+8]), Ino: uint64(f[at+9])}
+}
+
+// byName is xs sorted by Name's bytes (a bottom-up merge).
+func byName(xs []rawDirEntry) []rawDirEntry {
+	let mut src = xs
+	let mut w = 1
+	for w < src.Len() {
+		let mut dst = []rawDirEntry{}
+		let mut lo = 0
+		for lo < src.Len() {
+			let mid = if lo+w < src.Len() { lo + w } else { src.Len() }
+			let hi = if lo+2*w < src.Len() { lo + 2*w } else { src.Len() }
+			let mut i = lo
+			let mut j = mid
+			for i < mid || j < hi {
+				if j >= hi || (i < mid && src[i].Name <= src[j].Name) {
+					dst = dst.Append(src[i])
+					i = i + 1
+				} else {
+					dst = dst.Append(src[j])
+					j = j + 1
+				}
+			}
+			lo = hi
+		}
+		src = dst
+		w = w * 2
+	}
+	src
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostLstatEntry func rawLstatEntry(path string) ([]int, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostDirPage func rawPageOf(path string, from int64, limit int) ([]string, []int, int64, bool, int, string, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostResolve func rawResolve(path string) (string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostReadlink func rawReadlink(path string) (string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostSymlink func rawSymlink(target string, path string) (int, string)
+
+// EntriesAgreeWithGo: each body above answers what its Go binding
+// answers, over a tree of a fresh name in /tmp (seed k picks a file's
+// size and the page sizes): a file, a folder and a file in it, links to
+// the file (relative), to the folder (absolute), to nothing and to each
+// other, made by both (each link and its twin of name+"x"), links over a
+// file, under nothing and at "", and paths through them; each failure Go names (NotFound,
+// Failed "not a directory", "too many links") included. Readlinks and
+// Resolves run first, then IsLink and ReadEntry, then the listings: a readlink or a
+// listing moves only an access time read after it.
+law EntriesAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-entries-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let _ = rawMkdir(base+"/d", 448)
+		let _ = rawWriteFile(base+"/f", strings.Repeat("x", ((k%9)+9)%9), 420, 0)
+		let _ = rawWriteFile(base+"/d/g", "g", 420, 0)
+		let links = []string{"l", "f", "la", base + "/d", "dang", "nowhere", "loop1", "loop2", "loop2", "loop1", "ld", "d"}
+		let mut i = 0
+		let mut viaGo = ""
+		let mut viaBody = ""
+		for i < links.Len() {
+			let t = links[i+1]
+			let p = base + "/" + links[i]
+			if (i/2)%2 == 0 {
+				viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+					try hostSymlink(t, p)
+					""
+				})
+				viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+					let (se, sr) = rawSymlink(t, p+"x")
+					try rawFails(p+"x", se, sr)
+					""
+				})
+			} else {
+				viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+					let (se, sr) = rawSymlink(t, p)
+					try rawFails(p, se, sr)
+					""
+				})
+				viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+					try hostSymlink(t, p+"x")
+					""
+				})
+			}
+			i = i + 2
+		}
+		for p in []string{base + "/f", base + "/nope/x", "", base + "/l"} {
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				try hostSymlink("f", p)
+				""
+			})
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (se, sr) = rawSymlink("f", p)
+				try rawFails(p, se, sr)
+				""
+			})
+		}
+		let paths = []string{base, base + "/f", base + "/d", base + "/d/g", base + "/l", base + "/la", base + "/dang", base + "/loop1", base + "/ld/g", base + "/l/x", base + "/f/x", base + "/nope", base + "/d/../f", base + "/ld/../f", base + "/./d//g/", base + "/la/g", ""}
+		for p in paths {
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { try hostReadlink(p) })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (t, te, tr) = rawReadlink(p)
+				try textOf(p, t, te, tr)
+			})
+		}
+		for p in paths {
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { try hostResolve(p) })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (t, te, tr) = rawResolve(p)
+				try textOf(p, t, te, tr)
+			})
+		}
+		for p in paths {
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { "\(try hostIsLink(p))" })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (_, mode, _, _, le) = rawLstat(p)
+				"\(try isLinkOf(p, mode, le))"
+			})
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { entryText(try hostLstatEntry(p)) })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (f, fe, fr) = rawLstatEntry(p)
+				entryText(try lstatEntryOf(p, f, fe, fr))
+			})
+		}
+		for p in []string{base, base + "/d", base + "/f", base + "/nope", base + "/ld"} {
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { childrenText(try hostScanDir(p)) })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (ns, f, nx, more, pe, pn, pr) = rawPageOf(p, int64(0), 9223372036854775807)
+				childrenText(byName((try pageOf(p, ns, f, nx, more, pe, pn, pr)).Children))
+			})
+		}
+		for p in []string{base, base + "/d", base + "/nope"} {
+			for limit in []int{0, 1, 2, (((k/9)%4)+4)%4 + 1} {
+				viaGo = viaGo + "\n" + pagesText(func(from int64, n int) rawDirPage fails NotFound | Denied | Failed { try hostReadDirPage(p, from, n) }, limit)
+				viaBody = viaBody + "\n" + pagesText(func(from int64, n int) rawDirPage fails NotFound | Denied | Failed {
+					let (ns, f, nx, more, pe, pn, pr) = rawPageOf(p, from, if n < 1 { 1 } else { n })
+					try pageOf(p, ns, f, nx, more, pe, pn, pr)
+				}, limit)
+			}
+		}
+		for n in []string{"l", "la", "dang", "loop1", "loop2", "ld", "lx", "lax", "dangx", "loop1x", "loop2x", "ldx", "d/g", "d", "f"} {
+			let _ = rawRemove(base + "/" + n)
+		}
+		let _ = rawRemove(base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// entryText is every field of r.
+func entryText(r rawEntry) string {
+	"\(r.Kind) \(r.Size) \(r.AllocatedBytes) \(r.ModSec).\(r.ModNsec) \(r.AccessSec).\(r.AccessNsec) \(r.Nlink) \(r.Dev) \(r.Ino)"
+}
+
+// childrenText is each child's name and entry.
+func childrenText(cs []rawDirEntry) string {
+	let mut out = ""
+	for c in cs {
+		out = out + c.Name + ": " + entryText(c.Entry) + "; "
+	}
+	out
+}
+
+// pagesText reads a folder by page of limit from the start until no
+// more, twenty pages at most, as text: each page's children, Next and
+// More, or the failure that ended it.
+func pagesText(page func(int64, int) rawDirPage fails NotFound | Denied | Failed, limit int) string {
+	let mut out = ""
+	let mut from = int64(0)
+	for _ in 0..20 {
+		let p = page(from, limit) catch {
+		case NotFound as n:
+			return out + " NotFound \(n.Path)"
+		case Denied as d:
+			return out + " Denied \(d.Path)"
+		case Failed as x:
+			return out + " Failed \(x.Path) \(x.Reason)"
+		}
+		out = out + " [" + childrenText(p.Children) + "next \(p.Next) \(p.More)]"
+		if !p.More {
+			return out
+		}
+		from = p.Next
+	}
+	out
+}

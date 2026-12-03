@@ -1,0 +1,137 @@
+// package prog
+import fs
+import io
+import option
+import strings
+
+// fsentries: fs's entry readers and links on the host (wf10 NB2-FRONT-CORE,
+// the Entries, Readlink, Symlink and Resolve rows): a file, a folder and
+// links to them, to nothing and to each other; ReadEntry's kind, size and
+// link count, ReadDirEntries, the names of a folder read by pages of two,
+// IsLink, Readlink and Resolve, each failure Go names included. The folder
+// is cut to R. It removes what it made.
+
+type Stop { Code int }
+
+func kind(k fs.EntryKind) string {
+	match k {
+	case fs.FileEntry:
+		"file"
+	case fs.DirEntry:
+		"dir"
+	case fs.SymlinkEntry:
+		"link"
+	case fs.OtherEntry:
+		"other"
+	}
+}
+
+func entry(e fs.Entry) string {
+	"\(kind(e.Kind)) \(e.Size) \(e.Nlink)"
+}
+
+func outcome(f func() string fails fs.NotFound | fs.Denied | fs.Failed) string {
+	let t = f() catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func pages(h fs.Host, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let mut names = []string{}
+	let mut from = fs.DirStart()
+	let mut n = 0
+	for n < 20 {
+		let p = try fs.ReadDirPage(h, path, from, 2)
+		for c in p.Children {
+			names = names.Append(c.Name + "=" + kind(c.Entry.Kind))
+		}
+		match p.Next {
+		case option.Some as s:
+			from = s.Value
+		case option.None:
+			n = 20
+		}
+		n = n + 1
+	}
+	strings.Join(sorted(names), " ")
+}
+
+func sorted(xs []string) []string {
+	let mut out = xs
+	let mut i = 1
+	for i < out.Len() {
+		let mut j = i
+		for j > 0 && out[j-1] > out[j] {
+			let t = out[j]
+			out[j] = out[j-1]
+			out[j-1] = t
+			j = j - 1
+		}
+		i = i + 1
+	}
+	out
+}
+
+func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.NotRegular | fs.TooLarge | fs.CrossDevice needs fs.Writes {
+	try fs.Writes.Mkdir(r, fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/d", fs.PrivateDir())
+	try fs.Writes.WriteFile(r+"/f", "alpha")
+	try fs.Writes.WriteFile(r+"/d/g", "g")
+	try fs.Symlink(h, "f", r+"/l")
+	try fs.Symlink(h, r+"/d", r+"/la")
+	try fs.Symlink(h, "nowhere", r+"/dang")
+	try fs.Symlink(h, "loop2", r+"/loop1")
+	try fs.Symlink(h, "loop1", r+"/loop2")
+	let mut out = strings.NewBuilder()
+	out.WriteString(outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed {
+		try fs.Symlink(h, "f", r+"/f")
+		"made"
+	}) + "\n")
+	out.WriteString(outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed {
+		try fs.Symlink(h, "f", r+"/nope/x")
+		"made"
+	}) + "\n")
+	for p in []string{r + "/f", r + "/d", r + "/l", r + "/la", r + "/dang", r + "/loop1", r + "/la/g", r + "/l/x", r + "/nope", r + "/d/../f"} {
+		let a = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { try fs.Readlink(h, p) })
+		let b = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { try fs.Resolve(h, p) })
+		let c = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { "\(try fs.IsLink(h, p))" })
+		let e = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { entry(try fs.ReadEntry(h, p)) })
+		out.WriteString(p + ": " + a + " | " + b + " | " + c + " | " + e + "\n")
+	}
+	for p in []string{r, r + "/d", r + "/f", r + "/nope", r + "/la"} {
+		let all = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed {
+			let mut s = ""
+			for c in try fs.ReadDirEntries(h, p) {
+				s = s + c.Name + "=" + entry(c.Entry) + " "
+			}
+			s
+		})
+		out.WriteString(p + ": " + all + " / " + outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { try pages(h, p) }) + "\n")
+	}
+	for n in []string{"l", "la", "dang", "loop1", "loop2", "d/g", "d", "f"} {
+		try fs.Writes.Remove(r + "/" + n)
+	}
+	try fs.Writes.Remove(r)
+	out.String()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-fsentries-" + strings.TrimSpace(id)
+		let text = run(fs.NewHost(), r) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists, fs.NotRegular, fs.TooLarge, fs.CrossDevice:
+			fail Stop{Code: 4}
+		}
+		io.Stdout.Print(strings.ReplaceAll(text, r, "R"))
+	}
+}

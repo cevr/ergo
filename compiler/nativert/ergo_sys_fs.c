@@ -25,6 +25,8 @@ int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
 int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
 int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
+int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
+int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
 
 #if defined(__linux__) && defined(__x86_64__)
 enum {
@@ -40,7 +42,9 @@ enum {
     NR_GETCWD = 79,
     NR_OPENAT = 257,
     NR_NEWFSTATAT = 262,
-    NR_READLINKAT = 267
+    NR_READLINKAT = 267,
+    NR_LSEEK = 8,
+    NR_SYMLINKAT = 266
 };
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
@@ -56,7 +60,9 @@ enum {
     NR_GETCWD = 17,
     NR_OPENAT = 56,
     NR_NEWFSTATAT = 79,
-    NR_READLINKAT = 78
+    NR_READLINKAT = 78,
+    NR_LSEEK = 62,
+    NR_SYMLINKAT = 36
 };
 #else
 #error "ergo_sys_fs: direct system calls are Linux only; this target is not supported yet"
@@ -112,4 +118,12 @@ int64_t ergo_sys_fsync(int32_t fd) {
 
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags) {
     return ergo_sys_call6(NR_GETRANDOM, (int64_t)(uintptr_t)buf, (int64_t)n, flags, 0, 0, 0);
+}
+
+int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence) {
+    return ergo_sys_call6(NR_LSEEK, fd, off, whence, 0, 0, 0);
+}
+
+int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path) {
+    return ergo_sys_call6(NR_SYMLINKAT, (int64_t)(uintptr_t)target, dirfd, (int64_t)(uintptr_t)path, 0, 0, 0);
 }

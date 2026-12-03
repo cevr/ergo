@@ -2,6 +2,58 @@
   "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
   "mutants": [
     {
+      "name": "fs-entries-byname-descending",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "std/fs/entries.ergo",
+      "decl": "byName",
+      "from": "src[i].Name <= src[j].Name",
+      "to": "src[i].Name >= src[j].Name",
+      "rule": "scanDirHost sorts the children by Name ascending, as FSScanDir does; the kernel's order is not that. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
+      "killers": [
+        "std/fs:law:EntriesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-entries-failed-reason-errno",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "std/fs/entries.ergo",
+      "decl": "rawFails",
+      "from": "\tif e < 0 {\n\t\treturn Failed{Path: path, Reason: reason}",
+      "to": "\tif e < -1 {\n\t\treturn Failed{Path: path, Reason: reason}",
+      "rule": "A primitive's -1 is a failure with Go's own reason (EvalSymlinks: too many links), never an errno's text. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
+      "killers": [
+        "std/fs:law:EntriesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-entries-islink-dir",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "std/fs/entries.ergo",
+      "decl": "isLinkOf",
+      "from": "(mode & 0xF000) == 0xA000",
+      "to": "(mode & 0xF000) == 0x4000",
+      "rule": "IsLink is true only for a symbolic link's mode (S_IFLNK), not a folder's. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
+      "killers": [
+        "std/fs:law:EntriesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-entries-fields-swapped",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "std/fs/entries.ergo",
+      "decl": "entryAt",
+      "from": "ModSec: int64(f[at+3]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+5])",
+      "to": "ModSec: int64(f[at+5]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+3])",
+      "rule": "An entry's fields are read in FSEntry's order: the modification time is not the access time. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
+      "killers": [
+        "std/fs:law:EntriesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "fs-bounded-size-before-kind",
       "origin": "wf10 NB2-FRONT-CORE r6 FSMapBounded native row",
       "file": "std/fs/fs.ergo",

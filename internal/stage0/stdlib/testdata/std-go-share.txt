@@ -195,6 +195,11 @@ fs	rawRemove	host
 fs	rawRename	host
 fs	rawStat	host
 fs	rawWriteFile	host
+fs	rawLstatEntry	host
+fs	rawPageOf	host
+fs	rawReadlink	host
+fs	rawResolve	host
+fs	rawSymlink	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type

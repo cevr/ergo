@@ -1,6 +1,11 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
   "commands": {
+    "nb2agree-prebuilt": [
+      "sh",
+      "-c",
+      "cd {root} && go run ./scripts/nativert-prebuilt && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ],
     "nb2agree": [
       "sh",
       "-c",
@@ -13,6 +18,42 @@
     ]
   },
   "mutants": [
+    {
+      "name": "host-entry-link-kind-other",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "(t == H_S_IFLNK ? 2 : 3)",
+      "to": "(t == H_S_IFLNK ? 3 : 3)",
+      "rule": "An entry's Kind is 2 for a symbolic link (FSEntry: 0 file, 1 folder, 2 link, 3 other), as Go's lstat mode gives it. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-dir-page-keeps-dots",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if ((nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {\n                continue;\n            }\n            if (pg.names.len == limit) {",
+      "to": "            if (pg.names.len == limit) {",
+      "rule": "A page never lists . or .., as Go's readDirPagePlatform skips them. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-resolve-notdir-einval",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "                err = H_ENOTDIR;",
+      "to": "                err = H_EINVAL;",
+      "rule": "Resolve through a file with more path after it fails \"not a directory\" (ENOTDIR), as Go's walkSymlinks gives syscall.ENOTDIR. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-symlink-args-swapped",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "e = ergo_sys_symlinkat(t, H_AT_FDCWD, c);",
+      "to": "e = ergo_sys_symlinkat(c, H_AT_FDCWD, t);",
+      "rule": "symlinkat takes the target first and the link's path last, as os.Symlink(target, path). nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
     {
       "name": "nativert-scope-words-short",
       "origin": "nativert scopes",

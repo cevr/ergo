@@ -39,6 +39,7 @@ fnarrow=compiler/nb2/emit/testdata/fnarrow.ergo
 fneg=compiler/nb2/emit/testdata/fneg.ergo
 fnwiden=compiler/nb2/testdata/fnwiden.ergo
 fortail=compiler/nb2/testdata/fortail.ergo
+fsentries=compiler/nb2/testdata/fsentries.ergo
 fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo
 fuint64=compiler/nb2/emit/testdata/fuint64.ergo
 globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo

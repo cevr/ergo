@@ -73,6 +73,8 @@ func irType(pb mut Pb, t string) int fails Refused {
 		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
 	case "[]string":
 		mir.SliceOf(&pb.tab, mir.TString)
+	case "[]int":
+		mir.SliceOf(&pb.tab, mir.TInt)
 	case _:
 		refuse("extern: a c row's type \(t)")
 	}
