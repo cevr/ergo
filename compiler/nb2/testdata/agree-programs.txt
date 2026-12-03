@@ -162,3 +162,4 @@ exfail=compiler/nb2/testdata/exfail.ergo
 exreg=compiler/nb2/testdata/exreg.ergo
 exmut=compiler/nb2/testdata/exmut.ergo
 exrec=compiler/nb2/testdata/exrec.ergo
+sortedge=compiler/nb2/testdata/sortedge.ergo

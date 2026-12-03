@@ -1,0 +1,90 @@
+// sortedge: the native bodies of slices.Sort, SortFunc and SortStableFunc
+// on 0, 1, 2 and 1,000 elements: stability by a tag, counted elements,
+// NaN first, and comparing closures that capture a value and a string.
+import math
+import slices
+import strconv
+
+type keyed { key int, tag string }
+
+func ints(xs []int) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x),")
+	}
+	b.Text()
+}
+
+func tags(xs []keyed) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x.key)\(x.tag),")
+	}
+	b.Text()
+}
+
+// sum folds xs by position so the whole order of 1,000 elements is seen.
+func sum(xs []int) int {
+	let mut s = 0
+	for i, x in xs {
+		s = (s*31 + x*(i+1)) % 1000000007
+	}
+	s
+}
+
+func many(n int, seed int) []int {
+	let mut out = MakeSlice[int](n)
+	let mut v = seed
+	for _ in 0..n {
+		v = (v*1103515245 + 12345) % 2147483648
+		out = out.Append(v % 997 - 400)
+	}
+	out
+}
+
+func Main(argc int) string {
+	let none = MakeSlice[int](0)
+	let one = []int{argc}
+	let two = []int{argc + 1, argc}
+	let big = many(1000, argc)
+	let mod = argc + 6
+	let byMod = func(a int, b int) int {
+		let d = a%mod - b%mod
+		if d != 0 { d } else { a - b }
+	}
+	let prefix = "k" + "\(argc)"
+	let keys = func(n int) []keyed {
+		let mut out = MakeSlice[keyed](n)
+		for i in 0..n {
+			out = out.Append(keyed{key: (i * 7) % 5, tag: prefix + "\(i)"})
+		}
+		out
+	}
+	let byKey = func(a keyed, b keyed) int { a.key - b.key }
+	let byKeyDesc = func(a keyed, b keyed) int {
+		if a.tag.Len() < prefix.Len() { 0 } else { b.key - a.key }
+	}
+	let s0 = slices.Sort(none)
+	let s1 = slices.Sort(one)
+	let s2 = slices.Sort(two)
+	let sb = slices.Sort(big)
+	let f0 = slices.SortFunc(none, byMod)
+	let f2 = slices.SortFunc(two, byMod)
+	let fb = slices.SortFunc(big, byMod)
+	let k0 = slices.SortStableFunc(keys(0), byKey)
+	let k1 = slices.SortStableFunc(keys(1), byKey)
+	let k2 = slices.SortStableFunc(keys(2), byKeyDesc)
+	let k12 = slices.SortStableFunc(keys(12), byKey)
+	let kb = slices.SortStableFunc(keys(1000), byKeyDesc)
+	let ws = slices.Sort([]string{"pear", prefix, "fig", "", "apple", prefix + "z"})
+	let fs = slices.Sort([]float64{2.5, math.NaN(), -1.0 * float64(argc), 0.0, math.Inf(1), -0.5})
+	let mut wtext = ""
+	for w in ws {
+		wtext = wtext + w + "/"
+	}
+	let mut ftext = ""
+	for f in fs {
+		ftext = ftext + strconv.FormatFloat(f, 'g', -1) + "/"
+	}
+	"\(ints(s0))|\(ints(s1))|\(ints(s2))|\(sb.Len()) \(sb[0]) \(sb[999]) \(sum(sb))|\(ints(f0))|\(ints(f2))|\(sum(fb))|\(tags(k0))|\(tags(k1))|\(tags(k2))|\(tags(k12))|\(kb.Len()) \(kb[0].tag) \(kb[999].tag) \(tags(kb.Slice(195, 205)))|\(wtext)|\(ftext)|\(sum(big)) \(ints(two))\n"
+}
