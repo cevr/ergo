@@ -73,6 +73,10 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	case syntax.ReturnStmt:
 		try stmt(pb, fb, n)
 		deadLocal(fb, want)
+	case syntax.DieStmt:
+		// A die ends the path: the function's value is never read past it.
+		try stmt(pb, fb, n)
+		deadLocal(fb, want)
 	case syntax.BranchStmt:
 		try stmt(pb, fb, n)
 		deadLocal(fb, want)
@@ -99,6 +103,18 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 
 func unitLocal(fb mut Fb) int { newLocal(fb, mir.TUnit) }
 
+// diverged is whether the code so far ends by a jump, a return, a
+// failure or a defect: an arm that ends so (continue, return) gives no
+// value, so it sets no type for its join.
+func diverged(fb mut Fb) bool {
+	let k = fb.code.Len()
+	if k == 0 {
+		return false
+	}
+	let op = fb.code[k-1].Op
+	op == mir.OJump || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
 // deadLocal is a local of type want no path past a jump reads.
 func deadLocal(fb mut Fb, want int) int { newLocal(fb, if want >= 0 { want } else { mir.TUnit }) }
 
@@ -116,6 +132,9 @@ func joinLocal(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int {
 func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refused {
 	let want = fb.locals[d]
 	let v = try valueOf(pb, fb, arm, want)
+	if want < 0 && diverged(fb) {
+		return
+	}
 	if want < 0 {
 		fb.locals[d] = fb.locals[v]
 	}
@@ -218,9 +237,35 @@ func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.No
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
 	let head = "die at \(base):\(pos.Line):\(pos.Column): "
 	let v = try lowerExpr(pb, fb, x, -1)
-	let msg = cat(fb, constStr(pb, fb, head), try textOf(pb, fb, v))
+	let msg = cat(fb, constStr(pb, fb, head), try dieText(pb, fb, v))
 	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
+}
+
+// dieText is a die payload's text as the Go route's rt.Text writes it: a
+// string, number or boolean as interpolation does; a record or a union
+// (whatever variant it holds) as Go's runtime writes a value of a type
+// with no Error or String method: "(PKG.Name) 0xWORD". WORD is the
+// interface's data pointer, which no two runs share and no Ergo code reads
+// (the corpus observes a defect, not its text): nb2 writes 0.
+func dieText(pb mut Pb, fb mut Fb, v int) int fails Refused {
+	let t = pb.tab.Types[fb.locals[v]]
+	if t.Kind == mir.KRecord || t.Kind == mir.KUnion {
+		return constStr(pb, fb, opaqueText(t))
+	}
+	try textOf(pb, fb, v)
+}
+
+// opaqueText is "(PKG.Name) 0x0" for the record or union type t, PKG
+// its package's last path element.
+func opaqueText(t mir.Type) string {
+	let key0 = if strings.HasPrefix(t.Key, "exit:") { t.Key[5:t.Key.Len()] } else { t.Key }
+	let br = strings.Index(key0, "[")
+	let key = if br < 0 { key0 } else { key0[0:br] }
+	let dot = strings.LastIndex(key, ".")
+	let path = if dot < 0 { "" } else { key[0:dot] }
+	let pkg = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	"(" + (if pkg == "" { "" } else { pkg + "." }) + t.Name + ") 0x0"
 }
 
 // assertStmt is assert x (a test's or a law's body), or always x (a law's

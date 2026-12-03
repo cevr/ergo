@@ -30,10 +30,11 @@ let KParam = uint8(12)
 let KCap = uint8(13)
 
 // KHandle is a type the runtime provides (an extern go type sealed by
-// runtimeOnly: sync.Ref, queue.Queue): one word, the address of a runtime
+// runtimeOnly, a t row of native.externs): one word, the address of a runtime
 // cell with nativert's RC header. Every copy is the same cell (the cell is
 // shared), so a write through one copy is seen through all. Elem is the
-// type it holds (T), Name its extern type (e.g. "sync.Ref").
+// type it holds (T), Name its runtime kind and Go target (e.g.
+// "cell:github.com/cevr/ergo/runtime/v1.Ref", a t row of native.externs).
 let KHandle = uint8(14)
 
 // touched for MIR (POLY, captured frame slots): KRef is the address of a
@@ -711,7 +712,7 @@ func SliceOf(t mut Table, e int) int {
 	Intern(t, Type{..scalar(KSlice, "[]"+t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
 }
 
-// Handle is the handle type of the extern type name (e.g. "sync.Ref")
+// Handle is the handle type named name (KIND:TARGET, as a t row gives it)
 // holding elem: KHandle, 8 bytes, a counted, shared cell.
 func Handle(t mut Table, name string, elem int) int {
 	Intern(t, Type{..scalar(KHandle, name, 8, 8), Elem: elem, Key: name + "[" + t.Types[elem].Key + "]"})
@@ -897,8 +898,11 @@ law BytesAreOneByteApart() {
 func ShownName(t Type, entry string) string {
 	let dot = strings.LastIndex(entry, ".")
 	let root = if dot < 0 { "" } else { entry[0:dot] }
-	let at = strings.Index(t.Key, "[")
-	let key = if at < 0 { t.Key } else { t.Key[0:at] }
+	// The program's exit failure is keyed "exit:PATH.NAME" (touched for
+	// CORE: handles from rows); it is shown by PATH.NAME.
+	let k0 = if strings.HasPrefix(t.Key, "exit:") { t.Key[5:t.Key.Len()] } else { t.Key }
+	let at = strings.Index(k0, "[")
+	let key = if at < 0 { k0 } else { k0[0:at] }
 	if !strings.HasSuffix(key, "."+t.Name) {
 		return t.Name
 	}
