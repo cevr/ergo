@@ -1,0 +1,306 @@
+import compiler/check/expr
+import compiler/check/load
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import option
+import strings
+
+// TierSummary is the build closure measured on the counted tier, the
+// product: the counted pass's refusals of functions the uncounted emitter
+// takes, a global placement refusal, the whole program's rows (its entry
+// and initialisers, first refusal only, and the counted whole-program
+// emission), the undefined symbols and section sizes of the whole-program
+// counted object, and a real link when nothing stands in its way.
+type TierSummary {
+	Checked   bool,
+	Counted   []Refusal,
+	Globals   []Refusal,
+	Whole     []Refusal,
+	Sized     bool,
+	Undefined []UndefSymbol,
+	Text      int,
+	Data      int,
+	Real      bool,
+	Links     bool,
+	Bytes     int,
+	Entry     string,
+}
+
+type countedRow { ref Refusal, inBuild bool }
+
+func emptyTier() TierSummary {
+	TierSummary{Checked: false, Counted: []Refusal{}, Globals: []Refusal{}, Whole: []Refusal{}, Sized: false, Undefined: []UndefSymbol{}, Text: 0, Data: 0, Real: false, Links: false, Bytes: 0, Entry: ""}
+}
+
+// probeCountedOne is f's refusal on the counted tier: f alone with its
+// callees stubbed and a synthetic entry, through rc.Insert and the
+// counted emitter (emit.ObjectRC).
+func probeCountedOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
+	let base = buildTrimmedProbe(snap, f)
+	let dummyMain = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let prog = rc.Insert(mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: base.Funcs.Len()})
+	let _ = emit.ObjectRC(prog, true) catch {
+	case emit.NotEmitted as n:
+		return option.Some{countedRefusal(n)}
+	}
+	option.None
+}
+
+func countedRefusal(n emit.NotEmitted) Refusal {
+	Refusal{Func: n.Func, Stage: "counted", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}
+}
+
+func declIsExtern(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsExtern
+	case option.None:
+		false
+	}
+}
+
+// globalsRefusal places p's globals as the emitter's newCtx does
+// (emit.PlaceGlobals) and is its refusal, which newCtx swallows.
+func globalsRefusal(p mir.Program) []Refusal {
+	let mut specs = []emit.GlobalSpec{}
+	for i, g in p.Globals {
+		let gt = p.Types.Types[g]
+		specs = specs.Append(emit.GlobalSpec{Name: "ergo_global_\(i)", Sec: emit.GSecBss, Size: gt.Size, Align: gt.Align, Init: []byte{}, Deps: []int{}, InitFunc: -1})
+	}
+	let mut obj = objfmt.NewObject(objfmt.ArchX86_64)
+	let _ = emit.PlaceGlobals(&obj, specs) catch {
+	case emit.NotEmitted as n:
+		return []Refusal{Refusal{Func: n.Func, Stage: "globals", Node: n.Op, Lane: "E2", Why: n.Why}}
+	}
+	[]Refusal{}
+}
+
+// assembleClosure is the build closure as one program from the bodies
+// the score emitted on both tiers: every slot reached from entry holds
+// its body, a body the front end lowered in place, or a stub calling its
+// missing symbol (signature from its first caller); a slot nothing
+// reaches is an empty stub. It has no initialisers: fromcheck lowers them
+// only on the whole-program path.
+func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry mir.Func, reach ReachSummary) mir.Program {
+	let n = snap.Funcs.Len()
+	let mut funcs = []mir.Func{}
+	let mut done = []bool{}
+	for _ in 0..n {
+		funcs = funcs.Append(mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0))
+		done = done.Append(false)
+	}
+	funcs = funcs.Append(entry)
+	let mut queue = []int{n}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let caller = funcs[queue[qi]]
+		qi = qi + 1
+		let recv = ifaceRecvTypes(caller)
+		for ins in caller.Code {
+			if !(ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {
+				continue
+			}
+			done[ins.A] = true
+			let key = snap.Funcs[ins.A].Name
+			match bodies.Get(key) {
+			case option.Some as b:
+				funcs[ins.A] = b.Value
+				queue = queue.Append(ins.A)
+			case option.None:
+				if snap.Funcs[ins.A].Code.Len() > 0 {
+					funcs[ins.A] = snap.Funcs[ins.A]
+					queue = queue.Append(ins.A)
+				} else {
+					let mut st = probeStubFor(snap, caller, ins, recv)
+					st.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: missingSymbol(reach, key)}}.Concat(st.Code)
+					funcs[ins.A] = st
+				}
+			}
+		}
+	}
+	mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: n, Globals: snap.Globals, Inits: []int{}}
+}
+
+// wholeTier measures the build closure as one program on the counted
+// tier. The real program (fromcheck.Program: entry and initialisers) is
+// tried first; its refusal is one row, its first only. Without it the
+// score's own bodies are assembled (assembleClosure). Either way rc.Insert
+// and the counted emitter run over it: a refusal is one row, else its
+// object gives the undefined symbols and the sizes; a real program with
+// no refusal, no undefined symbol and no unbound extern is linked.
+func wholeTier(p load.Program, root string, externsText string, snap mut mir.Program, bodies Map[string, mir.Func], before int, reach ReachSummary, globals []Refusal, counted []Refusal) TierSummary {
+	let mut t = TierSummary{..emptyTier(), Checked: true, Counted: counted, Globals: globals}
+	let at = loadedIndex(p, root)
+	let entryName = if at >= 0 { entryFuncName(p.Loaded[at]) } else { "" }
+	if entryName == "" {
+		t.Whole = []Refusal{Refusal{Func: root, Stage: "whole", Node: "entry", Lane: "MIR", Why: "entry/inits: no main or Main in \(root)"}}
+		return t
+	}
+	let mut prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut real = true
+	let rows = fromcheck.Rows(externsText) catch {
+	case fromcheck.Refused as r:
+		real = false
+		t.Whole = t.Whole.Append(Refusal{Func: root + "." + entryName, Stage: "whole", Node: "entry", Lane: LaneOfLower(r.Why), Why: "entry/inits: first refusal only: " + r.Why})
+		[]nativert.Row{}
+	}
+	if real {
+		prog = fromcheck.Program(p, root, entryName, rows) catch {
+		case fromcheck.Refused as r:
+			real = false
+			t.Whole = t.Whole.Append(Refusal{Func: root + "." + entryName, Stage: "whole", Node: "entry", Lane: LaneOfLower(r.Why), Why: "entry/inits: first refusal only: " + r.Why})
+			prog
+		}
+	}
+	if !real {
+		let ek = root + "#\(entryIndex(p.Loaded[at], entryName))"
+		match bodies.Get(ek) {
+		case option.Some as e:
+			prog = assembleClosure(snap, bodies, e.Value, reach)
+		case option.None:
+			return t
+		}
+	}
+	t.Real = real
+	let inserted = rc.Insert(prog)
+	let obj = emit.ObjectRC(inserted, true) catch {
+	case emit.NotEmitted as n:
+		t.Whole = t.Whole.Append(Refusal{..countedRefusal(n), Stage: "whole", Why: "whole program: " + n.Why})
+		return t
+	}
+	let startObj = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError as o:
+		t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "object", Lane: "E1", Why: "start object: " + o.Reason})
+		return t
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let mut laneOf = Map[string, string]{}
+	for key, name in reach.Names {
+		laneOf = laneOf.Put("ergo_missing."+name, lookupOr(reach.Lanes, key, "MIR"))
+	}
+	let mut undefs = []UndefSymbol{}
+	for u in resolveClosureSymbols(startObj, elfUndefSymbols(obj), true, rt) {
+		undefs = undefs.Append(UndefSymbol{..u, Lane: lookupOr(laneOf, u.Symbol, u.Lane)})
+	}
+	t.Undefined = sortUndefs(undefs)
+	let (text, data) = objectSizes(obj)
+	t.Sized = true
+	t.Text = text
+	t.Data = data
+	t.Entry = if real && prog.Entry >= 0 && prog.Entry < prog.Funcs.Len() { prog.Funcs[prog.Entry].Name } else { root + "." + entryName }
+	let r = before + t.Counted.Len() + t.Globals.Len() + t.Whole.Len()
+	if real && r == 0 && t.Undefined.Len() == 0 && reach.ExternsTotal == reach.ExternsBound {
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{startObj, obj}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as nl:
+			t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "link", Lane: "E1", Why: "whole program link: " + nl.Op + ": " + nl.Reason})
+			return t
+		}
+		t.Links = true
+		t.Bytes = l.Image.Len()
+	}
+	t
+}
+
+func entryIndex(d expr.Dep, name string) int {
+	for i, f in d.K.Fns {
+		if declName(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// objectSizes is the loaded bytes of a relocatable object: its executable
+// sections, and every other allocated section (read-only data, data, bss).
+func objectSizes(obj []byte) (int, int) {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return (0, 0)
+	}
+	let mut text = 0
+	let mut data = 0
+	for i in 0..d.SecSizes.Len() {
+		if (d.SecFlags[i] & objfmt.ShfAlloc) == uint64(0) {
+			continue
+		}
+		if (d.SecFlags[i] & objfmt.ShfExecInstr) != uint64(0) {
+			text = text + int(d.SecSizes[i])
+		} else {
+			data = data + int(d.SecSizes[i])
+		}
+	}
+	(text, data)
+}
+
+// RefusalRows is every refusal row of the build closure on the counted tier:
+// lowering and emission (with the refused callees the closure reaches),
+// the counted pass, global placement and the whole program's rows.
+func RefusalRows(s Scoreboard) []Refusal {
+	s.Refusals.Concat(s.Tier.Counted).Concat(s.Tier.Globals).Concat(s.Tier.Whole)
+}
+
+// undefinedCount is the whole-program counted object's undefined symbols
+// when the whole program emitted, else the probe walk's.
+func undefinedCount(s Scoreboard) int {
+	if s.Tier.Sized { s.Tier.Undefined.Len() } else { s.Link.Undefined.Len() }
+}
+
+// Headline is the first line of every self score: the distance to a
+// linked counted self-build.
+func Headline(s Scoreboard) string {
+	"to link: \(RefusalRows(s).Len()) refusals, \(undefinedCount(s)) undefined symbols, \(s.Reach.ExternsTotal - s.Reach.ExternsBound) externs unbound (counted tier)"
+}
+
+// CountedLine counts the functions the counted tier refuses that the
+// uncounted emitter takes.
+func CountedLine(s Scoreboard) string {
+	"self build: counted tier refuses \(s.Tier.Counted.Len()) functions the uncounted emitter takes"
+}
+
+// SizeLine is the whole-program counted object's text and data against
+// the 2 GiB a 32-bit PC-relative relocation reaches.
+func SizeLine(s Scoreboard) string {
+	if !s.Tier.Sized {
+		return "self build: text and data not measured (no whole-program counted object)"
+	}
+	"self build: text \(s.Tier.Text) bytes, data \(s.Tier.Data) bytes, of 2 GiB"
+}
+
+// LastLine is the last line of every self score: "links yes" only from a
+// real whole-program counted link, else which of R, U, E is not 0.
+func LastLine(s Scoreboard) string {
+	if s.Tier.Links {
+		return "links yes: \(s.Tier.Bytes) bytes, entry \(s.Tier.Entry)"
+	}
+	let mut why = []string{}
+	let r = RefusalRows(s).Len()
+	let u = undefinedCount(s)
+	let e = s.Reach.ExternsTotal - s.Reach.ExternsBound
+	if r > 0 {
+		why = why.Append("R = \(r)")
+	}
+	if u > 0 {
+		why = why.Append("U = \(u)")
+	}
+	if e > 0 {
+		why = why.Append("E = \(e)")
+	}
+	if why.Len() == 0 {
+		why = why.Append("no real whole program")
+	}
+	"links no: " + strings.Join(why, ", ")
+}
+
+func writeRows(out mut strings.Builder, s Scoreboard) {
+	let rows = RefusalRows(s)
+	out.WriteString("\n## Build-closure refusal rows, counted tier (\(rows.Len()))\n\n")
+	for r in rows {
+		out.WriteString("- \(r.Stage): " + FormatRefusal(r) + "\n")
+	}
+}

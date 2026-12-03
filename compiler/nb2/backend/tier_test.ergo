@@ -1,0 +1,89 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/nb2/mir
+import compiler/syntax
+import strings
+
+func tierProgram(k int) (Scoreboard, Scoreboard) {
+	let mut lines = []string{}
+	let mut body = "argc + 1"
+	for i in 0..k {
+		lines = lines.Append("extern go test/rt.Gone\(i) func gone\(i)(x int) int")
+		body = body + " + gone\(i)(argc)"
+	}
+	lines = lines.Append("func Main(argc int) int { \(body) }")
+	let src = strings.Join(lines, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	SelfScorePair(prog, "", BuildClosureOf(prog, "p"))
+}
+
+func rowsPrinted(md string) int {
+	let at = strings.Index(md, "## Build-closure refusal rows, counted tier (")
+	if at < 0 {
+		return -1
+	}
+	let mut n = 0
+	let mut started = false
+	for l in strings.Split(md[at:md.Len()], "\n")[1:] {
+		if strings.HasPrefix(l, "- ") {
+			n = n + 1
+			started = true
+		} else if started || strings.HasPrefix(l, "#") {
+			break
+		}
+	}
+	n
+}
+
+// HeadlineCountsEveryRowAndLinksOnlyAtZero: over programs whose Main calls
+// k Go externs with no row, the headline's R is the number of refusal
+// rows the score prints, the first line is the headline, and the last line
+// is "links yes" from a real whole-program counted link exactly when R, U
+// and E are 0 (k = 0), else names what is not 0.
+test HeadlineCountsEveryRowAndLinksOnlyAtZero {
+	for k in 0..4 {
+		let (build, wide) = tierProgram(k)
+		let md = FormatByCausePair(build, wide)
+		let rows = RefusalRows(build).Len()
+		assert strings.HasPrefix(md, "to link: \(rows) refusals, ")
+		assert rowsPrinted(md) == rows
+		assert build.Reach.ExternsTotal-build.Reach.ExternsBound == k
+		let last = strings.Split(strings.TrimSpace(md), "\n")
+		if k == 0 {
+			assert rows == 0 && undefinedCount(build) == 0
+			assert build.Tier.Real && build.Tier.Links && build.Tier.Bytes > 64
+			assert last[last.Len()-1] == "links yes: \(build.Tier.Bytes) bytes, entry \(build.Tier.Entry)"
+		} else {
+			assert rows >= k
+			assert !build.Tier.Links
+			assert strings.HasPrefix(last[last.Len()-1], "links no: R = \(rows)")
+		}
+	}
+}
+
+// CountedRowsCountAndProbeLinksNeverSayYes: a counted-pass refusal is a
+// row of the headline; a probe link that links (Link.Links) never makes
+// the last line "links yes" without the real whole-program link.
+test CountedRowsCountAndProbeLinksNeverSayYes {
+	let (build, _) = tierProgram(0)
+	let r = Refusal{Func: "p.f", Stage: "counted", Node: "drop", Lane: "E3b", Why: "drop of T (kind 9)"}
+	let sb = Scoreboard{..build, Tier: TierSummary{..build.Tier, Counted: []Refusal{r}, Links: false}, Link: LinkSummary{..build.Link, Links: true}}
+	assert strings.HasPrefix(Headline(sb), "to link: 1 refusals, ")
+	assert CountedLine(sb) == "self build: counted tier refuses 1 functions the uncounted emitter takes"
+	assert LastLine(sb) == "links no: R = 1"
+}
+
+// GlobalPlacementRefusalIsARow: a global the emitter cannot place (an
+// alignment that is no power of two) is a globals row, never swallowed.
+test GlobalPlacementRefusalIsARow {
+	let mut t = mir.NewTable()
+	let g = mir.Int(&t, 8, false)
+	t.Types[g] = mir.Type{..t.Types[g], Align: 3}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{g}, Inits: []int{}}
+	let rs = globalsRefusal(p)
+	assert rs.Len() == 1 && rs[0].Stage == "globals" && strings.Contains(rs[0].Why, "alignment 3")
+	let ok = mir.Program{..p, Types: mir.NewTable(), Globals: []int{}}
+	assert globalsRefusal(ok).Len() == 0
+}

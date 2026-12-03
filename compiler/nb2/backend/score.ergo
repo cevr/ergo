@@ -38,6 +38,9 @@ type Scoreboard {
 	// Reach is what the build closure's lowered functions call beyond the
 	// declarations the closure lists (emptyReach for a wide scoreboard).
 	Reach ReachSummary,
+	// Tier is the build closure on the counted tier (emptyTier until
+	// measured; a wide scoreboard holds only its counted pass's refusals).
+	Tier TierSummary,
 	// SelfHolding names each type of the lowered program that holds itself
 	// by value (mir.SelfHolding): its layout needs a box on its cycle.
 	SelfHolding []string,
@@ -361,6 +364,8 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 	// the whole-program link check.
 	let mut emittedBuildFuncs = []mir.Func{}
 	let mut emittedByName = Map[string, mir.Func]{}
+	let mut counted = []countedRow{}
+	let mut countedOK = Map[string, bool]{}
 	let mut linkSnap = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	if checkEmit {
 		linkSnap = fromcheck.Snapshot(&pb)
@@ -373,6 +378,12 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: true}
 				let mKey = "\(metas[oi].Pkg)#\(metas[oi].Fi)"
 				emittedByName = emittedByName.Put(mKey, f)
+				match probeCountedOne(&linkSnap, f) {
+				case option.Some as cr:
+					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+				case option.None:
+					countedOK = countedOK.Put(mKey, true)
+				}
 				if !hasCl || outcomes[oi].InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(f)
 				}
@@ -390,6 +401,12 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				insts[ii] = instOutcome{..inst, Emitted: true}
 				if inst.InstKey != "" {
 					emittedByName = emittedByName.Put(inst.InstKey, inst.Func)
+				}
+				match probeCountedOne(&linkSnap, inst.Func) {
+				case option.Some as cr:
+					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+				case option.None:
+					countedOK = countedOK.Put(inst.InstKey, true)
 				}
 				if !hasCl || inst.InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
@@ -502,6 +519,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		SelfHolding:    selfHolding(fromcheck.TableOf(pb)),
 		Link:           emptyLinkSummary(),
 		Reach:          emptyReach(),
+		Tier:           emptyTier(),
 	}
 	let mut build = if hasCl {
 		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
@@ -521,6 +539,26 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		}
 		let allEmitted = build.Total > 0 && build.Emitted == build.Total
 		build = Scoreboard{..build, Link: linkClosure(p, root, externsText, &linkSnap, emittedBuildFuncs, emittedByName, entryEmitted, allEmitted, build.Reach)}
+		let mut allCounted = []Refusal{}
+		let mut buildCounted = []Refusal{}
+		for c in counted {
+			allCounted = allCounted.Append(c.ref)
+			if c.inBuild {
+				buildCounted = buildCounted.Append(c.ref)
+			}
+		}
+		let wideTier = TierSummary{..emptyTier(), Checked: true, Counted: allCounted}
+		if hasCl {
+			let mut bodies = Map[string, mir.Func]{}
+			for key, f in emittedByName {
+				if countedOK.Get(key) != option.None {
+					bodies = bodies.Put(key, f)
+				}
+			}
+			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted)}
+			return (build, Scoreboard{..wide, Tier: wideTier})
+		}
+		build = Scoreboard{..build, Tier: wideTier}
 	}
 	(build, if hasCl { wide } else { build })
 }
@@ -729,6 +767,7 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
 		Reach:          emptyReach(),
+		Tier:           emptyTier(),
 	}
 }
 
@@ -1282,6 +1321,9 @@ func FormatByCause(s Scoreboard) string {
 // in Markdown, with the build-closure headline and tables first.
 func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	let mut out = strings.NewBuilder()
+	if build.Tier.Checked {
+		out.WriteString(Headline(build) + "\n\n")
+	}
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(BuildSummaryLine(build) + "\n")
 	out.WriteString(BuildInstancesLine(build) + "\n")
@@ -1297,6 +1339,10 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	}
 	out.WriteString(SummaryLine(wide) + "\n")
 	out.WriteString(InstancesLine(wide) + "\n")
+	if build.Tier.Checked {
+		out.WriteString(CountedLine(build) + "\n")
+		out.WriteString(SizeLine(build) + "\n")
+	}
 	for e in wide.PkgErrors {
 		out.WriteString("\n" + e + "\n")
 	}
@@ -1307,9 +1353,23 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	writeRefusalSites(&out, "Build-closure refusals by function", build.Refusals)
 	writeCallees(&out, build.Reach)
 	writeMissing(&out, build.Link)
+	if build.Tier.Checked {
+		let tierCauses = groupCauses(build.Tier.Counted.Concat(build.Tier.Globals).Concat(build.Tier.Whole))
+		writeStageTable(&out, "Build-closure counted-tier refusals (the uncounted emitter takes them)", "counted", build.Tier.Counted.Len(), tierCauses)
+		writeStageTable(&out, "Build-closure global placement", "globals", build.Tier.Globals.Len(), tierCauses)
+		writeStageTable(&out, "Build-closure whole program (entry/inits first refusal only; counted whole-program emission)", "whole", build.Tier.Whole.Len(), tierCauses)
+		writeUndefinedTable(&out, "Whole-program counted object undefined symbols", LinkSummary{..build.Link, Undefined: build.Tier.Undefined, LinkError: ""})
+		writeRows(&out, build)
+	}
 	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
 	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
 	writeUninstantiated(&out, "Wide uninstantiated generics", wide.Uninstantiated)
+	if wide.Tier.Checked {
+		writeStageTable(&out, "Wide counted-tier refusals (the uncounted emitter takes them)", "counted", wide.Tier.Counted.Len(), groupCauses(wide.Tier.Counted))
+	}
+	if build.Tier.Checked {
+		out.WriteString("\n" + LastLine(build) + "\n")
+	}
 	out.String()
 }
 
@@ -1418,6 +1478,7 @@ test CausesSortedDescending {
 		SelfHolding:    []string{},
 		Link:           emptyLinkSummary(),
 		Reach:          emptyReach(),
+		Tier:           emptyTier(),
 	}
 	let md = FormatByCause(sb)
 	assert strings.Contains(md, "## Lowering refusals (4 functions)")

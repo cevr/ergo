@@ -291,6 +291,7 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 			io.Stdout.Print(backend.FormatByCausePair(build, wide))
 			return 0
 		}
+		io.Stdout.Println(backend.Headline(build))
 		io.Stdout.Println(backend.BuildSummaryLine(build))
 		io.Stdout.Println(backend.BuildInstancesLine(build))
 		if build.Link.Checked {
@@ -305,8 +306,11 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		}
 		io.Stdout.Println(backend.SummaryLine(wide))
 		io.Stdout.Println(backend.InstancesLine(wide))
+		io.Stdout.Println(backend.CountedLine(build))
+		io.Stdout.Println(backend.SizeLine(build))
 		io.Stdout.Print(backend.FormatLinkUndefined(build))
 		io.Stdout.Print(backend.FormatTable(build))
+		io.Stdout.Println(backend.LastLine(build))
 		return 0
 	}
 	let s = backend.SelfScore(c.Program, externsText)

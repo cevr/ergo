@@ -290,6 +290,36 @@
       "to": "\tif !builtin || r.Stage != \"\" {\n\t\treturn r\n\t}\n",
       "rule": "A refusal inside a // ergo:builtin wrapper is its own row (builtin wrapper body lowered, NB2-BUILTIN-CALLS), apart from the checker's rows.",
       "killers": ["compiler/nb2/backend:BuiltinWrapperBodyIsItsOwnRow"]
+    },
+    {
+      "name": "nb2-backend-counted-refusals-not-counted",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "RefusalRows",
+      "from": "\ts.Refusals.Concat(s.Tier.Counted).Concat(s.Tier.Globals).Concat(s.Tier.Whole)\n",
+      "to": "\ts.Refusals.Concat(s.Tier.Globals).Concat(s.Tier.Whole)\n",
+      "rule": "The counted pass's refusals (functions the uncounted emitter takes) are rows of the headline's R.",
+      "killers": ["compiler/nb2/backend:CountedRowsCountAndProbeLinksNeverSayYes"]
+    },
+    {
+      "name": "nb2-backend-global-placement-swallowed",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "globalsRefusal",
+      "from": "\tcase emit.NotEmitted as n:\n\t\treturn []Refusal{Refusal{Func: n.Func, Stage: \"globals\", Node: n.Op, Lane: \"E2\", Why: n.Why}}\n",
+      "to": "\tcase emit.NotEmitted:\n\t\treturn []Refusal{}\n",
+      "rule": "A global the emitter cannot place is a refusal row of the score, never swallowed as newCtx does.",
+      "killers": ["compiler/nb2/backend:GlobalPlacementRefusalIsARow"]
+    },
+    {
+      "name": "nb2-backend-links-yes-from-probe",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "LastLine",
+      "from": "\tif s.Tier.Links {\n",
+      "to": "\tif s.Link.Links {\n",
+      "rule": "links yes comes only from a real whole-program counted link, never from a probe link.",
+      "killers": ["compiler/nb2/backend:CountedRowsCountAndProbeLinksNeverSayYes"]
     }
   ]
 }
