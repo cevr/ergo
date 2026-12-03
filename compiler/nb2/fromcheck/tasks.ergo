@@ -16,8 +16,24 @@ let taskV1 = "github.com/cevr/ergo/runtime/v1."
 // isTaskFunc is whether the extern target is a function of std/tasks or
 // std/task the single-task runtime gives (taskFunc).
 func isTaskFunc(target string) bool {
-	target == taskV1+"TasksNewSetPolicy" || target == taskV1+"TasksGo" || target == taskV1+"Go" || target == taskV1+"TaskExit" || target == taskV1+"TaskValue" || target == taskV1+"TasksTransform"
+	target == taskV1+"TasksNewSetPolicy" || target == taskV1+"TasksGo" || target == taskV1+"Go" || target == taskV1+"TaskExit" || target == taskV1+"TaskValue" || target == taskV1+"TasksTransform" || target == taskV1+"TaskReason" || noDefect(target)
 }
+
+// noDefect is whether the extern target is a function of a task's
+// contained defect (std/task's Defect): on the single-task runtime a
+// defect in a body ends the run, so ExitOf never gives Defected, no Defect
+// value exists, and each of these is a defect if reached.
+func noDefect(target string) bool {
+	target == taskV1+"TaskDefect" || target == taskV1+"DefectHas" || target == taskV1+"DefectAs"
+}
+
+// defectView is the type of std/task's Defect on the single-task runtime:
+// a one-word handle no value of which is made (noDefect).
+func defectView(pb mut Pb) int { mir.Handle(&pb.tab, "task.Defect", mir.TUnit) }
+
+// noDefectText is the defect of reaching a Defect on the single-task
+// runtime.
+let noDefectText = "fatal error: nb2: a task's contained defect (task.Defect) on the single-task runtime (interim limit until the scheduler)"
 
 // taskType is the handle type of a Task of value t whose failure row is
 // e: Elem t, Value e.
@@ -96,6 +112,14 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 		emit(&fb, ins(mir.ORet, -1, constInt(&fb, mir.TInt, 0), -1, -1))
 		label(&fb, failed)
 		failOrDefect(pb, &fb, e, "task exit")
+	} else if target == taskV1+"TaskReason" {
+		// The text of the defect exitOf gave as 2, else "": exitOf never
+		// gives 2 here (noDefect), and it took the task's value already.
+		let r = newLocal(&fb, result)
+		emit(&fb, ins(mir.OStr, r, strIndex(pb, ""), -1, -1))
+		emit(&fb, ins(mir.ORet, -1, r, -1, -1))
+	} else if noDefect(target) {
+		emit(&fb, ins(mir.ODefect, -1, strIndex(pb, noDefectText), -1, -1))
 	} else if target == taskV1+"TaskValue" {
 		let v = newLocal(&fb, result)
 		emit(&fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{0}, S: "ergo_task_value"})

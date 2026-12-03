@@ -290,6 +290,14 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.None:
 		}
 		let rt = optType(pb, fb, se.X)
+		if rt >= 0 && rt == defectView(pb) {
+			// A Defect's operation: no Defect value exists here (noDefect).
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, noDefectText), -1, -1))
+			label(fb, newLabel(fb))
+			let z = newLocal(fb, try typeOf(pb, fb, n))
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			return z
+		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
 			return try handleMethod(pb, fb, n, ce, se, rt, name)
 		}

@@ -128,6 +128,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			return h.Value
 		case option.None:
 		}
+		if try typeTarget(pb, at, name) == taskV1+"Defect" {
+			return defectView(pb)
+		}
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
@@ -166,10 +169,20 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		if path+"."+name == "prelude.Task" && args.Len() == 2 {
 			return taskType(pb, args[0], args[1])
 		}
+		if try typeTarget(pb, dep0, name) == taskV1+"Defect" {
+			return defectView(pb)
+		}
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, subst)
 		}
 		let dep = try pkgIndex(pb, path)
+		// A generic union whose variants take its parameters in another
+		// order or some of them (task.Exit[T, E] = Done[T] | Failed[E] |
+		// …): the importer's table skips it, its own package's holds it.
+		let ovs = try ownVariants(pb, dep, name, args.Len())
+		if ovs.Len() > 0 {
+			return try unionOf(pb, dep, key, name, ovs, args)
+		}
 		let dd = try typedAt(pb, dep)
 		for r in dd.K.Recs {
 			if r.Name == name && !r.Op {
@@ -371,6 +384,33 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
 	let d = try typedAt(pb, at)
 	let mut sm = d.S
+	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+	}
+	vs
+}
+
+// ownVariants is the variants of the generic union name of package at,
+// read in at's own pool at its n parameters (Param(0)…Param(n-1)), none
+// when name is no generic union there.
+func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] fails Refused {
+	if n == 0 {
+		return []dense.ID[store.TKey]{}
+	}
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return []dense.ID[store.TKey]{}
+	}
+	let mut sm = d.S
+	let mut ps = []dense.ID[store.TKey]{}
+	for k in 0..n {
+		ps = ps.Append(store.TParam(&sm, k))
+	}
+	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
 		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
