@@ -15,7 +15,8 @@
 //   - call: arguments move to the callee, which owns its parameters and
 //     drops them; a mut argument is borrowed and written back; the result
 //     is owned by the caller. OExt borrows every argument: the runtime
-//     dups what it keeps (a Ref's Set).
+//     dups what it keeps (a Ref's Set; ergo_on_exit's action closure, which
+//     the exit stack holds until the action runs and drops after it).
 //   - exit: ORet and OFail consume the value and the mut parameters.
 //   - rc: ODup, ODrop, OShare and OIsUnique, which only rc.Insert writes.
 //

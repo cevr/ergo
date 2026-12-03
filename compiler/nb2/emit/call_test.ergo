@@ -540,3 +540,37 @@ test PinnedSlotsCountWhatTheyHold {
 		assert nativeObs(st, out, err, false) == "int:0"
 	}
 }
+
+// exitsOnFail: f puts two actions, closures over counted strings, on its
+// exit stack (the stack takes a reference; f drops its own) and fails;
+// its leave runs them, last first, and each drops its capture. Main
+// catches the failure and gives 0. Run counted with the leak check, it
+// leaves no live block: the stack holds each closure once and drops it
+// after it runs.
+func exitsOnFail() mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let bad = mkRecType(&t, "Bad1", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "fails", []int{bad})
+	let act = fn("act", 1, []int{mir.TString}, mir.TUnit, []int{}, 0, []mir.Ins{mkIns(mir.ODrop, -1, 0, -1, -1), mkIns(mir.ORet, -1, -1, -1, -1)})
+	let ext = func(s string, xs []int) mir.Ins { mir.Ins{..xsIns(mir.OExt, -1, -1, xs), S: s} }
+	let fcode = []mir.Ins{ext("ergo_exit_enter", []int{}), kIns(0, 7), mir.Ins{..xsIns(mir.OExt, 1, -1, []int{0}), S: "itoa"}, xsIns(mir.OClosure, 2, 0, []int{1}), ext("ergo_on_exit", []int{2}), mkIns(mir.ODrop, -1, 2, -1, -1), kIns(3, 42), mir.Ins{..xsIns(mir.OExt, 4, -1, []int{3}), S: "itoa"}, xsIns(mir.OClosure, 5, 0, []int{4}), ext("ergo_on_exit", []int{5}), mkIns(mir.ODrop, -1, 5, -1, -1), kIns(6, 1), xsIns(mir.ORec, 7, -1, []int{6}), ext("ergo_exit_leave", []int{}), mkIns(mir.OFail, -1, 7, 0, -1)}
+	let f = fn("f", 0, []int{mir.TInt, mir.TString, ft, mir.TInt, mir.TString, ft, mir.TInt, bad}, mir.TUnit, []int{bad}, 0, fcode)
+	let code = []mir.Ins{mir.Ins{..xsIns(mir.OCall, -1, 1, []int{}), B: 0, C: 1}, mkIns(mir.OLabel, -1, 0, -1, -1), kIns(2, 0), mkIns(mir.ORet, -1, 2, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, u, mir.TInt}, mir.TInt, []int{}, 1, code)
+	mir.Program{Types: t, Funcs: []mir.Func{act, f, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// ExitActionsOfAFailingFrameLeakNothing runs exitsOnFail natively on the
+// counted path with the leak check.
+test ExitActionsOfAFailingFrameLeakNothing {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRC("exits_on_fail", exitsOnFail(), rt, true)
+		assert nativeObs(st, out, err, false) == "int:0"
+	}
+}

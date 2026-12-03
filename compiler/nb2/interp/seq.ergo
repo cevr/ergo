@@ -342,6 +342,11 @@ type rcHeap {
 	slotTys  []int,
 	slotGens []int,
 	gen      int,
+	// touched for MIR (CALL): the exit stack, its actions' types and its
+	// frames' segments (exits.ergo).
+	exits      []rv,
+	exitTys    []int,
+	exitFrames []int,
 }
 
 type rcResult {
@@ -377,7 +382,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1124,6 +1129,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExternRC(h, name, args, resTy)
 	}
+	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
+		return try exitExternRC(h, name, args, argTys) // touched for MIR (CALL)
+	}
 	if strings.HasPrefix(name, "ergo_timeline_") {
 		return try timelineExternRC(h, name, args)
 	}
@@ -1360,7 +1368,11 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 	// touched for MIR (POLY, captured frame slots): the frame owns its
 	// pinned slots and drops what they hold at its exit.
 	let mark = h.slots.Len()
-	let r = callRCFrame(h, fi, args)
+	let em = h.exitFrames.Len()
+	let mut r = callRCFrame(h, fi, args)
+	if r.kind == RDefect {
+		r = unwindExitsRC(h, em, r) // touched for MIR (CALL): exit actions run before the slots end
+	}
 	for i in mark..h.slots.Len() {
 		dropVal(h, h.slotTys[i], h.slots[i], "\(h.p.Funcs[fi].Name):slot")
 	}

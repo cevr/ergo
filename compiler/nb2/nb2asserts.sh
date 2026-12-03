@@ -1,7 +1,11 @@
 #!/bin/sh
 # nb2asserts.sh OUT [FILE]: compares compiler/nb2's failing-assert reports
 # ("nb2 asserts", via interp.Run) line-for-line against the Go route's
-# "ergo test --fresh" FAIL lines. Defaults to compiler/nb2/testdata/asserts.ergo.
+# "ergo test --fresh" FAIL lines. Each test body also runs natively
+# (-native-dir): it must end as the interpreter's run did, a failed assert
+# with "panic: " and the same report on standard error and exit status 2
+# (nativert's ergo_assert_failed); a difference is a DISAGREE line.
+# Defaults to compiler/nb2/testdata/asserts.ergo.
 # Prints REFUSED/DISAGREE lines, then "asserts agree A refused R disagree D of N".
 # Exits 1 on any disagree, missing input, or empty test run; 0 otherwise.
 # Run from the repository root.
@@ -54,7 +58,7 @@ if [ ! -s "$out/go.canon" ]; then
 	exit 1
 fi
 
-"$out/nb2" asserts -std "$root/std" "$out/pkg" >"$out/nb2.out" 2>"$out/nb2.err" || true
+"$out/nb2" asserts -std "$root/std" -native-dir "$out/bin" "$out/pkg" >"$out/nb2.out" 2>"$out/nb2.err" || true
 if [ ! -s "$out/nb2.out" ]; then
 	cat "$out/nb2.err" >&2
 	exit 1
