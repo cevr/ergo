@@ -35,6 +35,7 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	objfmt.Open(e, c.shape)
 	probe(*c, e)
 	try arrive(c, e, f)
+	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
 	for ins in f.Code {
 		let mut fam = mir.Family(ins.Op)
 		if ins.Op == mir.OStr {

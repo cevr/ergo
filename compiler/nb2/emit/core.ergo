@@ -141,6 +141,7 @@ let staticFlag = 2
 // ret returns local v (-1: no value) in the result registers, a word to
 // a register, and closes the frame.
 func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	try dropPinned(c, e) // touched for CALL: the frame's captured slots end with it
 	if retNeedsCall(*c) {
 		try callRet(c, e, v)
 		return

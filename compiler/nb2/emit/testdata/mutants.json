@@ -1370,6 +1370,42 @@
       "killers": [
         "compiler/nb2/emit:BoolTextsAreStaticBlocks"
       ]
+    },
+    {
+      "name": "emit-refstore-keeps-old",
+      "origin": "wf10 NB2-EMIT-CALL (captured frame slots: OLocalRef, ORefLoad, ORefStore)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "refStore",
+      "from": "\tif c.rcMode {\n\t\tloadTo(*c, e, p, ins.A, 0, 8, false)\n\t\ttry rcEmitDropAtBase(c, e, rt.Elem, p, 0)\n\t}\n",
+      "to": "\tif false {\n\t\tloadTo(*c, e, p, ins.A, 0, 8, false)\n\t\ttry rcEmitDropAtBase(c, e, rt.Elem, p, 0)\n\t}\n",
+      "rule": "A ref store drops the value its slot held before (OSetField's rule).",
+      "killers": [
+        "compiler/nb2/emit:PinnedSlotsCountWhatTheyHold"
+      ]
+    },
+    {
+      "name": "emit-refload-no-dup",
+      "origin": "wf10 NB2-EMIT-CALL (captured frame slots: OLocalRef, ORefLoad, ORefStore)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "refLoad",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDupAt(c, e, ins.D, rt.Elem, 0)\n\t}\n",
+      "to": "\tif false {\n\t\ttry rcEmitDupAt(c, e, ins.D, rt.Elem, 0)\n\t}\n",
+      "rule": "A ref load is a copy of a place: it dups the value, which the slot still holds.",
+      "killers": [
+        "compiler/nb2/emit:PinnedSlotsCountWhatTheyHold"
+      ]
+    },
+    {
+      "name": "emit-pinned-slot-not-dropped",
+      "origin": "wf10 NB2-EMIT-CALL (captured frame slots: OLocalRef, ORefLoad, ORefStore)",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "dropPinned",
+      "from": "\tif !c.rcMode {\n\t\treturn\n\t}\n\tfor l in c.pinned {",
+      "to": "\tif true {\n\t\treturn\n\t}\n\tfor l in c.pinned {",
+      "rule": "Each exit of a frame drops what its pinned slots hold: the frame owns them.",
+      "killers": [
+        "compiler/nb2/emit:PinnedSlotsCountWhatTheyHold"
+      ]
     }
   ]
 }
