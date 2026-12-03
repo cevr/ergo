@@ -121,7 +121,6 @@ trim_gocache() {
 lane_env() {
   cache=$(lane_gocache "$1")
   printf 'export GOCACHE=%s\n' "$cache"
-  printf 'export GOMEMLIMIT=6GiB\n'
   bin=$(lane_go_bin)
   if [ -n "$bin" ]; then
     printf 'export PATH=%s:$PATH GOTOOLCHAIN=local\n' "$bin"

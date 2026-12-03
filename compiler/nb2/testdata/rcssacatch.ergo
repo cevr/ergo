@@ -1,0 +1,28 @@
+// rcssacatch: two caught calls that write a mut record holding a counted
+// field (a string). rc.Insert on the SSA form leaves a use its definition
+// does not dominate (FOUND 5, NB2-FRONT-SEQ); no closure is needed.
+type St { n int, tag string }
+
+type Bad { at int }
+
+func work(s mut St, k int) int fails Bad {
+	s.n = k
+	if s.n > 4 {
+		fail Bad{at: s.n}
+	}
+	s.n
+}
+
+func Main(argc int) string {
+	let mut s = St{n: 0, tag: "x"}
+	let a = work(&s, argc) catch {
+	case Bad as b:
+		-b.at
+	}
+	let x = s.n
+	let c = work(&s, argc+5) catch {
+	case Bad as b:
+		-b.at
+	}
+	"\(a) \(x) \(c) \(s.n)"
+}
