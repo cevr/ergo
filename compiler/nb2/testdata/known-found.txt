@@ -1,3 +1,22 @@
-mutslotfail FOUND 5: rc.Insert on SSA leaves a use not dominated by its definition (two caught mut calls, counted field)
-rcssacatch FOUND 5: rc.Insert on SSA leaves a use not dominated by its definition (two caught mut calls, counted field)
-taskheap the counted interpreter's Transform model reports "overwrite live local" for a literal with a counted result (calls: units/NB2-EMIT-CORE/found-task-rc-interp.md); native and rc native agree with 0 leaks
+# known-found.txt: findings of compiler/nb2/nb2agree.sh whose owner lane is
+# fixing them; the fixing head deletes its row (or the tier from it).
+# A row is one line, "NAME TIERS KIND TEXT -- REASON" (# starts a comment):
+#   NAME    a program of the corpus (compiler/nb2/testdata/agree-programs.txt
+#           or the conformance cases);
+#   TIERS   the tiers it excuses, comma-separated: interp (the interpreter,
+#           OUT/corpus/NAME.nb2), native (NAME.native), rcnative (the counted
+#           native executable, NAME.native.rc, with its leak check);
+#   KIND    what it excuses there: disagree on any tier, leak or crash on
+#           rcnative only;
+#   TEXT    up to the first " -- ": a fixed text the tier's failing line must
+#           contain (for disagree, its observation, newlines written as \n;
+#           for leak, the first "rc: live blocks at exit" line; for crash,
+#           "exit N");
+#   REASON  why, and who fixes it.
+# A (NAME, tier) pair has at most one row across oracle-wrong.txt and
+# known-found.txt. Any other failure of a listed program counts, and a tier a
+# row names that does not fail (agrees, is refused, or the program is gone)
+# makes the row stale: both fail the run (scripts/agreejudge judges them).
+mutslotfail interp disagree rc-ssa invalid: prog.Main: use of 67 at 120 not dominated by its definition -- FOUND 5: rc.Insert on SSA leaves a use not dominated by its definition (two caught mut calls, counted field)
+rcssacatch interp disagree rc-ssa invalid: prog.Main: use of 56 at 92 not dominated by its definition -- FOUND 5: rc.Insert on SSA leaves a use not dominated by its definition (two caught mut calls, counted field)
+taskheap rcnative crash exit 139 -- task.Wait's counted body dups the failure payload before it tests the status; on success the payload words are unwritten (calls: units/NB2-EMIT-CORE/found-taskheap-rc-native-crash.md)
