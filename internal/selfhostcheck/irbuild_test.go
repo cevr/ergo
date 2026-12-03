@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/types"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -1735,43 +1737,27 @@ func goIRFuncs(t *testing.T, paths irPathIDs, plan goIRPlan) irGoIndex {
 	}
 	n := len(plan.programs)
 	results := make([]irLowerResult, n)
-	order := make([]int, 0, n)
-	if n > 0 {
-		// Schedule the std program first so it overlaps all smaller units.
-		order = append(order, n-1)
-		for i := 0; i < n-1; i++ {
-			order = append(order, i)
-		}
-	}
-	workers := min(max(runtime.GOMAXPROCS(0), 1), n)
-	if workers <= 1 {
-		for _, k := range order {
-			results[k].lowered, results[k].err = irLowerCache.lower(nil, plan.programs[k])
-		}
-	} else {
-		var next atomic.Int64
-		var wg sync.WaitGroup
-		wg.Add(workers)
-		for range workers {
-			go func() {
-				defer wg.Done()
-				for {
-					pos := int(next.Add(1) - 1)
-					if pos >= len(order) {
-						return
-					}
-					k := order[pos]
-					results[k].lowered, results[k].err = irLowerCache.lower(nil, plan.programs[k])
-				}
-			}()
-		}
-		wg.Wait()
+	// The programs are lowered one at a time. They share stage 0's checker
+	// types, which each lowering completes lazily; lowered on four
+	// goroutines at once, a std generic union's instance read its variants
+	// wrong (Option[F]'s first variant read as Option[F] itself) and
+	// irBuilder.narrow panicked (Landing 432, the SELFHOST-REDS-2 pan1 and
+	// pan3 runs); on one goroutine it does not (pan4). Stage 0 is frozen.
+	for k := range n {
+		results[k].lowered, results[k].err = irLowerCache.lower(nil, plan.programs[k])
 	}
 	if skipped := irLowerCache.unkeptReasons(); len(skipped) > 0 {
 		t.Logf("go-lower: %d skipped store: %s", len(skipped), strings.Join(skipped, "; "))
 	}
 	for i, pr := range plan.programs {
 		res := results[i]
+		var crash irLowerPanic
+		if errors.As(res.err, &crash) {
+			// A panic is no refusal of the lowerer: it is reported, and the
+			// other programs are still compared.
+			t.Errorf("%s: %v", pr.module, res.err)
+			continue
+		}
 		if res.err != nil && pr.tests {
 			// A test build the Go lowerer refuses (an internal compiler
 			// error of its own) has no IR to compare; it is logged.
@@ -1801,6 +1787,46 @@ type irLoweredFile struct {
 
 // lowerGoIR lowers pr with the Go IR builder.
 func lowerGoIR(pr irGoProgram) (irLowered, error) {
+	return recoverLowering(pr.dir, func() (irLowered, error) { return lowerGoIRUnguarded(pr) })
+}
+
+// irLowerPanic is a lowering of the Go route that panicked: stage 0's guard
+// re-raises a fault that is no refusal of its own, and a panic on a
+// lowering goroutine would end the whole test binary, hiding every test
+// after it. It is reported as the program's error instead.
+type irLowerPanic struct {
+	dir   string
+	value any
+	stack string
+}
+
+func (p irLowerPanic) Error() string {
+	return fmt.Sprintf("%s: the Go lowering panicked: %v\n%s", p.dir, p.value, p.stack)
+}
+
+// recoverLowering is lowerFn's result, or its panic as an irLowerPanic.
+func recoverLowering(dir string, lowerFn func() (irLowered, error)) (l irLowered, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			l, err = irLowered{}, irLowerPanic{dir: dir, value: r, stack: string(debug.Stack())}
+		}
+	}()
+	return lowerFn()
+}
+
+// TestRecoverLoweringReportsAPanic: a lowering that panics is the
+// program's error, an irLowerPanic, and the caller goes on; without the
+// recover the panic ends the test binary (the Landing 432 crash, a panic in
+// irBuilder.narrow on a lowering goroutine of goIRFuncs).
+func TestRecoverLoweringReportsAPanic(t *testing.T) {
+	_, err := recoverLowering("m/p", func() (irLowered, error) { panic("narrow: not a struct") })
+	var crash irLowerPanic
+	if !errors.As(err, &crash) || crash.value != "narrow: not a struct" || crash.dir != "m/p" {
+		t.Fatalf("recoverLowering = %v, want the panic as an irLowerPanic", err)
+	}
+}
+
+func lowerGoIRUnguarded(pr irGoProgram) (irLowered, error) {
 	out, _, split, err := lower.LowerIRSplitReaching(pr.u, pr.tests, pr.reach)
 	if err != nil {
 		return irLowered{}, err
