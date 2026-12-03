@@ -74,12 +74,8 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 	// Test: build Packed, build Wide, update Wide.B in place (pre-SSA) and via SSA copy (C>=0),
 	// pack into Outer, extract Wide from Outer, extract C from Wide, verify equality on Packed and Wide.
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TBool, u16, u32, packed, mir.TInt, mir.TInt, mir.TInt, wide, wide, mir.TInt, outer, wide, mir.TInt, mir.TBool, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TBool, u16, u32, packed, mir.TInt, mir.TInt, mir.TInt, wide, wide, mir.TInt, outer, wide, mir.TInt, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 1},
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0x1234},
 			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0x56789abc},
@@ -113,13 +109,7 @@ test EmitAggRecordsAndWideAgreeWithInterp {
 			mir.Ins{..mkIns(mir.OConst, 15, -1, -1, -1), K: -1},
 			mkIns(mir.ORet, -1, 15, -1, -1),
 		},
-		Labels:      3,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
@@ -163,12 +153,8 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 	// Verify: Hit{42} != Near{42}, Miss{"ok", 7} == Miss{"ok", 7}, Miss{"ok", 7} != Miss{"no", 7},
 	// OTag(Miss) == 3, OPayload(Miss).K == 7.
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, vHit, vNear, mir.TString, mir.TString, mir.TInt, vMiss, vMiss, vMiss, uMark, uMark, uMark, uMark, uMark, mir.TBool, mir.TInt, vMiss, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, vHit, vNear, mir.TString, mir.TString, mir.TInt, vMiss, vMiss, vMiss, uMark, uMark, uMark, uMark, uMark, mir.TBool, mir.TInt, vMiss, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 10),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 42},
 			mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
 			mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{1}},
@@ -206,13 +192,7 @@ test EmitAggUnionsAndEqAgreeWithInterp {
 			mir.Ins{..mkIns(mir.OConst, 18, -1, -1, -1), K: -99},
 			mkIns(mir.ORet, -1, 18, -1, -1),
 		},
-		Labels:      10,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ok", "no"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpInt(p)
@@ -260,8 +240,7 @@ test EmitAggSliceEqAgreeWithInterp {
 	// records holding []string, and recursive EqTree{V, []EqTree}.
 	// Accumulate a bitmask of 14 boolean results so every case must agree exactly.
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
+		..mir.NewFunc("Main", 1, []int{}, mir.TInt, []int{}, []mir.Ins{}, 24),
 		Locals: []int{
 			mir.TInt,    // 0: argc
 			mir.TInt,    // 1: 1
@@ -302,9 +281,7 @@ test EmitAggSliceEqAgreeWithInterp {
 			mir.TInt,    // 36: acc
 			mir.TInt,    // 37: bit value
 		},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 1},
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 2},
 			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 3},
@@ -425,37 +402,21 @@ test EmitAggSliceEqAgreeWithInterp {
 			mkIns(mir.OLabel, -1, 23, -1, -1),
 			mkIns(mir.ORet, -1, 36, -1, -1),
 		},
-		Labels:      24,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	// Also verify []Map[int,int] == []Map[int,int] is refused.
 	let mut tBad = mir.NewTable()
 	let slMap = mir.SliceOf(&tBad, mir.MapOf(&tBad, mir.TInt, mir.TInt))
 	let badF = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, slMap, slMap, mir.TBool},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, slMap, slMap, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mkIns(mir.OSlice, 1, -1, -1, -1),
 			mkIns(mir.OSlice, 2, -1, -1, -1),
 			mkIns(mir.OBin, 3, 1, 2, mir.BEq),
 			mkIns(mir.ORet, -1, 0, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let mut refused = false
 	let _ = Executable(mir.Program{Types: tBad, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
@@ -512,12 +473,8 @@ test EmitAggCyclicEqDoesNotOverflow {
 	})
 	// Main(argc int) int: make two variant-0 CyclicU values, compare == and !=.
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, uTy, uTy, mir.TBool, mir.TBool, mir.TInt, mir.TUnit},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, uTy, uTy, mir.TBool, mir.TBool, mir.TInt, mir.TUnit}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
 			mkIns(mir.OVariant, 1, 6, 0, -1),
 			mkIns(mir.OVariant, 2, 6, 0, -1),
 			mkIns(mir.OBin, 3, 1, 2, mir.BEq),
@@ -532,13 +489,7 @@ test EmitAggCyclicEqDoesNotOverflow {
 			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
 			mkIns(mir.ORet, -1, 5, -1, -1),
 		},
-		Labels:      3,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)

@@ -15,19 +15,8 @@ test EmitGlobalsDataBssRodataAndInitOrderExecuteNatively {
 		mir.Field{Name: "B", T: mir.TInt, Off: 0},
 	})
 	let fStub = mir.Func{
-		Name:        "Main",
-		Params:      1,
-		Locals:      []int{mir.TInt, recT, mir.TInt},
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        []mir.Ins{},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("Main", 1, []int{mir.TInt, recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{fStub}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
