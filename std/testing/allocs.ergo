@@ -14,7 +14,6 @@ import os
 // task that allocates while it counts counts too: a law counts a step that
 // starts no task, and runs no other task meanwhile.
 
-
 // Allocs counts the heap allocations of a call.
 type Allocs {
 	// PerRun is the mean number of heap allocations of one call of f,

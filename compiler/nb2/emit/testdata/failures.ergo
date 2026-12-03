@@ -19,9 +19,9 @@ func Main(argc int) int {
 		case Small as s:
 			int(s.Code) * 1000
 		case Wide as w:
-			w.A + w.B.Len() * 100 + int(w.C)
+			w.A + w.B.Len()*100 + int(w.C)
 		}
-		acc = acc * 3 + v
+		acc = acc*3 + v
 	}
 	acc
 }

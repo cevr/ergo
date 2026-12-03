@@ -5,10 +5,10 @@ type Bad { why string, parts []string }
 func risky(k int, tag string) []string fails Bad {
 	let a = []string{tag, "a\(k)"}
 	let b = a.Append("b")
-	if k % 3 == 0 {
+	if k%3 == 0 {
 		return Bad{why: tag + "-three", parts: b}
 	}
-	if k % 4 == 1 {
+	if k%4 == 1 {
 		return a
 	}
 	b.Append(tag)
@@ -34,7 +34,7 @@ func Main(argc int) string {
 		if k == 2 {
 			continue
 		}
-		let got = risky(k + argc, label) catch {
+		let got = risky(k+argc, label) catch {
 		case Bad as b:
 			out = out.Append(b.why + "/" + "\(b.parts.Len())")
 			continue

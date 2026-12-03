@@ -25,11 +25,11 @@ func rangeProgram(dir string, src string) mir.Program fails fromcheck.Refused ne
 	case _:
 		return fromcheck.Refused{Why: "mkdir \(dir)"}
 	}
-	fs.Writes.WriteFile(dir + "/ergo.mod", "module prog\n") catch {
+	fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n") catch {
 	case _:
 		return fromcheck.Refused{Why: "write \(dir)/ergo.mod"}
 	}
-	fs.Writes.WriteFile(dir + "/prog.ergo", src) catch {
+	fs.Writes.WriteFile(dir+"/prog.ergo", src) catch {
 	case _:
 		return fromcheck.Refused{Why: "write \(dir)/prog.ergo"}
 	}

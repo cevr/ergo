@@ -5,9 +5,9 @@ type Shape = Dot | Box{W int} | Pair{a int, b int}
 type Dot {}
 
 func shapeOf(n int) Shape {
-	if n % 3 == 0 {
+	if n%3 == 0 {
 		Dot
-	} else if n % 3 == 1 {
+	} else if n%3 == 1 {
 		Box{W: n}
 	} else {
 		Pair{a: n, b: n * 2}
@@ -15,7 +15,7 @@ func shapeOf(n int) Shape {
 }
 
 func opt(n int) Option[Shape] {
-	if n % 4 == 0 { None } else { Some{Value: shapeOf(n)} }
+	if n%4 == 0 { None } else { Some{Value: shapeOf(n)} }
 }
 
 func name(t (Option[Shape], int)) string {
@@ -31,7 +31,7 @@ func name(t (Option[Shape], int)) string {
 		case Box as b:
 			"box\(b.W + k)"
 		case Pair as p:
-			"pair\(p.a * p.b - k)"
+			"pair\(p.a*p.b - k)"
 		}
 	}
 }

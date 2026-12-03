@@ -30,7 +30,7 @@ func matchBound(n int) int {
 func patternField(n int) int {
 	match someRec(n) {
 	case option.Some{Value: r}:
-		r.Xs.Len() * 10 + r.Name.Len()
+		r.Xs.Len()*10 + r.Name.Len()
 	case option.None:
 		0
 	}
@@ -56,7 +56,7 @@ func recordPattern(r Rec) int {
 func Main(argc int) int {
 	let mut acc = 0
 	for n in []int{argc, 0} {
-		acc = acc * 31 + matchBound(n) * 1000 + patternField(n) * 100 + shortPattern(n) * 10 + recordPattern(Rec{Xs: []int{n}, Name: "ab"})
+		acc = acc*31 + matchBound(n)*1000 + patternField(n)*100 + shortPattern(n)*10 + recordPattern(Rec{Xs: []int{n}, Name: "ab"})
 	}
 	acc
 }

@@ -814,7 +814,7 @@ func aliasSource(k int) string {
 	b.WriteString("func set(r mut R, v int) {\n\tr.Xs[0] = v\n\tr.N = r.N + v\n}\n\n")
 	b.WriteString("func Main(argc int) int {\n\tlet mut a = []int{}\n\tfor j in 0..\(n) {\n\t\ta = a.Append(j * argc + \(k % 7))\n\t}\n")
 	b.WriteString("\tlet mut c = a\n\tc[\(i)] = -argc * 5\n\tlet r = R{Xs: a, N: argc}\n\tlet mut s = r\n\ts.Xs[\((i + 1) % n)] = 40\n\ts.N = 9\n\tlet mut t = s\n\tt.Xs = t.Xs.Append(77)\n")
-	b.WriteString("\tlet p = poke(a, -3)\n\tset(&s, \(k % 11 + 1))\n")
+	b.WriteString("\tlet p = poke(a, -3)\n\tset(&s, \(k%11 + 1))\n")
 	b.WriteString("\tlet mut acc = r.N * 100 + s.N * 10 + t.N + len(t.Xs)\n")
 	for name in []string{"a", "c", "r.Xs", "s.Xs", "t.Xs", "p"} {
 		b.WriteString("\tfor x in \(name) {\n\t\tacc = acc * 31 + x\n\t}\n")
@@ -893,15 +893,15 @@ func BytesSource(k int) string {
 	b.WriteString("import io\nimport utf8\n\ntype Stop { Code int }\n\n")
 	b.WriteString("func fold(v int, bs []byte) int {\n\tlet mut acc = v\n\tfor x in bs {\n\t\tacc = acc * 31 + int(x)\n\t}\n\tacc + len(bs)\n}\n\n")
 	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
-	b.WriteString("\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k % 26))\n")
+	b.WriteString("\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k%26))\n")
 	b.WriteString("\t\tfor j in 0..\(n) {\n\t\t\tb = b.Append(byte(97 + j % 26))\n\t\t}\n")
 	b.WriteString(if k%2 == 1 { "\t\tlet c = b[\(lo):\(hi)]\n" } else { "\t\tlet c = \"\(w)\".Bytes()\n" })
-	b.WriteString("\t\tlet mut lit = []byte{104, 105, 33, \(48 + k % 10)}\n\t\tlit[0] = 72\n\t\tlit = lit.Append(first)\n")
+	b.WriteString("\t\tlet mut lit = []byte{104, 105, 33, \(48 + k%10)}\n\t\tlit[0] = 72\n\t\tlit = lit.Append(first)\n")
 	b.WriteString("\t\tlet built = (\"\(w)\" + utf8.String(lit)).Bytes()\n")
 	b.WriteString("\t\tlet mut rs = []int32{\(k % 1000), 65, 233, 8364}\n\t\trs[\(k % 4)] = int32(\(k % 70000))\n\t\trs = rs.Append(int32(-\(k % 9)))\n")
 	b.WriteString("\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(c) + \"|\" + utf8.String(lit) + \"|\" + utf8.String(built) + \"\\n\")\n")
 	b.WriteString("\t\tlet mut v = fold(fold(fold(fold(0, b), c), lit), built)\n\t\tfor r in rs {\n\t\t\tv = v * 7 + int(r)\n\t\t}\n")
-	b.WriteString("\t\tif b[\(i)] == byte(\(65 + k % 26)) && b[len(b) - 1] == byte(\(97 + (n - 1) % 26)) {\n\t\t\tv = v + 1\n\t\t}\n")
+	b.WriteString("\t\tif b[\(i)] == byte(\(65 + k%26)) && b[len(b) - 1] == byte(\(97 + (n-1)%26)) {\n\t\t\tv = v + 1\n\t\t}\n")
 	b.WriteString("\t\treturn Stop{Code: v}\n\t}\n}\n")
 	b.String()
 }
@@ -921,7 +921,7 @@ func xsText(n int, m int) string {
 // Append and no cut, only a string's Bytes and a literal, read, written in
 // place and handed back as text.
 func bytesPlain(w string, i int, k int) string {
-	"import io\nimport utf8\n\ntype Stop { Code int }\n\nfunc main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k % 26))\n\t\tlet mut lit = []byte{104, 105, 33, \(48 + k % 10)}\n\t\tlit[0] = 72\n\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(lit) + \"\\n\")\n\t\treturn Stop{Code: int(first) * 1000 + int(b[\(i)]) + int(lit[3]) * 7 + len(b)}\n\t}\n}\n"
+	"import io\nimport utf8\n\ntype Stop { Code int }\n\nfunc main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k%26))\n\t\tlet mut lit = []byte{104, 105, 33, \(48 + k%10)}\n\t\tlit[0] = 72\n\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(lit) + \"\\n\")\n\t\treturn Stop{Code: int(first) * 1000 + int(b[\(i)]) + int(lit[3]) * 7 + len(b)}\n\t}\n}\n"
 }
 
 // HeadPrograms are the corpus kinds of func main programs of several
@@ -934,8 +934,8 @@ func HeadPrograms() []string { []string{"ifacepkg"} }
 // k: its packages, the root "prog" last.
 func HeadProgram(kind string, k int) []Package {
 	let n = 3 + k%6
-	let a = "type Missing { Key int, Why string }\n\ntype Odd { N int }\n\nfunc Look(xs []int, k int) int fails Missing | Odd {\n\tif k >= len(xs) {\n\t\treturn Missing{Key: k, Why: \"past the end at \" + \"\(k % 7)\"}\n\t}\n\tif xs[k] % \(2 + k % 3) == 1 {\n\t\treturn Odd{N: xs[k]}\n\t}\n\txs[k]\n}\n"
-	let root = "import prog/a\n\ntype Stop { Code int }\n\nfunc main() fails Stop {\n\tlet xs = []int{\(xsText(n, k % 11 + 1))}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n\t\tlet got = a.Look(xs, k) catch {\n\t\tcase a.Missing as m:\n\t\t\tm.Key * 3 + m.Why.Len()\n\t\tcase a.Odd as o:\n\t\t\to.N - 1\n\t\t}\n\t\tv = v * 31 + got\n\t}\n\treturn Stop{Code: v}\n}\n"
+	let a = "type Missing { Key int, Why string }\n\ntype Odd { N int }\n\nfunc Look(xs []int, k int) int fails Missing | Odd {\n\tif k >= len(xs) {\n\t\treturn Missing{Key: k, Why: \"past the end at \" + \"\(k % 7)\"}\n\t}\n\tif xs[k] % \(2 + k%3) == 1 {\n\t\treturn Odd{N: xs[k]}\n\t}\n\txs[k]\n}\n"
+	let root = "import prog/a\n\ntype Stop { Code int }\n\nfunc main() fails Stop {\n\tlet xs = []int{\(xsText(n, k%11+1))}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n\t\tlet got = a.Look(xs, k) catch {\n\t\tcase a.Missing as m:\n\t\t\tm.Key * 3 + m.Why.Len()\n\t\tcase a.Odd as o:\n\t\t\to.N - 1\n\t\t}\n\t\tv = v * 31 + got\n\t}\n\treturn Stop{Code: v}\n}\n"
 	[]Package{Package{Path: "prog/a", Text: a}, Package{Path: "prog", Text: root}}
 }
 
