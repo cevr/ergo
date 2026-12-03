@@ -1,0 +1,7 @@
+{
+  "about": "The mutant ledger of runtime/v1/process: edits of the leaf's source that its own tests must kill. Its rows moved from runtime/v1's ledger when HELLO-SIZE moved std process's child, wrapper and worker into this leaf. Run it with go run ./scripts/mutants ./runtime/v1/process (docs/tooling.md, \"Mutant ledger\").",
+  "mutants": [
+    {"name":"wrapper-limit-text-unquoted","origin":"wf10 HELLO-SIZE","file":"runtime/v1/process/process_linux.go","from":"\"ergo process wrapper: invalid memory limit \"+strconv.Quote(rawBytes)","to":"\"ergo process wrapper: invalid memory limit \"+rawBytes","rule":"The wrapper's invalid-limit line quotes the value as fmt's %q did: the stderr bytes are unchanged by the move off fmt.","killers":["runtime/v1/process:TestProcessWrapperMessages"]},
+    {"name":"wrapper-bare-target-not-looked-up","origin":"wf10 HELLO-SIZE","file":"runtime/v1/process/process.go","from":"resolved, err = processLookPath(target, os.Getenv(\"PATH\"), \"\")","to":"resolved, err = target, nil","rule":"A bare wrapper target is looked up on the child's PATH, as exec.LookPath did, not exec'd relative to the working directory.","killers":["runtime/v1/process:TestProcessWrapperMessages"]}
+  ]
+}

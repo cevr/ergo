@@ -833,7 +833,7 @@ func (in *interp) generate(fr *frame, r *testgen.Stream, t check.Type, d int, re
 			return in.generate(fr, r, under, d, nil)
 		}
 	}
-	panic(fr.unsupported(fr.decl, "a generator for %s", t))
+	panic(fr.unsupported(fr.decl, "a generator for %s", typeStringWithRoot(in.root, t)))
 }
 
 // noopFunc is the generated value of func() with no rows: it returns.
@@ -851,7 +851,7 @@ var noopFunc = &nativeFunc{name: "func() {}", call: func(in *interp, fr *frame, 
 func (in *interp) genBuilt(fr *frame, r *testgen.Stream, n *check.Named, d int) Value {
 	b := in.root.Builder(n)
 	if b == nil {
-		panic(fr.unsupported(fr.decl, "an operation type with no builder (%s)", n))
+		panic(fr.unsupported(fr.decl, "an operation type with no builder (%s)", typeStringWithRoot(in.root, n)))
 	}
 	targs, params := b.Instance(n)
 	build := func() any {

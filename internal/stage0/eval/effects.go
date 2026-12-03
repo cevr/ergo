@@ -70,7 +70,7 @@ func (in *interp) toOperation(fr *frame, at syntax.Node, v Value, conv check.Con
 		}
 		return nil, fr.unsupported(at, "a conversion of %s to a Machine yet", describe(v))
 	}
-	return nil, fr.unsupported(at, "a conversion to the operation type %s yet", conv.To)
+	return nil, fr.unsupported(at, "a conversion to the operation type %s yet", typeStringWithRoot(in.root, conv.To))
 }
 
 // dispatch runs the operation name of recv, an operation value or a
@@ -114,7 +114,7 @@ func (in *interp) providerCall(fr *frame, x *syntax.CallExpr, c *check.Call) (Va
 	key := typeKey(fr.rtypeOf(sel.X))
 	op, ok := fr.caps.lookup(key)
 	if !ok {
-		return nil, fr.unsupported(x, "the capability %s, which no with of the run binds", fr.typeOf(sel.X))
+		return nil, fr.unsupported(x, "the capability %s, which no with of the run binds", typeStringWithRoot(in.root, fr.typeOf(sel.X)))
 	}
 	// The interruption point of a capability call (runtime.md, I1 2):
 	// before its operands, in an impure frame; a checked Close starts a

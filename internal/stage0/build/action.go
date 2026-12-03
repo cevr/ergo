@@ -1,7 +1,11 @@
 package build
 
 import (
+	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -164,7 +168,22 @@ func (t Toolchain) TargetLevel() string {
 // CGO_ENABLED=0 (docs/spec/interop.md, Platforms), and a cgo-free link
 // cross-compiles with no C toolchain for the target. The strip flags stand
 // first in GOFLAGS when Strip is set, then the Dev profile's -gcflags.
+// It panics with command's internal compiler error.
 func (t Toolchain) Command(module Module, output string) *exec.Cmd {
+	child, err := t.command(module, output)
+	if err != nil {
+		panic(err)
+	}
+	return child
+}
+
+// command is Command, or an internal compiler error when a package's IR
+// file is not named by its Go files (irKeys).
+func (t Toolchain) command(module Module, output string) (*exec.Cmd, error) {
+	dirs := irDirs(module)
+	if err := irKeys(module.Dir, dirs); err != nil {
+		return nil, err
+	}
 	args := append([]string{"build"}, receipt.GoBuildFlags...)
 	if len(t.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(t.Tags, ","))
@@ -172,7 +191,7 @@ func (t Toolchain) Command(module Module, output string) *exec.Cmd {
 	if t.PGO != "" {
 		args = append(args, "-pgo="+t.PGO)
 	}
-	for _, rel := range irDirs(module) {
+	for _, rel := range dirs {
 		// The pattern "." is the package in the module directory, the
 		// root, and "./D" the package in its folder D; the quotes keep a
 		// path with a space one word. Go's action cache keys the compile
@@ -195,7 +214,82 @@ func (t Toolchain) Command(module Module, output string) *exec.Cmd {
 		goflags = strings.TrimSpace(stripFlags + " " + goflags)
 	}
 	child.Env = t.env(goflags)
-	return child
+	return child, nil
+}
+
+// IRDigest is the hex sha256 that names an IR file in a Go file of its
+// package (lower.irKeyed writes it, irKeys reads it): of the file without
+// its head, which go build's IR decoder never reads. A key of the file is
+// written by encoding/json, so the head's marker never stands inside a
+// string.
+func IRDigest(ir []byte) string {
+	if at := bytes.Index(ir, []byte(`,"head":`)); at >= 0 {
+		ir = slices.Concat(ir[:at], []byte("}"))
+	}
+	sum := sha256.Sum256(ir)
+	return hex.EncodeToString(sum[:])
+}
+
+// IRKeyLine is the line that ends a Go file of the package whose IR file
+// is ir (lower.irKeyed).
+func IRKeyLine(ir []byte) string { return "\n// " + IRFile + " sha256 " + IRDigest(ir) + "\n" }
+
+// irKeys refuses a module where some package's IR file is not named, by
+// its digest, at the end of a Go file of its package: go build keys a
+// compile on the Go files and the relative -ergoir flag, never on the IR
+// file, so an IR the Go files do not name would reuse a stale compile.
+// The direct path keys each compile on the IR file itself (direct.go), so
+// this guard is go build's alone. It reads each IR file once and the last
+// len(IRKeyLine) bytes of each Go file of an IR package.
+func irKeys(moduleDir string, dirs []string) error {
+	for _, rel := range dirs {
+		dir := filepath.Join(moduleDir, filepath.FromSlash(rel))
+		ir, err := os.ReadFile(filepath.Join(dir, IRFile))
+		if err != nil {
+			return err
+		}
+		line := []byte(IRKeyLine(ir))
+		named, err := endsWithIn(dir, line)
+		if err != nil {
+			return err
+		}
+		if !named {
+			return fmt.Errorf("build: internal compiler error (a compiler defect): no Go file of the package %s ends with its %s's sha256 %s (lower.irKeyed); go build would reuse a compile of another IR", rel, IRFile, IRDigest(ir))
+		}
+	}
+	return nil
+}
+
+// endsWithIn reports whether a Go file of dir, not a test file, ends with
+// tail, reading only that many bytes of each.
+func endsWithIn(dir string, tail []byte) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	buf := make([]byte, len(tail))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			return false, err
+		}
+		info, err := f.Stat()
+		if err == nil && info.Size() >= int64(len(tail)) {
+			_, err = f.ReadAt(buf, info.Size()-int64(len(tail)))
+		}
+		f.Close()
+		if err != nil {
+			return false, err
+		}
+		if info.Size() >= int64(len(tail)) && bytes.Equal(buf, tail) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // IRFile is the typed IR of a package of a module (lower.IRFileName), in

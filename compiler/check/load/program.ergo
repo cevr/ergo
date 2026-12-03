@@ -472,11 +472,15 @@ func isBootstrapStd(path string) bool {
 // typing at a time.
 func TypeAt(p Program, i int) Typed {
 	let d = p.Loaded[i]
-	let mut deps = []expr.Dep{}
-	for e in p.Loaded {
+	// The deps and the reached packages by their index in p.Loaded, then
+	// a Transform each: a Dep appended to a let mut is copied (types.md,
+	// Bindings 2), its whole Pkg and store, once per package typed
+	// (checkdump -program reached its memory bound in CloneDep here).
+	let mut at = []int{}
+	for j, e in p.Loaded {
 		if e.Path == "prelude" && d.Path != "prelude" {
 			if !isBootstrapStd(d.Path) {
-				deps = deps.Append(e)
+				at = at.Append(j)
 			}
 			break
 		}
@@ -486,49 +490,62 @@ func TypeAt(p Program, i int) Typed {
 			if base == d.Path {
 				continue
 			}
-			for e in p.Loaded {
-				if e.Path == base && !hasDep(deps, base) {
-					deps = deps.Append(e)
+			for j, e in p.Loaded {
+				if e.Path == base && !hasAt(p, at, base) {
+					at = at.Append(j)
 					break
 				}
 			}
 		}
 	}
 	for path in store.ImportPaths(d.S) {
-		if hasDep(deps, path) {
+		if hasAt(p, at, path) {
 			continue
 		}
-		for e in p.Loaded {
+		for j, e in p.Loaded {
 			if e.Path == path {
-				deps = deps.Append(e)
+				at = at.Append(j)
 				break
 			}
 		}
 	}
 	// And the packages below its imports that it does not import (their
 	// closure): the types it meets through them (types.WithReach).
-	let mut reach = []expr.Dep{}
-	let mut at = 0
-	for at < deps.Len()+reach.Len() {
-		let e = if at < deps.Len() { deps[at] } else { reach[at-deps.Len()] }
-		at = at + 1
-		for path in store.ImportPaths(e.S) {
-			if path == d.Path || hasDep(deps, path) || hasDep(reach, path) {
+	let mut below = []int{}
+	let mut n = 0
+	for n < at.Len()+below.Len() {
+		let e = if n < at.Len() { at[n] } else { below[n-at.Len()] }
+		n = n + 1
+		for path in store.ImportPaths(p.Loaded[e].S) {
+			if path == d.Path || hasAt(p, at, path) || hasAt(p, below, path) {
 				continue
 			}
-			for f in p.Loaded {
+			for j, f in p.Loaded {
 				if f.Path == path {
-					// What k reads of it (facts, functions, roles), not
-					// its uses, bound files or deps: every package's typing
-					// holds its whole closure, each with its own.
-					reach = reach.Append(expr.Dep{..f, K: expr.Reached(f.K)})
+					below = below.Append(j)
 					break
 				}
 			}
 		}
 	}
+	let deps = slices.Transform(at, func(j int) expr.Dep { p.Loaded[j] })
+	// What k reads of a reached package (facts, functions, roles), not
+	// its uses, bound files or deps: every package's typing holds its
+	// whole closure, each with its own.
+	let reach = slices.Transform(below, func(j int) expr.Dep { expr.Dep{..p.Loaded[j], K: expr.Reached(p.Loaded[j].K)} })
 	let mut s = d.S
 	let k = expr.WithReachDeps(expr.WithDeps(d.K, deps), reach)
 	let t = expr.Check(&s, k)
 	Typed{S: s, K: k, T: t}
+}
+
+// hasAt is whether one of the loaded packages p.Loaded[j], j in at, is
+// the package at path.
+func hasAt(p Program, at []int, path string) bool {
+	for j in at {
+		if p.Loaded[j].Path == path {
+			return true
+		}
+	}
+	false
 }

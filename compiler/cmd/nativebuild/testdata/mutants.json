@@ -1,6 +1,7 @@
 {
   "about": "compiler/cmd/nativebuild: CLI and end-to-end checked+lowered-to-archive driver. Each row breaks a fail-closed admission or diagnostic check.",
   "mutants": [
+    {"name":"r12-nativebuild-reached-dep-syntax","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 orchestrator: 846a77e42 (TypeAt's reach deps Reached) broke the frozen lowering's dep reads, as in irdump","file":"compiler/cmd/nativebuild/lower_exec.ergo","from":"\t\tlet d = wholeDeps(prog, load.TypeAt(prog, progIdxBySpec[si]))\n","to":"\t\tlet d = load.TypeAt(prog, progIdxBySpec[si])\n","rule":"The exec lowering reads each dep's syntax: a dep TypeAt hands over Reached is replaced by its loaded package.","killers":["compiler/cmd/nativebuild:NativebuildLowersAReachedDep"],"anchor":{"tests":["compiler/cmd/nativebuild:NativebuildLowersAReachedDep"]},"gap":"not-run-crunch"},
     {
       "name": "nativebuild-fallible-sig-accepted",
       "origin": "wf10 NATIVEOBJ-WIDEN r1",

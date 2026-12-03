@@ -314,7 +314,7 @@ func (in *interp) goBuiltin(fr *frame, x *syntax.CallExpr, c *check.Call) (Value
 		}
 		z, ok := goZero(t)
 		if !ok {
-			return nil, fr.unsupported(x, "go.Zero of %s", t.t)
+			return nil, fr.unsupported(x, "go.Zero of %s", typeStringWithRoot(in.root, t.t))
 		}
 		return z, nil
 	case c.Name == "go.New" && len(x.Args) == 1:
