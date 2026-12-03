@@ -20,14 +20,14 @@ func applyLifeEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs
 	case orchestrate.ReviewWasSet as e:
 		let r = e.Review
 		let _ = try execTx(
-			"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by, set_by = excluded.set_by, set_at = excluded.set_at, why = excluded.why",
-			[]sql.Value{sql.Text{r.Thing.Kind}, sql.Text{r.Thing.Key}, sql.Text{r.Owner}, sql.Text{r.ReviewBy}, sql.Text{r.SetBy}, sql.Text{r.SetAt}, sql.Text{r.Why}},
+			"INSERT INTO reviews (kind, key, owner, review_by, set_by, set_at, why, repo) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET owner = excluded.owner, review_by = excluded.review_by, set_by = excluded.set_by, set_at = excluded.set_at, why = excluded.why, repo = excluded.repo",
+			[]sql.Value{sql.Text{r.Thing.Kind}, sql.Text{r.Thing.Key}, sql.Text{r.Owner}, sql.Text{r.ReviewBy}, sql.Text{r.SetBy}, sql.Text{r.SetAt}, sql.Text{r.Why}, optionalTextVal(r.Repo)},
 		)
 	case orchestrate.ThingWasClosed as e:
 		let c = e.Closed
 		let _ = try execTx(
-			"INSERT INTO closes (kind, key, close_kind, reason, closed_by, closed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET close_kind = excluded.close_kind, reason = excluded.reason, closed_by = excluded.closed_by, closed_at = excluded.closed_at",
-			[]sql.Value{sql.Text{c.Thing.Kind}, sql.Text{c.Thing.Key}, sql.Text{orchestrate.CloseKindName(c.Kind)}, sql.Text{c.Reason}, sql.Text{c.By}, sql.Text{c.At}},
+			"INSERT INTO closes (kind, key, close_kind, reason, closed_by, closed_at, repo) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET close_kind = excluded.close_kind, reason = excluded.reason, closed_by = excluded.closed_by, closed_at = excluded.closed_at, repo = excluded.repo",
+			[]sql.Value{sql.Text{c.Thing.Kind}, sql.Text{c.Thing.Key}, sql.Text{orchestrate.CloseKindName(c.Kind)}, sql.Text{c.Reason}, sql.Text{c.By}, sql.Text{c.At}, optionalTextVal(c.Repo)},
 		)
 	case orchestrate.LaneReported as e:
 		let l = e.Lane
@@ -49,7 +49,7 @@ func applyLifeEventSQL(ev orchestrate.Event) fails orchestrate.StoreFailed needs
 
 func reviewsWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, orchestrate.Review] fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = Map[orchestrate.ThingRef, orchestrate.Review]{}
-	for row in try queryTx("SELECT kind, key, owner, review_by, set_by, set_at, why FROM reviews"+where, args) {
+	for row in try queryTx("SELECT kind, key, owner, review_by, set_by, set_at, why, repo FROM reviews"+where, args) {
 		let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
 		out = out.Put(thing, orchestrate.Review{
 			Thing:    thing,
@@ -58,6 +58,7 @@ func reviewsWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, or
 			SetBy:    try textAt(row, 4, "set_by"),
 			SetAt:    try textAt(row, 5, "set_at"),
 			Why:      try textAt(row, 6, "why"),
+			Repo:     try optionalTextAt(row, 7, "repo"),
 		})
 	}
 	out
@@ -65,7 +66,7 @@ func reviewsWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, or
 
 func closesWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, orchestrate.Closed] fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = Map[orchestrate.ThingRef, orchestrate.Closed]{}
-	for row in try queryTx("SELECT kind, key, close_kind, reason, closed_by, closed_at FROM closes"+where, args) {
+	for row in try queryTx("SELECT kind, key, close_kind, reason, closed_by, closed_at, repo FROM closes"+where, args) {
 		let thing = orchestrate.ThingRef{Kind: try textAt(row, 0, "kind"), Key: try textAt(row, 1, "key")}
 		let kindText = try textAt(row, 2, "close_kind")
 		let kind = match orchestrate.ParseCloseKind(kindText) {
@@ -74,7 +75,7 @@ func closesWhereTx(where string, args []sql.Value) Map[orchestrate.ThingRef, orc
 		case option.None:
 			return orchestrate.StoreFailed{"invalid stored close kind: " + kindText}
 		}
-		out = out.Put(thing, orchestrate.Closed{Thing: thing, Kind: kind, Reason: try textAt(row, 3, "reason"), By: try textAt(row, 4, "closed_by"), At: try textAt(row, 5, "closed_at")})
+		out = out.Put(thing, orchestrate.Closed{Thing: thing, Kind: kind, Reason: try textAt(row, 3, "reason"), By: try textAt(row, 4, "closed_by"), At: try textAt(row, 5, "closed_at"), Repo: try optionalTextAt(row, 6, "repo")})
 	}
 	out
 }
@@ -139,7 +140,7 @@ func scopeLifeTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.St
 }
 
 func scopeQueueTx(out orchestrate.State, key string) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json FROM queue WHERE key = ?", []sql.Value{sql.Text{key}})
+	let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json, repo FROM queue WHERE key = ?", []sql.Value{sql.Text{key}})
 	if rows.Len() == 0 {
 		return out
 	}
