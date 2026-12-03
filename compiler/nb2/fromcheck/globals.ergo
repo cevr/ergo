@@ -97,6 +97,16 @@ func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fa
 // in place, else a read of g's slot (OGlobal), its initializer lowered
 // once into the program's Init.
 func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
+	// Cache check before letFb: avoids cloning load.Typed on repeated reads of
+	// an already-slotted package global (touched for NB2-FRONT-CORE).
+	let key = "\(g.pkg):\(g.file):\(dense.Index(g.name))"
+	match pb.gslot.Get(key) {
+	case option.Some as s:
+		let d = newLocal(fb, pb.gtypes[s.Value])
+		emit(fb, ins(mir.OGlobal, d, s.Value, -1, -1))
+		return d
+	case option.None:
+	}
 	let mut gfb = try letFb(pb, g)
 	let t = try letType(pb, &gfb, g)
 	let v = try lowerExpr(pb, &gfb, g.value, t)
@@ -105,16 +115,10 @@ func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
 		emit(fb, mir.Ins{..gfb.code[0], D: d})
 		return try coerce(pb, fb, d, t)
 	}
-	let key = pb.paths[g.pkg] + "." + nameText(gfb.p, g.name)
-	let slot = match pb.gslot.Get(key) {
-	case option.Some as s:
-		s.Value
-	case option.None:
-		pb.gtypes = pb.gtypes.Append(t)
-		pb.gdecls = pb.gdecls.Append(g)
-		pb.gslot = pb.gslot.Put(key, pb.gtypes.Len()-1)
-		pb.gtypes.Len() - 1
-	}
+	let slot = pb.gtypes.Len()
+	pb.gtypes = pb.gtypes.Append(t)
+	pb.gdecls = pb.gdecls.Append(g)
+	pb.gslot = pb.gslot.Put(key, slot)
 	let d = newLocal(fb, t)
 	emit(fb, ins(mir.OGlobal, d, slot, -1, -1))
 	d
