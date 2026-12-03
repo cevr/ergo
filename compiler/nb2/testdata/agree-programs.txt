@@ -173,3 +173,5 @@ exmut=compiler/nb2/testdata/exmut.ergo
 exrec=compiler/nb2/testdata/exrec.ergo
 sortedge=compiler/nb2/testdata/sortedge.ergo
 boxlong20k=compiler/nb2/testdata/boxlong20k.ergo
+callprobe=compiler/nb2/testdata/callprobe.ergo
+callarea=compiler/nb2/testdata/callarea.ergo
