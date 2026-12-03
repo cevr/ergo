@@ -1,3 +1,4 @@
+import bits
 import filepath
 import os
 import strings
@@ -96,7 +97,7 @@ func rawFails(path string, e int, reason string) fails NotFound | Denied | Faile
 // entryAt is the entry whose ten fields start at f[at], in FSEntry's
 // order.
 func entryAt(f []int, at int) rawEntry {
-	rawEntry{Kind: f[at], Size: f[at+1], AllocatedBytes: f[at+2], ModSec: int64(f[at+3]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+5]), AccessNsec: int64(f[at+6]), Nlink: f[at+7], Dev: uint64(f[at+8]), Ino: uint64(f[at+9])}
+	rawEntry{Kind: f[at], Size: f[at+1], AllocatedBytes: f[at+2], ModSec: int64(f[at+3]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+5]), AccessNsec: int64(f[at+6]), Nlink: f[at+7], Dev: bits.Unsigned64(int64(f[at+8])), Ino: bits.Unsigned64(int64(f[at+9]))}
 }
 
 // byName is xs sorted by Name's bytes (a bottom-up merge).
