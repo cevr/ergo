@@ -45,8 +45,9 @@ init() {
 			case "$p" in */testdata/*) continue ;; esac
 			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
 		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p go run ./scripts/mutants $p"; done
-		for d in std/*/ modules/*/ examples/*/; do
-			[ -d "$SRC/$d" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
+		for p in "$SRC"/std/*/ "$SRC"/modules/*/ "$SRC"/examples/*/; do
+			d=${p#"$SRC"/}
+			[ -d "$p" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
 		done
 		echo "laws:compiler cd compiler && ../bin/ergo test ./..."
 	} > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
@@ -77,7 +78,7 @@ next() {
 	[ $rc -eq 124 ] && res="timeout; $res"
 	echo "$rc ${e}s $item: $res" >> "$O/results.txt"
 	echo "$item" >> "$B/done.txt"
-	tail -n +2 "$ITEMS" > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
+	grep -vxF "$line" "$ITEMS" > "$ITEMS.new"; mv -f "$ITEMS.new" "$ITEMS"
 	echo "$(stamp) backlog $item exit $rc ${e}s; $(grep -c . "$ITEMS") left"
 	return 0
 }
