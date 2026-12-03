@@ -1,12 +1,11 @@
 // subcap is an oracle program for a sub-slice's capacity (NB2-SEQ-LINEAR):
 // xs[i:j] of a slice of capacity c has capacity c - i, as Go's, whatever
 // the runtime keeps behind it (natively a block of j - i values); the
-// parent is a value and never changes. It prints capacities only where
-// both routes fix them: WithCapacity's and a sub-slice's bound by let.
-// An append to a sub-slice another binding still sees is where the Go
-// route's value rule clips and copies (cap 20 after five appends to a
-// 10-value sub-slice of capacity 90) while nb2 keeps the capacity (90):
-// there it prints only that cap holds len.
+// parent is a value and never changes. It prints only what the spec lets
+// a program rely on (types.md, Slice: the value rule may clip or copy a
+// slice still seen elsewhere, so the number is not promised): WithCapacity
+// holds at least what was asked, cap holds len, a sub-slice's cap is at
+// most c - i, and the values.
 
 import slices
 
@@ -23,6 +22,7 @@ func Main(argc int) string {
 		t = t.Append(1000 + i)
 	}
 	let fits = room(t) >= t.Len()
+	let sub = room(s) >= s.Len() && room(s) <= 90
 	for i in 0..80 {
 		t = t.Append(2000 + i)
 	}
@@ -30,5 +30,5 @@ func Main(argc int) string {
 	let u = xs[0:30]
 	let v = xs[99:100]
 	let w = xs[100:100]
-	"\(room(xs)) \(room(s)) \(s.Len()) \(fits) \(t.Len()) \(past) \(t[9]) \(t[10]) \(t[94]) \(xs[20]) \(xs[99]) \(xs.Len()) \(room(u)) \(room(v)) \(room(w)) \(s[0] + s[9])"
+	"\(room(xs) >= 100) \(sub) \(s.Len()) \(fits) \(t.Len()) \(past) \(t[9]) \(t[10]) \(t[94]) \(xs[20]) \(xs[99]) \(xs.Len()) \(room(u) >= 30 && room(u) <= 100) \(room(v) >= 1 && room(v) <= 1) \(room(w) == 0) \(s[0] + s[9])"
 }
