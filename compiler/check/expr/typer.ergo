@@ -671,6 +671,12 @@ func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.
 			}
 		case syntax.CompositeLit:
 			recordPattern(s, k, t, x, subj)
+		case syntax.TupleExpr:
+			match subj {
+			case option.Some{Value: st}:
+				tupleCase(s, k, t, x, st)
+			case option.None:
+			}
 		case syntax.OrPattern as op:
 			let an = syntax.Len(op.Alts)
 			for j in 0..an {
@@ -789,6 +795,43 @@ func tuplePattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			tuplePattern(s, k, t, e, parts[i])
 		} else if ek == syntax.KCompositeLit {
 			recordPattern(s, k, t, e, some(parts[i]))
+		}
+	}
+}
+
+// tupleCase declares the names a case's tuple pattern binds against the
+// tuple subject's type ty (match (a, b) { case (Some{Value: f}, None): }):
+// each element is a pattern of its part, a name that names no type a
+// binder of it. A ty that is no tuple of x's length binds nothing.
+func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+	let tr = tree(k, t.file)
+	let te = syntax.TupleExprOf(tr, x)
+	let u = infer.Unmarked(*s, ty)
+	let parts = store.OperandsOf(*s, u)
+	if store.KindOfType(*s, u) != store.KTuple || parts.Len() != syntax.Len(te.Elts) {
+		return
+	}
+	let p = k.Parsed[t.file]
+	for i in 0..parts.Len() {
+		let e = syntax.Item(tr, te.Elts, i)
+		if syntax.KindOf(tr, e) == syntax.KIdent {
+			if types.NameText(p, e) != "_" && !namesType(s, k, *t, e) {
+				def(k, t, e, parts[i])
+			}
+			continue
+		}
+		match syntax.ViewOf(tr, e) {
+		case syntax.TupleExpr:
+			tupleCase(s, k, t, e, parts[i])
+		case syntax.CompositeLit:
+			recordPattern(s, k, t, e, some(parts[i]))
+		case syntax.AsPattern as ap:
+			match patternType(s, k, *t, ap.X, some(parts[i])) {
+			case option.Some{Value: pt}:
+				def(k, t, ap.Name, pt)
+			case option.None:
+			}
+		case _:
 		}
 	}
 }
@@ -1161,7 +1204,7 @@ func tailBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], w
 func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) {
 	let tr = tree(k, t.file)
 	let m = syntax.TypeSwitchStmtOf(tr, x)
-	let subj = expr(s, k, t, m.Subject, Unsure)
+	let subj = subjectOf(s, k, t, m.Subject)
 	for i in 0..syntax.Len(m.Clauses) {
 		let c = syntax.Item(tr, m.Clauses, i)
 		if syntax.KindOf(tr, c) == syntax.KCaseClause {
@@ -1172,6 +1215,31 @@ func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w
 			stmt(s, k, t, c)
 		}
 	}
+}
+
+// subjectOf types a match's subject: a tuple of values, match (a, b), is
+// no value (the Go checker records none at the tuple), but its patterns
+// match the tuple of its elements' types, so the names a case binds are
+// typed (case (Some{Value: f}, None): f.node); any other subject as an
+// expression.
+func subjectOf(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let u = unparen(tr, x)
+	if syntax.KindOf(tr, u) != syntax.KTupleExpr {
+		return expr(s, k, t, x, Unsure)
+	}
+	let te = syntax.TupleExprOf(tr, u)
+	let mut parts = []dense.ID[store.TKey]{}
+	let mut all = true
+	for i in 0..syntax.Len(te.Elts) {
+		match expr(s, k, t, syntax.Item(tr, te.Elts, i), Unsure) {
+		case option.Some{Value: pt}:
+			parts = parts.Append(pt)
+		case option.None:
+			all = false
+		}
+	}
+	if all { some(store.TTuple(s, parts)) } else { option.None }
 }
 
 // walk visits x's children in a context the typer does not read.
@@ -2413,6 +2481,36 @@ law TuplePatternsInFieldsAreTyped(n int) {
 		}
 	}
 	calls == 1
+}
+
+// TupleSubjectCasesBindTyped: the names a case of a match on a tuple of
+// values binds (match (a, b) { case (Some{Value: f}, None): f.n }, a
+// name, a record's field, an as) have their element's types, as in a
+// match on one value; a variant name (None) binds nothing. The Go checker
+// types them so (match.go); compiler/check/types.publishFunctionGroup's
+// f.node was untyped (nb2stage's stop after checker ask 23).
+law TupleSubjectCasesBindTyped(n int) {
+	let src = "type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype H { n int }\n\nfunc g(a Opt[H], b Opt[int], c int) int {\n\tmatch (a, b, c) {\n\tcase (Some{Value: f}, None, _):\n\t\tf.n\n\tcase (Some[H] as q, None, m):\n\t\tq.Value.n + m\n\tcase _:\n\t\t\(n % 5)\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if syntax.KindOf(tr, x) == syntax.KSelectorExpr && (w == "f.n" || w == "q.Value.n") || syntax.KindOf(tr, x) == syntax.KBinaryExpr && w == "q.Value.n + m" {
+			seen = seen + 1
+			if !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+				return false
+			}
+		}
+	}
+	seen == 3 && t.Diags.Len() == 0
 }
 
 // TupleLiteralsAreTyped: a tuple literal no tuple type fixes is the tuple
