@@ -20,10 +20,11 @@
 // the package PATH in the module at DIR, as
 // ergo check does, lowers every function of every package it loads, one
 // at a time, and prints how many lower and why the others are refused.
+// corpus, build and laws link against compiler/nativert's deterministic
+// prebuilt linux/amd64 runtime (nativert.PrebuiltLinuxAmd64) with no host cc.
 // runtime compiles compiler/nativert's freestanding runtime with cc into
-// DIR/*.o (corpus into DIR/rt, build into OUT.rt), each object compiled
-// again only when its source or a header changed: the objects
-// emit.Linked links a program with.
+// DIR/*.o when explicitly requested, each object compiled again only when
+// its source or a header changed.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
 
 import compiler/check/load
@@ -336,7 +337,7 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/main.ergo", main)
 }
 
-func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner | modcheck.Expander {
+func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -395,7 +396,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runne
 	case fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot make \(dir)"}
 	}
-	let rt = try runtimeObjects(dir + "/rt")
+	let rt = nativert.PrebuiltLinuxAmd64()
 	let es = if onlySrcgen { sgEntries.Concat(extra) } else { corpusEntries(extra).Concat(sgEntries) }
 	let mut manifest = strings.NewBuilder()
 	for e in es {
@@ -530,7 +531,7 @@ func nativeRC(out string, prog mir.Program, rt [][]byte) bool fails os.Exit need
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
 // main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner | modcheck.Expander {
+func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -544,7 +545,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | exec.Runner
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try native(out, prog, try runtimeObjects(out+".rt")) {
+	if !try native(out, prog, nativert.PrebuiltLinuxAmd64()) {
 		return os.Exit{Code: 1, Message: "nb2: emit refused it: see \(out).why"}
 	}
 }
@@ -766,7 +767,7 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 	case laws.LoadError as e:
 		return os.Exit{Code: 1, Message: "nb2 laws: " + e.Why}
 	}
-	let rt = if nativeDir != "" { try runtimeObjects(nativeDir + "/rt") } else { [][]byte{} }
+	let rt = if nativeDir != "" { nativert.PrebuiltLinuxAmd64() } else { [][]byte{} }
 	let opts = laws.Options{
 		..laws.DefaultOptions(nativeDir),
 		Seed:        seed,
