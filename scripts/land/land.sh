@@ -30,6 +30,11 @@
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
 #   LAND_UNREACHABLE_MAX the Unreachable ratchet (empty: main's own count)
+#   LAND_AFTER        a command run with the landed main's hash once the base is
+#                     fast-forwarded, detached: the landing never waits on it and its
+#                     exit is a line in $LAND_LOG_DIR/after.log, never the landing's
+#                     (sh <this folder>/../verify-runner/trigger.sh --local: the deep
+#                     runner; empty: none; a dry run must set it)
 # The dry run's (scripts/land/dry.sh), honoured only when LAND_DRY_ROOT holds
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
@@ -64,6 +69,7 @@ PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
 VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
 AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
 UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
+AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
 TOOLS=${LAND_TOOLS:-run}
 KILL_AT=${LAND_KILL_AT:-}
 SF=$STATE_DIR/landing.state
@@ -331,9 +337,24 @@ landed() {
   git -C "$HUB" diff --shortstat "$P..main"
   lease_end "$C" || echo "lease end at $C failed"
   finish_state landed
+  after_landing "$(git -C "$HUB" rev-parse main)"
   echo "DONE OK"
   echo "DONE OK g$G main $C" >&3
   exit 0
+}
+
+# after_landing starts LAND_AFTER with the landed hash in its own session,
+# without the lander's locks or output: a hook that fails, hangs or outlives
+# the lander never fails, delays or holds a landing.
+after_landing() {
+  [ -n "$AFTER" ] || return 0
+  a=$LOGS/after.log
+  echo "AFTER $1: $AFTER (log $a)"
+  s=
+  command -v setsid >/dev/null && s=setsid
+  # shellcheck disable=SC2016
+  $s sh -c 'echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) start g$2 $1: $3"; sh -c "$3 \"\$1\"" after "$1"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) end g$2 $1: exit $?"' \
+    after "$1" "$G" "$AFTER" </dev/null >>"$a" 2>&1 3>&- 8>&- 9>&- &
 }
 
 # land_base fast-forwards the base and ends the landing.
@@ -428,6 +449,7 @@ dry_guard() {
   [ "$TOOLS" = skip ] || [ "$TOOLS" = run ] || fail "LAND_TOOLS is run or skip, not $TOOLS"
   root=${LAND_DRY_ROOT:-}
   [ -n "$root" ] || fail "LAND_TOOLS=skip and LAND_KILL_AT are the dry run's: LAND_DRY_ROOT must hold every path"
+  [ "${LAND_AFTER+set}" = set ] || fail "dry run: LAND_AFTER must be set (empty for none), so no dry landing feeds the real runner"
   url=$(git -C "$HUB" remote get-url "$ORIGIN") || fail "the hub has no remote $ORIGIN"
   for p in "$url" "$HUB" "$BASE" "$LANE" "$STORE" "$STATE_DIR" "$LOGS" "$LOCK"; do
     case $p in "$root"/?*) ;; *) fail "dry run: $p is not under $root" ;; esac
