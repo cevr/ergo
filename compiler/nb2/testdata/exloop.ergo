@@ -9,12 +9,12 @@ func Main(argc int) string {
 		for i in 0..n {
 			scope.OnExit() {
 				order = order.Append(i)
-				if i % 100 == 0 {
+				if i%100 == 0 {
 					text = text + "\(i),"
 				}
 			}
 		}
 	}
 	run(1000 + argc)
-	"\(order.Len()) \(order[0]) \(order[order.Len() - 1]) \(text)\n"
+	"\(order.Len()) \(order[0]) \(order[order.Len()-1]) \(text)\n"
 }

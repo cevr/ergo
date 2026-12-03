@@ -19,7 +19,7 @@ func Main(argc int) string {
 		scope.OnExit() {
 			trail = trail.Append(parts[0])
 		}
-		if k % 2 == 1 {
+		if k%2 == 1 {
 			fail Bad{Why: label, Parts: parts}
 		}
 		label + "ok"
