@@ -89,6 +89,8 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// touched for CORE: dep paths extracted from load.Typed before stripping K.Deps.
+	depPaths [][]string,
 	// opsOf is capOps of each capability key read so far.
 	opsOf Map[string, []expr.Field],
 	// wired is the failures wired[A] stands for, by A's type key
@@ -202,6 +204,7 @@ func NewPb(p load.Program, follow bool) Pb {
 	let mut typed = []option.Option[load.Typed]{}
 	let mut sds = []option.Option[sides]{}
 	let mut ls = []option.Option[Map[string, letDecl]]{}
+	let mut dp = [][]string{}
 	for i, d in p.Loaded {
 		paths = paths.Append(d.Path)
 		if index.Get(d.Path) == option.None {
@@ -210,8 +213,9 @@ func NewPb(p load.Program, follow bool) Pb {
 		typed = typed.Append(option.None)
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
+		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -235,7 +239,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	try drain(&pb)
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
 // ProgramOn lowers entry in root reusing pb's cached package typings, sides,

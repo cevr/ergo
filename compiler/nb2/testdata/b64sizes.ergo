@@ -1,0 +1,93 @@
+// b64sizes: std/base64 (written in Ergo) against Go's encoding/base64 in
+// both alphabets on every size from 0 to 200 bytes (every length mod 3,
+// every padding form, the 57-byte CR LF and 48-byte LF line boundaries
+// more than twice) and on each power of two from 256 to 4,096 bytes,
+// one less and one more (4,095 to 4,097 the last). Each size's encoding
+// must be the whole text's encoding up to its last full block, its last
+// block is hashed, its decoding gives the bytes back, and it is decoded
+// again wrapped with CR LF (standard) or LF (URL): every fifth small size
+// and every large one. The expected hash is Go's own (encoding/base64),
+// so "go true" ties every tier to Go's package, not only to the Go route.
+import base64
+
+func fnv(h int, s string) int {
+	let mut x = h
+	for i in 0..s.Len() {
+		x = ((x ^ int(s[i])) * 16777619) & 0xffffffff
+	}
+	x
+}
+
+func gen(seed int, n int) string {
+	let mut out = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		out = out.Append(byte((x >> 8) & 0xff))
+	}
+	out.Text()
+}
+
+func wrap(s string, w int, sep string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		let e = if i+w > s.Len() { s.Len() } else { i + w }
+		out = out + s.Slice(i, e) + sep
+		i = i + w
+	}
+	out
+}
+
+func back(e base64.Encoding, text string, s string) string {
+	let d = base64.Decode(e, text) catch {
+	case base64.Malformed as m:
+		return "m\(m.Offset)"
+	}
+	if d == s { "o" } else { "x" }
+}
+
+func wanted(n int) bool {
+	if n <= 200 {
+		return true
+	}
+	let mut p = 256
+	for p <= 4096 {
+		if n >= p-1 && n <= p+1 {
+			return true
+		}
+		p = p * 2
+	}
+	false
+}
+
+func Main(argc int) string {
+	let src = gen(argc, 4097)
+	let fullS = base64.Encode(base64.StdEncoding, src)
+	let fullU = base64.Encode(base64.URLEncoding, src)
+	let mut h = fnv(fnv(2166136261, fullS), fullU)
+	let mut bad = 0
+	for n in 0..4098 {
+		if !wanted(n) {
+			continue
+		}
+		let s = src.Slice(0, n)
+		let k = n / 3 * 4
+		let es = base64.Encode(base64.StdEncoding, s)
+		let eu = base64.Encode(base64.URLEncoding, s)
+		if es.Len() != (n+2)/3*4 || es.Slice(0, k) != fullS.Slice(0, k) {
+			bad = bad + 1
+		}
+		if eu.Len() != (n+2)/3*4 || eu.Slice(0, k) != fullU.Slice(0, k) {
+			bad = bad + 1
+		}
+		h = fnv(fnv(h, es.Slice(k, es.Len())), eu.Slice(k, eu.Len()))
+		h = fnv(fnv(h, back(base64.StdEncoding, es, s)), back(base64.URLEncoding, eu, s))
+		if n%5 == 0 || n > 200 {
+			h = fnv(h, back(base64.StdEncoding, wrap(es, 76, "\r\n"), s))
+			h = fnv(h, back(base64.URLEncoding, wrap(eu, 64, "\n"), s))
+		}
+	}
+	let text = "sizes 0 to 4097 hash \(h) bad \(bad)\n"
+	text + "go \(fnv(2166136261, text) == 4193145717)\n"
+}
