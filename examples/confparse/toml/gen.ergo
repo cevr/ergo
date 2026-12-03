@@ -2,6 +2,7 @@
 // rand.Seeded(seed), so the laws that take a seed replay from it: a
 // generated Doc is seldom Printable.
 
+import bits
 import rand
 
 let keys = []string{"a", "b", "name", "port", "x-y", "k_1", "9"}
@@ -57,7 +58,7 @@ func Gen() Doc needs rand.Random {
 
 // Sample is the document Gen builds from seed.
 func Sample(seed int) Doc {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		Gen()
 	}
 }

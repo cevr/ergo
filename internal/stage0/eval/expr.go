@@ -146,7 +146,7 @@ func (in *interp) exprFacts(fr *frame, x syntax.Expr, f *facts) (Value, *abrupt)
 		t := fr.rt(f.typ)
 		v, ok := fromConstant(t.t, f.val)
 		if !ok {
-			return nil, fr.unsupported(x, "a constant of %s yet", t.t)
+			return nil, fr.unsupported(x, "a constant of %s yet", typeStringWithRoot(in.root, t.t))
 		}
 		if fr.forms() {
 			f.cval = v // a constant's value, made once per instance (O38)
@@ -436,7 +436,7 @@ func (in *interp) peekPath(fr *frame, x syntax.Expr, path *[]step) (Value, *slot
 		}
 		n, ok := t.t.(*check.Named)
 		if !ok || (check.ScriptOf(n) != nil && !ergoProvider(n)) || structOf(n) == nil {
-			return nil, nil, fr.unsupported(x, "a member of %s yet", t.t)
+			return nil, nil, fr.unsupported(x, "a member of %s yet", typeStringWithRoot(in.root, t.t))
 		}
 		base, root, ab := in.peekBase(fr, x.X, path)
 		if ab != nil {
@@ -743,7 +743,7 @@ func (in *interp) unary(fr *frame, x *syntax.UnaryExpr, xf *facts) (Value, *abru
 func (in *interp) composite(fr *frame, x *syntax.CompositeLit) (Value, *abrupt) {
 	t := fr.rtypeOf(x)
 	if check.RefinementOf(t.t) != nil {
-		return nil, fr.unsupported(x, "a literal of the refined type %s, whose where runs at the literal", t.t)
+		return nil, fr.unsupported(x, "a literal of the refined type %s, whose where runs at the literal", typeStringWithRoot(in.root, t.t))
 	}
 	switch u := t.under().t.(type) {
 	case *check.Slice:
@@ -784,7 +784,7 @@ func (in *interp) composite(fr *frame, x *syntax.CompositeLit) (Value, *abrupt) 
 		return in.providerLit(fr, x, n, t) // provider.go
 	}
 	if !ok || structOf(n) == nil || check.ScriptOf(n) != nil || check.IsGoError(n) {
-		return nil, fr.unsupported(x, "a literal of %s yet", t.t)
+		return nil, fr.unsupported(x, "a literal of %s yet", typeStringWithRoot(in.root, t.t))
 	}
 	s := structOf(n)
 	out := newRecord(n, argsKey(n, t.env), len(s.Fields))
@@ -887,7 +887,7 @@ func (in *interp) listLit(fr *frame, x *syntax.CompositeLit, n int, array bool, 
 func (in *interp) zero(fr *frame, at syntax.Node, t rtype) (Value, *abrupt) {
 	size, ok := zeroSize(t, in.budget.Steps+1)
 	if !ok {
-		return nil, fr.unsupported(at, "the default value of %s yet", t.t)
+		return nil, fr.unsupported(at, "the default value of %s yet", typeStringWithRoot(in.root, t.t))
 	}
 	// The steps build each value; the bytes are the Go value's size.
 	if ab := in.build(fr, at, size, 0, goSize(t)); ab != nil {
@@ -895,7 +895,7 @@ func (in *interp) zero(fr *frame, at syntax.Node, t rtype) (Value, *abrupt) {
 	}
 	z, ok := zeroOf(t)
 	if !ok {
-		return nil, fr.unsupported(at, "the default value of %s yet", t.t)
+		return nil, fr.unsupported(at, "the default value of %s yet", typeStringWithRoot(in.root, t.t))
 	}
 	return z, nil
 }
@@ -1066,7 +1066,14 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 		if ab != nil {
 			return nil, ab
 		}
-		return in.convert(fr, x, v, fr.rtypeOf(x.Args[0]), fr.rt(c.Type))
+		from, to := fr.rtypeOf(x.Args[0]), fr.rt(c.Type)
+		if !c.Bits {
+			if text, fits := intFits(v, to.basic()); !fits {
+				s := in.site(fr.pkg, fr.decl, x.Pos())
+				return nil, fr.defect(x, "conversion at %s:%d:%d: %s does not fit %s", s.File, s.Line, s.Column, text, funText(x.Fun))
+			}
+		}
+		return in.convert(fr, x, v, from, to)
 	case check.CallPattern:
 		// A refinement's pattern (types.md, Refinements 11).
 		v, ab := in.expr(fr, x.Args[0])
@@ -1541,11 +1548,11 @@ func (in *interp) convert(fr *frame, x *syntax.CallExpr, v Value, from, to rtype
 	// the derived parser, whose ordinary predicate runs before this cast.
 	if b := to.basic(); b != nil {
 		if from.basic() == nil {
-			return nil, fr.unsupported(x, "a conversion from %s yet", from.t)
+			return nil, fr.unsupported(x, "a conversion from %s yet", typeStringWithRoot(in.root, from.t))
 		}
 		out, ok := convertBasic(v, b.Kind)
 		if !ok {
-			return nil, fr.unsupported(x, "the conversion of %s to %s, which the Go target leaves to the host or which needs a later unit", from.t, to.t)
+			return nil, fr.unsupported(x, "the conversion of %s to %s, which the Go target leaves to the host or which needs a later unit", typeStringWithRoot(in.root, from.t), typeStringWithRoot(in.root, to.t))
 		}
 		return out, nil
 	}
@@ -1567,7 +1574,7 @@ func (in *interp) convert(fr *frame, x *syntax.CallExpr, v Value, from, to rtype
 			return v, nil
 		}
 	}
-	return nil, fr.unsupported(x, "a conversion to %s yet", to.t)
+	return nil, fr.unsupported(x, "a conversion to %s yet", typeStringWithRoot(in.root, to.t))
 }
 
 // interpolated builds "a \(x) b": each value's text as the lowering writes
@@ -1610,7 +1617,7 @@ func (in *interp) interpolated(fr *frame, x *syntax.InterpolatedString) (Value, 
 		}
 		text, ok := textOf(v, fr.rtypeOf(x.Exprs[i]).basic())
 		if !ok {
-			return nil, fr.unsupported(x.Exprs[i], "the text of %s yet", fr.typeOf(x.Exprs[i]))
+			return nil, fr.unsupported(x.Exprs[i], "the text of %s yet", typeStringWithRoot(in.root, fr.typeOf(x.Exprs[i])))
 		}
 		b.WriteString(text)
 		if in.track != nil {

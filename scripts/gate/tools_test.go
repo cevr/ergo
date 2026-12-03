@@ -80,48 +80,97 @@ var startEnvironment []string
 // testScratch is TestMain's directory, removed when the tests end.
 var testScratch string
 
-// probeSource is a small executable standing in for a tool. It prints a
-// version that never changes. Beside a file <self>.hang it first sleeps for
-// the duration the file holds, as a tool that never answers. Asked --exec-path, as git is, it
-// prints the content of <self>.exec-path. self is its file with symlinks
-// resolved: tests run it through a link on PATH, and os.Executable names the
-// link on darwin (measured on darwin/arm64), the file on Linux.
-const probeSource = `package main
+// probeCSource is a small single-threaded C executable standing in for a
+// tool. It prints a version that never changes ("v1.0.0"), prints
+// build_marker on --build, prints <self>.exec-path on --exec-path, and
+// sleeps for the duration in <self>.hang when present (with symlinks
+// resolved on self).
+//
+// Measured on this box under load: with the Go-built probe, rewriteInPlace's
+// open for writing failed with ETXTBSY ("text file busy") in 9 of 12 runs
+// right after the probe had been run and waited for; with a single-threaded
+// C probe, 0 of 30. The likely cause is a Go program's other threads still
+// exiting when wait returns, so the executable is still mapped.
+const probeCSource = `#define _POSIX_C_SOURCE 200809L
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"time"
-)
+static const char build_marker[] = "` + probeBuildMarker + `";
 
-var build = "` + probeBuildMarker + `"
+static int resolve_self(const char *argv0, char *out, size_t cap) {
+#ifdef __linux__
+	(void)argv0;
+	(void)cap;
+	if (realpath("/proc/self/exe", out) != NULL) {
+		return 0;
+	}
+	return -1;
+#elif defined(__APPLE__)
+	(void)argv0;
+	(void)cap;
+	char raw[PATH_MAX];
+	uint32_t sz = (uint32_t)sizeof(raw);
+	if (_NSGetExecutablePath(raw, &sz) == 0 && realpath(raw, out) != NULL) {
+		return 0;
+	}
+	return -1;
+#else
+	(void)cap;
+	return realpath(argv0, out) != NULL ? 0 : -1;
+#endif
+}
 
-func main() {
-	self, err := os.Executable()
-	if err == nil {
-		self, err = filepath.EvalSymlinks(self)
+int main(int argc, char **argv) {
+	char self[PATH_MAX];
+	if (resolve_self(argc > 0 ? argv[0] : "", self, sizeof(self)) != 0) {
+		return 2;
 	}
-	if err != nil {
-		os.Exit(2)
-	}
-	if hang, err := os.ReadFile(self + ".hang"); err == nil {
-		d, _ := time.ParseDuration(string(hang))
-		time.Sleep(d)
-	}
-	if len(os.Args) > 1 && os.Args[1] == "--build" {
-		fmt.Println(build)
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "--exec-path" {
-		path, err := os.ReadFile(self + ".exec-path")
-		if err != nil {
-			os.Exit(2)
+	char side[PATH_MAX + 32];
+	snprintf(side, sizeof(side), "%s.hang", self);
+	FILE *hf = fopen(side, "r");
+	if (hf != NULL) {
+		char buf[128];
+		size_t n = fread(buf, 1, sizeof(buf) - 1, hf);
+		fclose(hf);
+		buf[n] = '\0';
+		char *end = NULL;
+		double secs = strtod(buf, &end);
+		if (end != NULL && strncmp(end, "ms", 2) == 0) {
+			secs /= 1000.0;
 		}
-		fmt.Println(string(path))
-		return
+		if (secs > 0) {
+			struct timespec ts;
+			ts.tv_sec = (time_t)secs;
+			ts.tv_nsec = (long)((secs - (double)ts.tv_sec) * 1e9);
+			nanosleep(&ts, NULL);
+		}
 	}
-	fmt.Println("v1.0.0")
+	if (argc > 1 && strcmp(argv[1], "--build") == 0) {
+		puts(build_marker);
+		return 0;
+	}
+	if (argc > 1 && strcmp(argv[1], "--exec-path") == 0) {
+		snprintf(side, sizeof(side), "%s.exec-path", self);
+		FILE *ef = fopen(side, "r");
+		if (ef == NULL) {
+			return 2;
+		}
+		char buf[4096];
+		size_t n = fread(buf, 1, sizeof(buf), ef);
+		fclose(ef);
+		fwrite(buf, 1, n, stdout);
+		putchar('\n');
+		return 0;
+	}
+	puts("v1.0.0");
+	return 0;
 }
 `
 
@@ -135,27 +184,32 @@ var probeOnce struct {
 	err  error
 }
 
-// probe builds probeSource once per test binary and returns a fresh copy of
-// it at path.
+// probe builds probeCSource once per test binary with the first C compiler
+// on PATH (gcc or clang) and returns a fresh copy of it at path.
 func probe(t *testing.T, path string) string {
 	t.Helper()
-	if realTools["go"] == "" {
-		t.Skip("no go to build the probe")
+	_, hasGCC := exec.LookPath("gcc")
+	_, hasClang := exec.LookPath("clang")
+	if hasGCC != nil && hasClang != nil {
+		t.Skip("no C compiler (gcc or clang) on PATH to build the single-threaded probe")
 	}
 	probeOnce.Do(func() {
 		dir := filepath.Join(testScratch, "probe")
 		if probeOnce.err = os.MkdirAll(dir, 0o755); probeOnce.err != nil {
 			return
 		}
-		if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.go"), []byte(probeSource), 0o644); probeOnce.err != nil {
+		if probeOnce.err = os.WriteFile(filepath.Join(dir, "main.c"), []byte(probeCSource), 0o644); probeOnce.err != nil {
 			return
 		}
 		probeOnce.path = filepath.Join(dir, "probe")
-		build := exec.Command(realTools["go"], "build", "-o", probeOnce.path, "main.go")
+		var build *exec.Cmd
+		if hasGCC == nil {
+			build = exec.Command("gcc", "-O2", "-o", probeOnce.path, "main.c")
+		} else {
+			build = exec.Command("clang", "-O2", "-o", probeOnce.path, "main.c")
+		}
 		build.Dir = dir
-		// The environment TestMain started with: tests set HOME, which
-		// would move the build cache.
-		build.Env = append(slices.Clone(startEnvironment), "GOFLAGS=", "GOWORK=off", "GO111MODULE=off")
+		build.Env = slices.Clone(startEnvironment)
 		if output, err := build.CombinedOutput(); err != nil {
 			probeOnce.err = fmt.Errorf("building the probe: %v\n%s", err, output)
 		}

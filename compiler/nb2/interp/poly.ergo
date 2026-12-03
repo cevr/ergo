@@ -253,11 +253,11 @@ func pureExtern(name string, ns []int, fs []float64) option.Option[(int, float64
 	case "ergo_std_float32_frombits":
 		option.Some[(int, float64)]{Value: (0, float32FromBits(ns[0]))}
 	case "ergo_std_ones_count64":
-		option.Some[(int, float64)]{Value: (bits.OnesCount64(uint64(ns[0])), 0.0)}
+		option.Some[(int, float64)]{Value: (bits.OnesCount64(bits.Unsigned64(int64(ns[0]))), 0.0)}
 	case "ergo_std_leading_zeros64":
-		option.Some[(int, float64)]{Value: (bits.LeadingZeros64(uint64(ns[0])), 0.0)}
+		option.Some[(int, float64)]{Value: (bits.LeadingZeros64(bits.Unsigned64(int64(ns[0]))), 0.0)}
 	case "ergo_std_trailing_zeros64":
-		option.Some[(int, float64)]{Value: (bits.TrailingZeros64(uint64(ns[0])), 0.0)}
+		option.Some[(int, float64)]{Value: (bits.TrailingZeros64(bits.Unsigned64(int64(ns[0]))), 0.0)}
 	case _:
 		option.None
 	}
@@ -294,18 +294,18 @@ func rcPure(name string, args []rv) (bool, rv) fails Defect {
 func pairExtern(name string, ns []int) option.Option[(int, int)] fails Defect {
 	match name {
 	case "ergo_std_mul64":
-		let (hi, lo) = bits.Mul64(uint64(ns[0]), uint64(ns[1]))
-		option.Some[(int, int)]{Value: (int(hi), int(lo))}
+		let (hi, lo) = bits.Mul64(bits.Unsigned64(int64(ns[0])), bits.Unsigned64(int64(ns[1])))
+		option.Some[(int, int)]{Value: (int(bits.Signed64(hi)), int(bits.Signed64(lo)))}
 	case "ergo_std_div64":
-		let y = uint64(ns[2])
+		let y = bits.Unsigned64(int64(ns[2]))
 		if y == uint64(0) {
 			return Defect{Msg: "panic: runtime error: integer divide by zero"}
 		}
-		if y <= uint64(ns[0]) {
+		if y <= bits.Unsigned64(int64(ns[0])) {
 			return Defect{Msg: "panic: runtime error: integer overflow"}
 		}
-		let (q, r) = bits.Div64(uint64(ns[0]), uint64(ns[1]), y)
-		option.Some[(int, int)]{Value: (int(q), int(r))}
+		let (q, r) = bits.Div64(bits.Unsigned64(int64(ns[0])), bits.Unsigned64(int64(ns[1])), y)
+		option.Some[(int, int)]{Value: (int(bits.Signed64(q)), int(bits.Signed64(r)))}
 	case _:
 		option.None
 	}

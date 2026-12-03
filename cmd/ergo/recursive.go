@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -487,6 +488,17 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 	for i, p := range packages {
 		targets[i] = testTarget{label: p.Path, dir: p.Dir, modRoot: p.Root, timingKey: p.Path}
 	}
+	// The packages run at once, but each package alone stops the run at
+	// the first defect, so a package's receipt appears only once every
+	// package before it ended without one: a run writes it under a pending
+	// name beside it, and publishReceipts renames them in order.
+	finals := make([]string, len(runs))
+	for i := range runs {
+		if final := runs[i].one.receipt; final != "" {
+			finals[i] = final
+			runs[i].one.receipt = pendingReceipt(final)
+		}
+	}
 	outcomes := runTargetsParallel(targets, effectiveJobs(opts.sharding), TestTimings{}, func(i int, outW, errW io.Writer) error {
 		r := runs[i]
 		if r.index < 0 && r.l.result.Checked {
@@ -521,6 +533,9 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 		}
 		return runTestBinaryIO(one, r.l, tc, own[i], nil, outW, errW, nil)
 	})
+	if err := publishReceipts(finals, outcomes); err != nil {
+		return true, err
+	}
 	if err := aggregateOutcomes(targets, outcomes, true, os.Stdout, os.Stderr); err != nil {
 		return true, err
 	}
@@ -665,20 +680,64 @@ func packageOutcome(path string, err error) (stop error, failed bool) {
 	return packageOutcomeIO(path, err, os.Stderr)
 }
 
+// stopsRun reports whether a package's error ends the whole run: a defect
+// or a signal (an exit status other than 1), or a usage error.
+func stopsRun(err error) bool {
+	switch e := err.(type) {
+	case exitStatusError:
+		return e.code != 1
+	case usageError:
+		return true
+	}
+	return false
+}
+
+// pendingReceipt is the name a shared run writes the receipt final under
+// until publishReceipts places it.
+func pendingReceipt(final string) string {
+	return final + ".pending-" + strconv.Itoa(os.Getpid())
+}
+
+// publishReceipts renames each package's pending receipt to its final
+// name in the run's order, up to the package that stops the run, and
+// removes the pending receipts after it: what each package alone, in
+// order, stopping at the first defect, leaves. A package that wrote no
+// receipt leaves its final name as it was.
+func publishReceipts(finals []string, outcomes []targetOutcome) error {
+	stopped := false
+	var first error
+	for i, final := range finals {
+		if final != "" {
+			pending := pendingReceipt(final)
+			var err error
+			if stopped {
+				err = os.Remove(pending)
+			} else {
+				err = os.Rename(pending, final)
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) && first == nil {
+				first = err
+			}
+		}
+		if !errors.Is(outcomes[i].err, errTargetFilteredOut) && stopsRun(outcomes[i].err) {
+			stopped = true
+		}
+	}
+	return first
+}
+
 func packageOutcomeIO(path string, err error, stderr io.Writer) (stop error, failed bool) {
 	if err == nil {
 		return nil, false
 	}
+	if stopsRun(err) {
+		return err, false
+	}
 	switch e := err.(type) {
 	case exitStatusError:
-		if e.code != 1 {
-			return err, false
-		}
 		if !e.handled && e.message != "" {
 			fmt.Fprintln(stderr, e.message)
 		}
-	case usageError:
-		return err, false
 	default:
 		fmt.Fprintf(stderr, "%s: %v\n", path, err)
 	}

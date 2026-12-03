@@ -1,0 +1,75 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+import exec
+import fs
+import os
+import strconv
+import strings
+
+// concatLoop is Main(argc): a 4 KiB block ([]int of 512) concatenated
+// argc*500 times onto one buffer; it returns the runtime's allocation
+// count (ErgoAllocStats's third word) after the loop.
+func concatLoop() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let stats = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let f = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, ints, ints, mir.TInt, ints, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, stats, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 7},
+			mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 512},
+			mkIns(mir.OSliceRepeat, 3, 2, 4, -1),
+			mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{}},
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 500},
+			mkIns(mir.OBin, 7, 0, 10, mir.BMul),
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 8, 6, 7, mir.BLt),
+			mkIns(mir.OBranch, -1, 8, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 5, -1, -1, -1), Xs: []int{5, 3}, S: "concat"},
+			mkIns(mir.OBin, 6, 6, 9, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 11, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 12, 11, 2, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ConcatOntoOneBufferIsLinear is the counted tier's growth guard for
+// concat (NB2-SEQ-LINEAR): a unique buffer appends in place and moves
+// only when its capacity is full, so from n to 2n appends of 4 KiB (at
+// 1,000, 2,000 and 4,000) the runtime's allocation count grows by a few
+// moves (capacity grows by a quarter at least), and the bytes copied
+// with it are linear in n. Copying the buffer on every append allocated
+// once per append, n more. The count is the allocator's own: the user
+// instruction counter does not see it, since a copy is one rep movsb.
+test ConcatOntoOneBufferIsLinear {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let p = rc.Insert(concatLoop())
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let img = try LinkedRC(p, rt, true)
+		try fs.Writes.WriteFileMode("concat_linear", img.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let mut allocs = []int{}
+		for args in [][]string{[]string{"a"}, []string{"a", "b", "c"}, []string{"a", "b", "c", "d", "e", "f", "g"}} {
+			let r = try exec.Runner.Run(exec.New(dir+"/concat_linear", args))
+			assert r.Status == 0
+			allocs = allocs.Append(strconv.Atoi(strings.TrimSpace(r.Stdout)) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				-1
+			})
+		}
+		assert allocs[0] > 0 && allocs[1]-allocs[0] <= 8 && allocs[2]-allocs[1] <= 8
+	}
+}

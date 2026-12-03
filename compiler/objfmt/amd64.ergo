@@ -1,3 +1,5 @@
+import bits
+
 // X64Rax is the x86_64 RAX return/accumulator register.
 let X64Rax uint8 = uint8(0)
 
@@ -190,12 +192,14 @@ func emitModRM(w mut Buf, mod uint32, reg uint8, rm uint8) {
 	w.U8(v)
 }
 
-func emitMemDisp32(w mut Buf, reg uint8, base uint8, disp int) {
+// emitMemDisp32 is the ModRM of [base + disp] with its 32-bit
+// displacement, the bits of disp.
+func emitMemDisp32(w mut Buf, reg uint8, base uint8, disp int32) {
 	emitModRM(w, uint32(2), reg, base)
 	if (uint32(base) & uint32(7)) == uint32(4) {
 		w.U8(uint32(0x24))
 	}
-	w.U32(uint32(disp))
+	w.U32(bits.Unsigned32(disp))
 }
 
 // PushReg emits PUSH r64.
@@ -254,17 +258,17 @@ func emitAluRR(a mut Amd64Asm, opcode uint32, dst uint8, src uint8) {
 	emitModRM(&a.Code, uint32(3), src, dst)
 }
 
-func emitAluImm32(a mut Amd64Asm, ext uint8, dst uint8, imm int) {
+func emitAluImm32(a mut Amd64Asm, ext uint8, dst uint8, imm int32) {
 	emitRex(&a.Code, true, uint8(0), uint8(0), dst)
 	if imm >= -128 && imm <= 127 {
 		a.Code.U8(uint32(0x83))
 		emitModRM(&a.Code, uint32(3), ext, dst)
-		a.Code.U8(uint32(imm))
+		a.Code.U8(bits.Unsigned32(imm) & uint32(0xFF))
 		return
 	}
 	a.Code.U8(uint32(0x81))
 	emitModRM(&a.Code, uint32(3), ext, dst)
-	a.Code.U32(uint32(imm))
+	a.Code.U32(bits.Unsigned32(imm))
 }
 
 // AddRR emits 64-bit ADD dst, src.
@@ -293,20 +297,20 @@ func ImulImm(a mut Amd64Asm, dst uint8, src uint8, imm int) {
 	a.Code.U8(if short { uint32(0x6B) } else { uint32(0x69) })
 	emitModRM(&a.Code, uint32(3), dst, src)
 	if short {
-		a.Code.U8(uint32(imm) & uint32(0xFF))
+		a.Code.U8(uint32(imm & 0xFF))
 	} else {
-		a.Code.U32(uint32(imm))
+		a.Code.U32(bits.Unsigned32(int32(imm)))
 	}
 }
 
 // AddImm32 emits 64-bit ADD dst, sign-extended imm32.
 func AddImm32(a mut Amd64Asm, dst uint8, imm int) {
-	emitAluImm32(a, uint8(0), dst, imm)
+	emitAluImm32(a, uint8(0), dst, int32(imm))
 }
 
 // SubImm32 emits 64-bit SUB dst, sign-extended imm32.
 func SubImm32(a mut Amd64Asm, dst uint8, imm int) {
-	emitAluImm32(a, uint8(5), dst, imm)
+	emitAluImm32(a, uint8(5), dst, int32(imm))
 }
 
 // CmpRR emits 64-bit CMP lhs, rhs.
@@ -316,7 +320,7 @@ func CmpRR(a mut Amd64Asm, lhs uint8, rhs uint8) {
 
 // CmpImm32 emits 64-bit CMP lhs, sign-extended imm32.
 func CmpImm32(a mut Amd64Asm, lhs uint8, imm int) {
-	emitAluImm32(a, uint8(7), lhs, imm)
+	emitAluImm32(a, uint8(7), lhs, int32(imm))
 }
 
 // Prologue emits a SysV AMD64 frame prologue with 16-byte-aligned local stack allocation.
@@ -346,14 +350,14 @@ func Epilogue(a mut Amd64Asm, frameBytes uint32) {
 func StoreMem(a mut Amd64Asm, src uint8, base uint8, disp int) {
 	emitRex(&a.Code, true, src, uint8(0), base)
 	a.Code.U8(uint32(0x89))
-	emitMemDisp32(&a.Code, src, base, disp)
+	emitMemDisp32(&a.Code, src, base, int32(disp))
 }
 
 // LoadMem emits 64-bit MOV dst, [base + disp].
 func LoadMem(a mut Amd64Asm, dst uint8, base uint8, disp int) {
 	emitRex(&a.Code, true, dst, uint8(0), base)
 	a.Code.U8(uint32(0x8B))
-	emitMemDisp32(&a.Code, dst, base, disp)
+	emitMemDisp32(&a.Code, dst, base, int32(disp))
 }
 
 // StoreRbp stores 64-bit register src into stack slot [rbp - off].
@@ -429,7 +433,7 @@ func FinishAmd64(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel {
 		}
 		let pc = int(a.FixupPc[i])
 		let target = int(a.Labels[idx])
-		a.Code.Put32(pc, uint32(target-(pc+4)))
+		a.Code.Put32(pc, bits.Unsigned32(int32(target-(pc+4))))
 	}
 	(a.Code.Bytes(), a.Relocs.Clone())
 }

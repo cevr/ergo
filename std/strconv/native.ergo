@@ -72,7 +72,7 @@ let smalls = "000102030405060708091011121314151617181920212223242526272829303132
 // magnitude is |n| as a uint64, MinInt64 included.
 func magnitude(n int64) uint64 {
 	if n < int64(0) {
-		return uint64(0) - uint64(n)
+		return uint64(0) - bits.Unsigned64(n)
 	}
 	uint64(n)
 }
@@ -181,7 +181,7 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 		return OutOfRange{Text: s}
 	}
 	if neg {
-		return int64(uint64(0) - n)
+		return signedOf(uint64(0) - n)
 	}
 	int64(n)
 }
@@ -361,8 +361,12 @@ func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange 
 	if neg {
 		u = uint64(0) - u
 	}
-	int64(u)
+	signedOf(u)
 }
+
+// signedOf is the int64 of u's bits (a parameter named bits hides the
+// package in the parsers above).
+func signedOf(u uint64) int64 { bits.Signed64(u) }
 
 // outcome is a parse's result as text: the number, or the failure and
 // its text, so a law compares two parses with one ==.

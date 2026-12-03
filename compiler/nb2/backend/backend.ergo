@@ -47,8 +47,9 @@ type Tested { Output string, Passed bool }
 type Direct {} implements Backend
 
 // Build lowers prog from root's main (or Main) through fromcheck with
-// externs (std/native.externs text) and emits + links a native ELF64
-// executable with compiler/nativert's prebuilt freestanding runtime.
+// externs (std/native.externs text) and emits + links the counted native
+// ELF64 executable (emit.Native) with compiler/nativert's
+// prebuilt freestanding runtime.
 func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
 	buildDirect(prog, root, externs)
 }
@@ -90,7 +91,7 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		lines = lines.Append("nb2 refused \(layoutErrs.Len()) construct(s)")
 		fail Refused{strings.Join(lines, "\n")}
 	}
-	let image = emit.Linked(mp, nativert.PrebuiltLinuxAmd64()) catch {
+	let image = emit.Native(mp, nativert.PrebuiltLinuxAmd64()) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}

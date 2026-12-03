@@ -38,14 +38,14 @@ var hostPrograms = []string{
 	// than the toolchain's.
 	"go", "gofmt", "gcc", "clang",
 	// Steps' programs and their scripts'.
-	"git", "sh", "env", "cmp", "mv", "mkdir", "dirname", "mktemp", "grep",
+	"git", "sh", "cmp", "mv", "mkdir", "dirname", "mktemp", "grep",
 	// The gate's own: the systemd scope, the RSS watch, darwin's memory size.
 	"systemd-run", "systemctl", "ps", "true", "sysctl",
 	// The merge tier's sandbox: bubblewrap, the namespace holder, and the
 	// nsenter every step of the uncached run starts through.
 	"bwrap", "nsenter", "cat",
-	// The host tests' and their scripts'.
-	"nohup", "head", "python3", "seq", "setsid", "sleep", "ls", "chmod",
+	// The host tests' and their scripts' (cpus_linux_test.go runs env -u GOMAXPROCS).
+	"env", "nohup", "head", "python3", "seq", "setsid", "sleep", "ls", "chmod",
 	// scripts/gate.sh's, which TestGateScriptExecsTheGate runs.
 	"cksum", "cut",
 }

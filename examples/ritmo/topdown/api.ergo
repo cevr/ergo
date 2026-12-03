@@ -2,6 +2,7 @@
 // is, and how each fails. A transport (cmd/topdown's script on standard
 // input) only reads requests and prints replies; it decides nothing.
 
+import bits
 import strings
 import rand
 
@@ -173,7 +174,7 @@ law RewindReplays(seed int, k int, keep int) {
 
 // inputsOf is n ticks of fuzzed input from seed.
 func inputsOf(seed int, n int) []Controls {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		Fuzz(n)
 	}
 }

@@ -2,6 +2,7 @@
 // followed by its operand when it has one. An operand is an int (Push's
 // value, or a target index), so a program is a []int, not a []byte.
 
+import bits
 import option
 import rand
 
@@ -134,7 +135,7 @@ law DecodeInvertsEncode(seed int, size int) {
 // values and targets that are mostly inside the program, sometimes its
 // end and sometimes outside it.
 func Program(seed int, size int) []Instr {
-	let mut d = rand.SplitMix(uint64(seed))
+	let mut d = rand.SplitMix(bits.Unsigned64(int64(seed)))
 	let mut out = []Instr{}
 	for _ in 0..size {
 		let to = d.IntN(size+3) - 1

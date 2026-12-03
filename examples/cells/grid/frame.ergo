@@ -6,6 +6,7 @@
 // which most current terminals keep; a terminal without
 // it ignores the marks and draws as the bytes come).
 
+import bits
 import rand
 import strconv
 import strings
@@ -174,7 +175,7 @@ func drawn(r mut rand.SplitMix64, base Grid, odds int) Grid {
 // rows, the second a change of the first; every sixth seed the second is
 // of another size.
 func pair(seed int) (Grid, Grid) {
-	let mut r = rand.SplitMix(uint64(seed))
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
 	let cols = r.IntN(12) + 1
 	let rows = r.IntN(6) + 1
 	let a = drawn(&r, New(cols, rows), 2)

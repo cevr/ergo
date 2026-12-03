@@ -1,7 +1,9 @@
 package v1
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -212,5 +214,27 @@ func TestFSScanDirIntoReusesBuffers(t *testing.T) {
 	got2, err := FSScanDirInto(d2, &scratch)
 	if err != nil || !reflect.DeepEqual(got2, want2) {
 		t.Fatalf("final rescan d2 = (%+v, %v), want %+v", got2, err, want2)
+	}
+}
+
+// TestLittleEndianReadsMatchEncodingBinary: le16, le32 and le64, which
+// read directory records without encoding/binary, agree with its
+// LittleEndian on seeded random bytes.
+func TestLittleEndianReadsMatchEncodingBinary(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	b := make([]byte, 8)
+	for i := 0; i < 1000; i++ {
+		for j := range b {
+			b[j] = byte(r.Uint32())
+		}
+		if got, want := le16(b), binary.LittleEndian.Uint16(b); got != want {
+			t.Fatalf("le16(% x) = %#x, want %#x", b, got, want)
+		}
+		if got, want := le32(b), binary.LittleEndian.Uint32(b); got != want {
+			t.Fatalf("le32(% x) = %#x, want %#x", b, got, want)
+		}
+		if got, want := le64(b), binary.LittleEndian.Uint64(b); got != want {
+			t.Fatalf("le64(% x) = %#x, want %#x", b, got, want)
+		}
 	}
 }

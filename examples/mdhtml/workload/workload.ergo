@@ -5,6 +5,7 @@
 // rule, so the reader's every path runs. The seed draws the words and
 // the forms, so two seeds give two documents of one shape.
 
+import bits
 import rand
 import strings
 import mdhtml/markdown
@@ -13,7 +14,7 @@ let words = []string{"alpha", "beta", "gamma", "delta", "parse", "block", "inlin
 
 // Document is the workload of n sections for seed.
 func Document(seed int, n int) string {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut b = strings.NewBuilder()
 		for i in 0..n {
 			section(&b, i)

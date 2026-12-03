@@ -394,6 +394,21 @@ type HNone {}
 
 type head = HParam{At int} | HBasic{Ord int} | HLocal{Decl dense.ID[store.Decl], Name string} | HImport{Ref store.XRef} | HForeign{At int, Text string} | HNone
 
+// NamesForeignType is whether the qualified name x (pkg.T) names a type
+// of another package by the type resolution: a name an import's alias
+// directive re-exports (core.Seq is the prelude's Seq), which binds to no
+// declaration of the import.
+func NamesForeignType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
+	match headOf(s, e, x) {
+	case HImport:
+		true
+	case HForeign:
+		true
+	case _:
+		false
+	}
+}
+
 func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	let k = syntax.KindOf(e.p.Tree, x)
 	if k == syntax.KIdent {

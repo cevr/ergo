@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -89,7 +90,7 @@ func constBits(lt mir.Type, ins mir.Ins) uint64 {
 	if lt.Kind == mir.KFloat {
 		return if lt.Size == 4 { floatBits(float64(float32(ins.F)), 8, 23) } else { floatBits(ins.F, 11, 52) }
 	}
-	uint64(ins.K)
+	bits.Unsigned64(int64(ins.K))
 }
 
 // strSym is the symbol of the program's text i in .rodata, made once: a
@@ -335,6 +336,9 @@ func emitConv[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	if fi && ti {
 		let x = c.regs.rets[0]
 		loadTo(*c, e, x, ins.A, 0, ft.Size, ft.Kind == mir.KInt)
+		if ins.B == 1 && convChecks(ft, tt) {
+			try emitConvCheck(c, e, ins, x, ft, tt)
+		}
 		storeFrom(*c, e, ins.D, 0, x, tt.Size)
 		return
 	}

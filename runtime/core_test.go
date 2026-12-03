@@ -22,7 +22,7 @@ var corePackages = []string{"runtime/rt", "runtime/rt/rttrace", "runtime/v1"}
 // and the gofmt leaf links fmt only into a program that needs it. net/http
 // (the http and rpc leaves) and log/slog (the redacted leaf) import fmt
 // and reflect and have init tasks of their own (binsize BS8).
-var coreRefused = []string{"crypto/", "encoding/", "hash/", "os/exec", "fmt", "reflect", "runtime/debug", "net", "log"}
+var coreRefused = []string{"crypto/", "encoding/", "hash/", "os/exec", "fmt", "reflect", "runtime/debug", "net", "log", "os/signal"}
 
 // coreAllowed are the core files that import a refused package, each with
 // why. runtime/debug's setters of the collector and of fault handling are

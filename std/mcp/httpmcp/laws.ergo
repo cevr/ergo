@@ -1,3 +1,4 @@
+import bits
 import http
 import json
 import mcp
@@ -184,7 +185,7 @@ law ProtocolHeadersAndSecurity(seed int) {
 // initialize, require it on subsequent calls, terminate it on DELETE so later
 // calls return 404, and isolate per-request servers resolved via NewDynamic.
 law SessionLifecycleAndIsolation(seed int) {
-	let store = NewSessions(rand.NewSeededSecure(uint64(seed) + 1))
+	let store = NewSessions(rand.NewSeededSecure(bits.Unsigned64(int64(seed)) + 1))
 	let opts = Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,

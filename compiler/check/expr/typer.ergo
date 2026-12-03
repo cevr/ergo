@@ -35,8 +35,10 @@ type Entry { At dense.ID[store.PNode], T dense.ID[store.TKey], Fn int }
 
 // Inst is one inferred call to a generic function: the callee's name
 // node, its type arguments and the calling function; the call, and the
-// callee (whose own marks the call reads: types.md, Generics 9).
-type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call dense.ID[store.PNode], Callee Fn }
+// callee (whose own marks the call reads: types.md, Generics 9); FromWant
+// marks each row argument bound from the call's expected type, not its
+// arguments (types.md, Generics 6; checker ask 23), empty when none is.
+type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call dense.ID[store.PNode], Callee Fn, FromWant []bool }
 
 // CallTo is one call whose callee is a function the typer resolved: of the
 // package or of an import by name, or x.f(…) of a function f on x's type
@@ -98,6 +100,14 @@ type Typer {
 	// Convs is each operations conversion at an assignment site, in the
 	// order the typer meets them (compiler/check/lowerfacts).
 	Convs []Conv,
+	// Narrows is each integer conversion that narrows, with its proof
+	// (narrow.ergo; types.md, Conversions 5).
+	Narrows []Narrow,
+	// convHi is each integer conversion known never below zero, with the
+	// largest value it gives (narrow.ergo, noteConversion), in typing
+	// order; read from its end, where the conversion an outer one asks
+	// about was just typed.
+	convHi []convBound,
 	// Lits is each function literal whose signature resolves, with the
 	// rows its body is checked against: the ones it writes, else its
 	// context's function type's when closed; none for a row it infers
@@ -298,6 +308,63 @@ func tree(k Pkg, file int) syntax.Tree { k.Parsed[file].Tree }
 // Typer, so a read copies no Typer).
 func pnode(k Pkg, file int, x dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(k.Ps, file, x) }
 
+// instanceValue is the type of the instance value F[T…] of the generic
+// function F of the package or of an import (cmp.Compare[string] passed
+// to slices.SortFunc), its type arguments all written: F's signature at
+// them, recorded with its instance as a call's is (the Go checker's
+// Info.Instances at F's name); none for any other index expression
+// (checker ask 21).
+func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ie syntax.IndexExpr) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let head = unparen(tr, ie.X)
+	let hk = syntax.KindOf(tr, head)
+	let callee = if hk == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, head)) {
+		case bind.Declared as d:
+			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
+				option.None
+			} else {
+				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
+				if i >= 0 { option.Some[Fn]{Value: k.Fns[i]} } else { option.None }
+			}
+		case _:
+			option.None
+		}
+	} else if hk == syntax.KSelectorExpr {
+		importedFn(s, k, t, selOf(tr, head))
+	} else {
+		option.None
+	}
+	let f = match callee {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	let n = syntax.Len(ie.Indices)
+	if n == 0 || n != f.Params.Len() || n != f.Rows.Len() {
+		return option.None
+	}
+	for r in f.Rows {
+		if r {
+			return option.None
+		}
+	}
+	let env = envOf(*s, k, *t)
+	let mut args = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		let a = types.Resolve(s, env, syntax.Item(tr, ie.Indices, i))
+		if isInvalidT(*s, a) {
+			return option.None
+		}
+		args = args.Append(a)
+	}
+	checkCallConstraints(s, k, t, x, head, f, args)
+	let named = if hk == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, head).Sel } else { head }
+	t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: args, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f, FromWant: []bool{}})
+	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
+}
+
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	t.typed = t.typed + 1
 	if t.record {
@@ -357,7 +424,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -374,6 +441,9 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	}
 	packageContexts(s, k, &t)
 	for i, f in k.Fns {
+		if f.IntBits && t.record {
+			checkIntBits(s, k, &t, f)
+		}
 		match dense.Unpack(f.Body) {
 		case option.Some[dense.ID[syntax.Node]] as b:
 			t.file = f.File
@@ -612,6 +682,12 @@ func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.
 			}
 		case syntax.CompositeLit:
 			recordPattern(s, k, t, x, subj)
+		case syntax.TupleExpr:
+			match subj {
+			case option.Some{Value: st}:
+				tupleCase(s, k, t, x, st)
+			case option.None:
+			}
 		case syntax.OrPattern as op:
 			let an = syntax.Len(op.Alts)
 			for j in 0..an {
@@ -730,6 +806,43 @@ func tuplePattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			tuplePattern(s, k, t, e, parts[i])
 		} else if ek == syntax.KCompositeLit {
 			recordPattern(s, k, t, e, some(parts[i]))
+		}
+	}
+}
+
+// tupleCase declares the names a case's tuple pattern binds against the
+// tuple subject's type ty (match (a, b) { case (Some{Value: f}, None): }):
+// each element is a pattern of its part, a name that names no type a
+// binder of it. A ty that is no tuple of x's length binds nothing.
+func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+	let tr = tree(k, t.file)
+	let te = syntax.TupleExprOf(tr, x)
+	let u = infer.Unmarked(*s, ty)
+	let parts = store.OperandsOf(*s, u)
+	if store.KindOfType(*s, u) != store.KTuple || parts.Len() != syntax.Len(te.Elts) {
+		return
+	}
+	let p = k.Parsed[t.file]
+	for i in 0..parts.Len() {
+		let e = syntax.Item(tr, te.Elts, i)
+		if syntax.KindOf(tr, e) == syntax.KIdent {
+			if types.NameText(p, e) != "_" && !namesType(s, k, *t, e) {
+				def(k, t, e, parts[i])
+			}
+			continue
+		}
+		match syntax.ViewOf(tr, e) {
+		case syntax.TupleExpr:
+			tupleCase(s, k, t, e, parts[i])
+		case syntax.CompositeLit:
+			recordPattern(s, k, t, e, some(parts[i]))
+		case syntax.AsPattern as ap:
+			match patternType(s, k, *t, ap.X, some(parts[i])) {
+			case option.Some{Value: pt}:
+				def(k, t, ap.Name, pt)
+			case option.None:
+			}
+		case _:
 		}
 	}
 }
@@ -1102,7 +1215,7 @@ func tailBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], w
 func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) {
 	let tr = tree(k, t.file)
 	let m = syntax.TypeSwitchStmtOf(tr, x)
-	let subj = expr(s, k, t, m.Subject, Unsure)
+	let subj = subjectOf(s, k, t, m.Subject)
 	for i in 0..syntax.Len(m.Clauses) {
 		let c = syntax.Item(tr, m.Clauses, i)
 		if syntax.KindOf(tr, c) == syntax.KCaseClause {
@@ -1113,6 +1226,31 @@ func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w
 			stmt(s, k, t, c)
 		}
 	}
+}
+
+// subjectOf types a match's subject: a tuple of values, match (a, b), is
+// no value (the Go checker records none at the tuple), but its patterns
+// match the tuple of its elements' types, so the names a case binds are
+// typed (case (Some{Value: f}, None): f.node); any other subject as an
+// expression.
+func subjectOf(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let u = unparen(tr, x)
+	if syntax.KindOf(tr, u) != syntax.KTupleExpr {
+		return expr(s, k, t, x, Unsure)
+	}
+	let te = syntax.TupleExprOf(tr, u)
+	let mut parts = []dense.ID[store.TKey]{}
+	let mut all = true
+	for i in 0..syntax.Len(te.Elts) {
+		match expr(s, k, t, syntax.Item(tr, te.Elts, i), Unsure) {
+		case option.Some{Value: pt}:
+			parts = parts.Append(pt)
+		case option.None:
+			all = false
+		}
+	}
+	if all { some(store.TTuple(s, parts)) } else { option.None }
 }
 
 // walk visits x's children in a context the typer does not read.
@@ -1668,7 +1806,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		return ident(s, k, t, x)
 	}
 	if kd == syntax.KCallExpr {
-		return call(s, k, t, x, syntax.CallExprOf(tr, x))
+		return call(s, k, t, x, syntax.CallExprOf(tr, x), w)
 	}
 	if kd == syntax.KSelectorExpr {
 		return selector(s, k, t, syntax.SelectorExprOf(tr, x))
@@ -1807,6 +1945,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a Map read may miss; write m.Get(k), which returns an Option"})
 			}
 		case option.None:
+			out = instanceValue(s, k, t, x, ie)
 		}
 		if !isSome(out) {
 			// An untyped X leaves open whether its indices are values or
@@ -2353,6 +2492,36 @@ law TuplePatternsInFieldsAreTyped(n int) {
 		}
 	}
 	calls == 1
+}
+
+// TupleSubjectCasesBindTyped: the names a case of a match on a tuple of
+// values binds (match (a, b) { case (Some{Value: f}, None): f.n }, a
+// name, a record's field, an as) have their element's types, as in a
+// match on one value; a variant name (None) binds nothing. The Go checker
+// types them so (match.go); compiler/check/types.publishFunctionGroup's
+// f.node was untyped (nb2stage's stop after checker ask 23).
+law TupleSubjectCasesBindTyped(n int) {
+	let src = "type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype H { n int }\n\nfunc g(a Opt[H], b Opt[int], c int) int {\n\tmatch (a, b, c) {\n\tcase (Some{Value: f}, None, _):\n\t\tf.n\n\tcase (Some[H] as q, None, m):\n\t\tq.Value.n + m\n\tcase _:\n\t\t\(n % 5)\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if syntax.KindOf(tr, x) == syntax.KSelectorExpr && (w == "f.n" || w == "q.Value.n") || syntax.KindOf(tr, x) == syntax.KBinaryExpr && w == "q.Value.n + m" {
+			seen = seen + 1
+			if !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+				return false
+			}
+		}
+	}
+	seen == 3 && t.Diags.Len() == 0
 }
 
 // TupleLiteralsAreTyped: a tuple literal no tuple type fixes is the tuple
