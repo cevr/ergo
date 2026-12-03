@@ -125,7 +125,10 @@ func (t Toolchain) Build(c Cache, module Module, output string, stderr io.Writer
 	if t.Stored {
 		return report, ErrNotStored
 	}
-	child := t.Command(module, output)
+	child, err := t.command(module, output)
+	if err != nil {
+		return report, err
+	}
 	child.Stdout, child.Stderr = stderr, stderr
 	stage.Add(stage.GoCommands, 1)
 	stage.Add(stage.Processes, 1)

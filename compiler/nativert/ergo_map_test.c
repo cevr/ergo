@@ -415,6 +415,56 @@ static void law_slice_append_shared_keeps_cap(void) {
     ergo_rc_drop_elems(sub2.ptr, &ergo_desc_string);
 }
 
+ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n);
+ErgoBytes ergo_std_append_str(uint8_t *p, int64_t len, int64_t cap, const uint8_t *s, int64_t n);
+
+/* SubSliceBlockHoldsItsValues: s[i:j] keeps Go's capacity s.cap - i but
+   its block holds the j - i values alone, so every append writes within
+   the block (ergo_slice_room): one that fits the capacity but not the
+   block moves the values to a block of the capacity and keeps it, the
+   next ones write in place, and one past the capacity grows. Under the
+   ASan build a writer that trusted cap would write past the block. The
+   bytes appends (std_room) do the same with a block shorter than cap. */
+static void law_sub_block_room(void) {
+    ErgoSlice s = {NULL, 0, 0};
+    for (uint64_t k = 0; k < 64u; k++) {
+        ErgoStr x = str_of(k, 'b');
+        s = ergo_slice_append(s, &ergo_desc_string, &x, 1);
+    }
+    ErgoSlice t = ergo_slice_sub(s, &ergo_desc_string, 3, 5);
+    int64_t cap = s.cap - 3;
+    LAW("SubSliceBlockHoldsItsValues (sub)", 0, t.len == 2 && t.cap == cap && ergo_rc_payload_size(t.ptr) == 2u * sizeof(ErgoStr));
+    LAW("SubSliceBlockHoldsItsValues (room)", 1, ergo_slice_room(t.ptr, t.cap, sizeof(ErgoStr)) == 2);
+    bool kept = true;
+    for (uint64_t k = 0; t.len < cap; k++) {
+        ErgoStr x = str_of(1000u + k, 'a');
+        t = ergo_slice_append(t, &ergo_desc_string, &x, 1);
+        kept = kept && t.cap == cap;
+    }
+    LAW("SubSliceBlockHoldsItsValues (cap kept)", 2, kept && t.len == cap);
+    ErgoStr w0 = str_of(3u, 'b');
+    ErgoStr w1 = str_of(1000u, 'a');
+    LAW("SubSliceBlockHoldsItsValues (values)", 3, str_eq(((ErgoStr *)t.ptr)[0], w0) && str_eq(((ErgoStr *)t.ptr)[2], w1));
+    ergo_rc_drop((void *)(uintptr_t)w0.ptr, NULL);
+    ergo_rc_drop((void *)(uintptr_t)w1.ptr, NULL);
+    ErgoStr y = str_of(7u, 'y');
+    t = ergo_slice_append(t, &ergo_desc_string, &y, 1);
+    LAW("SubSliceBlockHoldsItsValues (grows past cap)", 4, t.len == cap + 1 && t.cap == ergo_std_grown(cap, cap + 1));
+    ErgoSlice e = ergo_slice_sub(s, &ergo_desc_string, 9, 9);
+    LAW("SubSliceBlockHoldsItsValues (empty)", 5, e.ptr == NULL && e.len == 0 && e.cap == s.cap - 9);
+    ergo_rc_drop_elems(s.ptr, &ergo_desc_string);
+    ergo_rc_drop_elems(t.ptr, &ergo_desc_string);
+
+    static const uint8_t text[200] = "0123456789abcdef";
+    ErgoBytes b = ergo_std_str_bytes(text, 16);
+    ErgoBytes c = ergo_std_append_str(b.ptr, 4, 1000, text, 100);
+    LAW("SubSliceBlockHoldsItsValues (bytes move)", 6, c.ptr != b.ptr && c.len == 104 && c.cap == 1000 && c.ptr[4] == '0' && c.ptr[3] == '3');
+    ErgoBytes d = ergo_std_append_str(c.ptr, c.len, c.cap, text, 100);
+    LAW("SubSliceBlockHoldsItsValues (bytes in place)", 7, d.ptr == c.ptr && d.len == 204 && d.cap == 1000);
+    ergo_rc_drop(b.ptr, NULL);
+    ergo_rc_drop(d.ptr, NULL);
+}
+
 static void law_desc_redacted_format(void) {
     static const ErgoTypeRef r_refs[1] = {{0u, ERGO_REF_CELL, NULL}};
     static const ErgoTypeDesc redacted_desc = {
@@ -497,6 +547,7 @@ static void law_desc_nested_closure(void) {
 int main(void) {
     law_map_bounds();
     law_slice_append_shared_keeps_cap();
+    law_sub_block_room();
     law_map_model();
     law_map_numbers();
     law_slices();

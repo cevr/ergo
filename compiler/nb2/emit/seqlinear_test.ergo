@@ -1,0 +1,220 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+import exec
+import fs
+import os
+import strconv
+import strings
+
+// concatLoop is Main(argc): a 4 KiB block ([]int of 512) concatenated
+// argc*500 times onto one buffer; it returns the runtime's allocation
+// count (ErgoAllocStats's third word) after the loop.
+func concatLoop() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let stats = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let f = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, ints, ints, mir.TInt, ints, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, stats, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 7},
+			mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}},
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 512},
+			mkIns(mir.OSliceRepeat, 3, 2, 4, -1),
+			mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{}},
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 500},
+			mkIns(mir.OBin, 7, 0, 10, mir.BMul),
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 8, 6, 7, mir.BLt),
+			mkIns(mir.OBranch, -1, 8, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 5, -1, -1, -1), Xs: []int{5, 3}, S: "concat"},
+			mkIns(mir.OBin, 6, 6, 9, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 11, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 12, 11, 2, -1),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ConcatOntoOneBufferIsLinear is the counted tier's growth guard for
+// concat (NB2-SEQ-LINEAR): a unique buffer appends in place and moves
+// only when its capacity is full, so from n to 2n appends of 4 KiB (at
+// 1,000, 2,000 and 4,000) the runtime's allocation count grows by a few
+// moves (capacity grows by a quarter at least), and the bytes copied
+// with it are linear in n. Copying the buffer on every append allocated
+// once per append, n more. The count is the allocator's own: the user
+// instruction counter does not see it, since a copy is one rep movsb.
+test ConcatOntoOneBufferIsLinear {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let p = rc.Insert(concatLoop())
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let img = try LinkedRC(p, rt, true)
+		try fs.Writes.WriteFileMode("concat_linear", img.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let mut allocs = []int{}
+		for args in [][]string{[]string{"a"}, []string{"a", "b", "c"}, []string{"a", "b", "c", "d", "e", "f", "g"}} {
+			let r = try exec.Runner.Run(exec.New(dir+"/concat_linear", args))
+			assert r.Status == 0
+			allocs = allocs.Append(strconv.Atoi(strings.TrimSpace(r.Stdout)) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				-1
+			})
+		}
+		assert allocs[0] > 0 && allocs[1]-allocs[0] <= 8 && allocs[2]-allocs[1] <= 8
+	}
+}
+
+// concatOntoSub is Main: a = xs[1:3] of a 64-value xs, so a's block holds
+// its 2 values while its cap is 63; d = a.Concat(five 9s); it returns
+// a[0] + a[1] + 100*len(d) + d[6] (10 + 700 + 9).
+func concatOntoSub() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let f = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, ints, mir.TInt, ints, mir.TInt, mir.TInt, ints, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 5},
+			mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 64},
+			mkIns(mir.OSliceRepeat, 4, 2, 3, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
+			mkIns(mir.OSub, 9, 4, 5, 6),
+			mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 9},
+			mir.Ins{..mkIns(mir.OSlice, 7, -1, -1, -1), Xs: []int{8}},
+			mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 5},
+			mkIns(mir.OSliceRepeat, 10, 7, 11, -1),
+			mir.Ins{..mkIns(mir.OExt, 7, -1, -1, -1), Xs: []int{9, 10}, S: "concat"},
+			mir.Ins{..mkIns(mir.OConst, 12, -1, -1, -1), K: 0},
+			mkIns(mir.OIndex, 13, 9, 12, -1),
+			mkIns(mir.OIndex, 14, 9, 5, -1),
+			mkIns(mir.OLen, 15, 7, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 16, -1, -1, -1), K: 6},
+			mkIns(mir.OIndex, 17, 7, 16, -1),
+			mir.Ins{..mkIns(mir.OConst, 16, -1, -1, -1), K: 100},
+			mkIns(mir.OBin, 15, 15, 16, mir.BMul),
+			mkIns(mir.OBin, 13, 13, 14, mir.BAdd),
+			mkIns(mir.OBin, 13, 13, 15, mir.BAdd),
+			mkIns(mir.OBin, 13, 13, 17, mir.BAdd),
+			mkIns(mir.ORet, -1, 13, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ConcatOntoASubSliceLeavesItsBlock: a sub-slice's block holds fewer
+// values than its cap, so the counted concat appends in place only up to
+// the block's room (ergo_slice_room): a concat past it copies and leaves
+// the borrowed left operand's block whole for its later reads and its
+// drop (leak check on).
+test ConcatOntoASubSliceLeavesItsBlock {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let p = rc.Insert(concatOntoSub())
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let img = try LinkedRC(p, rt, true)
+		try fs.Writes.WriteFileMode("concat_sub", img.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let r = try exec.Runner.Run(exec.New(dir+"/concat_sub", []string{}))
+		assert r.Status == 0 && r.Stdout == "719\n"
+	}
+}
+
+// subLoop is Main(argc) over a buffer of size bytes: (argc-1)*20000
+// sub-slices buf[i:i+16], i from 1, each dropped; then one more, and it
+// returns the live bytes that one added (ErgoAllocStats's second word
+// read before and after it, the buffer still live), plus its length.
+func subLoop(size int) mir.Program {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bytes = mir.SliceOf(&t, u8)
+	let stats = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let f = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, u8, bytes, mir.TInt, bytes, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, bytes, stats, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 7},
+			mir.Ins{..mkIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}},
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: size},
+			mkIns(mir.OSliceRepeat, 4, 2, 3, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 20000},
+			mkIns(mir.OBin, 7, 0, 9, mir.BSub),
+			mkIns(mir.OBin, 7, 7, 10, mir.BMul),
+			mkIns(mir.OBin, 7, 7, 9, mir.BAdd),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 16},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 8, 5, 7, mir.BLt),
+			mkIns(mir.OBranch, -1, 8, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OBin, 6, 5, 10, mir.BAdd),
+			mkIns(mir.OSub, 11, 4, 5, 6),
+			mkIns(mir.OBin, 5, 5, 9, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 12, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 15, 12, 1, -1),
+			mkIns(mir.OBin, 6, 5, 10, mir.BAdd),
+			mkIns(mir.OSub, 11, 4, 5, 6),
+			mir.Ins{..mkIns(mir.OExt, 12, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 13, 12, 1, -1),
+			mkIns(mir.OLen, 14, 11, -1, -1),
+			mkIns(mir.OBin, 13, 13, 15, mir.BSub),
+			mkIns(mir.OBin, 13, 13, 14, mir.BAdd),
+			mkIns(mir.OLen, 16, 4, -1, -1),
+			mkIns(mir.OBin, 13, 13, 16, mir.BAdd),
+			mkIns(mir.OBin, 13, 13, 3, mir.BSub),
+			mkIns(mir.ORet, -1, 13, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// SubSlicesCostNoMoreThanTheirValues is the counted tier's guard for
+// s[i:j] with i > 0 (NB2-SEQ-LINEAR): it copies its j - i values, so
+// 20,000 sub-slices of 16 bytes of a 64 KiB, a 1 MiB and a 4 MiB buffer
+// run, and the last one holds the same few live bytes whatever the
+// buffer's size (the allocator's own counter); copying from i to the
+// buffer's capacity held about the buffer's size per sub-slice.
+test SubSlicesCostNoMoreThanTheirValues {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let dir = try os.Self.HomeDir()
+		let mut outs = []string{}
+		for size in []int{65536, 1048576, 4194304} {
+			let img = try LinkedRC(rc.Insert(subLoop(size)), rt, true)
+			let name = "sub_\(size)"
+			try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+			let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{"a"}))
+			assert r.Status == 0
+			outs = outs.Append(strings.TrimSpace(r.Stdout))
+		}
+		let small = strconv.Atoi(outs[0]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			-1
+		}
+		assert small >= 16
+		assert small < 4096
+		assert outs[1] == outs[0]
+		assert outs[2] == outs[0]
+	}
+}

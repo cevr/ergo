@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import compiler/perceus
 import slices
 
 type ssaTrampoline {
@@ -12,14 +13,14 @@ func isTwoExit(ins mir.Ins) bool {
 	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
 }
 
-func edgeOpsSSA(liveAvail []bool, edgeArgs []int, freeIn []bool, counted []bool, nl int) []mir.Ins {
+func edgeOpsSSA(liveAvail []uint64, edgeArgs []int, freeIn []uint64, freeOff int, counted []bool, w int) []mir.Ins {
 	let mut ops = []mir.Ins{}
-	for u in 0..nl {
-		if !counted[u] || !liveAvail[u] {
+	for u in liveBits(liveAvail, 0, liveAvail, 0, false, -1, w) {
+		if u >= counted.Len() || !counted[u] {
 			continue
 		}
 		let c = countInt(edgeArgs, u)
-		let inFree = freeIn[u]
+		let inFree = liveAt(freeIn, freeOff, u)
 		if c == 0 && !inFree {
 			ops = ops.Append(mkDrop(u))
 		} else if c > 0 {
@@ -32,6 +33,41 @@ func edgeOpsSSA(liveAvail []bool, edgeArgs []int, freeIn []bool, counted []bool,
 	ops
 }
 
+// freeAt is the offset in freeIn of label l's block's free set, the
+// empty set at nb*w when l names no block.
+func freeAt(at []int, l int, w int, nb int) int {
+	if l >= 0 && l < at.Len() && at[l] >= 0 {
+		return at[l] * w
+	}
+	nb * w
+}
+
+// walkBackSSA is walkBack in SSA form: a label is no instruction, and a
+// call's mut arguments, named anew after it, die with its def.
+func walkBackSSA(f mir.Func, i int, skipDef bool, counted []bool, cur mut []uint64, log bool, flips mut []int, work mut int) {
+	let ins = f.Code[i]
+	if ins.Op == mir.OLabel {
+		return
+	}
+	let nl = counted.Len()
+	if !skipDef {
+		let d = insDef(ins)
+		if d >= 0 && d < nl && clearLive(cur, d, work) && log {
+			*flips = (*flips).Append(d)
+		}
+		for o in mir.OutsAt(f, i) {
+			if clearLive(cur, o, work) && log {
+				*flips = (*flips).Append(o)
+			}
+		}
+	}
+	for u in insUsesIn(f, ins) {
+		if u >= 0 && u < nl && counted[u] && setLive(cur, u, work) && log {
+			*flips = (*flips).Append(u)
+		}
+	}
+}
+
 func emitSSA(code mut []mir.Ins, ea mut [][]int, eb mut [][]int, outs mut [][]int, ins mir.Ins, a []int, b []int) {
 	*code = (*code).Append(ins)
 	*outs = (*outs).Append([]int{})
@@ -39,17 +75,15 @@ func emitSSA(code mut []mir.Ins, ea mut [][]int, eb mut [][]int, outs mut [][]in
 	*eb = (*eb).Append(b)
 }
 
-func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
+func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.Func {
 	if f.Code.Len() == 0 {
 		return f
 	}
 	let (bs, at) = mir.Blocks(f)
 	let nb = bs.Len()
 	let nl = f.Locals.Len()
-	let mut counted = newBoolVec(nl)
-	for i in 0..nl {
-		counted[i] = isCounted(t, f, i)
-	}
+	let w = perceus.BitWords(nl)
+	let counted = countedLocals(t, f)
 
 	let mut reach = newBoolVec(nb)
 	if nb > 0 {
@@ -71,14 +105,17 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 		}
 	}
 
-	let mut liveIn = [][]bool{}
-	let mut freeIn = [][]bool{}
-	let mut liveOut = [][]bool{}
-	for _ in 0..nb {
-		liveIn = liveIn.Append(newBoolVec(nl))
-		freeIn = freeIn.Append(newBoolVec(nl))
-		liveOut = liveOut.Append(newBoolVec(nl))
-	}
+	// Block bi's sets sit at bi*w.
+	let mut liveIn = zeroWords(nb*w, work)
+	// freeIn holds one more set, empty: the free set of a missing target.
+	let mut freeIn = zeroWords((nb+1)*w, work)
+	let mut liveOut = zeroWords(nb*w, work)
+	let mut outV = zeroWords(w, work)
+	let mut cur = zeroWords(w, work)
+	let mut freeV = zeroWords(w, work)
+	let mut flips = []int{}
+	let mut liveOk = zeroWords(w, work)
+	let mut liveFail = zeroWords(w, work)
 
 	let mut changed = true
 	for changed {
@@ -95,68 +132,42 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			let two = isTwoExit(term)
 			// A two-exit call names its mut arguments anew on both edges.
 			let termOuts = if two { mir.OutsAt(f, termIdx) } else { []int{} }
-			let mut outV = newBoolVec(nl)
+			perceus.BitClearRange(&outV, 0, w)
+			*work = *work + w
 			let ss = mir.Succs(term)
 			for k, l in ss {
 				let sb = if l >= 0 && l < at.Len() { at[l] } else { -1 }
 				let eargs = if k == 0 { f.EdgeA[termIdx] } else { f.EdgeB[termIdx] }
+				let edgeKill = if two && k == 0 { []int{term.D}.Concat(termOuts) } else if two && k == 1 { []int{term.C}.Concat(termOuts) } else { termOuts }
 				if sb >= 0 {
-					for x in 0..nl {
-						if freeIn[sb][x] {
-							let killed = two && (k == 0 && x == term.D || k == 1 && x == term.C) || containsInt(termOuts, x)
-							if !killed {
-								outV[x] = true
-							}
-						}
-					}
+					orWordsExcept(&outV, freeIn, sb*w, w, edgeKill, work)
 				}
 				for a in eargs {
-					if a >= 0 && a < nl && counted[a] {
-						let killed = two && (k == 0 && a == term.D || k == 1 && a == term.C) || containsInt(termOuts, a)
-						if !killed {
-							outV[a] = true
-						}
+					if a >= 0 && a < nl && counted[a] && !containsInt(edgeKill, a) {
+						let _ = setLive(&outV, a, work)
 					}
 				}
 			}
-			let mut cur = cloneBoolVec(outV)
+			copyWords(&cur, 0, outV, 0, w, work)
 			let mut i = termIdx
 			for i >= blk.Start {
-				let ins = f.Code[i]
-				if ins.Op != mir.OLabel {
-					if !(two && i == termIdx) {
-						let d = insDef(ins)
-						if d >= 0 && d < nl {
-							cur[d] = false
-						}
-						for o in mir.OutsAt(f, i) {
-							cur[o] = false
-						}
-					}
-					for u in insUsesIn(f, ins) {
-						if u >= 0 && u < nl && counted[u] {
-							cur[u] = true
-						}
-					}
-				}
+				walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
 				i = i - 1
 			}
-			let mut freeV = cloneBoolVec(cur)
+			copyWords(&freeV, 0, cur, 0, w, work)
 			if blk.Label >= 0 && blk.Label < f.LabelParams.Len() {
 				for p in f.LabelParams[blk.Label] {
 					if p >= 0 && p < nl {
-						freeV[p] = false
+						let _ = clearLive(&freeV, p, work)
 					}
 				}
 			}
-			for x in 0..nl {
-				if cur[x] != liveIn[bi][x] || freeV[x] != freeIn[bi][x] || outV[x] != liveOut[bi][x] {
-					changed = true
-				}
+			if !sameWords(cur, 0, liveIn, bi*w, w) || !sameWords(freeV, 0, freeIn, bi*w, w) || !sameWords(outV, 0, liveOut, bi*w, w) {
+				changed = true
+				copyWords(&liveIn, bi*w, cur, 0, w, work)
+				copyWords(&freeIn, bi*w, freeV, 0, w, work)
+				copyWords(&liveOut, bi*w, outV, 0, w, work)
 			}
-			liveIn[bi] = cur
-			freeIn[bi] = freeV
-			liveOut[bi] = outV
 			bi = bi - 1
 		}
 	}
@@ -183,38 +194,25 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 		let termIdx = blk.End - 1
 		let term = f.Code[termIdx]
 		let two = isTwoExit(term)
-		let mut after = [][]bool{}
+		copyWords(&cur, 0, liveOut, bi*w, w, work)
+		flips = []int{}
+		let mut from = []int{}
+		let mut upto = []int{}
 		for _ in 0..blen {
-			after = after.Append([]bool{})
+			from = from.Append(0)
+			upto = upto.Append(0)
 		}
-		let mut cur = cloneBoolVec(liveOut[bi])
 		let mut k = termIdx
 		for k >= blk.Start {
-			after[k-blk.Start] = cloneBoolVec(cur)
-			let ins = f.Code[k]
-			if ins.Op != mir.OLabel {
-				if !(two && k == termIdx) {
-					let d = insDef(ins)
-					if d >= 0 && d < nl {
-						cur[d] = false
-					}
-					// The call's mut arguments, named anew after it.
-					for o in mir.OutsAt(f, k) {
-						cur[o] = false
-					}
-				}
-				for u in insUsesIn(f, ins) {
-					if u >= 0 && u < nl && counted[u] {
-						cur[u] = true
-					}
-				}
-			}
+			from[k-blk.Start] = flips.Len()
+			walkBackSSA(f, k, two && k == termIdx, counted, &cur, true, &flips, work)
+			upto[k-blk.Start] = flips.Len()
 			k = k - 1
 		}
 
 		if bi == 0 {
 			for p in 0..f.Params {
-				if p < nl && counted[p] && !isMutParam(f, p) && !liveIn[0][p] {
+				if p < nl && counted[p] && !isMutParam(f, p) && !liveAt(liveIn, 0, p) {
 					emitSSA(&code, &ea, &eb, &outs, mkDrop(p), []int{}, []int{})
 				}
 			}
@@ -223,12 +221,15 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 		for j in 0..blen {
 			let idx = blk.Start + j
 			let ins = f.Code[idx]
-			let liveAfter = after[j]
+			// cur becomes the set live after ins.
+			for x in from[j]..upto[j] {
+				flipLive(&cur, flips[x], work)
+			}
 			if ins.Op == mir.OLabel {
 				emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
 				if ins.A >= 0 && ins.A < f.LabelParams.Len() {
 					for p in f.LabelParams[ins.A] {
-						if p >= 0 && p < nl && counted[p] && !liveIn[bi][p] {
+						if p >= 0 && p < nl && counted[p] && !liveAt(liveIn, bi*w, p) {
 							emitSSA(&code, &ea, &eb, &outs, mkDrop(p), []int{}, []int{})
 						}
 					}
@@ -244,7 +245,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					let c = countInt(consumed, u)
 					let isB = containsInt(borrowed, u)
 					if c > 0 && !isB {
-						let need = c + (if liveAfter[u] { 1 } else { 0 })
+						let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 						for _ in 1..need {
 							emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 						}
@@ -254,32 +255,30 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 						}
 					}
 				}
-				let mut liveOk = cloneBoolVec(liveAfter)
-				let mut liveFail = cloneBoolVec(liveAfter)
+				copyWords(&liveOk, 0, cur, 0, w, work)
+				copyWords(&liveFail, 0, cur, 0, w, work)
 				for u in uniqueInts(borrowed, []int{}) {
-					if !liveAfter[u] {
-						liveOk[u] = true
-						liveFail[u] = true
+					if !liveAt(cur, 0, u) {
+						let _ = setLive(&liveOk, u, work)
+						let _ = setLive(&liveFail, u, work)
 					}
 				}
 				if ins.D >= 0 && ins.D < nl && counted[ins.D] {
-					liveOk[ins.D] = true
+					let _ = setLive(&liveOk, ins.D, work)
 				}
 				if ins.C >= 0 && ins.C < nl && counted[ins.C] {
-					liveFail[ins.C] = true
+					let _ = setLive(&liveFail, ins.C, work)
 				}
 				for o in mir.OutsAt(f, idx) {
 					if o >= 0 && o < nl && counted[o] {
-						liveOk[o] = true
-						liveFail[o] = true
+						let _ = setLive(&liveOk, o, work)
+						let _ = setLive(&liveFail, o, work)
 					}
 				}
 				let origEA = slices.Clone(f.EdgeA[idx])
 				let origEB = slices.Clone(f.EdgeB[idx])
-				let okFree = if ins.K >= 0 && ins.K < at.Len() && at[ins.K] >= 0 { freeIn[at[ins.K]] } else { newBoolVec(nl) }
-				let failFree = if ins.B >= 0 && ins.B < at.Len() && at[ins.B] >= 0 { freeIn[at[ins.B]] } else { newBoolVec(nl) }
-				let okOps = edgeOpsSSA(liveOk, origEA, okFree, counted, nl)
-				let failOps = edgeOpsSSA(liveFail, origEB, failFree, counted, nl)
+				let okOps = edgeOpsSSA(liveOk, origEA, freeIn, freeAt(at, ins.K, w, nb), counted, w)
+				let failOps = edgeOpsSSA(liveFail, origEB, freeIn, freeAt(at, ins.B, w, nb), counted, w)
 				let mut callIns = ins
 				let mut callEA = origEA
 				let mut callEB = origEB
@@ -306,8 +305,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 
 			if ins.Op == mir.OJump {
 				let origEA = slices.Clone(f.EdgeA[idx])
-				let dstFree = if ins.A >= 0 && ins.A < at.Len() && at[ins.A] >= 0 { freeIn[at[ins.A]] } else { newBoolVec(nl) }
-				let ops = edgeOpsSSA(liveAfter, origEA, dstFree, counted, nl)
+				let ops = edgeOpsSSA(cur, origEA, freeIn, freeAt(at, ins.A, w, nb), counted, w)
 				for op in ops {
 					emitSSA(&code, &ea, &eb, &outs, op, []int{}, []int{})
 				}
@@ -318,10 +316,8 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			if ins.Op == mir.OBranch {
 				let origEA = slices.Clone(f.EdgeA[idx])
 				let origEB = slices.Clone(f.EdgeB[idx])
-				let thenFree = if ins.B >= 0 && ins.B < at.Len() && at[ins.B] >= 0 { freeIn[at[ins.B]] } else { newBoolVec(nl) }
-				let elseFree = if ins.C >= 0 && ins.C < at.Len() && at[ins.C] >= 0 { freeIn[at[ins.C]] } else { newBoolVec(nl) }
-				let thenOps = edgeOpsSSA(liveAfter, origEA, thenFree, counted, nl)
-				let elseOps = edgeOpsSSA(liveAfter, origEB, elseFree, counted, nl)
+				let thenOps = edgeOpsSSA(cur, origEA, freeIn, freeAt(at, ins.B, w, nb), counted, w)
+				let elseOps = edgeOpsSSA(cur, origEB, freeIn, freeAt(at, ins.C, w, nb), counted, w)
 				let mut br = ins
 				let mut brEA = origEA
 				let mut brEB = origEB
@@ -357,7 +353,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				let c = countInt(consumed, u)
 				let isB = containsInt(borrowed, u)
 				if c > 0 && !isB {
-					let need = c + (if liveAfter[u] { 1 } else { 0 })
+					let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 					for _ in 1..need {
 						emitSSA(&code, &ea, &eb, &outs, mkDup(u), []int{}, []int{})
 					}
@@ -370,16 +366,16 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
 			outs[outs.Len()-1] = mir.OutsAt(f, idx)
 			for u in uniqueInts(borrowed, []int{}) {
-				if !liveAfter[u] {
+				if !liveAt(cur, 0, u) {
 					emitSSA(&code, &ea, &eb, &outs, mkDrop(u), []int{}, []int{})
 				}
 			}
 			let d = insDef(ins)
-			if d >= 0 && d < nl && counted[d] && !liveAfter[d] {
+			if d >= 0 && d < nl && counted[d] && !liveAt(cur, 0, d) {
 				emitSSA(&code, &ea, &eb, &outs, mkDrop(d), []int{}, []int{})
 			}
 			for o in mir.OutsAt(f, idx) {
-				if o >= 0 && o < nl && counted[o] && !liveAfter[o] {
+				if o >= 0 && o < nl && counted[o] && !liveAt(cur, 0, o) {
 					emitSSA(&code, &ea, &eb, &outs, mkDrop(o), []int{}, []int{})
 				}
 			}

@@ -1,0 +1,173 @@
+import compiler/nb2/mir
+import option
+import strings
+
+// CalleeRow is one refused callee the build closure's lowered functions
+// reach through a call, a function reference or a closure: its refusal,
+// how many reached functions call it, whether it is an extern, and
+// whether "self build: lowered A of B" already counts it.
+type CalleeRow { Ref Refusal, Key string, Callers int, Extern bool, Counted bool }
+
+// ReachSummary is what the build closure's lowered functions reach beyond
+// the declarations the closure lists: every extern they call (bound when
+// this road lowers something to call for it: a native.externs row, an
+// Ergo body or an operation the front end binds it to) and every refused
+// callee. Names and Lanes map a callee's slot key to its display name and
+// owning lane.
+type ReachSummary {
+	Checked      bool,
+	ExternsTotal int,
+	ExternsBound int,
+	Refused      []CalleeRow,
+	Names        Map[string, string],
+	Lanes        Map[string, string],
+}
+
+func emptyReach() ReachSummary {
+	ReachSummary{Checked: false, ExternsTotal: 0, ExternsBound: 0, Refused: []CalleeRow{}, Names: Map[string, string]{}, Lanes: Map[string, string]{}}
+}
+
+type reachNode {
+	display string,
+	lowered bool,
+	hasRef  bool,
+	ref     Refusal,
+	isExt   bool,
+	counted bool,
+	code    []mir.Ins,
+}
+
+// reachCallee is the slot key ins calls, references or closes over, or ""
+// when ins names no function slot of names.
+func reachCallee(ins mir.Ins, names []string) string {
+	if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < names.Len() {
+		return names[ins.A]
+	}
+	""
+}
+
+// buildReach walks the calls of the build closure's lowered functions
+// (the nodes marked counted) through every lowered callee, by slot key.
+// Each extern reached is counted, bound or not; each refused callee, or
+// one no function of this road lowers, is a row with its callers' count.
+func buildReach(nodes Map[string, reachNode], roots []string, names []string) ReachSummary {
+	let mut queue = roots
+	let mut seen = Map[string, bool]{}
+	for r in roots {
+		seen = seen.Put(r, true)
+	}
+	let mut callers = Map[string, int]{}
+	let mut order = []string{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let key = queue[qi]
+		qi = qi + 1
+		let code = match nodes.Get(key) {
+		case option.Some as n:
+			n.Value.code
+		case option.None:
+			[]mir.Ins{}
+		}
+		let mut called = Map[string, bool]{}
+		for ins in code {
+			let ck = reachCallee(ins, names)
+			if ck == "" || called.Get(ck) != option.None {
+				continue
+			}
+			called = called.Put(ck, true)
+			match callers.Get(ck) {
+			case option.Some as c:
+				callers = callers.Put(ck, c.Value+1)
+			case option.None:
+				callers = callers.Put(ck, 1)
+				order = order.Append(ck)
+			}
+			if seen.Get(ck) == option.None {
+				seen = seen.Put(ck, true)
+				match nodes.Get(ck) {
+				case option.Some as n:
+					if n.Value.lowered {
+						queue = queue.Append(ck)
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	let mut s = emptyReach()
+	s.Checked = true
+	for ck in order {
+		let k = match callers.Get(ck) {
+		case option.Some as c:
+			c.Value
+		case option.None:
+			0
+		}
+		match nodes.Get(ck) {
+		case option.Some as nv:
+			let n = nv.Value
+			s.Names = s.Names.Put(ck, n.display)
+			s.Lanes = s.Lanes.Put(ck, n.ref.Lane)
+			if n.isExt {
+				s.ExternsTotal = s.ExternsTotal + 1
+				if n.lowered {
+					s.ExternsBound = s.ExternsBound + 1
+				}
+			}
+			if n.hasRef {
+				s.Refused = s.Refused.Append(CalleeRow{Ref: n.ref, Key: ck, Callers: k, Extern: n.isExt, Counted: n.counted})
+			}
+		case option.None:
+			let why = "callee: no function of this road lowers \(ck)"
+			s.Names = s.Names.Put(ck, ck)
+			s.Lanes = s.Lanes.Put(ck, "MIR")
+			s.Refused = s.Refused.Append(CalleeRow{Ref: Refusal{Func: ck, Stage: "lower", Node: "callee", Lane: "MIR", Why: why}, Key: ck, Callers: k, Extern: false, Counted: false})
+		}
+	}
+	s
+}
+
+// MissingLine is the headline of the callees the partial link walk could
+// not add: each is undefined when the whole-program link runs.
+func MissingLine(s Scoreboard) string {
+	"self build: missing callees \(s.Link.Missing.Len())"
+}
+
+func writeCallees(out mut strings.Builder, r ReachSummary) {
+	if r.Refused.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## Build-closure refused callees (\(r.Refused.Len()) functions)\n\n")
+	for row in r.Refused {
+		let kind = if row.Extern { "extern" } else { "function" }
+		let counted = if row.Counted { "counted" } else { "outside the function count" }
+		out.WriteString("- " + FormatRefusal(row.Ref) + " (\(kind), called by \(row.Callers), \(counted))\n")
+	}
+}
+
+func writeMissing(out mut strings.Builder, l LinkSummary) {
+	if l.Missing.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## Build-closure missing callees at link (\(l.Missing.Len()))\n\n")
+	for u in l.Missing {
+		out.WriteString("- \(u.Lane) \(u.Symbol)\n")
+	}
+}
+
+// ExternsLine is the headline of the externs the build closure calls.
+func ExternsLine(s Scoreboard) string {
+	"self build: externs bound \(s.Reach.ExternsBound) of \(s.Reach.ExternsTotal)"
+}
+
+// CalleesLine is the headline of the refused callees the build closure
+// calls, and how many of them "lowered A of B" does not count.
+func CalleesLine(s Scoreboard) string {
+	let mut outside = 0
+	for r in s.Reach.Refused {
+		if !r.Counted {
+			outside = outside + 1
+		}
+	}
+	"self build: refused callees \(s.Reach.Refused.Len()), outside the function count \(outside)"
+}

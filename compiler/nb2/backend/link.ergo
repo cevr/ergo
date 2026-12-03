@@ -3,6 +3,7 @@ import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/nb2/rc
 import compiler/objfmt
 import option
 import strings
@@ -18,16 +19,22 @@ type LinkSummary {
 	Links     bool,
 	Undefined []UndefSymbol,
 	LinkError string,
+	// Missing names each callee of an emitted build-closure function that
+	// has no emitted body (refused, or lowered by nothing on this road):
+	// the partial walk cannot add it, and the whole-program link will find
+	// it undefined.
+	Missing []UndefSymbol,
 }
 
 func emptyLinkSummary() LinkSummary {
-	LinkSummary{Checked: false, Links: false, Undefined: []UndefSymbol{}, LinkError: ""}
+	LinkSummary{Checked: false, Links: false, Undefined: []UndefSymbol{}, LinkError: "", Missing: []UndefSymbol{}}
 }
 
-// BuildLinkLine is the whole-program link headline printed beside BuildSummaryLine.
+// BuildLinkLine is the whole-program link headline printed beside
+// BuildSummaryLine; the executable it links is the counted native one.
 func BuildLinkLine(s Scoreboard) string {
 	let yesno = if s.Link.Links { "yes" } else { "no" }
-	"self build: links \(yesno), undefined symbols \(s.Link.Undefined.Len())"
+	"self build: links \(yesno), undefined symbols \(s.Link.Undefined.Len()) (counted native)"
 }
 
 // FormatLinkUndefined renders undefined closure link symbols (one per line,
@@ -72,10 +79,10 @@ func writeUndefinedTable(out mut strings.Builder, title string, link LinkSummary
 // Otherwise it emits each emitted build-closure function's trimmed object,
 // collects every strong undefined ELF64 symbol across the closure + runtime
 // start + reached nativert units, and reports all undefined symbols by owner lane.
-func linkClosure(p load.Program, root string, externsText string, snap mut mir.Program, emittedBuild []mir.Func, emittedByName Map[string, mir.Func], entryEmitted bool, allEmitted bool) LinkSummary {
+func linkClosure(p load.Program, root string, externsText string, snap mut mir.Program, emittedBuild []mir.Func, emittedByName Map[string, mir.Func], entryEmitted bool, allEmitted bool, reach ReachSummary) LinkSummary {
 	let startObj = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
 	case objfmt.ObjError as o:
-		return LinkSummary{Checked: true, Links: false, Undefined: []UndefSymbol{}, LinkError: "start object: " + o.Reason}
+		return LinkSummary{Checked: true, Links: false, Undefined: []UndefSymbol{}, LinkError: "start object: " + o.Reason, Missing: []UndefSymbol{}}
 	}
 	let rtObjs = nativert.PrebuiltLinuxAmd64()
 	let mut step1Err = ""
@@ -105,7 +112,7 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 					}
 					if loweredOk {
 						let mut objOk = true
-						let progObj = emit.Object(mp, true) catch {
+						let progObj = emit.ObjectRC(rc.Insert(mp), true) catch {
 						case emit.NotEmitted as n:
 							objOk = false
 							step1Err = n.Op + ": " + n.Why
@@ -120,6 +127,7 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 								Links:     undefs.Len() == 0 && linkErr == "",
 								Undefined: undefs,
 								LinkError: linkErr,
+								Missing:   []UndefSymbol{},
 							}
 						}
 					}
@@ -138,6 +146,8 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 	}
 	let mut refs = Map[string, bool]{}
 	let mut probeErr = ""
+	let mut missing = []UndefSymbol{}
+	let mut missingLane = Map[string, string]{}
 	let mut wi = 0
 	for wi < work.Len() {
 		let f = work[wi]
@@ -151,11 +161,19 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 					case option.Some as cf:
 						work = work.Append(cf.Value)
 					case option.None:
+						if snap.Funcs[ins.A].Code.Len() > 0 {
+							work = work.Append(snap.Funcs[ins.A])
+						} else {
+							let sym = missingSymbol(reach, cname)
+							let lane = lookupOr(reach.Lanes, cname, "MIR")
+							missing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})
+							missingLane = missingLane.Put(sym, lane)
+						}
 					}
 				}
 			}
 		}
-		let trimmed = buildLinkProbe(snap, f)
+		let trimmed = buildLinkProbe(snap, f, emittedByName, reach)
 		let mut objOk = true
 		let obj = emit.Object(trimmed, true) catch {
 		case emit.NotEmitted:
@@ -173,19 +191,52 @@ func linkClosure(p load.Program, root string, externsText string, snap mut mir.P
 				}
 			}
 		} else {
+			let names = snapNames(*snap)
 			for ins in f.Code {
 				if ins.Op == mir.OExt && ins.S != "" {
 					refs = refs.Put(ins.S, true)
 				}
+				let ck = reachCallee(ins, names)
+				if ck != "" && emittedByName.Get(ck) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
+					refs = refs.Put(missingSymbol(reach, ck), true)
+				}
 			}
 		}
 	}
-	let undefs = resolveClosureSymbols(startObj, refs, entryEmitted, rtObjs)
+	let mut undefs = []UndefSymbol{}
+	for u in resolveClosureSymbols(startObj, refs, entryEmitted, rtObjs) {
+		undefs = undefs.Append(UndefSymbol{..u, Lane: lookupOr(missingLane, u.Symbol, u.Lane)})
+	}
 	LinkSummary{
 		Checked:   true,
 		Links:     false,
-		Undefined: undefs,
+		Undefined: sortUndefs(undefs),
 		LinkError: if step1Err != "" { step1Err } else { probeErr },
+		Missing:   sortUndefs(missing),
+	}
+}
+
+// missingSymbol is the undefined symbol a link probe calls in place of the
+// callee key, which has no emitted body: "ergo_missing." and its name
+// (emit calls only "ergo_" symbols).
+func missingSymbol(reach ReachSummary, key string) string {
+	"ergo_missing." + lookupOr(reach.Names, key, key)
+}
+
+func snapNames(snap mir.Program) []string {
+	let mut out = []string{}
+	for f in snap.Funcs {
+		out = out.Append(f.Name)
+	}
+	out
+}
+
+func lookupOr(m Map[string, string], key string, otherwise string) string {
+	match m.Get(key) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		otherwise
 	}
 }
 
@@ -214,9 +265,19 @@ func checkLinkExecutable(objs [][]byte) string {
 
 // buildLinkProbe constructs a trimmed mir.Program for f with a synthetic
 // zero-arg unit main entry so emit.Object always emits f and its runtime
-// symbol references without entryMain rejecting f's signature.
-func buildLinkProbe(snap mut mir.Program, f mir.Func) mir.Program {
-	let base = buildTrimmedProbe(snap, f)
+// symbol references without entryMain rejecting f's signature. A callee
+// with no emitted body is stubbed by a call of its missing symbol.
+func buildLinkProbe(snap mut mir.Program, f mir.Func, emittedByName Map[string, mir.Func], reach ReachSummary) mir.Program {
+	let mut missing = Map[string, string]{}
+	for ins in f.Code {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < snap.Funcs.Len() {
+			let cname = snap.Funcs[ins.A].Name
+			if cname != "" && emittedByName.Get(cname) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
+				missing = missing.Put(cname, missingSymbol(reach, cname))
+			}
+		}
+	}
+	let base = buildTrimmedProbeWith(snap, f, missing)
 	let dummyMain = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
 		mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 	}, 0)

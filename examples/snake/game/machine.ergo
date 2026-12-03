@@ -1,3 +1,4 @@
+import bits
 import option
 import rand
 import machines
@@ -24,7 +25,7 @@ law StaysOnTheBoard(seed int) {
 // replay is the modes of a game of 300 signals drawn from Random seeded
 // with seed, on a board of 5 by 4 cells: the mode after each signal.
 func replay(seed int) []Mode {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let signals = signals(300)
 		Play(Title{Width: 5, Height: 4}, signals)
 	}
@@ -138,7 +139,7 @@ law NeverIntoTheNeck(seed int) {
 law OverIsFinal(seed int, score int) {
 	let w = World{Width: 5, Height: 4, Body: []Point{Point{X: 0, Y: 0}}, Heading: Left, Moved: Left, Food: Point{X: 4, Y: 3}, Score: score}
 	let over = Over{W: w, Why: Wall}
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		for s in []Signal{Begin, Tick, Turn{To: Up}, Pause} {
 			if Word(Step(over, s)) != "ignore" {
 				return false

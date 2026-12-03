@@ -825,10 +825,20 @@ func (g *gen) simple(c int) (stmt, bool) {
 		e := g.live(g.intExpr(2))
 		g.kind("narrow-wrap")
 		g.kind("conversion")
+		// A narrowing conversion of a value that does not fit is a
+		// defect (types.md, Conversions 5); the arithmetic on the narrow
+		// type still wraps. The uint16 one wraps by a mask, which always
+		// fits.
 		if g.r.IntN(2) == 0 {
-			return stmt{line("w0 = w0 + int8(" + e.text + ")"), func(m *model) { m.w += int8(e.val(m)) }}, true
+			return stmt{line("w0 = w0 + int8(" + e.text + ")"), func(m *model) {
+				v := e.val(m)
+				if v < math.MinInt8 || v > math.MaxInt8 {
+					panic(defect{"conversion does not fit int8"})
+				}
+				m.w += int8(v)
+			}}, true
 		}
-		return stmt{line("u0 = u0 * uint16(" + e.text + ") + 7"), func(m *model) { m.u = m.u*uint16(e.val(m)) + 7 }}, true
+		return stmt{line("u0 = u0 * uint16(" + e.text + " & 0xffff) + 7"), func(m *model) { m.u = m.u*uint16(e.val(m)) + 7 }}, true
 	case 3:
 		s, e := g.pick(sliceVars), g.intExpr(2)
 		if len(g.ranged) > 0 {

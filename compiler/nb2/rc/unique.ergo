@@ -1,0 +1,124 @@
+import compiler/nb2/mir
+
+// UniqueSites counts the OAppend and OSetIndex sites of f, a function the
+// counting pass has run on (its ODups present), whose program's functions
+// are funcs, and of them those whose receiver is unique by five facts,
+// one per way a receiver can be shared: every definition of it is fresh
+// (a new or updated slice, never a move, a read from a container or a
+// parameter), no ODup names it (it is never copied, around a loop or
+// before a later read), no OLocalRef pins it, no OSub, OExt or OClosure
+// takes it, and no call takes it at a mut slot. It changes no code: a
+// count of what static uniqueness could reach.
+func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
+	let nl = f.Locals.Len()
+	let mut shared = newBoolVec(nl)
+	let mut defined = newBoolVec(nl)
+	for p in 0..f.Params {
+		if p < nl {
+			shared[p] = true
+		}
+	}
+	for ins in f.Code {
+		let op = ins.Op
+		let d = insDef(ins)
+		if d >= 0 && d < nl {
+			defined[d] = true
+			if !freshDef(op) {
+				shared[d] = true
+			}
+		}
+		if (op == mir.ODup || op == mir.OLocalRef) && ins.A >= 0 && ins.A < nl {
+			shared[ins.A] = true
+		}
+		if op == mir.OSub || op == mir.OExt || op == mir.OClosure {
+			for u in insUses(ins) {
+				if u >= 0 && u < nl {
+					shared[u] = true
+				}
+			}
+		}
+		if op == mir.OCall {
+			let muts = calleeMuts(funcs, ins)
+			for i, x in ins.Xs {
+				if i < muts.Len() && muts[i] && x >= 0 && x < nl {
+					shared[x] = true
+				}
+			}
+		}
+	}
+	let mut sites = 0
+	let mut unique = 0
+	for ins in f.Code {
+		let r = receiverOf(ins)
+		if r == -2 {
+			continue
+		}
+		sites = sites + 1
+		if r >= 0 && r < nl && defined[r] && !shared[r] {
+			unique = unique + 1
+		}
+	}
+	(sites, unique)
+}
+
+// receiverOf is the slice an OAppend or OSetIndex updates, -2 for any
+// other op.
+func receiverOf(ins mir.Ins) int {
+	if ins.Op == mir.OAppend {
+		return ins.A
+	}
+	if ins.Op == mir.OSetIndex {
+		return if ins.C >= 0 { ins.C } else { ins.D }
+	}
+	-2
+}
+
+func freshDef(op uint8) bool {
+	op == mir.OSlice || op == mir.OSliceMake || op == mir.OSliceClone || op == mir.OSliceRepeat || op == mir.OSliceGrow || op == mir.OAppend || op == mir.OSetIndex
+}
+
+// uniqueCase is UniqueSites over a counted function that builds a slice
+// literal, appends to it extra+1 times and returns its length, with the
+// sharing case planted (0: none; 1: the slice is a parameter's copy; 2:
+// read after an append, so ODup'd; 3: pinned; 4: taken by OSub; 5: passed
+// at a mut slot).
+func uniqueCase(plant int, extra int) (int, int) {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0 n, 1 param slice, 2 s, 3 x, 4 len, 5 sub, 6 ref, 7 unit.
+	let locals = []int{mir.TInt, st, st, mir.TInt, mir.TInt, st, mir.RefOf(&t, st), mir.TUnit}
+	let mut code = []mir.Ins{rcIns(mir.OConst, 3, -1, -1, -1)}
+	code = code.Append(if plant == 1 { mkMove(2, 1) } else { mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{3}} })
+	if plant == 3 {
+		code = code.Append(rcIns(mir.OLocalRef, 6, 2, -1, -1))
+	}
+	if plant == 4 {
+		code = code.Append(rcIns(mir.OSub, 5, 2, 3, 3))
+	}
+	if plant == 5 {
+		code = code.Append(mir.Ins{..rcIns(mir.OCall, 7, 1, -1, -1), Xs: []int{2}})
+	}
+	for _ in 0..extra+1 {
+		code = code.Append(rcIns(mir.OAppend, (if plant == 2 { 5 } else { 2 }), 2, 3, -1))
+	}
+	code = code.Append(rcIns(mir.OLen, 4, 2, -1, -1)).Append(rcIns(mir.ORet, -1, 4, -1, -1))
+	let f = mir.Func{..mir.NewFunc("grow", 2, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false, false}}
+	let callee = mir.Func{..mir.NewFunc("touch", 1, []int{st}, mir.TUnit, []int{}, []mir.Ins{rcIns(mir.ORet, -1, -1, -1, -1)}, 0), MutArgs: []bool{true}}
+	let funcs = []mir.Func{f, callee}
+	UniqueSites(funcs, insertFunc(t, funcs, f))
+}
+
+// UniqueSitesNameTheFiveCases: a fresh slice appended to in place is
+// unique at every site; each of the five ways a receiver is shared (a
+// copied parameter, an ODup, a pin, a sub-slice, a mut slot) takes every
+// site out of the count, and no site is lost from the total.
+law UniqueSitesNameTheFiveCases(extra uint8) {
+	let k = int(extra % 8)
+	let (n0, u0) = uniqueCase(0, k)
+	let mut ok = n0 == k+1 && u0 == k+1
+	for plant in 1..6 {
+		let (n, u) = uniqueCase(plant, k)
+		ok = ok && n == k+1 && u == 0
+	}
+	ok
+}

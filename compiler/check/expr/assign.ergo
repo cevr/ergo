@@ -2014,11 +2014,57 @@ func conversionHopOrRefusal(s mut store.Store, k Pkg, t Typer, g dense.ID[store.
 }
 
 func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let u = unparenExpr(tree(k, t.file), fun)
+	if !isTypeExpr(s, k, t, u) {
+		return option.None
+	}
+	let ty = types.Resolve(s, envOf(*s, k, *t), u)
+	if isInvalidT(*s, ty) {
+		return option.None
+	}
+	option.Some{Value: ty}
+}
+
+// derivedImport is whether the import imp's type name is a derived type
+// (testing.Faulty[S](inner) builds a derived provider: no conversion).
+func derivedImport(s store.Store, k Pkg, imp int, name string) bool {
+	let paths = store.ImportPaths(s)
+	if imp >= paths.Len() {
+		return false
+	}
+	let di = depOf(k, paths[imp])
+	if di < 0 {
+		return false
+	}
+	for r in k.Deps[di].K.Recs {
+		if r.Name == name {
+			return r.Derived
+		}
+	}
+	false
+}
+
+// derivedLocal is whether the package's type name is a derived type
+// (Faulty[S](inner) in std/testing builds a derived provider).
+func derivedLocal(k Pkg, name string) bool {
+	for r in k.Recs {
+		if r.Name == name {
+			return r.Derived
+		}
+	}
+	false
+}
+
+// isTypeExpr is whether the expression u is a type: a type literal, a
+// basic or local type's name, an import's type (pkg.T), or one of those
+// indexed. An indexed head is asked whether it names a type, not resolved
+// bare: a generic type is no type without its arguments, so
+// seqs.Seq[int](f) and Seq[T](f) are conversions (checker ask 28).
+func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
-	let u = unparenExpr(tr, fun)
 	let kind = syntax.KindOf(tr, u)
-	let isTypExpr = if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType {
+	if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType {
 		true
 	} else if kind == syntax.KIdent {
 		let nm = types.NameText(p, u)
@@ -2049,24 +2095,19 @@ func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, se.Sel)) {
 		case bind.Imported as im:
 			let imp = int(im.Ref.Import) - 1
-			imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type
+			imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type && !derivedImport(*s, k, imp, k.Ifaces[imp].Decls[int(im.Ref.Decl)].Name)
 		case _:
-			false
+			// A name an alias directive re-exports binds to no
+			// declaration (core.Seq is the prelude's Seq): the type
+			// resolution names it.
+			types.NamesForeignType(*s, envOf(*s, k, *t), u)
 		}
 	} else if kind == syntax.KIndexExpr {
-		let ix = syntax.IndexExprOf(tr, u)
-		isSome(conversionTarget(s, k, t, ix.X))
+		let h = unparenExpr(tr, syntax.IndexExprOf(tr, u).X)
+		!(syntax.KindOf(tr, h) == syntax.KIdent && derivedLocal(k, types.NameText(p, h))) && isTypeExpr(s, k, t, h)
 	} else {
 		false
 	}
-	if !isTypExpr {
-		return option.None
-	}
-	let ty = types.Resolve(s, envOf(*s, k, *t), u)
-	if isInvalidT(*s, ty) {
-		return option.None
-	}
-	option.Some{Value: ty}
 }
 
 func basicOrdByName(name string) int {
@@ -2141,6 +2182,13 @@ func entryAt(t Typer, at dense.ID[store.PNode]) bool {
 func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], argGot option.Option[dense.ID[store.TKey]]) {
 	if hasInvalidT(*s, target, 0) {
 		return
+	}
+	match argGot {
+	case option.Some{Value: g0}:
+		if !hasInvalidT(*s, g0, 0) {
+			noteConversion(s, k, t, callNode, target, argNode, g0)
+		}
+	case option.None:
 	}
 	let p = k.Parsed[t.file]
 	let underW = underType(s, k, k.facts, target)

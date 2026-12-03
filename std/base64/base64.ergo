@@ -156,12 +156,12 @@ func decode(table [256]byte, s string) string fails Malformed {
 				break
 			}
 			let v = (uint64(d0) << 58) | (uint64(d1) << 52) | (uint64(d2) << 46) | (uint64(d3) << 40) | (uint64(d4) << 34) | (uint64(d5) << 28) | (uint64(d6) << 22) | (uint64(d7) << 16)
-			out[di] = byte(v >> 56)
-			out[di+1] = byte(v >> 48)
-			out[di+2] = byte(v >> 40)
-			out[di+3] = byte(v >> 32)
-			out[di+4] = byte(v >> 24)
-			out[di+5] = byte(v >> 16)
+			out[di] = byte(v >> 56 & 0xff)
+			out[di+1] = byte(v >> 48 & 0xff)
+			out[di+2] = byte(v >> 40 & 0xff)
+			out[di+3] = byte(v >> 32 & 0xff)
+			out[di+4] = byte(v >> 24 & 0xff)
+			out[di+5] = byte(v >> 16 & 0xff)
 			si = si + 8
 			di = di + 6
 		}
@@ -174,9 +174,9 @@ func decode(table [256]byte, s string) string fails Malformed {
 				break
 			}
 			let v = (int(d0) << 18) | (int(d1) << 12) | (int(d2) << 6) | int(d3)
-			out[di] = byte(v >> 16)
-			out[di+1] = byte(v >> 8)
-			out[di+2] = byte(v)
+			out[di] = byte(v >> 16 & 0xff)
+			out[di+1] = byte(v >> 8 & 0xff)
+			out[di+2] = byte(v & 0xff)
 			si = si + 4
 			di = di + 3
 		}
@@ -240,14 +240,14 @@ func decode(table [256]byte, s string) string fails Malformed {
 			break
 		}
 		let v = (q0 << 18) | (q1 << 12) | (q2 << 6) | q3
-		out[di] = byte(v >> 16)
+		out[di] = byte(v >> 16 & 0xff)
 		di = di + 1
 		if dlen >= 3 {
-			out[di] = byte(v >> 8)
+			out[di] = byte(v >> 8 & 0xff)
 			di = di + 1
 		}
 		if dlen == 4 {
-			out[di] = byte(v)
+			out[di] = byte(v & 0xff)
 			di = di + 1
 		}
 	}

@@ -2,6 +2,7 @@
 // knows (which file imports which, how, and how often it uses each name),
 // and the record version 3 items Project must give them.
 
+import bits
 import ergo.dev/tn1
 import rand
 import strings
@@ -40,7 +41,7 @@ func relative(from string, path string, ext string) string {
 // from files before it (an earlier package, or earlier in its own), so
 // the graph has no cycle and its depths have one answer.
 func genProject(seed int) []genFile {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let pkgs = 1 + rand.Random.IntN(dirs.Len())
 		let mut files = []genFile{}
 		let mut name = 0

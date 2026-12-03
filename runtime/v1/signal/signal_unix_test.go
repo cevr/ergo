@@ -1,6 +1,6 @@
 //go:build unix
 
-package v1
+package signal
 
 import (
 	"bufio"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/cevr/ergo/internal/testwait"
 	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 const signalVariable = "ERGO_RUNTIME_V1_SIGNAL"
@@ -33,8 +34,8 @@ func TestSignalHelper(t *testing.T) {
 	if mode == "" {
 		t.Skip("the child of TestSignalWatchTakesTheStop")
 	}
-	Main(func(root *rt.Task) error {
-		q := NewOpen[int](8)
+	v1.Main(func(root *rt.Task) error {
+		q := v1.NewOpen[int](8)
 		n := SignalWatch(q, []int{1, 2, 4, 5})
 		fmt.Println("ready")
 		code := q.Pop(root)
@@ -43,10 +44,10 @@ func TestSignalHelper(t *testing.T) {
 		SignalUnwatch(n)
 		if mode != "user" {
 			fmt.Println("unwatched")
-			_, err := New[int](0).Pop(root)
+			_, err := v1.New[int](0).Pop(root)
 			return err
 		}
-		q2 := NewOpen[int](8)
+		q2 := v1.NewOpen[int](8)
 		n2 := SignalWatch(q2, []int{4, 5})
 		fmt.Println("unwatched")
 		code2 := q2.Pop(root)

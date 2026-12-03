@@ -57,16 +57,6 @@ func uniqueInts(a []int, b []int) []int {
 	out
 }
 
-func edgeDrops(fromOut []bool, toIn []bool, nl int) []int {
-	let mut out = []int{}
-	for l in 0..nl {
-		if fromOut[l] && !toIn[l] {
-			out = out.Append(l)
-		}
-	}
-	out
-}
-
 // Insert inserts Perceus ODup and ODrop operations into every function of p.
 func Insert(p mir.Program) mir.Program {
 	let mut fs = []mir.Func{}
@@ -82,19 +72,76 @@ func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 }
 
 func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
+	let mut work = 0
+	insertFuncWork(t, funcs, f, &work)
+}
+
+// InsertFuncWork is f with its counts inserted, as Insert gives it in a
+// program whose functions are funcs, and the words the pass wrote into
+// its live sets: linear in f's instructions (law LiveSetWordsGrowLinearly).
+func InsertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func) (mir.Func, int) {
+	let mut work = 0
+	let out = insertFuncWork(t, funcs, f, &work)
+	(out, work)
+}
+
+// liveSetWords is the live-set words InsertFuncWork writes for a function
+// of m strings, all live across a branch and read on each arm, in both
+// forms (pre-SSA and SSA): about 3m instructions and m locals.
+func liveSetWords(m int) int {
+	let mut locals = []int{mir.TInt}
+	let mut code = []mir.Ins{}
+	for i in 1..m+1 {
+		locals = locals.Append(mir.TString)
+		code = code.Append(rcIns(mir.OStr, i, 0, -1, -1))
+	}
+	let cond = m + 1
+	let acc = m + 2
+	locals = locals.Append(mir.TBool).Append(mir.TString)
+	code = code.Append(rcIns(mir.OBin, cond, 0, 0, mir.BNe)).Append(rcIns(mir.OBranch, -1, cond, 0, 1)).Append(mkLabel(0)).Append(mkMove(acc, 1))
+	for i in 2..m+1 {
+		code = code.Append(rcIns(mir.OBin, acc, acc, i, mir.BAdd))
+	}
+	code = code.Append(rcIns(mir.ORet, -1, acc, -1, -1)).Append(mkLabel(1)).Append(mkMove(acc, m))
+	for i in 1..m {
+		code = code.Append(rcIns(mir.OBin, acc, i, acc, mir.BAdd))
+	}
+	code = code.Append(rcIns(mir.ORet, -1, acc, -1, -1))
+	let f = mir.Func{..mir.NewFunc("wide", 1, locals, mir.TString, []int{}, code, 2), MutArgs: []bool{false}}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{"s"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let ssa = mir.ProgramToSSA(p)
+	let (_, pre) = InsertFuncWork(p.Types, p.Funcs, f)
+	let (_, post) = InsertFuncWork(ssa.Types, ssa.Funcs, ssa.Funcs[0])
+	pre + post
+}
+
+// LiveSetWordsGrowLinearly: the words the counting pass writes into its
+// live sets grow with a function's size, not with its size times its
+// locals: doubling a function (instructions and locals alike) at most
+// doubles them, give or take a block's set.
+law LiveSetWordsGrowLinearly() {
+	let a = liveSetWords(64)
+	let b = liveSetWords(128)
+	let c = liveSetWords(256)
+	b <= 2*a+64 && c <= 2*b+64
+}
+
+// insertFuncWork walks each block's live set back once, logging the bits
+// each instruction flips, then forward, unflipping them: the set after
+// every instruction without a copy per instruction.
+func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.Func {
 	if f.Code.Len() == 0 {
 		return f
 	}
 	if f.SSA {
-		return insertFuncSSA(t, funcs, f)
+		return insertFuncSSA(t, funcs, f, work)
 	}
 	let g = buildCFG(f)
-	let lv = computeLiveness(t, f, g)
+	let lv = computeLiveness(t, f, g, work)
+	let w = lv.words
 	let nl = f.Locals.Len()
-	let mut counted = newBoolVec(nl)
-	for i in 0..nl {
-		counted[i] = isCounted(t, f, i)
-	}
+	let counted = countedLocals(t, f)
+	let mut cur = zeroWords(w, work)
 	let mut locals = slices.Clone(f.Locals)
 	let mut labels = f.Labels
 	let mut code = []mir.Ins{}
@@ -103,7 +150,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	// Drop unused counted parameters at function entry (before any entry label).
 	if g.blocks.Len() > 0 {
 		for p in 0..f.Params {
-			if p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {
+			if p < nl && counted[p] && !isMutParam(f, p) && !liveAt(lv.liveIn, 0, p) {
 				code = code.Append(mkDrop(p))
 			}
 		}
@@ -118,33 +165,29 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 		if blen <= 0 {
 			continue
 		}
-		let mut after = [][]bool{}
+		copyWords(&cur, 0, lv.liveOut, bi*w, w, work)
+		let mut flips = []int{}
+		let mut from = []int{}
+		let mut upto = []int{}
 		for _ in 0..blen {
-			after = after.Append([]bool{})
+			from = from.Append(0)
+			upto = upto.Append(0)
 		}
-		let mut cur = cloneBoolVec(lv.liveOut[bi])
 		let mut k = b.end - 1
 		for k >= b.start {
-			after[k-b.start] = cloneBoolVec(cur)
-			let ins = f.Code[k]
-			if !(b.failCall && k == b.end-1) {
-				let d = insDef(ins)
-				if d >= 0 && d < nl {
-					cur[d] = false
-				}
-			}
-			for u in insUsesIn(f, ins) {
-				if u >= 0 && u < nl && counted[u] {
-					cur[u] = true
-				}
-			}
+			from[k-b.start] = flips.Len()
+			walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, true, &flips, work)
+			upto[k-b.start] = flips.Len()
 			k = k - 1
 		}
 
 		for j in 0..blen {
 			let idx = b.start + j
 			let ins = f.Code[idx]
-			let liveAfter = after[j]
+			// cur becomes the set live after ins.
+			for x in from[j]..upto[j] {
+				flipLive(&cur, flips[x], work)
+			}
 			if ins.Op == mir.OLabel {
 				code = code.Append(ins)
 				continue
@@ -159,7 +202,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					let c = countInt(consumed, u)
 					let isB = containsInt(borrowed, u)
 					if c > 0 && !isB {
-						let need = c + (if liveAfter[u] { 1 } else { 0 })
+						let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 						for _ in 1..need {
 							code = code.Append(mkDup(u))
 						}
@@ -172,17 +215,17 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				let deadBorrows = []int{}
 				let mut deadMut = deadBorrows
 				for u in uniqueInts(borrowed, []int{}) {
-					if !liveAfter[u] {
+					if !liveAt(cur, 0, u) {
 						deadMut = deadMut.Append(u)
 					}
 				}
 				let mut tmp = -1
-				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAfter[ins.D] || containsInt(borrowed, ins.D)) {
+				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAt(cur, 0, ins.D) || containsInt(borrowed, ins.D)) {
 					tmp = locals.Len()
 					locals = locals.Append(locals[ins.D])
 				}
 				let mut tmpC = -1
-				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAfter[ins.C] || containsInt(borrowed, ins.C)) {
+				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAt(cur, 0, ins.C) || containsInt(borrowed, ins.C)) {
 					tmpC = locals.Len()
 					locals = locals.Append(locals[ins.C])
 				}
@@ -191,23 +234,21 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					failDrops = failDrops.Append(dl)
 				}
 				if b.failSucc >= 0 {
-					for l in 0..nl {
+					for l in liveBits(cur, 0, lv.liveIn, b.failSucc*w, true, if tmpC >= 0 { ins.C } else { -1 }, w) {
 						if l == ins.C && tmpC >= 0 {
 							if !containsInt(failDrops, ins.C) {
 								failDrops = failDrops.Append(ins.C)
 							}
-						} else if liveAfter[l] && !lv.liveIn[b.failSucc][l] {
+						} else {
 							failDrops = failDrops.Append(l)
 						}
 					}
-					if tmpC < 0 && ins.C >= 0 && ins.C < nl && counted[ins.C] && !lv.liveIn[b.failSucc][ins.C] {
+					if tmpC < 0 && ins.C >= 0 && ins.C < nl && counted[ins.C] && !liveAt(lv.liveIn, b.failSucc*w, ins.C) {
 						failDrops = failDrops.Append(ins.C)
 					}
 				} else {
-					for l in 0..nl {
-						if liveAfter[l] {
-							failDrops = failDrops.Append(l)
-						}
+					for l in liveBits(cur, 0, cur, 0, false, -1, w) {
+						failDrops = failDrops.Append(l)
 					}
 					if tmpC < 0 && ins.C >= 0 && ins.C < nl && counted[ins.C] {
 						failDrops = failDrops.Append(ins.C)
@@ -228,7 +269,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 						tb = tb.Append(mkDrop(dl))
 					}
 					if tmpC >= 0 {
-						if b.failSucc >= 0 && lv.liveIn[b.failSucc][ins.C] {
+						if b.failSucc >= 0 && liveAt(lv.liveIn, b.failSucc*w, ins.C) {
 							tb = tb.Append(mkMove(ins.C, tmpC))
 						} else {
 							tb = tb.Append(mkDrop(tmpC))
@@ -245,29 +286,27 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					code = code.Append(mkDrop(dl))
 				}
 				if b.normSucc >= 0 {
-					for l in 0..nl {
+					for l in liveBits(cur, 0, lv.liveIn, b.normSucc*w, true, if tmp >= 0 { ins.D } else { -1 }, w) {
 						if l == ins.D && tmp >= 0 {
 							if !containsInt(deadMut, ins.D) {
 								code = code.Append(mkDrop(ins.D))
 							}
-						} else if liveAfter[l] && !lv.liveIn[b.normSucc][l] {
+						} else {
 							code = code.Append(mkDrop(l))
 						}
 					}
 					if tmp >= 0 {
-						if lv.liveIn[b.normSucc][ins.D] {
+						if liveAt(lv.liveIn, b.normSucc*w, ins.D) {
 							code = code.Append(mkMove(ins.D, tmp))
 						} else {
 							code = code.Append(mkDrop(tmp))
 						}
-					} else if ins.D >= 0 && ins.D < nl && counted[ins.D] && !lv.liveIn[b.normSucc][ins.D] {
+					} else if ins.D >= 0 && ins.D < nl && counted[ins.D] && !liveAt(lv.liveIn, b.normSucc*w, ins.D) {
 						code = code.Append(mkDrop(ins.D))
 					}
 				} else {
-					for l in 0..nl {
-						if liveAfter[l] {
-							code = code.Append(mkDrop(l))
-						}
+					for l in liveBits(cur, 0, cur, 0, false, -1, w) {
+						code = code.Append(mkDrop(l))
 					}
 					if tmp >= 0 {
 						code = code.Append(mkDrop(tmp))
@@ -283,7 +322,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 				let mut thenLbl = ins.B
 				let mut elseLbl = ins.C
 				if ins.B >= 0 && ins.B < g.lblBlock.Len() && g.lblBlock[ins.B] >= 0 {
-					let td = edgeDrops(lv.liveOut[bi], lv.liveIn[g.lblBlock[ins.B]], nl)
+					let td = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.B]*w, true, -1, w)
 					if td.Len() > 0 {
 						let edgeLbl = labels
 						labels = labels + 1
@@ -297,7 +336,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 					}
 				}
 				if ins.C >= 0 && ins.C < g.lblBlock.Len() && g.lblBlock[ins.C] >= 0 {
-					let ed = edgeDrops(lv.liveOut[bi], lv.liveIn[g.lblBlock[ins.C]], nl)
+					let ed = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.C]*w, true, -1, w)
 					if ed.Len() > 0 {
 						let edgeLbl = labels
 						labels = labels + 1
@@ -317,7 +356,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			// Unconditional jump terminator.
 			if ins.Op == mir.OJump && idx == b.end-1 {
 				if ins.A >= 0 && ins.A < g.lblBlock.Len() && g.lblBlock[ins.A] >= 0 {
-					let jd = edgeDrops(lv.liveOut[bi], lv.liveIn[g.lblBlock[ins.A]], nl)
+					let jd = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.A]*w, true, -1, w)
 					for dl in jd {
 						code = code.Append(mkDrop(dl))
 					}
@@ -331,10 +370,6 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			let dCounted = d >= 0 && d < nl && counted[d]
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
 			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
-			let mut surviveAfter = cloneBoolVec(liveAfter)
-			if d >= 0 && d < nl {
-				surviveAfter[d] = false
-			}
 			let needTmp = dCounted && containsInt(borrowed, d)
 			let mut tmp = -1
 			let mut emitIns = ins
@@ -348,7 +383,7 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 			for u in distinct {
 				let c = countInt(consumed, u)
 				let isB = containsInt(borrowed, u)
-				let keep = surviveAfter[u]
+				let keep = u != d && liveAt(cur, 0, u)
 				if c > 0 && !isB {
 					let need = c + (if keep { 1 } else { 0 })
 					for _ in 1..need {
@@ -365,18 +400,18 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 
 			let distinctBorrow = uniqueInts(borrowed, []int{})
 			for u in distinctBorrow {
-				if !surviveAfter[u] {
+				if !(u != d && liveAt(cur, 0, u)) {
 					code = code.Append(mkDrop(u))
 				}
 			}
 
 			if needTmp {
-				if liveAfter[d] {
+				if liveAt(cur, 0, d) {
 					code = code.Append(mkMove(d, tmp))
 				} else {
 					code = code.Append(mkDrop(tmp))
 				}
-			} else if dCounted && !liveAfter[d] {
+			} else if dCounted && !liveAt(cur, 0, d) {
 				code = code.Append(mkDrop(d))
 			}
 		}
@@ -389,6 +424,15 @@ func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
 	}
 
 	mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+}
+
+// InsertKeepsByLayout: InsertFunc rebuilds a function from the one it is
+// given, in the plain form and in SSA, so a body shared by layout stays read up to layout
+// (mir.Func.ByLayout) for Verify after the counts go in.
+law InsertKeepsByLayout(by bool) {
+	let ret = mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let f = mir.Func{..mir.NewFunc("f", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{ret}, 0), MutArgs: []bool{false}, ByLayout: by}
+	InsertFunc(mir.NewTable(), f).ByLayout == by && InsertFunc(mir.NewTable(), mir.ToSSA(f)).ByLayout == by
 }
 
 // PerceusBalancesBranchLoopAndMap: rc.Insert balances ownership across a

@@ -594,7 +594,17 @@ func (b *irBuilder) conversion(x *syntax.CallExpr, c *check.Call, p irPos) ([]*i
 	if cv, ok := b.l.info.Values[x.Args[0]]; ok {
 		// A constant converted is a constant of the target type, as Go's
 		// checker folds int64(0) (the text view compiles the folded form).
+		if c.Bits {
+			cv = bitsConst(cv, c.Type)
+		}
 		return pre, b.constant(c.Type, cv, x, p), false
+	}
+	if !c.Bits && b.l.narrows(x.Args[0], c.Type) {
+		b.keepImport("var _ = " + b.l.rt() + ".Narrow[int, int]")
+		return pre, &irExpr{K: "pcall", Pos: p, T: runtimeImport, Name: "Narrow", V: b.goType(c.Type, x) + ", " + b.goType(b.l.info.Types[x.Args[0]], x.Args[0]), Args: []*irExpr{v,
+			{K: "const", Pos: p, T: "string", V: b.l.nodeText(x.Fun)},
+			{K: "const", Pos: p, T: "string", V: b.l.siteText(x)},
+		}}, false
 	}
 	return pre, &irExpr{K: "conv", Pos: p, T: b.goType(c.Type, x), X: v}, false
 }

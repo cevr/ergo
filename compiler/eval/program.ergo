@@ -70,8 +70,13 @@ let OpUnary = uint8(25)
 // OpBinary applies binary operator Aux with result type A to the top two stack values.
 let OpBinary = uint8(26)
 
-// OpConvert converts the top stack value to type A.
+// OpConvert converts the top stack value to type A. Aux convChecks marks
+// an integer conversion the checker left unproven: a value outside A is
+// a defect (types.md, Conversions 5).
 let OpConvert = uint8(27)
+
+// convChecks is OpConvert's Aux for a checked integer conversion.
+let convChecks = uint8(2)
 
 // OpToString converts the top stack value to a string via StringifyVal.
 let OpToString = uint8(28)

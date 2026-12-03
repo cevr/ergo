@@ -20,6 +20,7 @@
 // synthetic sensors for play and scene, the scene's manual clock, a
 // seeded generator for gen, and the collector's pacing for play.
 
+import bits
 import actor
 import github.com/cevr/ergo/examples/dashgui/feed
 import github.com/cevr/ergo/examples/dashgui/script
@@ -85,7 +86,7 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "dash-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seedFlag.Get(v)))) } {
 			io.Stdout.Print(script.Generate(n))
 		}
 	case "play":

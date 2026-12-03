@@ -118,7 +118,7 @@ func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
 // TestChildRead reads the syntax source only through a child process.
 func TestChildRead(t *testing.T) {
 	_ = os.Getenv("`+parityEpoch+`")
-	if output, err := exec.Command("grep", "-c", "Value int", "../sketch/syntax/probe.go").CombinedOutput(); err != nil {
+	if output, err := exec.Command("grep", "-c", "Value int", "../stage0/syntax/probe.go").CombinedOutput(); err != nil {
 		t.Fatalf("the child found no field Value: %v %s", err, output)
 	}
 }

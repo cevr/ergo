@@ -77,12 +77,16 @@ func (o *TypeName) BindsGoType() bool { return o != nil && o.goType }
 
 // Func is a package function, extern included.
 type Func struct {
-	Name     string
-	Pkg      *Package
-	Pos      syntax.Pos
-	Decl     *syntax.FuncDecl
-	Ptr      bool // a 196m function whose first parameter is *owner
-	Sig      *Signature
+	Name string
+	Pkg  *Package
+	Pos  syntax.Pos
+	Decl *syntax.FuncDecl
+	Ptr  bool // a 196m function whose first parameter is *owner
+	Sig  *Signature
+	// IntBits marks a "// ergo:builtin intbits" function whose signature
+	// is a same-width sign change: a call of it lowers to the unchecked
+	// conversion of its argument (types.md, Conversions 6).
+	IntBits  bool
 	file     *fileInfo
 	state    int // signature: 0 none, 1 resolving, 2 done
 	sigReady atomic.Bool
