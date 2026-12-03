@@ -46,8 +46,11 @@ atomic	Int64	type
 atomic	NewBool	library	POLL: the Ergo form (a record over go.New[atomic.Bool](), GBX1b) counts 1.44 to 4.38x this body (NP4f-8 receipt-1): each std function polls at entry (env.task.Check()), which keeps Go from inlining it, though its one call is a memory-only Go method that cannot wait
 atomic	NewInt64	library	POLL: the Ergo form (a record over go.New[atomic.Int64](), GBX1b) counts 1.44 to 4.38x this body (NP4f-8 receipt-1): each std function polls at entry (env.task.Check()), which keeps Go from inlining it, though its one call is a memory-only Go method that cannot wait
 base64	Malformed	type
-base64	decodeStd	library	GOERR-BOX: GBX3 landed, so base64.StdEncoding.DecodeString binds, but a failure crosses as Go's error in a go.Error box per failure, as Unquote's did at 1.18 to 1.32x (NP4f-5; not counted here, inferred from that shape)
-base64	decodeURL	library	GOERR-BOX: GBX3 landed, so base64.URLEncoding.DecodeString binds, but a failure crosses as Go's error in a go.Error box per failure, as Unquote's did at 1.18 to 1.32x (NP4f-5; not counted here, inferred from that shape)
+# the oracle twins go when the Go route goes (NB-7b)
+base64	goDecodeStd	oracle
+base64	goDecodeURL	oracle
+base64	goEncodeStd	oracle
+base64	goEncodeURL	oracle
 bits	Add64	library	I22-B22CLASS: math/bits.Add64 through import go (batch-22 extern, first class by I22; lane B confirms)
 bits	Div64	library	I22-B22CLASS: math/bits.Div64 through import go (batch-22 extern, first class by I22; lane B confirms)
 bits	Mul64	library	I22-B22CLASS: math/bits.Mul64 through import go (batch-22 extern, first class by I22; lane B confirms)

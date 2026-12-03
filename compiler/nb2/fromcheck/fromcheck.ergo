@@ -237,6 +237,82 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
+// ProgramOn lowers entry in root reusing pb's cached package typings, sides,
+// package lets, and extern rows (touched for NB2-FRONT-CORE).
+func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	let savedFollow = pb.follow
+	let savedLazy = pb.lazy
+	pb.follow = true
+	pb.lazy = true
+	pb.tab = mir.NewTable()
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	let at = pkgIndex(pb, root) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let d = typedAt(pb, at) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let mut fi = -1
+	for i, f in d.K.Fns {
+		if nameText(d.K.Parsed[f.File], f.Name) == entry {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail refuse("no func \(entry) in \(root)")
+	}
+	let e = funcRef(pb, at, fi, []int{}) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	drain(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let inits = initFuncs(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	dropUncalled(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	pb.follow = savedFollow
+	pb.lazy = savedLazy
+	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+}
+
 // drain lowers the functions still to lower.
 func drain(pb mut Pb) fails Refused {
 	for pb.pending.Len() > 0 {

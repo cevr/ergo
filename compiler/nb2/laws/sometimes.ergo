@@ -103,10 +103,12 @@ func FormatSometimesFailure(label string, msg string) string {
 func JudgeProgramWithSometimes(prog mir.Program, sites []SometimesSite, cases [][]interp.V, steps int) (bool, string, []int) {
 	let mut tr = NewSometimesTracker(sites)
 	let mut ran = 0
+	let reuseInits = canReuseMachineInits(prog)
+	let mut m = interp.New(prog, steps)
+	let mut inited = false
 	for args in cases {
 		ran = ran + 1
-		let mut m = interp.New(prog, steps)
-		let r = interp.Run(&m, args)
+		let r = runInterpCase(&m, &inited, reuseInits, args, steps)
 		if isInterpDisagree(r) {
 			return (false, interpDisagreeWhy(r), tr.Hits)
 		}
