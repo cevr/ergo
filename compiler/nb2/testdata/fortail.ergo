@@ -4,7 +4,7 @@
 func firstSquareOver(k int) int {
 	let mut i = 0
 	for {
-		if i * i > k {
+		if i*i > k {
 			return i
 		}
 		i = i + 1
@@ -47,7 +47,7 @@ func Main(argc int) string {
 			if n == 1 {
 				return steps
 			}
-			n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+			n = if n%2 == 0 { n / 2 } else { 3*n + 1 }
 			steps = steps + 1
 		}
 	}

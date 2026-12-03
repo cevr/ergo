@@ -8,16 +8,16 @@ func Main(argc int) string {
 	let more = xs.Append(5)
 	let mut sum = 0
 	for x in xs {
-		sum = sum * 31 + x
+		sum = sum*31 + x
 	}
 	for x in sub {
-		sum = sum * 31 + x
+		sum = sum*31 + x
 	}
 	for x in grown {
-		sum = sum * 31 + x
+		sum = sum*31 + x
 	}
 	for x in more {
-		sum = sum * 31 + x
+		sum = sum*31 + x
 	}
 	"\(sum) \(xs.Len()) \(sub.Len()) \(grown.Len()) \(more.Len()) \(xs[1]) \(sub[0]) \(grown[2])"
 }
@@ -25,7 +25,7 @@ func Main(argc int) string {
 func MakeSliceInts(argc int) []int {
 	let mut xs = []int{}
 	for i in 0..6 {
-		xs = xs.Append(i * 10 + argc)
+		xs = xs.Append(i*10 + argc)
 	}
 	xs
 }
