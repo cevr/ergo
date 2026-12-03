@@ -173,3 +173,9 @@ exmut=compiler/nb2/testdata/exmut.ergo
 exrec=compiler/nb2/testdata/exrec.ergo
 sortedge=compiler/nb2/testdata/sortedge.ergo
 boxlong20k=compiler/nb2/testdata/boxlong20k.ergo
+# NB2-UNSIGNED-TEXT (the orchestrator's probes, 2026-12-03): a byte above 127 printed by interpolation
+byidx=compiler/nb2/testdata/byidx.ergo
+byappend=compiler/nb2/testdata/byappend.ergo
+byappbytes=compiler/nb2/testdata/byappbytes.ergo
+byconv=compiler/nb2/testdata/byconv.ergo
+sqbytes=compiler/nb2/testdata/sqbytes.ergo

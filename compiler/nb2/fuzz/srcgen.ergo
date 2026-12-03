@@ -1,10 +1,10 @@
 import strings
 
-// SrcGenKinds names the four source-level generator templates targeting
+// SrcGenKinds names the five source-level generator templates targeting
 // "two views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC),
 // and compiler/nb2/emit.
 func SrcGenKinds() []string {
-	[]string{"formut", "clomut", "failset", "aliasmut"}
+	[]string{"formut", "clomut", "failset", "aliasmut", "unsigned"}
 }
 
 // SrcGen renders a deterministic standalone .ergo program for kind and seed,
@@ -19,6 +19,9 @@ func SrcGen(kind string, seed int) string {
 	}
 	if kind == "failset" {
 		return srcGenFailSet(&r, seed)
+	}
+	if kind == "unsigned" {
+		return srcGenUnsigned(seed)
 	}
 	srcGenAliasMut(&r, seed)
 }
@@ -251,11 +254,183 @@ func srcGenAliasMut(r mut rng, seed int) string {
 		"}\n"
 }
 
-// SrcGenProducesDistinctValidTemplates verifies all four source-level templates
+// unsignedTy is an unsigned type of the "unsigned" template: its source
+// name, the suffix of the declarations made for it and its width in bits.
+type unsignedTy { name string, sfx string, bits int }
+
+func unsignedTys() []unsignedTy {
+	[]unsignedTy{
+		unsignedTy{name: "byte", sfx: "By", bits: 8},
+		unsignedTy{name: "uint8", sfx: "U8", bits: 8},
+		unsignedTy{name: "uint16", sfx: "U16", bits: 16},
+		unsignedTy{name: "uint32", sfx: "U32", bits: 32},
+		unsignedTy{name: "uint64", sfx: "U64", bits: 64},
+		unsignedTy{name: "uint", sfx: "U", bits: 64},
+	}
+}
+
+// unsignedSites names, in order, the places the "unsigned" template loads
+// its two values from before it operates on them.
+func unsignedSites() []string {
+	[]string{"lit", "local", "slice", "field", "tuple", "union", "map", "closure", "arg", "result"}
+}
+
+func unsignedMask(bits int) uint64 {
+	let all uint64 = 0xFFFFFFFFFFFFFFFF
+	if bits == 64 { all } else { (uint64(1) << uint64(bits)) - uint64(1) }
+}
+
+// unsignedValue is value kind k of a bits-wide unsigned type: the top bit
+// alone, zero, one, the maximum, the top bit over random low bits, or a
+// random value.
+func unsignedValue(r mut rng, bits int, k int) uint64 {
+	let m = unsignedMask(bits)
+	let top = uint64(1) << uint64(bits-1)
+	if k == 0 {
+		top
+	} else if k == 1 {
+		uint64(0)
+	} else if k == 2 {
+		uint64(1)
+	} else if k == 3 {
+		m
+	} else if k == 4 {
+		(nextU64(r) & m) | top
+	} else {
+		nextU64(r) & m
+	}
+}
+
+// unsignedPair is the values a and b the "unsigned" template gives type
+// number i on seed: seeds 0 to 35 give every type every pair of the six
+// value kinds.
+func unsignedPair(seed int, i int, bits int) (uint64, uint64) {
+	let mut r = newRng(seed*131 + i)
+	let a = unsignedValue(&r, bits, (seed+i)%6)
+	let b = unsignedValue(&r, bits, (seed/6+i)%6)
+	(a, b)
+}
+
+// unsignedOps is the source of a string literal interpolating x and y of
+// type t, and of every operation the template checks on them.
+func unsignedOps(t unsignedTy, x string, y string) string {
+	let mut s = "\\(@X) \\(@Y) \\(@X < @Y) \\(@X <= @Y) \\(@X > @Y) \\(@X >= @Y) \\(@X + @Y) \\(@X - @Y) \\(@X * @Y) \\(@X / (@Y | @T(1))) \\(@X % (@Y | @T(1))) \\(@X >> (@Y % @T(\(t.bits))))"
+	if t.bits < 64 {
+		s = s + " \\(int(@X)) \\(uint64(@X)) \\(@T(uint64(@X)))"
+		if t.bits <= 16 {
+			s = s + " \\(uint32(@X))"
+		}
+	} else if t.name == "uint64" {
+		s = s + " \\(uint(@X))"
+	} else {
+		s = s + " \\(uint64(@X))"
+	}
+	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "@X", x), "@Y", y), "@T", t.name) + "\""
+}
+
+// unsignedOpsWant is unsignedOps' text for the values a and b of type t,
+// computed on uint64 and cut to t's width: the Go route's answer.
+func unsignedOpsWant(t unsignedTy, a uint64, b uint64) string {
+	let m = unsignedMask(t.bits)
+	let d = b | uint64(1)
+	let mut s = "\(a) \(b) \(a < b) \(a <= b) \(a > b) \(a >= b) \((a+b)&m) \((a-b)&m) \((a*b)&m) \(a/d) \(a%d) \(a>>(b%uint64(t.bits)))"
+	if t.bits < 64 {
+		s = s + " \(int(a)) \(a) \(a)"
+		if t.bits <= 16 {
+			s = s + " \(a)"
+		}
+	} else {
+		s = s + " \(a)"
+	}
+	s
+}
+
+func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
+	let ops = func(x string, y string) string { unsignedOps(t, x, y) }
+	let src = "type Rec@S { f @T, g @T }\n" +
+		"type Un@S = No@S | Has@S{v @T}\n" +
+		"type No@S {}\n" +
+		"func id@S(x @T) @T { x }\n" +
+		"func arg@S(x @T, y @T) string { \(ops("x", "y")) }\n" +
+		"func group@S(argc int) string {\n" +
+		"\tlet a0 @T = \(a)\n" +
+		"\tlet b0 @T = \(b)\n" +
+		"\tlet a = a0 * @T(argc)\n" +
+		"\tlet b = b0 * @T(argc)\n" +
+		"\tlet mut out = \"@T\"\n" +
+		"\tout = out + \" | lit: \" + \(ops("a0", "b0"))\n" +
+		"\tout = out + \" | local: \" + \(ops("a", "b"))\n" +
+		"\tlet s = []@T{a, b}\n" +
+		"\tout = out + \" | slice: \" + \(ops("s[0]", "s[1]"))\n" +
+		"\tlet r = Rec@S{f: a, g: b}\n" +
+		"\tout = out + \" | field: \" + \(ops("r.f", "r.g"))\n" +
+		"\tlet tp = (a, b)\n" +
+		"\tlet (ta, tb) = tp\n" +
+		"\tout = out + \" | tuple: \" + \(ops("ta", "tb"))\n" +
+		"\tlet ua Un@S = Has@S{v: a}\n" +
+		"\tlet ub Un@S = Has@S{v: b}\n" +
+		"\tlet utext = match ua {\n" +
+		"\tcase Has@S as ha:\n" +
+		"\t\tmatch ub {\n" +
+		"\t\tcase Has@S as hb:\n" +
+		"\t\t\t\(ops("ha.v", "hb.v"))\n" +
+		"\t\tcase No@S:\n" +
+		"\t\t\t\"\"\n" +
+		"\t\t}\n" +
+		"\tcase No@S:\n" +
+		"\t\t\"\"\n" +
+		"\t}\n" +
+		"\tout = out + \" | union: \" + utext\n" +
+		"\tlet m = Map[@T, @T]{a: b}\n" +
+		"\tlet mut mtext = \"\"\n" +
+		"\tfor k, v in m {\n" +
+		"\t\tmtext = \(ops("k", "v"))\n" +
+		"\t}\n" +
+		"\tout = out + \" | map: \" + mtext\n" +
+		"\tlet cl = func() string { \(ops("a", "b")) }\n" +
+		"\tout = out + \" | closure: \" + cl()\n" +
+		"\tout = out + \" | arg: \" + arg@S(a, b)\n" +
+		"\tout = out + \" | result: \" + \(ops("id@S(a)", "id@S(b)"))\n" +
+		"\tout\n" +
+		"}\n"
+	strings.ReplaceAll(strings.ReplaceAll(src, "@S", t.sfx), "@T", t.name)
+}
+
+// srcGenUnsigned is the "unsigned" template: every unsigned type at the
+// value pair unsignedPair gives it, loaded from each of unsignedSites,
+// interpolated, compared, divided, shifted, widened, narrowed and wrapped.
+func srcGenUnsigned(seed int) string {
+	let mut decls = ""
+	let mut parts = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		decls = decls + unsignedGroup(t, a, b)
+		parts = parts.Append("group\(t.sfx)(argc)")
+	}
+	"// srcgen unsigned seed=\(seed)\n" + decls + "func Main(argc int) string {\n\t" + strings.Join(parts, " + \" || \" + ") + "\n}\n"
+}
+
+// UnsignedWant is the result Main of SrcGen("unsigned", seed) returns on
+// the Go route, from a reference model in uint64.
+func UnsignedWant(seed int) string {
+	let mut groups = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		let ops = unsignedOpsWant(t, a, b)
+		let mut g = t.name
+		for site in unsignedSites() {
+			g = g + " | \(site): " + ops
+		}
+		groups = groups.Append(g)
+	}
+	strings.Join(groups, " || ")
+}
+
+// SrcGenProducesDistinctValidTemplates verifies all five source-level templates
 // produce deterministic, non-empty Main(argc int) string programs across 50 seeds.
 law SrcGenProducesDistinctValidTemplates() {
 	let kinds = SrcGenKinds()
-	if kinds.Len() != 4 {
+	if kinds.Len() != 5 {
 		return false
 	}
 	for kind in kinds {
