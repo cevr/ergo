@@ -1,6 +1,6 @@
 #!/bin/sh
 # run.sh: the Linux verification runner (VERIFY-RUNNER). Lives at ~/.cache/ergo-verify/bin/run.sh on the
-# runner box; trigger.sh sends a fresh copy (with backlog.sh and steps.txt) on every call.
+# runner box; trigger.sh sends a fresh copy (with backlog.sh, steps.txt and void.txt) on every call.
 #
 #   sh run.sh enqueue <hash>               put the hash in the one queue slot (a newer hash replaces a queued
 #                                          one, never the running one) and start the runner unit; returns at once
@@ -8,16 +8,24 @@
 #                                          with nothing queued, runs one backlog item (backlog.sh) and looks again
 #   sh run.sh run <hash> [STEPS] [NAME]    run one hash now, in the foreground: results in out/NAME (default the hash)
 #
-# A run: fetch origin in the clone, a fresh shared clone of it at the hash under src/, bin/ergo built by the
-# build-ergo step, then every step of STEPS (default: the hash's scripts/verify-runner/steps.txt, else bin/steps.txt)
-# in its own systemd scope with the step's memory bound and timeout, tracked files restored before each.
-# out/NAME holds steps.txt ("EXIT SECONDSs NAME COMMAND" per step), load.txt, host.txt, logs/NN-NAME.log,
-# fails.txt (every "--- FAIL", "panic:" and "FAILED" line of each red step's log) and, only once every step
-# has ended, summary.txt ("steps N green G red R"). A run its runner did not outlive holds "cut" instead, is requeued,
-# and its folder is kept as out/<hash>.cut-<time> when the rerun starts. A STOP file in ~/.cache/ergo-verify stops the loop between runs.
+# Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
+# shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
+# the hash's scripts/verify-runner/steps.txt, else bin/steps.txt) in its own systemd scope with the step's memory
+# bound and timeout, tracked files restored before each. A step line "@tests PKG TIMEOUT MEMORY" becomes one step per
+# test of PKG ("PKG:TestName"), run from the test binary SCRATCH/tests/<pkg>.test that an earlier step builds.
+#
+# out/NAME: steps.txt ("STATUS SECONDSs NAME COMMAND"; STATUS the exit code, or "void" for a step a void.txt
+# row names at a hash that lacks the row's fix), counts.txt ("NAME exit E fail F panic P", F and P counted
+# from the step's own log: lines starting "--- FAIL" and "panic:"), load.txt, host.txt, logs/NN-NAME.log,
+# fails.txt (every "--- FAIL", "panic:" and "FAILED" line of each red step's log), void.txt (the void steps
+# and why) and, only once every step has ended, summary.txt ("steps N green G red R void V").
+# A run its runner did not outlive holds "cut" (written by the signal trap, or by the next enqueue or loop
+# after a power loss) and never a summary; the hash is requeued and the rerun keeps it as out/NAME.cut-<time>.
+# A STOP file in ~/.cache/ergo-verify stops the loop between runs.
 set -u
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
-REPO=${ERGO_VERIFY_REPO:-$HOME/Developer/personal/ergo}
+ORIGIN=${ERGO_VERIFY_ORIGIN:-https://github.com/cevr/ergo.git}
+M="$V/mirror.git"
 UNIT=ergo-verify-runner
 Q="$V/queue"; RUNNING="$V/running"; RL="$V/runner.lock"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -33,22 +41,44 @@ goenv() {
 	export PATH="/usr/local/go/bin:$HOME/go/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 }
 
-# step NN NAME TIMEOUT MEMORY COMMAND: one bounded step; appends to steps.txt, load.txt and fails.txt.
+# voidwhy NAME: the reason a void.txt row gives for NAME at $H, when $H lacks the row's fix ("none": no fix yet).
+voidwhy() {
+	[ -f "$VOIDS" ] || return 1
+	while IFS= read -r v; do
+		case "$v" in '' | '#'*) continue ;; esac
+		pat=${v%% *}; rest=${v#* }; fix=${rest%% *}; why=${rest#* }
+		case "$1" in $pat) ;; *) continue ;; esac
+		if [ "$fix" != none ] && git -C "$SRC" merge-base --is-ancestor "$fix" "$H" 2>/dev/null; then continue; fi
+		echo "$why (fix: $fix)"; return 0
+	done < "$VOIDS"
+	return 1
+}
+
+# step NN NAME TIMEOUT MEMORY COMMAND [DIR]: one bounded step in the scope ergo-verify-step-NN.
 step() {
-	n=$1 name=$2 tmo=$3 mem=$4 cmd=$5
-	log="$O/logs/$n-$name.log"; s=$(date +%s)
+	n=$1 name=$2 tmo=$3 mem=$4 cmd=$5 dir=${6:-$SRC}
+	slug=$(echo "$name" | tr -c 'A-Za-z0-9._-\n' '_')
+	log="$O/logs/$n-$slug.log"; s=$(date +%s)
 	echo "$(stamp) $name: $cmd" > "$log"
 	git -C "$SRC" checkout -q -f --detach "$H" >> "$log" 2>&1
-	(cd "$SRC" && SCRATCH="$SCR" HASH="$H" systemd-run --user --scope -q -p MemoryMax="$mem" -p MemorySwapMax=0 -- \
-		nice -n "${ERGO_VERIFY_NICE:-10}" timeout -k 30 "$tmo" sh -c "$cmd") < /dev/null >> "$log" 2>&1
+	STEP="ergo-verify-step-$$-$n"
+	(cd "$dir" && SCRATCH="$SCR" HASH="$H" exec systemd-run --user --scope -q --unit="$STEP" -p MemoryMax="$mem" -p MemorySwapMax=0 -- \
+		nice -n "${ERGO_VERIFY_NICE:-10}" timeout -k 30 "$tmo" sh -c "$cmd") < /dev/null >> "$log" 2>&1 &
+	# wait returns at once on a trapped signal, so a stopped runner cuts the run here.
+	wait $!
 	rc=$?
+	STEP=
 	e=$(( $(date +%s) - s ))
 	[ $rc -eq 124 ] && echo "run.sh: timeout $tmo s passed" >> "$log"
-	echo "$rc ${e}s $name $cmd" >> "$O/steps.txt"
+	f=$(tail -n +2 "$log" | grep -c '^--- FAIL'); p=$(tail -n +2 "$log" | grep -c '^panic:')
+	echo "$name exit $rc fail $f panic $p" >> "$O/counts.txt"
+	st=$rc
+	if why=$(voidwhy "$name"); then st=void; echo "$name void: $why" >> "$O/void.txt"; fi
+	echo "$st ${e}s $name $cmd" >> "$O/steps.txt"
 	echo "$name $(cut -d' ' -f1-3 /proc/loadavg)" >> "$O/load.txt"
-	if [ $rc -ne 0 ]; then
+	if [ $rc -ne 0 ] && [ "$st" != void ]; then
 		{
-			echo "--- $name (exit $rc, ${e}s) log logs/$n-$name.log"
+			echo "--- $name (exit $rc, ${e}s, fail $f panic $p) log logs/$n-$slug.log"
 			# The log's first line is the step's own command: not a finding.
 			if tail -n +2 "$log" | grep -Eq -- '--- FAIL|panic:|FAILED'; then
 				tail -n +2 "$log" | grep -E -- '--- FAIL|panic:|FAILED' | cut -c1-400
@@ -67,54 +97,83 @@ record() {
 	return "$2"
 }
 
+# cut WHY: the signal trap; the run ends without a summary, the step's scope is stopped, the hash requeued.
+cut() {
+	[ -n "${STEP:-}" ] && systemctl --user stop "$STEP.scope" 2>/dev/null
+	echo "cut: $1 at $(stamp); steps ended: $(grep -c . "$O/steps.txt" 2>/dev/null)" > "$O/cut"
+	echo "$(stamp) cut $H: $1" >> "$V/runner.out"
+	if [ "$NAME" = "$H" ] && [ ! -f "$Q" ]; then printf '%s\n' "$H" > "$Q.$$" && mv -f "$Q.$$" "$Q"; fi
+	rm -f "$RUNNING"; rm -rf "$RL"
+	exit 143
+}
+
 run_hash() {
 	H=$1 STEPS=${2:-} NAME=${3:-$1}
-	O="$V/out/$NAME" SRC="$V/src/$NAME" SCR="$V/scratch/$NAME"
+	O="$V/out/$NAME" SRC="$V/src/$NAME" SCR="$V/scratch/$NAME" STEP=
 	goenv
-	# A cut run's folder stays, renamed, beside the rerun.
 	[ -f "$O/cut" ] && mv "$O" "$O.cut-$(date -u +%Y%m%dT%H%M%SZ)"
 	rm -rf "$O" "$SRC" "$SCR"
-	mkdir -p "$O/logs" "$SCR" "$V/src"
-	: > "$O/steps.txt"; : > "$O/fails.txt"; : > "$O/load.txt"
-	{ echo "head $H"; echo "start $(stamp)"; uname -srm; go version; echo "nproc $(nproc) GOMAXPROCS $GOMAXPROCS load $(cat /proc/loadavg)"; } > "$O/host.txt"
+	mkdir -p "$O/logs" "$SCR/tests" "$V/src"
+	: > "$O/steps.txt"; : > "$O/fails.txt"; : > "$O/load.txt"; : > "$O/counts.txt"
+	trap 'cut "signal TERM"' TERM; trap 'cut "signal INT"' INT; trap 'cut "signal HUP"' HUP
+	{ echo "head $H"; echo "start $(stamp)"; uname -srm; go version; gcc --version | head -1; ld --version | head -1
+	  echo "nproc $(nproc) GOMAXPROCS $GOMAXPROCS load $(cat /proc/loadavg)"; } > "$O/host.txt" 2>&1
 	s=$(date +%s)
-	{ git -C "$REPO" cat-file -e "$H^{commit}" 2>/dev/null || timeout 600 git -C "$REPO" fetch -q origin; } > "$O/logs/00-fetch.log" 2>&1
-	git -C "$REPO" cat-file -e "$H^{commit}" >> "$O/logs/00-fetch.log" 2>&1
+	{
+		[ -d "$M" ] || git clone -q --mirror "$ORIGIN" "$M"
+		git -C "$M" cat-file -e "$H^{commit}" 2>/dev/null || timeout 600 git -C "$M" fetch -q --prune origin
+		git -C "$M" cat-file -e "$H^{commit}"
+	} > "$O/logs/00-fetch.log" 2>&1
 	record fetch $? $(( $(date +%s) - s )) || { finish; return; }
 	s=$(date +%s)
-	{ git clone -q --shared --no-checkout "$REPO" "$SRC" && git -C "$SRC" checkout -q --detach "$H"; } > "$O/logs/00-checkout.log" 2>&1
+	{ git clone -q --shared --no-checkout "$M" "$SRC" && git -C "$SRC" checkout -q --detach "$H"; } > "$O/logs/00-checkout.log" 2>&1
 	record checkout $? $(( $(date +%s) - s )) || { finish; return; }
 	[ -n "$STEPS" ] || { STEPS="$SRC/scripts/verify-runner/steps.txt"; [ -f "$STEPS" ] || STEPS="$V/bin/steps.txt"; }
-	echo "steps $STEPS" >> "$O/host.txt"
+	VOIDS="$(dirname "$STEPS")/void.txt"; [ -f "$VOIDS" ] || VOIDS="$V/bin/void.txt"
+	echo "steps $STEPS voids $VOIDS" >> "$O/host.txt"
 	i=0
 	# The step list is read on fd 3, so a step never reads it.
 	while IFS= read -r line <&3; do
 		case "$line" in '' | '#'*) continue ;; esac
-		i=$(( i + 1 ))
 		set -f; set -- $line; set +f
+		if [ "$1" = @tests ]; then
+			pkg=$2 tmo=$3 mem=$4 bin="$SCR/tests/$(echo "$2" | tr -c 'A-Za-z0-9\n' '_').test"
+			if [ ! -x "$bin" ]; then
+				i=$(( i + 1 ))
+				step "$(printf %03d $i)" "$pkg:build" 1800 8G "go test -c -o '$bin' $pkg"
+			fi
+			for t in $(cd "$SRC/$pkg" && "$bin" -test.list '.*' 2>/dev/null | grep '^Test'); do
+				i=$(( i + 1 ))
+				step "$(printf %03d $i)" "$pkg:$t" "$tmo" "$mem" \
+					"ERGO_TEST_CLI=$SRC/bin/ergo ERGO_TEST_SELF_CLI=$SCR/ergo-self '$bin' -test.count=1 -test.timeout ${tmo}s -test.v -test.run '^$t\$'" "$SRC/$pkg"
+			done
+			continue
+		fi
+		i=$(( i + 1 ))
 		name=$1 tmo=$2 mem=$3
 		cmd=${line#"$1 $2 $3 "}
-		step "$(printf %02d $i)" "$name" "$tmo" "$mem" "$cmd"
+		step "$(printf %03d $i)" "$name" "$tmo" "$mem" "$cmd"
 	done 3< "$STEPS"
 	finish
 }
 
 finish() {
-	t=$(grep -c . "$O/steps.txt"); g=$(grep -c '^0 ' "$O/steps.txt")
+	trap - TERM INT HUP
+	t=$(grep -c . "$O/steps.txt"); g=$(grep -c '^0 ' "$O/steps.txt"); vd=$(grep -c '^void ' "$O/steps.txt")
 	echo "end $(stamp) load $(cat /proc/loadavg)" >> "$O/host.txt"
-	echo "steps $t green $g red $(( t - g ))" > "$O/summary.txt"
+	echo "steps $t green $g red $(( t - g - vd )) void $vd" > "$O/summary.txt"
 	stamp > "$O/done"
 	# Only the newest checkout stays (the backlog keeps its own).
 	for d in "$V"/src/* "$V"/scratch/*; do [ -d "$d" ] && [ "${d##*/}" != "$NAME" ] && rm -rf "$d"; done
 	return 0
 }
 
-# recover: a run whose runner is gone (a reboot, a kill) is marked cut, never green or red: out/<hash>/cut
-# names when it was found, and the hash goes back in the queue slot unless a newer one waits there.
+# recover: a run whose runner is gone without its trap (a power loss, a kill -9) is marked cut, never green or
+# red, and the hash goes back in the queue slot unless a newer one waits there.
 recover() {
 	h=$(cat "$RUNNING" 2>/dev/null) || return 0
 	alive "$(cat "$RL/pid" 2>/dev/null)" && return 0
-	[ -f "$V/out/$h/summary.txt" ] || {
+	[ -f "$V/out/$h/summary.txt" ] || [ -f "$V/out/$h/cut" ] || {
 		echo "cut: the runner ended before the run did (found $(stamp)); steps ended: $(grep -c . "$V/out/$h/steps.txt" 2>/dev/null)" > "$V/out/$h/cut"
 		echo "$(stamp) cut $h: requeued" >> "$V/runner.out"
 		[ -f "$Q" ] || { printf '%s\n' "$h" > "$Q.$$" && mv -f "$Q.$$" "$Q"; }
@@ -143,7 +202,13 @@ loop() {
 			continue
 		fi
 		[ -f "$V/last-verified" ] || break
-		sh "$V/bin/backlog.sh" next "$(cat "$V/last-verified")" || break
+		# A stopped runner stops the backlog item's scope too; the item stays first in the list.
+		trap 'systemctl --user stop ergo-verify-backlog.scope 2>/dev/null; rm -rf "$RL"; exit 143' TERM INT HUP
+		sh "$V/bin/backlog.sh" next "$(cat "$V/last-verified")" &
+		wait $!
+		brc=$?
+		trap - TERM INT HUP
+		[ $brc -eq 0 ] || break
 	done
 	rm -rf "$RL"
 }
@@ -160,7 +225,7 @@ enqueue() {
 		echo "hel: queued $h (running: $(cat "$RUNNING" 2>/dev/null || echo backlog))"
 	else
 		systemctl --user reset-failed "$UNIT" 2>/dev/null
-		systemd-run --user -q --unit="$UNIT" --collect -p StandardOutput="append:$V/runner.out" \
+		systemd-run --user -q --unit="$UNIT" --collect -p KillMode=mixed -p StandardOutput="append:$V/runner.out" \
 			-p StandardError="append:$V/runner.out" sh "$V/bin/run.sh" loop && echo "hel: started $h (unit $UNIT)"
 	fi
 }

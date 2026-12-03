@@ -8,12 +8,12 @@
 #                               of the current list is done (the loop then stops until the next landing).
 #   sh backlog.sh init <hash>   (re)fill the list at <hash>.
 #
-# Items run in backlog/src, a shared clone at the list's hash with bin/ergo built. Each item's log is
+# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo built. Each item's log is
 # out/backlog/<hash>/logs/<item>.log; results.txt gets "EXIT SECONDSs ITEM: RESULT", where RESULT is the
 # mutants tool's judged, killed and survived lines (or the log's last line); done.txt lists finished items.
 set -u
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
-REPO=${ERGO_VERIFY_REPO:-$HOME/Developer/personal/ergo}
+M="$V/mirror.git"
 B="$V/backlog"; ITEMS="$B/items.txt"; SRC="$B/src"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -30,7 +30,7 @@ goenv() {
 checkout() {
 	[ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" = "$1" ] && [ -x "$SRC/bin/ergo" ] && return 0
 	rm -rf "$SRC"
-	git clone -q --shared --no-checkout "$REPO" "$SRC" && git -C "$SRC" checkout -q --detach "$1" \
+	git clone -q --shared --no-checkout "$M" "$SRC" && git -C "$SRC" checkout -q --detach "$1" \
 		&& (cd "$SRC" && nice -n 19 go build -o bin/ergo ./cmd/ergo)
 }
 
@@ -68,7 +68,7 @@ next() {
 	git -C "$SRC" checkout -q -f --detach "$h"
 	echo "$(stamp) $item: $cmd" >> "$log"
 	s=$(date +%s)
-	(cd "$SRC" && systemd-run --user --scope -q -p MemoryMax=32G -p MemorySwapMax=0 -- \
+	(cd "$SRC" && systemd-run --user --scope -q --unit=ergo-verify-backlog -p MemoryMax=32G -p MemorySwapMax=0 -- \
 		nice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c "$cmd") < /dev/null >> "$log" 2>&1
 	rc=$?
 	e=$(( $(date +%s) - s ))
