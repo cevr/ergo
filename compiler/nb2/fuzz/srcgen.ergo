@@ -325,6 +325,7 @@ func unsignedOps(t unsignedTy, x string, y string) string {
 	} else {
 		s = s + " \\(uint64(@X))"
 	}
+	s = s + " \\(@T(float64(@X / @T(2) + @X / @T(4) + @X / @T(8)))) \\(float64(@X) < float64(@Y)) \\(uint64(float64(@X) / 2.0))"
 	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "@X", x), "@Y", y), "@T", t.name) + "\""
 }
 
@@ -342,7 +343,8 @@ func unsignedOpsWant(t unsignedTy, a uint64, b uint64) string {
 	} else {
 		s = s + " \(a)"
 	}
-	s
+	let v = a/uint64(2) + a/uint64(4) + a/uint64(8)
+	s + " \(uint64(float64(v))) \(float64(a) < float64(b)) \(uint64(float64(a) / 2.0))"
 }
 
 func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
@@ -398,7 +400,8 @@ func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
 
 // srcGenUnsigned is the "unsigned" template: every unsigned type at the
 // value pair unsignedPair gives it, loaded from each of unsignedSites,
-// interpolated, compared, divided, shifted, widened, narrowed and wrapped.
+// interpolated, compared, divided, shifted, widened, narrowed, wrapped
+// and converted to float64 and back.
 func srcGenUnsigned(seed int) string {
 	let mut decls = ""
 	let mut parts = []string{}

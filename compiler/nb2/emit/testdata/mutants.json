@@ -1538,6 +1538,18 @@
       "killers": [
         "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
       ]
+    },
+    {
+      "name": "emit-uint64-to-float-signed",
+      "origin": "wf10 NB2-UNSIGNED-TEXT r1 follow-up",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatConv",
+      "from": "\t\tif ft.Kind == mir.KUint && ft.Size == 8 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A uint64 (or uint) converts to float as unsigned: the signed convert instruction makes a value above MaxInt64 negative.",
+      "killers": [
+        "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
+      ]
     }
   ]
 }
