@@ -2048,6 +2048,9 @@ func irHeadBodyAgrees(tree any, slots int, sigs map[string]irHeadSig) string {
 
 // irHeadTypeResolves says the Go type text t is built in, declared by the
 // head (named), or qualified by one of its imports, element by element.
+// irHeadQualified is a path-qualified type name in a head's type text.
+var irHeadQualified = regexp.MustCompile(`[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)+\.[A-Za-z_][A-Za-z0-9_]*`)
+
 func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 	for {
 		switch {
@@ -2058,6 +2061,17 @@ func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 		case strings.HasPrefix(t, "..."):
 			t = t[3:] // a variadic parameter, ...T
 		default:
+			if strings.ContainsAny(t, "{}() ,") {
+				// A composite type (a func or an instance of several
+				// arguments): each path-qualified name in it resolves by
+				// its path (func(*a/b.Env, a/b.T) (struct{}, error)).
+				for _, q := range irHeadQualified.FindAllString(t, -1) {
+					if !imports[q[:strings.LastIndex(q, ".")]] {
+						return false
+					}
+				}
+				return true
+			}
 			if head, _, _ := strings.Cut(t, "["); strings.Contains(head, "/") {
 				pkg := head[:max(strings.LastIndex(head, "."), 0)]
 				return imports[pkg]
