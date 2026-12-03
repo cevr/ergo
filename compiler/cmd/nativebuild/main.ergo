@@ -1154,6 +1154,26 @@ func seedMemStd(mem fstest.Memory) {
 	}
 }
 
+// NativebuildLowersAReachedDep: a package below the main package's
+// imports (main imports b, b's Make returns an a.A) lowers: the lowering
+// reads that dep's syntax, which load.TypeAt hands over Reached, without
+// it (index out of range in depTypeDeclSpec before wholeDeps).
+test NativebuildLowersAReachedDep {
+	let sample = nativeobj.SampleDep()
+	let stockStub = nativeobj.ExportInfo{Version: 0, Path: "", Digest: "", Objs: []nativeobj.ExpObj{}, Fingerprint: sample.Fingerprint, HasInit: true}
+	let mem = fstest.NewMemory()
+	seedMemStd(mem)
+	let specs = []pkgSpec{
+		pkgSpec{Path: "ergo.local/nbx/a", Files: []string{"nbx/a/a.ergo"}, Sources: []string{"type A { N int }\n\nfunc Twice(x A) int { x.N * 2 }\n"}},
+		pkgSpec{Path: "ergo.local/nbx/b", Files: []string{"nbx/b/b.ergo"}, Sources: []string{"import ergo.local/nbx/a\n\nfunc Make(n int) a.A { a.A{N: n} }\n\nfunc Read(x a.A) int { a.Twice(x) }\n"}},
+		pkgSpec{Path: "main", Files: []string{"nbx/main/main.ergo"}, Sources: []string{"import ergo.local/nbx/b\nimport io\nimport os\n\nfunc main() needs os.Ambient {\n\tlet x = b.Make(20)\n\twith context { io.Stdout: io.NewHost() } {\n\t\tio.Stdout.Println(\"\\(x.N + b.Read(x))\")\n\t}\n}\n"}},
+	}
+	let (pkgs, _) = with context { fs.Files: mem } {
+		try CompileExecProgramWithExports(specs, 2, "/std", stockStub, stockStub, nativeobj.SampleHeader)
+	}
+	assert pkgs.Len() == 3
+}
+
 // NativebuildBuildsExec verifies multi-package standalone executable archives
 // (runtime wrapper + dependencies + main) compile through EIR v1 and verify.
 test NativebuildBuildsExec {
