@@ -59,12 +59,17 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 	refuse("capability: a type of kind \(k)")
 }
 
+// capOp is an operation of a capability: its name, its signature, and
+// the package whose pool holds the signature (an included or aliased
+// type's operation is in its own package's pool, not the capability's).
+type capOp { Name string, T dense.ID[store.TKey], at int }
+
 // capOps is the operations of the capability c: each one's name and
-// signature (in the pool of c's package); none for an authority (a type
-// of no fields).
-func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
+// signature with its package; none for an authority (a type of no
+// fields).
+func capOps(pb mut Pb, c capRef) []capOp fails Refused {
 	if c.name == "" {
-		return []expr.Field{}
+		return []capOp{}
 	}
 	match pb.opsOf.Get(c.key) {
 	case option.Some as o:
@@ -78,7 +83,7 @@ func capOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 
 // declaredOps is capOps read from the declaration of c: its own
 // operations, then each included type's not already named.
-func declaredOps(pb mut Pb, c capRef) []expr.Field fails Refused {
+func declaredOps(pb mut Pb, c capRef) []capOp fails Refused {
 	let d = try typedAt(pb, c.at)
 	for r in d.K.Recs {
 		if r.Name == c.name {
@@ -88,7 +93,10 @@ func declaredOps(pb mut Pb, c capRef) []expr.Field fails Refused {
 			if !r.Op && r.Fields.Len() > 0 {
 				return refuse("capability: \(c.key) is a record of fields, no operation type")
 			}
-			let mut out = r.Fields
+			let mut out = []capOp{}
+			for f in r.Fields {
+				out = out.Append(capOp{Name: f.Name, T: f.T, at: c.at})
+			}
 			for inc in try includes(pb, c) {
 				for f in try capOps(pb, inc) {
 					if !hasOp(out, f.Name) {
@@ -123,7 +131,7 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 		return spoil(pb, i, r)
 	}
 	for op in ops {
-		let ft = opType(pb, c.at, op.T) catch {
+		let ft = opType(pb, op.at, op.T) catch {
 		case Refused as r:
 			return spoil(pb, i, r)
 		}
@@ -358,7 +366,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
-	try callSig(pb, fb, n, l, op, c.at, ops[k].T, []int{}, argNodes)
+	try callSig(pb, fb, n, l, op, ops[k].at, ops[k].T, []int{}, argNodes)
 }
 
 // capCallOf is the capability type the checker charged the call n to.
@@ -469,6 +477,17 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 			if syntax.Len(e.Keys) > 0 {
 				return refuse("with: a context literal's entry of several keys")
 			}
+			if !hasConv(fb, v) {
+				// A capability value itself (with context { Writes:
+				// writes }): no conversion, it is bound as it is.
+				let c = try lowerExpr(pb, fb, v, -1)
+				let ct = pb.tab.Types[fb.locals[c]]
+				if ct.Kind != mir.KCap || !strings.HasPrefix(ct.Key, "cap:") {
+					return refuse("with: no conversion recorded at the provider (checker)")
+				}
+				add = add.Put(ct.Key[4:ct.Key.Len()], c)
+				continue
+			}
 			[]dense.ID[store.TKey]{(try convAt(fb, v)).To}
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
@@ -521,6 +540,13 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
+		let md = try typedAt(pb, at)
+		if store.KindOfType(md.S, store.OperandsOf(md.S, md.K.Fns[fi].Sig)[0]) == store.KPointer {
+			// The provider moves into a cell its operations write
+			// (types.md, Interface assignability 6): a copy in the
+			// interface value would drop their writes.
+			return refuse("interface: a provider whose operation \(op.Name) takes it by pointer (a cell)")
+		}
 		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
@@ -612,7 +638,7 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 			for i in 0..syntax.Len(ce.Args) {
 				argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 			}
-			return try callSig(pb, fb, n, f, op, c.at, o.T, []int{}, argNodes)
+			return try callSig(pb, fb, n, f, op, o.at, o.T, []int{}, argNodes)
 		}
 	}
 	refuse("interface: \(c.key) has no operation \(op)")
@@ -794,7 +820,7 @@ func importPath(p syntax.Parsed, name string) string {
 }
 
 // hasOp is whether fs has an operation named name.
-func hasOp(fs []expr.Field, name string) bool {
+func hasOp(fs []capOp, name string) bool {
 	for f in fs {
 		if f.Name == name {
 			return true
@@ -856,4 +882,16 @@ func aliasOf(d load.Typed, name string) string {
 		}
 	}
 	""
+}
+
+// hasConv is whether the checker recorded an operations conversion at
+// the value v.
+func hasConv(fb mut Fb, v dense.ID[syntax.Node]) bool {
+	let at = pnode(fb, v)
+	for c in fb.d.T.Convs {
+		if c.At == at {
+			return true
+		}
+	}
+	false
 }

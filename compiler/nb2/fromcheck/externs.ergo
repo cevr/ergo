@@ -425,7 +425,7 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 	}
 	let x = try typeIn(pb, pkg, ops[0], targs)
 	let k = pb.tab.Types[x].Kind
-	if k != mir.KSlice && k != mir.KString {
+	if k != mir.KSlice && k != mir.KString && k != mir.KMap {
 		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
