@@ -194,7 +194,8 @@ func emitSliceLit[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	let bytes = if stride == 0 { 1 } else { n * stride }
 	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: bytes}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
 	emitOomCheck(c, e, c.regs.rets[0])
-	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let reg = c.regs.rets[0]
+	storeFrom(*c, e, ins.D, 0, reg, 8)
 	let t = scratch(*c, 0)
 	e.MoveImm(t, uint64(n))
 	storeFrom(*c, e, ins.D, 8, t, 8)
@@ -353,7 +354,8 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	if at.Kind == mir.KString {
 		e.Arith(objfmt.ArithAdd, ptr, idx)
 		e.Load(t, ptr, 0, 1, false)
-		storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+		let size = typeOf(*c, ins.D).Size
+		storeFrom(*c, e, ins.D, 0, t, size)
 		return
 	}
 	let et = c.P.Types.Types[at.Elem]
@@ -834,7 +836,8 @@ func emitSliceMake[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotE
 	e.MoveImm(c.regs.args[2], uint64(0))
 	e.Call(rtSym(c, "ergo_rc_alloc"))
 	emitOomCheck(c, e, c.regs.rets[0])
-	storeFrom(*c, e, ins.D, 0, c.regs.rets[0], 8)
+	let reg = c.regs.rets[0]
+	storeFrom(*c, e, ins.D, 0, reg, 8)
 	e.MoveImm(t, uint64(0))
 	storeFrom(*c, e, ins.D, 8, t, 8)
 	loadTo(*c, e, t, ins.A, 0, 8, true)
@@ -1047,7 +1050,8 @@ func emitSliceGrow[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	defect(c, e, "panic: strings.Builder.Grow: negative count")
 	e.Place(ok)
 	if ins.D != ins.A {
-		copyBytes(*c, e, ins.D, ins.A, typeOf(*c, ins.D).Size)
+		let size = typeOf(*c, ins.D).Size
+		copyBytes(*c, e, ins.D, ins.A, size)
 	}
 }
 
@@ -1129,7 +1133,8 @@ func emitMapGet[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 	let done = e.Label()
 	e.CompareImm(c.regs.rets[0], 0)
 	e.JumpIf(objfmt.CondEq, missing)
-	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	let reg = c.regs.rets[0]
+	emitCopyFromPtr(*c, e, ins.D, reg, dt.Size)
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, at.Value, 0)
 	}
@@ -1193,11 +1198,13 @@ func emitMapAt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, symbol string)
 	e.JumpIf(objfmt.CondNe, ok)
 	try callC(c, e, rtSym(c, "ergo_map_len"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
 	e.Move(c.regs.args[1], c.regs.rets[0])
-	loadTo(*c, e, c.regs.args[0], ins.B, 0, 8, true)
+	let idxReg = c.regs.args[0]
+	loadTo(*c, e, idxReg, ins.B, 0, 8, true)
 	let oobSym = try ensureIndexOobSym(c)
 	e.Call(oobSym)
 	e.Place(ok)
-	emitCopyFromPtr(*c, e, ins.D, c.regs.rets[0], dt.Size)
+	let reg = c.regs.rets[0]
+	emitCopyFromPtr(*c, e, ins.D, reg, dt.Size)
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
 	}
@@ -1210,22 +1217,12 @@ law SeqRefusesInvalidTargets() {
 	let badSliceT = mir.SliceOf(&t, mir.TInt)
 	let badMapT = mir.MapOf(&t, badSliceT, mir.TInt)
 	let badF = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let mut refused = false
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
@@ -1234,22 +1231,12 @@ law SeqRefusesInvalidTargets() {
 		[]byte{}
 	}
 	let badMapF = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, badSliceT, mir.TInt, badMapT},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, badSliceT, mir.TInt, badMapT}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OMapLit, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 2}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let mut mapRefused = false
 	let _ = Executable(mir.Program{Types: t, Funcs: []mir.Func{badMapF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
@@ -1258,25 +1245,15 @@ law SeqRefusesInvalidTargets() {
 		[]byte{}
 	}
 	let okF = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TBool, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OLen, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let okImg = Executable(mir.Program{Types: t, Funcs: []mir.Func{okF}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
 	case NotEmitted:

@@ -32,15 +32,22 @@ func zeroIn(t mir.Table, ty int, stack []int) V {
 	}
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []V{}
-		for f in tt.Fields {
-			xs = xs.Append(zeroIn(t, f.T, inner))
+		for j, f in tt.Fields {
+			xs = xs.Append(if mir.Boxed(t, ty, j) { boxZero(t, f.T, inner) } else { zeroIn(t, f.T, inner) })
 		}
 		return V{..unit(), Xs: xs}
 	}
 	if k == mir.KUnion && tt.Variants.Len() > 0 {
-		return V{..unit(), N: 0, Xs: []V{zeroIn(t, tt.Variants[0], inner)}}
+		let v0 = tt.Variants[0]
+		return V{..unit(), N: 0, Xs: []V{if mir.VariantBoxed(t, ty, 0) { boxZero(t, v0, inner) } else { zeroIn(t, v0, inner) }}}
 	}
 	IntV(0)
+}
+
+// boxZero is the zero of ty in a box: the empty box where ty's zero
+// would hold itself.
+func boxZero(t mir.Table, ty int, stack []int) V {
+	if slices.Contains(stack, ty) { unit() } else { boxV(zeroIn(t, ty, stack)) }
 }
 
 func mapPutV(m V, k V, v V) V {
@@ -227,7 +234,10 @@ type RCStats {
 	TotalDups   int,
 	TotalDrops  int,
 	InPlace     int,
-	Errors      []string,
+	// Boxes counts the boxes made (a boxed part built, or written through
+	// a shared box): building a value of n links makes n, reading none.
+	Boxes  int,
+	Errors []string,
 }
 
 let rcKindNone = uint8(0)
@@ -258,6 +268,7 @@ let rcKindBox = uint8(11)
 
 // allocBox is a new box holding v (moved in).
 func allocBox(h mut rcHeap, elemTy int, v rv) rv {
+	h.boxes = h.boxes + 1
 	rv{..rvZero(), cell: allocCell(h, rcCell{kind: rcKindBox, str: "", elems: []rv{v}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: elemTy, keyTy: -1, valTy: -1, rc: 1, shared: false, freed: false})}
 }
 
@@ -332,6 +343,7 @@ type rcHeap {
 	dups    int,
 	drops   int,
 	inPlace int,
+	boxes   int,
 	errors  []string,
 	globals []rv,
 	files   []HostFile,
@@ -381,7 +393,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -777,13 +789,15 @@ func toRV(h mut rcHeap, ty int, v V) rv {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut xs = []rv{}
 		for i, fld in tt.Fields {
-			let part = if i < v.Xs.Len() { toRV(h, fld.T, v.Xs[i]) } else { zeroRV(h.p.Types, fld.T) }
-			xs = xs.Append(if mir.Boxed(h.p.Types, ty, i) { allocBox(h, fld.T, part) } else { part })
+			let bx = mir.Boxed(h.p.Types, ty, i)
+			let part = if i < v.Xs.Len() { toRV(h, fld.T, if bx { unboxV(h.p.Types, fld.T, v.Xs[i]) } else { v.Xs[i] }) } else { zeroRV(h.p.Types, fld.T) }
+			xs = xs.Append(if bx { allocBox(h, fld.T, part) } else { part })
 		}
 		return rv{..rvZero(), xs: xs}
 	}
 	if k == mir.KUnion {
-		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, mir.VariantBoxed(h.p.Types, ty, v.N), tt.Variants[v.N], toRV(h, tt.Variants[v.N], v.Xs[0])) } else { rvZero() }
+		let vb = v.N >= 0 && v.N < tt.Variants.Len() && mir.VariantBoxed(h.p.Types, ty, v.N)
+		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, vb, tt.Variants[v.N], toRV(h, tt.Variants[v.N], if vb { unboxV(h.p.Types, tt.Variants[v.N], v.Xs[0]) } else { v.Xs[0] })) } else { rvZero() }
 		return rv{..rvZero(), n: v.N, xs: []rv{pay}}
 	}
 	rvInt(v.N)
@@ -829,14 +843,18 @@ func fromRV(h mut rcHeap, ty int, v rv) V {
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut out = []V{}
 		for i, fld in tt.Fields {
-			out = out.Append(if i < v.xs.Len() { fromRV(h, fld.T, if mir.Boxed(h.p.Types, ty, i) { boxHeld(h, fld.T, v.xs[i], "fromRV") } else { v.xs[i] }) } else { zeroVal(h.p.Types, fld.T) })
+			let bx = mir.Boxed(h.p.Types, ty, i)
+			let part = if i < v.xs.Len() { fromRV(h, fld.T, if bx { boxHeld(h, fld.T, v.xs[i], "fromRV") } else { v.xs[i] }) } else { zeroVal(h.p.Types, fld.T) }
+			out = out.Append(if bx { boxV(part) } else { part })
 		}
 		return V{..unit(), Xs: out}
 	}
 	if k == mir.KUnion {
 		if v.xs.Len() > 0 && v.n >= 0 && v.n < tt.Variants.Len() {
 			let vt = tt.Variants[v.n]
-			return V{..unit(), N: v.n, Xs: []V{fromRV(h, vt, if mir.VariantBoxed(h.p.Types, ty, v.n) { boxHeld(h, vt, v.xs[0], "fromRV") } else { v.xs[0] })}}
+			let vb = mir.VariantBoxed(h.p.Types, ty, v.n)
+			let pv = fromRV(h, vt, if vb { boxHeld(h, vt, v.xs[0], "fromRV") } else { v.xs[0] })
+			return V{..unit(), N: v.n, Xs: []V{if vb { boxV(pv) } else { pv }}}
 		}
 		return V{..unit(), N: v.n, Xs: []V{}}
 	}
@@ -1133,6 +1151,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if strings.HasPrefix(name, "ergo_timeline_") {
 		return try timelineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_mapped_") {
+		return try mappedExternRC(h, name, args)
 	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
@@ -3005,6 +3026,7 @@ func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFil
 		TotalDups:   h.dups,
 		TotalDrops:  h.drops,
 		InPlace:     h.inPlace,
+		Boxes:       h.boxes,
 		Errors:      h.errors,
 	}
 	(res, h.out.String(), stats)
@@ -3051,12 +3073,8 @@ law MapOpsPreserveOrderAndValueSemantics() {
 	let mut t = mir.NewTable()
 	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
 	let f = mir.Func{
-		Name:   "maplaw",
-		Params: 0,
-		Locals: []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("maplaw", 0, []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 10, F: 0.0, Xs: []int{}, S: ""},
@@ -3079,13 +3097,6 @@ law MapOpsPreserveOrderAndValueSemantics() {
 			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 10, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -3101,12 +3112,8 @@ law SeqOpsMatchSemantics() {
 	let bs = mir.SliceOf(&t, u8)
 	let ints = mir.SliceOf(&t, mir.TInt)
 	let f = mir.Func{
-		Name:   "seqlaw",
-		Params: 0,
-		Locals: []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("seqlaw", 0, []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStringBytes, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
@@ -3125,13 +3132,6 @@ law SeqOpsMatchSemantics() {
 			mir.Ins{Op: mir.OBin, D: 14, A: 13, B: 7, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})

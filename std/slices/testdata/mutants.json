@@ -65,6 +65,18 @@
         "std/slices:law:DropKeepsTheRest"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "call-reverse-body-drops-first",
+      "origin": "wf10 NB2-EMIT-CALL (SlicesReverse native body)",
+      "file": "std/slices/native.ergo",
+      "decl": "reverseBody",
+      "from": "\tfor k > 0 {\n\t\tk = k - 1",
+      "to": "\tfor k > 1 {\n\t\tk = k - 1",
+      "rule": "reverseBody keeps every element of xs, the first one last.",
+      "killers": [
+        "std/slices:law:ReverseAgreesWithGo"
+      ]
     }
   ]
 }

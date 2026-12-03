@@ -77,16 +77,7 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 	fb.failset = failset
 	let body = if target == taskV1+"TasksGo" { 1 } else if target == taskV1+"Go" || target == taskV1+"OnExit" { 0 } else if target == taskV1+"TasksTransform" { 2 } else { -1 }
 	if body >= 0 {
-		// touched for CALL: a bundle of a row bound to no capability is
-		// none the body takes (a literal that needs nothing has no
-		// parameter for it), so it is not passed on.
-		let mut given = []int{}
-		for l in capLocals {
-			if pb.tab.Types[fb.locals[l]].Key != "row{}" {
-				given = given.Append(l)
-			}
-		}
-		let b = try unbundled(pb, &fb, decl, body, given)
+		let b = try unbundled(pb, &fb, decl, body, capLocals)
 		if b != body {
 			emit(&fb, ins(mir.OMove, body, b, -1, -1))
 		}
@@ -120,12 +111,12 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	} else if target == taskV1+"TaskExit" {
 		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
-		let (st, e) = statusPair(pb, &fb, ef, "ergo_task_exit", []int{0})
+		let (st, r) = statusPair(pb, &fb, ef, "ergo_task_exit", []int{0})
 		let failed = newLabel(&fb)
 		statusIs(&fb, st, 0, failed)
 		emit(&fb, ins(mir.ORet, -1, constInt(&fb, mir.TInt, 0), -1, -1))
 		label(&fb, failed)
-		failOrDefect(pb, &fb, e, "task exit")
+		failOrDefect(pb, &fb, payloadOf(&fb, r, ef), "task exit")
 	} else if target == taskV1+"TaskReason" {
 		// The text of the defect exitOf gave as 2, else "": exitOf never
 		// gives 2 here (noDefect), and it took the task's value already.
@@ -163,7 +154,7 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 	for _ in 0..ps.Len()+caps.Len() {
 		muts = muts.Append(false)
 	}
-	mir.Func{Name: name, Params: ps.Len() + caps.Len(), Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.Func{..mir.NewFunc(name, ps.Len()+caps.Len(), fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts}
 }
 
 // unbundled is the closure local c as one the runtime calls with its own
@@ -205,7 +196,7 @@ func unbundled(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], c int, caps []i
 			muts = muts.Append(false)
 		}
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: np, Locals: af.locals, Result: ct.Elem, Fails: ct.Variants, Code: af.code, Labels: af.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
@@ -217,19 +208,28 @@ func unbundled(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], c int, caps []i
 
 // statusPair calls the runtime symbol sym on xs, which gives the pair
 // (status, failure of type ef; unit for -1): the status local and the
-// failure's (-1 for none).
+// pair's. The failure is read from the pair only on the failure edge
+// (payloadOf): on success the runtime writes no failure, so a read (and
+// the counted pass's dup of it) before the status test would take words
+// nothing wrote (touched for CALL).
 func statusPair(pb mut Pb, fb mut Fb, ef int, sym string, xs []int) (int, int) {
 	let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, if ef < 0 { mir.TUnit } else { ef }})
 	let r = newLocal(fb, tt)
 	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: sym})
 	let st = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OField, st, r, 0, -1))
+	(st, r)
+}
+
+// payloadOf is the failure of the pair r statusPair gave, read on its
+// failure edge; -1 when ef is -1 (no failure type).
+func payloadOf(fb mut Fb, r int, ef int) int {
 	if ef < 0 {
-		return (st, -1)
+		return -1
 	}
 	let e = newLocal(fb, ef)
 	emit(fb, ins(mir.OField, e, r, 1, -1))
-	(st, e)
+	e
 }
 
 // failOrDefect fails with the function's first failure: the value e, or
@@ -281,7 +281,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		let _ = newLocal(&wf, rt)
 		wf.result = result
 		wf.failset = failset
-		let (st, e) = statusPair(pb, &wf, ef, if set { "ergo_set_wait" } else { "ergo_task_exit" }, []int{0})
+		let (st, r) = statusPair(pb, &wf, ef, if set { "ergo_set_wait" } else { "ergo_task_exit" }, []int{0})
 		let failed = newLabel(&wf)
 		statusIs(&wf, st, 0, failed)
 		if set {
@@ -292,9 +292,9 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			emit(&wf, ins(mir.ORet, -1, v, -1, -1))
 		}
 		label(&wf, failed)
-		failOrDefect(pb, &wf, e, ht.Name+".Wait")
+		failOrDefect(pb, &wf, payloadOf(&wf, r, ef), ht.Name+".Wait")
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 1, Locals: wf.locals, Result: result, Fails: failset, Code: wf.code, Labels: wf.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, wf.locals, result, failset, wf.code, wf.labels), MutArgs: []bool{false}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i

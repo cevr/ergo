@@ -179,7 +179,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		for _ in 0..n0 {
 			hmuts = hmuts.Append(false)
 		}
-		return mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: n0, Locals: hlocals, Result: hres, Fails: []int{}, Code: hcode, Labels: 0, MutArgs: hmuts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+		return mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), n0, hlocals, hres, []int{}, hcode, 0), MutArgs: hmuts}
 	}
 	let row = try rowFor(pb, target)
 	let n = ops.Len() - 3
@@ -203,7 +203,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		}
 		locals = locals.Append(result)
 		let code = []mir.Ins{mir.Ins{..ins(mir.OExt, if result == mir.TUnit { -1 } else { n }, -1, -1, -1), Xs: args, S: row.Extern.Symbol}, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1)}
-		return mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+		return mir.Func{..mir.NewFunc(name0, n, locals, result, failset, code, 0), MutArgs: muts}
 	}
 	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
@@ -219,22 +219,29 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
 	}
 	let r = try funcRef(pb, at, fi, rargs)
-	if cfails.Len() > 0 {
+	let toks = try tokenCaps(pb, at, fi)
+	if cfails.Len() > 0 || toks.Len() > 0 {
 		// The row's function fails as the extern does: each of its
 		// failures is passed on as the member of the extern's row it is.
+		// A token capability it needs is passed as the zero interface.
 		let mut fb = try newFb(pb, pkg, f.File, targs, n)
 		fb.locals = locals
 		fb.result = result
 		fb.failset = failset
+		let xs = args.Concat(tokenArgs(&fb, toks))
 		let v = newLocal(&fb, result)
-		try fallibleCall(pb, &fb, f.Decl, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: args}, cfails, 0)
+		if cfails.Len() > 0 {
+			try fallibleCall(pb, &fb, f.Decl, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: xs}, cfails, 0)
+		} else {
+			emit(&fb, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: xs})
+		}
 		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { v }, -1, -1))
-		return mir.Func{Name: name0, Params: n, Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+		return mir.Func{..mir.NewFunc(name0, n, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts}
 	}
 	locals = locals.Append(result)
 	let mut code = []mir.Ins{mir.Ins{..ins(mir.OCall, n, r, -1, -1), Xs: args}}
 	code = code.Append(ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { n }, -1, -1))
-	mir.Func{Name: name0, Params: n, Locals: locals, Result: result, Fails: failset, Code: code, Labels: 0, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.Func{..mir.NewFunc(name0, n, locals, result, failset, code, 0), MutArgs: muts}
 }
 
 // sameLayout is whether a value of a passes as one of b unchanged.
@@ -255,14 +262,54 @@ func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fai
 		return refuse("extern: callee has no signature")
 	}
 	let n = ops.Len() - 3
-	if !emptyRow(d.S, ops[n+2]) {
-		return refuse("call: callee needs capabilities")
-	}
 	let mut ps = []int{}
 	for i in 0..n {
 		ps = ps.Append(try typeIn(pb, at, ops[i], targs))
 	}
 	(ps, try typeIn(pb, at, ops[n], targs), try failsOf(pb, at, ops[n+1], targs))
+}
+
+// tokenCaps is the capability type of each member of the needs row of
+// function fi of package at, in its parameters' order (capParams), when
+// each is a token: a capability with no exported operation, which no
+// program calls (an authority such as os.Ambient, whose one operation is
+// unexported and called nowhere, held by whoever may call the extern the
+// row implements). Its value is the zero interface, as the entry passes
+// main's (emit entry.ergo, authorities). Any other member is refused.
+func tokenCaps(pb mut Pb, at int, fi int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	let row = ops[ops.Len()-1]
+	let mut out = []int{}
+	if emptyRow(d.S, row) {
+		return out
+	}
+	for t in store.OperandsOf(d.S, row) {
+		let k = store.KindOfType(d.S, t)
+		if k == store.KRow || k == store.KParam {
+			return refuse("call: callee needs capabilities")
+		}
+		let c = try capOf(pb, at, t)
+		for op in try capOps(pb, c) {
+			if op.Name == "" || op.Name[0] < byte('A') || op.Name[0] > byte('Z') {
+				continue
+			}
+			return refuse("call: callee needs capabilities")
+		}
+		out = out.Append(try capType(pb, c))
+	}
+	out
+}
+
+// tokenArgs are zero values of the token capabilities toks (tokenCaps).
+func tokenArgs(fb mut Fb, toks []int) []int {
+	let mut out = []int{}
+	for t in toks {
+		let l = newLocal(fb, t)
+		emit(fb, ins(mir.OZero, l, -1, -1, -1))
+		out = out.Append(l)
+	}
+	out
 }
 
 // goImport is the Go package path the file binds to name by an import go,
@@ -363,6 +410,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		}
 	}
 	let r = try funcRef(pb, at, fi, []int{})
+	args = args.Concat(tokenArgs(fb, try tokenCaps(pb, at, fi)))
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
 	option.Some{Value: d}
@@ -381,7 +429,7 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 1, Locals: []int{x, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), 1, []int{x, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
 }
 
 // builtinFunc is an extern declaration bound to Go's append or delete
@@ -414,5 +462,5 @@ func builtinFunc(pb mut Pb, pkg int, f expr.Fn, target string, ops []dense.ID[st
 		return refuse("extern: delete from a \(pb.tab.Types[a].Name)")
 	}
 	let code = []mir.Ins{body, ins(mir.ORet, -1, 2, -1, -1)}
-	mir.Func{Name: pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name), Params: 2, Locals: []int{a, b, r}, Result: r, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), 2, []int{a, b, r}, r, []int{}, code, 0), MutArgs: []bool{false, false}}
 }
