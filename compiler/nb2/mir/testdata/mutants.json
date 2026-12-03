@@ -2,6 +2,17 @@
   "about": "Mutants of compiler/nb2/mir, nb2's mid-level IR.",
   "mutants": [
     {
+      "name": "mir-verify-refuses-handle-instances",
+      "origin": "wf10 NB2-FRONT-CORE r6",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": " || SameHandle(p.Types, tyOf(f, x.A), tyOf(f, x.D))",
+      "to": "",
+      "rule": "A move between two instances of one handle kind (tasks.NewSet's Set[row{}] to Set[E], checker ask 23) is the same value: nb2agree's readyset is 'ssa invalid: move of type … into type …' under this mutant.",
+      "killers": [],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "mir-layoutkey-no-cycle-guard",
       "origin": "wf10 NB2-LINK r1",
       "file": "compiler/nb2/mir/mir.ergo",
