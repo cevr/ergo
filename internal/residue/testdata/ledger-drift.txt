@@ -191,10 +191,6 @@ row	modules/fleet	fleet-replicate-segments-unpadded	killer	-
 row	modules/fleet	fleet-replicate-sqlite-checkpoints-before-put	killer	-
 row	modules/fleet	fleet-route-dedupe-not-durable	killer	-
 row	modules/fleet	fleet-route-stale-route-kept	killer	-
-row	modules/git	git-oracle-compare-ignores-oid	killer	-
-row	modules/git	git-oracle-drops-z-nul-parse	killer	-
-row	modules/git	git-oracle-inherits-ambient-config	killer	-
-row	modules/git	git-oracle-uses-wall-clock	killer	-
 row	modules/infra	attrs-is-apply-check-inverted	killer	-
 row	modules/objstore	s3-list-stops-at-first-page	killer	-
 row	modules/qualify	case-shares-a-folder	killer	-
