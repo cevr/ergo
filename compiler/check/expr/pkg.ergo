@@ -37,26 +37,27 @@ import strings
 // law or a test is one too, with the signature its parameters and result
 // make (a law's result is bool).
 type Fn {
-	File       int,
-	Decl       dense.ID[syntax.Node],
-	Name       dense.ID[syntax.Node],
-	Params     []string,
-	Rows       []bool,
-	Own        []bool,
-	Names      []dense.Opt[syntax.Node],
-	Sig        dense.ID[store.TKey],
-	Body       dense.Opt[syntax.Node],
-	Takes      []bool,
-	Pnames     []string,
-	Close      bool,
+	File   int,
+	Decl   dense.ID[syntax.Node],
+	Name   dense.ID[syntax.Node],
+	Params []string,
+	Rows   []bool,
+	Own    []bool,
+	Names  []dense.Opt[syntax.Node],
+	Sig    dense.ID[store.TKey],
+	Body   dense.Opt[syntax.Node],
+	Takes  []bool,
+	Pnames []string,
+	Close  bool,
+	// IntBits is whether the declaration carries "// ergo:builtin
+	// intbits": a call of it is the unchecked conversion of its argument to
+	// its result, a same-width sign change; beside Close, where a bool
+	// takes no word of its own (narrow.ergo, checkIntBits).
+	IntBits    bool,
 	SelfBounds []types.SelfBound,
 	SelfArity  int,
 	SelfRole   dense.Opt[store.TKey],
-	// IntBits is whether the declaration carries "// ergo:builtin
-	// intbits": a call of it is the unchecked conversion of its argument to
-	// its result, a same-width sign change (narrow.ergo, intBitsOK).
-	IntBits bool,
-	fromDep int,
+	fromDep    int,
 }
 
 // IsOwn is whether f is a function of the package itself, not of one of
