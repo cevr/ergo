@@ -25,8 +25,9 @@ nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
 nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
 nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
 examples 7200 32G go run ./scripts/examples
-gate-full 14400 64G ./scripts/gate.sh --full
-# internal/experimental/irspike, the Go route's IR build path (frozen with stage 0: its reds are listed in
-# known-reds.md, not fixed): on a bump (std/ changed) or a diff under itself, internal/stage0 or internal/linked.
+# gate-full leaves out internal/experimental/irspike (scripts/gate/omit.go; a gate without ERGO_GATE_OMIT runs
+# it as before), the Go route's IR build path, frozen with stage 0 (its reds are listed in known-reds.md, not
+# fixed): the irspike step runs it on a bump (std/ changed) or a diff under itself, internal/stage0 or internal/linked.
+gate-full 14400 64G ERGO_GATE_OMIT=internal/experimental/irspike ./scripts/gate.sh --full
 @when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike
 background 5400 32G sh scripts/linked/background.sh

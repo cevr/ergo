@@ -151,8 +151,8 @@ func keyed(codes []int, first bool) mir.Program {
 	}
 	code = code.Append(mir.Ins{Op: mir.OCall, D: 0, A: pre + 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-	let f0 = mir.Func{Name: "f0", Params: 0, Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.Int(&t, 1, true)}, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
-	let f1 = mir.Func{Name: "f1", Params: 1, Locals: []int{mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let f0 = mir.NewFunc("f0", 0, []int{mir.TInt, mir.TInt, mir.TInt, mir.Int(&t, 1, true)}, mir.TInt, []int{}, code, 0)
+	let f1 = mir.NewFunc("f1", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
 	let other = mir.Func{..f1, Name: "other"}
 	let fs = if first { []mir.Func{other, f0, f1} } else { []mir.Func{f0, f1} }
 	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: pre, Globals: []int{}, Inits: []int{}}

@@ -215,12 +215,86 @@ func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fai
 	s
 }
 
+// subject is a match's subject: its local, or for a tuple literal its
+// elements' subjects. The checker types no tuple literal subject (Go's
+// Info records none; checker-asks.md ask 11), so its elements are
+// evaluated once each, left to right, and tested one by one: no tuple
+// value is built and no tuple type is asked for.
+type subject { local int, elems []subject }
+
+// subjectOf lowers the match subject n.
+func subjectOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) subject fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, unparen(fb, n)) {
+	case syntax.TupleExpr as te:
+		let mut es = []subject{}
+		for i in 0..syntax.Len(te.Elts) {
+			es = es.Append(try subjectOf(pb, fb, syntax.Item(tr, te.Elts, i)))
+		}
+		subject{local: -1, elems: es}
+	case _:
+		subject{local: try lowerExpr(pb, fb, n, -1), elems: []subject{}}
+	}
+}
+
+// subjectTest is the test of pattern p on the subject s (patTest): on a
+// tuple literal, each element pattern on its element, in order; a name
+// the checker made a binder binds a copy of the element.
+func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no int) fails Refused {
+	if s.local >= 0 {
+		let _ = try patTest(pb, fb, p, s.local, no)
+		return
+	}
+	let tr = fb.p.Tree
+	let q = unparen(fb, p)
+	match syntax.ViewOf(tr, q) {
+	case syntax.TupleExpr as te:
+		if syntax.Len(te.Elts) != s.elems.Len() {
+			return refuse("match: a tuple pattern of \(syntax.Len(te.Elts)) on a tuple of \(s.elems.Len())")
+		}
+		for i, e in s.elems {
+			let sub = syntax.Item(tr, te.Elts, i)
+			if text(fb, sub) == "_" {
+				continue
+			}
+			if e.local >= 0 && isBinder(fb, sub) {
+				let b = newLocal(fb, fb.locals[e.local])
+				emit(fb, ins(mir.OMove, b, e.local, -1, -1))
+				fb.vars = fb.vars.Put(pnodeIx(fb, sub), b)
+			} else {
+				try subjectTest(pb, fb, sub, e, no)
+			}
+		}
+	case syntax.Name:
+		if text(fb, q) != "_" {
+			return refuse("match: a name bound to a tuple literal subject")
+		}
+	case _:
+		refuse("match: pattern kind \(syntax.KindOf(tr, q)) on a tuple literal subject")
+	}
+}
+
+// isBinder is whether the pattern p is a name the checker made a binder.
+func isBinder(fb mut Fb, p dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(fb.p.Tree, p) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, p)) {
+		case bind.NotUse:
+			true
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
 // matchValue lowers a match: each case's patterns tested in order, the
 // first that matches runs its body; a match no case takes is a defect
 // (the checker proved it exhaustive, so it is unreachable).
 func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwitchStmt, want int) int fails Refused {
 	let tr = fb.p.Tree
-	let s = try lowerExpr(pb, fb, ts.Subject, -1)
+	let s = try subjectOf(pb, fb, ts.Subject)
 	let d = joinLocal(pb, fb, n, want)
 	let end = newLabel(fb)
 	for i in 0..syntax.Len(ts.Clauses) {
@@ -237,7 +311,7 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 		for j in 0..k {
 			let p = syntax.Item(tr, cc.List, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
-			let _ = try patTest(pb, fb, p, s, miss)
+			try subjectTest(pb, fb, p, s, miss)
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)

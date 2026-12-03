@@ -40,8 +40,9 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	Defect{Msg: "nb2 interp: no timeline operation \(name)"}
 }
 
-// rcKindTimeline is a timeline's cell: capTys [start, now].
-let rcKindTimeline = uint8(9)
+// rcKindTimeline is a timeline's cell: capTys [start, now]. Its number is
+// its own among the cell kinds (seq.ergo's 0..11 and rcKindMapped).
+let rcKindTimeline = uint8(12)
 
 func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_timeline_new" {

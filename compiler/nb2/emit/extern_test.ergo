@@ -37,7 +37,7 @@ func statsProgram(allocs int, drops int) mir.Program {
 	// OMove copies the destination's 8 bytes: the stats' first word.
 	code = code.Append(mir.Ins{Op: mir.OMove, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
-	let f = mir.Func{Name: "Main", Params: 1, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
 	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 

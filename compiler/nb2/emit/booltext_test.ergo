@@ -13,12 +13,8 @@ test BoolTextsAreStaticBlocks {
 		return
 	}
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TString, mir.TString, mir.TString},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 5},
 			mkIns(mir.OBin, 3, 0, 1, mir.BGt),
@@ -28,13 +24,7 @@ test BoolTextsAreStaticBlocks {
 			mkIns(mir.OBin, 7, 5, 6, mir.BAdd),
 			mkIns(mir.ORet, -1, 7, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
