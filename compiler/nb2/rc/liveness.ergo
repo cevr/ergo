@@ -99,6 +99,17 @@ func insUses(ins mir.Ins) []int {
 	if op == mir.OSetGlobal {
 		return addLoc([]int{}, ins.B)
 	}
+	// touched for MIR (POLY, captured frame slots): OLocalRef reads no
+	// value; a ref load reads its ref, a store its ref and its value.
+	if op == mir.OLocalRef {
+		return []int{}
+	}
+	if op == mir.ORefLoad {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.ORefStore {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
 	if op == mir.OFail || op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
 		return addLoc([]int{}, ins.A)
 	}
@@ -141,7 +152,7 @@ func insConsumes(ins mir.Ins) []int {
 	if op == mir.OAppend {
 		return addLoc(addLoc([]int{}, ins.A), ins.B)
 	}
-	if op == mir.OSetGlobal {
+	if op == mir.OSetGlobal || op == mir.ORefStore {
 		return addLoc([]int{}, ins.B)
 	}
 	if op == mir.OMapPut {
@@ -183,7 +194,7 @@ func insBorrows(ins mir.Ins) []int {
 	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall {
 		return addLoc([]int{}, ins.A)
 	}
-	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure || op == mir.OIfaceMake || op == mir.OSetGlobal {
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure || op == mir.OIfaceMake || op == mir.OSetGlobal || op == mir.ORefStore {
 		return []int{}
 	}
 	insUses(ins)

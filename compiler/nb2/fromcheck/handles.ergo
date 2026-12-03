@@ -134,6 +134,10 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let tr = fb.p.Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
+	// A task set and a task are the generics worker's handles (tasks.ergo).
+	if ht.Name == "tasks.Set" || ht.Name == "prelude.Task" {
+		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
+	}
 	let (hd, row) = try handleRow(pb, rt, name)
 	let nargs = syntax.Len(ce.Args)
 	let mut np = 0
