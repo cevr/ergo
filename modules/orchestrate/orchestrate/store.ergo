@@ -43,6 +43,18 @@ type Store {
 	// ListQueue returns queue projections optionally filtered by status, ordered by priority then key.
 	ListQueue(status option.Option[string]) []QueueItem fails StoreFailed,
 
+	// Projects returns the projects by key.
+	Projects() []Project fails StoreFailed,
+
+	// DocumentAt is the document key at revision (the latest when none), with its body.
+	DocumentAt(key DocKey, revision option.Option[int]) option.Option[Document] fails StoreFailed,
+
+	// Documents lists the documents filter admits with their revisions, by project, run, unit and name.
+	Documents(filter DocFilter) []DocumentEntry fails StoreFailed,
+
+	// LandQueue lists the queued heads of a project and in a state when given, by project, then when queued, then head.
+	LandQueue(repo option.Option[string], state option.Option[HeadState]) []QueuedHead fails StoreFailed,
+
 	// Question looks up one async question projection by monotonic ID.
 	Question(id int) option.Option[Question] fails StoreFailed,
 
@@ -92,6 +104,53 @@ type Store {
 	Query(text string, limit int) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
 
 	// StoreReplayMatchesSnapshot verifies that folding all persisted events reproduces Snapshot identically and sequence numbers are dense 1..N.
+	// DocumentGetReturnsThePutBytes: over generated puts of three bodies to two documents, against a model that keeps every put, get after put returns the bytes put, every revision stays readable with the body it was put with, a put of the latest body adds no revision, and the listing counts every revision.
+	law DocumentGetReturnsThePutBytes(codes []int) {
+		let tag = (Events(0) catch { case StoreFailed: return true }).Len()
+		let mut model = Map[DocKey, []string]{}
+		let mut ok = true
+		for i, c in codes {
+			let a = ((c % 1000) + 1000) % 1000
+			let key = DocKey{Repo: "repo", Run: "run-\(tag)", Unit: if a%2 == 0 { "" } else { "u" }, Name: "doc.md"}
+			let body = []string{"", "plan\n", "é ünïcode \u0000 bytes"}[(a/2)%3]
+			let env = Envelope{ID: CommandID("doc-\(tag)-\(i)"), Actor: "a", At: lawAt(i), Command: PutDocument{Key: key, Body: body}}
+			let _ = Execute(env) catch {
+			case StoreFailed:
+				return true
+			case _:
+				return false
+			}
+			let revs = match model.Get(key) {
+			case option.Some[[]string] as r:
+				r.Value
+			case option.None:
+				[]string{}
+			}
+			if revs.Len() == 0 || revs[revs.Len()-1] != body {
+				model = model.Put(key, revs.Append(body))
+			}
+			match DocumentAt(key, option.None) catch { case StoreFailed: return true } {
+			case option.Some[Document] as d:
+				ok = ok && d.Value.Body == body
+			case option.None:
+				ok = false
+			}
+		}
+		for key, revs in model {
+			for n, body in revs {
+				match DocumentAt(key, option.Some[int]{n + 1}) catch { case StoreFailed: return true } {
+				case option.Some[Document] as d:
+					ok = ok && d.Value.Body == body && d.Value.Revision.Revision == n+1 && d.Value.Revision.Digest == DocumentDigest(body)
+				case option.None:
+					ok = false
+				}
+			}
+			let listed = Documents(DocFilter{Repo: option.Some[string]{key.Repo}, Run: option.Some[string]{key.Run}, Unit: option.Some[string]{key.Unit}}) catch { case StoreFailed: return true }
+			ok = ok && listed.Len() == 1 && listed[0].Revisions.Len() == revs.Len()
+		}
+		ok
+	},
+
 	law StoreReplayMatchesSnapshot(steps []int) {
 		for i, code in steps {
 			let env = generatedEnvelope(i, code)
@@ -187,9 +246,9 @@ type Store {
 			Envelope{ID: CommandID("sq3-\(tag)"), Actor: "root", At: "2026-11-24T09:02:00Z", Command: AcceptUnit{Unit: key, Head: "abc"}},
 			Envelope{ID: CommandID("sq4-\(tag)"), Actor: "root", At: "2026-11-24T09:03:00Z", Command: AddCommitment{ID: cid, Title: "Commit", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}},
 			Envelope{ID: CommandID("sq5-\(tag)"), Actor: "root", At: "2026-11-24T09:04:00Z", Command: AssignCommitment{ID: cid, Owner: "w1", Lane: "l1"}},
-			Envelope{ID: CommandID("sq6-\(tag)"), Actor: "root", At: "2026-11-24T09:05:00Z", Command: UpsertQueueItem{Key: qkey, Priority: 2, Title: "Q", Body: "B", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}},
-			Envelope{ID: CommandID("sq7-\(tag)"), Actor: "w1", At: "2026-11-24T09:06:00Z", Command: AskQuestion{ID: option.None, Prompt: "P?", Assumption: "A", ConcreteAction: "Do X", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}},
-			Envelope{ID: CommandID("sq8-\(tag)"), Actor: "root", At: "2026-11-24T09:07:00Z", Command: BeginLanding{Repo: "repo", Run: "store", ExpectedHead: "head-99", LifetimeSeconds: 600}},
+			Envelope{ID: CommandID("sq6-\(tag)"), Actor: "root", At: "2026-11-24T09:05:00Z", Command: UpsertQueueItem{Key: qkey, Priority: 2, Title: "Q", Body: "B", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}},
+			Envelope{ID: CommandID("sq7-\(tag)"), Actor: "w1", At: "2026-11-24T09:06:00Z", Command: AskQuestion{ID: option.None, Prompt: "P?", Assumption: "A", ConcreteAction: "Do X", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}},
+			Envelope{ID: CommandID("sq8-\(tag)"), Actor: "root", At: "2026-11-24T09:07:00Z", Command: BeginLanding{Repo: "repo", Run: "store", ExpectedHead: "head-99", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}},
 			Envelope{ID: CommandID("sq9-\(tag)"), Actor: "owner", At: "2026-11-24T09:08:00Z", Command: RecordDecision{Repo: "repo", Run: "store", ID: "sq-d-\(tag)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{key.ID}, Title: "Rule", Body: "Body", Status: DecisionOpen, Supersedes: option.None, CreatedAt: option.None, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}},
 			Envelope{ID: CommandID("sq10-\(tag)"), Actor: "root", At: "2026-11-24T09:09:00Z", Command: RecordLanding{Repo: "repo", Run: "store", LandingNumber: 1, GroupID: "grp-1", Head: "head-99", Tips: []string{key.ID}, Summary: "Landed", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}},
 			Envelope{ID: CommandID("sq11-\(tag)"), Actor: "w1", At: "2026-11-24T09:10:00Z", Command: RecordLedgerEvent{Repo: "repo", Run: "store", Kind: "hand-back", UnitID: option.Some[string]{key.ID}, Summary: "Done", SourceKey: option.Some[string]{"sk-\(tag)"}, CreatedAt: option.None}},

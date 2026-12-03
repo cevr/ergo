@@ -70,7 +70,7 @@ law RefRoundTripsUnread(host string, ses string, msg string) {
 	let parsed = ParseRef(text)
 	let shape = if valid { parsed == option.Some[Ref]{Ref{Host: host, Session: ses, Message: msg}} && RefText(Ref{Host: host, Session: ses, Message: msg}) == text } else { parsed == option.None }
 	let refs = []string{"box:ses_a1/msg_b2", text}
-	let entry = UpsertQueueItem{Key: "k", Priority: 1, Title: "T", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Present[[]string]{refs}}
+	let entry = UpsertQueueItem{Key: "k", Priority: 1, Title: "T", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Present[[]string]{refs}, Repo: json.Present[string]{"repo"}}
 	let kept = match decideOutcome(EmptyState(), lawEnv("q", "root", 0, entry)) {
 	case decidedEvents as d:
 		valid && d.Events.Len() > 0 && queueRefsIn(d.Events) == json.Present[[]string]{refs}

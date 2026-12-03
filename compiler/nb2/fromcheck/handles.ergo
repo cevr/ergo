@@ -27,7 +27,7 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset"}
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline"}
 
 // handleDecl is where a handle type is declared: its package, its name
 // there and its extern Go target.
@@ -92,14 +92,21 @@ func spelled(pb mut Pb, s string, e int) int fails Refused {
 // rowResult is the result and the failure set of a handle operation as
 // its row spells them: no result is unit; one is its spelling; a status
 // is the held value (ok), Option of it (Some, None) or unit, failing with
-// each failure it names, a record of the handle type's package.
+// each failure it names, a record of the handle type's package; a
+// capitalised result is such a record.
 func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int) (int, []int) fails Refused {
 	let rs = row.Extern.Results
 	if rs.Len() == 0 {
 		return (mir.TUnit, []int{})
 	}
 	if !strings.HasPrefix(rs[0], "status:") {
-		return (try spelled(pb, rs[0], e), []int{})
+		// A capitalised spelling other than T is a record of the handle
+		// type's package (Timeline.Read's Reading).
+		let r0 = rs[0]
+		if r0 != "T" && r0.Len() > 0 && r0[0] >= 'A' && r0[0] <= 'Z' {
+			return (try failureRecord(pb, hd.at, r0), []int{})
+		}
+		return (try spelled(pb, r0, e), []int{})
 	}
 	let means = strings.Split(rs[0][7:rs[0].Len()], "/")
 	let mut failset = []int{}

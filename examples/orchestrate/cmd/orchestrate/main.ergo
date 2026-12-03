@@ -26,6 +26,11 @@ import task
 import time
 
 func storeFlag(args []string) (option.Option[string], []string) fails os.Exit {
+	try globalFlag(args, "store", "a path")
+}
+
+// globalFlag takes --<name> <value> (or --<name>=<value>, or -<name> <value>) out of args before a "--".
+func globalFlag(args []string, name string, what string) (option.Option[string], []string) fails os.Exit {
 	let mut path option.Option[string] = option.None
 	let mut rest = []string{}
 	let mut i = 0
@@ -35,16 +40,16 @@ func storeFlag(args []string) (option.Option[string], []string) fails os.Exit {
 		if !stop && a == "--" {
 			stop = true
 		}
-		if !stop && (a == "--store" || a == "-store") {
+		if !stop && (a == "--"+name || a == "-"+name) {
 			if i+1 >= args.Len() {
-				return os.Exit{Code: 2, Message: "orchestrate: --store requires a path"}
+				return os.Exit{Code: 2, Message: "orchestrate: --\(name) requires \(what)"}
 			}
 			path = option.Some[string]{args[i+1]}
 			i = i + 2
 			continue
 		}
-		if !stop && strings.HasPrefix(a, "--store=") {
-			path = option.Some[string]{strings.TrimPrefix(a, "--store=")}
+		if !stop && strings.HasPrefix(a, "--"+name+"=") {
+			path = option.Some[string]{strings.TrimPrefix(a, "--"+name+"=")}
 			i = i + 1
 			continue
 		}
@@ -270,7 +275,9 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let process = os.NewHost()
 	let clock = try clockOf(process.Getenv("ORCHESTRATE_NOW"))
 	let sys = try hostOf(process.Getenv("ORCHESTRATE_HOST_STATIC"))
-	let (flagged, args) = try storeFlag(process.Args())
+	let (flagged, afterStore) = try storeFlag(process.Args())
+	let (cwd, afterCwd) = try globalFlag(afterStore, "cwd", "a directory")
+	let (allProjects, args) = boolFlag(afterCwd, "all-projects")
 	if args.Len() > 0 && args[0] == "wait" {
 		try runWaitCmd(sys, clock, args[1:])
 		return
@@ -292,7 +299,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		defaultStore(process)
 	}
 	let store = try openStore(path)
-	let service = orchestrate.WithGit(orchestrate.NewServiceWithHost(store, clock, sys), git.New(exec.NewHost().InheritEnv(process.Environ())))
+	let caller = orchestrate.WithCaller(orchestrate.WithGit(orchestrate.NewServiceWithHost(store, clock, sys), git.New(exec.NewHost().InheritEnv(process.Environ()))), callerDir(process, cwd), cwd != option.None)
+	let service = if allProjects { orchestrate.WithAllProjects(caller) } else { caller }
 	if args.Len() > 0 && args[0] == "mcp" {
 		runMCPCmd(store, service, sys, clock, args[1:]) catch {
 		case os.Exit as e:
@@ -320,9 +328,70 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		closeStoreQuiet(store)
 		return
 	}
+	let cliArgs = if args.Len() > 0 && args[0] == "doc-put" {
+		docPutBody(args) catch {
+		case os.Exit as e:
+			closeStoreQuiet(store)
+			return e
+		}
+	} else {
+		args
+	}
 	let out = with context { orchestrate.Api: service } {
-		orchestratecli.Run(api.JSONFirst(args), orchestratecli.Defaults())
+		orchestratecli.Run(api.JSONFirst(cliArgs), orchestratecli.Defaults())
 	}
 	closeStoreQuiet(store)
 	try api.ExitAs("orchestrate", out)
+}
+
+// callerDir is the directory whose project a call is: --cwd when given, else the working directory ("" when the host cannot name it, which refuses NoProject).
+func callerDir(process os.Host, cwd option.Option[string]) string {
+	match cwd {
+	case option.Some[string] as d:
+		d.Value
+	case option.None:
+		process.Getwd() catch { case os.NoWorkdir: "" }
+	}
+}
+
+// docPutBody gives doc-put its --body: the file --file names, else standard input when no --body is given.
+func docPutBody(args []string) []string fails os.Exit needs os.Ambient {
+	let (file, rest) = try globalFlag(args, "file", "a path")
+	match file {
+	case option.Some[string] as f:
+		let body = fs.NewHost().ReadFile(f.Value) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return os.Exit{Code: 2, Message: "orchestrate doc-put: cannot read --file " + f.Value}
+		}
+		rest.Append("--body").Append(body)
+	case option.None:
+		for a in rest {
+			if a == "--body" || strings.HasPrefix(a, "--body=") {
+				return rest
+			}
+		}
+		let body = io.NewStdin().ReadAll() catch {
+		case io.ReadFailed:
+			return os.Exit{Code: 2, Message: "orchestrate doc-put: cannot read the body from standard input"}
+		}
+		rest.Append("--body").Append(body)
+	}
+}
+
+// boolFlag takes --<name> out of args before a "--", and is whether it was there.
+func boolFlag(args []string, name string) (bool, []string) {
+	let mut found = false
+	let mut rest = []string{}
+	let mut stop = false
+	for a in args {
+		if !stop && a == "--" {
+			stop = true
+		}
+		if !stop && (a == "--"+name || a == "-"+name) {
+			found = true
+			continue
+		}
+		rest = rest.Append(a)
+	}
+	(found, rest)
 }

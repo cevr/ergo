@@ -155,17 +155,17 @@ func decideRouteHandBack(state State, c RouteHandBack, actor string, at string) 
 }
 
 // HandBackRecord executes RecordHandBack and returns the hand-back, unrouted.
-func HandBackRecord(s Service, req HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func HandBackRecord(s Service, req HandBackInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = HandBackKey{Repo: req.Repo, Run: req.Run, Unit: req.Unit, Role: req.Role, Round: req.Round}
 	let cmd = RecordHandBack{Key: key, Verdict: req.Verdict, Document: req.Document, Session: json.OptionOf(req.Session), Head: json.OptionOf(req.Head), Refs: refList(req.Refs)}
-	handBackAfter(s, key, try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd)))
+	handBackAfter(s, key, try execute(s, envelope(s, req.CommandID, req.Actor, cmd)))
 }
 
 // HandBackRoute executes RouteHandBack and returns the hand-back routed or rejected.
-func HandBackRoute(s Service, req HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+func HandBackRoute(s Service, req HandBackRouteInput) HandBack fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = HandBackKey{Repo: req.Repo, Run: req.Run, Unit: req.Unit, Role: req.Role, Round: req.Round}
 	let cmd = RouteHandBack{Key: key, Reject: req.Reject, Why: json.OptionOf(req.Why)}
-	handBackAfter(s, key, try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd)))
+	handBackAfter(s, key, try execute(s, envelope(s, req.CommandID, req.Actor, cmd)))
 }
 
 func handBackAfter(s Service, key HandBackKey, done ExecuteResult) HandBack fails StoreFailed {
