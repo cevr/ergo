@@ -22,7 +22,10 @@ func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fai
 			}
 		}
 	}
-	out
+	// touched for CALL: a row's members are in its pool's order, which
+	// differs between packages; a failure's tag is its index in the
+	// callee's set, so caller and callee order the set alike, by key.
+	slices.SortFunc(out, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
 }
 
 // handler is where a call's failure goes: the try or catch around the
