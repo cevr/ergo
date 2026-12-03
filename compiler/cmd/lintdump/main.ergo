@@ -192,7 +192,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		for iSpec, sp in specs {
 			let typedOpt = if typedByUnit[iSpec] >= 0 {
-				option.Some[load.Typed]{Value: load.TypeAt(prog, typedByUnit[iSpec])}
+				option.Some[load.Typed]{Value: lint.TypedForLint(prog, typedByUnit[iSpec])}
 			} else {
 				option.None
 			}
