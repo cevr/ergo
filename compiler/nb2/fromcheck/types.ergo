@@ -110,6 +110,12 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				}
 			}
 		}
+		// A row of one failure is that failure: Exit[int, E] at a fails
+		// row {Odd} and Exit[int, Odd] are one type, as the checker holds.
+		// A needs row stays a bundle (bundleType), of one capability too.
+		if ts.Len() == 1 && pb.tab.Types[ts[0]].Kind != mir.KCap {
+			return ts[0]
+		}
 		return rowArg(pb, ts)
 	}
 	let vs = try variantsIn(pb, at, t)

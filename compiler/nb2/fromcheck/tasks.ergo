@@ -29,11 +29,11 @@ func noDefect(target string) bool {
 
 // defectView is the type of std/task's Defect on the single-task runtime:
 // a one-word handle no value of which is made (noDefect).
-func defectView(pb mut Pb) int { mir.Handle(&pb.tab, "task.Defect", mir.TUnit) }
+func defectView(pb mut Pb) int { mir.Handle(&pb.tab, taskV1+"Defect", mir.TUnit) }
 
 // noDefectText is the defect of reaching a Defect on the single-task
 // runtime.
-let noDefectText = "fatal error: nb2: a task's contained defect (task.Defect) on the single-task runtime (interim limit until the scheduler)"
+let noDefectText = "fatal error: nb2: a task's contained defect on the single-task runtime (interim limit until the scheduler)"
 
 // taskType is the handle type of a Task of value t whose failure row is
 // e: Elem t, Value e.
