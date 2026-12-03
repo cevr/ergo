@@ -352,6 +352,7 @@
       "killers": [
         "compiler/nb2/rc:LongListsCopyOneLinkPerStep"
       ]
-    }
+    },
+    {"name":"interp-mapped-size-zero","origin":"wf10 NB2-FRONT-CORE r6 (Mapped)","file":"compiler/nb2/interp/mapped.ergo","decl":"mappedSize","from":"func mappedSize(text string) int { text.Len() }","to":"func mappedSize(text string) int { 0 }","rule":"A Mapped's Size is its text's length in bytes, as runtime/v1's Mapped.Size.","killers":["compiler/nb2/interp:law:MappedSizeIsItsBytes"]}
   ]
 }
