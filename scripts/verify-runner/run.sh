@@ -100,6 +100,13 @@ record() {
 # cut WHY: the signal trap; the run ends without a summary, the step's scope is stopped, the hash requeued.
 cut() {
 	[ -n "${STEP:-}" ] && systemctl --user stop "$STEP.scope" 2>/dev/null
+	# The gate puts its checks in scopes of its own: stop those whose processes run in this checkout.
+	for u in $(systemctl --user list-units --no-legend --plain 'ergo-gate-*.scope' 2>/dev/null | cut -d' ' -f1); do
+		cg=$(systemctl --user show -p ControlGroup --value "$u")
+		for p in $(cat /sys/fs/cgroup$cg/cgroup.procs /sys/fs/cgroup$cg/*/cgroup.procs 2>/dev/null); do
+			case "$(readlink /proc/$p/cwd)" in "$SRC"*) systemctl --user stop "$u"; break ;; esac
+		done
+	done
 	echo "cut: $1 at $(stamp); steps ended: $(grep -c . "$O/steps.txt" 2>/dev/null)" > "$O/cut"
 	echo "$(stamp) cut $H: $1" >> "$V/runner.out"
 	if [ "$NAME" = "$H" ] && [ ! -f "$Q" ]; then printf '%s\n' "$H" > "$Q.$$" && mv -f "$Q.$$" "$Q"; fi
