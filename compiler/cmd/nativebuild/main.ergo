@@ -296,7 +296,7 @@ func shapeImportsFor(p load.Program, unit int, available Map[string, int]) Map[s
 }
 
 func checkAndLowerWith(p load.Program, at int, available Map[string, int], compiled Map[string, compiledDep], direct []lower.ImportCallFacts, files []string, std string, path string) (native.Unit, load.Typed, option.Option[lower.CallFacts], []native.Sig) fails os.Exit {
-	let d = load.TypeAt(p, at)
+	let d = load.TypeWholeAt(p, at)
 	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 		return fail("type error in \(path)")
 	}

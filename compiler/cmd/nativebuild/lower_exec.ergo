@@ -3656,7 +3656,7 @@ func CompileExecProgramWithExports(specs []pkgSpec, rootIdx int, std string, osE
 	let mut out = slices.Repeat[option.Option[compiledDep]]([]option.Option[compiledDep]{option.None}, n)
 	for si in order {
 		let sp = specs[si]
-		let d = load.TypeAt(prog, progIdxBySpec[si])
+		let d = load.TypeWholeAt(prog, progIdxBySpec[si])
 		if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 			let mut detail = ""
 			if d.T.LookupDiags.Len() > 0 {

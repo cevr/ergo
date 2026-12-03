@@ -209,7 +209,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		if ui >= targets {
 			continue
 		}
-		let d = load.TypeAt(prog, i)
+		let d = load.TypeWholeAt(prog, i)
 		let c = packageCost(units[ui].Path, d, units[ui].Paths, std, closureOf(prog, i))
 		rows = rows.Append(Row(c))
 		Add(&total, c)
