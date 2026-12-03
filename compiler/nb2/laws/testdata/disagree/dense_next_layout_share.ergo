@@ -1,0 +1,13 @@
+import dense
+
+type A {}
+
+type B {}
+
+law DenseNextLayoutShare() {
+	let mut a = dense.NewCount[A]()
+	let mut b = dense.NewCount[B]()
+	let _ = dense.Next(&a)
+	let _ = dense.Next(&b)
+	dense.Total(a) == 1 && dense.Total(b) == 1
+}
