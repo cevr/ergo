@@ -288,7 +288,8 @@ func emitTag[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	let t = scratch(*c, 0)
 	loadTo(*c, e, t, ins.A, 0, 1, false)
-	storeFrom(*c, e, ins.D, 0, t, typeOf(*c, ins.D).Size)
+	let size = typeOf(*c, ins.D).Size
+	storeFrom(*c, e, ins.D, 0, t, size)
 }
 
 func emitPayload[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -393,11 +394,11 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 		if lt.Size == 0 {
 			return
 		}
-		addrTo(*c, e, c.regs.args[0], a)
+		addrTo(c, e, c.regs.args[0], a)
 		if offA > 0 {
 			e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
 		}
-		addrTo(*c, e, c.regs.args[1], b)
+		addrTo(c, e, c.regs.args[1], b)
 		if offB > 0 {
 			e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
 		}

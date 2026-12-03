@@ -104,7 +104,8 @@ func arriveParams[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) fails NotEmi
 		let size = typeOf(*c, v).Size
 		if s.Reg >= 0 {
 			for w in 0..words(size) {
-				storeFrom(*c, e, v, 8*w, c.regs.args[s.Reg+w], widthOf(size, w))
+				let reg = c.regs.args[s.Reg+w]
+				storeFrom(*c, e, v, 8*w, reg, widthOf(size, w))
 			}
 		} else {
 			let mut off = 0
@@ -126,13 +127,12 @@ func callRet[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
 
 // retWith returns local v with tag (0: the value, i+1: failure i).
 func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int) fails NotEmitted {
-	let f = c.P.Funcs[c.fn]
-	let s = shapeOf(c.P.Types, f.Result, f.Fails)
-	let (_, area) = planOf(c.P.Types, paramTypes(f), 0, c.regs.args.Len())
+	let s = shapeOf(c.P.Types, c.P.Funcs[c.fn].Result, c.P.Funcs[c.fn].Fails)
+	let (_, area) = planOf(c.P.Types, paramTypes(c.P.Funcs[c.fn]), 0, c.regs.args.Len())
 	let first = if s.Fails { 1 } else { 0 }
-	let (moffs, wb) = mutPlan(c.P.Types, f)
+	let (moffs, wb) = mutPlan(c.P.Types, c.P.Funcs[c.fn])
 	if wb > 0 {
-		if f.SSA {
+		if c.P.Funcs[c.fn].SSA {
 			return refuse(*c, "call", "mut parameters in the SSA form")
 		}
 		let t = scratch(*c, 0)
@@ -153,7 +153,8 @@ func retWith[E objfmt.Emitter](c mut Ctx, e mut E, v int, tag int) fails NotEmit
 		let lt = typeOf(*c, v)
 		if s.Regs {
 			for w in 0..words(lt.Size) {
-				loadTo(*c, e, c.regs.rets[first+w], v, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+				let reg = c.regs.rets[first+w]
+				loadTo(*c, e, reg, v, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
 			}
 		} else {
 			let t = scratch(*c, 0)
@@ -178,8 +179,9 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	if op == mir.OExt {
 		try emitExt(c, e, ins)
 	} else if op == mir.OCall {
-		let f = c.P.Funcs[ins.A]
-		try callInternal(c, e, ins, paramTypes(f), shapeOf(c.P.Types, f.Result, f.Fails), false, -1)
+		let pts = paramTypes(c.P.Funcs[ins.A])
+		let shape = shapeOf(c.P.Types, c.P.Funcs[ins.A].Result, c.P.Funcs[ins.A].Fails)
+		try callInternal(c, e, ins, pts, shape, false, -1)
 	} else if op == mir.OFail {
 		if c.P.Funcs[c.fn].Fails.Len() == 0 {
 			return refuse(*c, "fail", "a failure from a function that cannot fail")
@@ -237,12 +239,14 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 		if slots[i].Reg >= 0 {
 			let lt = typeOf(*c, x)
 			for w in 0..words(lt.Size) {
-				loadTo(*c, e, c.regs.args[slots[i].Reg+w], x, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+				let reg = c.regs.args[slots[i].Reg+w]
+				loadTo(*c, e, reg, x, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
 			}
 		}
 	}
 	if clo {
-		loadTo(*c, e, c.regs.args[0], env, 0, 8, false)
+		let reg = c.regs.args[0]
+		loadTo(*c, e, reg, env, 0, 8, false)
 		e.Load(t, c.regs.args[0], 0, 8, false)
 		e.CallReg(t)
 	} else {
@@ -258,7 +262,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	if ins.D >= 0 {
 		try takeResult(c, e, ins.D, 0, typeOf(*c, ins.D).Size, s, first, area)
 	}
-	writeBack(*c, e, ins.Xs, moffs, back)
+	writeBack(c, e, ins.Xs, moffs, back)
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
@@ -271,7 +275,8 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 		} else {
 			let u = typeOf(*c, ins.C)
 			e.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)
-			storeFrom(*c, e, ins.C, 0, c.regs.rets[0], 1)
+			let reg = c.regs.rets[0]
+			storeFrom(*c, e, ins.C, 0, reg, 1)
 			let mut cap = 0
 			for v in u.Variants {
 				let vs = c.P.Types.Types[v].Size
@@ -280,7 +285,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 				}
 			}
 			try takeResult(c, e, ins.C, u.PayloadOff, cap, s, first, area)
-			writeBack(*c, e, ins.Xs, moffs, back)
+			writeBack(c, e, ins.Xs, moffs, back)
 			if total > 0 {
 				e.ArithImm(objfmt.ArithAdd, sp, total)
 			}
@@ -336,17 +341,17 @@ func noMuts(ps []int) []int {
 // writeBack copies each mut argument's final value from the callee's
 // write-back area (at byte back of the stack, offsets moffs) into the
 // argument local it was passed from.
-func writeBack[E objfmt.Emitter](c Ctx, e mut E, xs []int, moffs []int, back int) {
-	let t = scratch(c, 0)
+func writeBack[E objfmt.Emitter](c mut Ctx, e mut E, xs []int, moffs []int, back int) {
+	let t = scratch(*c, 0)
 	let sp = stackOf(*e)
 	for i, x in xs {
 		if i < moffs.Len() && moffs[i] >= 0 {
-			let size = typeOf(c, x).Size
+			let size = typeOf(*c, x).Size
 			let mut off = 0
 			for off < size {
 				let w = chunk(size - off)
 				e.Load(t, sp, back+moffs[i]+off, w, false)
-				storeFrom(c, e, x, off, t, w)
+				storeFrom(*c, e, x, off, t, w)
 				off = off + w
 			}
 		}
@@ -363,7 +368,8 @@ func takeResult[E objfmt.Emitter](c mut Ctx, e mut E, d int, off int, size int, 
 			return refuse(*c, "call", "a result of \(size) bytes in registers")
 		}
 		for w in 0..n {
-			storeFrom(*c, e, d, off+8*w, c.regs.rets[first+w], widthOf(size, w))
+			let reg = c.regs.rets[first+w]
+			storeFrom(*c, e, d, off+8*w, reg, widthOf(size, w))
 		}
 		return
 	}
@@ -417,7 +423,7 @@ func capDesc(c mut Ctx, cs []int) uint32 {
 		return uint32(0)
 	}
 	let tup = mir.TupleOf(&c.P.Types, cs)
-	let refs = TypeDescRefs(*c, tup) catch {
+	let refs = TypeDescRefs(c, tup) catch {
 	case NotEmitted:
 		return uint32(0)
 	}
@@ -463,11 +469,11 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
-	let f = c.P.Funcs[ins.A]
+	let fFails = c.P.Funcs[ins.A].Fails
 	let ft = c.P.Funcs[c.fn].Locals[ins.D]
-	if f.Fails.Len() > 0 || c.P.Types.Types[ft].Variants.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		let (want, ok) = callsExpect(c.P, ft, f.Fails)
-		if !ok || !adapts(f.Fails, want) && calledThrough(c.P, ft) {
+	if fFails.Len() > 0 || c.P.Types.Types[ft].Variants.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
+		let (want, ok) = callsExpect(c.P, ft, fFails)
+		if !ok || !adapts(fFails, want) && calledThrough(c.P, ft) {
 			return refuse(*c, "closure", "function failset differs from the value's type")
 		}
 	}
@@ -529,13 +535,12 @@ func callClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 // fi with the closure's captures ahead of them, its result and failure
 // passed back as they came.
 func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
-	let f = c.P.Funcs[fi]
 	let tab = c.P.Types
-	let all = paramTypes(f)
+	let all = paramTypes(c.P.Funcs[fi])
 	if n > all.Len() {
 		return refuse(*c, "closure", "\(n) captures for \(all.Len()) parameters")
 	}
-	let (_, fwb) = mutPlan(tab, f)
+	let (_, fwb) = mutPlan(tab, c.P.Funcs[fi])
 	if fwb > 0 {
 		return refuse(*c, "closure", "a closure of a function with mut parameters")
 	}
@@ -544,7 +549,8 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let (inSlots, inArea) = planOf(tab, own, 1, nregs)
 	let (outSlots, outArea) = planOf(tab, all, 0, nregs)
 	let (offs, _) = capLayout(tab, all[0:n])
-	let s = shapeOf(tab, f.Result, f.Fails)
+	let fFails = c.P.Funcs[fi].Fails
+	let s = shapeOf(tab, c.P.Funcs[fi].Result, fFails)
 	// The frame keeps the closure at -8 and each register argument i
 	// at -spill[i], its words upward.
 	let mut spill = []int{}
@@ -613,9 +619,9 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	}
 	e.Call(c.fnSyms[fi])
 	let want = thunkFails(c.P, fi)
-	let ws = shapeOf(tab, f.Result, want)
+	let ws = shapeOf(tab, c.P.Funcs[fi].Result, want)
 	// touched for CALL: share failset/shape return adaptation with ifaceMethodThunk.
-	emitAdaptReturn[E](*c, e, s, ws, f.Fails, want, outArea, inArea)
+	emitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)
 	if total > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, total)
 	}
@@ -903,7 +909,8 @@ func pinSlots[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) {
 	}
 	c.pinned = ps
 	for l in ps {
-		zeroRange(*c, e, l, 0, typeOf(*c, l).Size)
+		let size = typeOf(*c, l).Size
+		zeroRange(*c, e, l, 0, size)
 	}
 }
 
@@ -929,7 +936,7 @@ func localRef[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	case Stack:
 	}
 	let t = scratch(*c, 0)
-	addrTo(*c, e, t, ins.A)
+	addrTo(c, e, t, ins.A)
 	storeFrom(*c, e, ins.D, 0, t, 8)
 }
 

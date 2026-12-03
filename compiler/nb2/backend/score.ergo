@@ -1151,6 +1151,7 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	writeStageTable(&out, "Build-closure lowering refusals", "lower", stageCount(build.Causes, "lower"), build.Causes)
 	writeStageTable(&out, "Build-closure emission refusals", "emit", stageCount(build.Causes, "emit"), build.Causes)
 	writeUninstantiated(&out, "Build-closure uninstantiated generics", build.Uninstantiated)
+	writeRefusalSites(&out, "Build-closure refusals by function", build.Refusals)
 	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
 	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
 	writeUninstantiated(&out, "Wide uninstantiated generics", wide.Uninstantiated)
@@ -1186,6 +1187,16 @@ func writeStageTable(out mut strings.Builder, title string, stage string, total 
 		}
 		let cell = strings.ReplaceAll(row.Cause, "|", "\\|")
 		out.WriteString("| \(cell) | \(row.Lane) | \(row.Count) |\n")
+	}
+}
+
+func writeRefusalSites(out mut strings.Builder, title string, refusals []Refusal) {
+	if refusals.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## \(title) (\(refusals.Len()) functions)\n\n")
+	for r in refusals {
+		out.WriteString("- " + FormatRefusal(r) + "\n")
 	}
 }
 
