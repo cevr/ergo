@@ -517,7 +517,10 @@ func TypeAt(p Program, i int) Typed {
 			}
 			for f in p.Loaded {
 				if f.Path == path {
-					reach = reach.Append(f)
+					// What k reads of it (facts, functions, roles), not
+					// its uses, bound files or deps: every package's typing
+					// holds its whole closure, each with its own.
+					reach = reach.Append(expr.Dep{..f, K: expr.Reached(f.K)})
 					break
 				}
 			}

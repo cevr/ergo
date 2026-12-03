@@ -207,14 +207,18 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	}
 	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
-	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
+	// A generic body takes the extern's type arguments, in order (an
+	// extern Hint[W, T] bound to hintBody[W, T]).
+	let rd = try typedAt(pb, at)
+	let rargs = if typeParamCount(rd, rd.K.Fns[fi]) > 0 { targs } else { []int{} }
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi, rargs)
 	if ps.Len() != n {
 		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
 	}
 	if !sameLayout(pb, rt, result) {
 		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
 	}
-	let r = try funcRef(pb, at, fi, []int{})
+	let r = try funcRef(pb, at, fi, rargs)
 	if cfails.Len() > 0 {
 		// The row's function fails as the extern does: each of its
 		// failures is passed on as the member of the extern's row it is.
@@ -239,11 +243,11 @@ func sameLayout(pb mut Pb, a int, b int) bool {
 }
 
 // signatureOf is the parameter, result and failure types of function fi
-// of package at (no type parameters).
-func signatureOf(pb mut Pb, at int, fi int) ([]int, int, []int) fails Refused {
+// of package at, its type parameters standing for targs (one each).
+func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fails Refused {
 	let d = try typedAt(pb, at)
 	let f = d.K.Fns[fi]
-	if typeParamCount(d, f) > 0 {
+	if typeParamCount(d, f) != targs.Len() {
 		return refuse("extern: \(pb.paths[at]).\(nameText(d.K.Parsed[f.File], f.Name)) is generic")
 	}
 	let ops = store.OperandsOf(d.S, f.Sig)
@@ -256,9 +260,9 @@ func signatureOf(pb mut Pb, at int, fi int) ([]int, int, []int) fails Refused {
 	}
 	let mut ps = []int{}
 	for i in 0..n {
-		ps = ps.Append(try typeIn(pb, at, ops[i], []int{}))
+		ps = ps.Append(try typeIn(pb, at, ops[i], targs))
 	}
-	(ps, try typeIn(pb, at, ops[n], []int{}), try failsOf(pb, at, ops[n+1], []int{}))
+	(ps, try typeIn(pb, at, ops[n], targs), try failsOf(pb, at, ops[n+1], targs))
 }
 
 // goImport is the Go package path the file binds to name by an import go,
@@ -345,7 +349,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	}
 	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
-	let (ps, rt, cfails) = try signatureOf(pb, at, fi)
+	let (ps, rt, cfails) = try signatureOf(pb, at, fi, []int{})
 	if ps.Len() != syntax.Len(ce.Args) {
 		return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, \(pb.paths[at]).\(name) takes \(ps.Len())")
 	}
@@ -373,7 +377,7 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 	}
 	let x = try typeIn(pb, pkg, ops[0], targs)
 	let k = pb.tab.Types[x].Kind
-	if k != mir.KSlice && k != mir.KString {
+	if k != mir.KSlice && k != mir.KString && k != mir.KMap {
 		return refuse("extern: len of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(mir.OLen, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}

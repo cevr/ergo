@@ -1,0 +1,34 @@
+// A mut parameter holding a slice, a Map and a string, each replaced whole
+// through a staying closure and extended by the body; the caller sees the
+// last value and the replaced values are dropped (the leak tier counts
+// them). A bare mut slice, Map or string parameter cannot be reassigned
+// (S108), so the three ride in one record.
+type Bag { xs []string, m Map[string, int], s string }
+
+func fill(b mut Bag, k int) int {
+	let reset = func(i int) {
+		b.xs = []string{"r\(i)"}
+		b.m = Map[string, int]{}.Put("r", i)
+		b.s = "reset\(i)"
+	}
+	for i in 0..k {
+		b.xs = b.xs.Append("x\(i)")
+		b.m = b.m.Put("k\(i)", i)
+		b.s = b.s + "+\(i)"
+		if i%2 == 1 {
+			reset(i)
+		}
+	}
+	b.xs = b.xs.Append("end")
+	b.xs.Len() + b.m.Len()
+}
+
+func Main(argc int) string {
+	let mut b = Bag{xs: []string{"a", "b"}, m: Map[string, int]{}.Put("z", 0), s: "s"}
+	let r = fill(&b, 4+argc)
+	let mut joined = ""
+	for x in b.xs {
+		joined = joined + x + ","
+	}
+	"\(r) \(joined) \(b.m.Len()) \(b.s)\n"
+}

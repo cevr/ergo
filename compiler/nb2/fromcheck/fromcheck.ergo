@@ -28,9 +28,10 @@
 //     use the local's own mir type, a field of it its declared type, and a
 //     method call on it the receiver's own type only where the method's
 //     declaration fixes it (a slice's Append, a slice's or string's Slice);
-//     any other method is refused by name. Each use counts in Owed; the
-//     test CheckerStillOwesPatternBoundTypes fails the day the checker
-//     types the use, and then localType is deleted.
+//     any other method is refused by name. Each use counts in Owed. The
+//     checker now types a local an imported generic variant's pattern
+//     binds (test CheckerTypesPatternBoundLocals, Owed == 0 there);
+//     localType stays until no corpus function owes a use.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -88,8 +89,10 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// touched for CORE: dep paths extracted from load.Typed before stripping K.Deps.
+	depPaths [][]string,
 	// opsOf is capOps of each capability key read so far.
-	opsOf Map[string, []expr.Field],
+	opsOf Map[string, []capOp],
 	// wired is the failures wired[A] stands for, by A's type key
 	// (recordWired).
 	wired Map[string, []int],
@@ -201,6 +204,7 @@ func NewPb(p load.Program, follow bool) Pb {
 	let mut typed = []option.Option[load.Typed]{}
 	let mut sds = []option.Option[sides]{}
 	let mut ls = []option.Option[Map[string, letDecl]]{}
+	let mut dp = [][]string{}
 	for i, d in p.Loaded {
 		paths = paths.Append(d.Path)
 		if index.Get(d.Path) == option.None {
@@ -209,8 +213,9 @@ func NewPb(p load.Program, follow bool) Pb {
 		typed = typed.Append(option.None)
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
+		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -234,6 +239,82 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	try drain(&pb)
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
+	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+}
+
+// ProgramOn lowers entry in root reusing pb's cached package typings, sides,
+// package lets, and extern rows (touched for NB2-FRONT-CORE).
+func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	let savedFollow = pb.follow
+	let savedLazy = pb.lazy
+	pb.follow = true
+	pb.lazy = true
+	pb.tab = mir.NewTable()
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	let at = pkgIndex(pb, root) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let d = typedAt(pb, at) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let mut fi = -1
+	for i, f in d.K.Fns {
+		if nameText(d.K.Parsed[f.File], f.Name) == entry {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail refuse("no func \(entry) in \(root)")
+	}
+	let e = funcRef(pb, at, fi, []int{}) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	drain(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	let inits = initFuncs(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	dropUncalled(pb) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	pb.follow = savedFollow
+	pb.lazy = savedLazy
 	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 

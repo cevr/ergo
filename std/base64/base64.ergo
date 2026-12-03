@@ -3,15 +3,11 @@
 // padding, over Ergo's strings, which hold bytes (types.md, Strings 1);
 // Effect's Encoding.encodeBase64 and encodeBase64Url. The alphabet is a
 // union, so a function over it matches each one, where Go has two
-// *Encoding values and Effect two function names. The encoders call Go's
-// StdEncoding and URLEncoding, package variables, through import go
-// (GBX3); the decoders bind pure runtime/v1 bodies (runtime/v1/digest.go)
-// until a Go error crosses without a box (GOERR-BOX).
+// *Encoding values and Effect two function names. Both encode and decode
+// are checked Ergo source; the Go oracle twins are called only from the
+// laws below.
 
 // StdEncoding is the standard alphabet of RFC 4648, with + and /.
-import go encoding/base64
-import strings
-
 type StdEncoding {}
 
 // URLEncoding is the URL- and file-name-safe alphabet of RFC 4648, with -
@@ -26,14 +22,66 @@ type Encoding = StdEncoding | URLEncoding
 // CorruptInputError).
 extern go github.com/cevr/ergo/runtime/v1/digest.Base64Malformed type Malformed { Offset int }
 
+let stdAlphabet = [64]byte{
+	0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50,
+	0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66,
+	0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76,
+	0x77, 0x78, 0x79, 0x7a, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x2b, 0x2f,
+}
+
+let urlAlphabet = [64]byte{
+	0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50,
+	0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66,
+	0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76,
+	0x77, 0x78, 0x79, 0x7a, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x2d, 0x5f,
+}
+
+let stdDecodeTable = [256]byte{
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x3e, 0x7f, 0x7f, 0x7f, 0x3f,
+	0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+	0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
+	0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+}
+
+let urlDecodeTable = [256]byte{
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x3e, 0x7f, 0x7f,
+	0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+	0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x7f, 0x7f, 0x7f, 0x7f, 0x3f,
+	0x7f, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
+	0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+}
+
 // Encode is the base64 text of the bytes of s in the alphabet e, padded
 // to a multiple of four with =, as Go's EncodeToString.
 func Encode(e Encoding, s string) string {
 	match e {
 	case StdEncoding:
-		encodeStd(s)
+		encode(stdAlphabet, s)
 	case URLEncoding:
-		encodeURL(s)
+		encode(urlAlphabet, s)
 	}
 }
 
@@ -43,19 +91,214 @@ func Encode(e Encoding, s string) string {
 func Decode(e Encoding, s string) string fails Malformed {
 	match e {
 	case StdEncoding:
-		try decodeStd(s)
+		try decode(stdDecodeTable, s)
 	case URLEncoding:
-		try decodeURL(s)
+		try decode(urlDecodeTable, s)
 	}
 }
 
-func encodeStd(s string) string { base64.StdEncoding.EncodeToString(strings.Bytes(s)) }
+func encode(alpha [64]byte, s string) string {
+	let n = s.Len()
+	if n == 0 {
+		return ""
+	}
+	let outLen = (n + 2) / 3 * 4
+	let mut out = []byte{byte(0)}.Repeat(outLen)
+	let mut si = 0
+	let mut di = 0
+	for si < n-2 && di < out.Len()-3 {
+		let v = (int(s[si]) << 16) | (int(s[si+1]) << 8) | int(s[si+2])
+		out[di] = alpha[(v>>18)&0x3f]
+		out[di+1] = alpha[(v>>12)&0x3f]
+		out[di+2] = alpha[(v>>6)&0x3f]
+		out[di+3] = alpha[v&0x3f]
+		si = si + 3
+		di = di + 4
+	}
+	let rem = n - si
+	if rem == 1 {
+		let b0 = int(s[si])
+		out[di] = alpha[b0>>2]
+		out[di+1] = alpha[(b0&0x03)<<4]
+		out[di+2] = byte('=')
+		out[di+3] = byte('=')
+	} else if rem == 2 {
+		let b0 = int(s[si])
+		let b1 = int(s[si+1])
+		out[di] = alpha[b0>>2]
+		out[di+1] = alpha[((b0 & 0x03) << 4) | (b1 >> 4)]
+		out[di+2] = alpha[(b1&0x0f)<<2]
+		out[di+3] = byte('=')
+	}
+	out.Text()
+}
 
-func encodeURL(s string) string { base64.URLEncoding.EncodeToString(strings.Bytes(s)) }
+func decode(table [256]byte, s string) string fails Malformed {
+	let n = s.Len()
+	if n == 0 {
+		return ""
+	}
+	let outLen = n / 4 * 3
+	let mut out = []byte{byte(0)}.Repeat(outLen)
+	let mut si = 0
+	let mut di = 0
+	for si < n {
+		for si < n-7 && di < out.Len()-5 {
+			let d0 = table[int(s[si])]
+			let d1 = table[int(s[si+1])]
+			let d2 = table[int(s[si+2])]
+			let d3 = table[int(s[si+3])]
+			let d4 = table[int(s[si+4])]
+			let d5 = table[int(s[si+5])]
+			let d6 = table[int(s[si+6])]
+			let d7 = table[int(s[si+7])]
+			if (d0 | d1 | d2 | d3 | d4 | d5 | d6 | d7) == byte(0x7f) {
+				break
+			}
+			let v = (uint64(d0) << 58) | (uint64(d1) << 52) | (uint64(d2) << 46) | (uint64(d3) << 40) | (uint64(d4) << 34) | (uint64(d5) << 28) | (uint64(d6) << 22) | (uint64(d7) << 16)
+			out[di] = byte(v >> 56)
+			out[di+1] = byte(v >> 48)
+			out[di+2] = byte(v >> 40)
+			out[di+3] = byte(v >> 32)
+			out[di+4] = byte(v >> 24)
+			out[di+5] = byte(v >> 16)
+			si = si + 8
+			di = di + 6
+		}
+		for si < n-3 && di < out.Len()-2 {
+			let d0 = table[int(s[si])]
+			let d1 = table[int(s[si+1])]
+			let d2 = table[int(s[si+2])]
+			let d3 = table[int(s[si+3])]
+			if (d0 | d1 | d2 | d3) == byte(0x7f) {
+				break
+			}
+			let v = (int(d0) << 18) | (int(d1) << 12) | (int(d2) << 6) | int(d3)
+			out[di] = byte(v >> 16)
+			out[di+1] = byte(v >> 8)
+			out[di+2] = byte(v)
+			si = si + 4
+			di = di + 3
+		}
+		let mut q0 = 0
+		let mut q1 = 0
+		let mut q2 = 0
+		let mut q3 = 0
+		let mut j = 0
+		let mut dlen = 4
+		for j < 4 {
+			if si == n {
+				if j == 0 {
+					return out.Slice(0, di).Text()
+				}
+				fail Malformed{Offset: si - j}
+			}
+			let c = s[si]
+			si = si + 1
+			let d = table[int(c)]
+			if d != byte(0x7f) {
+				if j == 0 {
+					q0 = int(d)
+				} else if j == 1 {
+					q1 = int(d)
+				} else if j == 2 {
+					q2 = int(d)
+				} else {
+					q3 = int(d)
+				}
+				j = j + 1
+				continue
+			}
+			if c == '\n' || c == '\r' {
+				continue
+			}
+			if c != '=' {
+				fail Malformed{Offset: si - 1}
+			}
+			if j == 0 || j == 1 {
+				fail Malformed{Offset: si - 1}
+			}
+			if j == 2 {
+				for si < n && (s[si] == '\n' || s[si] == '\r') {
+					si = si + 1
+				}
+				if si == n {
+					fail Malformed{Offset: n}
+				}
+				if s[si] != '=' {
+					fail Malformed{Offset: si - 1}
+				}
+				si = si + 1
+			}
+			for si < n && (s[si] == '\n' || s[si] == '\r') {
+				si = si + 1
+			}
+			if si < n {
+				fail Malformed{Offset: si}
+			}
+			dlen = j
+			break
+		}
+		let v = (q0 << 18) | (q1 << 12) | (q2 << 6) | q3
+		out[di] = byte(v >> 16)
+		di = di + 1
+		if dlen >= 3 {
+			out[di] = byte(v >> 8)
+			di = di + 1
+		}
+		if dlen == 4 {
+			out[di] = byte(v)
+			di = di + 1
+		}
+	}
+	out.Slice(0, di).Text()
+}
 
-extern go github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode func decodeStd(s string) string fails Malformed
+// the oracle twins go when the Go route goes (NB-7b)
+extern go github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode func goEncodeStd(s string) string
 
-extern go github.com/cevr/ergo/runtime/v1/digest.Base64URLDecode func decodeURL(s string) string fails Malformed
+// the oracle twins go when the Go route goes (NB-7b)
+extern go github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode func goEncodeURL(s string) string
+
+// the oracle twins go when the Go route goes (NB-7b)
+extern go github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode func goDecodeStd(s string) string fails Malformed
+
+// the oracle twins go when the Go route goes (NB-7b)
+extern go github.com/cevr/ergo/runtime/v1/digest.Base64URLDecode func goDecodeURL(s string) string fails Malformed
+
+func decodeOutcome(f func() string fails Malformed) string {
+	let out = f() catch {
+	case Malformed as m:
+		return "Malformed:\(m.Offset)"
+	}
+	"ok:\(out)"
+}
+
+func makeByteSeq(seed int, n int) string {
+	let mut out = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		out = out.Append(byte((x >> 8) & 0xff))
+	}
+	out.Text()
+}
+
+func spliceAt(s string, pos int, ins string) string {
+	let n = s.Len()
+	let at = if n == 0 { 0 } else { ((pos % (n + 1)) + (n + 1)) % (n + 1) }
+	s.Slice(0, at) + ins + s.Slice(at, n)
+}
+
+func makeAlphaSeq(alpha [64]byte, seed int, n int) string {
+	let mut out = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		out = out.Append(alpha[(x>>8)&0x3f])
+	}
+	out.Text()
+}
 
 // DecodeInvertsEncode: decoding an encoding gives the bytes back, in
 // either alphabet.
@@ -68,3 +311,91 @@ law DecodeInvertsEncode(s string) {
 // EncodedLength: every three bytes, and a last part of one or two, are
 // four characters.
 law EncodedLength(s string) { Encode(StdEncoding, s).Len() == (s.Len()+2)/3*4 }
+
+// EncodeAgreesWithGo: Ergo's Encode equals Go's StdEncoding and
+// URLEncoding on every byte value 0..255, every length mod 3, and
+// generated byte strings, and Decode inverts Encode on each.
+law EncodeAgreesWithGo(seed int, lenHint uint8) {
+	assert stdDecodeTable.Len() == 256 && urlDecodeTable.Len() == 256
+	assert Encode(StdEncoding, "") == goEncodeStd("")
+	assert Encode(URLEncoding, "") == goEncodeURL("")
+	let mut allBytes = MakeSlice[byte](256)
+	for i in 0..256 {
+		allBytes = allBytes.Append(byte(i))
+	}
+	let all = allBytes.Text()
+	let baseLen = int(lenHint) % 48
+	for delta in 0..3 {
+		let x = makeByteSeq(seed+delta*17, baseLen+delta)
+		let es = Encode(StdEncoding, x)
+		let eu = Encode(URLEncoding, x)
+		assert es == goEncodeStd(x)
+		assert eu == goEncodeURL(x)
+		assert (try Decode(StdEncoding, es)) == x
+		assert (try Decode(URLEncoding, eu)) == x
+	}
+	let aStd = Encode(StdEncoding, all)
+	let aUrl = Encode(URLEncoding, all)
+	aStd == goEncodeStd(all) && aUrl == goEncodeURL(all) && (try Decode(StdEncoding, aStd)) == all && (try Decode(URLEncoding, aUrl)) == all
+}
+
+// DecodeAgreesWithGo: Ergo's Decode equals Go's StdEncoding and
+// URLEncoding (same decoded bytes or same Malformed offset and text) on
+// valid encodings, CR/LF-wrapped encodings, non-zero trailing padding
+// bits, bad characters, bad lengths, bad padding, and raw arbitrary texts.
+law DecodeAgreesWithGo(raw string, seed int, pos int, ch byte) {
+	let checkBoth = func(s string) bool {
+		let sOurs = decodeOutcome(func() string fails Malformed { try Decode(StdEncoding, s) })
+		let sGo = decodeOutcome(func() string fails Malformed { try goDecodeStd(s) })
+		let uOurs = decodeOutcome(func() string fails Malformed { try Decode(URLEncoding, s) })
+		let uGo = decodeOutcome(func() string fails Malformed { try goDecodeURL(s) })
+		sOurs == sGo && uOurs == uGo
+	}
+	let x = makeByteSeq(seed, (pos&0x1f)+1)
+	let es = Encode(StdEncoding, x)
+	let eu = Encode(URLEncoding, x)
+	assert checkBoth(raw)
+	assert checkBoth(es)
+	assert checkBoth(eu)
+	// Generated strings over both alphabets (multiple-of-4 and bad lengths, plus padded with arbitrary trailing bits).
+	let m = (pos & 0x0f) + 1
+	let as4 = makeAlphaSeq(stdAlphabet, seed+3, m*4)
+	let au4 = makeAlphaSeq(urlAlphabet, seed+5, m*4)
+	assert checkBoth(as4)
+	assert checkBoth(au4)
+	assert checkBoth(as4.Slice(0, as4.Len()-2) + "==")
+	assert checkBoth(as4.Slice(0, as4.Len()-1) + "=")
+	assert checkBoth(au4.Slice(0, au4.Len()-2) + "==")
+	assert checkBoth(au4.Slice(0, au4.Len()-1) + "=")
+	assert checkBoth(makeAlphaSeq(stdAlphabet, seed+7, m))
+	assert checkBoth(makeAlphaSeq(urlAlphabet, seed+9, m))
+	// CR and LF inserted at arbitrary positions (incl. inside == and after padding).
+	assert checkBoth(spliceAt(es, pos, "\n"))
+	assert checkBoth(spliceAt(es, pos, "\r\n"))
+	assert checkBoth(spliceAt(eu, pos, "\r"))
+	// Bad character spliced into valid encoding.
+	assert checkBoth(spliceAt(es, pos, []byte{ch}.Text()))
+	assert checkBoth(spliceAt(eu, pos, []byte{ch}.Text()))
+	// Bad length (truncation by 1, 2, 3 bytes).
+	if es.Len() >= 4 {
+		assert checkBoth(es.Slice(0, es.Len()-1))
+		assert checkBoth(es.Slice(0, es.Len()-2))
+		assert checkBoth(es.Slice(0, es.Len()-3))
+		assert checkBoth(spliceAt(es.Slice(0, es.Len()-1), pos, "\n"))
+	}
+	// Bad padding, trailing garbage after padding, CR/LF inside ==, and non-zero trailing bits.
+	let edges = []string{
+		"", "\r\n", "A", "AA", "AAA", "A\nB",
+		"=AAA", "A=AA", "AA=", "AA=x", "AA=\nx", "AA=\n=",
+		"AA==\r\n", "AA==X", "AA==\nX", "AAA=X", "AAA===",
+		"AB==", "//==", "__==", "ABC=", "///=", "___=",
+		"+/==", "-_==", "AA=\r=", "A\r\nA=", "AAAA=", "AA==\nAA==",
+	}
+	let mut ok = true
+	for e in edges {
+		if !checkBoth(e) {
+			ok = false
+		}
+	}
+	ok
+}
