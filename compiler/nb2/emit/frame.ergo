@@ -294,12 +294,12 @@ func spDepth(code []byte) int {
 			floor = 16
 			i = i + 4
 			if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && code[i+2] == byte(0xec) {
-				d = d + int(int32(le32(code, i+3)))
+				d = d + sle32(code, i+3)
 				floor = d
 				i = i + 7
 			}
 		} else if i+7 <= code.Len() && code[i] == byte(0x48) && code[i+1] == byte(0x81) && (code[i+2] == byte(0xec) || code[i+2] == byte(0xc4)) {
-			let n = int(int32(le32(code, i+3)))
+			let n = sle32(code, i+3)
 			d = if code[i+2] == byte(0xec) { d + n } else { if d-n < floor { floor } else { d - n } }
 			i = i + 7
 		} else {
@@ -319,11 +319,17 @@ func guardUse(code []byte) int {
 	let mut i = 0
 	for i+8 <= code.Len() {
 		if code[i] == byte(0x4c) && code[i+1] == byte(0x8d) && code[i+2] == byte(0x94) && code[i+3] == byte(0x24) {
-			return -int(int32(le32(code, i+4)))
+			return -sle32(code, i+4)
 		}
 		i = i + 1
 	}
 	-1
+}
+
+// sle32 is the signed 32-bit little-endian value at b[at].
+func sle32(b []byte, at int) int {
+	let u = int(le32(b, at))
+	if u >= 1<<31 { u - (1 << 32) } else { u }
 }
 
 func le32(b []byte, at int) uint32 {
