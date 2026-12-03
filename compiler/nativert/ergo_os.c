@@ -76,6 +76,7 @@ ErgoSlice ergo_os_env_entries(void);
 ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
+ErgoHostText ergo_io_read_chunk(int64_t max);
 
 static _Noreturn void os_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
@@ -577,6 +578,40 @@ ErgoHostLine ergo_io_line(void) {
     }
     r.v = ergo_host_text((const uint8_t *)"", 0);
     r.ok = 0;
+    r.err = in.err;
+    in.ended = false;
+    in.err = 0;
+    return r;
+}
+
+/* The next chunk of standard input, at most max bytes (65536, std io's
+   DefaultChunk, when max is not positive), as runtime/v1's IOHostRead
+   answers it for std io's readBody (touched for CALL: POLY's rows): what
+   the buffer holds, or what the next read lands, without waiting to fill
+   max; at the end "" and the read error (0 at the end), taken once. */
+ErgoHostText ergo_io_read_chunk(int64_t max) {
+    ErgoHostText r;
+    if (max <= 0) {
+        max = 65536;
+    }
+    for (;;) {
+        int64_t held = in.end - in.start;
+        if (held > 0) {
+            int64_t n = held < max ? held : max;
+            r.v = ergo_host_text(in.buf + in.start, n);
+            r.err = 0;
+            in.start += n;
+            if (in.start == in.end) {
+                in.start = in.end = 0;
+            }
+            return r;
+        }
+        if (in.ended) {
+            break;
+        }
+        in_read();
+    }
+    r.v = ergo_host_text((const uint8_t *)"", 0);
     r.err = in.err;
     in.ended = false;
     in.err = 0;

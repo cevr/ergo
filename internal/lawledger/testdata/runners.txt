@@ -514,6 +514,7 @@ http WriteThenRead	TestStdHTTPLawsRun
 http loopbackNetwork.OutsideIsDenied	none
 http loopbackRedirectCheck.RedirectOutsideLoopbackIsDenied	none
 io ChunksJoinToInput	TestIOLaws
+io HostReadsFollowTheirRaw	none
 io InputLinesStops	TestIOLaws
 io LinesSplitInput	TestIOLaws
 io PrintsConcatenate	TestIOLaws

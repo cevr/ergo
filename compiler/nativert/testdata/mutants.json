@@ -165,6 +165,15 @@
       "killers": ["make:compiler/nativert:test-host"]
     },
     {
+      "name": "nativert-io-read-chunk-unbounded",
+      "origin": "wf10 NB2-FRONT-POLY r4 (io Read's row)",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "            int64_t n = held < max ? held : max;\n",
+      "to": "            int64_t n = held;\n",
+      "rule": "Read gives at most max bytes of what the buffer holds, as Go's IORead (stdin-read's bound).",
+      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+    },
+    {
       "name": "map-put-existing-appends",
       "origin": "wf10 NB2-RT r1",
       "file": "compiler/nativert/ergo_map.c",

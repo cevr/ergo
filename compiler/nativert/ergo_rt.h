@@ -661,6 +661,7 @@ int64_t ergo_io_stdin_is_terminal(void);
 /* std io's Errors: Eprint (runtime/v1 IOEprint) writes text on standard
    error after flushing standard output; IsTerminal (IOStderrIsTerminal). */
 void ergo_io_eprint(const uint8_t *p, int64_t n);
+_Noreturn void ergo_io_lines_failed(const uint8_t *p, int64_t n);
 int64_t ergo_io_stderr_is_terminal(void);
 
 /* std exec's Run on the host (runtime/v1/exec ExecHostRun): the program's

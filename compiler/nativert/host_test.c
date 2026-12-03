@@ -17,6 +17,7 @@
      has ENVHEX KEYHEX   get ENVHEX KEYHEX   environ ENVHEX
                       (ENVHEX: the entries joined by NUL, the envp)
      getwd            stdin-all        stdin-lines
+     stdin-read N     chunks of at most N bytes until the end
      eprint HEX       "out" on standard output, then HEX's text on
                       standard error (std io's Eprint)
      --laws           the laws that need no Go
@@ -60,6 +61,7 @@ int64_t ergo_fs_remove(const uint8_t *p, int64_t n);
 int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m);
 int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how);
 ErgoHostLine ergo_io_line(void);
+ErgoHostText ergo_io_read_chunk(int64_t max);
 int64_t ergo_host_read_cap(int64_t size);
 int64_t ergo_host_read_grow(int64_t cap);
 
@@ -419,6 +421,20 @@ int main(int argc, char **argv, char **envp) {
             put_text(l.v);
             printf("\n");
             drop_text(l.v);
+        }
+    }
+    if (strcmp(m, "stdin-read") == 0 && argc > 2) {
+        int64_t max = (int64_t)strtoll(argv[2], NULL, 10);
+        for (;;) {
+            ErgoHostText r = ergo_io_read_chunk(max);
+            printf("T %lld ", (long long)r.err);
+            put_text(r.v);
+            printf("\n");
+            int end = r.v.len == 0;
+            drop_text(r.v);
+            if (end) {
+                return 0;
+            }
         }
     }
     fprintf(stderr, "host_test: no mode %s\n", m);

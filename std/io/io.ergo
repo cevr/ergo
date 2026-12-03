@@ -273,3 +273,62 @@ func hostReadAll(_ In) string fails ReadFailed {
 
 extern go github.com/cevr/ergo/runtime/v1.IOHostReadAll func rawReadAll() (string, int)
 extern go github.com/cevr/ergo/runtime/v1.IOLines func hostLines() core.Seq[string]
+
+// linesBody is hostLines' body on the native route (std/native.externs):
+// Go's IOLines over its raw twin, IOHostLine.
+func linesBody() core.Seq[string] needs Ambient { linesWith(func() (string, int, int) { rawLine() }) }
+
+// linesWith is linesBody over next, the next line, 1, 0, or at the end
+// "", 0 and an errno: the lines until the end; a read failure is a defect
+// with Go's text (hostLinesFailed), as a Seq has no failure row.
+func linesWith(next own func() (string, int, int)) core.Seq[string] {
+	core.Seq[string](func(yield func(v string) bool) {
+		for {
+			let (line, ok, e) = next()
+			if ok == 0 {
+				if e != 0 {
+					hostLinesFailed("io.Stdin.Lines: read /dev/stdin: " + os.ErrnoText(e))
+				}
+				return
+			}
+			if !yield(line) {
+				return
+			}
+		}
+	})
+}
+
+extern go github.com/cevr/ergo/runtime/v1.IOHostLine func rawLine() (string, int, int)
+
+// hostLinesFailed ends the run with a defect of text, Go's panic: Lines'
+// read failure, which a Seq's body cannot raise itself.
+extern go github.com/cevr/ergo/runtime/v1.IOLinesFailed func hostLinesFailed(text string)
+
+// HostReadsFollowTheirRaw: the native route's Read and Lines give what
+// their raw reads give: Read the chunk, or ReadFailed with the errno's
+// text; Lines each line until the end, asking for no line past a break.
+law HostReadsFollowTheirRaw(text string, max int, e uint8) {
+	let errno = int(e) % 40
+	let got = readWith(func(m int) (string, int) { if errno == 0 { (text, 0) } else { ("", errno) } }, max) catch {
+	case ReadFailed as f:
+		"failed " + f.Reason
+	}
+	let read = got == if errno == 0 { text } else { "failed " + os.ErrnoText(errno) }
+	let lines = strings.Split(text, "\n")
+	let at = sync.NewRef[int](0)
+	let next = func() (string, int, int) {
+		let i = at.Get()
+		at.Set(i + 1)
+		if i < lines.Len() { (lines[i], 1, 0) } else { ("", 0, 0) }
+	}
+	let mut seen = []string{}
+	for l in linesWith(next) {
+		seen = seen.Append(l)
+	}
+	let same = seen.Len() == lines.Len() && strings.Join(seen, "\n") == text && at.Get() == lines.Len()+1
+	at.Set(0)
+	for _ in linesWith(next) {
+		break
+	}
+	read && same && at.Get() == 1
+}

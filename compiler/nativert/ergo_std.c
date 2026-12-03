@@ -135,6 +135,10 @@ _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n) {
     ergo_exit_defect(b, h + n + 1);
 }
 
+/* Go's panic of a text (runtime/v1 IOLinesFailed; touched for CALL:
+   POLY's rows): std io's Lines' read failure, "panic: " and the text. */
+_Noreturn void ergo_io_lines_failed(const uint8_t *p, int64_t n) { ergo_assert_failed(p, n); }
+
 /* "slice bounds out of range [:j] with length n", or "[i:j]" when i > j,
    Go's runtime/error.go boundsError texts for s[i:j]. */
 _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {

@@ -174,6 +174,8 @@ github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
+github.com/cevr/ergo/runtime/v1.IORead	io.HostReadsFollowTheirRaw
+github.com/cevr/ergo/runtime/v1.IOLines	io.HostReadsFollowTheirRaw
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
@@ -193,6 +195,8 @@ github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostP
 github.com/cevr/ergo/runtime/v1.OSHasEnv	os.EnvironAgreesWithGo	ergo_os_has_env
 github.com/cevr/ergo/runtime/v1.OSGetenv	os.EnvironAgreesWithGo	ergo_os_getenv
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_read_all
+github.com/cevr/ergo/runtime/v1.IOHostRead	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_read_chunk
+github.com/cevr/ergo/runtime/v1.IOHostLine	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_line
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stdin_is_terminal
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_is_terminal
 github.com/cevr/ergo/runtime/v1.FSHostWriteFile	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_write_file
@@ -201,6 +205,7 @@ github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNative
 github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
 github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
 github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
+github.com/cevr/ergo/runtime/v1.IOLinesFailed	io.HostReadsFollowTheirRaw	ergo_io_lines_failed
 github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stderr_is_terminal
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_exec_run
 github.com/cevr/ergo/runtime/v1.NewRef	sync.GetAfterSet	ergo_ref_new

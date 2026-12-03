@@ -1636,6 +1636,51 @@ func OSHostGetwd() (string, int) {
 	return "getwd", hostErrno(err)
 }
 
+// IOHostRead is IORead's chunk on t, at most max bytes (ioDefaultChunk
+// when max is not positive), and the errno of a read failure: "" and 0 at
+// the end. It is std io's readBody's primitive, the native route's Read
+// (compiler/nativert ergo_io_read_chunk).
+//
+//ergo:host
+//ergo:wait caller
+func IOHostRead(t *rt.Task, max int) (string, int) {
+	if max <= 0 {
+		max = ioDefaultChunk
+	}
+	t.Check()
+	chunk, err, ok := stdinReader().take(t, func(held []byte, _ bool) int { return min(max, len(held)) })
+	switch {
+	case !ok:
+		panic(rt.Interrupted)
+	case err == io.EOF:
+		return "", 0
+	case err != nil:
+		return "", hostErrno(err)
+	}
+	return string(chunk), 0
+}
+
+// IOHostLine is the next line IOLines gives on t, without its line feed,
+// and 1; at the end "", 0 and the errno of a read failure (0 at the end).
+// It is std io's linesBody's primitive, the native route's Lines
+// (compiler/nativert ergo_io_line).
+//
+//ergo:host
+//ergo:wait caller
+func IOHostLine(t *rt.Task) (string, int, int) {
+	t.Check()
+	line, err, ok := stdinReader().take(t, lineLen)
+	switch {
+	case !ok:
+		panic(rt.Interrupted)
+	case err == io.EOF:
+		return "", 0, 0
+	case err != nil:
+		return "", 0, hostErrno(err)
+	}
+	return strings.TrimSuffix(string(line), "\n"), 1, 0
+}
+
 // IOHostReadAll is IOReadAll's text on t, and the errno of a read
 // failure (the text dropped).
 //
