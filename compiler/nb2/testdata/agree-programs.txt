@@ -16,6 +16,7 @@ cloincl=compiler/nb2/testdata/cloincl.ergo
 capedge=compiler/nb2/testdata/capedge.ergo
 closures=compiler/nb2/emit/testdata/closures.ergo
 divzero=compiler/nb2/emit/testdata/divzero.ergo
+durconv=compiler/nb2/testdata/durconv.ergo
 emptyseq=compiler/nb2/testdata/emptyseq.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
 failstmt=compiler/nb2/testdata/failstmt.ergo

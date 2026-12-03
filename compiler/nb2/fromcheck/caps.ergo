@@ -803,7 +803,7 @@ func hasOp(fs []expr.Field, name string) bool {
 	false
 }
 
-// wiredBound is whether t, a member of a callee's needs row, is wired[U]
+// wiredBound is whether t, a callee's capability member, is wired[U]
 // whose U the call binds to a concrete type (inst's, or under subst, the
 // caller's instance): the codec of a concrete type is a set of functions
 // nb2 calls directly, so the instance takes no value for it (capParams)

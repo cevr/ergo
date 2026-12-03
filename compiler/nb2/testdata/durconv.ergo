@@ -1,0 +1,9 @@
+// durconv: conversions between duration, an int64 of nanoseconds, and
+// int64, both ways.
+func ns(n int) duration { duration(int64(n) * 1000) }
+
+func Main(argc int) int {
+	let d = ns(argc + 6)
+	let back = int64(d) + int64(duration(int64(argc) * 7))
+	int(back % 1000003)
+}
