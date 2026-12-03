@@ -267,7 +267,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		case option.Some{Value: vr}:
 			return option.Some{Value: vr}
 		case option.None:
-			if !c.TrailingFunc && !indexed {
+			// An import's generic newtype converts at its instance
+			// (core.Seq[string](f)): conversionTarget reads the index.
+			if !c.TrailingFunc {
 				match conversionTarget(s, k, t, unparen(tr, c.Fun)) {
 				case option.Some{Value: targetT}:
 					if n == 1 {

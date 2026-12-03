@@ -695,6 +695,65 @@ law PatternBoundArgumentsInfer(n int) {
 	r.Checked && seen == 2
 }
 
+// GenericNewtypeConversionsAreTyped: a conversion to an instance of a
+// generic newtype has the instance's type, the package's own (Seq[T](f))
+// and an import's (seqs.Seq[int](f)), as the Go checker types it (checker
+// ask 28: strings.Lines, collections.FromSlice and the other Seq builders),
+// and an import's name an alias directive re-exports (core.Seq[string](f)).
+law GenericNewtypeConversionsAreTyped(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/seqs", "/ws/core2", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/seqs/seqs.ergo", "/ws/core2/core2.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Seq[T own] func(yield func(v T) bool)\n",
+		"type Seq[T] func(yield func(v T) bool)\n\nfunc One[T](x T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tlet _ = yield(x)\n\t})\n}\n",
+		"// Seq is the prelude's.\n//\n// ergo:alias Seq\ntype Seq[T own] {}\n",
+		"import sample/core2\nimport sample/seqs\n\nfunc Upto() seqs.Seq[int] {\n\tseqs.Seq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(\(n % 5))\n\t})\n}\n\nfunc Lines() core2.Seq[int] {\n\tcore2.Seq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(\(n % 3))\n\t})\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// Each conversion call is typed, in both packages.
+	let mut seen = 0
+	for i, d in p.Loaded {
+		if d.Path != "sample/app" && d.Path != "sample/seqs" {
+			continue
+		}
+		let tk = load.TypeAt(p, i)
+		let tr = tk.K.Parsed[0].Tree
+		for j in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, j)
+			if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.KindOf(tr, syntax.CallExprOf(tr, x).Fun) == syntax.KIndexExpr {
+				seen = seen + 1
+				let at = bind.PNodeOf(tk.K.Ps, 0, x)
+				let mut found = false
+				for e in tk.T.Entries {
+					found = found || e.At == at
+				}
+				if !found {
+					return false
+				}
+			}
+		}
+	}
+	r.Checked && seen == 3
+}
+
 // ImportedLetsAreTyped: an import's package let read in a package let
 // or a function (conf.Total * 2 + len(conf.Table)) is typed, and so is
 // each expression built on it.

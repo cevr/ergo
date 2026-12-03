@@ -2014,11 +2014,27 @@ func conversionHopOrRefusal(s mut store.Store, k Pkg, t Typer, g dense.ID[store.
 }
 
 func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let u = unparenExpr(tree(k, t.file), fun)
+	if !isTypeExpr(s, k, t, u) {
+		return option.None
+	}
+	let ty = types.Resolve(s, envOf(*s, k, *t), u)
+	if isInvalidT(*s, ty) {
+		return option.None
+	}
+	option.Some{Value: ty}
+}
+
+// isTypeExpr is whether the expression u is a type: a type literal, a
+// basic or local type's name, an import's type (pkg.T), or one of those
+// indexed. An indexed head is asked whether it names a type, not resolved
+// bare: a generic type is no type without its arguments, so
+// seqs.Seq[int](f) and Seq[T](f) are conversions (checker ask 28).
+func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
-	let u = unparenExpr(tr, fun)
 	let kind = syntax.KindOf(tr, u)
-	let isTypExpr = if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType {
+	if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType {
 		true
 	} else if kind == syntax.KIdent {
 		let nm = types.NameText(p, u)
@@ -2051,22 +2067,16 @@ func conversionTarget(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax
 			let imp = int(im.Ref.Import) - 1
 			imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type
 		case _:
-			false
+			// A name an alias directive re-exports binds to no
+			// declaration (core.Seq is the prelude's Seq): the type
+			// resolution names it.
+			types.NamesForeignType(*s, envOf(*s, k, *t), u)
 		}
 	} else if kind == syntax.KIndexExpr {
-		let ix = syntax.IndexExprOf(tr, u)
-		isSome(conversionTarget(s, k, t, ix.X))
+		isTypeExpr(s, k, t, unparenExpr(tr, syntax.IndexExprOf(tr, u).X))
 	} else {
 		false
 	}
-	if !isTypExpr {
-		return option.None
-	}
-	let ty = types.Resolve(s, envOf(*s, k, *t), u)
-	if isInvalidT(*s, ty) {
-		return option.None
-	}
-	option.Some{Value: ty}
 }
 
 func basicOrdByName(name string) int {
