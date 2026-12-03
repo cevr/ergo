@@ -270,7 +270,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			let rt = store.TSlice(s, et)
 			let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
 			note(k, t, c.Fun, store.TSig(s, params, rt, emptyRow, emptyRow))
-			arity(k, t, x, n, 1)
+			arity(k, t, x, n, 1, 0)
 			args(s, k, t, c, params)
 			return some(rt)
 		}
@@ -450,7 +450,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				if store.KindOfType(*s, f) == store.KSig {
 					let (params, r) = sigParts(*s, k, f, n)
 					t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
-					arity(k, t, x, n, params.Len())
+					arity(k, t, x, n, params.Len(), 0)
 					args(s, k, t, c, params)
 					return resultOf(*s, r)
 				}
@@ -481,7 +481,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			note(k, t, c.Fun, f.Sig)
 		}
 		let (params, r) = sigParts(*s, k, f.Sig, n)
-		arity(k, t, x, n, params.Len())
+		arity(k, t, x, n, params.Len(), 0)
 		args(s, k, t, c, params)
 		return resultOf(*s, r)
 	}
@@ -740,7 +740,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		if store.KindOfType(*s, f) == store.KSig {
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 			let (params, r) = sigParts(*s, k, f, n)
-			arity(k, t, x, n, params.Len())
+			arity(k, t, x, n, params.Len(), 0)
 			args(s, k, t, c, params)
 			return resultOf(*s, r)
 		}
@@ -795,7 +795,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
 	}
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
-	arity(k, t, x, n+1, params.Len())
+	arity(k, t, x, n+1, params.Len(), 1)
 	args(s, k, t, c, params[1:params.Len()])
 	resultOf(*s, r)
 }
@@ -909,7 +909,7 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 		t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: sig})
 	}
 	let (params, result) = sigParts(*s, k, sig, n)
-	arity(k, t, x, n, params.Len())
+	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
 		note(k, t, fun, sig)
 		args(s, k, t, c, params)
@@ -972,7 +972,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let n = syntax.Len(c.Args)
 	let m = if isSome(recv) { 1 } else { 0 }
 	let (params, r) = sigParts(*s, k, f.Sig, n+m)
-	arity(k, t, x, n+m, params.Len())
+	arity(k, t, x, n+m, params.Len(), m)
 	let mine = ownParams(k, *t)
 	let base = mine.Len()
 	let mut rename = []dense.ID[store.TKey]{}
@@ -1045,16 +1045,17 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		if isLitArg {
 			t.deferLitDiag = true
 		}
-		let pUnm = infer.Unmarked(*s, renamed[i+m])
 		// A function literal with its parameter types written is a typed
 		// argument (call.go funcArg): its own text types it, an expected type
 		// gives only its unwritten rows, and it then unifies with the
 		// parameter, so a row an earlier argument bound widens to cover it.
-		let litArg = ok && !all && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, pUnm) == store.KSig && infer.Mentions(*s, t.frame, frame, renamed[i+m])
+		// The parameter is read only when ok: an argument past the last
+		// parameter has none (over-application, reported by arity).
+		let litArg = ok && !all && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, infer.Unmarked(*s, renamed[i+m])) == store.KSig && infer.Mentions(*s, t.frame, frame, renamed[i+m])
 		let atRes = if litArg {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
-			let litRes = typed(s, k, t, a, if isFree(want) { Exactly{T: pUnm} } else { want })
+			let litRes = typed(s, k, t, a, if isFree(want) { Exactly{T: infer.Unmarked(*s, renamed[i+m])} } else { want })
 			t.deferBranchHint = deferHere
 			litRes
 		} else {

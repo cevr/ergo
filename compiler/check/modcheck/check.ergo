@@ -1404,3 +1404,43 @@ law IncludedRecordFieldsResolve(n int) {
 	}
 	got == "23:S104 Left has no field or method Name\n"
 }
+
+// OverApplicationReportsArity: a call with too many or too few arguments
+// reports the Go checker's S108 at the call (call.go "%s arguments: want
+// %d, have %d", counted without the receiver), once, and never panics: a
+// generic function, a generic function called as a method, one with a
+// row parameter, and a plain one (an argument past the last parameter
+// has no parameter type to read, generic in compiler/check/expr).
+law OverApplicationReportsArity(n int) {
+	let k = if n%2 == 0 { "0" } else { "1" }
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/app.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"func id[T](x T) T { x }\n\nfunc f(p int) int {\n\tlet a = id(p, p + \(k))\n\ta\n}\n\nfunc two[T](x T, y T) T { x }\n\nfunc g(p int) int { two(p) }\n\ntype Box { v int }\n\nfunc Get[T](b Box, x T) T { x }\n\nfunc h(b Box) int { b.Get(1, 2) + b.Get() }\n\nfunc r[R](x int, k func() int needs R) int needs R { k() }\n\nfunc q() int { r(1, func() int { 2 }, 3) + r(1) }\n\nfunc one(x int) int { x }\n\nfunc o(p int) int { one(p, p) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		got = got + "\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+	}
+	got == "4:10+12 S108 too many arguments: want 1, have 2\n10:21+6 S108 not enough arguments: want 2, have 1\n16:21+11 S108 too many arguments: want 1, have 2\n16:35+7 S108 not enough arguments: want 1, have 0\n20:16+25 S108 too many arguments: want 2, have 3\n20:44+4 S108 not enough arguments: want 2, have 1\n24:21+9 S108 too many arguments: want 1, have 2\n"
+}

@@ -258,9 +258,14 @@ func letMut(k Pkg, at dense.ID[store.PNode]) bool {
 
 // arity reports the call x when it passes n arguments to np parameters
 // (sigParts has already left out a CallSite the call does not pass).
-func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int) {
+// arity reports a call x of n arguments to np parameters, recv of each
+// the receiver, with the Go checker's S108 at the call (call.go
+// "%s arguments: want %d, have %d"), counted without the receiver.
+func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int, recv int) {
 	if n != np {
 		report(k, t, x)
+		let few = if n < np { "not enough" } else { "too many" }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(few) arguments: want \(np - recv), have \(n - recv)"})
 	}
 }
 

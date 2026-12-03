@@ -2144,7 +2144,6 @@
 #   func fq4() int { gq4(1) }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg calls seed 3: p.ergo 2:18+6: S108 not enough arguments: want 2, have 1
 
 # == S108 call.go:71 "error is not a conversion": 1 sites; smallest program, neg calls seed 1:
 #   func fq7() int {
