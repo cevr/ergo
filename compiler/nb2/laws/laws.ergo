@@ -645,15 +645,9 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 	case option.None:
-		// Pre-screen the law body once against the shared Pb typing cache so
-		// laws whose own body is refused do not re-type the package via Program.
-		let _ = fromcheck.Func(pbCache, cand.pkgIdx, cand.fnIdx, []int{}) catch {
-		case fromcheck.Refused as rf:
-			let k = CauseKey(rf.Why)
-			let ln = LaneOfCause(rf.Why)
-			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
-		}
-		fromcheck.Program(trimmed, cand.pkg, cand.name, loaded.Rows) catch {
+		// Reuse pbCache's typed packages, sides, and package lets across every
+		// law instead of re-running load.TypeAt from scratch per law.
+		fromcheck.ProgramOn(pbCache, cand.pkg, cand.name) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
