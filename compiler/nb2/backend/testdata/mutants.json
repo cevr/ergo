@@ -108,7 +108,7 @@
       "decl": "writeStageTable",
       "from": "\t\tif row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
       "to": "\t\tif false && row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
-      "rule": "FormatByCause separates lowering refusals and emission refusals into their own tables.",
+      "rule": "Every cause table's rows sum to the count in its title (causeTablesSum), so the lowering and emission tables each hold only their own stage's rows.",
       "killers": ["compiler/nb2/backend:CausesSortedDescending"]
     },
     {
@@ -118,8 +118,8 @@
       "decl": "filterScoreboard",
       "from": "\t\tif !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
       "to": "\t\tif false && !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
-      "rule": "Build-closure filtering counts only func declarations, never laws or tests.",
-      "killers": ["compiler/nb2/backend:BuildClosureFiltersAndMatchesHeadline"]
+      "rule": "Build-closure filtering counts only func declarations: a closure by package never counts the package's externs.",
+      "killers": ["compiler/nb2/backend:PackageClosureCountsOnlyFuncs"]
     },
     {
       "name": "nb2-backend-emit-op-collapses-to-digits",
@@ -138,7 +138,7 @@
       "decl": "closureReachPkg",
       "from": "\t\t\tif k == syntax.KLawDecl || k == syntax.KTestDecl {\n\t\t\t\tcontinue\n\t\t\t}\n",
       "to": "\t\t\tif false && (k == syntax.KLawDecl || k == syntax.KTestDecl) {\n\t\t\t\tcontinue\n\t\t\t}\n",
-      "rule": "BuildClosureOf excludes top-level law and test declarations and test-only imports.",
+      "rule": "BuildClosureOf excludes top-level law and test declarations (the only place they are skipped), so a function only a test or law calls stays out.",
       "killers": ["compiler/nb2/backend:BuildClosureMatchesReachRule"]
     },
     {
@@ -175,10 +175,10 @@
       "name": "nb2-backend-build-skips-layout-check",
       "origin": "wf10 NB2-LINK r11 head 1",
       "file": "compiler/nb2/backend/backend.ergo",
-      "decl": "buildDirect",
+      "decl": "layoutRefusal",
       "from": "\tlet layoutErrs = mir.ProgramLayoutErrs(mp)\n\tif layoutErrs.Len() > 0 {\n",
       "to": "\tlet layoutErrs = mir.ProgramLayoutErrs(mp)\n\tif false && layoutErrs.Len() > 0 {\n",
-      "rule": "Direct.Build runs mir.ProgramLayoutErrs before emit and refuses programs whose types do not fit.",
+      "rule": "Direct.Build runs mir.ProgramLayoutErrs before emit and refuses programs whose types do not fit, with each layout error as a row.",
       "killers": ["compiler/nb2/backend:DirectBuildAndProbeRefuseSelfHoldingLayout"]
     },
     {
