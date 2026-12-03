@@ -229,6 +229,10 @@ case5() {
 # landing must end before the hook does. Every writer of after.fifo (the
 # lander, the detached hook and its wrapper) has closed it once the reader
 # ends, so the reader's end is the hook's end, its line in after.log written.
+# release lets case6's hook end; a hook that never started leaves no reader,
+# so the write stops after a minute instead of hanging the run.
+release() { timeout 60 sh -c 'echo go >"$1"' release "$T/release.fifo"; }
+
 case6() {
   before=$(main_of)
   h=$(mkhead dry-6 "$before") || { report 6 fail 'mkhead'; return; }
@@ -238,10 +242,10 @@ case6() {
   reader=$!
   out=$(LAND_AFTER="sh $T/hook.sh" timeout 300 sh "$LAND" run --group d6 --mode ordinary --head "dry-6=$h" 2>&1 7>"$T/after.fifo")
   r=$?
-  [ "$r" = 0 ] || { echo go >"$T/release.fifo"; report 6 fail "land exit $r while its hook ran: $out"; return; }
-  got=$(landed_once "$before") || { echo go >"$T/release.fifo"; report 6 fail "$got"; return; }
-  grep -q '^DONE OK' "$T/logs/gd6.log" || { echo go >"$T/release.fifo"; report 6 fail 'no DONE OK in the log'; return; }
-  echo go >"$T/release.fifo"
+  [ "$r" = 0 ] || { release; report 6 fail "land exit $r while its hook ran: $out"; return; }
+  got=$(landed_once "$before") || { release; report 6 fail "$got"; return; }
+  grep -q '^DONE OK' "$T/logs/gd6.log" || { release; report 6 fail 'no DONE OK in the log'; return; }
+  release
   wait "$reader" || { report 6 fail 'the hook did not end'; return; }
   [ "$(cat "$T/after.calls" 2>/dev/null)" = "$got" ] || { report 6 fail "the hook's calls: $(cat "$T/after.calls" 2>/dev/null | tr '\n' ' '), want $got once"; return; }
   grep -q "^[0-9TZ:-]* end gd6 $got: exit 3$" "$T/logs/after.log" || { report 6 fail "after.log: $(cat "$T/logs/after.log")"; return; }
