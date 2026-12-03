@@ -1528,6 +1528,30 @@
       ]
     },
     {
+      "name": "emit-utoa-sign-extends",
+      "origin": "wf10 NB2-UNSIGNED-TEXT",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tloadTo(*c, e, x, v, 0, size, signed)\n",
+      "to": "\tloadTo(*c, e, x, v, 0, size, true)\n",
+      "rule": "utoa loads its unsigned operand zero-extended: a sign-extending load of a narrow unsigned local prints a byte of 200 as 18446744073709551560.",
+      "killers": [
+        "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
+      ]
+    },
+    {
+      "name": "emit-uint64-to-float-signed",
+      "origin": "wf10 NB2-UNSIGNED-TEXT r1 follow-up",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatConv",
+      "from": "\t\tif ft.Kind == mir.KUint && ft.Size == 8 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A uint64 (or uint) converts to float as unsigned: the signed convert instruction makes a value above MaxInt64 negative.",
+      "killers": [
+        "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
+      ]
+    },
+    {
       "name": "emit-concat-dups-left-unconditionally",
       "origin": "wf10 NB2-SEQ-LINEAR r1",
       "file": "compiler/nb2/emit/seq.ergo",
@@ -1537,6 +1561,18 @@
       "rule": "On the counted tier a concat or AppendBytes onto a unique buffer with room appends in place, so appending n blocks onto one buffer moves it O(log n) times, not n.",
       "killers": [
         "compiler/nb2/emit:ConcatOntoOneBufferIsLinear"
+      ]
+    },
+    {
+      "name": "emit-concat-trusts-cap-over-room",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\t\te.Move(t, c.regs.rets[0])\n",
+      "to": "\t\tloadTo(*c, e, t, a, 16, 8, true)\n",
+      "rule": "The counted concat appends in place only within the left operand's block room (ergo_slice_room): a sub-slice's block holds less than its cap, and the runtime's move of a unique block would free one the borrowed left operand still holds.",
+      "killers": [
+        "compiler/nb2/emit:ConcatOntoASubSliceLeavesItsBlock"
       ]
     },
     {

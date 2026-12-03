@@ -204,7 +204,7 @@
       "name": "slice-sub-cap-not-gos",
       "origin": "wf10 NB2-RT r1",
       "file": "compiler/nativert/ergo_desc.c",
-      "from": "    r.len = j - i;\n    r.cap = c;",
+      "from": "    r.len = j - i;\n    r.cap = s.cap - i;",
       "to": "    r.len = j - i;\n    r.cap = j - i;",
       "rule": "cap(s[i:j]) is cap(s) - i, as in Go.",
       "killers": ["make:compiler/nativert:test-map-asan"]
@@ -391,6 +391,39 @@
       "rule": "A task that ended with no failure leaves its exit pair's failure words zero, so the counted pass's drop of the pair on the success edge drops nothing.",
       "killers": [
         "command:nb2agree"
+      ]
+    },
+    {
+      "name": "nativert-slice-append-trusts-cap",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "n <= ergo_slice_room(s.ptr, s.cap, size) - s.len))",
+      "to": "n <= s.cap - s.len))",
+      "rule": "A slice's block may hold fewer values than its cap (a sub-slice's), so an append writes in place only within ergo_slice_room; past it, within cap, the values move to a block of cap.",
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
+    },
+    {
+      "name": "nativert-std-room-trusts-cap",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nativert/ergo_std.c",
+      "from": "    if (n <= cap - len && n <= ergo_slice_room(p, cap, 1u) - len) {",
+      "to": "    if (n <= cap - len) {",
+      "rule": "The bytes appends write in place only within the block's room (ergo_slice_room), never by cap alone.",
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
+    },
+    {
+      "name": "nativert-slice-sub-copies-cap",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nativert/ergo_desc.c",
+      "from": "    uint8_t *q = slice_block(j - i, elem);\n    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, j - i, elem);",
+      "to": "    uint8_t *q = slice_block(r.cap, elem);\n    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, r.cap, elem);",
+      "rule": "s[i:j] with i > 0 copies its j - i values alone: its cost does not depend on the capacity behind it (the block holds j - i values: ergo_map_test.c, SubSliceBlockHoldsItsValues; the counted-native growth guard compiler/nb2/emit:SubSlicesCostNoMoreThanTheirValues checks the same at three buffer sizes, but the ledger tool runs an Ergo test killer by check-time evaluation only, which skips a test that reads the host).",
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
       ]
     },
     {

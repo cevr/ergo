@@ -11,6 +11,7 @@
 #   land.sh status                           the begun landing, if any, and whether it runs
 #   land.sh resume                           finish a landing whose process died, from a clean candidate
 #   land.sh abandon                          end a dead landing: clean lane, lease ended at main
+#   land.sh observe --group G --head HASH    record in the ledger a landing already on origin's main
 #
 # Every host fact is a parameter (defaults: bite-cristian-hel, 32 threads,
 # Ergo's alone):
@@ -29,6 +30,13 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
+#                     line runs and the end names each failed one)
+#   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
+#   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
+#                     when its inputs changed; check: this host cannot, and such a
+#                     landing fails (run)
+#   LAND_LANES        the lanes, searched for a held branch's fix (the batch lane's folder)
 #   LAND_UNREACHABLE_MAX the Unreachable ratchet (empty: main's own count)
 #   LAND_AFTER        a command run with the landed main's hash once the base is
 #                     fast-forwarded, detached: the landing never waits on it and its
@@ -44,37 +52,47 @@
 # tool it started, lives. A call that finds the state with run.lock free says
 # so; resume restarts it from a clean candidate, or finishes a landing that
 # died after the hub or origin moved, so nothing is pushed twice.
+#
+# The hub's checkout holds this file and a landing moves it. Nothing runs
+# before sh has read the whole file: the last line calls main and exits.
 set -u
 
-HERE=$(cd "$(dirname "$0")" && pwd)
-HUB=${LAND_HUB:-/home/exedev/Developer/personal/ergo}
-BASE=${LAND_BASE:-/workspaces/ergo}
-LANE=${LAND_LANE:-/workspaces/.work/ergo/wf10-batch-25}
-LOGS=${LAND_LOG_DIR:-$HOME/.cache/baton/wf10/batch-22/logs}
-STATE_DIR=${LAND_STATE_DIR:-$LOGS}
-LOCK=${LAND_LOCK:-/tmp/opencode/land.lock}
-ORIGIN=${LAND_ORIGIN:-origin}
-STORE=${LAND_STORE:-$HOME/.local/state/orchestrate/ledger.db}
-ORCH=${LAND_ORCHESTRATE:-orchestrate}
-REPO=${LAND_REPO:-ergo}
-RUN=${LAND_RUN:-wf10}
-ACTOR=${LAND_ACTOR:-opencode-root}
-LEASE_SECONDS=${LAND_LEASE_SECONDS:-3600}
-PROCS=${LAND_GOMAXPROCS:-16}
-NICE=${LAND_NICE:-}
-CORES=${LAND_CORES:-}
-MEMORY=${LAND_MEMORY_MAX-24G}
-WORKBIN=${LAND_WORK:-work}
-PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
-VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
-AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
-UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
-AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
-TOOLS=${LAND_TOOLS:-run}
-KILL_AT=${LAND_KILL_AT:-}
-SF=$STATE_DIR/landing.state
-NL='
+setup() {
+
+  HERE=$(cd "$(dirname "$0")" && pwd)
+  HUB=${LAND_HUB:-/home/exedev/Developer/personal/ergo}
+  BASE=${LAND_BASE:-/workspaces/ergo}
+  LANE=${LAND_LANE:-/workspaces/.work/ergo/wf10-batch-25}
+  LOGS=${LAND_LOG_DIR:-$HOME/.cache/baton/wf10/batch-22/logs}
+  STATE_DIR=${LAND_STATE_DIR:-$LOGS}
+  LOCK=${LAND_LOCK:-/tmp/opencode/land.lock}
+  ORIGIN=${LAND_ORIGIN:-origin}
+  STORE=${LAND_STORE:-$HOME/.local/state/orchestrate/ledger.db}
+  ORCH=${LAND_ORCHESTRATE:-orchestrate}
+  REPO=${LAND_REPO:-ergo}
+  RUN=${LAND_RUN:-wf10}
+  ACTOR=${LAND_ACTOR:-opencode-root}
+  LEASE_SECONDS=${LAND_LEASE_SECONDS:-}
+  PROCS=${LAND_GOMAXPROCS:-16}
+  NICE=${LAND_NICE:-}
+  CORES=${LAND_CORES:-}
+  MEMORY=${LAND_MEMORY_MAX-24G}
+  WORKBIN=${LAND_WORK:-work}
+  PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
+  VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
+  AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
+  AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
+  TOOLS=${LAND_TOOLS:-run}
+  KILL_AT=${LAND_KILL_AT:-}
+  VERIFY_STOP=${LAND_VERIFY_STOP:-}
+  PREBUILT=${LAND_PREBUILT:-run}
+  LANES=${LAND_LANES:-$(dirname "$LANE")}
+  SF=$STATE_DIR/landing.state
+  NL='
 '
+  merge_drivers
+}
 
 fail() {
   printf 'land: %s\n' "$*" >&2
@@ -90,7 +108,7 @@ derived() {
   case $1 in
     internal/linked/* | std/ergo.laws | internal/stage0front/stdsnap/std.snap | \
       internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \
-      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;
+      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;
   esac
   return 1
 }
@@ -103,14 +121,17 @@ sources() {
   done
 }
 
-# The rows and lines merge drivers of work, for every merge and merge-tree.
-if w=$(command -v "$WORKBIN" 2>/dev/null) && [ -n "$w" ]; then
-  export GIT_CONFIG_COUNT=2
-  export GIT_CONFIG_KEY_0=merge.ergo-rows.driver
-  export GIT_CONFIG_VALUE_0="$w merge-file -path %P rows %O %A %B >&2"
-  export GIT_CONFIG_KEY_1=merge.ergo-lines.driver
-  export GIT_CONFIG_VALUE_1="$w merge-file -path %P lines %O %A %B >&2"
-fi
+# merge_drivers sets the rows and lines merge drivers of work, for every
+# merge and merge-tree.
+merge_drivers() {
+  if w=$(command -v "$WORKBIN" 2>/dev/null) && [ -n "$w" ]; then
+    export GIT_CONFIG_COUNT=2
+    export GIT_CONFIG_KEY_0=merge.ergo-rows.driver
+    export GIT_CONFIG_VALUE_0="$w merge-file -path %P rows %O %A %B >&2"
+    export GIT_CONFIG_KEY_1=merge.ergo-lines.driver
+    export GIT_CONFIG_VALUE_1="$w merge-file -path %P lines %O %A %B >&2"
+  fi
+}
 
 # conflicts prints the files a merge of $1 and $2 in the hub conflicts in.
 conflicts() {
@@ -146,6 +167,7 @@ precheck() {
       reason="waits for the next landing: $ended takes its side of a derived file"
     elif [ "$tip" != "$h" ]; then
       reason="the hub's $b is at ${tip:-nothing}, not $h"
+      fix=$(lane_fix "$b" "$h" "$tip") && reason="$reason; fix: $fix"
     else
       files=$(conflicts "$main" "$h") || exit 2
       src=$(sources "$files")
@@ -178,6 +200,25 @@ precheck() {
   [ "$held" -eq 0 ]
 }
 
+# lane_fix prints the fetch that moves the hub's branch $1 (at $3) to $2
+# from the lane whose branch $1 is at $2: the lane named after it in
+# LAND_LANES, else any lane there with that branch checked out.
+lane_fix() {
+  for d in "$LANES/$1" "$LANES/${1##*/}" "$LANES"/*/; do
+    d=${d%/}
+    [ -e "$d/.git" ] || continue
+    [ "$(git -C "$d" rev-parse --verify --quiet "refs/heads/$1")" = "$2" ] || continue
+    plus=
+    if [ -n "$3" ]; then
+      git -C "$d" merge-base --is-ancestor "$3" "$2" 2>/dev/null
+      [ $? != 1 ] || plus=+
+    fi
+    echo "git -C $HUB fetch $d $plus$1:$1"
+    return 0
+  done
+  return 1
+}
+
 # State: key=value lines in landing.state, rewritten whole by rename.
 sget() { sed -n "s/^$1=//p" "$SF" 2>/dev/null | head -n 1; }
 sset() {
@@ -199,14 +240,46 @@ finish_state() {
   mv -f "$SF" "$STATE_DIR/g$G.state"
 }
 
+# lease_lifetime prints the lease's seconds: LAND_LEASE_SECONDS, else the
+# longest landing the timeouts allow, since the ledger renews no lease: an
+# hour for the merges, tools and builds, each line of $VF at its timeout,
+# the lander's three bounded checks at LAND_VERIFY_TIMEOUT and nb2agree at
+# LAND_AGREE_TIMEOUT.
+lease_lifetime() {
+  if [ -n "$LEASE_SECONDS" ]; then
+    echo "$LEASE_SECONDS"
+    return
+  fi
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT))
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
+  done <"$VF"
+  echo "$s"
+}
+
 # The ledger's landing lease, one command id per attempt.
 lease_begin() {
   "$ORCH" landing-begin --store "$STORE" --json --actor "$ACTOR" --command-id "lb-g$G-$1" \
-    --repo "$REPO" --run "$RUN" --expected-head "$P" --lifetime-seconds "$LEASE_SECONDS"
+    --repo "$REPO" --run "$RUN" --expected-head "$P" --lifetime-seconds "$(lease_lifetime)"
 }
 lease_end() {
   "$ORCH" landing-end --store "$STORE" --json --actor "$ACTOR" --command-id "le-g$G-$(sget attempt)" \
     --repo "$REPO" --run "$RUN" --new-head "$1"
+}
+ledger_head() {
+  "$ORCH" run-summary --store "$STORE" --json --repo "$REPO" --run "$RUN" 2>/dev/null |
+    sed -n 's/.*"mainHead":{"_tag":"Some","value":"\([^"]*\)".*/\1/p'
+}
+
+# lease_said prints the LEASE line of a landing-begin's answer $1.
+lease_said() {
+  echo "LEASE g$G $(lease_lifetime) s until $(printf '%s' "$1" | sed -n 's/.*"until":"\([^"]*\)".*/\1/p')"
+}
+
+# observe_cmd prints the command that records the landing of $1 in the ledger.
+observe_cmd() {
+  echo "LAND_HUB=$HUB LAND_STORE=$STORE LAND_REPO=$REPO LAND_RUN=$RUN LAND_ACTOR=$ACTOR LAND_STATE_DIR=$STATE_DIR LAND_LOG_DIR=$LOGS sh $HERE/land.sh observe --group $G --head $1"
 }
 
 # run_lock takes run.lock on fd 8 for this process and every tool it
@@ -275,40 +348,87 @@ unreachable_count() {
   git grep -F -e 'Unreachable(' "$1" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l
 }
 
-# light_verify runs the heads' Light verify commands, then the
-# always-checks, in both modes.
-light_verify() {
-  n=$(grep -c . "$VF")
-  echo "== LIGHT VERIFY ($n)"
+# vline NAME CMD... runs one line of the Light verify. A failed line is
+# counted and named at the end, and the lines after it still run; it
+# returns 1 only to stop there (LAND_VERIFY_STOP=1).
+vline() {
+  name=$1
+  shift
+  echo "-- $name"
+  "$@" </dev/null
+  r=$?
+  NRUN=$((NRUN + 1))
+  [ "$r" != 0 ] || return 0
+  echo "LINE FAILED: exit $r"
+  NFAIL=$((NFAIL + 1))
+  FAILS="$FAILS  exit $r: $name$NL"
+  [ "$VERIFY_STOP" != 1 ]
+}
+
+# lander_cheap runs the lander's own checks of under about a minute, before
+# the heads' lines: residue (its fixes are committed, its exit recorded, not
+# blocking), the Unreachable ratchet, the format fixpoint, the std checks.
+lander_cheap() {
+  echo "== go run ./scripts/residue -fix (recorded, not blocking)"
+  if [ "$TOOLS" = skip ]; then
+    echo "RESIDUE exit skipped $(now)"
+  else
+    bounded timeout "$VERIFY_TIMEOUT" go run ./scripts/residue -fix </dev/null
+    echo "RESIDUE exit $? $(now)"
+  fi
+  max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
+  have=$(unreachable_count '')
+  vline "Unreachable ratchet: $have calls, at most $max" [ "$have" -le "$max" ] || return 1
+  if [ "$TOOLS" = skip ]; then
+    echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax (skipped: LAND_TOOLS=skip)"
+    echo "-- the std checks (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  vline "go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax" \
+    bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax || return 1
+  vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
+    -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib
+}
+
+# caller_lines runs the heads' Light verify commands, each at its timeout.
+caller_lines() {
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     t=$VERIFY_TIMEOUT
     case $c in *nb2agree.sh*) t=$AGREE_TIMEOUT ;; esac
-    echo "-- $c"
-    bounded timeout "$t" sh -c "$c" </dev/null
-    r=$?
-    [ "$r" = 0 ] || { echo "VERIFY FAILED: exit $r"; return 1; }
+    vline "$c" bounded timeout "$t" sh -c "$c" || return 1
   done <"$VF"
-  max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
-  have=$(unreachable_count '')
-  echo "-- Unreachable ratchet: $have calls, at most $max"
-  [ "$have" -le "$max" ] || { echo "VERIFY FAILED: the Unreachable ratchet"; return 1; }
+}
+
+# lander_agree runs nb2agree, the longest check, last, when compiler/nb2 or
+# std changed.
+lander_agree() {
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std)" ] || return 0
+  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2 or std touched)'
   if [ "$TOOLS" = skip ]; then
-    echo "-- format fixpoint, std checks, nb2agree: skipped (LAND_TOOLS=skip)"
-  else
-    echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax"
-    bounded go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax ||
-      { echo "VERIFY FAILED: format fixpoint"; return 1; }
-    echo "-- the std checks"
-    bounded go test -count=1 -short -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib ||
-      { echo "VERIFY FAILED: std checks"; return 1; }
-    if [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std)" ]; then
-      echo "-- GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2 or std touched)"
-      GOMAXPROCS=4 bounded timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G" </dev/null ||
-        { echo "VERIFY FAILED: nb2agree"; return 1; }
-    fi
+    echo "-- $a (skipped: LAND_TOOLS=skip)"
+    return 0
   fi
-  echo "VERIFY OK"
+  vline "$a" bounded env GOMAXPROCS=4 timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
+}
+
+# light_verify runs the lander's cheap checks, the heads' Light verify
+# commands and nb2agree, in both modes, and names every failed line at the
+# end. A failed build of bin/ergo before it stops the landing at the build.
+light_verify() {
+  n=$(grep -c . "$VF")
+  echo "== LIGHT VERIFY ($n)"
+  NRUN=0
+  NFAIL=0
+  FAILS=
+  lander_cheap && caller_lines && lander_agree
+  if [ "$NFAIL" = 0 ]; then
+    echo "VERIFY OK"
+    return 0
+  fi
+  echo "VERIFY FAILED: $NFAIL of $NRUN lines:"
+  printf '%s' "$FAILS"
+  return 1
 }
 
 # failed ends a landing that stopped. Before the hub and origin moved:
@@ -335,12 +455,26 @@ failed() {
 landed() {
   echo "LANDED main $(git -C "$HUB" rev-parse --short=9 main) origin $(origin_main | cut -c1-9) base $(git -C "$BASE" rev-parse --short=9 HEAD) $(now)"
   git -C "$HUB" diff --shortstat "$P..main"
-  lease_end "$C" || echo "lease end at $C failed"
+  why=$(ledger_moves "$C")
   finish_state landed
   after_landing "$(git -C "$HUB" rev-parse main)"
-  echo "DONE OK"
-  echo "DONE OK g$G main $C" >&3
-  exit 0
+  if [ -z "$why" ]; then
+    echo "DONE OK"
+    echo "DONE OK g$G main $C" >&3
+    exit 0
+  fi
+  echo "DONE OK (LEDGER NOT MOVED: $why)"
+  echo "REPAIR: $(observe_cmd "$C")"
+  echo "DONE OK g$G main $C (LEDGER NOT MOVED: $why); repair: $(observe_cmd "$C")" >&3
+  exit 8
+}
+
+# ledger_moves ends the lease at $1 and prints why the ledger's head is not
+# $1 after it; nothing when it is.
+ledger_moves() {
+  out=$(lease_end "$1") || printf 'landing-end refused %s; ' "$(printf '%s' "$out" | tr '\n' ' ')"
+  have=$(ledger_head)
+  [ "$have" = "$1" ] || echo "the ledger's head is ${have:-none}, not $1"
 }
 
 # after_landing starts LAND_AFTER with the landed hash in its own session,
@@ -373,7 +507,48 @@ land_origin() {
   land_base
 }
 
-# do_landing builds the candidate in the clean lane and lands it.
+# prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads
+# at commit $1: its own source, compiler/nativert/nativert.ergo (whose
+# FreestandingFlags() are its flags) and the headers and units that
+# nativert.ergo's Headers() and Freestanding() name.
+prebuilt_inputs() {
+  echo scripts/nativert-prebuilt/main.go
+  echo compiler/nativert/nativert.ergo
+  git show "$1:compiler/nativert/nativert.ergo" 2>/dev/null | awk '
+    /^func (Headers|Freestanding)\(\) \[\]Source/ { on = 1; next }
+    on && /^}/ { on = 0 }
+    on {
+      while (match($0, /Name: *"[^"]+"/)) {
+        s = substr($0, RSTART, RLENGTH)
+        sub(/^Name: *"/, "", s)
+        sub(/"$/, "", s)
+        print "compiler/nativert/" s
+        $0 = substr($0, RSTART + RLENGTH)
+      }
+    }'
+}
+
+# prebuilt_make makes compiler/nativert's prebuilt runtime again in the
+# candidate when its inputs at main and the candidate, or the file itself,
+# differ; a host that cannot (LAND_PREBUILT=check) fails the landing then.
+prebuilt_make() {
+  ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; echo compiler/nativert/prebuilt_linux_amd64.ergo; } |
+    sort -u | xargs git diff --name-only "$P" HEAD -- | tr '\n' ' ')
+  if [ -z "$ch" ]; then
+    echo "-- the prebuilt runtime: no input changed"
+    return 0
+  fi
+  if [ "$PREBUILT" = check ]; then
+    echo "PREBUILT FAILED: LAND_PREBUILT=check (this host does not make the prebuilt runtime) and its inputs changed: $ch"
+    failed 1
+  fi
+  tool go run ./scripts/nativert-prebuilt
+  tool go run ./scripts/nativert-prebuilt -check
+}
+
+# do_landing builds the candidate in the clean lane and lands it. Every
+# derived tool runs in the candidate, from the candidate's own copy, so the
+# candidate's tools make the candidate's files.
 do_landing() {
   cd "$LANE" || exit 9
   export GOMAXPROCS="$PROCS" GOTOOLCHAIN=local ERGO_FALLBACK=off
@@ -387,8 +562,9 @@ do_landing() {
     step merge_tip "$h" "$s" </dev/null
   done <"$HF"
   mark merged
+  prebuilt_make
   tool go run ./scripts/exportgen
-  tool sh "$HERE/update-bodies.sh"
+  tool sh scripts/land/update-bodies.sh
   if [ "$MODE" = bump ]; then
     tool go run ./scripts/linked
     tool go build -o bin/ergo ./cmd/ergo
@@ -409,13 +585,6 @@ do_landing() {
   light_verify || { echo "exit 1 $(now)"; failed 1; }
   echo "exit 0 $(now)"
   mark verified
-  echo "== go run ./scripts/residue -fix (recorded, not blocking)"
-  if [ "$TOOLS" = skip ]; then
-    echo "RESIDUE exit skipped $(now)"
-  else
-    bounded go run ./scripts/residue -fix
-    echo "RESIDUE exit $? $(now)"
-  fi
   git add -A && git commit -q -m "chore: regenerate after landing g$G" || true
   [ -z "$(git status --short --untracked-files=no)" ] ||
     { echo "dirty after regen"; git status --short | head; failed 6; }
@@ -462,6 +631,7 @@ need() {
   [ -d "$HUB/.git" ] || fail "no hub at $HUB"
   [ -d "$BASE/.git" ] || fail "no base at $BASE"
   [ -d "$LANE/.git" ] || fail "no batch lane at $LANE"
+  case $PREBUILT in run | check) ;; *) fail "LAND_PREBUILT is run or check, not $PREBUILT" ;; esac
   dry_guard
 }
 
@@ -542,9 +712,10 @@ cmd_run() {
   [ "$r" = 0 ] || fail "the pre-check holds a head; nothing begun"
   printf '%s' "$VERIFY" >"$VF"
   printf 'group=%s\nmode=%s\nmain=%s\nattempt=1\npid=%s\nstep=begin\n' "$G" "$MODE" "$P" "$$" >"$SF"
-  out=$(lease_begin 1) || { mv -f "$SF" "$STATE_DIR/g$G.state"; fail "landing-begin refused: $out"; }
+  out=$(lease_begin 1) || { mv -f "$SF" "$STATE_DIR/g$G.state"; fail "landing-begin refused: $out$(stale_said "$out")"; }
   exec 3>&1 >>"$LOG" 2>&1
   echo "# landing g$G MODE $MODE on main $P $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  lease_said "$out"
   printf '%s\n' "$pre"
   do_landing
 }
@@ -576,7 +747,8 @@ cmd_resume() {
   elif [ "$hm" = "$P" ] && [ "$om" = "$P" ]; then
     echo "main is still $P: restart from a clean candidate"
     clean_lane
-    lease_begin "$attempt" || { echo "landing-begin refused"; echo "DONE FAILED"; exit 5; }
+    out=$(lease_begin "$attempt") || { echo "landing-begin refused: $out$(stale_said "$out")"; echo "DONE FAILED"; exit 5; }
+    lease_said "$out"
     sset candidate ''
     C=
     do_landing
@@ -586,6 +758,54 @@ cmd_resume() {
     echo "DONE FAILED g$G: main moved under the landing" >&3
     exit 5
   fi
+}
+
+# stale_said prints, for a landing-begin refused StaleHead ($1), the three
+# heads and the command that records a landing the ledger missed.
+stale_said() {
+  case $1 in *StaleHead*) ;; *) return 0 ;; esac
+  om=$(origin_main)
+  printf '; the ledger'"'"'s head %s, the hub'"'"'s main %s, origin'"'"'s main %s; when origin'"'"'s main landed unrecorded, record it: %s' \
+    "$(ledger_head)" "$(hub_main)" "$om" "$(observe_cmd "$om")"
+}
+
+# cmd_observe records in the ledger a landing already on origin's main
+# whose landing-end did not move the ledger: the ledger's head moves
+# forward to it under a lease of its own.
+cmd_observe() {
+  G=
+  NEW=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --group) [ "$#" -ge 2 ] || fail '--group needs a name'; G=$2; shift 2 ;;
+      --head) [ "$#" -ge 2 ] || fail '--head needs a hash'; NEW=$2; shift 2 ;;
+      *) fail "unknown argument: $1" ;;
+    esac
+  done
+  case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
+  printf '%s\n' "$NEW" | grep -Eq '^[0-9a-f]{40}$' || fail "--head is a 40-hex hash, not '$NEW'"
+  [ -f "$STORE" ] || fail "no ledger store at $STORE (the lander never makes one)"
+  command -v "$ORCH" >/dev/null || fail "no $ORCH"
+  [ -d "$HUB/.git" ] || fail "no hub at $HUB"
+  run_lock || fail 'a landing is running (run.lock is held)'
+  [ ! -f "$SF" ] || fail "landing g$(sget group) is begun: land.sh resume or abandon ends it first"
+  om=$(origin_main)
+  git -C "$HUB" merge-base --is-ancestor "$NEW" "$om" 2>/dev/null || fail "$NEW is not on origin's main ($om) as the hub knows it"
+  have=$(ledger_head)
+  if [ "$have" = "$NEW" ]; then
+    echo "the ledger's head is $NEW already"
+    return 0
+  fi
+  [ -z "$have" ] || git -C "$HUB" merge-base --is-ancestor "$have" "$NEW" 2>/dev/null ||
+    fail "the ledger's head $have is not before $NEW: observe moves the ledger forward only"
+  out=$("$ORCH" landing-begin --store "$STORE" --json --actor "$ACTOR" --command-id "ob-g$G-$NEW" \
+    --repo "$REPO" --run "$RUN" --expected-head "${have:-$NEW}" --lifetime-seconds 600) || fail "landing-begin refused: $out"
+  out=$("$ORCH" landing-end --store "$STORE" --json --actor "$ACTOR" --command-id "oe-g$G-$NEW" \
+    --repo "$REPO" --run "$RUN" --new-head "$NEW") || fail "landing-end refused: $out"
+  [ "$(ledger_head)" = "$NEW" ] || fail "the ledger's head is $(ledger_head) after landing-end, not $NEW"
+  line="OBSERVED g$G: the ledger's head ${have:-none} -> $NEW $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "$line"
+  [ ! -f "$LOGS/g$G.log" ] || echo "$line" >>"$LOGS/g$G.log"
 }
 
 cmd_abandon() {
@@ -602,13 +822,19 @@ cmd_abandon() {
   echo "abandoned landing g$G: the batch lane is clean and the lease ended at $P" | tee -a "$LOG"
 }
 
-command=${1:-}
-[ "$#" -gt 0 ] && shift
-case $command in
-  precheck) cmd_precheck "$@" ;;
-  run) cmd_run "$@" ;;
-  status) cmd_status ;;
-  resume) cmd_resume ;;
-  abandon) cmd_abandon ;;
-  *) sed -n '2,12p' "$0" >&2; exit 2 ;;
-esac
+main() {
+  setup
+  command=${1:-}
+  [ "$#" -gt 0 ] && shift
+  case $command in
+    precheck) cmd_precheck "$@" ;;
+    run) cmd_run "$@" ;;
+    status) cmd_status ;;
+    resume) cmd_resume ;;
+    abandon) cmd_abandon ;;
+    observe) cmd_observe "$@" ;;
+    *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+  esac
+}
+
+main "$@"; exit

@@ -192,6 +192,17 @@ int64_t ergo_std_grown(int64_t cap, int64_t need) {
     return (int64_t)c;
 }
 
+int64_t ergo_slice_room(const void *p, int64_t cap, uint64_t size) {
+    if (p == NULL) {
+        return 0;
+    }
+    if (size == 0u) {
+        return cap;
+    }
+    uint64_t held = ergo_rc_payload_size(p) / size;
+    return held < (uint64_t)cap ? (int64_t)held : cap;
+}
+
 static ErgoBytes std_bytes(uint8_t *p, int64_t len, int64_t cap) {
     ErgoBytes b;
     b.ptr = p;
@@ -200,10 +211,11 @@ static ErgoBytes std_bytes(uint8_t *p, int64_t len, int64_t cap) {
     return b;
 }
 
-/* Room for n more bytes after len: p itself when its capacity holds them,
-   else a grown copy of its len bytes. */
+/* Room for n more bytes after len: p itself when its block holds them
+   (ergo_slice_room), else a copy of its len bytes in a block of cap when
+   cap holds them (cap kept), else of Go's grown capacity. */
 static ErgoBytes std_room(uint8_t *p, int64_t len, int64_t cap, int64_t n) {
-    if (n <= cap - len) {
+    if (n <= cap - len && n <= ergo_slice_room(p, cap, 1u) - len) {
         return std_bytes(p, len, cap);
     }
     /* A length past int is more than memory holds: the out-of-memory
@@ -212,7 +224,7 @@ static ErgoBytes std_room(uint8_t *p, int64_t len, int64_t cap, int64_t n) {
     if (__builtin_add_overflow(len, n, &need)) {
         std_defect("fatal error: runtime: out of memory\n");
     }
-    int64_t c = ergo_std_grown(cap, need);
+    int64_t c = n <= cap - len ? cap : ergo_std_grown(cap, need);
     uint8_t *q = std_buffer(c);
     if (len > 0) {
         __builtin_memcpy(q, p, (size_t)len);
