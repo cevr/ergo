@@ -1,3 +1,4 @@
+import bits
 import rand
 
 // Samples: puzzles made from a seed, for the laws. A property test
@@ -11,7 +12,7 @@ let base = "53467891267219534819834256785976142342685379171392485696153728428741
 // its bands and stacks swapped, and rows and columns swapped within
 // them. Each step keeps a grid solved.
 func Solution(seed int) Grid {
-	let mut g = rand.SplitMix(uint64(seed)*2654435761 + 1)
+	let mut g = rand.SplitMix(bits.Unsigned64(int64(seed))*2654435761 + 1)
 	let mut label = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
 	for k in 0..9 {
 		let a = 1 + k
@@ -66,7 +67,7 @@ func three(g mut rand.SplitMix64) []int {
 // Puzzle is Solution(seed) with blanks cells emptied, chosen by seed: a
 // puzzle that has a solution, perhaps several. blanks is 0 to 81.
 func Puzzle(seed int, blanks int) Grid {
-	let mut g = rand.SplitMix(uint64(seed)*40503 + 7)
+	let mut g = rand.SplitMix(bits.Unsigned64(int64(seed))*40503 + 7)
 	let mut p = Solution(seed)
 	let mut emptied = 0
 	for emptied < blanks {

@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -13,7 +14,7 @@ func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
 	for arg in args {
 		match arg {
 		case RtImm as im:
-			cargs = cargs.Append(ArgK{K: int(im.V)})
+			cargs = cargs.Append(ArgK{K: int(bits.Signed64(im.V))})
 		case RtLocal as lc:
 			cargs = cargs.Append(ArgWord{V: lc.Local, Off: lc.Off, Width: lc.Width, Signed: lc.Signed})
 		case RtAddr as ad:
@@ -235,7 +236,14 @@ func emitBufAppendLit[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff
 	e.Store(pDst, fp, dstSlotOff, 8)
 }
 
-func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+func emitBufAppendInt[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int) {
+	emitBufAppendNum(c, e, fp, dstSlotOff, valSlotOff, true)
+}
+
+// emitBufAppendNum appends the decimal of the integer at valSlotOff, read
+// as signed or unsigned, to the buffer whose end is at dstSlotOff. Its
+// digits go below fp-161 first.
+func emitBufAppendNum[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff int, valSlotOff int, signed bool) {
 	let x = c.regs.rets[0]
 	let neg = c.regs.tmps[0]
 	let p = c.regs.tmps[1]
@@ -244,12 +252,14 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let q = c.regs.args[4]
 	e.Load(x, fp, valSlotOff, 8, true)
 	e.MoveImm(neg, uint64(0))
-	e.CompareImm(x, 0)
-	let pos = e.Label()
-	e.JumpIf(objfmt.CondGe, pos)
-	e.MoveImm(neg, uint64(1))
-	e.Unary(objfmt.UnaryNeg, x)
-	e.Place(pos)
+	if signed {
+		e.CompareImm(x, 0)
+		let pos = e.Label()
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
 	e.AddrOf(p, fp, -161)
 	e.MoveImm(ten, uint64(10))
 	let loop = e.Label()
@@ -274,7 +284,7 @@ func emitBufAppendInt[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int
 	let pDst = c.regs.args[0]
 	let pSrc = c.regs.args[1]
 	let rem = c.regs.args[2]
-	let t = scratch(c, 0)
+	let t = scratch(*c, 0)
 	e.Move(pSrc, p)
 	e.AddrOf(rem, fp, -161)
 	e.Arith(objfmt.ArithSub, rem, pSrc)
@@ -302,7 +312,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.AddrOf(t, fp, -160)
 	a.Store(t, fp, -24, 8)
 	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
-	emitBufAppendInt(*c, &a, fp, -24, -8)
+	emitBufAppendInt(c, &a, fp, -24, -8)
 	let nonNeg = a.Label()
 	let emitExit = a.Label()
 	a.Load(t, fp, -8, 8, true)
@@ -312,7 +322,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Jump(emitExit)
 	a.Place(nonNeg)
 	emitBufAppendLit(c, &a, fp, -24, "] with length ")
-	emitBufAppendInt(*c, &a, fp, -24, -16)
+	emitBufAppendInt(c, &a, fp, -24, -16)
 	emitBufAppendLit(c, &a, fp, -24, "\n")
 	a.Place(emitExit)
 	a.AddrOf(c.regs.args[0], fp, -160)
@@ -713,15 +723,17 @@ func emitSliceConcat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 	e.CompareImm(t, 0)
 	e.JumpIf(objfmt.CondEq, emptyB)
 	if c.rcMode {
-		// touched for SEQ-LINEAR: a unique left operand whose capacity holds
-		// b appends in place; the result shares a's block, so it takes a
+		// touched for SEQ-LINEAR: a unique left operand whose block has room
+		// for b (ergo_slice_room: a sub-slice's block may hold less than its
+		// cap) appends in place; the result shares a's block, so it takes a
 		// reference of its own (a is borrowed and keeps its one).
 		let shared = e.Label()
 		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}}, NoResult)
 		e.CompareImm(c.regs.rets[0], 0)
 		e.JumpIf(objfmt.CondEq, shared)
+		try callC(c, e, rtSym(c, "ergo_slice_room"), []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 16, Width: 8, Signed: true}, ArgK{K: et.Size}}, NoResult)
 		let t1 = scratch(*c, 1)
-		loadTo(*c, e, t, a, 16, 8, true)
+		e.Move(t, c.regs.rets[0])
 		loadTo(*c, e, t1, a, 8, 8, true)
 		e.Arith(objfmt.ArithSub, t, t1)
 		loadTo(*c, e, t1, b, 8, 8, true)

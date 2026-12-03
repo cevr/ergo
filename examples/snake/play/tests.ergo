@@ -1,6 +1,7 @@
 // The drivers' tests run over an io.Input and an io.Recorder, with a
 // seeded Random and, for Live, a virtual clock: no host.
 
+import bits
 import io
 import rand
 import snake/game
@@ -20,7 +21,7 @@ test KeysAreSignals {
 // 4 with the seed, and its last mode.
 func scripted(input string, seed int) (string, game.Mode) {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out, rand.Random: rand.Seeded(uint64(seed)) } {
+	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out, rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let last = Script(game.Title{Width: 6, Height: 4})
 		(out.Text(), last)
 	}

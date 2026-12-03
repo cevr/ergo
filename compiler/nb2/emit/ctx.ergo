@@ -5,6 +5,7 @@
 // compiler/nativeobj, nativeplan, nativelower, native, lower or ir, and it
 // refuses (NotEmitted) every form it does not emit, never guessing.
 
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import option
@@ -133,7 +134,7 @@ func loadTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int, off int, width i
 	case Stack as s:
 		e.Load(reg, c.regs.frame, off-s.Off, width, signed)
 	case Imm as k:
-		e.MoveImm(reg, uint64(k.K))
+		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 	}
 }
 
@@ -154,7 +155,7 @@ func addrTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, v int) {
 	case Stack as s:
 		e.AddrOf(reg, c.regs.frame, -s.Off)
 	case Imm as k:
-		e.MoveImm(reg, uint64(k.K))
+		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 		e.Store(reg, c.regs.frame, -k.Off, typeOf(*c, v).Size)
 		e.AddrOf(reg, c.regs.frame, -k.Off)
 	}

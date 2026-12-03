@@ -1,3 +1,4 @@
+import bits
 import option
 import sha256
 import strings
@@ -1215,7 +1216,7 @@ func linkA64Lands(l Linked, o Object, base uint64) bool fails Short | NotA64 {
 		let k = o.RelocKind[r]
 		if k == RelocCall {
 			let i = try linkA64At(l, p)
-			if i.Form != A64Bl || p+uint64(i.Imm) != linkSym(l, o.SymName(o.RelocSym[r])) {
+			if i.Form != A64Bl || p+bits.Unsigned64(int64(i.Imm)) != linkSym(l, o.SymName(o.RelocSym[r])) {
 				return false
 			}
 		} else if k == RelocArm64Page21 {
@@ -1224,7 +1225,7 @@ func linkA64Lands(l Linked, o Object, base uint64) bool fails Short | NotA64 {
 			if hi.Form != A64Adrp || lo.Form != A64AddImm || lo.Rn != hi.Rd {
 				return false
 			}
-			let addr = (p & ^uint64(0xfff)) + uint64(hi.Imm*4096) + uint64(lo.Imm)
+			let addr = (p & ^uint64(0xfff)) + bits.Unsigned64(int64(hi.Imm*4096)) + uint64(lo.Imm)
 			let slot = int(o.RelocAddend[r] / uint64(8))
 			if try ReadU64At(l.Image, int(addr-LinkBase)) != corpusTable[slot] {
 				return false

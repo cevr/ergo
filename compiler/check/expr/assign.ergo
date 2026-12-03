@@ -2183,6 +2183,13 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	if hasInvalidT(*s, target, 0) {
 		return
 	}
+	match argGot {
+	case option.Some{Value: g0}:
+		if !hasInvalidT(*s, g0, 0) {
+			noteConversion(s, k, t, callNode, target, argNode, g0)
+		}
+	case option.None:
+	}
 	let p = k.Parsed[t.file]
 	let underW = underType(s, k, k.facts, target)
 	if isUntypedConstExpr(p, argNode) {
