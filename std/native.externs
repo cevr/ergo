@@ -234,6 +234,9 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Len	c	ergo_queue_len	h	int
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	c	ergo_queue_cap	h	int
 github.com/cevr/ergo/runtime/v1.NewTimeline	c	ergo_timeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.Timeline.Read	c	ergo_timeline_read	h	Reading
+github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
+github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
+github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	c	ergo_timeline_sleepers	h	int
 github.com/cevr/ergo/runtime/v1.FSMapText	c	ergo_mapped_new	string	h
 github.com/cevr/ergo/runtime/v1.Mapped.Text	c	ergo_mapped_text	h	string
 github.com/cevr/ergo/runtime/v1.Mapped.Size	c	ergo_mapped_size	h	int

@@ -173,6 +173,15 @@ func Elapsed(m Manual, t Time) duration { m.Now().Sub(t) }
 // Sleep suspends the calling task until Advance moves the time d past now.
 func Sleep(m Manual, d duration) { m.line.Wait(d) }
 
+// SleepOfNoTimeReturns: a Sleep of zero or less on a Manual returns at
+// once, arms no deadline and moves no time.
+law SleepOfNoTimeReturns(n int64) {
+	let m = NewManual(0)
+	let t = m.Now()
+	m.Sleep(duration(within(n, -1099511627775, 0)))
+	m.Sleepers() == 0 && int64(m.Elapsed(t)) == int64(0)
+}
+
 // Advance moves the time forward by d, waking each sleeper whose deadline
 // it reaches, one instant at a time. It returns once every task of m's
 // domain but the caller waits again: the task that called NewManual and
@@ -180,6 +189,19 @@ func Sleep(m Manual, d duration) { m.line.Wait(d) }
 // by then has fired and every task it woke has run to its next wait. A
 // negative d is a defect: time never falls.
 func Advance(m Manual, d duration) { m.line.Advance(d) }
+
+// AdvanceSumsItsSteps: two Advances move a Manual's time by their sum,
+// seen through a copy of it as well (the copies share one timeline).
+law AdvanceSumsItsSteps(a int64, b int64) {
+	let m = NewManual(0)
+	let c = m
+	let t = m.Now()
+	let x = within(a, 0, 1099511627775)
+	let y = within(b, 0, 1099511627775)
+	m.Advance(duration(x))
+	c.Advance(duration(y))
+	int64(m.Elapsed(t)) == x+y && int64(c.Elapsed(t)) == x+y
+}
 
 // Sleepers is the number of deadlines armed on m: the tasks asleep on it
 // and the runtime's alarms (Alarms).

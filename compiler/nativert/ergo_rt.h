@@ -341,9 +341,13 @@ int64_t ergo_queue_cap(void *h);
 
 /* ergo_timeline.c: time.Manual's Timeline (touched for CORE: handles from
    rows). new gives the handle; read writes the Reading {Sec, Nsec, Mono}
-   at out, three int64s. */
+   at out, three int64s; wait, advance and sleepers are Wait, Advance and
+   Sleepers on the single-task runtime (touched for CALL). */
 void *ergo_timeline_new(int64_t sec, int64_t nsec);
 void ergo_timeline_read(int64_t *out, void *h);
+void ergo_timeline_wait(void *h, int64_t d);
+void ergo_timeline_advance(void *h, int64_t d);
+int64_t ergo_timeline_sleepers(void *h);
 
 /* ergo_mapped.c: std/fs's Mapped (touched for CORE: handles from rows). */
 void *ergo_mapped_new(const uint8_t *p, int64_t n);

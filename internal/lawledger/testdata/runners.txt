@@ -1160,6 +1160,7 @@ text WrapFits	TestStdTextWidthLaws
 text WrapLosesNoRune	TestStdTextWidthLaws
 time AddDropsAnOverflowedReading	none
 time AddKeepsWallOnly	none
+time AdvanceSumsItsSteps	none
 time Clock.ElapsedIsNowSub	TestTimeLaws
 time Clock.NowNeverFalls	TestTimeLaws
 time CompareOrders	TestStdTimeLawsRun
@@ -1175,6 +1176,7 @@ time ManualStartsAtItsSeconds	none
 time MonthOfInvertsNumber	TestStdTimeLawsRun
 time OverlapsIffIntersect	TestStdTimeLawsRun
 time RoundIsNearest	TestStdTimeLawsRun
+time SleepOfNoTimeReturns	none
 time SubAddInverse	TestStdTimeLawsRun
 time TimeRoundTrips	TestStdTimeLawsRun
 time Timeline.AdvanceMovesRead	TestStdTimeLawsRun

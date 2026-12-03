@@ -216,6 +216,9 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Len	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_queue_cap
 github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
+github.com/cevr/ergo/runtime/v1.Timeline.Wait	time.SleepOfNoTimeReturns	ergo_timeline_wait
+github.com/cevr/ergo/runtime/v1.Timeline.Advance	time.AdvanceSumsItsSteps	ergo_timeline_advance
+github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	time.SleepOfNoTimeReturns	ergo_timeline_sleepers
 github.com/cevr/ergo/runtime/v1.FSMapText	fs.MapTextIsText	ergo_mapped_new
 github.com/cevr/ergo/runtime/v1.Mapped.Text	fs.MapTextIsText	ergo_mapped_text
 github.com/cevr/ergo/runtime/v1.Mapped.Size	fs.MapTextSizesItsText	ergo_mapped_size

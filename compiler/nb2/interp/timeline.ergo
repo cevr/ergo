@@ -5,8 +5,12 @@ import compiler/nb2/mir
 // does. The runtime operations are the native.externs c rows' symbols:
 //   ergo_timeline_new(sec, nsec) handle   ergo_timeline_read(h) Reading
 // Read gives the record {Sec, Nsec, Mono}: now split by floor division,
-// and the time passed since the start. Wait, Advance, Sleepers and Alarms
-// have no row yet (they wait on the task runtime's settle).
+// and the time passed since the start. Wait, Advance and Sleepers run on
+// the single-task runtime (touched for POLY): no task is ever asleep on a
+// timeline, so a Wait that would park is the interim defect (wouldPark),
+// Advance moves the time with no sleeper to wake, and Sleepers is 0.
+// Alarms has no row yet.
+//   ergo_timeline_wait(h, d)   ergo_timeline_advance(h, d)   ergo_timeline_sleepers(h) int
 
 // timelineStart is time.Unix(sec, nsec)'s UnixNano, wrapping as Go's int64
 // product does.
@@ -37,7 +41,12 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 		let r = timelineReading(m.cells[c].Xs[0].N, m.cells[c].Xs[1].N)
 		return V{..unit(), Xs: []V{IntV(r[0]), IntV(r[1]), IntV(r[2])}}
 	}
-	Defect{Msg: "nb2 interp: no timeline operation \(name)"}
+	if name == "ergo_timeline_advance" {
+		let now = try timelineAdvance(m.cells[c].Xs[1].N, args[1].N)
+		m.cells[c] = V{..m.cells[c], Xs: []V{m.cells[c].Xs[0], IntV(now)}}
+		return unit()
+	}
+	IntV(try timelineIdle(name, args))
 }
 
 // rcKindTimeline is a timeline's cell: capTys [start, now]. Its number is
@@ -58,7 +67,39 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		let r = timelineReading(h.cells[id].capTys[0], h.cells[id].capTys[1])
 		return rv{..rvZero(), xs: []rv{rvInt(r[0]), rvInt(r[1]), rvInt(r[2])}}
 	}
-	Defect{Msg: "nb2 interp: no timeline operation \(name)"}
+	if name == "ergo_timeline_advance" {
+		let now = try timelineAdvance(h.cells[id].capTys[1], args[1].n)
+		h.cells[id] = rcCell{..h.cells[id], capTys: []int{h.cells[id].capTys[0], now}}
+		return rvZero()
+	}
+	let n = try timelineIdle(name, []V{unit(), IntV(if args.Len() > 1 { args[1].n } else { 0 })})
+	if name == "ergo_timeline_sleepers" { rvInt(n) } else { rvZero() }
+}
+
+// timelineAdvance is the time now+d after Advance(d), wrapping as Go's
+// int64 sum does; a negative d is the Go route's panic.
+func timelineAdvance(now int, d int) int fails Defect {
+	if d < 0 {
+		fail Defect{Msg: "panic: time.Manual: Advance by a negative duration"}
+	}
+	now + d
+}
+
+// timelineIdle is Wait and Sleepers, which read no time: Wait(d) returns
+// at once for a d of zero or less and would park the one task otherwise;
+// Sleepers is 0, as no deadline is ever armed (no Wait parks, and Alarms
+// has no row). Wait's result is 0, unused.
+func timelineIdle(name string, args []V) int fails Defect {
+	if name == "ergo_timeline_wait" {
+		if args[1].N > 0 {
+			fail Defect{Msg: wouldPark("Wait on a time.Manual")}
+		}
+		return 0
+	}
+	if name == "ergo_timeline_sleepers" {
+		return 0
+	}
+	fail Defect{Msg: "nb2 interp: no timeline operation \(name)"}
 }
 
 law TimelineReadsItsStart(sec int32, nsec int32) {
