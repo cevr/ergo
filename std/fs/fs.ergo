@@ -921,23 +921,31 @@ law MapTextSizesItsText(s string) {
 // no mapping of its own (native.externs): the text of the file at path,
 // read at the call. As the Go binding does, a regular file of size 0 (a
 // /proc file) is the empty text and any other file is read whole.
-func mapFileHost(path string) Mapped fails NotFound | Denied | Failed {
+func mapFileHost(path string) Mapped fails NotFound | Denied | Failed needs os.Ambient {
 	let (size, mode, _, _, e) = rawStat(path)
-	try errnoFails(path, e)
-	if (mode&0xF000) == 0x8000 && size == 0 {
-		return MapText("")
-	}
-	let (t, e2) = rawReadFile(path)
-	MapText(try readFileOf(path, t, e2))
+	MapText(try mapFileText(path, size, mode, e, func() (string, int) { rawReadFile(path) }))
 }
 
-// MapFileAgreesWithGo: mapFileHost gives the text, or the failure, that
-// Go's mapping gives on the paths of seed k.
+// mapFileText is mapFileHost's text from the stat of path (size, mode,
+// errno e) and read, the read of the file: the empty text for a regular
+// file of size 0, else what read gives.
+func mapFileText(path string, size int, mode int, e int, read func() (string, int)) string fails NotFound | Denied | Failed {
+	try errnoFails(path, e)
+	if (mode&0xF000) == 0x8000 && size == 0 {
+		return ""
+	}
+	let (t, e2) = read()
+	try readFileOf(path, t, e2)
+}
+
+// MapFileAgreesWithGo: mapFileHost's text gives what Go's mapping gives,
+// the failure included, on the paths of seed k. The law calls the
+// primitives itself: a law holds no Ambient to call mapFileHost with.
 law MapFileAgreesWithGo(k int) {
 	for p in hostLawPaths(k) {
 		assert outcome(func() string fails NotFound | Denied | Failed {
-			let m = try mapFileHost(p)
-			Clone(m.Text())
+			let (size, mode, _, _, e) = rawStat(p)
+			try mapFileText(p, size, mode, e, func() (string, int) { rawReadFile(p) })
 		}) == outcome(func() string fails NotFound | Denied | Failed {
 			let m = try hostMapFile(p)
 			Clone(m.Text())
