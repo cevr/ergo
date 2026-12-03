@@ -95,7 +95,7 @@ Instructions per unit of work, Ergo's against Go written by hand with the same a
 
 Ergo compiles to Go: Go's runtime, Go's garbage collector, one Go binary. A Go module stays a Go module: `go.mod` and `go.sum` sit beside `ergo.mod`, `ergo get` runs `go get`, and `import go` makes a Go package's exported declarations callable, its errors arriving as failures the signature must list. [admit](examples/admit) uses `golang.org/x/sync/semaphore`:
 
-<!-- quote examples/admit/semaphore/semaphore.ergo 8,44-49 -->
+<!-- quote examples/admit/semaphore/semaphore.ergo 9,47-52 -->
 ```go
 import go golang.org/x/sync/semaphore
 …
@@ -119,7 +119,7 @@ semaphore/semaphore.ergo:48:2: error S101: {go.Error} escapes function Wait, who
 
 A TypeScript file imports an `.ergo` file. TypeScript 7.1's content mappers (7.1 is in beta) run `ergo tsmap`, which hands the compiler the checked contract as Effect schemas, in memory: no generated file in the tree. [limiter](examples/limiter) declares its contract once, in Ergo:
 
-<!-- quote examples/limiter/limits/limits.ergo 18,28-29,45 -->
+<!-- quote examples/limiter/limits/limits.ergo 20,30-31,47 -->
 ```go
 type BadCost { Cost int, Capacity int }
 …

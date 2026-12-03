@@ -309,6 +309,10 @@ type gate struct {
 	// whole, when set, keys the whole gate: run replays a recorded pass at
 	// the key, records a passed run and withdraws the record on a failure.
 	whole *wholeGate
+	// partial names the directories the run omitted (omitVariable): such a
+	// run neither replays nor records a whole gate or red lines, and its
+	// last line says it is partial.
+	partial []string
 	// startFacts, when set, are the start key main collected for the
 	// whole-gate replay, after the limiter and before the steps were
 	// declared (replayWhole); run keys with them rather than collecting
@@ -352,7 +356,7 @@ type wholeGate struct {
 // derive is a gate for another run of the same checkout: the merge tier's
 // inner and uncached runs share the scope, the limiter and the caches.
 func (g *gate) derive(steps []*Step, noCache bool, whole *wholeGate) *gate {
-	return &gate{root: g.root, cacheDir: g.cacheDir, noCache: noCache, steps: steps, scope: g.scope, scopeNote: g.scopeNote, limit: g.limit, tier: g.tier, whole: whole, programs: g.programs, openSandbox: g.openSandbox}
+	return &gate{root: g.root, cacheDir: g.cacheDir, noCache: noCache, steps: steps, scope: g.scope, scopeNote: g.scopeNote, limit: g.limit, tier: g.tier, whole: whole, partial: g.partial, programs: g.programs, openSandbox: g.openSandbox}
 }
 
 // The tiers a run names (gate.tier). fullTier is --full and --no-cache:
@@ -466,6 +470,13 @@ func main() {
 		}
 		tier = guardsTier
 	}
+	omitted, err := omittedFromEnvironment()
+	if err != nil {
+		fatal(err)
+	}
+	if len(omitted) > 0 && (!*full || *merge || *recordDurations || *affected || guardsOnly) {
+		fatal(fmt.Errorf("%s is honoured by the full tier (--full) alone, never by the merge, round or fast tier", omitVariable))
+	}
 	// Before any process starts, so a stop finds every one (stop.go).
 	stopOnSignals()
 	scope, err := takeScope()
@@ -535,7 +546,7 @@ func main() {
 	// The round tier's selection depends on its base, which the whole-gate
 	// key does not hold: it never replays a whole gate (its steps still
 	// replay by their keys, which hold their selection).
-	if !*noCache && !*merge && !*affected {
+	if !*noCache && !*merge && !*affected && len(omitted) == 0 {
 		replayFirst = func(g *gate) {
 			code, replayed, facts := g.replayWhole(mechanismFact(scope, probed, scopeNote), os.Stdout)
 			if replayed {
@@ -579,6 +590,7 @@ func main() {
 	if g.cacheDir != "" {
 		g.whole = &wholeGate{mechanism: mechanismFact(scope, probed, scopeNote), identity: state}
 	}
+	g.partial = omitted
 	if *merge {
 		if *newReds != "" {
 			fatal(errors.New("-new-reds goes with the fast, round or full tier: the merge tier compares its own runs"))
@@ -1022,7 +1034,7 @@ func (g *gate) run(out io.Writer) int {
 		switch {
 		case err != nil:
 			fmt.Fprintf(out, "gate: no whole-gate key: %v\n", err)
-		case !g.noCache:
+		case !g.noCache && len(g.partial) == 0:
 			if recorded, reason := store.TryReplay(facts, g.spool); recorded != nil {
 				defer recorded.Close()
 				if err := recorded.Print(out); err != nil {
@@ -1042,7 +1054,9 @@ func (g *gate) run(out io.Writer) int {
 			}
 			fallthrough
 		default:
-			recording = store.Begin(facts)
+			if len(g.partial) == 0 {
+				recording = store.Begin(facts)
+			}
 		}
 		if err == nil {
 			g.packageKeys = map[*Step]packageKey{}
@@ -1238,7 +1252,7 @@ func (g *gate) run(out io.Writer) int {
 	}
 	// A clean checkout's red lines are the record a later -new-reds
 	// against this tree reads (reds.go); a dirty one's are no tree's.
-	if g.whole != nil && g.whole.identity.clean {
+	if g.whole != nil && g.whole.identity.clean && len(g.partial) == 0 {
 		if err := writeReds(g.cacheDir, g.whole.identity.tree, g.tier, g.root, g.reds); err != nil {
 			fmt.Fprintf(out, "gate: record the red lines: %v\n", err)
 		}
@@ -1246,7 +1260,14 @@ func (g *gate) run(out io.Writer) int {
 	elapsed := time.Since(started).Seconds()
 	if len(failures) > 0 {
 		fmt.Fprintf(out, "gate: FAILED in %.1fs: %s\n", elapsed, strings.Join(failures, ", "))
+		if len(g.partial) > 0 {
+			fmt.Fprintf(out, "gate: partial: omitted %s\n", strings.Join(g.partial, ", "))
+		}
 		return 1
+	}
+	if len(g.partial) > 0 {
+		fmt.Fprintf(out, "gate: partial: omitted %s; the other %d steps passed in %.1fs\n", strings.Join(g.partial, ", "), len(g.steps), elapsed)
+		return 0
 	}
 	fmt.Fprintf(out, "gate: passed %d steps in %.1fs\n", len(g.steps), elapsed)
 	return 0

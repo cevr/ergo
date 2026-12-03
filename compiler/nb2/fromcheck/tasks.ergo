@@ -154,7 +154,7 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 	for _ in 0..ps.Len()+caps.Len() {
 		muts = muts.Append(false)
 	}
-	mir.Func{Name: name, Params: ps.Len() + caps.Len(), Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.Func{..mir.NewFunc(name, ps.Len()+caps.Len(), fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts}
 }
 
 // unbundled is the closure local c as one the runtime calls with its own

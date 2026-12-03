@@ -280,7 +280,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		i.Value
 	case option.None:
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
@@ -305,7 +305,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		for _ in 0..cfb.params {
 			muts = muts.Append(false)
 		}
-		pb.funcs[i] = mir.Func{Name: key, Params: cfb.params, Locals: cfb.locals, Result: result, Fails: failset, Code: cfb.code, Labels: cfb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts}
 		i
 	}
 	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))

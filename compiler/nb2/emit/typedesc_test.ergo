@@ -108,7 +108,7 @@ test EmitTypeDescSliceAndMapLiveBlocksZero {
 	let vStr = mkRecType(&t, "StrVal", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
 	let valUnion = mkUnionType(&t, "ValU", []int{vEmpty, vStr})
 	let mapRecU = mir.MapOf(&t, keyRec, valUnion)
-	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let dummyF = mir.NewFunc("Main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
 	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
 	let dStr = TypeDescSym(&c, mir.TString) catch {
@@ -375,7 +375,7 @@ test EmitTypeDescOneDescriptorPerTypeLinksToOneAddress {
 		mir.Field{Name: "N", T: mir.TInt, Off: 0},
 		mir.Field{Name: "S", T: mir.TString, Off: 0},
 	})
-	let dummyF = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let dummyF = mir.NewFunc("Main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
 	let p = mir.Program{Types: t, Funcs: []mir.Func{dummyF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 
 	// Object A emits weak ergo.desc.<hex> and get_a() returning its address.
@@ -500,21 +500,7 @@ test EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero {
 	})
 	// Locals: 0: us ([]U), 1: tmpSl ([]U), 2: sub ([]U), 3: uVal (U),
 	// 4: mp (Map[string, U]), 5: k1 (string), 6: k2 (string), 7: savedStrPtr (int), 8: stats
-	let f = mir.Func{
-		Name:        "main",
-		Params:      0,
-		Locals:      []int{slU, slU, slU, uT, mapU, mir.TString, mir.TString, mir.TInt, statsBuf},
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        []mir.Ins{},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
-	}
+	let f = mir.NewFunc("main", 0, []int{slU, slU, slU, uT, mapU, mir.TString, mir.TString, mir.TInt, statsBuf}, mir.TInt, []int{}, []mir.Ins{}, 0)
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
 	let (homes, bytes) = frameOf(c.P.Types, f)
@@ -747,39 +733,14 @@ test EmitOTypeDescLoadsRuntimeAndWeakDescriptors {
 	code = code.Append(mir.Ins{..mkIns(mir.OConst, 8, -1, -1, -1), K: 1})
 	code = code.Append(mkIns(mir.ORet, -1, 8, -1, -1))
 	let fMain = mir.Func{
-		Name:        "Main",
-		Params:      1,
-		Locals:      []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TBool, mir.TInt},
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        code,
-		Labels:      2,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TBool, mir.TInt}, mir.TInt, []int{}, code, 2),
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	assert mir.Verify(mir.ProgramToSSA(p), 0) == []string{}
 
 	// Part 2: inspect loaded descriptor fields (id and size) directly at runtime.
-	let fCheck = mir.Func{
-		Name:        "main",
-		Params:      0,
-		Locals:      []int{mir.TInt, mir.TInt},
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        []mir.Ins{},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
-	}
+	let fCheck = mir.NewFunc("main", 0, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0)
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fCheck}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	c.fn = 0
 	let (hs, bs) = frameOf(c.P.Types, fCheck)
@@ -888,21 +849,7 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
 	})
 	// Locals: 0: h1, 1: rec, 2: tup, 3: u, 4: sl, 5: h2, 6: stats
-	let fMain = mir.Func{
-		Name:        "main",
-		Params:      0,
-		Locals:      []int{hTy, recTy, tupTy, uTy, slTy, hTy, statsT},
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        []mir.Ins{},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
-	}
+	let fMain = mir.NewFunc("main", 0, []int{hTy, recTy, tupTy, uTy, slTy, hTy, statsT}, mir.TInt, []int{}, []mir.Ins{}, 0)
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
 	c.fn = 0
@@ -1082,7 +1029,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		mir.Field{Name: "Secret", T: redHandle, Off: 0},
 		mir.Field{Name: "Token", T: redRec, Off: 0},
 	})
-	let dummy = mir.Func{Name: "Main", Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let dummy = mir.NewFunc("Main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
 	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummy}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
 	let redSym = TypeDescSym(&c, redHandle) catch {
 	case NotEmitted:
@@ -1104,12 +1051,8 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 	// holding a non-null secret payload (stub string pointer in the handle slot).
 	// Locals: 0: user ("alice"), 1: rawSecret ("SUPER-SECRET-TOKEN"), 2: secretH (redHandle), 3: secretR (redRec), 4: err (AuthErr)
 	let fMain = mir.Func{
-		Name:   "t.main",
-		Params: 0,
-		Locals: []int{mir.TString, mir.TString, redHandle, redRec, authErr},
-		Result: mir.TUnit,
-		Fails:  []int{authErr},
-		Code:   []mir.Ins{
+		..mir.NewFunc("t.main", 0, []int{mir.TString, mir.TString, redHandle, redRec, authErr}, mir.TUnit, []int{authErr}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mkIns(mir.OStr, 0, 0, -1, -1),
 			mkIns(mir.OStr, 1, 1, -1, -1),
 			mkIns(mir.OZero, 2, -1, -1, -1),
@@ -1117,13 +1060,6 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 			mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{0, 2, 3}},
 			mkIns(mir.OFail, -1, 4, 0, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let prog = mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{"alice", "SUPER-SECRET-TOKEN"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
