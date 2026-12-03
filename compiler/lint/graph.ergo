@@ -1514,6 +1514,73 @@ func findEnclosingSwitchStmt(typed load.Typed, ccPN dense.ID[store.PNode], ccFil
 	(-1, dense.NoID[syntax.Node]())
 }
 
+// positionalFieldName is the name of field at of the record the pattern
+// cl (in p, of package uPath) names, or "": a record of a unit of the run,
+// by its declaration, and option.Some, whose one field is Value.
+func positionalFieldName(ctx edgeCtx, p syntax.Parsed, uPath string, cl syntax.CompositeLit, at int) string {
+	let t = p.Tree
+	let (pkg, name) = match dense.Unpack(cl.Type) {
+	case option.Some{Value: cty}:
+		let base = stripCallTarget(t, cty)
+		let k = syntax.KindOf(t, base)
+		if k == syntax.KIdent {
+			(uPath, NodeText(p, base))
+		} else if k == syntax.KSelectorExpr {
+			let se = syntax.SelectorExprOf(t, base)
+			(importPathOfName(p, NodeText(p, se.X)), NodeText(p, se.Sel))
+		} else {
+			("", "")
+		}
+	case option.None:
+		("", "")
+	}
+	if name == "" {
+		return ""
+	}
+	match ctx.unitByPkg.Get(pkg) {
+	case option.Some{Value: ui}:
+		match ctx.units[ui].Typed {
+		case option.Some{Value: td}:
+			for rec in td.K.Recs {
+				if rec.Name == name {
+					return if at < rec.Fields.Len() { rec.Fields[at].Name } else { "" }
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	if name == "Some" && at == 0 && (pkg == "option" || stdShortPath(pkg) == "option") {
+		return "Value"
+	}
+	""
+}
+
+// importPathOfName is the path of the import p names name (its alias, or
+// its path's last element), or name.
+func importPathOfName(p syntax.Parsed, name string) string {
+	let t = p.Tree
+	let decls = syntax.FileOf(t, syntax.Root(t)).Decls
+	for di in 0..syntax.Len(decls) {
+		let dn = syntax.Item(t, decls, di)
+		if syntax.KindOf(t, dn) == syntax.KImportDecl {
+			let sp = syntax.ImportSpecOf(t, syntax.ImportDeclOf(t, dn).Spec)
+			let (ip, _) = importSpecInfo(p, sp)
+			let alias = match dense.Unpack(sp.Name) {
+			case option.Some{Value: an}:
+				NodeText(p, an)
+			case option.None:
+				let slash = strings.LastIndex(ip, "/")
+				if slash >= 0 { ip[slash+1 : ip.Len()] } else { ip }
+			}
+			if alias == name {
+				return ip
+			}
+		}
+	}
+	name
+}
+
 func resolvePatternKVField(
 	ctx edgeCtx,
 	typed load.Typed,
@@ -1831,6 +1898,17 @@ func resolveExprTypeEx(ctx edgeCtx, typed load.Typed, uIdx int, fIdx int, uMod s
 									}
 									break
 								}
+							} else if el == decNode {
+								// A positional binder (case option.Some{c}) is
+								// the variant's field at its place.
+								let fieldName = positionalFieldName(ctx, typed.K.Parsed[parFile], uPath, cl, ei)
+								if fieldName != "" {
+									let kvRes = resolvePatternKVField(ctx, typed, uIdx, uMod, uPath, parPN, parFile, pt, parNode, fieldName, depth)
+									if dense.Unpack(kvRes.t) != option.None {
+										return kvRes
+									}
+								}
+								break
 							}
 						}
 					} else if parKind == syntax.KAsPattern {
@@ -3025,4 +3103,13 @@ test GraphOwnAliasNameIsTheDeclaration {
 		"func H() int needs Cap { 1 }\n",
 	})
 	assert usesEdge(g, "H", "needs", "Cap")
+}
+
+test GraphPositionalBinderHasItsFieldType {
+	// b in Pair{_, b} is Pair's second field, a Box: b.V reads Box.V.
+	let g = typedGraphOf([]string{
+		"type Box { V int }\ntype Pair { A int, B Box }\ntype Nope {}\ntype U = Pair | Nope\n",
+		"func F(u U) int {\n\tmatch u {\n\tcase Pair{_, b}:\n\t\tb.V\n\tcase Nope:\n\t\t0\n\t}\n}\n",
+	})
+	assert usesEdge(g, "F", "read", "Box.V")
 }
