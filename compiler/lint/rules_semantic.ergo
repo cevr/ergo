@@ -1627,6 +1627,20 @@ func inferContextExprOwner(
 	("", "", false)
 }
 
+// programUnitPkg reports whether path names a package of the program's
+// own modules: a module path need not hold a dot (the compiler module's
+// compiler/check/contentmap), so a dotless path is std only when no
+// program unit has it.
+func programUnitPkg(inp Input, unitByPkg Map[string, int], path string) bool {
+	match unitByPkg.Get(path) {
+	case option.Some{Value: i}:
+		let u = inp.Units[i]
+		!u.Dependency && u.Module != "" && u.Module != "std" && u.Module != stdModule
+	case option.None:
+		false
+	}
+}
+
 // unitDeclaresType reports whether a file of u declares the type name.
 func unitDeclaresType(u UnitInput, name string) bool {
 	for f in u.Files {
@@ -1684,7 +1698,7 @@ func contextBodyPicksProgramType(
 			} else {
 				inferContextExprOwner(inp, unitByPkg, uIdx, fIdx, typed, pnodeTypes, unitAliases, valNode, 0)
 			}
-			if !isForeign && fromPkg != "" && fromName != "" && (!isStdPkgPath(fromPkg) || fromPkg == uPath) {
+			if !isForeign && fromPkg != "" && fromName != "" && (!isStdPkgPath(fromPkg) || fromPkg == uPath || programUnitPkg(inp, unitByPkg, fromPkg)) {
 				let (keyPkg, keyName) = contextKeyPkgAndName(f.Parsed, typed, fIdx, uPath, unitAliases[fIdx], ce.Key)
 				if !(fromPkg == keyPkg && fromName == keyName) {
 					let disp = if fromPkg == uPath { fromName } else { SlashBase(fromPkg) + "." + fromName }

@@ -718,6 +718,18 @@ func resolveExternalMethod(b mut graphBuilder, modByPkg Map[string, string], pkg
 	resolveExternalDecl(b, modByPkg, pkgPath, symName)
 }
 
+// programPathIn reports whether path names a program package, not std's: a
+// unit of a program module, or a path std's naming cannot hold.
+func programPathIn(units []UnitInput, unitByPkg Map[string, int], path string) bool {
+	match unitByPkg.Get(path) {
+	case option.Some{Value: i}:
+		let m = units[i].Module
+		m != "" && m != "std" && m != stdModule
+	case option.None:
+		!isStdPkgPath(path)
+	}
+}
+
 type edgeCtx {
 	modByPkg   Map[string, string],
 	units      []UnitInput,
@@ -1008,7 +1020,10 @@ func emitImplementsTarget(b mut graphBuilder, ctx edgeCtx, typed load.Typed, uId
 		Kind: "provides", How: "", From: int(from), To: int(to), File: -1, Offset: 0, Line: 0, Column: 0,
 	}, nodePosRec{file: NoID, off: 0, line: 0, col: 0})
 	let toPkg = (*b).nodePkg[int(to)]
-	if toPkg != NoID && (*b).nodes[int(toPkg)].Name != uPath {
+	// An implementation is a package of the program (no required module's)
+	// that implements another program package's operation type (a std
+	// contract, such as a writer, is no domain's), as the Go rule reads it.
+	if toPkg != NoID && (*b).nodes[int(toPkg)].Name != uPath && !ctx.units[uIdx].Dependency && programPathIn(ctx.units, ctx.unitByPkg, (*b).nodes[int(toPkg)].Name) {
 		match (*b).domainPkgs.Get(uPath) {
 		case option.Some:
 		case option.None:
