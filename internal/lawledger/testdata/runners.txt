@@ -474,7 +474,9 @@ graph NoCycleGivesAnOrder	TestStdGraphLawsRun
 graph PathIsAShortestPath	TestStdGraphLawsRun
 graph ReachIsTheClosure	TestStdGraphLawsRun
 graph ReduceKeepsReach	TestStdGraphLawsRun
+hex DecodeAgreesWithGo	none
 hex DecodeInvertsEncode	none
+hex EncodeAgreesWithGo	none
 hex EncodeDoublesLength	none
 hmac EqualIsEquality	TestStdKeyedLawsRun
 hmac MatchesRFC4231	TestStdKeyedLawsRun

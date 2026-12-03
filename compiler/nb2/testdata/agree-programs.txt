@@ -44,6 +44,7 @@ fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo
 fuint64=compiler/nb2/emit/testdata/fuint64.ergo
 globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo
 hello=examples/native-hello/hello/hello.ergo
+hexrt=compiler/nb2/testdata/hexrt.ergo
 litkeys=compiler/nb2/emit/testdata/litkeys.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
 manualadvance=compiler/nb2/testdata/manualadvance.ergo

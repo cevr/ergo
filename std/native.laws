@@ -166,6 +166,8 @@ maps.Clone	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.StringsHint	strings.PoolBodiesAgree
 github.com/cevr/ergo/runtime/v1.StringsBorrow	strings.PoolBodiesAgree
 github.com/cevr/ergo/runtime/v1.StringsGive	strings.PoolBodiesAgree
+github.com/cevr/ergo/runtime/v1/digest.HexEncode	hex.EncodeAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HexDecode	hex.DecodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect

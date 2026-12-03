@@ -28,6 +28,61 @@ law DecodeInvertsEncode(s string) { try Decode(Encode(s)) } == { s }
 // EncodeDoublesLength: each byte is two digits.
 law EncodeDoublesLength(s string) { Encode(s).Len() } == { 2 * s.Len() }
 
+// encode is Encode's body on the native route (std/native.externs): each
+// byte as its two lower-case digits, high half first.
+func encode(s string) string {
+	let digits = "0123456789abcdef"
+	let mut out = MakeSlice[byte](2 * s.Len())
+	for i in 0..s.Len() {
+		let b = s[i]
+		out = out.Append(digits[int(b>>4)]).Append(digits[int(b&15)])
+	}
+	out.Text()
+}
+
+// EncodeAgreesWithGo: encode writes what Go's hex.EncodeToString writes.
+law EncodeAgreesWithGo(s string) { encode(s) } == { Encode(s) }
+
+// decode is Decode's body on the native route: the first byte that is not
+// a digit fails Malformed at its index, before an odd length fails at the
+// length, as runtime/v1's HexDecode reports Go's errors.
+func decode(s string) string fails Malformed {
+	for i in 0..s.Len() {
+		if Digit(s[i]) < 0 {
+			fail Malformed{Offset: i}
+		}
+	}
+	if s.Len()%2 != 0 {
+		fail Malformed{Offset: s.Len()}
+	}
+	let mut out = MakeSlice[byte](s.Len() / 2)
+	for i in 0..s.Len()/2 {
+		out = out.Append(byte(Digit(s[2*i])*16 + Digit(s[2*i+1])))
+	}
+	out.Text()
+}
+
+// DecodeAgreesWithGo: decode gives Go's bytes, or fails at Go's offset,
+// for any text and for an encoding with one byte replaced.
+law DecodeAgreesWithGo(s string, at int, c byte) {
+	let e = Encode(s)
+	let i = if e.Len() == 0 { 0 } else { ((at % e.Len()) + e.Len()) % e.Len() }
+	let bent = if e.Len() == 0 { strings.FromByte(c) } else { e[0:i] + strings.FromByte(c) + e[i+1:e.Len()] }
+	let same = func(x string) bool {
+		outcome(func() string fails Malformed { try decode(x) }) == outcome(func() string fails Malformed { try Decode(x) })
+	}
+	same(s) && same(e) && same(bent) && same(e+"a")
+}
+
+// outcome is a decode's result as text: the bytes, or where it failed.
+func outcome(f func() string fails Malformed) string {
+	let v = f() catch {
+	case Malformed as m:
+		return "malformed at \(m.Offset)"
+	}
+	"ok " + v
+}
+
 // Digit is the value of the hex digit c, upper- or lower-case, or -1 when
 // c is not one: what a reader of \u or \x escapes needs one byte at a time.
 func Digit(c byte) int {
