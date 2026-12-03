@@ -13,7 +13,8 @@
 # in its own systemd scope with the step's memory bound and timeout, tracked files restored before each.
 # out/NAME holds steps.txt ("EXIT SECONDSs NAME COMMAND" per step), load.txt, host.txt, logs/NN-NAME.log,
 # fails.txt (every "--- FAIL", "panic:" and "FAILED" line of each red step's log) and, only once every step
-# has ended, summary.txt ("steps N green G red R"); a run its runner did not outlive holds "cut" instead and is rerun. A STOP file in ~/.cache/ergo-verify stops the loop between runs.
+# has ended, summary.txt ("steps N green G red R"). A run its runner did not outlive holds "cut" instead, is requeued,
+# and its folder is kept as out/<hash>.cut-<time> when the rerun starts. A STOP file in ~/.cache/ergo-verify stops the loop between runs.
 set -u
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
 REPO=${ERGO_VERIFY_REPO:-$HOME/Developer/personal/ergo}
@@ -70,6 +71,8 @@ run_hash() {
 	H=$1 STEPS=${2:-} NAME=${3:-$1}
 	O="$V/out/$NAME" SRC="$V/src/$NAME" SCR="$V/scratch/$NAME"
 	goenv
+	# A cut run's folder stays, renamed, beside the rerun.
+	[ -f "$O/cut" ] && mv "$O" "$O.cut-$(date -u +%Y%m%dT%H%M%SZ)"
 	rm -rf "$O" "$SRC" "$SCR"
 	mkdir -p "$O/logs" "$SCR" "$V/src"
 	: > "$O/steps.txt"; : > "$O/fails.txt"; : > "$O/load.txt"

@@ -12,7 +12,8 @@ echo "$H" | grep -Eq '^[0-9a-f]{40}$' || { echo "usage: sh trigger.sh [--print] 
 BOX=${ERGO_VERIFY_BOX:-bite-hel}
 here=$(cd "$(dirname "$0")" && pwd)
 B='.cache/ergo-verify/bin'
-remote="mkdir -p $B && tar -xf - -C $B && sh $B/run.sh enqueue $H"
+# Unpacked beside bin and renamed into place: a running sh keeps reading its old run.sh.
+remote="mkdir -p $B $B.new && tar -xf - -C $B.new && for f in run.sh backlog.sh steps.txt; do mv -f $B.new/\$f $B/\$f; done && sh $B/run.sh enqueue $H"
 if [ $P -eq 1 ]; then
 	echo "tar -cf - -C $here run.sh backlog.sh steps.txt | ssh -o BatchMode=yes -o ConnectTimeout=5 $BOX '$remote'"
 	exit 0
