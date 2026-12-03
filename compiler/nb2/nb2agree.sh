@@ -62,13 +62,15 @@ listed() {
 }
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
+rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
 owrong=0; kfound=0; stale=0
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
 	n=$((n+1))
 	ow=$(listed oracle-wrong.txt "$name")
 	kf=$(listed known-found.txt "$name")
-	da=$disagree; dn=$ndisagree; ag=$((agree+nagree))
+	da=$disagree; dn=$ndisagree; drl=$rcleak; drc=$rccrash; drd=$rcdisagree
+	ag=$((agree+nagree+rcagree))
 	set +e
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
 	status=$?
@@ -100,15 +102,37 @@ while read -r name kind seed result; do
 	else
 		nrefused=$((nrefused+1))
 	fi
-	if [ -n "$ow$kf" ]; then
-		if [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ]; then
-			disagree=$da; ndisagree=$dn
-			if [ -n "$ow" ]; then
-				owrong=$((owrong+1)); echo "ORACLE WRONG $name: $ow"
+	if [ -f "$out/corpus/$name.native.rc" ]; then
+		set +e
+		(ulimit -v 1048576; exec "$out/corpus/$name.native.rc") >"$out/stdout" 2>"$out/stderr"
+		status=$?
+		set -e
+		if grep -q 'rc: live blocks at exit' "$out/stderr"; then
+			rcleak=$((rcleak+1))
+			echo "RC NATIVE LEAK $name: $(head -n 1 "$out/stderr")"
+		else
+			rcobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
+			if [ "$rcobs" = "$goobs" ]; then
+				rcagree=$((rcagree+1))
+			elif [ "$status" -gt 128 ]; then
+				rccrash=$((rccrash+1))
+				echo "RC NATIVE CRASH $name: exit $status"
 			else
-				kfound=$((kfound+1)); echo "KNOWN FOUND $name ($kf)"
+				rcdisagree=$((rcdisagree+1))
+				echo "RC NATIVE DISAGREE $name: rc [$rcobs] go [$goobs]"
 			fi
-		elif [ "$((agree+nagree))" != "$ag" ]; then
+		fi
+	else
+		rcrefused=$((rcrefused+1))
+	fi
+	if [ -n "$ow$kf" ]; then
+		if [ -n "$ow" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcdisagree" != "$drd" ]; }; then
+			disagree=$da; ndisagree=$dn; rcdisagree=$drd
+			owrong=$((owrong+1)); echo "ORACLE WRONG $name: $ow"
+		elif [ -n "$kf" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcleak" != "$drl" ] || [ "$rccrash" != "$drc" ] || [ "$rcdisagree" != "$drd" ]; }; then
+			disagree=$da; ndisagree=$dn; rcleak=$drl; rccrash=$drc; rcdisagree=$drd
+			kfound=$((kfound+1)); echo "KNOWN FOUND $name ($kf)"
+		elif [ "$disagree" = "$da" ] && [ "$ndisagree" = "$dn" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && [ "$rcdisagree" = "$drd" ] && [ "$((agree+nagree+rcagree))" != "$ag" ]; then
 			stale=$((stale+1)); echo "STALE ROW $name: listed but agrees; delete its row"
 		fi
 	fi
@@ -116,5 +140,10 @@ done <"$out/corpus/manifest.txt"
 oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
 echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
 echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
+if [ "$rcdisagree" = 0 ]; then
+	echo "rc native agree $rcagree leak $rcleak crash $rccrash refused $rcrefused of $n ($oracle)"
+else
+	echo "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
+fi
 echo "oracle wrong $owrong known found $kfound stale rows $stale"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$stale" = 0 ]
+[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]

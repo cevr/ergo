@@ -1,0 +1,39 @@
+// package prog
+import exec
+import io
+
+// execrun: std exec's Run through the host provider: a program's two
+// streams and its status, input it reads, a signal's status, and the
+// failures a start names (no such program, a missing directory).
+
+type Stop { Code int }
+
+func shown(c exec.Command) string needs exec.Runner {
+	let r = exec.Runner.Run(c) catch {
+	case exec.NotFound as n:
+		return "NotFound \(n.Name)"
+	case exec.Denied as d:
+		return "Denied \(d.Name)"
+	case exec.Failed as f:
+		return "Failed \(f.Name) \(f.Reason)"
+	}
+	"\(r.Status) [\(r.Stdout)] [\(r.Stderr)]"
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(Map[string, string]{"PATH": "/usr/bin:/bin"}) } {
+		let lines = []string{
+			shown(exec.New("/bin/sh", []string{"-c", "echo out; echo err >&2; exit 3"})),
+			shown(exec.New("cat", []string{}).WithStdin("in\n")),
+			shown(exec.New("sh", []string{"-c", "kill -9 $$"})),
+			shown(exec.New("no-such-program", []string{})),
+			shown(exec.New("pwd", []string{}).WithDir("/no/such/dir")),
+		}
+		for l in lines {
+			io.Stdout.Print(l + "\n")
+		}
+		if lines.Len() != 5 {
+			fail Stop{Code: 1}
+		}
+	}
+}

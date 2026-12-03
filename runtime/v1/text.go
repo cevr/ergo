@@ -248,7 +248,8 @@ func StrconvAtoi(s string) (int, error) {
 	return int(n), nil
 }
 
-// StrconvParseInt is strconv.ParseInt.
+// StrconvParseInt is strconv.ParseInt. A base outside 0 and 2..36, or a
+// bit size outside 0..64, is Malformed, as a text that does not read.
 //
 //ergo:pure
 //ergo:wait none
@@ -298,14 +299,12 @@ func StrconvParseInt(s string, base int, bits int) (int64, error) {
 	}
 	n, err := strconv.ParseInt(s, base, bits)
 	if err != nil {
-		ne, ok := err.(*strconv.NumError)
-		switch {
-		case ok && ne.Err == strconv.ErrRange:
+		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
 			return 0, OutOfRange{Text: s}
-		case ok && ne.Err == strconv.ErrSyntax:
-			return 0, Malformed{Text: s}
 		}
-		panic("strconv.ParseInt: " + err.Error())
+		// ErrSyntax, and Go's invalid base or bit size errors: no text
+		// reads in such a base, so each is Malformed.
+		return 0, Malformed{Text: s}
 	}
 	return n, nil
 }

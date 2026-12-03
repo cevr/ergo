@@ -253,7 +253,7 @@ extern go github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto func fetchInt
 // Local is a Network with no socket: a test binds it so a client of many
 // origins is checked against its servers in memory. Only InMemoryNetwork
 // makes one.
-type Local { net netPolicy, handle func(origin string, r Request) Response needs Streaming } implements Network
+type Local { net netPolicy, handle func(origin string, r Request) Response fails Started needs Streaming } implements Network
 
 // InMemoryNetwork is a Network that answers each exchange with handle,
 // given the URL's origin (scheme://host[:port], as the policy reads it)
@@ -269,7 +269,7 @@ type Local { net netPolicy, handle func(origin string, r Request) Response needs
 // server refuses (Transport, after Go's retry of an idempotent request on
 // a kept-alive connection, so handle runs twice) and every rule of Serve's
 // answers. It needs no Ambient: it reaches no host.
-func InMemoryNetwork(policy OriginPolicy, limits Limits, redirects RedirectPolicy, handle own func(origin string, r Request) Response needs Streaming) Local fails InvalidClient | InvalidLimits {
+func InMemoryNetwork(policy OriginPolicy, limits Limits, redirects RedirectPolicy, handle own func(origin string, r Request) Response fails Started needs Streaming) Local fails InvalidClient | InvalidLimits {
 	Local{net: try policyOf(policy, limits, redirects), handle: handle}
 }
 
@@ -288,7 +288,7 @@ law RawPathDecodesToPath(segments []string, upper bool) {
 	if raw == "" {
 		raw = "/"
 	}
-	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, func(origin string, r Request) Response needs Streaming {
+	let n = InMemoryNetwork(AnyOrigin, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}, NoRedirects, func(origin string, r Request) Response fails Started needs Streaming {
 		Response{Status: 200, Header: []Field{}, Body: r.RawPath + "\n" + r.Path}
 	}) catch {
 	case InvalidClient, InvalidLimits:
@@ -327,7 +327,7 @@ func answerer(n Local) func(origin string, method string, path string, rawPath s
 	let handle = n.handle
 	func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response {
 		with context { Streaming: NewRecorder() } {
-			handle(origin, Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{Text: body}})
+			answeredOnce(func(r Request) Response fails Started needs Streaming { try handle(origin, r) }, Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{Text: body}})
 		}
 	}
 }

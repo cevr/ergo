@@ -260,7 +260,7 @@ func isMcpRoutePath(path string) bool {
 }
 
 // HandleHTTP serves /healthz, /wellness, /host/capacity, /rpc/<Op>, Effect RPC at /rpc (the generated client's, `atlas remote URL/rpc`), and authenticated /mcp & /threads/<id>/mcp endpoints.
-func HandleHTTP(srv AtlasServer, req http.Request) http.Response needs http.Streaming {
+func HandleHTTP(srv AtlasServer, req http.Request) http.Response fails http.Started needs http.Streaming {
 	if (req.Path == "/healthz" || req.Path == "/wellness") && req.Method == "GET" {
 		return handleWellnessHTTP(srv)
 	}

@@ -45,6 +45,7 @@ let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
 let osC = embed.File[[]byte]("ergo_os.c")
+let execC = embed.File[[]byte]("ergo_exec.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -72,7 +73,8 @@ func Headers() []Source {
 // and std/queue's cells and the closure call (ergo_ref.c, ergo_queue.c), std/tasks' Set inline (ergo_task.c), and std profile's
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
-// ergo_fs.c over ergo_sys_fs.c's system calls; a program that calls no
+// ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
+// ergo_exec.c; a program that calls no
 // host extern links none of them, objfmt's archive rule). Its entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
@@ -96,6 +98,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_sys_fs.c", Bytes: sysFsC},
 		Source{Name: "ergo_fs.c", Bytes: fsC},
 		Source{Name: "ergo_os.c", Bytes: osC},
+		Source{Name: "ergo_exec.c", Bytes: execC},
 	}
 }
 

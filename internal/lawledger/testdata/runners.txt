@@ -327,6 +327,7 @@ exec LookPathFindsTheFirst	TestExecLaws
 exec LookPathSkipsRelative	TestExecLaws
 exec MemoryDetachedOutcomeTransitions	none
 exec ObservedRunnerAccumulatesCallsTimingsAndErrors	none
+exec RunBodyAgreesWithGo	none
 exec Runner.EnvIsExact	none
 exec Runner.LookupUsesChildPath	none
 exec Runner.NotFoundNamesTheProgram	TestExecNotFoundNamesTheProgram
@@ -409,6 +410,7 @@ fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
 fs Scans.ScanAgreesWithReadDir	TestStdFSScanLawsRun
+fs WriteBodiesAgreeWithGo	none
 fs Writes.CrossDeviceMovesNothing	TestFSMemoryAgreesWithHost
 fs Writes.MkdirAllIsIdempotent	TestFSMemoryAgreesWithHost
 fs Writes.MkdirThenExists	TestFSMemoryAgreesWithHost
@@ -497,6 +499,7 @@ http ObservedHandlerRecordsCanonicalWideEvent	none
 http QueryDecodesByTheRule	TestStdHTTPLawsRun
 http QueryStringBytesReadsString	TestStdHTTPLawsRun
 http RawPathDecodesToPath	TestStdHTTPLawsRun
+http SecondAnswerFailsStarted	none
 http StreamIsItsWrites	TestStdHTTPLawsRun
 http SuccessJSONIsSuccess	TestStdHTTPLawsRun
 http SuccessUsesRoute	TestStdHTTPLawsRun
@@ -841,6 +844,7 @@ proof/file OpenRefusesABrokenLine	TestStdProofLawsRun
 proof/memory RedeemHasOneWinner	TestStdProofLawsRun
 proof/memory SentCodeRedeems	TestStdProofLawsRun
 proof/memory StepIsUsedOnce	TestStdProofLawsRun
+pubsub CapacityWhere	none
 pubsub ClosedSubscriberIsSkipped	TestStdPubsubLawsRun
 pubsub EverySubscriberSeesEveryValueAfterItJoined	TestStdPubsubLawsRun
 pubsub SlowSubscriberBoundsThePublisher	TestStdPubsubLawsRun
@@ -989,6 +993,7 @@ sqltest RollsBackOnInterrupt	TestSQLLaws
 sqltest RowsReadEachRow	TestSQLLaws
 strconv AppendsFormat	none
 strconv AtoiInvertsItoa	none
+strconv BaseWhere	none
 strconv FormatFloatRoundTrips	none
 strconv ItoaInvertsAtoi	none
 strconv ParseBoolInvertsFormat	none
@@ -1046,6 +1051,7 @@ sync LatchOpensOnce	TestSyncLaws
 sync ModifyReturnsAndStores	TestSyncLaws
 sync NeverMoreThanN	TestSyncLaws
 sync OpenReleasesWaiters	TestSyncLaws
+sync PermitsWhere	none
 sync Ref.UpdateCallsOnce	TestSyncLaws
 sync ReleaseOnFailure	TestSyncLaws
 sync ReleaseOnInterrupt	TestSyncLaws

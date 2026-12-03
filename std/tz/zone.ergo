@@ -132,7 +132,7 @@ func lastAtOrBefore(xs []int64, v int64) int {
 // OffsetShowsWall: the wall time a zone shows at t is t moved by its
 // offset at t.
 law OffsetShowsWall(i int64, s int64, ns int64) {
-	let z = anyZone(i)
+	let z = try anyZone(i)
 	let t = anyInstant(s, ns)
 	civil.Sub(Civil(z, t), civil.DateTimeOf(t)) == duration(int64(OffsetAt(z, t).Seconds)*1000000000)
 }

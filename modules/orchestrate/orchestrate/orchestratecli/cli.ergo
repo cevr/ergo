@@ -21,7 +21,7 @@ type Output = api.Output
 
 // Commands are the commands of orchestrate.Api, one per operation, in its order.
 func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandUnitOpen(), commandReceiptRecord(), commandUnitState(), commandUnitAccept(), commandUnitLand(), commandUnitClose(), commandPlanningOpen(), commandDock(), commandVerifyRecord(), commandHandBackRecord(), commandHandBackRoute(), commandStartRecord(), commandRunReceipt(), commandUnitResult(), commandCommitmentAdd(), commandCommitmentAssign(), commandCommitmentLand(), commandCommitmentDecide(), commandCommitmentList(), commandQueueUpsert(), commandQueueRemove(), commandQueueList(), commandQuestionAsk(), commandQuestionAnswer(), commandQuestionList(), commandUnitTransfer(), commandLandingBegin(), commandLandingEnd(), commandRunSummary(), commandUnitList(), commandDecisionRecord(), commandDecisionList(), commandLandingRecord(), commandLandingList(), commandEventRecord(), commandEventLog(), commandImportPlan(), commandHostStatus(), commandHostProcesses(), commandHostReadiness(), commandEventsSince(), commandQuery(), commandSessionReport(), commandUnitPlan(), commandRunSet(), commandRunPlan(), commandEdgeAdd(), commandEdgeMeet(), commandEdgeList(), commandUnitLandedObserved(), commandReconcile()}
+	[]flag.Command[Request]{commandUnitOpen(), commandReceiptRecord(), commandUnitState(), commandUnitAccept(), commandUnitLand(), commandUnitClose(), commandPlanningOpen(), commandDock(), commandVerifyRecord(), commandHandBackRecord(), commandHandBackRoute(), commandStartRecord(), commandReviewSet(), commandRunClose(), commandLaneReport(), commandLaneList(), commandLeftover(), commandRunReceipt(), commandUnitResult(), commandCommitmentAdd(), commandCommitmentAssign(), commandCommitmentLand(), commandCommitmentDecide(), commandCommitmentList(), commandQueueUpsert(), commandQueueRemove(), commandQueueList(), commandQuestionAsk(), commandQuestionAnswer(), commandQuestionList(), commandUnitTransfer(), commandLandingBegin(), commandLandingEnd(), commandRunSummary(), commandUnitList(), commandDecisionRecord(), commandDecisionList(), commandLandingRecord(), commandLandingList(), commandEventRecord(), commandEventLog(), commandImportPlan(), commandHostStatus(), commandHostProcesses(), commandHostReadiness(), commandEventsSince(), commandQuery(), commandSessionReport(), commandUnitPlan(), commandRunSet(), commandRunPlan(), commandEdgeAdd(), commandEdgeMeet(), commandEdgeList(), commandUnitLandedObserved(), commandReconcile()}
 }
 
 func commandUnitOpen() flag.Command[Request] {
@@ -125,9 +125,23 @@ func commandUnitClose() flag.Command[Request] {
 	let f2 = flag.RequiredString("repo", "input.Repo (string)")
 	let f3 = flag.RequiredString("run", "input.Run (string)")
 	let f4 = flag.RequiredString("id", "input.ID (string)")
+	let f5 = flag.OptionalString("close", "input.Close (json.Optional[string])")
+	let f7 = flag.OptionalString("reason", "input.Reason (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.UnitCloseOp)
-	flag.Command[Request]{Name: "unit-close", Usage: usage, Set: flag.Set{Name: "unit-close", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.UnitCloseRequest{Input: orchestrate.UnitCloseInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v)}}
+	flag.Command[Request]{Name: "unit-close", Usage: usage, Set: flag.Set{Name: "unit-close", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u6 = match f5.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u8 = match f7.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.UnitCloseRequest{Input: orchestrate.UnitCloseInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Close: u6, Reason: u8}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -304,6 +318,111 @@ func commandStartRecord() flag.Command[Request] {
 	}, Commands: []flag.Command[Request]{}}
 }
 
+func commandReviewSet() flag.Command[Request] {
+	let f0 = flag.RequiredString("command-id", "input.CommandID (orchestrate.CommandID)")
+	let f1 = flag.RequiredString("actor", "input.Actor (string)")
+	let f2 = flag.RequiredString("kind", "input.Kind (string)")
+	let f3 = flag.RequiredString("key", "input.Key (string)")
+	let f4 = flag.OptionalString("owner", "input.Owner (json.Optional[string])")
+	let f6 = flag.RequiredString("review-by", "input.ReviewBy (string)")
+	let f7 = flag.RequiredString("why", "input.Why (string)")
+	let usage = orchestrateapi.Doc(orchestrateapi.ReviewSetOp)
+	flag.Command[Request]{Name: "review-set", Usage: usage, Set: flag.Set{Name: "review-set", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f6, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u5 = match f4.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.ReviewSetRequest{Input: orchestrate.ReviewSetInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Kind: f2.Get(v), Key: f3.Get(v), Owner: u5, ReviewBy: f6.Get(v), Why: f7.Get(v)}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandRunClose() flag.Command[Request] {
+	let f0 = flag.RequiredString("command-id", "input.CommandID (orchestrate.CommandID)")
+	let f1 = flag.RequiredString("actor", "input.Actor (string)")
+	let f2 = flag.RequiredString("repo", "input.Repo (string)")
+	let f3 = flag.RequiredString("run", "input.Run (string)")
+	let f4 = flag.RequiredString("close", "input.Close (string)")
+	let f5 = flag.RequiredString("reason", "input.Reason (string)")
+	let usage = orchestrateapi.Doc(orchestrateapi.RunCloseOp)
+	flag.Command[Request]{Name: "run-close", Usage: usage, Set: flag.Set{Name: "run-close", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		orchestrateapi.RunCloseRequest{Input: orchestrate.RunCloseInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), Close: f4.Get(v), Reason: f5.Get(v)}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandLaneReport() flag.Command[Request] {
+	let f0 = flag.RequiredString("command-id", "input.CommandID (orchestrate.CommandID)")
+	let f1 = flag.RequiredString("actor", "input.Actor (string)")
+	let f2 = flag.RequiredString("host", "input.Host (string)")
+	let f3 = flag.RequiredString("path", "input.Path (string)")
+	let f4 = flag.RequiredString("repo", "input.Repo (string)")
+	let f5 = flag.RequiredString("branch", "input.Branch (string)")
+	let f6 = flag.RequiredString("head", "input.Head (string)")
+	let f7 = flag.RequiredInt("ahead", "input.Ahead (int)")
+	let f8 = flag.RequiredInt("uncommitted", "input.Uncommitted (int)")
+	let f9 = flag.OptionalString("run", "input.Run (json.Optional[string])")
+	let f11 = flag.OptionalString("unit", "input.Unit (json.Optional[string])")
+	let f13 = flag.OptionalString("session", "input.Session (json.Optional[string])")
+	let f15 = flag.OptionalString("activity", "input.Activity (json.Optional[string])")
+	let usage = orchestrateapi.Doc(orchestrateapi.LaneReportOp)
+	flag.Command[Request]{Name: "lane-report", Usage: usage, Set: flag.Set{Name: "lane-report", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f11, f13, f15}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u10 = match f9.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u12 = match f11.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u14 = match f13.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u16 = match f15.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.LaneReportRequest{Input: orchestrate.LaneReportInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Host: f2.Get(v), Path: f3.Get(v), Repo: f4.Get(v), Branch: f5.Get(v), Head: f6.Get(v), Ahead: f7.Get(v), Uncommitted: f8.Get(v), Run: u10, Unit: u12, Session: u14, Activity: u16}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandLaneList() flag.Command[Request] {
+	let f0 = flag.OptionalString("repo", "input.Repo (json.Optional[string])")
+	let usage = orchestrateapi.Doc(orchestrateapi.LaneListOp)
+	flag.Command[Request]{Name: "lane-list", Usage: usage, Set: flag.Set{Name: "lane-list", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u1 = match f0.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.LaneListRequest{Input: orchestrate.LaneListInput{Repo: u1}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandLeftover() flag.Command[Request] {
+	let f0 = flag.OptionalString("at", "input.At (json.Optional[string])")
+	let usage = orchestrateapi.Doc(orchestrateapi.LeftoverOp)
+	flag.Command[Request]{Name: "leftover", Usage: usage, Set: flag.Set{Name: "leftover", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u1 = match f0.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.LeftoverRequest{Input: orchestrate.LeftoverInput{At: u1}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
 func commandRunReceipt() flag.Command[Request] {
 	let f0 = flag.RequiredString("command-id", "input.CommandID (orchestrate.CommandID)")
 	let f1 = flag.RequiredString("actor", "input.Actor (string)")
@@ -419,9 +538,16 @@ func commandCommitmentDecide() flag.Command[Request] {
 	let f2 = flag.RequiredString("id", "input.ID (string)")
 	let f3 = flag.RequiredString("note", "input.Note (string)")
 	let f4 = flag.Bool("withdraw", false, "input.Withdraw (bool)")
+	let f5 = flag.OptionalString("close", "input.Close (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.CommitmentDecideOp)
-	flag.Command[Request]{Name: "commitment-decide", Usage: usage, Set: flag.Set{Name: "commitment-decide", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.CommitmentDecideRequest{Input: orchestrate.CommitmentDecideInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Note: f3.Get(v), Withdraw: f4.Get(v)}}
+	flag.Command[Request]{Name: "commitment-decide", Usage: usage, Set: flag.Set{Name: "commitment-decide", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u6 = match f5.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.CommitmentDecideRequest{Input: orchestrate.CommitmentDecideInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Note: f3.Get(v), Withdraw: f4.Get(v), Close: u6}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -489,9 +615,23 @@ func commandQueueRemove() flag.Command[Request] {
 	let f0 = flag.RequiredString("command-id", "input.CommandID (orchestrate.CommandID)")
 	let f1 = flag.RequiredString("actor", "input.Actor (string)")
 	let f2 = flag.RequiredString("key", "input.Key (string)")
+	let f3 = flag.OptionalString("close", "input.Close (json.Optional[string])")
+	let f5 = flag.OptionalString("reason", "input.Reason (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.QueueRemoveOp)
-	flag.Command[Request]{Name: "queue-remove", Usage: usage, Set: flag.Set{Name: "queue-remove", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.QueueRemoveRequest{Input: orchestrate.QueueRemoveInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Key: f2.Get(v)}}
+	flag.Command[Request]{Name: "queue-remove", Usage: usage, Set: flag.Set{Name: "queue-remove", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u4 = match f3.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		let u6 = match f5.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.QueueRemoveRequest{Input: orchestrate.QueueRemoveInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Key: f2.Get(v), Close: u4, Reason: u6}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -572,9 +712,16 @@ func commandQuestionAnswer() flag.Command[Request] {
 	let f2 = flag.RequiredInt("id", "input.ID (int)")
 	let f3 = flag.RequiredString("answer", "input.Answer (string)")
 	let f4 = flag.Bool("withdraw", false, "input.Withdraw (bool)")
+	let f5 = flag.OptionalString("close", "input.Close (json.Optional[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.QuestionAnswerOp)
-	flag.Command[Request]{Name: "question-answer", Usage: usage, Set: flag.Set{Name: "question-answer", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.QuestionAnswerRequest{Input: orchestrate.QuestionAnswerInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Answer: f3.Get(v), Withdraw: f4.Get(v)}}
+	flag.Command[Request]{Name: "question-answer", Usage: usage, Set: flag.Set{Name: "question-answer", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u6 = match f5.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.QuestionAnswerRequest{Input: orchestrate.QuestionAnswerInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), ID: f2.Get(v), Answer: f3.Get(v), Withdraw: f4.Get(v), Close: u6}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -1508,6 +1655,26 @@ func Parse(args []string) Request fails flag.Failure {
 		let c = commandStartRecord()
 		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate start-record"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
+	case "review-set":
+		let c = commandReviewSet()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate review-set"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "run-close":
+		let c = commandRunClose()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate run-close"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "lane-report":
+		let c = commandLaneReport()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate lane-report"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "lane-list":
+		let c = commandLaneList()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate lane-list"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "leftover":
+		let c = commandLeftover()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate leftover"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
 	case "run-receipt":
 		let c = commandRunReceipt()
 		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate run-receipt"}, slices.Slice(args, 1, args.Len()))
@@ -1749,6 +1916,16 @@ func Print(r Request) []string {
 		out = out.Append("-repo=\(x.Input.Repo)")
 		out = out.Append("-run=\(x.Input.Run)")
 		out = out.Append("-id=\(x.Input.ID)")
+		match x.Input.Close {
+		case json.Present[string] as s:
+			out = out.Append("-close=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Reason {
+		case json.Present[string] as s:
+			out = out.Append("-reason=\(s.Value)")
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.PlanningOpenRequest as x:
 		let mut out = []string{"planning-open"}
@@ -1874,6 +2051,77 @@ func Print(r Request) []string {
 		case json.Absent:
 		}
 		out
+	case orchestrateapi.ReviewSetRequest as x:
+		let mut out = []string{"review-set"}
+		out = out.Append("-command-id=\(x.Input.CommandID)")
+		out = out.Append("-actor=\(x.Input.Actor)")
+		out = out.Append("-kind=\(x.Input.Kind)")
+		out = out.Append("-key=\(x.Input.Key)")
+		match x.Input.Owner {
+		case json.Present[string] as s:
+			out = out.Append("-owner=\(s.Value)")
+		case json.Absent:
+		}
+		out = out.Append("-review-by=\(x.Input.ReviewBy)")
+		out = out.Append("-why=\(x.Input.Why)")
+		out
+	case orchestrateapi.RunCloseRequest as x:
+		let mut out = []string{"run-close"}
+		out = out.Append("-command-id=\(x.Input.CommandID)")
+		out = out.Append("-actor=\(x.Input.Actor)")
+		out = out.Append("-repo=\(x.Input.Repo)")
+		out = out.Append("-run=\(x.Input.Run)")
+		out = out.Append("-close=\(x.Input.Close)")
+		out = out.Append("-reason=\(x.Input.Reason)")
+		out
+	case orchestrateapi.LaneReportRequest as x:
+		let mut out = []string{"lane-report"}
+		out = out.Append("-command-id=\(x.Input.CommandID)")
+		out = out.Append("-actor=\(x.Input.Actor)")
+		out = out.Append("-host=\(x.Input.Host)")
+		out = out.Append("-path=\(x.Input.Path)")
+		out = out.Append("-repo=\(x.Input.Repo)")
+		out = out.Append("-branch=\(x.Input.Branch)")
+		out = out.Append("-head=\(x.Input.Head)")
+		out = out.Append("-ahead=\(x.Input.Ahead)")
+		out = out.Append("-uncommitted=\(x.Input.Uncommitted)")
+		match x.Input.Run {
+		case json.Present[string] as s:
+			out = out.Append("-run=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Unit {
+		case json.Present[string] as s:
+			out = out.Append("-unit=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Session {
+		case json.Present[string] as s:
+			out = out.Append("-session=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Activity {
+		case json.Present[string] as s:
+			out = out.Append("-activity=\(s.Value)")
+		case json.Absent:
+		}
+		out
+	case orchestrateapi.LaneListRequest as x:
+		let mut out = []string{"lane-list"}
+		match x.Input.Repo {
+		case json.Present[string] as s:
+			out = out.Append("-repo=\(s.Value)")
+		case json.Absent:
+		}
+		out
+	case orchestrateapi.LeftoverRequest as x:
+		let mut out = []string{"leftover"}
+		match x.Input.At {
+		case json.Present[string] as s:
+			out = out.Append("-at=\(s.Value)")
+		case json.Absent:
+		}
+		out
 	case orchestrateapi.RunReceiptRequest as x:
 		let mut out = []string{"run-receipt"}
 		out = out.Append("-command-id=\(x.Input.CommandID)")
@@ -1955,6 +2203,11 @@ func Print(r Request) []string {
 		out = out.Append("-id=\(x.Input.ID)")
 		out = out.Append("-note=\(x.Input.Note)")
 		out = out.Append("-withdraw=\(x.Input.Withdraw)")
+		match x.Input.Close {
+		case json.Present[string] as s:
+			out = out.Append("-close=\(s.Value)")
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.CommitmentListRequest as x:
 		let mut out = []string{"commitment-list"}
@@ -2002,6 +2255,16 @@ func Print(r Request) []string {
 		out = out.Append("-command-id=\(x.Input.CommandID)")
 		out = out.Append("-actor=\(x.Input.Actor)")
 		out = out.Append("-key=\(x.Input.Key)")
+		match x.Input.Close {
+		case json.Present[string] as s:
+			out = out.Append("-close=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Reason {
+		case json.Present[string] as s:
+			out = out.Append("-reason=\(s.Value)")
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.QueueListRequest as x:
 		let mut out = []string{"queue-list"}
@@ -2056,6 +2319,11 @@ func Print(r Request) []string {
 		out = out.Append("-id=\(x.Input.ID)")
 		out = out.Append("-answer=\(x.Input.Answer)")
 		out = out.Append("-withdraw=\(x.Input.Withdraw)")
+		match x.Input.Close {
+		case json.Present[string] as s:
+			out = out.Append("-close=\(s.Value)")
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.QuestionListRequest as x:
 		let mut out = []string{"question-list"}
@@ -2744,6 +3012,26 @@ func Show(o orchestrateapi.Outcome, asJSON bool, p Policy) Output {
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
 			api.Answer(asJSON, encoded, encoded)
+		case orchestrateapi.ReviewSetReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case orchestrateapi.RunCloseReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case orchestrateapi.LaneReportReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case orchestrateapi.LaneListReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case orchestrateapi.LeftoverReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.RunReceiptReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -2984,6 +3272,21 @@ func Read(r Request, out Output) orchestrateapi.Outcome fails rpc.Transport {
 		case orchestrateapi.StartRecordRequest:
 			let v = try rpc.Decode[orchestrate.Start]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.StartRecordReply{Value: v}}
+		case orchestrateapi.ReviewSetRequest:
+			let v = try rpc.Decode[orchestrate.Review]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.ReviewSetReply{Value: v}}
+		case orchestrateapi.RunCloseRequest:
+			let v = try rpc.Decode[orchestrate.Closed]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.RunCloseReply{Value: v}}
+		case orchestrateapi.LaneReportRequest:
+			let v = try rpc.Decode[orchestrate.Lane]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LaneReportReply{Value: v}}
+		case orchestrateapi.LaneListRequest:
+			let v = try rpc.Decode[[]orchestrate.Lane]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LaneListReply{Value: v}}
+		case orchestrateapi.LeftoverRequest:
+			let v = try rpc.Decode[[]orchestrate.LeftoverRow]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.LeftoverReply{Value: v}}
 		case orchestrateapi.RunReceiptRequest:
 			let v = try rpc.Decode[orchestrate.Receipt]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.RunReceiptReply{Value: v}}
@@ -3570,6 +3873,160 @@ func Read(r Request, out Output) orchestrateapi.Outcome fails rpc.Transport {
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the command line answered StartRecord with an undeclared failure: " + text}
+			}
+		case orchestrateapi.ReviewSetRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered ReviewSet with an undeclared failure: " + text}
+			}
+		case orchestrateapi.RunCloseRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered RunClose with an undeclared failure: " + text}
+			}
+		case orchestrateapi.LaneReportRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[orchestrate.NotFound]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotFound{E: e}}
+			case "AlreadyExists":
+				let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.AlreadyExists{E: e}}
+			case "InvalidTransition":
+				let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidTransition{E: e}}
+			case "CommandReused":
+				let e = try rpc.Decode[orchestrate.CommandReused]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.CommandReused{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "Unverified":
+				let e = try rpc.Decode[orchestrate.Unverified]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.Unverified{E: e}}
+			case "NotAcceptedHead":
+				let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotAcceptedHead{E: e}}
+			case "LaneHeld":
+				let e = try rpc.Decode[orchestrate.LaneHeld]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LaneHeld{E: e}}
+			case "NotOwner":
+				let e = try rpc.Decode[orchestrate.NotOwner]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NotOwner{E: e}}
+			case "LandingBusy":
+				let e = try rpc.Decode[orchestrate.LandingBusy]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.LandingBusy{E: e}}
+			case "StaleHead":
+				let e = try rpc.Decode[orchestrate.StaleHead]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StaleHead{E: e}}
+			case "NoLease":
+				let e = try rpc.Decode[orchestrate.NoLease]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.NoLease{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered LaneReport with an undeclared failure: " + text}
+			}
+		case orchestrateapi.LaneListRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered LaneList with an undeclared failure: " + text}
+			}
+		case orchestrateapi.LeftoverRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[orchestrate.InvalidInput]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Leftover with an undeclared failure: " + text}
 			}
 		case orchestrateapi.RunReceiptRequest:
 			match rpc.TagOf(text) {
@@ -4878,7 +5335,7 @@ func RunOnTerminal(args []string, p Policy) Output needs orchestrate.Api | term.
 
 // Completion is the script that completes orchestrate's commands in shell.
 func Completion(shell api.Shell) string {
-	api.Completion("orchestrate", shell, []api.Entry{api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitOpenOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitOpenOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ReceiptRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.ReceiptRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitStateOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitStateOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitAcceptOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitAcceptOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitLandOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitLandOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitCloseOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitCloseOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.PlanningOpenOp), Doc: orchestrateapi.Doc(orchestrateapi.PlanningOpenOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DockOp), Doc: orchestrateapi.Doc(orchestrateapi.DockOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.VerifyRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.VerifyRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HandBackRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.HandBackRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HandBackRouteOp), Doc: orchestrateapi.Doc(orchestrateapi.HandBackRouteOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.StartRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.StartRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunReceiptOp), Doc: orchestrateapi.Doc(orchestrateapi.RunReceiptOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitResultOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitResultOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentAddOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentAddOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentAssignOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentAssignOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentLandOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentLandOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentDecideOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentDecideOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentListOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueUpsertOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueUpsertOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueRemoveOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueRemoveOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueListOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionAskOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionAskOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionAnswerOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionAnswerOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionListOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitTransferOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitTransferOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingBeginOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingBeginOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingEndOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingEndOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunSummaryOp), Doc: orchestrateapi.Doc(orchestrateapi.RunSummaryOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitListOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DecisionRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.DecisionRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DecisionListOp), Doc: orchestrateapi.Doc(orchestrateapi.DecisionListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingListOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.EventRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventLogOp), Doc: orchestrateapi.Doc(orchestrateapi.EventLogOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ImportPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.ImportPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostStatusOp), Doc: orchestrateapi.Doc(orchestrateapi.HostStatusOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostProcessesOp), Doc: orchestrateapi.Doc(orchestrateapi.HostProcessesOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostReadinessOp), Doc: orchestrateapi.Doc(orchestrateapi.HostReadinessOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventsSinceOp), Doc: orchestrateapi.Doc(orchestrateapi.EventsSinceOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueryOp), Doc: orchestrateapi.Doc(orchestrateapi.QueryOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.SessionReportOp), Doc: orchestrateapi.Doc(orchestrateapi.SessionReportOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunSetOp), Doc: orchestrateapi.Doc(orchestrateapi.RunSetOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.RunPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeAddOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeAddOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeMeetOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeMeetOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeListOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitLandedObservedOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitLandedObservedOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ReconcileOp), Doc: orchestrateapi.Doc(orchestrateapi.ReconcileOp)}})
+	api.Completion("orchestrate", shell, []api.Entry{api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitOpenOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitOpenOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ReceiptRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.ReceiptRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitStateOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitStateOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitAcceptOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitAcceptOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitLandOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitLandOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitCloseOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitCloseOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.PlanningOpenOp), Doc: orchestrateapi.Doc(orchestrateapi.PlanningOpenOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DockOp), Doc: orchestrateapi.Doc(orchestrateapi.DockOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.VerifyRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.VerifyRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HandBackRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.HandBackRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HandBackRouteOp), Doc: orchestrateapi.Doc(orchestrateapi.HandBackRouteOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.StartRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.StartRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ReviewSetOp), Doc: orchestrateapi.Doc(orchestrateapi.ReviewSetOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunCloseOp), Doc: orchestrateapi.Doc(orchestrateapi.RunCloseOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LaneReportOp), Doc: orchestrateapi.Doc(orchestrateapi.LaneReportOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LaneListOp), Doc: orchestrateapi.Doc(orchestrateapi.LaneListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LeftoverOp), Doc: orchestrateapi.Doc(orchestrateapi.LeftoverOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunReceiptOp), Doc: orchestrateapi.Doc(orchestrateapi.RunReceiptOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitResultOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitResultOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentAddOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentAddOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentAssignOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentAssignOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentLandOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentLandOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentDecideOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentDecideOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.CommitmentListOp), Doc: orchestrateapi.Doc(orchestrateapi.CommitmentListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueUpsertOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueUpsertOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueRemoveOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueRemoveOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueueListOp), Doc: orchestrateapi.Doc(orchestrateapi.QueueListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionAskOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionAskOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionAnswerOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionAnswerOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QuestionListOp), Doc: orchestrateapi.Doc(orchestrateapi.QuestionListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitTransferOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitTransferOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingBeginOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingBeginOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingEndOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingEndOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunSummaryOp), Doc: orchestrateapi.Doc(orchestrateapi.RunSummaryOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitListOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DecisionRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.DecisionRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.DecisionListOp), Doc: orchestrateapi.Doc(orchestrateapi.DecisionListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.LandingListOp), Doc: orchestrateapi.Doc(orchestrateapi.LandingListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventRecordOp), Doc: orchestrateapi.Doc(orchestrateapi.EventRecordOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventLogOp), Doc: orchestrateapi.Doc(orchestrateapi.EventLogOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ImportPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.ImportPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostStatusOp), Doc: orchestrateapi.Doc(orchestrateapi.HostStatusOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostProcessesOp), Doc: orchestrateapi.Doc(orchestrateapi.HostProcessesOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.HostReadinessOp), Doc: orchestrateapi.Doc(orchestrateapi.HostReadinessOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EventsSinceOp), Doc: orchestrateapi.Doc(orchestrateapi.EventsSinceOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.QueryOp), Doc: orchestrateapi.Doc(orchestrateapi.QueryOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.SessionReportOp), Doc: orchestrateapi.Doc(orchestrateapi.SessionReportOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunSetOp), Doc: orchestrateapi.Doc(orchestrateapi.RunSetOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.RunPlanOp), Doc: orchestrateapi.Doc(orchestrateapi.RunPlanOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeAddOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeAddOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeMeetOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeMeetOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.EdgeListOp), Doc: orchestrateapi.Doc(orchestrateapi.EdgeListOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.UnitLandedObservedOp), Doc: orchestrateapi.Doc(orchestrateapi.UnitLandedObservedOp)}, api.Entry{Name: orchestrateapi.Name(orchestrateapi.ReconcileOp), Doc: orchestrateapi.Doc(orchestrateapi.ReconcileOp)}})
 }
 
 // Wire is the command line as a transport of the hub's calls.

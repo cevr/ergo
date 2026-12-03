@@ -24,7 +24,7 @@ extern go github.com/cevr/ergo/runtime/v1.FS type FS {
 // File embeds the build-time asset or asset tree matched by pattern as type T.
 //
 // ergo:builtin embedded
-func File[T](pattern string) T { Unreachable(pattern) }
+func File[T](pattern string) T { embedded[T](pattern) }
 
 // NewEmpty is an empty read-only tree, useful when a program has no assets.
 extern go github.com/cevr/ergo/runtime/v1.NewEmptyFS func NewEmpty() FS

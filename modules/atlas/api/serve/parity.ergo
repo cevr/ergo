@@ -372,44 +372,44 @@ func seedSurfaceThread(srv AtlasServer) (string, int) fails memory.NotFound | me
 	(sessID, tsNow.SessionGen)
 }
 
-func verifyHttpAndCliSurfaces(srv AtlasServer) bool fails memory.NotFound | memory.InvalidInput | memory.StoreFailed {
+func verifyHttpAndCliSurfaces(srv AtlasServer) bool fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | http.Started {
 	let directOut = try srv.Service.ThreadGet(api.ThreadTargetInput{ThreadID: "th-1"})
 	let directJSON = json.Encode(json.Codec[api.ThreadSnapshot]{MaxBytes: 0, MaxDepth: 0}, directOut)
 	let cliOut = RunCLI(srv, []string{"--json", "thread-get", "-thread-id=th-1"})
 	if cliOut.Code != 0 || strings.TrimSpace(cliOut.Out) != directJSON {
 		return false
 	}
-	let rpcResp = sendJSONHttp(srv, "/rpc/ThreadGet", []http.Field{}, "{\"input\":{\"threadID\":\"th-1\"}}")
+	let rpcResp = try sendJSONHttp(srv, "/rpc/ThreadGet", []http.Field{}, "{\"input\":{\"threadID\":\"th-1\"}}")
 	if rpcResp.Status != 200 || strings.TrimSpace(rpcResp.Body) != directJSON {
 		return false
 	}
-	let healthResp = getHttp(srv, "/healthz", []http.Field{})
-	let capResp = getHttp(srv, "/host/capacity", []http.Field{})
+	let healthResp = try getHttp(srv, "/healthz", []http.Field{})
+	let capResp = try getHttp(srv, "/host/capacity", []http.Field{})
 	healthResp.Status == 200 && strings.Contains(healthResp.Body, "\"healthy\":true") && capResp.Status == 200 && strings.Contains(capResp.Body, "\"cores\":16")
 }
 
-func checkMcpAudienceAndScoping(srv AtlasServer, tokThread api.MintedToken, tokOutside api.MintedToken) (bool, []http.Field) {
+func checkMcpAudienceAndScoping(srv AtlasServer, tokThread api.MintedToken, tokOutside api.MintedToken) (bool, []http.Field) fails http.Started {
 	let baseHdrs = []http.Field{
 		http.Field{Name: "Content-Type", Value: "application/json"},
 		http.Field{Name: "Accept", Value: "application/json"},
 	}
 	let initPayload = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"parity\",\"version\":\"1\"}}}"
-	let unauthResp = sendJSONHttp(srv, "/threads/th-1/mcp", baseHdrs, initPayload)
-	let badTokResp = sendJSONHttp(srv, "/threads/th-1/mcp", baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer bogus"}), initPayload)
+	let unauthResp = try sendJSONHttp(srv, "/threads/th-1/mcp", baseHdrs, initPayload)
+	let badTokResp = try sendJSONHttp(srv, "/threads/th-1/mcp", baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer bogus"}), initPayload)
 	let thAuthHdrs = baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokThread.BearerToken})
-	let wrongRouteResp = sendJSONHttp(srv, "/threads/th-other/mcp", thAuthHdrs, initPayload)
+	let wrongRouteResp = try sendJSONHttp(srv, "/threads/th-other/mcp", thAuthHdrs, initPayload)
 	if unauthResp.Status != 401 || badTokResp.Status != 401 || wrongRouteResp.Status != 403 {
 		return (false, baseHdrs)
 	}
-	let initOK = sendJSONHttp(srv, "/threads/th-1/mcp", thAuthHdrs, initPayload)
+	let initOK = try sendJSONHttp(srv, "/threads/th-1/mcp", thAuthHdrs, initPayload)
 	let mcpSid = findHeaderValue(initOK.Header, "Mcp-Session-Id")
 	if initOK.Status != 200 || mcpSid == "" {
 		return (false, baseHdrs)
 	}
 	let thSessHdrs = thAuthHdrs.Append(http.Field{Name: "Mcp-Session-Id", Value: mcpSid})
-	let readToolResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
-	let crossToolResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-other\"}}}")
-	let resReadResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"atlas://wellness\"}}")
+	let readToolResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
+	let crossToolResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-other\"}}}")
+	let resReadResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"atlas://wellness\"}}")
 	if readToolResp.Status != 200 || strings.Contains(readToolResp.Body, "\"isError\":true") {
 		return (false, baseHdrs)
 	}
@@ -417,20 +417,20 @@ func checkMcpAudienceAndScoping(srv AtlasServer, tokThread api.MintedToken, tokO
 		return (false, baseHdrs)
 	}
 	let outHdrs = baseHdrs.Append(http.Field{Name: "Authorization", Value: "Bearer " + tokOutside.BearerToken})
-	let outInit = sendJSONHttp(srv, "/threads/th-1/mcp", outHdrs, initPayload)
+	let outInit = try sendJSONHttp(srv, "/threads/th-1/mcp", outHdrs, initPayload)
 	let outSid = findHeaderValue(outInit.Header, "Mcp-Session-Id")
 	let outSessHdrs = outHdrs.Append(http.Field{Name: "Mcp-Session-Id", Value: outSid})
-	let outThreadOnly = sendJSONHttp(srv, "/threads/th-1/mcp", outSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"prompt-enqueue\",\"arguments\":{\"commandID\":\"pe-out\",\"actor\":\"out\",\"atMs\":1000040,\"threadID\":\"th-1\",\"promptID\":\"p-out\",\"body\":\"hi\",\"requestedMode\":\"ask\"}}}")
-	let outAllowed = sendJSONHttp(srv, "/threads/th-1/mcp", outSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"wellness-report-get\",\"arguments\":{\"nowMs\":1000045,\"volumes\":[\"/\"],\"liveOwnersConfigured\":false,\"liveOwners\":[]}}}")
+	let outThreadOnly = try sendJSONHttp(srv, "/threads/th-1/mcp", outSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"prompt-enqueue\",\"arguments\":{\"commandID\":\"pe-out\",\"actor\":\"out\",\"atMs\":1000040,\"threadID\":\"th-1\",\"promptID\":\"p-out\",\"body\":\"hi\",\"requestedMode\":\"ask\"}}}")
+	let outAllowed = try sendJSONHttp(srv, "/threads/th-1/mcp", outSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"wellness-report-get\",\"arguments\":{\"nowMs\":1000045,\"volumes\":[\"/\"],\"liveOwnersConfigured\":false,\"liveOwners\":[]}}}")
 	let outsideOK = strings.Contains(outThreadOnly.Body, "thread-only tool") && !strings.Contains(outAllowed.Body, "\"isError\":true") && strings.Contains(outAllowed.Body, "healthy")
 	(outsideOK, thSessHdrs)
 }
 
-func checkIdleExpiryRevivalAndRevoke(srv AtlasServer, clockRef sync.Ref[int64], thSessHdrs []http.Field) bool fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
+func checkIdleExpiryRevivalAndRevoke(srv AtlasServer, clockRef sync.Ref[int64], thSessHdrs []http.Field) bool fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed | http.Started {
 	clockRef.Set(int64(1000030) + session.McpTokenIdleExpiryMs() - int64(500))
-	let beforeIdleResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
+	let beforeIdleResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
 	clockRef.Set(int64(1000030) + session.McpTokenIdleExpiryMs())
-	let idleExpiredResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
+	let idleExpiredResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
 	if beforeIdleResp.Status != 200 || idleExpiredResp.Status != 401 || !strings.Contains(idleExpiredResp.Body, "token_idle_expired") {
 		return false
 	}
@@ -443,7 +443,7 @@ func checkIdleExpiryRevivalAndRevoke(srv AtlasServer, clockRef sync.Ref[int64], 
 		ThreadID:  "th-1",
 		TurnID:    "turn-revive",
 	})
-	let revivedResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
+	let revivedResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
 	if revivedResp.Status != 200 {
 		return false
 	}
@@ -464,12 +464,12 @@ func checkIdleExpiryRevivalAndRevoke(srv AtlasServer, clockRef sync.Ref[int64], 
 		ThreadID:      "th-1",
 		ArchiveReason: json.Present[string]{Value: "closed"},
 	})
-	let afterArchiveResp = sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
+	let afterArchiveResp = try sendJSONHttp(srv, "/threads/th-1/mcp", thSessHdrs, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"thread-get\",\"arguments\":{\"threadID\":\"th-1\"}}}")
 	let _ = TickWellness(srv)
 	afterArchiveResp.Status == 401 && strings.Contains(afterArchiveResp.Body, "token_revoked")
 }
 
-func runSurfaceFlow(store memory.Store) bool fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed | api.HostCapacityFailed | api.McpAuthDenied {
+func runSurfaceFlow(store memory.Store) bool fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed | api.HostCapacityFailed | api.McpAuthDenied | http.Started {
 	let clockRef = sync.NewRef[int64](int64(1000000))
 	let cap = try api.NewStaticHostCapacity(api.HealthyHostStatus([]string{"/", "/workspaces"}))
 	let cfg = ServerConfig{
@@ -505,7 +505,7 @@ func runSurfaceFlow(store memory.Store) bool fails memory.NotFound | memory.Alre
 		Scopes:         []string{"*"},
 		RotateExisting: false,
 	})
-	let (scopedOK, thSessHdrs) = checkMcpAudienceAndScoping(srv, tokThread, tokOutside)
+	let (scopedOK, thSessHdrs) = try checkMcpAudienceAndScoping(srv, tokThread, tokOutside)
 	if !scopedOK {
 		return false
 	}
@@ -558,7 +558,7 @@ func validateAddrOK(addr string) bool {
 	true
 }
 
-func sendJSONHttp(srv AtlasServer, path string, headers []http.Field, body string) http.Response {
+func sendJSONHttp(srv AtlasServer, path string, headers []http.Field, body string) http.Response fails http.Started {
 	with context { http.Streaming: http.NewRecorder() } {
 		HandleHTTP(srv, http.Request{
 			Method:  "POST",
@@ -571,7 +571,7 @@ func sendJSONHttp(srv AtlasServer, path string, headers []http.Field, body strin
 	}
 }
 
-func getHttp(srv AtlasServer, path string, headers []http.Field) http.Response {
+func getHttp(srv AtlasServer, path string, headers []http.Field) http.Response fails http.Started {
 	with context { http.Streaming: http.NewRecorder() } {
 		HandleHTTP(srv, http.Request{
 			Method:  "GET",
