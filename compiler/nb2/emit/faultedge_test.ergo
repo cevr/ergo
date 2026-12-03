@@ -18,19 +18,8 @@ func feTypeDesc(d int, ty int) mir.Ins {
 
 func feFunc(name string, params int, locals []int, result int, failset []int, labels int, mutArgs []bool, code []mir.Ins) mir.Func {
 	mir.Func{
-		Name:        name,
-		Params:      params,
-		Locals:      locals,
-		Result:      result,
-		Fails:       failset,
-		Code:        code,
-		Labels:      labels,
-		MutArgs:     mutArgs,
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc(name, params, locals, result, failset, code, labels),
+		MutArgs: mutArgs,
 	}
 }
 

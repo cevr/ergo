@@ -20,19 +20,8 @@ let onNativeHost = context needs os.TestAmbient {
 test NativeRouteExecutesAndCatchesFalse {
 	let tab = mir.NewTable()
 	let idBool = mir.Func{
-		Name:        "test.IdBool",
-		Params:      1,
-		Locals:      []int{mir.TBool},
-		Result:      mir.TBool,
-		Fails:       []int{},
-		Code:        []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("test.IdBool", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
 	}
 	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (rPass, rFail) = with onNativeHost {
@@ -121,12 +110,8 @@ test NativeRCRunsAndCatchesLeak {
 	let tab = mir.NewTable()
 	// Clean law: allocates a heap string by concatenation and checks its length.
 	let cleanFn = mir.Func{
-		Name:   "test.CleanRC",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TBool},
-		Result: mir.TBool,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("test.CleanRC", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			wbIns(mir.OStr, 1, 0, -1, -1),
 			wbIns(mir.OStr, 2, 1, -1, -1),
 			wbIns(mir.OBin, 3, 1, 2, mir.BAdd),
@@ -135,52 +120,25 @@ test NativeRCRunsAndCatchesLeak {
 			wbIns(mir.OBin, 6, 4, 5, mir.BEq),
 			wbIns(mir.ORet, -1, 6, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let cleanProg = mir.Program{Types: tab, Funcs: []mir.Func{cleanFn}, Strs: []string{"rc", "law"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	// Leaking law: allocates a raw 16-byte block via ergo_alloc and discards it.
 	let leakFn = mir.Func{
-		Name:   "test.LeakRC",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool},
-		Result: mir.TBool,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("test.LeakRC", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 16},
 			mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_alloc"},
 			mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 1},
 			wbIns(mir.ORet, -1, 3, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let leakProg = mir.Program{Types: tab, Funcs: []mir.Func{leakFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	// False law: returns its bool argument directly.
 	let idBool = mir.Func{
-		Name:        "test.FalseRC",
-		Params:      1,
-		Locals:      []int{mir.TBool},
-		Result:      mir.TBool,
-		Fails:       []int{},
-		Code:        []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("test.FalseRC", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
 	}
 	let falseProg = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (rClean, rLeak, rFalse) = with onNativeHost {
