@@ -217,7 +217,7 @@
       "file": "compiler/nb2/backend/score.ergo",
       "decl": "filterScoreboard",
       "from": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n\t\t\t\tbInstTotal = bInstTotal + 1\n",
-      "to": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n",
+      "to": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n\t\t\t\tbInstTotal = bInstTotal + 0\n",
       "rule": "filterScoreboard counts needed generic instances lowered and emitted for the build closure.",
       "killers": ["compiler/nb2/backend:GenericScoredByInstancesAndUninstantiated"]
     }
