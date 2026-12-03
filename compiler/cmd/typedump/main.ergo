@@ -27,6 +27,7 @@ import fs
 import io
 import option
 import os
+import slices
 import strconv
 import strings
 
@@ -151,6 +152,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let ext2 = load.Join(ext, types.ExtOf(s, deps))
 	let table = types.WithAliases(foreign, s, deps)
 	let kinds = types.SolveKinds(s, parsed, ext2)
+	// The declarations a directive makes another's: an ergo:alias name is
+	// the prelude's, an ergo:builtin function the builtin (expr.Fn.Builtin);
+	// the Go checker declares neither as its own, so neither is printed.
+	let aside = directedNames(parsed)
 	let mut out = []string{}
 	if kindsOnly {
 		for i, name in kinds.Names {
@@ -178,7 +183,9 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		let mut b = strings.NewBuilder()
 		for l in out {
-			b.WriteString(l + "\n")
+			if !directed(l, aside) {
+				b.WriteString(l + "\n")
+			}
 		}
 		io.Stdout.Print(b.String())
 		return
@@ -237,9 +244,55 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	}
 	let mut b = strings.NewBuilder()
 	for l in out {
-		b.WriteString(l + "\n")
+		if !directed(l, aside) {
+			b.WriteString(l + "\n")
+		}
 	}
 	io.Stdout.Print(b.String())
+}
+
+// directedNames is the names of the top-level types and functions of
+// parsed whose doc writes ergo:alias, and the functions whose doc writes
+// ergo:builtin.
+func directedNames(parsed []syntax.Parsed) []string {
+	let mut out = []string{}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if syntax.HasAliasDirective(p, td.Doc) {
+						out = out.Append(types.NameText(p, td.Name))
+					}
+				case syntax.FuncDecl as fd:
+					if syntax.HasAliasDirective(p, fd.Doc) || expr.DirectiveBuiltin(p, fd.Doc) != "" {
+						out = out.Append("func " + types.NameText(p, fd.Name))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// directed is whether the line l is about a name of aside: "NAME …",
+// "NAME.FIELD …" or "func NAME …".
+func directed(l string, aside []string) bool {
+	let w = strings.Fields(l)
+	if w.Len() == 0 {
+		return false
+	}
+	if w[0] == "func" {
+		return w.Len() > 1 && slices.Contains(aside, "func "+w[1])
+	}
+	let head = strings.Split(w[0], ".")[0]
+	slices.Contains(aside, head)
 }
 
 func main() fails os.Exit needs os.Ambient {
