@@ -1,7 +1,7 @@
 // probe (orchestrator): a byte above 127 appended, then read
 func Main(argc int) string {
 	let mut b = []byte{}
-	b = b.Append(byte(200*argc))
+	b = b.Append(byte(200 * argc))
 	b = b.Append(byte(255))
 	"\(b[0]) \(b[1]) \(b.Len())"
 }

@@ -333,7 +333,7 @@ func unsignedOps(t unsignedTy, x string, y string) string {
 func unsignedOpsWant(t unsignedTy, a uint64, b uint64) string {
 	let m = unsignedMask(t.bits)
 	let d = b | uint64(1)
-	let mut s = "\(a) \(b) \(a < b) \(a <= b) \(a > b) \(a >= b) \((a+b)&m) \((a-b)&m) \((a*b)&m) \(a/d) \(a%d) \(a>>(b%uint64(t.bits)))"
+	let mut s = "\(a) \(b) \(a < b) \(a <= b) \(a > b) \(a >= b) \((a + b) & m) \((a - b) & m) \((a * b) & m) \(a / d) \(a % d) \(a >> (b % uint64(t.bits)))"
 	if t.bits < 64 {
 		s = s + " \(int(a)) \(a) \(a)"
 		if t.bits <= 16 {
