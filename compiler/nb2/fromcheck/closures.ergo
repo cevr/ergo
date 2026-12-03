@@ -185,7 +185,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 			muts = muts.Append(false)
 		}
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: np, Locals: af.locals, Result: ct.Elem, Fails: ct.Variants, Code: af.code, Labels: af.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i

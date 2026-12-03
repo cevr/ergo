@@ -22,7 +22,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	case syntax.SelectorExpr as s:
 		s
 	case _:
-		return option.None
+		return try bareOpCall(pb, fb, n, ce)
 	}
 	let rk = match checkedType(fb, se.X) {
 	case option.Some as t:

@@ -196,7 +196,7 @@ func unbundled(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], c int, caps []i
 			muts = muts.Append(false)
 		}
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: np, Locals: af.locals, Result: ct.Elem, Fails: ct.Variants, Code: af.code, Labels: af.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
@@ -294,7 +294,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		label(&wf, failed)
 		failOrDefect(pb, &wf, payloadOf(&wf, r, ef), ht.Name+".Wait")
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 1, Locals: wf.locals, Result: result, Fails: failset, Code: wf.code, Labels: wf.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, wf.locals, result, failset, wf.code, wf.labels), MutArgs: []bool{false}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
