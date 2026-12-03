@@ -565,6 +565,21 @@ law ReachedTypesAreTyped(n int) {
 			continue
 		}
 		let tk = load.TypeAt(p, i)
+		// The packages below its import (a, b, c) carry, in its typing,
+		// no deps of their own and no bound files: a count, not a size
+		// (each typing held its whole closure, each with its own closure).
+		for dep in tk.K.Deps {
+			if dep.Path == "sample/a" || dep.Path == "sample/b" || dep.Path == "sample/c" {
+				if dep.K.Deps.Len() != 0 {
+					return false
+				}
+				for f in dep.K.Files {
+					if syntax.NumNodes(f.Parsed.Tree) != 0 {
+						return false
+					}
+				}
+			}
+		}
 		let tr = tk.K.Parsed[0].Tree
 		for j in 0..syntax.NumNodes(tr) {
 			let x = syntax.NodeAt(tr, j)
