@@ -1,16 +1,16 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/nb2/mir
 import compiler/syntax
+import option
 import strings
 
-// DirectBuildAndProbeRefuseSelfHoldingLayout proves that both Direct.Build
-// and SelfScorePair (probeEmitOne) refuse a function touching a self-holding
-// type before emitting, even when the function never executes
-// ORec/OField/OSetField on the recursive field itself. mir.Seal boxes the
-// edge, so the layout is legal; the emitter refuses the boxed edge (op "box")
-// until its cell is emitted, and ProgramLayoutErrs stays a guard for
-// hand-built MIR.
+// DirectBuildAndProbeRefuseSelfHoldingLayout proves that:
+// (1) a recursive source type sealed by mir.Seal (boxed edge) builds and
+//     scores emitted cleanly with no "box" refusal; and
+// (2) hand-built unsealed MIR with a self-holding type is still refused by
+//     probeEmitOne as "layout" via mir.ProgramLayoutErrs.
 test DirectBuildAndProbeRefuseSelfHoldingLayout {
 	let src = strings.Join([]string{
 		"type parts = NoParts{} | Part{Text string, Before parts}",
@@ -31,19 +31,43 @@ test DirectBuildAndProbeRefuseSelfHoldingLayout {
 		buildWhy = r.Why
 		""
 	}
-	assert strings.Contains(buildWhy, "emit box:")
-	assert strings.Contains(buildWhy, "mir.Boxed")
-	assert strings.Contains(buildWhy, "[lane E2]")
+	assert buildWhy == ""
 	let cl = BuildClosureOf(prog, "p")
 	let (build, _) = SelfScorePair(prog, "", cl)
 	assert build.Total == 2
 	assert build.Lowered == 2
-	assert build.Emitted == 0
-	assert build.Refusals.Len() == 2
-	for rf in build.Refusals {
-		assert rf.Stage == "emit"
-		assert rf.Node == "box"
-		assert rf.Lane == "E2"
-		assert strings.Contains(rf.Why, "mir.Boxed")
+	assert build.Emitted == 2
+	assert build.Refusals.Len() == 0
+	// Hand-built unsealed self-holding MIR is still refused by ProgramLayoutErrs.
+	let mut mt = mir.NewTable()
+	let rawTy = mt.Types.Len()
+	mt.Types = mt.Types.Append(mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "UnsealedLoop",
+		Size:       8,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "self", T: rawTy, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "p.UnsealedLoop",
+	})
+	let badF = mir.NewFunc("p.bad", 0, []int{rawTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let mut snap = mir.Program{Types: mt, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	match probeEmitOne(&snap, badF) {
+	case option.Some as r:
+		assert r.Value.Stage == "emit"
+		assert r.Value.Node == "layout"
+		assert r.Value.Lane == "MIR"
+		assert strings.Contains(r.Value.Why, "holds itself by value")
+	case option.None:
+		assert false
 	}
 }

@@ -1141,6 +1141,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExternRC(h, name, args, resTy)
 	}
+	if strings.HasPrefix(name, "ergo_timeline_") {
+		return try timelineExternRC(h, name, args)
+	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
 		return rvZero()
