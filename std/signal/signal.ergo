@@ -75,8 +75,8 @@ func Next(w Watched) Stop { nextOf(w.q) }
 
 func Poll(w Watched) option.Option[Stop] { pollOf(w.q) }
 
-extern go github.com/cevr/ergo/runtime/v1.SignalWatch func hostWatch(q queue.OpenQueue[int], kinds []int) int
-extern go github.com/cevr/ergo/runtime/v1.SignalUnwatch func hostUnwatch(id int)
+extern go github.com/cevr/ergo/runtime/v1/signal.SignalWatch func hostWatch(q queue.OpenQueue[int], kinds []int) int
+extern go github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch func hostUnwatch(id int)
 
 type Script { q queue.OpenQueue[int] } implements Stops
 
@@ -232,7 +232,7 @@ law StatusIsTheShells(pick int) {
 	s == 128+hostNumber(codeOf(k)) && !(1 <= s && s <= 125)
 }
 
-extern go github.com/cevr/ergo/runtime/v1.SignalNumber func hostNumber(code int) int
+extern go github.com/cevr/ergo/runtime/v1/signal.SignalNumber func hostNumber(code int) int
 
 func nextOf(q queue.OpenQueue[int]) Stop {
 	stopOf(q.Pop())

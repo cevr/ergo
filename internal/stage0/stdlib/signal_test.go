@@ -13,7 +13,7 @@ import (
 
 	"github.com/cevr/ergo/internal/ergobuild"
 	"github.com/cevr/ergo/internal/stage0/check"
-	v1 "github.com/cevr/ergo/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1/signal"
 )
 
 func TestStdSignalContractAndHostParity(t *testing.T) {

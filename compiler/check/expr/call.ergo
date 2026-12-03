@@ -127,7 +127,7 @@ func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 
 // call types a call: to a function of the package by name (a generic one
 // through inference), or to a value of a function type.
-func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[dense.ID[store.TKey]] {
+func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, w Want) option.Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let mut fun = unparen(tr, c.Fun)
@@ -270,7 +270,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		case option.Some{Value: vr}:
 			return option.Some{Value: vr}
 		case option.None:
-			if !c.TrailingFunc && !indexed {
+			// An import's generic newtype converts at its instance
+			// (core.Seq[string](f)): conversionTarget reads the index.
+			if !c.TrailingFunc {
 				match conversionTarget(s, k, t, unparen(tr, c.Fun)) {
 				case option.Some{Value: targetT}:
 					if n == 1 {
@@ -436,7 +438,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		args(s, k, t, c, params)
 		return resultOf(*s, r)
 	}
-	generic(s, k, t, x, c, fun, written, f, option.None)
+	generic(s, k, t, x, c, fun, written, f, option.None, w)
 }
 
 // trailingCall types f(a…) { block }, f a function whose parameters
@@ -740,7 +742,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
 			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[0])
 		}
-		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT))
+		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT), Free)
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
@@ -918,7 +920,7 @@ func hasParamCheck(s store.Store, rows []bool, t dense.ID[store.TKey], onlyRow b
 // x.f(…) of a function on x's type passes recv, x's type, as the first
 // argument; the selector's type is then the instance without its first
 // parameter.
-func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, recv option.Option[dense.ID[store.TKey]]) option.Option[dense.ID[store.TKey]] {
+func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, recv option.Option[dense.ID[store.TKey]], callWant Want) option.Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let m = if isSome(recv) { 1 } else { 0 }
@@ -1063,6 +1065,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		ins = ins.Append(infer.Unknown)
 	}
+	let fromWant = if ok && !all { resultRows(s, k, t, frame, f, r, rename, callWant) } else { []bool{} }
 	let mut unbound = -1
 	let inferred = if ok { infer.Finish(s, &t.frame, frame, renamed, ins, all, &unbound) } else { option.None }
 	infer.End(&t.frame, frame)
@@ -1076,7 +1079,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		case _:
 			fun
 		}
-		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
+		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f, FromWant: fromWant})
 		for i, g in gotArgs {
 			match g {
 			case option.Some{Value: gt}:
@@ -1197,6 +1200,43 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 		}
 	}
 	option.None
+}
+
+// resultRows binds a row parameter of f that the arguments leave unbound
+// from the call's expected type w, when w is one and every type parameter
+// is bound: tasks.NewSet[E]'s arm newSetPolicy(…) is a Set[E] at E, not at
+// the empty row (checker ask 23). Rows are erased on the Go route, where
+// the Go checker records the empty row (it infers nothing from the
+// expected result); a native Set is built for the row its creating call
+// names, so the instance must carry it. A type parameter is never bound
+// from the expected type (call.go, D6).
+func resultRows(s mut store.Store, k Pkg, t mut Typer, frame infer.Call, f Fn, r dense.ID[store.TKey], rename []dense.ID[store.TKey], w Want) []bool {
+	let none = slices.Repeat([]bool{false}, f.Rows.Len())
+	let wt = match w {
+	case Exactly as e:
+		e.T
+	case _:
+		return none
+	}
+	let mut open = []bool{}
+	for i, row in f.Rows {
+		let bound = isSome(infer.Binding(t.frame, frame, i))
+		if !row && !bound {
+			return none
+		}
+		open = open.Append(row && !bound)
+	}
+	if !slices.Contains(open, true) || isInvalidT(*s, wt) {
+		return none
+	}
+	if !infer.Unify(s, &t.frame, k.Unions, frame, store.TSubst(s, r, rename), wt) {
+		return none
+	}
+	let mut out = []bool{}
+	for i, o in open {
+		out = out.Append(o && isSome(infer.Binding(t.frame, frame, i)))
+	}
+	out
 }
 
 // elided is the type of the bare generic name x where w expects a type

@@ -28,6 +28,10 @@ func TestCommandNamesTheIRByTheModule(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, rel, IRFile), []byte(`{"v":1}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			// Its Go file names it, as lower.irKeyed writes it (irKeys).
+			if err := os.WriteFile(filepath.Join(dir, rel, "a.go"), []byte("package x\n"+IRKeyLine([]byte(`{"v":1}`))), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return Module{Dir: dir}
 	}

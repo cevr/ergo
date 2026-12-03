@@ -241,7 +241,11 @@ func FSConfineLast(root string, path string) (string, error) {
 // needs no generated Go of its own.
 func TestSeed() uint64 { return testSeed() }
 
-var testSeed = sync.OnceValue(func() uint64 { return seedOf(os.Args[1:]) })
+var testSeedCell lazy[uint64]
+
+func testSeed() uint64 { return testSeedCell.get(testSeedRead) }
+
+func testSeedRead() uint64 { return seedOf(os.Args[1:]) }
 
 // TestSource is the source path a harnessed test's replay command names
 // (check harness.go, rule 3): the value of --source among the process's

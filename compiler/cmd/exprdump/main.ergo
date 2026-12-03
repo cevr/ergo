@@ -86,9 +86,19 @@ func write(b mut strings.Builder, u load.Unit, d load.Typed, calls bool, prefix 
 		for c in d.T.Insts {
 			let (f, row) = bind.RowOf(d.K.Ps, c.At)
 			let p = u.Files[f].Parsed
+			// The Go side lists its calls' instances (Info.Calls): an
+			// instance value, cmp.Compare[string] passed as an argument,
+			// is no call.
+			let (cf, crow) = bind.RowOf(d.K.Ps, c.Call)
+			if syntax.KindOf(u.Files[cf].Parsed.Tree, syntax.NodeAt(u.Files[cf].Parsed.Tree, crow)) != syntax.KCallExpr {
+				continue
+			}
 			let mut ts = []string{}
-			for a in c.Args {
-				ts = ts.Append(typeText(s, d.K, u, none, a, c.Fn))
+			for j, a in c.Args {
+				// "^" marks a row bound from the call's expected type, where
+				// the Go checker has the empty row (types.md, Generics 6).
+				let mark = if j < c.FromWant.Len() && c.FromWant[j] { "^" } else { "" }
+				ts = ts.Append(mark + typeText(s, d.K, u, none, a, c.Fn))
 			}
 			b.WriteString("\(prefix)\(u.Files[f].Name) \(syntax.NodePos(p, syntax.NodeAt(p.Tree, row))) \(strings.Join(ts, " ; "))\n")
 		}

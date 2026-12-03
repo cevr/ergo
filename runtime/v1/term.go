@@ -97,30 +97,6 @@ type TermPeeked struct {
 	Resized bool
 }
 
-// TermPeek is the body of term.Host's ReadKey's wait on t, the caller's
-// task: it waits until io's one shared reader of standard input holds more
-// than have bytes, the input ends, or the window's size changes, and
-// returns what the buffer holds without taking it, so a byte the key did
-// not use stays for the next read, a line read's included. term's Cut and
-// Decode name the key and TermDrop takes its bytes: the splitting is
-// Ergo's, in one place. A stop of t ends the wait and raises
-// rt.Interrupted. A read failure other than the end of the input fails
-// ReadFailed, once.
-//
-//ergo:host
-//ergo:wait caller
-func TermPeek(t *rt.Task, have int) (TermPeeked, error) {
-	t.Check()
-	b, end, resized, err, ok := stdinReader().peek(t, have, termResizes())
-	switch {
-	case !ok:
-		panic(rt.Interrupted)
-	case err != nil:
-		return TermPeeked{}, ReadFailed{Reason: fsReason(err)}
-	}
-	return TermPeeked{Bytes: string(b), End: end, Resized: resized}, nil
-}
-
 // TermDrop is the body of term.Host's ReadKey's take: it drops the first
 // n bytes of io's shared reader of standard input, the bytes of the key
 // TermPeek showed.

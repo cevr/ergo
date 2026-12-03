@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -58,7 +59,10 @@ func (t Toolchain) coverBuild(module Module, output string, stderr io.Writer) (R
 	}
 	covered := t
 	covered.GOFLAGS = strings.TrimSpace(CoverFlags + " -coverpkg=" + importPath + " " + t.GOFLAGS)
-	child := covered.Command(Module{Dir: dir}, output)
+	child, err := covered.command(Module{Dir: dir}, output)
+	if err != nil {
+		return report, err
+	}
 	child.Stdout, child.Stderr = stderr, stderr
 	if err := child.Run(); err != nil {
 		return report, fmt.Errorf("Go build failed: %w", err)
@@ -123,6 +127,15 @@ func coverCopy(root string, module Module) (string, string, error) {
 	return dir, importPath, nil
 }
 
+// coverIR is the IR file data of the module old as its coverage copy at
+// importPath holds it. The IR names the module's packages by import path
+// inside its types and symbols ("ergo.local/program/shared.XergoFlat"), so
+// it names the copy's path as the Go files do: the patched compile refuses
+// a package the copy does not import.
+func coverIR(data []byte, old, importPath string) []byte {
+	return []byte(strings.ReplaceAll(string(data), old+"/", importPath+"/"))
+}
+
 // fillCoverCopy writes the coverage copy of the module at src into dst.
 func fillCoverCopy(dst, src, importPath string) error {
 	mod, err := os.ReadFile(filepath.Join(src, "go.mod"))
@@ -176,12 +189,15 @@ func fillCoverCopy(dst, src, importPath string) error {
 			// path; the line count does not change.
 			text := strings.ReplaceAll(string(data), `"`+old+`/`, `"`+importPath+`/`)
 			data = []byte(strings.ReplaceAll(text, `"`+old+`"`, `"`+importPath+`"`))
+			// The copy's IR is not the source's, so the Go file that
+			// names the source's names the copy's (irKeys).
+			if ir, err := os.ReadFile(filepath.Join(filepath.Dir(p), IRFile)); err == nil {
+				if was := []byte(IRKeyLine(ir)); bytes.HasSuffix(data, was) {
+					data = append(data[:len(data)-len(was):len(data)-len(was)], IRKeyLine(coverIR(ir, old, importPath))...)
+				}
+			}
 		case path.Base(rel) == IRFile:
-			// The IR names the module's packages by import path inside
-			// its types and symbols ("ergo.local/program/shared.XergoFlat"),
-			// so it names the copy's path as the Go files do: the patched
-			// compile refuses a package the copy does not import.
-			data = []byte(strings.ReplaceAll(string(data), old+"/", importPath+"/"))
+			data = coverIR(data, old, importPath)
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
