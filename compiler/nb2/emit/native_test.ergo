@@ -1,0 +1,80 @@
+import compiler/nativert
+import compiler/nb2/mir
+import exec
+import fs
+import os
+
+// fillMain is Main(argc) of units/NB2-FRONT-SEQ/found-7.md as fromcheck
+// lowers it, returning len*100000 + the last element: a slice of 40,000 *
+// argc ints filled by Append (store false: `out = out.Append(i)` from
+// `[]int{}`), or by index store (store true: `out[i] = i` into
+// `[]int{0}.Repeat(n)`).
+func fillMain(store bool) mir.Program {
+	let mut t = mir.NewTable()
+	let intsT = mir.SliceOf(&t, mir.TInt)
+	// 0 argc, 1 n, 2 40000, 3 i, 4 one, 5 out, 6 i < n, 7 len, 8 last, 9 len-1, 10 []int{0}, 11 zero, 12 100000, 13 result
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, intsT, mir.TBool, mir.TInt, mir.TInt, mir.TInt, intsT, mir.TInt, mir.TInt, mir.TInt}
+	let start = if store {
+		[]mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OSlice, 10, -1, -1, -1), Xs: []int{11}},
+			mkIns(mir.OSliceRepeat, 5, 10, 1, -1),
+		}
+	} else {
+		[]mir.Ins{mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{}}}
+	}
+	let write = if store { mkIns(mir.OSetIndex, 5, 3, 3, -1) } else { mkIns(mir.OAppend, 5, 5, 3, -1) }
+	let code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 40000},
+		mkIns(mir.OBin, 1, 0, 2, mir.BMul),
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 1},
+	}.Concat(start).Concat([]mir.Ins{
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OBin, 6, 3, 1, mir.BLt),
+		mkIns(mir.OBranch, -1, 6, 1, 2),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		write,
+		mkIns(mir.OBin, 3, 3, 4, mir.BAdd),
+		mkIns(mir.OJump, -1, 0, -1, -1),
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OLen, 7, 5, -1, -1),
+		mkIns(mir.OBin, 9, 7, 4, mir.BSub),
+		mkIns(mir.OIndex, 8, 5, 9, -1),
+		mir.Ins{..mkIns(mir.OConst, 12, -1, -1, -1), K: 100000},
+		mkIns(mir.OBin, 13, 7, 12, mir.BMul),
+		mkIns(mir.OBin, 13, 13, 8, mir.BAdd),
+		mkIns(mir.ORet, -1, 13, -1, -1),
+	})
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 3), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// runNativeBounded builds p with Native, as nb2 build does, and runs it
+// with argc 1 under a 64 MiB address-space bound the kernel enforces: its
+// exit status and standard output.
+func runNativeBounded(name string, p mir.Program) (int, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try Native(p, nativert.PrebuiltLinuxAmd64())
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=67108864", "--cpu=10", "--", dir + "/" + name}).WithEnv("PATH", "/usr/bin:/bin"))
+	(r.Status, r.Stdout)
+}
+
+// NativeFillsInPlace: the fills of found-7 (40,000 ints by Append, and by
+// index store) built by Native, the executable nb2 build writes, run in
+// 64 MiB: the counted tier writes in place the block it alone holds and
+// frees the old one, so it needs a few MB, as Go; the uncounted tier
+// copies on every write and frees nothing (6.4 GB). It builds and runs an
+// executable because the fact is the emitted code's memory under a bound
+// the kernel enforces, which no in-process check observes.
+test NativeFillsInPlace {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		assert try runNativeBounded("fillappend", fillMain(false)) == (0, "4000039999\n")
+		assert try runNativeBounded("fillstore", fillMain(true)) == (0, "4000039999\n")
+	}
+}

@@ -10,7 +10,8 @@
 //
 // check type-checks the packages as ergo check does and prints each
 // finding as ergo check does. build checks, lowers with fromcheck, emits
-// with emit, and writes the native executable; a construct nb2 refuses is
+// with emit, and writes the counted native executable (it frees what it
+// allocates and writes in place a block it alone holds); a construct nb2 refuses is
 // reported with its owning lane. self scores compiler/cmd/ergo-nb2 itself
 // through fromcheck and emit and prints "self: lowered L of N, emitted E
 // of N" plus the refusal table; "needed instances" counts concrete generic
@@ -210,7 +211,7 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	let externsText = readExterns(c.StdDir)
 	let image = backend.Backend.Build(c.Program, c.Root, externsText) catch {
 	case backend.Refused as r:
-		io.Stderr.Eprintln("ergo-nb2 build: " + r.Why)
+		io.Stderr.Eprintln("ergo-nb2 build: counted native: " + r.Why)
 		return 1
 	}
 	let path = if out != "" { out } else { filepath.Join([]string{workDir, filepath.Base(c.Root)}) }
@@ -291,15 +292,26 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 			io.Stdout.Print(backend.FormatByCausePair(build, wide))
 			return 0
 		}
+		io.Stdout.Println(backend.Headline(build))
 		io.Stdout.Println(backend.BuildSummaryLine(build))
 		io.Stdout.Println(backend.BuildInstancesLine(build))
 		if build.Link.Checked {
 			io.Stdout.Println(backend.BuildLinkLine(build))
 		}
+		if build.Reach.Checked {
+			io.Stdout.Println(backend.ExternsLine(build))
+			io.Stdout.Println(backend.CalleesLine(build))
+		}
+		if build.Link.Checked {
+			io.Stdout.Println(backend.MissingLine(build))
+		}
 		io.Stdout.Println(backend.SummaryLine(wide))
 		io.Stdout.Println(backend.InstancesLine(wide))
+		io.Stdout.Println(backend.CountedLine(build))
+		io.Stdout.Println(backend.SizeLine(build))
 		io.Stdout.Print(backend.FormatLinkUndefined(build))
 		io.Stdout.Print(backend.FormatTable(build))
+		io.Stdout.Println(backend.LastLine(build))
 		return 0
 	}
 	let s = backend.SelfScore(c.Program, externsText)

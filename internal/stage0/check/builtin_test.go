@@ -30,3 +30,30 @@ func TestBuiltinBindingShapes(t *testing.T) {
 		}
 	}
 }
+
+// TestIntBitsSignature holds the diagnostic of an "ergo:builtin intbits"
+// function whose signature is no same-width sign change (types.md,
+// Conversions 6): one row per way to miss it. An accepted one in a
+// package other than std is nb2's oracle program convkeep, which every
+// route runs. It kills intbits-accepts-same-sign and
+// intbits-accepts-other-width (testdata/mutants.json).
+func TestIntBitsSignature(t *testing.T) {
+	const want = "ergo:builtin intbits declares a same-width sign change"
+	for _, sig := range []string{
+		"func f(x int32) int32 { x }",
+		"func f(x int32) uint16 { uint16(x & 0xffff) }",
+		"func f(x uint) uint64 { uint64(x) }",
+		"func f(x int32, y int32) uint32 { uint32(x & y & 0x7fffffff) }",
+		"func f(x float64) uint64 { uint64(x) }",
+	} {
+		src := "// f is a sign change.\n//\n// ergo:builtin intbits\n" + sig + "\n"
+		_, diags := check.CheckSource(src)
+		found := false
+		for _, d := range diags {
+			found = found || strings.Contains(d.Message, want)
+		}
+		if !found {
+			t.Errorf("%q: want a diagnostic containing %q, got %v", sig, want, diags)
+		}
+	}
+}

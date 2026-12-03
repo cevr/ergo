@@ -307,6 +307,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	match callee {
 	case option.Some[Fn] as cf:
 		t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: cf.Value, Recv: false})
+		if cf.Value.IntBits && t.record {
+			t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, x), Proof: ProofBits})
+		}
 	case option.None:
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KSelectorExpr {

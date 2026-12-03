@@ -1509,11 +1509,19 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	}
 	let targRun = AddTypeArgRun(prog, targs)
 	let argN = syntax.Len(ce.Args)
+	if argN == 1 && ctx.Bits.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), id))) != option.None {
+		// A same-width sign change: the unchecked conversion its body
+		// means (types.md, Conversions 6).
+		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 0), TypeVoid, false)
+		EmitOp(prog, OpConvert, uint8(0), ResolveExprType(prog, ctx, *fb, id, wantType), uint32(0), uint32(0), fb.File, id)
+		return
+	}
 	if argN == 1 && isTypeConversionTarget(*prog, *ctx, *fb, fun) {
 		let targetT = ResolveSyntaxTypeNode(prog, ctx, *fb, fb.File, unparenNode(tr, ce.Fun))
 		let finalT = if targetT != TypeVoid { targetT } else { ResolveExprType(prog, ctx, *fb, id, wantType) }
 		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 0), TypeVoid, false)
-		EmitOp(prog, OpConvert, uint8(0), finalT, uint32(0), uint32(0), fb.File, id)
+		let checked = ctx.Checked.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), id))) != option.None
+		EmitOp(prog, OpConvert, if checked { convChecks } else { uint8(0) }, finalT, uint32(0), uint32(0), fb.File, id)
 		return
 	}
 	if syntax.KindOf(tr, fun) == syntax.KIdent {

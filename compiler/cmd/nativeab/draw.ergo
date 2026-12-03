@@ -4,6 +4,7 @@
 // would leave: parser workers' spans, records in any order, pids the host
 // reused, at most one broken record. Attribute sees only the records.
 
+import bits
 import rand
 import slices
 
@@ -103,7 +104,7 @@ func stagesOf(route string) []string {
 
 // Draw is the build of seed.
 func Draw(seed int) Case {
-	with context { rand.Random: rand.Seeded(uint64(seed)) } { draw() }
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } { draw() }
 }
 
 func draw() Case needs rand.Random {

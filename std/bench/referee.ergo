@@ -12,6 +12,7 @@
 // so a test drives it with Scripted and the host meter (BN3) drives it in
 // `ergo bench`.
 
+import bits
 import gen
 import machines
 import math
@@ -841,7 +842,7 @@ func Measure(m Scripted, b Block, series []Series) []Sample {
 // unitOf is a value in [0, 1) drawn from seed, block and series by
 // SplitMix64.
 func unitOf(seed uint64, block int, series int) float64 {
-	let mut z = seed + uint64(block)*0x9e3779b97f4a7c15 + uint64(series)*0xbf58476d1ce4e5b9 + 0x94d049bb133111eb
+	let mut z = seed + bits.Unsigned64(int64(block))*0x9e3779b97f4a7c15 + bits.Unsigned64(int64(series))*0xbf58476d1ce4e5b9 + 0x94d049bb133111eb
 	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
 	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
 	z = z ^ (z >> 31)

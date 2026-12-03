@@ -429,7 +429,6 @@ var declaredSources = map[string]string{
 	"TestErgoCompilesOnEveryPlatform goCommand":               "the real go of TestMain (realTools)",
 	"TestGroupProcessZombieLeaderOfRealPS python":             "python3, as exec.LookPath resolved it",
 	"TestMain tool":                                           "go or git, to find the real tools",
-	"probe realTools[\"go\"]":                                 "the real go of TestMain (realTools)",
 	"TestRealGoEnvironmentReportsItsGoroot realTools[\"go\"]": "the real go of TestMain (realTools)",
 	"sandboxPrograms name":                                    "a name from hostPrograms, looked up so that no mask hides it",
 	"TestSandboxMasksContaminatedInputs argv[0]":              "a probe script wrapped by the sandbox: its nsenter",
@@ -649,7 +648,7 @@ func TestHostProgramsDeclared(t *testing.T) {
 			}
 		}
 	}
-	for _, program := range []string{"go", "gofmt", "git", "sh", "env", "cmp", "mv", "mkdir", "dirname", "mktemp"} {
+	for _, program := range []string{"go", "gofmt", "git", "sh", "cmp", "mv", "mkdir", "dirname", "mktemp", "grep"} {
 		if !named[program] {
 			t.Errorf("no step was found to run %s; the script reading is vacuous", program)
 		}

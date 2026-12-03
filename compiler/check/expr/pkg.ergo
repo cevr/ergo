@@ -37,18 +37,23 @@ import strings
 // law or a test is one too, with the signature its parameters and result
 // make (a law's result is bool).
 type Fn {
-	File       int,
-	Decl       dense.ID[syntax.Node],
-	Name       dense.ID[syntax.Node],
-	Params     []string,
-	Rows       []bool,
-	Own        []bool,
-	Names      []dense.Opt[syntax.Node],
-	Sig        dense.ID[store.TKey],
-	Body       dense.Opt[syntax.Node],
-	Takes      []bool,
-	Pnames     []string,
-	Close      bool,
+	File   int,
+	Decl   dense.ID[syntax.Node],
+	Name   dense.ID[syntax.Node],
+	Params []string,
+	Rows   []bool,
+	Own    []bool,
+	Names  []dense.Opt[syntax.Node],
+	Sig    dense.ID[store.TKey],
+	Body   dense.Opt[syntax.Node],
+	Takes  []bool,
+	Pnames []string,
+	Close  bool,
+	// IntBits is whether the declaration carries "// ergo:builtin
+	// intbits": a call of it is the unchecked conversion of its argument to
+	// its result, a same-width sign change; beside Close, where a bool
+	// takes no word of its own (narrow.ergo, checkIntBits).
+	IntBits    bool,
 	SelfBounds []types.SelfBound,
 	SelfArity  int,
 	SelfRole   dense.Opt[store.TKey],
@@ -235,7 +240,7 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	case option.None:
 	}
 	let none = store.TRow(s, []dense.ID[store.TKey]{})
-	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, fromDep: -1}
+	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}
 }
 
 // sigFacts is what a function's declaration says of its parameters: the
@@ -568,7 +573,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				[]bool{}
 			}
 			let facts = factsOf(*s, p, types.NameText(p, fd.Name), fd.Type, sig, closers)
-			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, fd.Doc)), Alias: syntax.HasAliasDirective(p, fd.Doc), fromDep: -1})
+			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, fd.Doc)), Alias: syntax.HasAliasDirective(p, fd.Doc), IntBits: hasIntBitsDirective(p, fd.Doc), fromDep: -1})
 		case _:
 		}
 	}
@@ -745,7 +750,7 @@ func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
 func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
-			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, fromDep: -1}}
+			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}}
 		}
 	}
 	option.None

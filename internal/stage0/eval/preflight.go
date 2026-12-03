@@ -178,7 +178,7 @@ func (p *preflight) generator(fr *frame, t check.Type, provider *check.LawProvid
 		if p.in.atInt[u] {
 			return ""
 		}
-		return fmt.Sprintf("a generator for %s", t)
+		return fmt.Sprintf("a generator for %s", typeStringWithRoot(p.in.root, t))
 	case *check.Basic:
 		return ""
 	case *check.Slice:
@@ -194,7 +194,7 @@ func (p *preflight) generator(fr *frame, t check.Type, provider *check.LawProvid
 		children = u.Variants
 	case *check.Signature:
 		if !check.NoopFunc(u) {
-			return fmt.Sprintf("a generator for %s", t)
+			return fmt.Sprintf("a generator for %s", typeStringWithRoot(p.in.root, t))
 		}
 		return "" // the one function that returns (cases.go, noopFunc)
 	case *check.Named:
@@ -226,7 +226,7 @@ func (p *preflight) generator(fr *frame, t check.Type, provider *check.LawProvid
 			children = []check.Type{under}
 		}
 	default:
-		return fmt.Sprintf("a generator for %s", t)
+		return fmt.Sprintf("a generator for %s", typeStringWithRoot(p.in.root, t))
 	}
 	for _, child := range children {
 		if why := p.generator(fr, child, nil, seen); why != "" {

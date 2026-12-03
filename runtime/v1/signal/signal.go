@@ -1,12 +1,14 @@
 //go:build linux || darwin || dragonfly || freebsd || netbsd || openbsd
 
-package v1
+package signal
 
 import (
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // The bodies of std signal's host provider (signal.Watch and Unwatch).
@@ -69,7 +71,7 @@ func SignalNumber(code int) int {
 //
 //ergo:host
 //ergo:wait none
-func SignalWatch(q *OpenQueue[int], kinds []int) int {
+func SignalWatch(q *v1.OpenQueue[int], kinds []int) int {
 	ch := make(chan os.Signal, 8)
 	sigs := make([]os.Signal, 0, len(kinds))
 	for _, k := range kinds {

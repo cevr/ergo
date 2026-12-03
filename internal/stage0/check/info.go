@@ -945,6 +945,10 @@ type Call struct {
 	TypeArgs []Type
 	// Type is a conversion's target type.
 	Type Type
+	// Bits marks a conversion that is a call of a "// ergo:builtin
+	// intbits" function: the same bits read with the other sign, which no
+	// value faults (types.md, Conversions 6).
+	Bits bool
 	// Fails and Needs are the callee's error and capability rows at this
 	// site, after substitution. A with's Fails is the row its block's
 	// tails pass through (rows.md, With 6).
@@ -1539,6 +1543,10 @@ func (c *checker) recordCall(x *syntax.CallExpr, fun operand) {
 		}
 	case fun.mode == modeCapFn:
 		call.Kind, call.Op = CallProviderOp, fun.method
+	case fun.fn != nil && fun.fn.IntBits && fun.mode == modeValue && len(x.Args) == 1 && x.Trailing == nil && recv() == nil:
+		// A same-width sign change lowers, on every route, to the
+		// unchecked conversion its body means (types.md, Conversions 6).
+		call.Kind, call.Type, call.Bits = CallConversion, fun.fn.Sig.Results[0], true
 	case fun.fn != nil:
 		call.Kind, call.Func, call.Recv = CallFunc, fun.fn, recv()
 		if fun.mode == modeValue && len(fun.self) > 0 {
