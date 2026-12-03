@@ -842,6 +842,12 @@ func buildTrimmedProbeWith(snap mut mir.Program, f mir.Func, missing Map[string,
 			let next = strs.Len()
 			strs = strs.Append(snap.Strs[ins.A])
 			code = code.Append(mir.Ins{..ins, A: next})
+		} else if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < snap.Strs.Len() {
+			// a checked conversion's fault text is Strs[K] (mir.OConv)
+			changed = true
+			let next = strs.Len()
+			strs = strs.Append(snap.Strs[ins.K])
+			code = code.Append(mir.Ins{..ins, K: next})
 		} else if (ins.Op == mir.OGlobal || ins.Op == mir.OSetGlobal) && ins.A >= 0 && ins.A < snap.Globals.Len() {
 			changed = true
 			let next = globals.Len()

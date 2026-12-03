@@ -256,3 +256,12 @@ test ReachOutsideClosureAndNativeIsUnsound {
 	assert Unsound(bad) && strings.Contains(ReachLine(bad), "UNSOUND")
 	assert !Unsound(s)
 }
+
+// SelfScoreProbesCheckedConversion: the probe of one function keeps the
+// fault text of each checked integer conversion (mir.OConv B 1, Strs[K])
+// in its trimmed program, so the self score emits it instead of indexing
+// past the trimmed strings (the panic of "ergo-nb2 self" at main 449).
+test SelfScoreProbesCheckedConversion {
+	let s = reachProgram("func Narrow(x int) int8 { int8(x) }\nfunc Main(argc int) int { int(Narrow(argc)) }\n")
+	assert s.Total == 2 && s.Emitted == s.Total
+}

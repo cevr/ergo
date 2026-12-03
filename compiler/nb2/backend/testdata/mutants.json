@@ -420,6 +420,16 @@
       "to": "unsoundSymbols(s).Len() > 0",
       "rule": "A reached function outside the closure and the native-route bodies fails the self score (UNSOUND).",
       "killers": ["compiler/nb2/backend:ReachOutsideClosureAndNativeIsUnsound"]
+    },
+    {
+      "name": "nb2-backend-probe-drops-conv-text",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "buildTrimmedProbeWith",
+      "from": "\t\t} else if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < snap.Strs.Len() {\n",
+      "to": "\t\t} else if ins.Op == mir.OConv && ins.B == 2 && ins.K >= 0 && ins.K < snap.Strs.Len() {\n",
+      "rule": "The trimmed probe program keeps each checked conversion's fault text (mir.OConv B 1 reads Strs[K]), so the self score never indexes past it.",
+      "killers": ["compiler/nb2/backend:SelfScoreProbesCheckedConversion"]
     }
   ]
 }
