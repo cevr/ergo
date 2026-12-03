@@ -1,6 +1,25 @@
 {
-  "about": "Mutants of std base64, each killed by a law beside the code it changes.",
+  "about": "Mutants of std base64, each killed by a law beside the code it changes, or by the base64 floor count (scripts/stdcount/base64.sh) when the edit keeps the result and only adds work.",
+  "commands": {
+    "base64floor": [
+      "sh",
+      "-c",
+      "cd {root} && bash scripts/stdcount/base64.sh 3"
+    ]
+  },
   "mutants": [
+    {
+      "name": "b64-encode-loop-bound-unproven",
+      "origin": "wf10 STD-BASE64-ERGO r2",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\tfor si < n-2 && di < out.Len()-3 {",
+      "to": "\tfor si+3 <= n {",
+      "rule": "Encode's quantum loop states both bounds as index < length - k, so the lowered loop carries no bounds check and Encode does no more work than Go's EncodeToString (measured 1.11x of Go's instructions per MiB with this edit, 0.71x without).",
+      "killers": [
+        "command:base64floor"
+      ]
+    },
     {
       "name": "b64-alphabet-index-off-by-one",
       "origin": "wf10 STD-BASE64-ERGO",
@@ -88,8 +107,8 @@
       "origin": "wf10 STD-BASE64-ERGO",
       "file": "std/base64/base64.ergo",
       "decl": "Encode",
-      "from": "\tcase URLEncoding:\n\t\tencode(urlAlphabet, s)",
-      "to": "\tcase URLEncoding:\n\t\tencode(stdAlphabet, s)",
+      "from": "\tcase URLEncoding:\n\t\tencode(urlEncodeTable, s)",
+      "to": "\tcase URLEncoding:\n\t\tencode(stdEncodeTable, s)",
       "rule": "URLEncoding uses the URL-safe alphabet (- and _), distinct from StdEncoding (+ and /).",
       "killers": [
         "std/base64:law:EncodeAgreesWithGo",
