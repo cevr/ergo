@@ -1,0 +1,28 @@
+// borrowmut N: N borrow reads through mut parameters of records of N rows.
+import os
+import strconv
+
+type Box { xs [][]int }
+type Sink { mut Put(v int) }
+type Sum { n int } implements Sink
+func Put(s mut Sum, v int)              { s.n = s.n + v }
+func put[E Sink](b Box, e mut E, i int) { e.Put(b.xs[i][0]) }
+
+func walk[E Sink](p mut Box, ls mut []Box, e mut E) {
+	for i in 0..len(p.xs) {
+		put(*p, e, len(p.xs)-1-i)
+		put((*ls)[0], e, len((*ls)[0].xs)-1-i)
+		let b = (*ls)[0]
+		(*ls)[1] = Box{xs: [][]int{}}
+		e.Put(b.xs[i][0])
+	}
+}
+func main() fails os.Exit needs Console | Ambient {
+	let n = strconv.Atoi(os.NewHost().Args()[0]) catch { case strconv.Malformed, strconv.OutOfRange: 0 }
+	let mut b = Box{xs: [][]int{}}
+	for i in 0..n { b.xs = b.xs.Append([]int{i}) }
+	let mut ls = []Box{b, Box{xs: [][]int{}}}
+	let mut s = Sum{n: 0}
+	walk(&b, &ls, &s)
+	Console.Println(strconv.Itoa(s.n))
+}
