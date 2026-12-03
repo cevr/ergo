@@ -1,0 +1,27 @@
+// exreg: an action that registers another action, and an action
+// registered inside a closure called twice.
+import scope
+
+func Main(argc int) string {
+	let mut log = ""
+	let outer = func() {
+		scope.OnExit() {
+			log = log + "a"
+			scope.OnExit() {
+				log = log + "x"
+			}
+			log = log + "b"
+		}
+		log = log + "o"
+	}
+	outer()
+	outer()
+	let twice = func(k int) {
+		scope.OnExit() {
+			log = log + "t\(k)"
+		}
+	}
+	twice(argc)
+	twice(argc + 1)
+	log + "\n"
+}
