@@ -1,4 +1,5 @@
 property main.HostBodiesAgreeWithGo tape h1:FyDT4bXHPU5mrVtY5UdpMg9UthoNsqbk22HypY3x2IA= 0,3
+property main.MapBoundedAgreesWithGo tape h1:V4Z0U17LHOip9wDlkuDGUb1H/A2UmJEH+9Tj4Net75A= 0,1
 property main.ParseAgreesWithGo tape h1:VRjClbMAEr9oA6QxAiJxecykKxjxT9B2DGOQqmsgQPs= 1a,0,0,0,0,0,0,1,1
 property main.ScriptNamesTheHeldCall tape h1:3VDdiwjUSt8KYBR1lbfOEuqI6zX2OAXHLEOLjfiQ7jg= -
 property main.TrimAgreesWithGo tape h1:xG4DhZqJMXwnCScQpH+UTXxFN0/xOrGqSzumG7qdEec= 5,0,0,0,8,0,0,0,0,0,0,6f98b1dd,1,cec0e
