@@ -39,6 +39,16 @@ static void task_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
     }
 }
 
+/* task_zero clears n bytes at to: a wait that ends with no failure
+ * still leaves its failure words defined (zero), so the counted pass's
+ * drop of the (status, failure) pair on the success edge drops nothing
+ * (touched for CALL). */
+static void task_zero(uint8_t *to, uint64_t n) {
+    for (uint64_t i = 0; i < n; i++) {
+        to[i] = 0;
+    }
+}
+
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
     ergo_exit_defect(text, n);
 }
@@ -122,6 +132,9 @@ void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
     uint8_t *o = (uint8_t *)out;
     if (s->failed == 0u) {
+        if (s->fail != NULL) {
+            task_zero(o + e_off, s->fail->size);
+        }
         *(int64_t *)o = 0;
         return;
     }
@@ -186,6 +199,9 @@ void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     uint8_t *o = (uint8_t *)out;
     if (k->tag == 0) {
+        if (k->e != NULL) {
+            task_zero(o + e_off, k->e->size);
+        }
         *(int64_t *)o = 0;
         return;
     }

@@ -1,0 +1,73 @@
+import compiler/nb2/mir
+
+// A Mapped (the t row kind mapped: std/fs's Mapped) is a cell holding its
+// text, as ergo_mapped.c does. The runtime operations are the
+// native.externs c rows' symbols:
+//   ergo_mapped_new(text) handle      ergo_mapped_text(h) string
+//   ergo_mapped_size(h) int           ergo_mapped_physical_path(h) string
+//   ergo_mapped_close(h)              ergo_mapped_clone(text) string
+// A Mapped of MapText or MapFile names no file: its PhysicalPath is "".
+
+func mappedExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_mapped_new" {
+		return newCell(m, mir.TUnit, V{..unit(), S: args[0].S})
+	}
+	if name == "ergo_mapped_clone" {
+		return V{..unit(), S: args[0].S}
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+	}
+	if name == "ergo_mapped_text" {
+		return V{..unit(), S: m.cells[c].S}
+	}
+	if name == "ergo_mapped_size" {
+		return IntV(mappedSize(m.cells[c].S))
+	}
+	if name == "ergo_mapped_physical_path" {
+		return V{..unit(), S: ""}
+	}
+	if name == "ergo_mapped_close" {
+		return unit()
+	}
+	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+}
+
+// mappedSize is a Mapped's Size: its text's length in bytes.
+func mappedSize(text string) int { text.Len() }
+
+// rcKindMapped is a Mapped's cell: str its text. Its number is its own
+// among the cell kinds (seq.ergo's and timeline.ergo's).
+let rcKindMapped = uint8(13)
+
+func mappedExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_mapped_new" {
+		let id = allocCell(h, rcCell{kind: rcKindMapped, str: strOfRC(h, args[0], name), elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_mapped_clone" {
+		return allocStr(h, strOfRC(h, args[0], name))
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindMapped {
+		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+	}
+	if name == "ergo_mapped_text" {
+		return allocStr(h, h.cells[id].str)
+	}
+	if name == "ergo_mapped_size" {
+		return rvInt(mappedSize(h.cells[id].str))
+	}
+	if name == "ergo_mapped_physical_path" {
+		return allocStr(h, "")
+	}
+	if name == "ergo_mapped_close" {
+		return rvZero()
+	}
+	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+}
+
+law MappedSizeIsItsBytes(s string) {
+	mappedSize(s) == s.Len() && mappedSize(s+"é") == s.Len()+2
+}
