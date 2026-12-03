@@ -1,5 +1,12 @@
 {
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
+  "commands": {
+    "nb2agree": [
+      "sh",
+      "-c",
+      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ]
+  },
   "mutants": [
     {"name":"r10-let-ignores-def-type","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 10 checker asks 15 and 22","file":"compiler/nb2/fromcheck/control.ergo","from":"\t\tlet want = match expr.DefType(fb.d.T, pnode(fb, nm)) {\n","to":"\t\tlet want = match option.None[dense.ID[store.TKey]] {\n","rule":"letStmt types a named local by the checker's record of the declared local (expr.DefType), so a written union or Option type holds a later variant.","killers":["compiler/nb2/fromcheck:TypedLetsLowerAtTheirWrittenType"],"anchor":{"tests":["compiler/nb2/fromcheck:TypedLetsLowerAtTheirWrittenType"]},"gap":"not-run-crunch"},
     {"name":"fromcheck-fail-returns","origin":"wf10 FAIL-EXPLICIT","file":"compiler/nb2/fromcheck/control.ergo","decl":"stmt","from":"\t\t\t\ttry failLocal(pb, fb, v)\n\t\t\t\treturn\n","to":"\t\t\t\ttry retValue(pb, fb, v)\n\t\t\t\treturn\n","rule":"fail e fails the function with e even where its result type is e's (q106): nb2agree's failstmt (build(200) fails, c = 1200) kills it.","killers":[],"gap":"not-run-crunch"},

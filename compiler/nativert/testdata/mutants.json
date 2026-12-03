@@ -1,5 +1,12 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
+  "commands": {
+    "nb2agree": [
+      "sh",
+      "-c",
+      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ]
+  },
   "mutants": [
     {
       "name": "nativert-scope-words-short",
@@ -308,7 +315,6 @@
       "name": "nativert-exit-defect-reports-last",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "decl": "ergo_exit_defect",
       "from": "    if (!exit_unwinding) {\n        exit_unwinding = 1;\n        exit_first = text;",
       "to": "    if (1) {\n        exit_unwinding = 1;\n        exit_first = text;",
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
@@ -320,7 +326,6 @@
       "name": "nativert-exit-defect-no-in-action",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "decl": "ergo_exit_defect",
       "from": "        exit_first_in_action = exit_in_action > 0;",
       "to": "        exit_first_in_action = 0;",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
@@ -332,7 +337,6 @@
       "name": "nativert-exit-defect-runs-no-actions",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "decl": "ergo_exit_defect",
       "from": "    ergo_exit_unwind();\n    ergo_stdout_flush();\n    if (exit_first_in_action",
       "to": "    ergo_stdout_flush();\n    if (exit_first_in_action",
       "rule": "A panic runs every pending exit action before its report.",
@@ -344,7 +348,6 @@
       "name": "nativert-exit-push-no-reference",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "decl": "ergo_on_exit",
       "from": "void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }",
       "to": "void ergo_on_exit(void *body) { exit_push(body); }",
       "rule": "The exit stack holds a reference of its own to each action: OExt borrows its argument.",
@@ -356,7 +359,6 @@
       "name": "nativert-exit-run-no-drop",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "decl": "exit_run",
       "from": "    exit_in_action--;\n    ergo_closure_drop(a);",
       "to": "    exit_in_action--;",
       "rule": "An action's reference is dropped after it runs.",
