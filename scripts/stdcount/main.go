@@ -15,7 +15,11 @@
 // Per operation is the difference of the two counts over the difference of
 // the sizes, so start-up and input set-up cancel; the receipt gives the
 // median over the rounds and the spread. Instruction counts hold under
-// host load, as wall times do not; the harness claims no time.
+// host load, as wall times do not; the harness claims no time. A copy
+// guard over flat data counts copies or bytes, never instructions: a
+// block move of any size counts as one instruction (measured 2026-12-03:
+// a flat []int copy read as a ratio of 2.09 by instructions while resident
+// memory grew 3.8 times per doubling).
 //
 // It is a receipt tool, not a test: no count is asserted anywhere. Run it
 // in a memory-bounded scope with GOMAXPROCS=1; it needs Linux and

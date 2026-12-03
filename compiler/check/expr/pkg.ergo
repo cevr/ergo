@@ -637,6 +637,11 @@ func Exported(k Pkg) Pkg {
 	Pkg{..k, Files: files, U: bind.NoUses(), Ps: bind.PNodeIndex(k.Ps), Kinds: types.NoKinds(), Ext: []types.Ext{}, Ifaces: types.IdentityIfaces(k.Ifaces), Claims: []Claim{}, FunctionClaimIssues: []types.ClaimIssue{}, Roles: []types.Role{}, Deps: []Dep{}, Unions: infer.NoUnions()}
 }
 
+// Reached is k as a package below an importer's imports reads it
+// (load.TypeAt's closure, WithReachDeps): Exported, with its roles (an
+// operation type met through the closure). It holds no syntax and no deps.
+func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
+
 // parseFn is the parse function the refined type named at the package
 // node at derives, as a function of no body; none when no refined type is
 // named there.

@@ -214,7 +214,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []expr.Field]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -302,6 +302,14 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case option.None:
 		}
 		let rt = optType(pb, fb, se.X)
+		if rt >= 0 && rt == defectView(pb) {
+			// A Defect's operation: no Defect value exists here (noDefect).
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, noDefectText), -1, -1))
+			label(fb, newLabel(fb))
+			let z = newLocal(fb, try typeOf(pb, fb, n))
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			return z
+		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
 			return try handleMethod(pb, fb, n, ce, se, rt, name)
 		}

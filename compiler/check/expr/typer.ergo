@@ -705,8 +705,42 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 				def(k, t, kv.Value, ft)
 			} else if vk == syntax.KCompositeLit {
 				recordPattern(s, k, t, kv.Value, some(ft))
+			} else if vk == syntax.KTupleExpr {
+				tuplePattern(s, k, t, kv.Value, ft)
 			}
 		case _:
+		}
+	}
+}
+
+// tuplePattern declares the names the tuple pattern x binds against a
+// value of type ty (a field's: case Some{Value: (g, xs)}): each element
+// that is a name takes the tuple's element type at its place, a tuple or
+// record element binds within it. A ty that is no tuple of x's length
+// binds nothing.
+func tuplePattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+	let tr = tree(k, t.file)
+	let te = match syntax.ViewOf(tr, x) {
+	case syntax.TupleExpr as v:
+		v
+	case _:
+		return
+	}
+	let u = infer.Unmarked(*s, ty)
+	let parts = store.OperandsOf(*s, u)
+	if store.KindOfType(*s, u) != store.KTuple || parts.Len() != syntax.Len(te.Elts) {
+		return
+	}
+	let p = k.Parsed[t.file]
+	for i in 0..parts.Len() {
+		let e = syntax.Item(tr, te.Elts, i)
+		let ek = syntax.KindOf(tr, e)
+		if ek == syntax.KIdent && types.NameText(p, e) != "_" {
+			def(k, t, e, parts[i])
+		} else if ek == syntax.KTupleExpr {
+			tuplePattern(s, k, t, e, parts[i])
+		} else if ek == syntax.KCompositeLit {
+			recordPattern(s, k, t, e, some(parts[i]))
 		}
 	}
 }
@@ -2299,6 +2333,37 @@ law StringIndexIsAByte(n int) {
 		}
 	}
 	seen == 4
+}
+
+// TuplePatternsInFieldsAreTyped: the names a tuple pattern binds inside a
+// variant's field (case Some{Value: (g, xs)}) have the tuple's element
+// types, so a generic call on one records its instance, as the Go checker
+// types them (match.go).
+law TuplePatternsInFieldsAreTyped(n int) {
+	let src = "type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\nfunc Clone[T](xs []T) []T { xs }\n\nfunc pick(p int) Opt[(int, []int)] {\n\tif p > \(n % 3) { Some{Value: (p, []int{p})} } else { None{} }\n}\n\nfunc f(p int) int {\n\tmatch pick(p) {\n\tcase Some{Value: (g, xs)}:\n\t\tlet ys = Clone(xs)\n\t\tg + ys.Len()\n\tcase None:\n\t\t0\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)] == "Clone(xs)" {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				found = found || e.Call == at
+			}
+			if !found {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 1
 }
 
 // TupleLiteralsAreTyped: a tuple literal no tuple type fixes is the tuple

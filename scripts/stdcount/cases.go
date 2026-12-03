@@ -380,6 +380,22 @@ var cases = []Case{
 		ErgoImports: []string{"base64"}, Ergo: `let r = len(base64.Encode(base64.StdEncoding, x))`,
 		GoImports: []string{"encoding/base64"}, Go: `r := len(base64.StdEncoding.EncodeToString([]byte(x)))`,
 		Uses: []string{"base64.Encode("}},
+	{Pkg: "base64", Name: "Encode (1 MiB)", Input: "mib", N: 40,
+		ErgoImports: []string{"base64"}, Ergo: `let r = len(base64.Encode(base64.StdEncoding, x))`,
+		GoImports: []string{"encoding/base64"}, Go: `r := len(base64.StdEncoding.EncodeToString([]byte(x)))`,
+		Uses: []string{"base64.Encode("}, Note: "per operation is per MiB encoded (bash scripts/stdcount/base64.sh)"},
+	{Pkg: "base64", Name: "Decode (1 MiB)", Input: "mib64", N: 40,
+		ErgoImports: []string{"base64"}, Ergo: `let d = base64.Decode(base64.StdEncoding, x) catch {
+			case base64.Malformed:
+				""
+			}
+			let r = len(d)`,
+		GoImports: []string{"encoding/base64"}, Go: `d, err := base64.StdEncoding.DecodeString(x)
+			if err != nil {
+				panic(err)
+			}
+			r := len(string(d))`,
+		Uses: []string{"base64.Decode("}, Note: "per operation is per MiB decoded; Go's result is made a string, as Ergo's is"},
 	{Pkg: "sha256", Name: "Sum (1 KiB)", Input: "blob", N: heavy,
 		ErgoImports: []string{"sha256"}, Ergo: `let r = len(sha256.Sum(x))`,
 		GoImports: []string{"crypto/sha256"}, Go: `s := sha256.Sum256([]byte(x))

@@ -1347,7 +1347,8 @@ func TupleStop(p (int, int)) int {
 // builder over the forms FAIL-FRAME-SHAPES admits: several failure exits,
 // a unit success result, a zero-field failure record, a scalar field read
 // in a failure field, and an if/else whose branches are the value tail. A
-// frame whose body calls a function stops (CALLS). It builds irdump and
+// frame whose body calls a function value stops (CALLS; a direct call of a
+// pure function is admitted since S4 R3 family 5). It builds irdump and
 // runs it, as TestIRLetShapes does: the Ergo side is a compiled program.
 //
 // Mutants it alone catches: testdata/mutants.json, rows lower-fail-frame-*.
@@ -1369,7 +1370,7 @@ func TestIRFailFrameShapes(t *testing.T) {
 	case FailFrameBad:
 		0
 	}
-	let _ = FailFrameCallStop(FailFrameIn{A: 3, B: 4}, 1) catch {
+	let _ = FailFrameCallStop(FailFrameIn{A: 3, B: 4}, 1, failFrameHelper) catch {
 	case FailFrameBad:
 		0
 	}
@@ -1414,16 +1415,16 @@ func FailFrameElse(input FailFrameIn, n int) int fails FailFrameBad {
 
 func failFrameHelper(n int) int { n + 1 }
 
-func FailFrameCallStop(input FailFrameIn, n int) int fails FailFrameBad {
+func FailFrameCallStop(input FailFrameIn, n int, f func(x int) int) int fails FailFrameBad {
 	if n < 0 {
-		return FailFrameBad{Code: failFrameHelper(n)}
+		return FailFrameBad{Code: f(n)}
 	}
 	n
 }
 `
 	d := irDumpFixture(t, src)
 	d.agree(t, "fail-frame-shapes", "FailFrameIn.FailFrameTwoExits", "FailFrameIn.FailFrameUnit", "FailFrameIn.FailFrameEmpty", "FailFrameIn.FailFrameElse")
-	d.stopsHonestly(t, []string{"FailFrameIn.FailFrameCallStop"}, " CALLS: fallible frame contains a call")
+	d.stopsHonestly(t, []string{"FailFrameIn.FailFrameCallStop"}, " CALLS: call of a function value")
 }
 
 // irFixture is what irdump built for one root package of one file: the
@@ -2047,6 +2048,9 @@ func irHeadBodyAgrees(tree any, slots int, sigs map[string]irHeadSig) string {
 
 // irHeadTypeResolves says the Go type text t is built in, declared by the
 // head (named), or qualified by one of its imports, element by element.
+// irHeadQualified is a path-qualified type name in a head's type text.
+var irHeadQualified = regexp.MustCompile(`[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)+\.[A-Za-z_][A-Za-z0-9_]*`)
+
 func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 	for {
 		switch {
@@ -2057,6 +2061,17 @@ func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 		case strings.HasPrefix(t, "..."):
 			t = t[3:] // a variadic parameter, ...T
 		default:
+			if strings.ContainsAny(t, "{}() ,") {
+				// A composite type (a func or an instance of several
+				// arguments): each path-qualified name in it resolves by
+				// its path (func(*a/b.Env, a/b.T) (struct{}, error)).
+				for _, q := range irHeadQualified.FindAllString(t, -1) {
+					if !imports[q[:strings.LastIndex(q, ".")]] {
+						return false
+					}
+				}
+				return true
+			}
 			if head, _, _ := strings.Cut(t, "["); strings.Contains(head, "/") {
 				pkg := head[:max(strings.LastIndex(head, "."), 0)]
 				return imports[pkg]
