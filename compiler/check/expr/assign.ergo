@@ -2145,8 +2145,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	match argGot {
 	case option.Some{Value: g0}:
 		if !hasInvalidT(*s, g0, 0) {
-			noteNarrow(s, k, t, callNode, target, argNode, g0)
-			noteConvHi(s, k, t, callNode, target, argNode, g0)
+			noteConversion(s, k, t, callNode, target, argNode, g0)
 		}
 	case option.None:
 	}

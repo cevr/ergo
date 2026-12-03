@@ -74,30 +74,19 @@ func intBitsPair(s mut store.Store, k Pkg, from dense.ID[store.TKey], to dense.I
 	isIntOrd(fo) && isIntOrd(to2) && isSignedOrd(fo) != isSignedOrd(to2) && intWidth(fo) == intWidth(to2)
 }
 
-// noteNarrow records the conversion at callNode of argNode, of type got,
-// to target, when it narrows.
-func noteNarrow(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], got dense.ID[store.TKey]) {
+// noteConversion records the integer conversion at callNode of argNode,
+// of type got, to target: when it narrows, with its proof (Narrows); when
+// it gives no value below zero, the largest value it can give (convHi): its
+// value is argNode's, which faults otherwise, so it lies in both types and
+// in argNode's own interval. Each type and argNode's interval are read once.
+func noteConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], got dense.ID[store.TKey]) {
 	if !t.record {
 		return
 	}
 	let generic = store.KindOfType(*s, infer.Unmarked(*s, got)) == store.KParam || store.KindOfType(*s, infer.Unmarked(*s, target)) == store.KParam
-	if !generic {
-		let fo = basic(s, underType(s, k, k.facts, got))
-		let to = basic(s, underType(s, k, k.facts, target))
-		if !isIntOrd(fo) || !isIntOrd(to) || holdsAll(to, fo) {
-			return
-		}
-	}
-	let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else if !generic && fitsHi(nonnegHi(s, k, t, argNode, basic(s, underType(s, k, k.facts, got))), basic(s, underType(s, k, k.facts, target))) { ProofExpression } else { ProofNone }
-	t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
-}
-
-// noteConvHi records, for the integer conversion at callNode of argNode
-// (of type got) to target, the largest value it can give when it gives
-// none below zero: its value is argNode's, which faults otherwise, so it
-// lies in both types and in argNode's own interval.
-func noteConvHi(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], got dense.ID[store.TKey]) {
-	if !t.record || store.KindOfType(*s, infer.Unmarked(*s, got)) == store.KParam || store.KindOfType(*s, infer.Unmarked(*s, target)) == store.KParam {
+	if generic {
+		let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else { ProofNone }
+		t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
 		return
 	}
 	let fo = basic(s, underType(s, k, k.facts, got))
@@ -106,6 +95,10 @@ func noteConvHi(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.
 		return
 	}
 	let own = nonnegHi(s, k, t, argNode, fo)
+	if !holdsAll(to, fo) {
+		let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else if fitsHi(own, to) { ProofExpression } else { ProofNone }
+		t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
+	}
 	let hi = if !isSignedOrd(to) { minHi(minHi(own, option.Some[uint64]{Value: maxOf(to)}), option.Some[uint64]{Value: maxOf(fo)}) } else { minHi(own, option.Some[uint64]{Value: maxOf(to)}) }
 	match hi {
 	case option.Some as h:
@@ -329,7 +322,7 @@ law HoldsAllLaw(a int, b int) {
 type convBound { At dense.ID[store.PNode], Hi uint64 }
 
 // convHiAt is the largest value of the integer conversion at at, when
-// noteConvHi knows it: the latest bound of at in bs.
+// noteConversion knows it: the latest bound of at in bs.
 func convHiAt(bs []convBound, at dense.ID[store.PNode]) option.Option[uint64] {
 	let mut i = bs.Len() - 1
 	for i >= 0 {

@@ -102,9 +102,9 @@ type Typer {
 	// (narrow.ergo; types.md, Conversions 5).
 	Narrows []Narrow,
 	// convHi is each integer conversion known never below zero, with the
-	// largest value it gives (narrow.ergo, noteConvHi), in typing order: a
-	// list scanned from its end, as a Map put or a node side per conversion
-	// cost the checker half a percent of a self-check.
+	// largest value it gives (narrow.ergo, noteConversion), in typing
+	// order; read from its end, where the conversion an outer one asks
+	// about was just typed.
 	convHi []convBound,
 	// Lits is each function literal whose signature resolves, with the
 	// rows its body is checked against: the ones it writes, else its
