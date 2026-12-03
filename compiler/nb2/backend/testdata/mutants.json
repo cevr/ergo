@@ -240,6 +240,16 @@
       "to": "\t\tif n.Op == \"none\" {\n",
       "rule": "An undefined symbol in a probe link is not a link error: the undefined table counts it by owner lane.",
       "killers": ["compiler/nb2/backend:ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol"]
+    },
+    {
+      "name": "nb2-backend-by-cause-drops-refusal-sites",
+      "origin": "wf10 NB2-LINK r17",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "FormatByCausePair",
+      "from": "\twriteRefusalSites(&out, \"Build-closure refusals by function\", build.Refusals)\n",
+      "to": "",
+      "rule": "The by-cause report lists every build-closure refusal with its function, so each cause has a named site.",
+      "killers": ["compiler/nb2/backend:SelfScorePartialClosureReportsUndefinedSymbols"]
     }
   ]
 }

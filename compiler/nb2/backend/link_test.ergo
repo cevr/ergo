@@ -131,4 +131,7 @@ test SelfScorePartialClosureReportsUndefinedSymbols {
 	assert build.Link.Undefined.Len() == 1
 	assert build.Link.Undefined[0].Lane == "E3b" && build.Link.Undefined[0].Symbol == "ergo_rc_missing_desc"
 	assert BuildLinkLine(build) == "self build: links no, undefined symbols 1"
+	assert build.Link.LinkError == ""
+	let md = FormatByCausePair(build, build)
+	assert strings.Contains(md, "## Build-closure refusals by function (1 functions)\n\n- p.Broken: ")
 }
