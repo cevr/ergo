@@ -579,8 +579,8 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			}
 		case GcIdOp as o:
 			// gc -id of a reservation whose maker died (workrift's call on
-			// a stale record): it is purged, folder and all, exactly when
-			// its folder holds no checkout.
+			// a stale record): a reservation left after settle is an older
+			// work's, its folder at its path, so gc keeps it and names it.
 			// Its settle runs whatever the record is now, so the call does:
 			// of an id no record holds when name's is not a reservation.
 			let name = pick(o.Name)
@@ -597,13 +597,8 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			match find(want, name) {
 			case option.Some[Expected] as e:
 				if e.Value.State == "creating" {
-					let wanted = if e.Value.Cloned { []string{} } else { []string{name} }
-					if out.Purged != wanted {
+					if out.Purged != []string{} || !slices.Contains(keptNames(out), name) {
 						return false
-					}
-					if !e.Value.Cloned {
-						want = slices.Filter(want, func(x Expected) bool { x.Name != name })
-						gone = gone.Append(e.Value.Path)
 					}
 				}
 			case option.None:
@@ -633,9 +628,11 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 		case GcOp as o:
 			let older = small(o.Older, 7200)
 			let idle = if o.Idle > 0 { option.Some[string]{Value: "\(small(o.Idle, 7200))s"} } else { option.None }
+			let mut failed = false
 			let out = w.tool.Gc(work.GcOptions{Older: option.Some[string]{Value: "\(older)s"}, Idle: idle, Id: option.None, Archive: false, Dry: false}) catch {
 			case _:
-				work.Collected{Purged: []string{}, Idle: []work.Idle{}, Preview: json.Absent}
+				failed = true
+				work.Collected{Purged: []string{}, Idle: []work.Idle{}, Preview: json.Absent, Creating: json.Absent}
 			}
 			if o.Idle > 0 {
 				let found = idled(want, int64(small(o.Idle, 7200)), at)
@@ -661,6 +658,11 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			let (kept, dropped) = collected(want, int64(older), at)
 			want = kept
 			gone = slices.Concat(gone, dropped)
+			// Each reservation left is an older work's, its folder at its
+			// path: gc names it.
+			if !failed && keptNames(out) != slices.Sorted(slices.Values(namesIn(slices.Filter(want, func(e Expected) bool { e.State == "creating" })))) {
+				return false
+			}
 		case WaitOp as o:
 			w.clock.Advance(time.Times(1s, small(o.Seconds, 5000)))
 		}
@@ -1074,10 +1076,9 @@ law StackRecordsItsParent(tree Map[string, string]) {
 // gc, run by another process however old it asks, activates it and keeps
 // its folder and what was written there, never deletes it (2026-11-17: gc
 // deleted such a workspace with two commits). The folder of a reservation
-// cut off before its checkout, which nobody was handed, is still
-// collected; one cut off after its clone and before its marker is kept,
-// and rm takes it only when its work is held or abandoned (CrashOp in
-// the model).
+// an older work cut off in place is kept whatever it holds, and rm takes
+// it only when its work is held or abandoned (CrashOp in the model;
+// GcKeepsCreatingFolders).
 law MadeCloneOutlivesItsMaker(text string) {
 	let w = try worldWith(true, Map[string, string]{"bun.lock": "lock \(text.Len())\n"}, "[deps]\nlock = \"bun.lock\"\ninstall = \"bun install\"\n", "")
 	let maker = Sharing(w.lock, 2)
@@ -1337,6 +1338,30 @@ func settledIn(want []Expected, at int64) ([]Expected, []string) {
 	(next, dropped)
 }
 
+// keptNames is the names of the creating workspaces gc's answer out
+// kept, sorted.
+func keptNames(out work.Collected) []string {
+	match out.Creating {
+	case json.Present[[]work.KeptCreating] as k:
+		let mut names = []string{}
+		for c in k.Value {
+			names = names.Append(c.Name)
+		}
+		slices.Sorted(slices.Values(names))
+	case json.Absent:
+		[]string{}
+	}
+}
+
+// namesIn is the names of want.
+func namesIn(want []Expected) []string {
+	let mut names = []string{}
+	for e in want {
+		names = names.Append(e.Name)
+	}
+	names
+}
+
 // crashId is the id of name's crashed reservation, a slash a dash as in
 // its folder (an id is one path segment of a trash folder's name).
 func crashId(name string) string { "crash-" + work.FolderOf(name) }
@@ -1405,15 +1430,15 @@ func idled(want []Expected, idle int64, at int64) []string {
 }
 
 // collected is the reference after gc at the second at with the age
-// older: the records that stay, and the paths deleted. A reservation's
-// maker is gone (the crash), so gc collects it at any age, unless its
-// folder is a checkout: gc never deletes what may hold work.
+// older: the records that stay, and the paths deleted. A reservation
+// stays with its folder, at any age and whatever the folder holds: gc
+// never deletes what may hold work; rm decides it.
 func collected(want []Expected, older int64, at int64) ([]Expected, []string) {
 	let mut kept = []Expected{}
 	let mut dropped = []string{}
 	for e in want {
 		let age = at - e.Since
-		if (e.State == "trashed" && age >= older && at >= e.Until) || (e.State == "creating" && !e.Cloned) {
+		if e.State == "trashed" && age >= older && at >= e.Until {
 			dropped = dropped.Append(e.Path)
 		} else {
 			kept = kept.Append(e)
