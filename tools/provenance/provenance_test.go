@@ -173,9 +173,10 @@ func copyPackage(t *testing.T, p listed, dst string, edits map[string][]struct{ 
 		if err != nil {
 			t.Fatal(err)
 		}
-		// analysistest reads a comment that starts with "want" as an
-		// expectation; the checker's prose has one (tails.go).
-		src := strings.ReplaceAll(string(data), "// want ", "// prose: want ")
+		// analysistest reads any comment starting with "want" (including
+		// "wanted") as an expectation; the checker's prose has both
+		// (tails.go, namedrow.go).
+		src := strings.ReplaceAll(string(data), "// want", "// prose: want")
 		for _, edit := range edits[name] {
 			if strings.Count(src, edit.old) != 1 {
 				t.Fatalf("patch anchor in %s occurs %d times: %q", name, strings.Count(src, edit.old), edit.old)

@@ -24,7 +24,7 @@ func mkIfaceType(t mut mir.Table, name string, ops []mir.Field) int {
 }
 
 func mkTestEmptyFunc(name string, locals []int) mir.Func {
-	mir.Func{Name: name, Params: 0, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	mir.NewFunc(name, 0, locals, mir.TInt, []int{}, []mir.Ins{}, 0)
 }
 
 // EmitIfaceTestdataCompilesAndRunsNatively compiles compiler/nb2/emit/testdata/iface.ergo
@@ -300,7 +300,7 @@ test EmitIfaceMirIsDataAndDropThroughFunc {
 		mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: -1},
 		mkIns(mir.ORet, -1, 7, -1, -1),
 	}
-	let fPre = mir.Func{Name: "Main", Params: 1, Locals: []int{mir.TInt, mir.TInt, aRec, anyT, mir.TBool, mir.TBool, aRec, mir.TInt}, Result: mir.TInt, Fails: []int{}, Code: preCode, Labels: 10, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let fPre = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, aRec, anyT, mir.TBool, mir.TBool, aRec, mir.TInt}, mir.TInt, []int{}, preCode, 10), MutArgs: []bool{false}}
 	let fPost = mir.Func{..fPre, Code: postCode}
 	let pPre = mir.Program{Types: t, Funcs: []mir.Func{fPre}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let pPost = mir.Program{Types: t, Funcs: []mir.Func{fPost}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
@@ -874,34 +874,20 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 			}
 		}
 		let fGet = mir.Func{
-			Name:   "Get",
-			Params: 2,
-			Locals: []int{provT, mir.TInt, mir.TInt, mir.TInt, busyT},
-			Result: mir.TInt,
-			Fails:  mFails,
-			Code:   []mir.Ins{
+			..mir.NewFunc("Get", 2, []int{provT, mir.TInt, mir.TInt, mir.TInt, busyT}, mir.TInt, mFails, []mir.Ins{}, 0),
+			Code: []mir.Ins{
 				mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 7},
 				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
 				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
 				mkIns(mir.OFail, -1, 4, busyIdx, -1),
 			},
-			Labels:      0,
-			MutArgs:     []bool{false, false},
-			SSA:         false,
-			LabelParams: [][]int{},
-			EdgeA:       [][]int{},
-			EdgeB:       [][]int{},
-			Outs:        [][]int{},
+			MutArgs: []bool{false, false},
 		}
 		// Main(argc int) int: boxes Prov{Base: 5} into Store, calls Store.Get(argc)
 		// catching failU (Miss | Busy): returns 2000 + b.N on Busy, 1000 on Miss.
 		let fMain = mir.Func{
-			Name:   "Main",
-			Params: 1,
-			Locals: []int{mir.TInt, mir.TInt, provT, opSig, storeT, mir.TInt, failU, mir.TInt, busyT, mir.TInt, mir.TInt, mir.TInt},
-			Result: mir.TInt,
-			Fails:  []int{},
-			Code:   []mir.Ins{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, provT, opSig, storeT, mir.TInt, failU, mir.TInt, busyT, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+			Code: []mir.Ins{
 				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 5},
 				mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
 				mkIns(mir.OFuncRef, 3, 0, -1, -1),
@@ -923,13 +909,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1000},
 				mkIns(mir.ORet, -1, 5, -1, -1),
 			},
-			Labels:      3,
-			MutArgs:     []bool{false},
-			SSA:         false,
-			LabelParams: [][]int{},
-			EdgeA:       [][]int{},
-			EdgeB:       [][]int{},
-			Outs:        [][]int{},
+			MutArgs: []bool{false},
 		}
 		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 	}
@@ -986,19 +966,18 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 			mFails = mFails.Append(if tag == 0 { missT } else if tag == 1 { busyT } else { otherT })
 		}
 		let fGet = mir.Func{
-			Name: "Get", Params: 2, Locals: []int{provT, mir.TInt}, Result: mir.TInt, Fails: mFails,
-			Code: []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, Labels: 0, MutArgs: []bool{false, false},
-			SSA:  false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+			..mir.NewFunc("Get", 2, []int{provT, mir.TInt}, mir.TInt, mFails, []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, 0),
+			MutArgs: []bool{false, false},
 		}
 		let fMain = mir.Func{
-			Name: "Main", Params: 1, Locals: []int{mir.TInt, provT, opSig, storeT}, Result: mir.TInt, Fails: []int{},
+			..mir.NewFunc("Main", 1, []int{mir.TInt, provT, opSig, storeT}, mir.TInt, []int{}, []mir.Ins{}, 0),
 			Code: []mir.Ins{
 				mir.Ins{..mkIns(mir.ORec, 1, -1, -1, -1), Xs: []int{0}},
 				mkIns(mir.OFuncRef, 2, 0, -1, -1),
 				mir.Ins{..mkIns(mir.OIfaceMake, 3, 1, -1, -1), Xs: []int{2}},
 				mkIns(mir.ORet, -1, 0, -1, -1),
 			},
-			Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+			MutArgs: []bool{false},
 		}
 		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 	}
@@ -1116,10 +1095,8 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 		code = code.Append(mkIns(mir.ORet, -1, 2, -1, -1))
 		let fIdx = funcs.Len()
 		funcs = funcs.Append(mir.Func{
-			Name:    "t.\(prefix)Op\(idx)", Params: 2,
-			Locals:  []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC},
-			Result:  mir.TInt, Fails: mFails, Code: code, Labels: lbl,
-			MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+			..mir.NewFunc("t.\(prefix)Op\(idx)", 2, []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC}, mir.TInt, mFails, code, lbl),
+			MutArgs: []bool{false, false},
 		})
 		(pTy, fIdx)
 	}
@@ -1139,10 +1116,8 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	// Locals: 0: iface, 1: k, 2: res, 3: failU, 4: tag, 5: tmp, 6: cmp, 7: rA, 8: rB, 9: rC, 10: s, 11: u8, 12: acc
 	let wideCallerIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name:   "t.callWide", Params: 2,
-		Locals: []int{wideIface, mir.TInt, mir.TInt, wideFailU, mir.TInt, mir.TInt, mir.TBool, errA, errB, errC, mir.TString, u8Ty, mir.TInt},
-		Result: mir.TInt, Fails: []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("t.callWide", 2, []int{wideIface, mir.TInt, mir.TInt, wideFailU, mir.TInt, mir.TInt, mir.TBool, errA, errB, errC, mir.TString, u8Ty, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 5),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
 			mkIns(mir.ORet, -1, 2, -1, -1),
 			mkIns(mir.OLabel, -1, 0, -1, -1),
@@ -1177,16 +1152,14 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
 			mkIns(mir.ORet, -1, 12, -1, -1),
 		},
-		Labels: 5, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		MutArgs: []bool{false, false},
 	})
 
 	// Caller helper for RegStore: calls Op(k) and decodes tag + payload into one int.
 	let regCallerIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name:   "t.callReg", Params: 2,
-		Locals: []int{regIface, mir.TInt, mir.TInt, regFailU, mir.TInt, mir.TInt, mir.TBool, errA, errC, u8Ty, mir.TInt},
-		Result: mir.TInt, Fails: []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("t.callReg", 2, []int{regIface, mir.TInt, mir.TInt, regFailU, mir.TInt, mir.TInt, mir.TBool, errA, errC, u8Ty, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
 			mkIns(mir.ORet, -1, 2, -1, -1),
 			mkIns(mir.OLabel, -1, 0, -1, -1),
@@ -1208,7 +1181,7 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 			mkIns(mir.OBin, 10, 10, 5, mir.BAdd),
 			mkIns(mir.ORet, -1, 10, -1, -1),
 		},
-		Labels: 3, MutArgs: []bool{false, false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		MutArgs: []bool{false, false},
 	})
 
 	// Main(argc int) int: runs every provider across k = 0..sub.Len(), rolling acc = acc*31 + out.
@@ -1252,9 +1225,8 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	mCode = mCode.Append(mkIns(mir.ORet, -1, 1, -1, -1))
 	let mainIdx = funcs.Len()
 	funcs = funcs.Append(mir.Func{
-		Name:        "t.Main", Params: 1, Locals: mLocals, Result: mir.TInt, Fails: []int{},
-		Code:        mCode, Labels: 0, MutArgs: []bool{false}, SSA: false,
-		LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{},
+		..mir.NewFunc("t.Main", 1, mLocals, mir.TInt, []int{}, mCode, 0),
+		MutArgs: []bool{false},
 	})
 	let prog = mir.Program{Types: t, Funcs: funcs, Strs: []string{"widekey"}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(prog)
