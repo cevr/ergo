@@ -64,7 +64,6 @@ row	examples/gallery	fk9g1-click-is-emit	from	ccc48c4fa8
 row	hosts/opentui	OTUL-feed-records-len-plus-one	from	1b2e89518d
 row	hosts/opentui	OTUL-read-output-len-plus-one	from	1b2e89518d
 row	hosts/opentui	OTUL-resolved-chars-len-plus-one	from	1b2e89518d
-row	internal/budget	budget-no-slice-cap	from	37496caff3
 row	internal/experimental/irspike	adapted-seq-refused	from	39a63d295c
 row	internal/experimental/irspike	f7b-witness-order-reversed	from	16a1ba9f0f
 row	internal/experimental/irspike	f7cs-tree-shared-binding-unset	from	97fb317d4f
@@ -90,8 +89,6 @@ row	internal/experimental/irspike	mono-ir-calls-stencil	from	12c287a6ad
 row	internal/experimental/irspike	opc-adapt2-std-trailing-gated	from	12c287a6ad
 row	internal/experimental/irspike	tf-range-blank-unspelled	from	b44e8e9737
 row	internal/experimental/irspike	wr-unit-result-single	from	97fb317d4f
-row	internal/residue	gs18-cmd-cache-kept	from	bf57b788e2
-row	internal/residue	ssb-slot-sourced-callee	from	1b876e8e4e
 row	internal/selfhostcheck	ir-zero-pos-not-written	from	e9ab598960
 row	internal/selfhostcheck	lower-agree-guess-split-export	from	e1d26915bd
 row	internal/selfhostcheck	lower-alias-dropped	from	9072ef3820
