@@ -619,6 +619,17 @@ int64_t ergo_io_stdin_is_terminal(void);
 void ergo_io_eprint(const uint8_t *p, int64_t n);
 int64_t ergo_io_stderr_is_terminal(void);
 
+/* std exec's Run on the host (runtime/v1/exec ExecHostRun): the program's
+   status and output, or the kind and errno of the failure (ergo_exec.c). */
+typedef struct {
+    int64_t status;
+    ErgoStr out;
+    ErgoStr err;
+    int64_t kind;
+    int64_t errnum;
+} ErgoExecRun;
+ErgoExecRun ergo_exec_run(const uint8_t *p, int64_t n);
+
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096
 

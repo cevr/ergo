@@ -1,4 +1,5 @@
 import compiler/check/modcheck
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import exec
@@ -105,4 +106,94 @@ test NativeRouteChecksSometimesSites {
 	}
 	assert rPass.Status == NativeHolds
 	assert rFail.Status == NativeDisagree && rFail.Why == "demo.ergo:5:2: sometimes x > 100 was never true across 3 cases"
+}
+
+// NativeRCRunsAndCatchesLeak: RunNativeRC runs a law through rc.Insert and
+// emit.LinkedRC(..., rt, true), reporting NativeHolds when live_blocks == 0,
+// NativeLeak when a block leaks at exit, and NativeCrash when a case returns
+// false.
+test NativeRCRunsAndCatchesLeak {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let tab = mir.NewTable()
+	// Clean law: allocates a heap string by concatenation and checks its length.
+	let cleanFn = mir.Func{
+		Name:   "test.CleanRC",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TBool},
+		Result: mir.TBool,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			wbIns(mir.OStr, 1, 0, -1, -1),
+			wbIns(mir.OStr, 2, 1, -1, -1),
+			wbIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			wbIns(mir.OLen, 4, 3, -1, -1),
+			mir.Ins{..wbIns(mir.OConst, 5, -1, -1, -1), K: 5},
+			wbIns(mir.OBin, 6, 4, 5, mir.BEq),
+			wbIns(mir.ORet, -1, 6, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let cleanProg = mir.Program{Types: tab, Funcs: []mir.Func{cleanFn}, Strs: []string{"rc", "law"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	// Leaking law: allocates a raw 16-byte block via ergo_alloc and discards it.
+	let leakFn = mir.Func{
+		Name:   "test.LeakRC",
+		Params: 1,
+		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool},
+		Result: mir.TBool,
+		Fails:  []int{},
+		Code:   []mir.Ins{
+			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 16},
+			mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_alloc"},
+			mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 1},
+			wbIns(mir.ORet, -1, 3, -1, -1),
+		},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let leakProg = mir.Program{Types: tab, Funcs: []mir.Func{leakFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	// False law: returns its bool argument directly.
+	let idBool = mir.Func{
+		Name:        "test.FalseRC",
+		Params:      1,
+		Locals:      []int{mir.TBool},
+		Result:      mir.TBool,
+		Fails:       []int{},
+		Code:        []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)},
+		Labels:      0,
+		MutArgs:     []bool{false},
+		SSA:         false,
+		LabelParams: [][]int{},
+		EdgeA:       [][]int{},
+		EdgeB:       [][]int{},
+		Outs:        [][]int{},
+	}
+	let falseProg = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (rClean, rLeak, rFalse) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNativeRC(cleanProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(2)}}, rt, dir, "nb2_laws_rc_clean")
+		let p2 = RunNativeRC(leakProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}}, rt, dir, "nb2_laws_rc_leak")
+		let p3 = RunNativeRC(falseProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(0)}}, rt, dir, "nb2_laws_rc_false")
+		(p1, p2, p3)
+	}
+	assert rClean.Status == NativeHolds
+	assert rLeak.Status == NativeLeak
+	assert rFalse.Status == NativeCrash && rFalse.FailCase == 1
 }

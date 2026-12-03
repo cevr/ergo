@@ -93,6 +93,7 @@ exec	Pipe	type
 exec	Result	type
 exec	Unsupported	type
 exec	Winsize	type
+exec	goRun	oracle
 exec	hostOpenPTY	host
 exec	hostOpenPipe	host
 exec	hostPollDetached	host
@@ -114,11 +115,11 @@ exec	confineSink	provider
 exec	hostAlive	host
 exec	hostKill	host
 exec	hostReplace	host
-exec	hostRun	host
 exec	hostRunIn	host
 exec	hostSpawn	host
 exec	hostStart	host
 exec	hostStartIn	host
+exec	rawRun	host
 exec	replay	computation	R2 (np4f-plan §8.4): it builds the runtime's Running (a replay process, channels and a filler goroutine), provider code
 exec	waitFor	provider
 explore	Replay	provider
@@ -142,8 +143,15 @@ fs	OpenRoot	library	a scoped resource: the body acquires Go's *os.Root into the 
 fs	OpenTestRoot	host
 fs	Text	type
 fs	TooLarge	type
-fs	hostAppendFile	library	HOST-ROW: os.OpenFile through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its flags (os.O_APPEND) are constants, its errors need GBX3
-fs	hostChmod	library	HOST-ROW: os.Chmod through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
+fs	goAppendFile	oracle
+fs	goChmod	oracle
+fs	goMkdir	oracle
+fs	goMkdirAll	oracle
+fs	goMkdirAllMode	oracle
+fs	goRemove	oracle
+fs	goRename	oracle
+fs	goWriteFile	oracle
+fs	goWriteFileMode	oracle
 fs	hostExchange	host
 fs	hostIsLink	library	HOST-ROW: os.Lstat through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
 fs	hostLink	host
@@ -151,24 +159,19 @@ fs	hostLockFile	host
 fs	hostLstatEntry	host
 fs	hostMapBounded	provider
 fs	hostMapFile	provider
-fs	hostMkdir	library	HOST-ROW: os.Mkdir through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
-fs	hostMkdirAll	library	HOST-ROW: os.MkdirAll through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
-fs	hostMkdirAllMode	library	HOST-ROW: os.MkdirAll through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
 fs	hostOwnership	host
 fs	hostReadDirPage	host
 fs	hostReadlink	library	HOST-ROW: os.Readlink through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
-fs	hostRemove	library	HOST-ROW: os.Remove through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
-fs	hostRename	library	HOST-ROW: os.Rename through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
 fs	hostResolve	library	HOST-ROW: filepath.EvalSymlinks through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
 fs	hostSameAs	host
 fs	hostSameFile	host
 fs	hostScanDir	host
 fs	hostSymlink	library	HOST-ROW: os.Symlink through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
 fs	hostUnlockFile	host
-fs	hostWriteFile	library	HOST-ROW: os.WriteFile through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
-fs	hostWriteFileMode	library	HOST-ROW: os.WriteFile through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead; its errors need GBX3
+fs	rawChmod	host
 fs	rawDirEntry	type
 fs	rawEntry	type
+fs	rawMkdir	host
 fs	rawOwnership	type
 fs	rawDirPage	type
 fs	goConfine	oracle
@@ -182,7 +185,10 @@ fs	rawConfineLast	host
 fs	rawLstat	host
 fs	rawReadDir	host
 fs	rawReadFile	host
+fs	rawRemove	host
+fs	rawRename	host
 fs	rawStat	host
+fs	rawWriteFile	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type

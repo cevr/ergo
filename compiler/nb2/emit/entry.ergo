@@ -23,6 +23,11 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 // drops Main's result and counted globals and asserts
 // ergo_alloc_stats().live_blocks == 0 (touched for NB2-RC-NATIVE).
 func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
 	try linkedWith(p, rt, true, checkLeak)
 }
 
@@ -220,8 +225,8 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	let f = c.P.Funcs[c.P.Entry]
 	let rt = c.P.Types.Types[f.Result]
 	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
-	let isInt = f.Params == 1 && rt.Kind == mir.KInt && rt.Size == 8
-	let isStr = f.Params == 1 && rt.Kind == mir.KString
+	let isInt = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KInt && rt.Size == 8
+	let isStr = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KString
 	if !isMain && !isInt && !isStr {
 		let mut ps = []string{}
 		for p in paramTypes(f) {
@@ -286,22 +291,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 			e.MoveImm(c.regs.args[1], uint64(0))
 			e.Call(rtSym(c, "ergo_rc_drop"))
 		}
-		for gi, gTy in c.P.Globals {
-			if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
-				try rcEmitDropAtSym(c, e, c.GlobalSyms[gi], gTy, 0)
-			}
-		}
-		if checkLeak {
-			e.AddrOf(c.regs.args[0], c.regs.frame, -96)
-			e.Call(rtSym(c, "ergo_alloc_stats"))
-			let t = scratch(*c, 0)
-			e.Load(t, c.regs.frame, -96, 8, false)
-			let ok = e.Label()
-			e.CompareImm(t, 0)
-			e.JumpIf(objfmt.CondEq, ok)
-			defect(c, e, "fatal error: rc: live blocks at exit")
-			e.Place(ok)
-		}
+		try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
 	}
 	e.MoveImm(c.regs.rets[0], uint64(0))
 	e.Leave(frame)

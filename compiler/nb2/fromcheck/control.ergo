@@ -499,6 +499,11 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 				optType(pb, fb, nm)
 			}
 		case option.None:
+			// A typed let the checker left without a record is owed
+			// (Owed): drive it to 0, then delete this fallback.
+			if vs.Type != dense.NoID[syntax.Node]() {
+				pb.owed = pb.owed + 1
+			}
 			optType(pb, fb, nm)
 		}
 		let v = try exprTo(pb, fb, value, want)
