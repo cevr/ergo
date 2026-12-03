@@ -21,6 +21,7 @@ import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
+import compiler/contentmap
 import compiler/syntax
 import dense
 import fs
@@ -144,6 +145,17 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		srcs = srcs.Append(src)
 	}
 	let paths = args[2:args.Len()]
+	// With -std, the package's inline derives are expanded first, as the
+	// checker binds them (contentmap.ExpandUnit; modcheck), so the types
+	// a derive declares (regex.Pattern's records and Find functions) are
+	// read as the Go checker reads its generated files.
+	if paths.Len() > 0 && std != "" {
+		files = contentmap.ExpandUnit(load.Unit{Tab: load.TablesOf("", ""), Files: files, Paths: paths, Path: pkgPath, Dir: load.Dir(paths[0])}, srcs, std).Unit.Files
+		parsed = []syntax.Parsed{}
+		for f in files {
+			parsed = parsed.Append(f.Parsed)
+		}
+	}
 	let m = if paths.Len() > 0 { load.ModuleOf(load.Dir(paths[0])) } else { option.None }
 	let pkgs = load.Imported(bind.Imports(files), []string{pkgPath}, m, std)
 	let done = load.Interfaces(pkgs, ext, foreign, []types.Iface{})
