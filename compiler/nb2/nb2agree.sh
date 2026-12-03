@@ -2,19 +2,31 @@
 # nb2agree.sh OUT: the oracle for nb2's interpreter. Builds compiler/nb2/cmd/nb2
 # and the Go route's corpus binary with the tree's bin/ergo, runs every program
 # of the corpus on the Go route and compares its observation, whole values, with
-# the interpreter's (OUT/corpus/NAME.nb2) and with the native executable's
-# (OUT/corpus/NAME.native, compiler/nb2/emit's, run under a 1 GiB memory
-# bound). Prints one line per program that does not agree, then "agree A
-# refused R disagree D of N (oracle GOVERSION GOEXPERIMENT=X)" for the
-# interpreter and "native agree A refused R disagree D of N (oracle ...)",
-# naming the Go the oracle ran on; exit 1 when either disagrees, 0 otherwise (a refusal is
-# never agreement).
+# the interpreter's (OUT/corpus/NAME.nb2), the native executable's
+# (OUT/corpus/NAME.native, compiler/nb2/emit's) and the counted native
+# executable's (OUT/corpus/NAME.native.rc, its leak check), each run under a
+# 1 GiB memory bound. The run loop writes one line per (program, tier) to
+# OUT/outcomes.txt, "NAME TIER KIND DETAIL" (tier go, interp, native or
+# rcnative; kind oracle, agree, refused, disagree, leak or crash; detail the
+# observation, the leak line or "exit N", newlines written as \n), and
+# scripts/agreejudge judges it against compiler/nb2/testdata/oracle-wrong.txt
+# and known-found.txt. A row of those lists is "NAME TIERS KIND TEXT -- REASON"
+# and excuses only a failure of KIND on one of the comma-separated TIERS whose
+# detail contains TEXT; any other failure of a listed program counts, and a
+# row naming a tier that does not fail is stale. The judge prints one line
+# per failure, excused row and stale row, then "agree A refused R disagree D
+# of N (oracle GOVERSION GOEXPERIMENT=X)" for the interpreter, "native agree
+# A refused R disagree D of N (oracle ...)", "rc native agree A leak L crash
+# C refused R of N (oracle ...)" and "oracle wrong W known found K stale rows
+# S"; exit 1 when a failure counts or a row is stale, 0 otherwise (a refusal
+# is never agreement).
 # Run from the repository root.
 set -e
 out=${1:?usage: nb2agree.sh OUT}
 root=$(pwd)
 mkdir -p "$out"
 (cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)
+go build -o "$out/agreejudge" ./scripts/agreejudge
 # The corpus's own programs: compiler/nb2/testdata/agree-programs.txt, one
 # NAME=PATH per line (# starts a comment); a missing file or a repeated
 # name fails the run.
@@ -51,41 +63,27 @@ observation() {
 		echo "value $stdout"
 	fi
 }
-# Two lists name programs whose disagreement is known, one line each, "NAME
-# reason": compiler/nb2/testdata/oracle-wrong.txt (the Go route is wrong,
-# not Go) and known-found.txt (a finding its owner lane is fixing). A listed
-# program that disagrees prints ORACLE WRONG or KNOWN FOUND and counts apart;
-# one that disagrees nowhere but agrees somewhere fails the run, so the
-# fixing head deletes its row.
-listed() {
-	sed -n "s/^$2 //p" "$root/compiler/nb2/testdata/$1" | head -n 1
+# tier TIER KIND DETAIL: one line of OUT/outcomes.txt for $name.
+outcomes="$out/outcomes.txt"
+tier() {
+	printf '%s %s %s ' "$name" "$1" "$2" >>"$outcomes"
+	printf '%s' "$3" | awk 'NR > 1 { printf "%s", "\\n" } { printf "%s", $0 }' >>"$outcomes"
+	echo >>"$outcomes"
 }
-agree=0; refused=0; disagree=0; n=0
-nagree=0; nrefused=0; ndisagree=0
-rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
-owrong=0; kfound=0; stale=0
+: >"$outcomes"
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
-	n=$((n+1))
-	ow=$(listed oracle-wrong.txt "$name")
-	kf=$(listed known-found.txt "$name")
-	da=$disagree; dn=$ndisagree; drl=$rcleak; drc=$rccrash; drd=$rcdisagree
-	ag=$((agree+nagree+rcagree))
 	set +e
 	"$out/goroute.bin" "$name" >"$out/stdout" 2>"$out/stderr"
 	status=$?
 	set -e
 	goobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
+	tier go oracle "$goobs"
 	nb=$(cat "$out/corpus/$name.nb2")
 	case "$nb" in
-	refused*) refused=$((refused+1)); echo "REFUSED $name: $nb" ;;
-	*)
-		if [ "$nb" = "$goobs" ]; then
-			agree=$((agree+1))
-		else
-			disagree=$((disagree+1))
-			echo "DISAGREE $name: nb2 [$nb] go [$goobs]"
-		fi ;;
+	refused*) tier interp refused "$nb" ;;
+	"$goobs") tier interp agree "" ;;
+	*) tier interp disagree "$nb" ;;
 	esac
 	if [ -f "$out/corpus/$name.native" ]; then
 		set +e
@@ -94,56 +92,30 @@ while read -r name kind seed result; do
 		set -e
 		nobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
 		if [ "$nobs" = "$goobs" ]; then
-			nagree=$((nagree+1))
+			tier native agree ""
 		else
-			ndisagree=$((ndisagree+1))
-			echo "NATIVE DISAGREE $name: native [$nobs] go [$goobs]"
+			tier native disagree "$nobs"
 		fi
 	else
-		nrefused=$((nrefused+1))
+		tier native refused ""
 	fi
 	if [ -f "$out/corpus/$name.native.rc" ]; then
 		set +e
 		(ulimit -v 1048576; exec "$out/corpus/$name.native.rc") >"$out/stdout" 2>"$out/stderr"
 		status=$?
 		set -e
+		rcobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
 		if grep -q 'rc: live blocks at exit' "$out/stderr"; then
-			rcleak=$((rcleak+1))
-			echo "RC NATIVE LEAK $name: $(head -n 1 "$out/stderr")"
+			tier rcnative leak "$(head -n 1 "$out/stderr")"
+		elif [ "$rcobs" = "$goobs" ]; then
+			tier rcnative agree ""
+		elif [ "$status" -gt 128 ]; then
+			tier rcnative crash "exit $status"
 		else
-			rcobs=$(observation "$result" "$status" "$out/stdout" "$out/stderr")
-			if [ "$rcobs" = "$goobs" ]; then
-				rcagree=$((rcagree+1))
-			elif [ "$status" -gt 128 ]; then
-				rccrash=$((rccrash+1))
-				echo "RC NATIVE CRASH $name: exit $status"
-			else
-				rcdisagree=$((rcdisagree+1))
-				echo "RC NATIVE DISAGREE $name: rc [$rcobs] go [$goobs]"
-			fi
+			tier rcnative disagree "$rcobs"
 		fi
 	else
-		rcrefused=$((rcrefused+1))
-	fi
-	if [ -n "$ow$kf" ]; then
-		if [ -n "$ow" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcdisagree" != "$drd" ]; }; then
-			disagree=$da; ndisagree=$dn; rcdisagree=$drd
-			owrong=$((owrong+1)); echo "ORACLE WRONG $name: $ow"
-		elif [ -n "$kf" ] && { [ "$disagree" != "$da" ] || [ "$ndisagree" != "$dn" ] || [ "$rcleak" != "$drl" ] || [ "$rccrash" != "$drc" ] || [ "$rcdisagree" != "$drd" ]; }; then
-			disagree=$da; ndisagree=$dn; rcleak=$drl; rccrash=$drc; rcdisagree=$drd
-			kfound=$((kfound+1)); echo "KNOWN FOUND $name ($kf)"
-		elif [ "$disagree" = "$da" ] && [ "$ndisagree" = "$dn" ] && [ "$rcleak" = "$drl" ] && [ "$rccrash" = "$drc" ] && [ "$rcdisagree" = "$drd" ] && [ "$((agree+nagree+rcagree))" != "$ag" ]; then
-			stale=$((stale+1)); echo "STALE ROW $name: listed but agrees; delete its row"
-		fi
+		tier rcnative refused ""
 	fi
 done <"$out/corpus/manifest.txt"
-oracle="oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
-echo "agree $agree refused $refused disagree $disagree of $n ($oracle)"
-echo "native agree $nagree refused $nrefused disagree $ndisagree of $n ($oracle)"
-if [ "$rcdisagree" = 0 ]; then
-	echo "rc native agree $rcagree leak $rcleak crash $rccrash refused $rcrefused of $n ($oracle)"
-else
-	echo "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
-fi
-echo "oracle wrong $owrong known found $kfound stale rows $stale"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]
+exec "$out/agreejudge" -outcomes "$outcomes" -lists "$root/compiler/nb2/testdata" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
