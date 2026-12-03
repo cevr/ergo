@@ -1079,9 +1079,18 @@
       "name": "oracle-o1-native-parse-range",
       "origin": "wf10 ORACLE O1",
       "file": "internal/stage0/eval/natives.go",
-      "from": "\t\t\tcase ok && ne.Err == strconv.ErrRange:",
-      "to": "\t\t\tcase ok && ne.Err == strconv.ErrRange && false:",
+      "from": "\t\t\tif ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {",
+      "to": "\t\t\tif ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange && false {",
       "rule": "A number out of its type's range fails strconv.OutOfRange, not Malformed.",
+      "killers": ["internal/stage0/eval:TestNativesAgreeWithRuntime"]
+    },
+    {
+      "name": "eval-parseint-bad-bits-defect",
+      "origin": "wf10 EVAL-NATIVE-REDS",
+      "file": "internal/stage0/eval/natives.go",
+      "from": "\t\t\treturn nil, fr.abrupt(ctlFail, at, stdRecord(fn, \"Malformed\", map[string]Value{\"Text\": s}), \"\")",
+      "to": "\t\t\tif ne, ok := err.(*strconv.NumError); ok && ne.Err != strconv.ErrSyntax {\n\t\t\t\treturn nil, fr.defect(at, \"%s: %v\", name, err)\n\t\t\t}\n\t\t\treturn nil, fr.abrupt(ctlFail, at, stdRecord(fn, \"Malformed\", map[string]Value{\"Text\": s}), \"\")",
+      "rule": "std strconv's ParseInt: a base outside 0 and 2..36 or a bit size outside 0..64 fails Malformed (as runtime/v1's StrconvParseInt), not a defect (ParseInt accepts bit size -2 as a precondition breach).",
       "killers": ["internal/stage0/eval:TestNativesAgreeWithRuntime"]
     },
     {
