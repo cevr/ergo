@@ -7,7 +7,7 @@ BOX=${ERGO_VERIFY_BOX:-bite-hel}
 DEST=${ERGO_VERIFY_DEST:-/home/exedev/.cache/baton/wf10/verdict-debt/hel}
 x=${1:-}
 mkdir -p "$DEST/$x"
-rsync -a --timeout=120 -e "ssh -o BatchMode=yes -o ConnectTimeout=5" "$BOX:.cache/ergo-verify/out/$x/" "$DEST/$x/" || exit $?
+rsync -a --delete --timeout=120 -e "ssh -o BatchMode=yes -o ConnectTimeout=5" "$BOX:.cache/ergo-verify/out/$x/" "$DEST/$x/" || exit $?
 if [ -n "$x" ]; then
-	if [ -f "$DEST/$x/summary.txt" ]; then echo "$x $(cat "$DEST/$x/summary.txt")"; elif [ -f "$DEST/$x/results.txt" ] || [ "$x" = backlog ]; then echo "$x pulled"; else echo "$x running"; fi
+	if [ -f "$DEST/$x/cut" ] && [ ! -f "$DEST/$x/summary.txt" ]; then echo "$x $(cat "$DEST/$x/cut")"; elif [ -f "$DEST/$x/summary.txt" ]; then echo "$x $(cat "$DEST/$x/summary.txt")"; elif [ -f "$DEST/$x/results.txt" ] || [ "$x" = backlog ]; then echo "$x pulled"; else echo "$x running"; fi
 fi

@@ -13,7 +13,7 @@
 # in its own systemd scope with the step's memory bound and timeout, tracked files restored before each.
 # out/NAME holds steps.txt ("EXIT SECONDSs NAME COMMAND" per step), load.txt, host.txt, logs/NN-NAME.log,
 # fails.txt (every "--- FAIL", "panic:" and "FAILED" line of each red step's log) and, only once every step
-# has ended, summary.txt ("steps N green G red R"). A STOP file in ~/.cache/ergo-verify stops the loop between runs.
+# has ended, summary.txt ("steps N green G red R"); a run its runner did not outlive holds "cut" instead and is rerun. A STOP file in ~/.cache/ergo-verify stops the loop between runs.
 set -u
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
 REPO=${ERGO_VERIFY_REPO:-$HOME/Developer/personal/ergo}
@@ -106,6 +106,19 @@ finish() {
 	return 0
 }
 
+# recover: a run whose runner is gone (a reboot, a kill) is marked cut, never green or red: out/<hash>/cut
+# names when it was found, and the hash goes back in the queue slot unless a newer one waits there.
+recover() {
+	h=$(cat "$RUNNING" 2>/dev/null) || return 0
+	alive "$(cat "$RL/pid" 2>/dev/null)" && return 0
+	[ -f "$V/out/$h/summary.txt" ] || {
+		echo "cut: the runner ended before the run did (found $(stamp)); steps ended: $(grep -c . "$V/out/$h/steps.txt" 2>/dev/null)" > "$V/out/$h/cut"
+		echo "$(stamp) cut $h: requeued" >> "$V/runner.out"
+		[ -f "$Q" ] || { printf '%s\n' "$h" > "$Q.$$" && mv -f "$Q.$$" "$Q"; }
+	}
+	rm -f "$RUNNING"; rm -rf "$RL"
+}
+
 take_lock() {
 	if mkdir "$RL" 2>/dev/null; then echo $$ > "$RL/pid"; return 0; fi
 	alive "$(cat "$RL/pid" 2>/dev/null)" && return 1
@@ -113,6 +126,7 @@ take_lock() {
 }
 
 loop() {
+	recover
 	take_lock || exit 0
 	while :; do
 		[ -f "$V/STOP" ] && { echo "$(stamp) STOP present: runner exits, queue kept"; break; }
@@ -133,6 +147,7 @@ loop() {
 
 enqueue() {
 	h=$1
+	recover
 	[ "$(cat "$RUNNING" 2>/dev/null)" = "$h" ] && alive "$(cat "$RL/pid" 2>/dev/null)" && { echo "hel: $h is running"; return 0; }
 	[ -f "$V/out/$h/done" ] && { echo "hel: $h verified already ($(cat "$V/out/$h/summary.txt"))"; return 0; }
 	old=$(cat "$Q" 2>/dev/null || true)
