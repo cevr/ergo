@@ -117,13 +117,8 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	if targs.Len() > 0 {
 		sub = targs
 	}
-	let mut args = []int{}
 	let mark = fb.backs.Len()
-	for i, an in argNodes {
-		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
-		let lit = try bundledLit(pb, fb, an, ops[i], sub)
-		args = args.Append(if lit >= 0 { lit } else { try rebundled(pb, fb, an, try argTo(pb, fb, an, ops[i], pt), ops[i], sub) })
-	}
+	let mut args = try callArgs(pb, fb, argNodes, ops, sub) // touched for NB2-SPIKE: a mut argument is read at the call (callargs.ergo)
 	match trailing {
 	case option.Some as b:
 		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))

@@ -41,7 +41,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 (cd compiler && "$root/bin/ergo" build -o "$out/go-nb2" ./cmd/ergo-nb2) || exit 2
 oracle="$out/go-nb2"
-if grep -q 'emit.LinkedRC(' compiler/nb2/backend/backend.ergo; then tier=counted; else tier=uncounted; fi
+if grep -q 'emit.Native(\|emit.LinkedRC(' compiler/nb2/backend/backend.ergo; then tier=counted; else tier=uncounted; fi
 echo "ladder: oracle $oracle builds on the $tier tier"
 status=0
 equal=0

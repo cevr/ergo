@@ -1,5 +1,6 @@
 import cmp
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/syntax
 import option
@@ -289,6 +290,18 @@ type FileInput {
 }
 
 // UnitInput describes one package in a lint run.
+// TypedForLint is the program's package i typed (load.TypeAt), without
+// the dependencies typing read. Typing reads each dependency with its
+// lets typed for this importer, a copy of the dependency's store per
+// importer, and a run that keeps every package's Typed for its rules
+// would hold one copy per importer of every dependency: on modules/atlas,
+// 4.0 GiB of typed packages against 1.3 GiB without them (std read as
+// interfaces), and over 8 GiB against 1.8 GiB with std loaded as units.
+func TypedForLint(prog load.Program, i int) load.Typed {
+	let t = load.TypeAt(prog, i)
+	load.Typed{S: t.S, K: expr.WithDeps(t.K, []expr.Dep{}), T: t.T}
+}
+
 type UnitInput {
 	// Module is the owning module path from ergo.mod.
 	Module string,

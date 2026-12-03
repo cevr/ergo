@@ -1,7 +1,16 @@
 import compiler/nb2/mir
+import compiler/nb2/rc
 import compiler/objfmt
 import option
 import strings
+
+// Native is p's native executable as nb2 build and ergo-nb2 build write
+// it: the counted tier. rc.Insert writes p's reference counts and
+// LinkedRC(…, rt, false) links it, so the executable frees what it
+// allocates and writes in place a block it alone holds.
+func Native(p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try LinkedRC(rc.Insert(p), rt, false)
+}
 
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
 // p's entry: a func main() exits 0; a Main(argc int) int or string runs
