@@ -4,7 +4,6 @@ package v1
 
 import (
 	"bytes"
-	"encoding/binary"
 	"io/fs"
 	"path/filepath"
 	"syscall"
@@ -49,8 +48,8 @@ func readDirPagePlatform(path string, from int64, limit int) (FSDirPage, error) 
 			if off+linuxDirentNameOffset >= n {
 				return FSDirPage{}, fsErr(path, &fs.PathError{Op: "readdirent", Path: path, Err: syscall.EINVAL})
 			}
-			next := int64(binary.LittleEndian.Uint64(buf[off+8 : off+16]))
-			reclen := int(binary.LittleEndian.Uint16(buf[off+16 : off+18]))
+			next := int64(le64(buf[off+8 : off+16]))
+			reclen := int(le16(buf[off+16 : off+18]))
 			if reclen <= linuxDirentNameOffset || off+reclen > n {
 				return FSDirPage{}, fsErr(path, &fs.PathError{Op: "readdirent", Path: path, Err: syscall.EINVAL})
 			}
