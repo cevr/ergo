@@ -3,16 +3,14 @@
 # NAME has no spaces; TIMEOUT is seconds; MEMORY is the step's systemd MemoryMax; COMMAND runs
 # under sh -c from the checkout's root, with SCRATCH (a scratch folder for this hash) and HASH set.
 # The MacBook's 18 steps (MAC-WIRE mac-verify.ts and mac-runner.sh) are here, its fetch and checkout
-# being run.sh's own first two; its three ./internal/selfhostcheck steps (lint ceilings, native
-# agreement, checker agreement) are three of the @tests steps, which run every test of that package
-# as its own step. The rest are Linux-only. void.txt beside this file names the steps whose result
-# a known host defect voids.
+# being run.sh's own first two, except the checks every landing already makes before it pushes
+# (scripts/land/land.sh: go build ./..., TestStdSnapshotIsCurrent, TestBodyTableIsCurrent,
+# TestLinkedGoIsFresh): a landed hash has passed them. Its three ./internal/selfhostcheck steps (lint
+# ceilings, native agreement, checker agreement) are three of the @tests steps, which run every test
+# of that package as its own step. The rest are Linux-only. void.txt beside this file names the steps
+# whose result a known host defect voids.
 mod-download 1800 8G r=0; for m in $(git ls-files '*go.mod'); do d=$(dirname "$m"); (cd "$d" && go mod download) || { echo "go mod download failed in $d"; r=1; }; done; exit $r
-build-all 1800 16G go build ./...
 build-ergo 1800 8G go build -o bin/ergo ./cmd/ergo
-std-snapshot 1800 8G go test -count=1 -run '^TestStdSnapshotIsCurrent$' ./internal/stage0front
-body-table 1800 8G go test -count=1 -run '^TestBodyTableIsCurrent$' ./runtime/v1
-linked-fresh 1800 8G go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
 residue 1800 8G go run ./scripts/residue
 lint 1800 8G bin/ergo lint
 self-build 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-self" ./cmd/ergo

@@ -1,14 +1,23 @@
 #!/bin/sh
 # backlog.sh: the runner's owed work between landings (VERIFY-RUNNER), at the lowest priority (nice 19).
 #
-#   sh backlog.sh next <hash>   run the next item of backlog/items.txt; when the file is missing or empty, first
-#                               fill it at <hash> (the newest verified main): "go run ./scripts/mutants PKG" for each
-#                               package ledger, the most recently changed first, then the laws sweep (bin/ergo test of
-#                               each std, modules and examples folder, and of compiler/...). Exit 1 when every item
-#                               of the current list is done (the loop then stops until the next landing).
-#   sh backlog.sh init <hash>   (re)fill the list at <hash>.
+#   sh backlog.sh next <hash>   run the next item of backlog/items.txt at <hash> (the newest verified main: a list
+#                               begun at an older main goes on at the newer one, its done items done); when the file
+#                               is missing or empty, first fill it at <hash>. Exit 1 when every item of the current
+#                               list is done (the loop then stops until the next landing).
+#   sh backlog.sh init <hash>   (re)fill the list at <hash>, in this order (the orchestrator's, 2026-12-03):
+#                               1 agree:  whole-corpus agreement, the laws of std/... and compiler/... on nb2
+#                                         (compiler/nb2/nb2laws-full.sh); nb2agree and nb2order are steps of every run
+#                               2 laws:   the laws sweep, bin/ergo test of each std, modules and examples folder and of
+#                                         compiler/...
+#                               3 mutants: "go run ./scripts/mutants PKG" for each package ledger, the most recently
+#                                         changed first
+#                               4 (the conversion sites, once checked conversion is on main: not yet)
+#                               5 floor:, budget: the counted floors (scripts/checkfloor, scripts/dodfloor -measure)
+#                                         and the size budgets (internal/sizes/cmd/sizes)
 #
-# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo built. Each item's log is
+# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo built, with OUT set
+# to a scratch folder of their own (out/backlog/<hash>/scratch/<item>). Each item's log is
 # out/backlog/<hash>/logs/<item>.log; results.txt gets "EXIT SECONDSs ITEM: RESULT", where RESULT is the
 # mutants tool's judged, killed and survived lines (or the log's last line); done.txt lists finished items.
 set -u
@@ -40,16 +49,20 @@ init() {
 	mkdir -p "$B"
 	checkout "$h" || { echo "backlog: checkout $h failed" >&2; return 2; }
 	{
-		for l in $(git -C "$SRC" ls-files '*testdata/mutants.json'); do
-			p=${l%/testdata/mutants.json}
-			case "$p" in */testdata/*) continue ;; esac
-			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
-		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p go run ./scripts/mutants $p"; done
+		echo 'agree:nb2laws-full sh compiler/nb2/nb2laws-full.sh "$OUT"'
 		for p in "$SRC"/std/*/ "$SRC"/modules/*/ "$SRC"/examples/*/; do
 			d=${p#"$SRC"/}
 			[ -d "$p" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
 		done
 		echo "laws:compiler cd compiler && ../bin/ergo test ./..."
+		for l in $(git -C "$SRC" ls-files '*testdata/mutants.json'); do
+			p=${l%/testdata/mutants.json}
+			case "$p" in */testdata/*) continue ;; esac
+			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
+		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p go run ./scripts/mutants $p"; done
+		echo "floor:checkfloor go run ./scripts/checkfloor -rounds 5 -sizes 200,400,800"
+		echo "floor:dodfloor go run ./scripts/dodfloor -measure -ergo bin/ergo"
+		echo "budget:sizes go run ./internal/sizes/cmd/sizes"
 	} > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
 	echo "$h" > "$B/hash"
 	: > "$B/done.txt"
@@ -59,7 +72,11 @@ init() {
 next() {
 	goenv
 	[ -s "$ITEMS" ] || { [ -f "$B/hash" ] && [ "$(cat "$B/hash")" = "$1" ] && return 1; init "$1" || return 1; }
-	h=$(cat "$B/hash")
+	if [ "$(cat "$B/hash" 2>/dev/null)" != "$1" ]; then
+		echo "$(stamp) backlog: $(grep -c . "$ITEMS") items left move from $(cat "$B/hash" 2>/dev/null) to $1"
+		echo "$1" > "$B/hash"
+	fi
+	h=$1
 	line=$(head -1 "$ITEMS")
 	item=${line%% *} cmd=${line#* }
 	O="$V/out/backlog/$h"; mkdir -p "$O/logs"
@@ -69,7 +86,8 @@ next() {
 	git -C "$SRC" checkout -q -f --detach "$h"
 	echo "$(stamp) $item: $cmd" >> "$log"
 	s=$(date +%s)
-	(cd "$SRC" && systemd-run --user --scope -q --unit=ergo-verify-backlog -p MemoryMax=32G -p MemorySwapMax=0 -- \
+	mkdir -p "$O/scratch/$slug"
+	(cd "$SRC" && OUT="$O/scratch/$slug" systemd-run --user --scope -q --unit=ergo-verify-backlog -p MemoryMax=32G -p MemorySwapMax=0 -- \
 		nice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c "$cmd") < /dev/null >> "$log" 2>&1
 	rc=$?
 	e=$(( $(date +%s) - s ))
