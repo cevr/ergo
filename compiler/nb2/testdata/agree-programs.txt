@@ -53,6 +53,7 @@ matches=compiler/nb2/testdata/matches.ergo
 minint=compiler/nb2/emit/testdata/minint.ergo
 mutargs=compiler/nb2/emit/testdata/mutargs.ergo
 mutcall=compiler/nb2/testdata/mutcall.ergo
+mutparamslot=compiler/nb2/testdata/mutparamslot.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 queue=compiler/nb2/testdata/queue.ergo

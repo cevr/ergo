@@ -12,7 +12,7 @@ import strings
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	// touched for POLY: the capture guard and the slots it pins
 	// (closures.ergo).
-	try captureGuard(fb, body)
+	try captureGuard(pb, fb, body)
 	if fb.result == mir.TUnit {
 		try stmt(pb, fb, body)
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
