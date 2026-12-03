@@ -18,6 +18,7 @@
    lane's freestanding port owns making these lazy tables thread-safe. */
 
 #include "ergo_os.h"
+#include "ergo_sysno.h"
 
 enum {
     HOST_BYTES = 0x5354u,
@@ -64,6 +65,7 @@ int ergo_rt_argc(void);
 char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
+int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
 uint8_t *ergo_host_block(int64_t cap);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
@@ -578,5 +580,45 @@ ErgoHostLine ergo_io_line(void) {
     r.err = in.err;
     in.ended = false;
     in.err = 0;
+    return r;
+}
+
+/* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */
+int64_t ergo_os_getpid(void) { return ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0); }
+
+/* Go's os.Executable on Linux, raw, as runtime/v1's OSHostExecutable
+   answers it for std os's executableBody: os.Readlink("/proc/self/exe")
+   with a " (deleted)" suffix trimmed; a failure's v is the operation and
+   path Go's error names ("readlink /proc/self/exe") and err its errno.
+   Go doubles its buffer until the link fits; the kernel writes at most
+   PATH_MAX (4096) bytes for this link, so one buffer past that holds
+   every answer. */
+ErgoHostText ergo_os_executable(void) {
+    static const char proc[] = "/proc/self/exe";
+    static const char op[] = "readlink /proc/self/exe";
+    static const char deleted[] = " (deleted)";
+    char buf[HOST_CWD_MAX + 1];
+    ErgoHostText r;
+    int64_t n;
+    do {
+        n = ergo_sys_readlinkat(H_AT_FDCWD, proc, buf, sizeof buf);
+    } while (n == -H_EINTR);
+    if (n < 0) {
+        r.v = ergo_host_text((const uint8_t *)op, (int64_t)(sizeof(op) - 1u));
+        r.err = -n;
+        return r;
+    }
+    int64_t d = (int64_t)(sizeof(deleted) - 1u);
+    if (n >= d) {
+        int64_t i = 0;
+        while (i < d && buf[n - d + i] == deleted[i]) {
+            i++;
+        }
+        if (i == d) {
+            n -= d;
+        }
+    }
+    r.v = ergo_host_text((const uint8_t *)buf, n);
+    r.err = 0;
     return r;
 }

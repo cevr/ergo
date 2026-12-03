@@ -90,6 +90,140 @@ extern go github.com/cevr/ergo/runtime/v1.OSCacheDir func hostCacheDir() string 
 extern go github.com/cevr/ergo/runtime/v1.OSConfigDir func hostConfigDir() string fails NoDir
 extern go github.com/cevr/ergo/runtime/v1.OSExecutable func hostExecutable() string fails NoDir
 
+// PidIsPositiveOnTheHost: the process's id, as the host gives it, is
+// above zero (hostPid's agreement law: an id has no other value to agree
+// with).
+law PidIsPositiveOnTheHost() { hostPid() > 0 }
+
+// homeDirBody is hostHomeDir's body on the native route (std/
+// native.externs): Go's os.UserHomeDir over $HOME, made a Self directory.
+func homeDirBody() string fails NoDir needs Ambient { try homeDirWith(func(k string) string { hostGetenv(k) }) }
+
+// homeDirWith is homeDirBody over getenv.
+func homeDirWith(getenv func(string) string) string fails NoDir {
+	let home = getenv("HOME")
+	try selfDir(home, if home == "" { "$HOME is not defined" } else { "" })
+}
+
+// cacheDirBody is hostCacheDir's body on the native route: Go's
+// os.UserCacheDir.
+func cacheDirBody() string fails NoDir needs Ambient { try cacheDirWith(runtime.GOOS, func(k string) string { hostGetenv(k) }) }
+
+// cacheDirWith is cacheDirBody on goos over getenv.
+func cacheDirWith(goos string, getenv func(string) string) string fails NoDir {
+	let (dir, why) = userDir(goos, "XDG_CACHE_HOME", getenv("XDG_CACHE_HOME"), getenv("HOME"), "/.cache", "/Library/Caches")
+	try selfDir(dir, why)
+}
+
+// configDirBody is hostConfigDir's body on the native route: Go's
+// os.UserConfigDir.
+func configDirBody() string fails NoDir needs Ambient { try configDirWith(runtime.GOOS, func(k string) string { hostGetenv(k) }) }
+
+// configDirWith is configDirBody on goos over getenv.
+func configDirWith(goos string, getenv func(string) string) string fails NoDir {
+	let (dir, why) = userDir(goos, "XDG_CONFIG_HOME", getenv("XDG_CONFIG_HOME"), getenv("HOME"), "/.config", "/Library/Application Support")
+	try selfDir(dir, why)
+}
+
+// userDir is Go's UserCacheDir or UserConfigDir on goos from the values
+// of the XDG variable named xdgName and of $HOME: the directory, or Go's
+// error text. On darwin it is $HOME and the darwin suffix; elsewhere (the
+// Unix case) $XDG_*, which must be absolute, else $HOME and the suffix.
+func userDir(goos string, xdgName string, xdg string, home string, suffix string, darwin string) (string, string) {
+	if goos == "darwin" {
+		return if home == "" { ("", "$HOME is not defined") } else { (home + darwin, "") }
+	}
+	if xdg == "" {
+		return if home == "" { ("", "neither $" + xdgName + " nor $HOME are defined") } else { (home + suffix, "") }
+	}
+	if !filepath.IsAbs(xdg) {
+		return ("", "path in $" + xdgName + " is relative")
+	}
+	(xdg, "")
+}
+
+// selfDir is runtime/v1's absDir: Go's error text why, or a directory that
+// is not absolute, fails NoDir; so every directory Self names is absolute.
+func selfDir(dir string, why string) string fails NoDir {
+	if why != "" {
+		fail NoDir{Message: why}
+	}
+	if !filepath.IsAbs(dir) {
+		fail NoDir{Message: "the directory " + dir + " is relative"}
+	}
+	dir
+}
+
+// executableBody is hostExecutable's body on the native route: Go's
+// os.Executable (hostRawExecutable), made absolute against the working
+// directory as runtime/v1's OSExecutable does.
+func executableBody() string fails NoDir needs Ambient {
+	try executableWith(func() (string, int) { hostRawExecutable() }, func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
+}
+
+// executableWith is executableBody over the raw executable and Getwd's
+// primitives (getwdWith).
+func executableWith(raw func() (string, int), stat func(string) (int, int, int, int, int), getenv func(string) string, getcwd func() (string, int)) string fails NoDir {
+	let (p, e) = raw()
+	if e > 0 {
+		fail NoDir{Message: p + ": " + ErrnoText(e)}
+	}
+	if e < 0 {
+		fail NoDir{Message: p}
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	let wd = getwdWith(stat, getenv, getcwd) catch {
+	case NoWorkdir as n:
+		fail NoDir{Message: n.Message}
+	}
+	filepath.Join([]string{wd, p})
+}
+
+extern go github.com/cevr/ergo/runtime/v1.OSHostExecutable func hostRawExecutable() (string, int)
+
+// SelfAgreesWithGo: the native route's bodies of HomeDir, CacheDir,
+// ConfigDir and Executable give what Go's bindings give in this process's
+// environment, a directory or the same NoDir text.
+law SelfAgreesWithGo() {
+	let same = func(a func() string fails NoDir, b func() string fails NoDir) bool { dirOutcome(a) == dirOutcome(b) }
+	let getenv = func(k string) string { hostGetenv(k) }
+	let home = same(func() string fails NoDir { try homeDirWith(getenv) }, func() string fails NoDir { try hostHomeDir() })
+	let cache = same(func() string fails NoDir { try cacheDirWith(runtime.GOOS, getenv) }, func() string fails NoDir { try hostCacheDir() })
+	let config = same(func() string fails NoDir { try configDirWith(runtime.GOOS, getenv) }, func() string fails NoDir { try hostConfigDir() })
+	let exe = same(func() string fails NoDir {
+		try executableWith(func() (string, int) { hostRawExecutable() }, func(p string) (int, int, int, int, int) { rawStat(p) }, getenv, func() (string, int) { rawGetwd() })
+	}, func() string fails NoDir { try hostExecutable() })
+	home && cache && config && exe
+}
+
+// UserDirFollowsGo: userDir gives Go's answer for each case of its
+// variables (Go's os.UserCacheDir and UserConfigDir, os/file.go).
+law UserDirFollowsGo(xdg string, home string, darwin bool) {
+	let goos = if darwin { "darwin" } else { "linux" }
+	let (dir, why) = userDir(goos, "XDG_CACHE_HOME", xdg, home, "/.cache", "/Library/Caches")
+	if darwin {
+		return if home == "" { why == "$HOME is not defined" } else { dir == home+"/Library/Caches" && why == "" }
+	}
+	if xdg == "" {
+		return if home == "" { why == "neither $XDG_CACHE_HOME nor $HOME are defined" } else { dir == home+"/.cache" && why == "" }
+	}
+	if xdg[0] != byte('/') {
+		return why == "path in $XDG_CACHE_HOME is relative"
+	}
+	dir == xdg && why == ""
+}
+
+// dirOutcome is a Self directory's answer as text.
+func dirOutcome(f func() string fails NoDir) string {
+	let d = f() catch {
+	case NoDir as n:
+		return "NoDir " + n.Message
+	}
+	"ok " + d
+}
+
 // Platform is the system and the processor a program was built for, as
 // Go names them (GOOS and GOARCH): "linux" and "amd64", "darwin" and
 // "arm64".

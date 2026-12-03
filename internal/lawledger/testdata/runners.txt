@@ -779,12 +779,15 @@ os CodeWhere	TestStdLawsRun
 os EnvironAgreesWithGo	none
 os ErrnoTextIsGos	none
 os GetwdAgreesWithGo	none
+os PidIsPositiveOnTheHost	none
 os Process.EnvironAgreesWithGetenv	none
 os Process.GetenvIsStable	TestStdHostLawsHold
 os Process.GetwdIsAbsolute	TestStdHostLawsHold
 os Process.GetwdIsStable	TestStdHostLawsHold
 os Self.DirsAreAbsolute	TestStdHostLawsHold
 os Self.PidIsPositive	TestStdHostLawsHold
+os SelfAgreesWithGo	none
+os UserDirFollowsGo	none
 os/host CPUPercentInvariants	TestStdHostLawsRun
 os/host CmdlineParsing	TestStdHostLawsRun
 os/host FindProcessFindsOrFails	TestStdHostLawsRun

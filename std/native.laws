@@ -168,6 +168,10 @@ github.com/cevr/ergo/runtime/v1.StringsBorrow	strings.PoolBodiesAgree
 github.com/cevr/ergo/runtime/v1.StringsGive	strings.PoolBodiesAgree
 github.com/cevr/ergo/runtime/v1/digest.HexEncode	hex.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HexDecode	hex.DecodeAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSHomeDir	os.SelfAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSCacheDir	os.SelfAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
+github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
@@ -179,6 +183,8 @@ github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.ConfineAgreesWithGo	ergo_fs_con
 github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs_confine_last
 github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
+github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
+github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
 github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
 github.com/cevr/ergo/runtime/v1.OSHasEnv	os.EnvironAgreesWithGo	ergo_os_has_env
 github.com/cevr/ergo/runtime/v1.OSGetenv	os.EnvironAgreesWithGo	ergo_os_getenv
