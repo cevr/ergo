@@ -110,9 +110,7 @@ func noteConvHi(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.
 	match hi {
 	case option.Some as h:
 		if isSome(own) || !isSignedOrd(to) {
-			let at = pnode(k, t.file, callNode)
-			dense.SideSet(&t.convHi, at, h.Value)
-			dense.SideSet(&t.convHas, at, true)
+			t.convHi = t.convHi.Append(convBound{At: pnode(k, t.file, callNode), Hi: h.Value})
 		}
 	case option.None:
 	}
@@ -171,7 +169,7 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 	}
 	let kd = syntax.KindOf(p.Tree, u)
 	if kd == syntax.KCallExpr {
-		return minHi(byType, convHiAt(t.convHi, t.convHas, pnode(k, t.file, u)))
+		return minHi(byType, convHiAt(t.convHi, pnode(k, t.file, u)))
 	}
 	if kd != syntax.KBinaryExpr {
 		return byType
@@ -253,7 +251,7 @@ func constNonneg(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node])
 	let kd = syntax.KindOf(p.Tree, u)
 	if kd == syntax.KCallExpr {
 		let ce = syntax.CallExprOf(p.Tree, u)
-		if syntax.Len(ce.Args) == 1 && syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && dense.SideOf(t.convHas, pnode(k, t.file, u)) {
+		if syntax.Len(ce.Args) == 1 && syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && isSome(convHiAt(t.convHi, pnode(k, t.file, u))) {
 			let a = evalIntConst(p, syntax.Item(p.Tree, ce.Args, 0))
 			if a.ok && !a.neg && !a.huge {
 				return option.Some[uint64]{Value: a.mag}
@@ -327,8 +325,18 @@ law HoldsAllLaw(a int, b int) {
 	holdsAll(x, x) && holdsAll(y, x) == expected
 }
 
+// convBound is the largest value Hi of the integer conversion at At.
+type convBound { At dense.ID[store.PNode], Hi uint64 }
+
 // convHiAt is the largest value of the integer conversion at at, when
-// noteConvHi knows it (has).
-func convHiAt(hi dense.Side[store.PNode, uint64], has dense.Side[store.PNode, bool], at dense.ID[store.PNode]) option.Option[uint64] {
-	if dense.SideOf(has, at) { option.Some[uint64]{Value: dense.SideOf(hi, at)} } else { option.None }
+// noteConvHi knows it: the latest bound of at in bs.
+func convHiAt(bs []convBound, at dense.ID[store.PNode]) option.Option[uint64] {
+	let mut i = bs.Len() - 1
+	for i >= 0 {
+		if bs[i].At == at {
+			return option.Some[uint64]{Value: bs[i].Hi}
+		}
+		i -= 1
+	}
+	option.None
 }
