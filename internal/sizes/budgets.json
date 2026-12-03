@@ -20,7 +20,8 @@
         "^crypto/",
         "^hash/crc32\\.",
         "^encoding/base64\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "packages": [
         "context",
@@ -182,7 +183,8 @@
         "^crypto/",
         "^hash/crc32\\.",
         "^encoding/base64\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "packages": [
         "context",
@@ -347,7 +349,8 @@
         "^strings\\.ToUpper$",
         "^github\\.com/cevr/ergo/runtime/v1/csv\\.",
         "^github\\.com/cevr/ergo/runtime/v1/digest\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "packages": [
         "context",
@@ -509,7 +512,8 @@
         "^encoding/base64\\.",
         "^math/rand",
         "^bufio\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "base": {
         "ergoOnly": 301405,
@@ -650,7 +654,8 @@
         "^crypto/",
         "^hash/crc32\\.",
         "^encoding/base64\\.",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "base": {
         "ergoOnly": 979670,
@@ -801,7 +806,8 @@
         "^math/rand",
         "^github\\.com/cevr/ergo/runtime/v1\\.(RegisterMachine|RegisteredGraph)\\[",
         "^main\\.init\\.[1-9]",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "base": {
         "ergoOnly": 635690,
@@ -947,7 +953,8 @@
         "^hash/crc32\\.",
         "^encoding/base64\\.",
         "^math/rand",
-        "^github\\.com/cevr/ergo/runtime/v1/process\\."
+        "^github\\.com/cevr/ergo/runtime/v1/process\\.",
+        "^github\\.com/cevr/ergo/runtime/v1/signal\\."
       ],
       "base": {
         "ergoOnly": 1304670,
