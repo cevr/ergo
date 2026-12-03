@@ -151,3 +151,5 @@ mutslotrec=compiler/nb2/testdata/mutslotrec.ergo
 mutslotcoll=compiler/nb2/testdata/mutslotcoll.ergo
 mutslotread=compiler/nb2/testdata/mutslotread.ergo
 rcssacatch=compiler/nb2/testdata/rcssacatch.ergo
+b64sizes=compiler/nb2/testdata/b64sizes.ergo
+b64malformed=compiler/nb2/testdata/b64malformed.ergo
