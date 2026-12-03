@@ -1,0 +1,35 @@
+// A generic call's Option result compared with None, in both orders and
+// beside a constant: the checker leaves the call untyped (checker ask
+// 26), and its value's type is the one its callee declares (wf10
+// NB2-FRONT-CORE r6; backend.closureReachPkg refused "coerce: Option to
+// None").
+import option
+import slices
+
+func pick[T](xs []T, i int) option.Option[T] {
+	if i < xs.Len() {
+		return option.Some{Value: xs[i]}
+	}
+	option.None
+}
+
+func count[T](xs []T) int { xs.Len() }
+
+func Main(argc int) int {
+	let xs = []int{4, 5}
+	let ws = []string{"a"}
+	let mut n = 0
+	if pick(xs, argc) != option.None {
+		n = n + 1
+	}
+	if option.None == pick(ws, argc+5) {
+		n = n + 10
+	}
+	if pick(ws, argc-1) == option.None {
+		n = n + 100
+	}
+	if count(xs)+count(ws) == 3 && slices.Index(ws, "a") == 0 {
+		n = n + 1000
+	}
+	n
+}
