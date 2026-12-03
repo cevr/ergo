@@ -338,7 +338,8 @@ func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) opt
 // (NewLiveScheduler() in a user package): a plain function, no operation
 // reached from a receiver, ported as an import's function is, so the call
 // records it as its callee. None in the prelude itself, whose own
-// functions are Declared.
+// functions are Declared, and for Unreachable, which is no call but the
+// branch's end (unreachableCall; the Go checker's IsUnreachable).
 func preludeFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[Fn] {
 	let di = depOf(k, "prelude")
 	if di < 0 {
@@ -347,7 +348,7 @@ func preludeFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) o
 	let d = k.Deps[di]
 	let text = types.NameText(k.Parsed[t.file], x)
 	let i = fnNamed(d.S, d.K, text)
-	if i < 0 || receiverOp(d, text) || d.K.sameName[i] >= 0 {
+	if i < 0 || text == "Unreachable" || receiverOp(d, text) || d.K.sameName[i] >= 0 {
 		return option.None
 	}
 	t.steps = t.steps + 1

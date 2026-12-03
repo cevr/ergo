@@ -1204,8 +1204,9 @@ law AliasFunctionsCallThePrelude(n int) {
 // PreludeCallsRecordTheirCallee: a bare call of a prelude function in a
 // user package (NewLiveScheduler() in main) records the prelude's
 // function as its callee, a function of its dep, as a call of an
-// import's function does; a call of the package's own function records
-// its own.
+// import's function does, and its result is the prelude's type, which
+// declares what it implements (a Live is a Counter); a call of the
+// package's own function records its own.
 law PreludeCallsRecordTheirCallee(n int) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/ws/app"} {
@@ -1216,8 +1217,8 @@ law PreludeCallsRecordTheirCallee(n int) {
 		"module sample\n",
 		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
 		"",
-		"type Console {\n\tPrintln(line string),\n}\n\ntype Live { N int }\n\nfunc NewLive(n int) Live { Live{N: n} }\n",
-		"func own(n int) int { n }\n\nfunc g() Live { NewLive(own(\(n % 7))) }\n",
+		"type Console {\n\tPrintln(line string),\n}\n\ntype Counter {\n\tCount() int,\n}\n\ntype Live { N int } implements Counter\n\nfunc Count(l Live) int { l.N }\n\nfunc NewLive(n int) Live { Live{N: n} }\n",
+		"func own(n int) int { n }\n\nfunc g() Live { NewLive(own(\(n % 7))) }\n\nfunc h() Counter { NewLive(1) }\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
@@ -1245,7 +1246,7 @@ law PreludeCallsRecordTheirCallee(n int) {
 			got = got + path + "." + types.NameText(fp, f.Name) + " "
 		}
 	}
-	r.Diagnostics.Len() == 0 && got == "prelude.NewLive own.own "
+	r.Diagnostics.Len() == 0 && got == "prelude.NewLive own.own prelude.NewLive "
 }
 
 // ReexportedCapabilityCallsAreRecorded: an operation called through a

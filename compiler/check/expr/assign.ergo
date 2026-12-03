@@ -1436,8 +1436,47 @@ func roleMatchesOrIncluded(s mut store.Store, k Pkg, claimedRole dense.ID[store.
 	false
 }
 
+// depDeclImplements is whether the declaration name of k's dep di claims
+// an operation type that is wantRole or includes it, its claims ported
+// into k and instantiated with targs.
+func depDeclImplements(s mut store.Store, k Pkg, di int, name string, targs []dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
+	let d = k.Deps[di]
+	match store.Lookup(d.S, name) {
+	case option.Some{Value: dd}:
+		let ddi = dense.Index(dd)
+		if ddi >= 0 && ddi < d.K.facts.decls.Len() {
+			for cl in d.K.facts.decls[ddi].claims {
+				match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, cl) {
+				case option.Some{Value: ported}:
+					let c = if targs.Len() > 0 { store.TSubst(s, ported, targs) } else { ported }
+					if roleMatchesOrIncluded(s, k, c, wantRole) {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+	case option.None:
+	}
+	false
+}
+
 func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
 	let ug = infer.Unmarked(*s, got)
+	// A prelude type, a foreign one here (LiveScheduler, the result of a
+	// bare NewLiveScheduler()), declares its claims in the prelude.
+	let fk = store.KindOfType(*s, ug)
+	let fi = if fk == store.KForeign {
+		store.ArgOf(*s, ug)
+	} else if fk == store.KInstance && int(store.OriginOfType(*s, ug).Import) == store.ForeignBit {
+		int(store.OriginOfType(*s, ug).Decl)
+	} else {
+		-1
+	}
+	if fi >= 0 && fi < k.Foreign.Len() && k.Foreign[fi].Path == "prelude" {
+		let pdi = depIdxForPath(k, "prelude")
+		return pdi >= 0 && depDeclImplements(s, k, pdi, k.Foreign[fi].Name, store.OperandsOf(*s, ug), wantRole)
+	}
 	match lookupTypeDeclRef(*s, k, ug) {
 	case option.Some{Value: ref}:
 		if ref.Import == uint32(0) {
@@ -1456,24 +1495,8 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 			let di = depIdxForPath(k, ic.Path)
 			let targs = store.OperandsOf(*s, ug)
 			if di >= 0 {
-				let d = k.Deps[di]
-				let dec = ic.Decls[int(ref.Decl)]
-				match store.Lookup(d.S, dec.Name) {
-				case option.Some{Value: dd}:
-					let ddi = dense.Index(dd)
-					if ddi >= 0 && ddi < d.K.facts.decls.Len() {
-						for cl in d.K.facts.decls[ddi].claims {
-							match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, cl) {
-							case option.Some{Value: ported}:
-								let c = if targs.Len() > 0 { store.TSubst(s, ported, targs) } else { ported }
-								if roleMatchesOrIncluded(s, k, c, wantRole) {
-									return true
-								}
-							case option.None:
-							}
-						}
-					}
-				case option.None:
+				if depDeclImplements(s, k, di, ic.Decls[int(ref.Decl)].Name, targs, wantRole) {
+					return true
 				}
 			} else if int(ref.Decl) < ic.Claims.Len() {
 				for lay in ic.Claims[int(ref.Decl)] {

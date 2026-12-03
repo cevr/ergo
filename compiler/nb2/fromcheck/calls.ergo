@@ -46,12 +46,6 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
 	let to = fb.d.T.Calls[ix-1]
-	// The prelude's Unreachable, which the checker records as a bare
-	// prelude call's callee (as the Go checker's IsUnreachable call), is
-	// the unreachable terminator, no call.
-	if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && text(fb, ce.Fun) == "Unreachable" && syntax.Len(ce.Args) == 1 && !expr.IsOwn(to.Callee) && pb.depPaths[fb.pkg][expr.DepOf(to.Callee)] == "prelude" {
-		return try unreachable(pb, fb, n, syntax.Item(tr, ce.Args, 0), want)
-	}
 	// An array's Len is its length (arrays lower as slices; arrayOf). The
 	// receiver's kind is read from the checker's type: no lowering of it.
 	if to.Recv && syntax.Len(ce.Args) == 0 {
