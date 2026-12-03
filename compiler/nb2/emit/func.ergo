@@ -32,6 +32,13 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		ls = ls.Append(e.Label())
 	}
 	c.labels = ls
+	// A boxed field or variant (mir.Boxed) is laid as a pointer to a cell;
+	// until its cell is emitted the function is refused, never copied as if
+	// it held the value inline.
+	let boxed = mir.BoxedReach(c.P.Types, f.Locals.Append(f.Result).Concat(f.Fails))
+	if boxed != "" {
+		return refuse(*c, "box", "type \(boxed) has a boxed field or variant (mir.Boxed): its cell is not emitted yet")
+	}
 	objfmt.Open(e, c.shape)
 	probe(*c, e)
 	try arrive(c, e, f)

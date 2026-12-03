@@ -542,14 +542,16 @@ test EmitAggCyclicEqDoesNotOverflow {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	assert want == "int:1"
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		let _ = try Executable(p)
-		return
+	// CyclicR.next is boxed (mir.Seal): until the box cell is emitted
+	// (recursive-layout.md, the emit contract) the function is refused,
+	// never laid as if it held CyclicU inline. The emit box head runs it
+	// natively again.
+	assert mir.Boxed(t, rTy, 1)
+	let mut boxRefused = false
+	let _ = Executable(p) catch {
+	case NotEmitted as ne:
+		boxRefused = ne.Op == "box"
+		[]byte{}
 	}
-	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
-		let (st, out, err) = try runNativeRt("agg_cyclic_eq", p, rt)
-		assert nativeObs(st, out, err, false) == want
-	}
+	assert boxRefused
 }
