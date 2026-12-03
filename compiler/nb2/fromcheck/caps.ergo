@@ -469,6 +469,17 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 			if syntax.Len(e.Keys) > 0 {
 				return refuse("with: a context literal's entry of several keys")
 			}
+			if !hasConv(fb, v) {
+				// A capability value itself (with context { Writes:
+				// writes }): no conversion, it is bound as it is.
+				let c = try lowerExpr(pb, fb, v, -1)
+				let ct = pb.tab.Types[fb.locals[c]]
+				if ct.Kind != mir.KCap || !strings.HasPrefix(ct.Key, "cap:") {
+					return refuse("with: no conversion recorded at the provider (checker)")
+				}
+				add = add.Put(ct.Key[4:ct.Key.Len()], c)
+				continue
+			}
 			[]dense.ID[store.TKey]{(try convAt(fb, v)).To}
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
@@ -856,4 +867,16 @@ func aliasOf(d load.Typed, name string) string {
 		}
 	}
 	""
+}
+
+// hasConv is whether the checker recorded an operations conversion at
+// the value v.
+func hasConv(fb mut Fb, v dense.ID[syntax.Node]) bool {
+	let at = pnode(fb, v)
+	for c in fb.d.T.Convs {
+		if c.At == at {
+			return true
+		}
+	}
+	false
 }
