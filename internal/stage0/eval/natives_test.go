@@ -43,6 +43,8 @@ import (
 // eval-time-expanded-year-unpadded,
 // eval-sortfunc-equal-on-greater, eval-repeat-drops-one,
 // eval-stream-bytes-high-byte-first, eval-stream-bytes-negative-not-defect,
+// eval-parseint-bad-bits-defect, eval-base64-gourl-encode-std,
+// eval-sha256-clone-shares,
 // ST4's st4-* rows but st4-native-missing (nativespure.go), and the
 // runtime/v1 bodies' rows whose laws run in place on these natives
 // (ergotests -std): sconv-to*, d2-bits-*, nappend-*, fs-clone-short
@@ -144,6 +146,69 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 			if got != want && !(c.anyDefect && isDefect(got) && isDefect(want)) {
 				t.Fatalf("seed %d: %s%s: the evaluator gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval",
 					seed, c.name, describeArgs(c.args), got, want, seed)
+			}
+		}
+		// sha256's Hasher, write for write: drawn texts and texts that end
+		// at, one short of and one past each 64-byte block boundary, a
+		// Digest between writes, and Clones that go on alone.
+		hs, _ := loadedNatives().std["sha256.New"](in, fr, fr.decl, nil, nil)
+		href := v1digest.Sha256New()
+		for k := 0; k < 12; k++ {
+			hop := func(op string, args ...Value) string {
+				return outcome(func() (Value, *abrupt) { return hs.(opObject).opCall(in, fr, fr.decl, op, args) })
+			}
+			switch r.IntN(4) {
+			case 0, 1:
+				s := g.text()
+				if r.IntN(2) == 0 {
+					s = strings.Repeat("\xffb", 70)[:[]int{0, 1, 55, 56, 63, 64, 65, 127, 128, 129}[r.IntN(10)]]
+				}
+				hop("Write", s)
+				href.Write(s)
+			case 2:
+				if got, want := hop("Digest"), describe(href.Digest()); got != want {
+					t.Fatalf("seed %d: sha256.Hasher draw %d: the evaluator's Digest gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, k, got, want, seed)
+				}
+			case 3:
+				// The clone goes on alone: a write to the original after it
+				// must not reach it.
+				c, _ := hs.(opObject).opCall(in, fr, fr.decl, "Clone", nil)
+				cref := href.Clone()
+				hop("Write", "x")
+				href.Write("x")
+				if r.IntN(2) == 0 {
+					hs, href = c, cref
+				}
+			}
+		}
+		if got, want := outcome(func() (Value, *abrupt) { return hs.(opObject).opCall(in, fr, fr.decl, "Digest", nil) }), describe(href.Digest()); got != want {
+			t.Fatalf("seed %d: sha256.Hasher: the evaluator's Digest gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, got, want, seed)
+		}
+		// dense's room is Go's cap, which interop.md (Go builtins 13)
+		// leaves unspecified past "room for at least" what was reserved:
+		// so on WithCapacity(n) and k <= n appends the two agree exactly,
+		// and on a slice grown past its room each only keeps len <= cap.
+		{
+			n, k := int64(r.IntN(9)), r.IntN(12)
+			sv, _ := loadedNatives().std["slices.WithCapacity"](in, fr, fr.decl, nil, []Value{n})
+			ref := make([]int64, 0, n)
+			for j := 0; j < k; j++ {
+				sv, _ = in.appendTo(fr, fr.decl, sv.(sliceV), int64(j), nil)
+				ref = append(ref, int64(j))
+			}
+			if r.IntN(3) == 0 {
+				m := r.IntN(5)
+				extra := make([]Value, m)
+				for j := range extra {
+					extra[j] = int64(j)
+					ref = append(ref, int64(j))
+				}
+				sv, _ = in.appendAll(fr, fr.decl, sv.(sliceV), newSlice(extra))
+			}
+			room, _ := loadedNatives().std["dense.room"](in, fr, fr.decl, nil, []Value{sv})
+			got, n2 := room.(int64), int64(sv.(sliceV).n)
+			if n2 != int64(len(ref)) || (n2 <= n && got != int64(cap(ref))) || got < n2 || int64(cap(ref)) < n2 {
+				t.Fatalf("seed %d: dense.room of WithCapacity(%d) after %d appends (len %d): the evaluator gives %d, Go's cap %d\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, n, len(ref), n2, got, cap(ref), seed)
 			}
 		}
 		// The rand stream, draw for draw, over every operation std's

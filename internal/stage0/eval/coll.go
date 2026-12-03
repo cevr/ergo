@@ -59,6 +59,13 @@ type backing struct {
 	data  []Value
 	owner *token
 	elem  int64 // the Go bytes of one slot, 0 when not known (slotBytes)
+	// room is the store's capacity when it is more than len(data): the
+	// number cap reads, never slots. interop.md (Go builtins 13) leaves cap
+	// unspecified past "room for at least" what was reserved, so the
+	// evaluator gives the least a build may: WithCapacity's n exactly, an
+	// append that fits keeps it, and one that does not makes it the new
+	// length (capacity).
+	room int
 }
 
 // sliceV is a slice or array value: n elements from off of a store. An
@@ -98,6 +105,10 @@ func newSlice(elems []Value) sliceV {
 }
 
 func (s sliceV) elems() []Value { return s.b.data[s.off : s.off+s.n] }
+
+// capacity is s's cap: its store's capacity less s's offset, as Go's
+// cap of a subslice.
+func (s sliceV) capacity() int { return max(s.b.room, len(s.b.data)) - s.off }
 
 // mapV is a Map value. A basic key is held as its Go value, so Go's own
 // == and hashing decide it: -0 and +0 are one key and each NaN is a key
@@ -227,7 +238,7 @@ func (in *interp) ownSlice(fr *frame, at syntax.Node, s sliceV, tok *token) (sli
 		return s, ab
 	}
 	data := append([]Value(nil), s.elems()...)
-	return sliceV{b: &backing{data: data, owner: tok, elem: s.b.elem}, n: s.n, array: s.array}, nil
+	return sliceV{b: &backing{data: data, owner: tok, elem: s.b.elem, room: s.capacity()}, n: s.n, array: s.array}, nil
 }
 
 // ownMap is m as a value whose store tok owns.
@@ -281,7 +292,7 @@ func (in *interp) appendTo(fr *frame, at syntax.Node, xs sliceV, x Value, own *t
 	data := make([]Value, xs.n, xs.n+1+xs.n/2)
 	copy(data, xs.elems())
 	data = append(data, x)
-	return sliceV{b: &backing{data: data, owner: own, elem: xs.b.elem}, n: xs.n + 1}, nil
+	return sliceV{b: &backing{data: data, owner: own, elem: xs.b.elem, room: xs.capacity()}, n: xs.n + 1}, nil
 }
 
 // appendAll is xs with ys's elements added, Go's append(xs, ys...) (an
@@ -315,7 +326,7 @@ func (in *interp) appendAll(fr *frame, at syntax.Node, xs, ys sliceV) (Value, *a
 	data := make([]Value, xs.n, int(n+n/2))
 	copy(data, xs.elems())
 	data = append(data, add...)
-	return sliceV{b: &backing{data: data}, n: int(n)}, nil
+	return sliceV{b: &backing{data: data, room: xs.capacity()}, n: int(n)}, nil
 }
 
 // putIn is m with k set to v (Put, and an index write's last step).

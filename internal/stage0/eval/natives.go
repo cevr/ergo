@@ -538,13 +538,28 @@ func registerCoreNatives(t nativeTables) {
 	natives := t.std
 	t.reads["core.reserveSlice"] = "sliceV int64"
 	natives["core.reserveSlice"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		if n := args[1].(int64); n < 0 {
+		n := args[1].(int64)
+		if n < 0 {
 			return nil, fr.defect(at, "cannot be negative")
 		}
 		if ab := in.charge(fr, at, 1); ab != nil {
 			return nil, ab
 		}
-		return args[0], nil
+		// Room for n more (coll.go, backing.room): a number on xs's store
+		// when no value sees past xs's end, else a store of its own, as
+		// Go's Grow copies.
+		xs := args[0].(sliceV)
+		if int64(xs.capacity()) >= int64(xs.n)+n {
+			return xs, nil
+		}
+		if xs.off+xs.n == len(xs.b.data) && !xs.array {
+			xs.b.room = xs.off + xs.n + int(n)
+			return xs, nil
+		}
+		if ab := in.buildSlots(fr, at, int64(xs.n)+1, int64(xs.n), xs.b.slotBytes()); ab != nil {
+			return nil, ab
+		}
+		return sliceV{b: &backing{data: append([]Value(nil), xs.elems()...), elem: xs.b.elem, room: xs.n + int(n)}, n: xs.n}, nil
 	}
 	t.reads["core.sliceTakeAt"] = t.reads["slices.Take"]
 	natives["core.sliceTakeAt"] = natives["slices.Take"]

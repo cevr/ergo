@@ -132,6 +132,15 @@ func registerNativespure(t nativeTables) {
 		d.Write([]byte(s))
 		return string(d.Sum(nil))
 	}
+	// sha256.New is a Hasher: Go's streaming SHA-256, as the runtime's
+	// Sha256New.
+	t.reads["sha256.New"] = ""
+	natives["sha256.New"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		if ab := in.build(fr, at, 1, 1, 0); ab != nil {
+			return nil, ab
+		}
+		return &hasherV{h: sha256.New()}, nil
+	}
 	t.reads["sha1.Sum"] = "string"
 	pure("sha1.Sum", func(a []Value) Value { return sum(sha1.New, str(a[0])) })
 	t.reads["sha512.Sum"] = "string"
@@ -571,6 +580,34 @@ func parseDurationISO(s string) (int64, string) {
 		return int64(-total), ""
 	}
 	return int64(total), ""
+}
+
+// hasherV is a sha256.Hasher: Go's SHA-256 state of the bytes written.
+type hasherV struct{ h hash.Hash }
+
+func (h *hasherV) describe() string { return "a sha256.Hasher" }
+
+func (h *hasherV) opCall(in *interp, fr *frame, at syntax.Node, name string, args []Value) (Value, *abrupt) {
+	if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
+		return nil, ab
+	}
+	switch name {
+	case "Write":
+		h.h.Write([]byte(args[0].(string)))
+		return unit{}, nil
+	case "Digest":
+		return string(h.h.Sum(nil)), nil
+	case "Clone":
+		c, err := h.h.(hash.Cloner).Clone()
+		if err != nil {
+			return nil, fr.defect(at, "sha256: a hash that does not clone: %v", err)
+		}
+		return &hasherV{h: c}, nil
+	case "Close":
+		return unit{}, nil
+	}
+	ice("the sha256.Hasher operation %s", name)
+	return nil, nil
 }
 
 // mappedV is an fs.Mapped held in memory (fs.MapText): Text is its text,
