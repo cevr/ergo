@@ -21,6 +21,7 @@ dieunion=compiler/nb2/testdata/dieunion.ergo
 divzero=compiler/nb2/emit/testdata/divzero.ergo
 durconv=compiler/nb2/testdata/durconv.ergo
 emptyseq=compiler/nb2/testdata/emptyseq.ergo
+externgeneric=compiler/nb2/testdata/externgeneric.ergo
 failures=compiler/nb2/emit/testdata/failures.ergo
 failstmt=compiler/nb2/testdata/failstmt.ergo
 fallibletail=compiler/nb2/testdata/fallibletail.ergo
