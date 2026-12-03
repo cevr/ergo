@@ -13,8 +13,10 @@
 // with emit, and writes the native executable; a construct nb2 refuses is
 // reported with its owning lane. self scores compiler/cmd/ergo-nb2 itself
 // through fromcheck and emit and prints "self: lowered L of N, emitted E
-// of N" plus the refusal table. Exit status: 0 done, 1 a finding or a
-// refusal, 2 usage or a read failure.
+// of N" plus the refusal table; "needed instances" counts concrete generic
+// instantiations demanded during lowering for generic declarations in the
+// scored set (uninstantiated generics are outside the denominator). Exit
+// status: 0 done, 1 a finding or a refusal, 2 usage or a read failure.
 
 import compiler/check/load
 import compiler/check/modcheck
@@ -78,6 +80,7 @@ func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdo
 
 func usage() int needs io.Stderr {
 	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [-by-cause] [-closure PATH] [path]")
+	io.Stderr.Eprintln("  self: needed instances counts concrete generic instantiations demanded during lowering for generic declarations in the scored set (uninstantiated generics are outside the denominator).")
 	2
 }
 
