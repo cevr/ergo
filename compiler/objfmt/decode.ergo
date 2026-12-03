@@ -200,12 +200,12 @@ func decodeElfSections(raw []byte, d mut DecodedELF) fails DecodeError {
 		if i == 0 && (sType != ShtNull || sSize != uint64(0) || sOff != uint64(0)) {
 			return elfFail("ELF section 0 must be null", uint32(base))
 		}
+		// ELF sh_addralign constrains sh_addr, not sh_offset in ET_REL objects
+		// (e.g. binutils 2.46 writes .rodata with sh_offset % sh_addralign != 0);
+		// linkLay aligns each section itself, and SHT_NOBITS has no file bytes.
 		if sType != ShtNobits && sType != ShtNull {
 			if !spanFitsFile(sOff, sSize, fileLen) || (sSize > uint64(0) && sOff < uint64(64)) {
 				return elfFail("ELF section data out of bounds", uint32(base+24))
-			}
-			if sAlign > uint64(1) && sSize > uint64(0) && (sOff%sAlign) != uint64(0) {
-				return elfFail("ELF section offset violates sh_addralign", uint32(base+24))
 			}
 		}
 		if sType == ShtStrtab {

@@ -405,6 +405,29 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* scope.OnExit on the single-task runtime (ergo_task.c): enter opens the
+   calling frame's segment of the exit stack, on_exit puts the closure
+   action on the innermost segment (holding a reference of its own), and
+   leave runs the segment's actions, last registered first, and closes it.
+   unwind runs every open segment's actions, innermost first.
+   ergo_exit_defect is every panic's end: the pending actions run, held
+   standard output is written, then the report of the FIRST defect (a
+   defect inside an action while they run is not reported, as Go reports
+   the panic that began the unwinding first; one an exit action raised
+   ends " (in an exit action)", as the Go route's), and exit status 2.
+   ergo_exit_unwinding is whether a defect is unwinding. */
+void ergo_exit_enter(void);
+void ergo_on_exit(void *body);
+void ergo_exit_leave(void);
+void ergo_exit_unwind(void);
+_Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n);
+int ergo_exit_unwinding(void);
+/* A failed assert (compiler/nb2/fromcheck assertStmt): the run ends as the
+   Go route's panic of its assertion does, "panic: " and the report text
+   (msg, n bytes: "assert failed at FILE:LINE:COL: SOURCE", with
+   ": left L, right R" for a shown comparison) on standard error after the
+   pending exit actions and held output, exit status 2 (ergo_exit_defect). */
+_Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
