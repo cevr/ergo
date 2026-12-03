@@ -1,10 +1,14 @@
 package sizes
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestBudgetSubtractsTheControl checks a ceiling on synthetic receipts:
@@ -117,6 +121,56 @@ func TestRegistryFactsForbidTheRegistryOnly(t *testing.T) {
 		}
 		if problems := one.Check([]Receipt{receipt("github.com/cevr/ergo/runtime/v1.RegisterMachine[go.shape.struct {},go.shape.struct {}]")}); len(problems) != 1 {
 			t.Errorf("%s: RegisterMachine gives %q; want the registry fact", fixture, problems)
+		}
+	}
+}
+
+// TestForbidPatternsNameThisModule: every forbid pattern and package name
+// of every fixture that names a path with a host (a dotted first element:
+// github.com/…, ergo.local/…) names this module's path, as go.mod declares
+// it, or the generated program's module (v1.ProgramModule). A fact under a
+// retired module path matches nothing and holds silently (budgets.json
+// lines 797 and 934 before e74ad7869, 346 and 347 before HELLO-SIZE).
+// Patterns of Go's own packages (fmt, os/exec, net/) have no host.
+// It reads the fields that hold paths: forbid and packages.
+// Mutants: unused-csv-fact-retired-path, deploys-registry-fact-retired-path.
+func TestForbidPatternsNameThisModule(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := ""
+	for _, line := range strings.Split(string(mod), "\n") {
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			module = strings.TrimSpace(rest)
+		}
+	}
+	if module == "" {
+		t.Fatal("go.mod declares no module")
+	}
+	raw, err := os.ReadFile("budgets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, err := Checked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for name, f := range budget.Fixtures {
+		start := strings.Index(text, "\n    \""+name+"\": {")
+		for _, p := range append(slices.Clone(f.Forbid), f.Packages...) {
+			path := strings.ReplaceAll(strings.TrimPrefix(p, "^"), "\\.", ".")
+			first, _, slash := strings.Cut(path, "/")
+			if !slash || !strings.Contains(first, ".") {
+				continue
+			}
+			if strings.HasPrefix(path, module+"/") || strings.HasPrefix(path, v1.ProgramModule+"/") {
+				continue
+			}
+			quoted, _ := json.Marshal(p)
+			line := 1 + strings.Count(text[:start+strings.Index(text[start:], string(quoted))], "\n")
+			t.Errorf("budgets.json:%d: fixture %s names %q, under neither %s nor %s", line, name, p, module, v1.ProgramModule)
 		}
 	}
 }

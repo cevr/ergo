@@ -4,7 +4,6 @@ package v1
 
 import (
 	"bytes"
-	"encoding/binary"
 	"io/fs"
 	"path/filepath"
 	"runtime"
@@ -114,7 +113,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 			if pos+4 > len(buf) {
 				return readDirLstatFallback(path, scratch)
 			}
-			recLen := int(binary.LittleEndian.Uint32(buf[pos : pos+4]))
+			recLen := int(le32(buf[pos : pos+4]))
 			if recLen < 24 || pos+recLen > len(buf) {
 				return readDirLstatFallback(path, scratch)
 			}
@@ -122,9 +121,9 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 			pos += recLen
 			off := 4
 
-			retCmn := binary.LittleEndian.Uint32(rec[off : off+4])
-			retDir := binary.LittleEndian.Uint32(rec[off+8 : off+12])
-			retFile := binary.LittleEndian.Uint32(rec[off+12 : off+16])
+			retCmn := le32(rec[off : off+4])
+			retDir := le32(rec[off+8 : off+12])
+			retFile := le32(rec[off+12 : off+16])
 			off += 20
 
 			var entryErr uint32
@@ -132,7 +131,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+4 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				entryErr = binary.LittleEndian.Uint32(rec[off : off+4])
+				entryErr = le32(rec[off : off+4])
 				off += 4
 			}
 
@@ -142,8 +141,8 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 					return readDirLstatFallback(path, scratch)
 				}
 				nameRefOff := off
-				dataOff := int(int32(binary.LittleEndian.Uint32(rec[off : off+4])))
-				dataLen := int(binary.LittleEndian.Uint32(rec[off+4 : off+8]))
+				dataOff := int(int32(le32(rec[off : off+4])))
+				dataLen := int(le32(rec[off+4 : off+8]))
 				off += 8
 				start := nameRefOff + dataOff
 				if dataLen < 0 || start < 0 || start+dataLen > len(rec) {
@@ -183,7 +182,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+4 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				dev = int32(binary.LittleEndian.Uint32(rec[off : off+4]))
+				dev = int32(le32(rec[off : off+4]))
 				off += 4
 			}
 
@@ -192,7 +191,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+4 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				objtype = binary.LittleEndian.Uint32(rec[off : off+4])
+				objtype = le32(rec[off : off+4])
 				off += 4
 			}
 
@@ -201,8 +200,8 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+16 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				modSec = int64(binary.LittleEndian.Uint64(rec[off : off+8]))
-				modNsec = int64(binary.LittleEndian.Uint64(rec[off+8 : off+16]))
+				modSec = int64(le64(rec[off : off+8]))
+				modNsec = int64(le64(rec[off+8 : off+16]))
 				off += 16
 			}
 
@@ -211,8 +210,8 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+16 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				accSec = int64(binary.LittleEndian.Uint64(rec[off : off+8]))
-				accNsec = int64(binary.LittleEndian.Uint64(rec[off+8 : off+16]))
+				accSec = int64(le64(rec[off : off+8]))
+				accNsec = int64(le64(rec[off+8 : off+16]))
 				off += 16
 			}
 
@@ -221,7 +220,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+8 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				fileid = binary.LittleEndian.Uint64(rec[off : off+8])
+				fileid = le64(rec[off : off+8])
 				off += 8
 			}
 
@@ -230,7 +229,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+4 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				dirNlink = int(binary.LittleEndian.Uint32(rec[off : off+4]))
+				dirNlink = int(le32(rec[off : off+4]))
 				off += 4
 			}
 
@@ -239,7 +238,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+4 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				fileNlink = int(binary.LittleEndian.Uint32(rec[off : off+4]))
+				fileNlink = int(le32(rec[off : off+4]))
 				off += 4
 			}
 
@@ -248,7 +247,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+8 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				dataLen = int64(binary.LittleEndian.Uint64(rec[off : off+8]))
+				dataLen = int64(le64(rec[off : off+8]))
 				off += 8
 			}
 
@@ -257,7 +256,7 @@ func scanDirPlatform(path string, scratch *FSDirScratch) ([]FSDirEntry, error) {
 				if off+8 > len(rec) {
 					return readDirLstatFallback(path, scratch)
 				}
-				dataAlloc = int64(binary.LittleEndian.Uint64(rec[off : off+8]))
+				dataAlloc = int64(le64(rec[off : off+8]))
 				off += 8
 			}
 

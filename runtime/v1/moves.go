@@ -1,7 +1,5 @@
 package v1
 
-import "sync"
-
 // movesOnly is the reviewed table of generic bodies in this package that
 // only move the values of their type parameters: each value it is given
 // is stored once, handed back once, or released, and never duplicated
@@ -16,7 +14,11 @@ import "sync"
 // (they copy the state into snapshots), sync.Ref's Modify (it returns the
 // old value beside the new), and the slice and Map helpers that return a
 // second slice or Map over the same elements.
-var movesOnly = sync.OnceValue(func() map[string]bool {
+var movesOnlyCell lazy[map[string]bool]
+
+func movesOnly() map[string]bool { return movesOnlyCell.get(movesOnlyTable) }
+
+func movesOnlyTable() map[string]bool {
 	return map[string]bool{
 		"New":            true, // queue.New: an empty queue; Push takes, Pop gives (Q7)
 		"Append":         true, // prelude Append: takes xs and x, gives one slice
@@ -34,7 +36,7 @@ var movesOnly = sync.OnceValue(func() map[string]bool {
 		"TaskDefect":     true, // task.ExitOf's defect view: reads a *Defect, moves nothing
 		"TaskStopAfter":  true, // task.StopAfter: reads the Task's rt task, moves no value
 	}
-})
+}
 
 // MovesOnly reports whether the generic body name only moves its type
 // parameters' values (movesOnly).
@@ -46,12 +48,16 @@ func MovesOnly(name string) bool { return movesOnly()[name] }
 // it is released. The checker reads it through StopsRunning: such a value
 // never leaves the with whose providers its code may use (resources.md,
 // Release before the end). The names are BodyOf names.
-var running = sync.OnceValue(func() map[string]bool {
+var runningCell lazy[map[string]bool]
+
+func running() map[string]bool { return runningCell.get(runningTable) }
+
+func runningTable() map[string]bool {
 	return map[string]bool{
 		"Task.Close": true, // task.Go's body runs until Wait, Stop or Close
 		"Set.Close":  true, // a Set's members run until Wait, Stop or Close
 	}
-})
+}
 
 // StopsRunning reports whether the release name stops running code
 // (running).

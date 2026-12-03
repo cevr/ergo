@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"os"
+	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -165,6 +168,41 @@ func TestIntMapSeedShowsOnlyAsOrder(t *testing.T) {
 	}
 	if !reordered {
 		t.Fatal("no two seeds iterate in different orders: the seed does not reach the table")
+	}
+}
+
+// TestIntMapSeedDiffersByProcess: each process draws its own IntMap seed
+// from the Go runtime's random source (rt.Seed), as Go draws its maps'
+// seeds, so two runs of one program iterate a Map in different orders and
+// keys chosen in advance cannot be aimed at one run of slots. The test
+// binary runs itself twice as the child below, which prints its seed; the
+// three seeds (this process's and the two children's) are distinct. Two
+// runs are needed because a seed is drawn once per process: no draw in
+// this process can tell a constant seed from a random one.
+// Mutant: hs-intmap-seed-constant.
+func TestIntMapSeedDiffersByProcess(t *testing.T) {
+	if os.Getenv("ERGO_INTMAP_SEED_CHILD") != "" {
+		fmt.Printf("seed %d\n", intMapSeed)
+		return
+	}
+	seeds := []uint64{intMapSeed}
+	for range 2 {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestIntMapSeedDiffersByProcess$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "ERGO_INTMAP_SEED_CHILD=1")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("child: %v\n%s", err, out)
+		}
+		_, after, ok := strings.Cut(string(out), "seed ")
+		line, _, _ := strings.Cut(after, "\n")
+		s, perr := strconv.ParseUint(line, 10, 64)
+		if !ok || perr != nil {
+			t.Fatalf("child printed no seed: %q", out)
+		}
+		seeds = append(seeds, s)
+	}
+	if seeds[0] == seeds[1] || seeds[0] == seeds[2] || seeds[1] == seeds[2] {
+		t.Fatalf("seeds %v: two processes drew the same IntMap seed", seeds)
 	}
 }
 
