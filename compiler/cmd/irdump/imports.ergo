@@ -250,3 +250,21 @@ func closureOf(p load.Program, root int, available Map[string, int]) option.Opti
 	}
 	option.Some[[]int]{Value: ats}
 }
+
+func wholeDeps(p load.Program, k expr.Pkg) expr.Pkg {
+	let mut deps = []expr.Dep{}
+	let mut reached = []expr.Dep{}
+	for d in k.Deps {
+		if d.K.Files.Len() > 0 && syntax.NumNodes(d.K.Files[0].Parsed.Tree) > 0 {
+			deps = deps.Append(d)
+			continue
+		}
+		for f in p.Loaded {
+			if f.Path == d.Path {
+				reached = reached.Append(f)
+				break
+			}
+		}
+	}
+	expr.WithReachDeps(expr.WithDeps(k, deps), reached)
+}
