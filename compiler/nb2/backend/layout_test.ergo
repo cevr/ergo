@@ -6,8 +6,11 @@ import strings
 
 // DirectBuildAndProbeRefuseSelfHoldingLayout proves that both Direct.Build
 // and SelfScorePair (probeEmitOne) refuse a function touching a self-holding
-// value type via mir.ProgramLayoutErrs before emitting, even when the function
-// never executes ORec/OField/OSetField on the recursive field itself.
+// type before emitting, even when the function never executes
+// ORec/OField/OSetField on the recursive field itself. mir.Seal boxes the
+// edge, so the layout is legal; the emitter refuses the boxed edge (op "box")
+// until its cell is emitted, and ProgramLayoutErrs stays a guard for
+// hand-built MIR.
 test DirectBuildAndProbeRefuseSelfHoldingLayout {
 	let src = strings.Join([]string{
 		"type parts = NoParts{} | Part{Text string, Before parts}",
@@ -28,9 +31,9 @@ test DirectBuildAndProbeRefuseSelfHoldingLayout {
 		buildWhy = r.Why
 		""
 	}
-	assert strings.Contains(buildWhy, "emit layout:")
-	assert strings.Contains(buildWhy, "holds itself by value")
-	assert strings.Contains(buildWhy, "[lane MIR]")
+	assert strings.Contains(buildWhy, "emit box:")
+	assert strings.Contains(buildWhy, "mir.Boxed")
+	assert strings.Contains(buildWhy, "[lane E2]")
 	let cl = BuildClosureOf(prog, "p")
 	let (build, _) = SelfScorePair(prog, "", cl)
 	assert build.Total == 2
@@ -39,8 +42,8 @@ test DirectBuildAndProbeRefuseSelfHoldingLayout {
 	assert build.Refusals.Len() == 2
 	for rf in build.Refusals {
 		assert rf.Stage == "emit"
-		assert rf.Node == "layout"
-		assert rf.Lane == "MIR"
-		assert strings.Contains(rf.Why, "holds itself by value")
+		assert rf.Node == "box"
+		assert rf.Lane == "E2"
+		assert strings.Contains(rf.Why, "mir.Boxed")
 	}
 }

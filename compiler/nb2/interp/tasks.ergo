@@ -1,0 +1,202 @@
+import compiler/nb2/mir
+import strconv
+
+// touched for MIR (POLY, the task runtime's cells; NB2-TASKS call-abi.md):
+// std/tasks' Set and std/task's Task on the single-task runtime, as
+// compiler/nativert/ergo_task.c runs them: a body runs inline, to
+// completion, where it is started, and a defect in it ends the run at once
+// with its own text. INTERIM LIMIT until the scheduler after NB-7a.
+//
+// A Set's cell (plain interpreter): N 1 once closed, Xs the first failure
+// once one closed it. A Task's cell: N its tag (0 the value, 1 the
+// failure), Xs that value or failure, F 1.0 once its value moved out.
+//   ergo_set_new(descE, kind) h      ergo_set_go(h, body) int: 0 ran, 1 Closed
+//   ergo_set_wait(h) (int, E)        ergo_set_stop(h)     ergo_set_len(h) int
+//   ergo_task_go(body, descT, descE) h
+//   ergo_task_exit(h) (int, E)       ergo_task_value(h) T
+//   ergo_tasks_transform(descA, descB, xs, limit, f) (int, []B, E)
+
+// setPolicyDefect is the defect of a Set of another policy than FailFast.
+let setPolicyDefect = "fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)"
+
+// taskValueDefect is the defect of a second value of a Task, or of one
+// that failed.
+let taskValueDefect = "fatal error: nb2: task value of a task that did not end with one"
+
+// transformLimit is tasks.Transform's defect for a limit below 1.
+func transformLimit(limit int) string { "panic: tasks.Transform: limit " + strconv.Itoa(limit) + " is less than 1" }
+
+// runBody runs the closure f on args inline: its value or failure, as a
+// Result; a defect is raised.
+func runBody(m mut Machine, f V, args []V) Result fails Defect {
+	let r = Call(m, f.N, f.Xs.Concat(args))
+	if r.Kind == RDefect {
+		fail Defect{Msg: r.Msg}
+	}
+	r
+}
+
+func taskExtern(m mut Machine, name string, args []V) V fails Defect {
+	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+	if name == "ergo_set_new" {
+		if args[1].N != 0 {
+			fail Defect{Msg: setPolicyDefect}
+		}
+		return newCell(m, args[0].N, V{..unit(), N: 0, Xs: []V{}})
+	}
+	if name == "ergo_task_go" {
+		let r = try runBody(m, args[0], []V{})
+		return newCell(m, args[1].N, V{..unit(), N: if r.Kind == RFail { 1 } else { 0 }, Xs: []V{r.V}})
+	}
+	if name == "ergo_tasks_transform" {
+		if args[3].N < 1 {
+			fail Defect{Msg: transformLimit(args[3].N)}
+		}
+		let mut out = []V{}
+		for x in args[2].Xs {
+			let r = try runBody(m, args[4], []V{x})
+			if r.Kind == RFail {
+				return V{..unit(), Xs: []V{IntV(r.Fail + 1), V{..unit(), Xs: []V{}}, r.V}}
+			}
+			out = out.Append(r.V)
+		}
+		return V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: out}, unit()}}
+	}
+	let c = try refCell(*m, args[0], name)
+	let k = m.cells[c]
+	if name == "ergo_set_go" {
+		if k.N != 0 {
+			return IntV(1)
+		}
+		let r = try runBody(m, args[1], []V{})
+		if r.Kind == RFail {
+			m.cells[c] = V{..m.cells[c], N: 1, Xs: if m.cells[c].Xs.Len() == 0 { []V{r.V} } else { m.cells[c].Xs }}
+		}
+		return IntV(0)
+	}
+	if name == "ergo_set_wait" {
+		return if k.Xs.Len() == 0 { pair(0, unit()) } else { pair(1, k.Xs[0]) }
+	}
+	if name == "ergo_set_stop" {
+		m.cells[c] = V{..k, N: 1}
+		return unit()
+	}
+	if name == "ergo_set_len" {
+		return IntV(0)
+	}
+	if name == "ergo_task_exit" {
+		return if k.N == 0 { pair(0, unit()) } else { pair(1, k.Xs[0]) }
+	}
+	if name == "ergo_task_value" {
+		if k.N != 0 || k.F != 0.0 {
+			fail Defect{Msg: taskValueDefect}
+		}
+		m.cells[c] = V{..k, F: 1.0}
+		return k.Xs[0]
+	}
+	fail Defect{Msg: "nb2 interp: no task operation " + name}
+}
+
+// taskExternRC is the task runtime's operations under reference counting
+// (CheckRC). A Set's cell (rcKindSet): keyTy 1 once closed, elems the
+// first failure (capTys its type) once one closed it. A Task's cell
+// (rcKindTask): elemTy its tag, elems the value or failure it ended with
+// (capTys its type), empty once the value moved out. A body's closure is
+// borrowed: its captures are dup'd for the call, as a Ref's Update does.
+func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defect {
+	let tab = h.p.Types
+	let field = func(i int) int { if resTy >= 0 && tab.Types[resTy].Fields.Len() > i { tab.Types[resTy].Fields[i].T } else { mir.TUnit } }
+	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
+	if name == "ergo_set_new" {
+		if args[1].n != 0 {
+			fail Defect{Msg: setPolicyDefect}
+		}
+		let id = allocCell(h, rcCell{kind: rcKindSet, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: 0, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_task_go" {
+		let r = try runBodyRC(h, args[0], []rv{})
+		let tag = if r.kind == RFail { 1 } else { 0 }
+		let ty = if tag == 0 { args[1].n } else { args[2].n }
+		let id = allocCell(h, rcCell{kind: rcKindTask, str: "", elems: []rv{r.v}, capTys: []int{ty}, entries: []rcMapEntry{}, elemTy: tag, keyTy: args[1].n, valTy: args[2].n, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_tasks_transform" {
+		if args[3].n < 1 {
+			fail Defect{Msg: transformLimit(args[3].n)}
+		}
+		let xs = args[2]
+		let mut out = []rv{}
+		for i in 0..xs.slen {
+			let x = dupVal(h, args[0].n, h.cells[xs.cell].elems[i], name)
+			let r = try runBodyRC(h, args[4], []rv{x})
+			if r.kind == RFail {
+				for o in out {
+					dropVal(h, args[1].n, o, name)
+				}
+				return rv{..rvZero(), xs: []rv{rvInt(r.fail + 1), rvZero(), r.v}}
+			}
+			out = out.Append(r.v)
+		}
+		return rv{..rvZero(), xs: []rv{rvInt(0), allocSlice(h, args[1].n, out, false), zeroRV(tab, field(2))}}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
+		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
+	}
+	let c = h.cells[id]
+	if name == "ergo_set_go" {
+		if c.keyTy != 0 {
+			return rvInt(1)
+		}
+		let r = try runBodyRC(h, args[1], []rv{})
+		if r.kind == RFail {
+			let now = h.cells[id]
+			if now.elems.Len() == 0 {
+				h.cells[id] = rcCell{..now, keyTy: 1, elems: []rv{r.v}, capTys: []int{now.elemTy}}
+			} else {
+				dropVal(h, now.elemTy, r.v, name)
+				h.cells[id] = rcCell{..now, keyTy: 1}
+			}
+		}
+		return rvInt(0)
+	}
+	if name == "ergo_set_wait" {
+		return if c.elems.Len() == 0 { pair(0, zeroRV(tab, field(1))) } else { pair(1, dupVal(h, c.elemTy, c.elems[0], name)) }
+	}
+	if name == "ergo_set_stop" {
+		h.cells[id] = rcCell{..c, keyTy: 1}
+		return rvZero()
+	}
+	if name == "ergo_set_len" {
+		return rvInt(0)
+	}
+	if name == "ergo_task_exit" {
+		return if c.elemTy == 0 { pair(0, zeroRV(tab, field(1))) } else { pair(1, dupVal(h, c.valTy, c.elems[0], name)) }
+	}
+	if name == "ergo_task_value" {
+		if c.elemTy != 0 || c.elems.Len() == 0 {
+			fail Defect{Msg: taskValueDefect}
+		}
+		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
+		return c.elems[0]
+	}
+	fail Defect{Msg: "nb2 interp: no task operation " + name}
+}
+
+// runBodyRC calls the closure f (borrowed) on args (owned) inline: a
+// defect is raised.
+func runBodyRC(h mut rcHeap, f rv, args []rv) rcResult fails Defect {
+	let mut vs = []rv{}
+	if f.cell != 0 && checkCellLive(h, f.cell, "task:body") {
+		let fc = h.cells[f.cell]
+		for i, e in fc.elems {
+			vs = vs.Append(dupVal(h, fc.capTys[i], e, "task:body"))
+		}
+	}
+	let r = callRC(h, f.n, vs.Concat(args))
+	if r.kind == RDefect {
+		fail Defect{Msg: r.msg}
+	}
+	r
+}

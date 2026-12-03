@@ -54,7 +54,7 @@ func Get(p Pair, k int) int fails Mid | Wide {
 }
 
 func show(w Wide) int {
-	w.N * 11 + w.S.Len()
+	w.N*11 + w.S.Len()
 }
 
 func viaStore(k int) int needs Store {
@@ -84,7 +84,7 @@ func viaOther(k int) int needs Other {
 func both(argc int) int needs Store | Other {
 	let mut acc = 0
 	for k in []int{3, -2, 200, 333, argc} {
-		acc = (acc * 31 + viaStore(k) * 2 + viaOther(k)) % 1000000007
+		acc = (acc*31 + viaStore(k)*2 + viaOther(k)) % 1000000007
 	}
 	acc
 }
@@ -96,5 +96,5 @@ func Main(argc int) int {
 	let b = with context { Store: s, Other: s } { both(argc) }
 	let p = Pair{Base: 4}
 	let c = with context { Store: p, Other: p } { both(argc) }
-	(a * 7 + b * 3 + c) % 1000000007
+	(a*7 + b*3 + c) % 1000000007
 }

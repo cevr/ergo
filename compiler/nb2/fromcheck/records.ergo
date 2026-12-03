@@ -1,3 +1,4 @@
+import slices
 import compiler/check/bind
 import compiler/nb2/mir
 import compiler/syntax
@@ -151,7 +152,7 @@ func recordLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Re
 	}
 	for i, v in vals {
 		if v < 0 {
-			vals[i] = zeroOf(pb, fb, tt.Fields[i].T)
+			vals[i] = try zeroOf(pb, fb, tt.Fields[i].T)
 		}
 	}
 	let d = newLocal(fb, t)
@@ -178,7 +179,7 @@ func arrayLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Ref
 		xs = xs.Append(try exprTo(pb, fb, x, e))
 	}
 	for xs.Len() < n {
-		xs = xs.Append(zeroOf(pb, fb, e))
+		xs = xs.Append(try zeroOf(pb, fb, e))
 	}
 	let d = newLocal(fb, t)
 	emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
@@ -187,7 +188,10 @@ func arrayLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Ref
 
 // zeroOf is a local holding the zero value of t (a field a literal
 // leaves out).
-func zeroOf(pb mut Pb, fb mut Fb, t int) int {
+func zeroOf(pb mut Pb, fb mut Fb, t int) int fails Refused {
+	if zeroHolds(pb.tab, t, []int{}) {
+		return refuse("zero: the zero value of \(pb.tab.Types[t].Name) holds itself (a type that holds itself through records or arrays alone has no value)")
+	}
 	let tt = pb.tab.Types[t]
 	if tt.Kind == mir.KString {
 		return constStr(pb, fb, "")
@@ -195,7 +199,7 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 	if tt.Kind == mir.KRecord || tt.Kind == mir.KTuple {
 		let mut xs = []int{}
 		for f in tt.Fields {
-			xs = xs.Append(zeroOf(pb, fb, f.T))
+			xs = xs.Append(try zeroOf(pb, fb, f.T))
 		}
 		let d = newLocal(fb, t)
 		emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
@@ -204,7 +208,7 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 	if tt.Kind == mir.KSlice {
 		let mut xs = []int{}
 		for _ in 0..arrayLen(pb.tab, t) {
-			xs = xs.Append(zeroOf(pb, fb, tt.Elem))
+			xs = xs.Append(try zeroOf(pb, fb, tt.Elem))
 		}
 		let d = newLocal(fb, t)
 		emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
@@ -214,6 +218,28 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 		return mapZero(fb, t)
 	}
 	constInt(fb, t, 0)
+}
+
+// zeroHolds is whether zeroOf of type t reaches a type it is already
+// making (on stack): through a record's or tuple's fields and an array's
+// elements; a union's zero is a constant and holds nothing.
+func zeroHolds(tab mir.Table, t int, stack []int) bool {
+	if slices.Contains(stack, t) {
+		return true
+	}
+	let tt = tab.Types[t]
+	let inner = stack.Append(t)
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KTuple {
+		for f in tt.Fields {
+			if zeroHolds(tab, f.T, inner) {
+				return true
+			}
+		}
+	}
+	if tt.Kind == mir.KSlice && arrayLen(tab, t) > 0 {
+		return zeroHolds(tab, tt.Elem, inner)
+	}
+	false
 }
 
 // tuple is (a, b, …).

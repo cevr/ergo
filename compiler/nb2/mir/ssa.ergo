@@ -22,12 +22,12 @@ func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo || i.Op == OIfaceC
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OCap || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OCap || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc || op == ORefLoad || op == ORefStore
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
 func readsB(op uint8) bool {
-	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OSetGlobal || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow
+	op == OBin || op == OIndex || op == OAppend || op == OSetIndex || op == OSub || op == OSetGlobal || op == OMapHas || op == OMapGet || op == OMapPut || op == OMapDelete || op == OMapNext || op == OMapKeyAt || op == OMapValAt || op == OSliceRepeat || op == OSliceTakeAt || op == OBytesAppendStr || op == OBytesAppendFrom || op == OSliceGrow || op == ORefStore
 }
 
 // readsC is whether op's C is a local it reads (OSub's C when present).
@@ -301,6 +301,18 @@ func toSSA(funcs []Func, f Func) Func {
 	for i in 0..g.Params {
 		locals = locals.Append(g.Locals[i])
 	}
+	// touched for MIR (POLY, captured frame slots): a pinned local (OLocalRef's
+	// A) is one slot, never a value operand, so it keeps one name.
+	let mut pinned = []int{}
+	for _ in 0..g.Locals.Len() {
+		pinned = pinned.Append(-1)
+	}
+	for x in g.Code {
+		if x.Op == OLocalRef && pinned[x.A] < 0 {
+			pinned[x.A] = locals.Len()
+			locals = locals.Append(g.Locals[x.A])
+		}
+	}
 	// The original locals live into each label, in order: the block's
 	// parameters before renaming.
 	let mut before = [][]int{}
@@ -360,6 +372,9 @@ func toSSA(funcs []Func, f Func) Func {
 		for i < blk.End {
 			let x = g.Code[i]
 			let mut r = renameUses(x, cur)
+			if x.Op == OLocalRef {
+				r.A = pinned[x.A]
+			}
 			let mut a = []int{}
 			let mut e2 = []int{}
 			// The call's mut arguments: new names, live after it on both exits.

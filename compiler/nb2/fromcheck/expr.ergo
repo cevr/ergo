@@ -69,6 +69,9 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	if want == mir.TUnit {
 		return unitLocal(fb)
 	}
+	if ht.Name == wt.Name {
+		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
+	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
 }
 
@@ -272,6 +275,13 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
+			match fb.refs.Get(dense.Index(dc.At)) {
+			case option.Some as e:
+				let d = newLocal(fb, e.Value)
+				emit(fb, ins(mir.ORefLoad, d, l.Value, -1, -1))
+				return d
+			case option.None:
+			}
 			return l.Value
 		case option.None:
 		}
@@ -391,6 +401,13 @@ func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, wa
 		}
 	}
 	let x = try lowerExpr(pb, fb, u.X, t)
+	// A negated float literal is a constant, negated exactly as Go's
+	// constants are: -0.0 is zero, never negative zero.
+	let k = fb.code.Len()
+	if tk == syntax.Sub && syntax.KindOf(fb.p.Tree, u.X) == syntax.KBasicLit && pb.tab.Types[fb.locals[x]].Kind == mir.KFloat && k > 0 && fb.code[k-1].Op == mir.OConst && fb.code[k-1].D == x {
+		fb.code[k-1] = mir.Ins{..fb.code[k-1], F: 0.0 - fb.code[k-1].F}
+		return x
+	}
 	let rt = if t >= 0 { t } else { fb.locals[x] }
 	let op = if tk == syntax.Sub { mir.UNeg } else if tk == syntax.Not { mir.UNot } else if tk == syntax.Xor { mir.UCompl } else if tk == syntax.Add { 0 } else { -1 }
 	if op == 0 {
@@ -498,13 +515,15 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case syntax.Name:
 		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
 		case bind.Declared as dc:
-			match fb.vars.Get(dense.Index(dc.At)) {
+			let t = match fb.vars.Get(dense.Index(dc.At)) {
 			case option.Some as l:
 				pb.owed = pb.owed + 1
 				fb.locals[l.Value]
 			case option.None:
 				-1
 			}
+			// A name in a slot is bound to its ref: its type is the slot's.
+			if t >= 0 && pb.tab.Types[t].Kind == mir.KRef { pb.tab.Types[t].Elem } else { t }
 		case _:
 			-1
 		}
@@ -586,7 +605,43 @@ func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: "btoa"})
 		return d
 	}
+	if t.Kind == mir.KFloat {
+		return try floatText(pb, fb, l, t.Width)
+	}
 	refuse("interpolation: a value of \(t.Name)")
+}
+
+// floatText is the float l as interpolation writes it: the Go route's
+// strconv.FormatFloat(f, 'g', -1, bits), lowered through that call's
+// native.externs row to the std function it names (one algorithm, in
+// Ergo, on every tier). A program that loads no std/strconv is refused by
+// name.
+func floatText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let target = "strconv.FormatFloat"
+	let row = try rowFor(pb, target)
+	if row.Package == "" {
+		return refuse("interpolation: the \(target) row names no std function")
+	}
+	if pb.index.Get(row.Package) == option.None {
+		return refuse("interpolation: a float's text is \(row.Package).\(row.Function) (the \(target) row), and the program loads no \(row.Package): import it")
+	}
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let f64 = mir.Float(&pb.tab, 8)
+	let x = if fb.locals[l] == f64 {
+		l
+	} else {
+		let c = newLocal(fb, f64)
+		emit(fb, ins(mir.OConv, c, l, -1, -1))
+		c
+	}
+	let g = constInt(fb, mir.Int(&pb.tab, 1, false), 103)
+	let prec = constInt(fb, mir.TInt, -1)
+	let bits = constInt(fb, mir.TInt, width*8)
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{x, g, prec, bits}})
+	d
 }
 
 func unescapeSegment(tk uint8, raw string) string {

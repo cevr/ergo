@@ -1,0 +1,267 @@
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Tasks (NB2-TASKS, units/NB2-TASKS/call-abi.md): std/tasks' Set and
+// Transform and std/task's Task on the single-task runtime, where a body
+// runs inline, to completion, where it is started. A Set and a Task are
+// handles; their operations are runtime symbols called with OExt, a
+// status word turned into the function's failure by the small functions
+// below, as the queue's operations are (handles.ergo).
+
+let taskV1 = "github.com/cevr/ergo/runtime/v1."
+
+// isTaskFunc is whether the extern target is a function of std/tasks or
+// std/task the single-task runtime gives (taskFunc).
+func isTaskFunc(target string) bool {
+	target == taskV1+"TasksNewSetPolicy" || target == taskV1+"TasksGo" || target == taskV1+"Go" || target == taskV1+"TaskExit" || target == taskV1+"TaskValue" || target == taskV1+"TasksTransform"
+}
+
+// taskType is the handle type of a Task of value t whose failure row is
+// e: Elem t, Value e.
+func taskType(pb mut Pb, t int, e int) int {
+	let h = mir.Handle(&pb.tab, "prelude.Task", t)
+	mir.Intern(&pb.tab, mir.Type{..pb.tab.Types[h], Value: e, Key: "prelude.Task[" + pb.tab.Types[t].Key + "," + pb.tab.Types[e].Key + "]"})
+}
+
+// failOf is the one failure type of the row argument e, or -1 for none:
+// the runtime carries one failure type (call-abi.md's E).
+func failOf(pb mut Pb, e int) int fails Refused {
+	let es = rowElems(pb, e)
+	if es.Len() > 1 {
+		fail refuse("tasks: a task failing with \(es.Len()) types (the single-task runtime carries one)")
+	}
+	if es.Len() == 0 { -1 } else { es[0] }
+}
+
+// descOf is a local holding the descriptor of t, unit's for -1.
+func descOf(fb mut Fb, t int) int {
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OTypeDesc, d, -1, -1, -1), K: if t < 0 { mir.TUnit } else { t }})
+	d
+}
+
+// taskFunc is the extern function target of std/tasks or std/task (name,
+// in package pkg) taking ps and giving result, failing with failset.
+// Its capability parameters caps (a bundle for each row variable the
+// instance binds, as capArgs passes them) follow ps; a body or f takes
+// them on through unbundled. decl is the extern's declaration.
+func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, target string, ps []int, caps []int, result int, failset []int) mir.Func fails Refused {
+	let mut fb = try newFb(pb, pkg, 0, []int{}, ps.Len()+caps.Len())
+	for p in ps {
+		let _ = newLocal(&fb, p)
+	}
+	let mut capLocals = []int{}
+	for c in caps {
+		capLocals = capLocals.Append(newLocal(&fb, c))
+	}
+	fb.result = result
+	fb.failset = failset
+	let body = if target == taskV1+"TasksGo" { 1 } else if target == taskV1+"Go" { 0 } else if target == taskV1+"TasksTransform" { 2 } else { -1 }
+	if body >= 0 {
+		let b = try unbundled(pb, &fb, decl, body, capLocals)
+		if b != body {
+			emit(&fb, ins(mir.OMove, body, b, -1, -1))
+		}
+	}
+	if target == taskV1+"TasksNewSetPolicy" {
+		let dd = descOf(&fb, try failOf(pb, pb.tab.Types[result].Elem))
+		let kind = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OMove, kind, 0, -1, -1))
+		let h = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{dd, kind}, S: "ergo_set_new"})
+		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
+	} else if target == taskV1+"TasksGo" {
+		let st = newLocal(&fb, mir.TInt)
+		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_go"})
+		let closed = newLabel(&fb)
+		statusIs(&fb, st, 0, closed)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(&fb, closed)
+		failOrDefect(pb, &fb, -1, "tasks.Go")
+	} else if target == taskV1+"Go" {
+		let tt = pb.tab.Types[result]
+		let dt = descOf(&fb, tt.Elem)
+		let de = descOf(&fb, try failOf(pb, tt.Value))
+		let h = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: "ergo_task_go"})
+		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
+	} else if target == taskV1+"TaskExit" {
+		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
+		let (st, e) = statusPair(pb, &fb, ef, "ergo_task_exit", []int{0})
+		let failed = newLabel(&fb)
+		statusIs(&fb, st, 0, failed)
+		emit(&fb, ins(mir.ORet, -1, constInt(&fb, mir.TInt, 0), -1, -1))
+		label(&fb, failed)
+		failOrDefect(pb, &fb, e, "task exit")
+	} else if target == taskV1+"TaskValue" {
+		let v = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{0}, S: "ergo_task_value"})
+		emit(&fb, ins(mir.ORet, -1, v, -1, -1))
+	} else {
+		let ef = if failset.Len() > 1 { try failOf(pb, rowArg(pb, failset)) } else if failset.Len() == 1 { failset[0] } else { -1 }
+		let da = descOf(&fb, pb.tab.Types[ps[0]].Elem)
+		let db = descOf(&fb, pb.tab.Types[result].Elem)
+		let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, result, if ef < 0 { mir.TUnit } else { ef }})
+		let r = newLocal(&fb, tt)
+		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{da, db, 0, 1, 2}, S: "ergo_tasks_transform"})
+		let st = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OField, st, r, 0, -1))
+		let failed = newLabel(&fb)
+		statusIs(&fb, st, 0, failed)
+		let s = newLocal(&fb, result)
+		emit(&fb, ins(mir.OField, s, r, 1, -1))
+		emit(&fb, ins(mir.ORet, -1, s, -1, -1))
+		label(&fb, failed)
+		let e = if ef < 0 { -1 } else { newLocal(&fb, ef) }
+		if e >= 0 {
+			emit(&fb, ins(mir.OField, e, r, 2, -1))
+		}
+		failOrDefect(pb, &fb, e, "tasks.Transform")
+	}
+	let mut muts = []bool{}
+	for _ in 0..ps.Len()+caps.Len() {
+		muts = muts.Append(false)
+	}
+	mir.Func{Name: name, Params: ps.Len() + caps.Len(), Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+}
+
+// unbundled is the closure local c as one the runtime calls with its own
+// parameters only: a closure, of c's type, over c and the capability
+// locals caps, that calls c with its arguments and caps (the runtime
+// passes a body no capabilities). c itself when caps is empty.
+func unbundled(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], c int, caps []int) int fails Refused {
+	if caps.Len() == 0 {
+		return c
+	}
+	let ct = pb.tab.Types[fb.locals[c]]
+	let mut key = "nb2.task.unbundled[" + ct.Key
+	for l in caps {
+		key = key + "," + pb.tab.Types[fb.locals[l]].Key
+	}
+	key = key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + caps.Len() + ct.Params.Len()
+		let mut af = try newFb(pb, fb.pkg, 0, []int{}, np)
+		let f = newLocal(&af, fb.locals[c])
+		let mut cs = []int{}
+		for l in caps {
+			cs = cs.Append(newLocal(&af, fb.locals[l]))
+		}
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let d = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, decl, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: np, Locals: af.locals, Result: ct.Elem, Fails: ct.Variants, Code: af.code, Labels: af.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, fb.locals[c])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{c}.Concat(caps)})
+	a
+}
+
+// statusPair calls the runtime symbol sym on xs, which gives the pair
+// (status, failure of type ef; unit for -1): the status local and the
+// failure's (-1 for none).
+func statusPair(pb mut Pb, fb mut Fb, ef int, sym string, xs []int) (int, int) {
+	let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, if ef < 0 { mir.TUnit } else { ef }})
+	let r = newLocal(fb, tt)
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: sym})
+	let st = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, st, r, 0, -1))
+	if ef < 0 {
+		return (st, -1)
+	}
+	let e = newLocal(fb, ef)
+	emit(fb, ins(mir.OField, e, r, 1, -1))
+	(st, e)
+}
+
+// failOrDefect fails with the function's first failure: the value e, or
+// a zero record when e is -1 (tasks.Closed holds no fields); a function
+// with no failure has a status the runtime never gives, a defect.
+func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
+	if fb.failset.Len() == 0 {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(what) gave a failure its row does not hold"), -1, -1))
+		return
+	}
+	if e < 0 {
+		failWith(fb, fb.failset[0], 0)
+		return
+	}
+	emit(fb, ins(mir.OFail, -1, e, 0, -1))
+}
+
+// taskMethod is x.name() on a Set or Task handle h of type rt.
+func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
+	let ht = pb.tab.Types[rt]
+	if syntax.Len(ce.Args) != 0 {
+		fail refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
+	}
+	let set = strings.HasPrefix(ht.Name, "taskset:")
+	if set && name == "Len" {
+		let d = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_set_len"})
+		return d
+	}
+	if name == "Stop" || name == "Close" {
+		// A Task's body ended at Go, so stopping it changes nothing.
+		if set {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop"})
+		}
+		return unitLocal(fb)
+	}
+	if name != "Wait" {
+		fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
+	}
+	let ef = try failOf(pb, if set { ht.Elem } else { ht.Value })
+	let result = if set { mir.TUnit } else { ht.Elem }
+	let failset = if ef < 0 { []int{} } else { []int{ef} }
+	let key = "nb2.task.Wait[" + ht.Key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut wf = try newFb(pb, fb.pkg, 0, []int{}, 1)
+		let _ = newLocal(&wf, rt)
+		wf.result = result
+		wf.failset = failset
+		let (st, e) = statusPair(pb, &wf, ef, if set { "ergo_set_wait" } else { "ergo_task_exit" }, []int{0})
+		let failed = newLabel(&wf)
+		statusIs(&wf, st, 0, failed)
+		if set {
+			emit(&wf, ins(mir.ORet, -1, -1, -1, -1))
+		} else {
+			let v = newLocal(&wf, result)
+			emit(&wf, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{0}, S: "ergo_task_value"})
+			emit(&wf, ins(mir.ORet, -1, v, -1, -1))
+		}
+		label(&wf, failed)
+		failOrDefect(pb, &wf, e, ht.Name+".Wait")
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 1, Locals: wf.locals, Result: result, Fails: failset, Code: wf.code, Labels: wf.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, result)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}}, failset, fb.backs.Len())
+	d
+}

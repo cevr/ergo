@@ -97,7 +97,7 @@ func grantAt(src string, at int) string {
 	if at > 0 && identByte(src[at-1]) {
 		return ""
 	}
-	let rest = src[at+"fstest.".Len():src.Len()]
+	let rest = src[at+"fstest.".Len() : src.Len()]
 	for g in movedGrants() {
 		if strings.HasPrefix(rest, g) && (rest.Len() == g.Len() || !identByte(rest[g.Len()])) {
 			return g

@@ -309,7 +309,9 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 law QueuesAreFirstInFirstOut(a int, b int, c int) {
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut m = New(p, 1000)
-	let op = func(mm mut Machine, name string, args []V) V { queueExtern(mm, name, args) catch { case Defect: IntV(-99) } }
+	let op = func(mm mut Machine, name string, args []V) V {
+		queueExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
 	let q = op(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(2)})
 	let in1 = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
 	let in2 = op(&m, "ergo_queue_offer", []V{q, IntV(b)}).N
@@ -326,7 +328,7 @@ law QueuesAreFirstInFirstOut(a int, b int, c int) {
 	in1 == 0 && in2 == 0 && full == 2 && parks == -99 && slid.Xs[0].N == 1 && slid.Xs[1].N == a && n == 2 && closed == 1 && p1.Xs[0].N == 0 && p1.Xs[1].N == b && p2.Xs[1].N == c && p3.Xs[0].N == 1 && polled.Xs[0].N == 1
 }
 
-// A secret (config.Redacted, a handle named "config.Redacted") is a Ref's
+// A secret (a handle of the t row kind secret, named "secret:…") is a cell's
 // cell nothing writes after NewRedacted: ergo_redacted_new(desc, v) h and
 // ergo_redacted_reveal(h) T. That no text form shows it is the checker's
 // (S108) and the descriptor's REDACTED flag (DESC), not the cell's.
@@ -355,7 +357,7 @@ law RedactedRevealsTheValue(v int) {
 // Update function poisons the cell, so a later Get raises.
 law HandleCopiesShareTheCell(a int, b int) {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
 	let ins = func(op uint8, d int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
 	// p.inc(v int) int { v + 1 }; p.boom(v int) int { 1 / 0 };
 	// p.pair(v int) (int, int) { (v, v * 2) }

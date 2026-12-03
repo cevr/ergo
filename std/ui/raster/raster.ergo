@@ -13,13 +13,13 @@ import ui/scene
 // row, W pixels wide and H high, with the clip stack a paint keeps, so a
 // frame painted again allocates nothing.
 type Frame {
-	W int,
-	H int,
+	W   int,
+	H   int,
 	Pix []byte,
-	cx []float32,
-	cy []float32,
-	cw []float32,
-	ch []float32,
+	cx  []float32,
+	cy  []float32,
+	cw  []float32,
+	ch  []float32,
 }
 
 // NewFrame is a w by h frame, every pixel transparent.
@@ -244,10 +244,10 @@ func to8(v float32) byte {
 
 // premul is c, 0xRRGGBBAA, premultiplied, each part 0 to 1.
 func premul(c uint32) (float32, float32, float32, float32) {
-	let a = float32((c >> uint32(0)) & uint32(255)) / 255
-	let r = float32((c >> uint32(24)) & uint32(255)) / 255
-	let g = float32((c >> uint32(16)) & uint32(255)) / 255
-	let b = float32((c >> uint32(8)) & uint32(255)) / 255
+	let a = float32((c>>uint32(0))&uint32(255)) / 255
+	let r = float32((c>>uint32(24))&uint32(255)) / 255
+	let g = float32((c>>uint32(16))&uint32(255)) / 255
+	let b = float32((c>>uint32(8))&uint32(255)) / 255
 	(r * a, g * a, b * a, a)
 }
 

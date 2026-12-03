@@ -22,6 +22,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	declared := map[string]bool{}
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
+	// An extern go type is declared too, and so is each of its operations
+	// (TYPE.Op): a t row names the type, a handle's c row an operation.
+	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type \w+(?:\[[^\]]*\])? \{([^}]*)`)
+	opRe := regexp.MustCompile(`(?m)^\t([A-Z]\w*)\(`)
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ergo") {
 			return err
@@ -32,6 +36,12 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		}
 		for _, m := range externRe.FindAllStringSubmatch(string(b), -1) {
 			declared[m[1]] = true
+		}
+		for _, m := range typeRe.FindAllStringSubmatch(string(b), -1) {
+			declared[m[1]] = true
+			for _, op := range opRe.FindAllStringSubmatch(m[2], -1) {
+				declared[m[1]+"."+op[1]] = true
+			}
 		}
 		pkgText[filepath.Dir(path)] += string(b)
 		return nil
@@ -57,6 +67,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 			t.Errorf("native.externs:%d: std declares no extern go %s", r.line, ext)
 		}
 		switch {
+		case len(f) == 2 && f[0] == "t":
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true}[f[1]] {
+				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
+			}
 		case len(f) == 4 && f[0] == "c":
 			if !strings.HasPrefix(f[1], "ergo_") {
 				t.Errorf("native.externs:%d: c symbol %q does not start ergo_", r.line, f[1])
@@ -128,7 +142,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 
 // nativeCFiles are compiler/nativert's files whose symbols a c row names:
 // std's primitives and the host's.
-var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c"}
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_ref.c", "ergo_queue.c"}
 
 // goTestExists reports whether a _test.go file of dir declares the Go test
 // name.
