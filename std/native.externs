@@ -25,6 +25,7 @@ github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv	unquote
 strconv.Quote	strconv	quote
 strconv.QuoteRune	strconv	quoteRune
 strconv.FormatFloat	strconv	formatFloatGo
+github.com/cevr/ergo/runtime/v1.FSMapFile	fs	mapFileHost
 github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv	ParseFloat
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
 unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
@@ -207,6 +208,7 @@ github.com/cevr/ergo/runtime/v1.OpenQueue	t	openqueue
 github.com/cevr/ergo/runtime/v1.Exit	t	exit
 github.com/cevr/ergo/runtime/v1.Set	t	taskset
 github.com/cevr/ergo/runtime/v1.Timeline	t	timeline
+github.com/cevr/ergo/runtime/v1.Mapped	t	mapped
 github.com/cevr/ergo/runtime/v1.NewRef	c	ergo_ref_new	desc,T	h
 github.com/cevr/ergo/runtime/v1.RefModify	c	ergo_ref_modify	h,func	R
 github.com/cevr/ergo/runtime/v1.Ref.Get	c	ergo_ref_get	h	T
@@ -232,3 +234,9 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Len	c	ergo_queue_len	h	int
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	c	ergo_queue_cap	h	int
 github.com/cevr/ergo/runtime/v1.NewTimeline	c	ergo_timeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.Timeline.Read	c	ergo_timeline_read	h	Reading
+github.com/cevr/ergo/runtime/v1.FSMapText	c	ergo_mapped_new	string	h
+github.com/cevr/ergo/runtime/v1.Mapped.Text	c	ergo_mapped_text	h	string
+github.com/cevr/ergo/runtime/v1.Mapped.Size	c	ergo_mapped_size	h	int
+github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	c	ergo_mapped_physical_path	h	string
+github.com/cevr/ergo/runtime/v1.Mapped.Close	c	ergo_mapped_close	h	
+github.com/cevr/ergo/runtime/v1.FSClone	c	ergo_mapped_clone	string	string

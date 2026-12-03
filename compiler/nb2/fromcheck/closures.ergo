@@ -362,6 +362,7 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 	let tr = fb.p.Tree
 	let mut g = guard{lits: []dense.ID[syntax.Node]{}, up: Map[int, dense.ID[syntax.Node]]{}, trail: Map[int, dense.ID[syntax.Node]]{}, frames: Map[int, int]{}, uses: Map[int, []dense.ID[syntax.Node]]{}, muts: Map[int, bool]{}}
 	let mut loops = []dense.ID[syntax.Node]{}
+	let mut bodies = []dense.ID[syntax.Node]{}
 	let mut wkeys = []int{}
 	let mut wends = []int{}
 	let mut wstarts = []int{}
@@ -377,8 +378,14 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 			g.lits = g.lits.Append(x)
 		case syntax.ForStmt:
 			loops = loops.Append(x)
-		case syntax.RangeStmt:
+		case syntax.RangeStmt as rs:
 			loops = loops.Append(x)
+			// A range over a func runs its body as a closure that stays
+			// (rangefunc.ergo).
+			if rangesOverFunc(pb, fb, rs) {
+				g.lits = g.lits.Append(rs.Body)
+				bodies = bodies.Append(rs.Body)
+			}
 		case syntax.VarDecl as vd:
 			noteLet(fb, &g, vd)
 		case syntax.Name:
@@ -427,6 +434,9 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 		if litStays(fb, g, l) {
 			fb.stays = fb.stays.Put(pnodeIx(fb, l), true)
 		}
+	}
+	for b in bodies {
+		fb.stays = fb.stays.Put(pnodeIx(fb, b), true)
 	}
 	for l in g.lits {
 		let ls = syntax.NodePos(fb.p, l)

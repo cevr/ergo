@@ -529,6 +529,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_timeline_") {
 		return try timelineExtern(m, name, args)
 	}
+	if strings.HasPrefix(name, "ergo_mapped_") {
+		return try mappedExtern(m, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)
 	}

@@ -1,0 +1,126 @@
+// Range over a func (collections.Seq): the body writes enclosing locals,
+// continues, breaks, returns from the enclosing function and fails out
+// of it; collections.Collect and Fold range over their parameter; a range
+// over a func nests in another (wf10 NB2-FRONT-CORE r6; refused "range:
+// over a func").
+import collections
+
+type Odd { n int }
+
+// upTen yields 0, 2, ..., 8, and stops when yield returns false.
+func upTen(yield func(v int) bool) {
+	let mut i = 0
+	for i < 10 {
+		if !yield(i) {
+			return
+		}
+		i = i + 2
+	}
+}
+
+// upSix yields 0, 2, 4.
+func upSix(yield func(v int) bool) {
+	let mut i = 0
+	for i < 6 {
+		if !yield(i) {
+			return
+		}
+		i = i + 2
+	}
+}
+
+// bad yields 2, 4, 5, 6.
+func bad(yield func(v int) bool) {
+	for v in []int{2, 4, 5, 6} {
+		if !yield(v) {
+			return
+		}
+	}
+}
+
+// good yields 2, 4, 6.
+func good(yield func(v int) bool) {
+	for v in []int{2, 4, 6} {
+		if !yield(v) {
+			return
+		}
+	}
+}
+
+func sum(s collections.Seq[int]) int {
+	let mut acc = 0
+	for v in s {
+		acc = acc + v
+	}
+	acc
+}
+
+func firstOver(s collections.Seq[int], k int) int {
+	for v in s {
+		if v > k {
+			return v
+		}
+	}
+	-1
+}
+
+func upTo(s collections.Seq[int], k int) int {
+	let mut n = 0
+	for v in s {
+		if v == 2 {
+			continue
+		}
+		if v >= k {
+			break
+		}
+		n = n + v
+	}
+	n
+}
+
+func even(v int) int fails Odd {
+	if v%2 == 1 {
+		fail Odd{n: v}
+	}
+	v
+}
+
+func evenSum(s collections.Seq[int]) int fails Odd {
+	let mut n = 0
+	for v in s {
+		n = n + try even(v)
+	}
+	n
+}
+
+func pairs(a collections.Seq[int], b collections.Seq[int]) int {
+	let mut n = 0
+	for x in a {
+		for y in b {
+			if y > x {
+				break
+			}
+			n = n + 1
+		}
+	}
+	n
+}
+
+func add(acc int, x int) int { acc + x }
+
+func Main(argc int) int {
+	let s = collections.Seq[int](upTen)
+	let _ = argc
+	let e1 = evenSum(collections.Seq[int](bad)) catch {
+	case Odd as o:
+		1000 * o.n
+	}
+	let e2 = evenSum(collections.Seq[int](good)) catch {
+	case Odd as o:
+		1000 * o.n
+	}
+	let got = collections.Collect(s)
+	let folded = s.Fold(0, add)
+	let n = sum(s) + firstOver(s, 5) + upTo(s, 7) + e1 + e2 + got.Len()*100000 + folded*1000000 + pairs(s, collections.Seq[int](upSix))
+	n
+}
