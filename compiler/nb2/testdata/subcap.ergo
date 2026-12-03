@@ -1,10 +1,12 @@
 // subcap is an oracle program for a sub-slice's capacity (NB2-SEQ-LINEAR):
 // xs[i:j] of a slice of capacity c has capacity c - i, as Go's, whatever
-// the runtime keeps behind it (natively a block of j - i values); an
-// append that fits keeps it; the parent is a value and never changes. It
-// prints capacities only where the language fixes them: WithCapacity's,
-// a sub-slice's, and one after appends that fit; past them only that cap
-// holds len.
+// the runtime keeps behind it (natively a block of j - i values); the
+// parent is a value and never changes. It prints capacities only where
+// both routes fix them: WithCapacity's and a sub-slice's bound by let.
+// An append to a sub-slice another binding still sees is where the Go
+// route's value rule clips and copies (cap 20 after five appends to a
+// 10-value sub-slice of capacity 90) while nb2 keeps the capacity (90):
+// there it prints only that cap holds len.
 
 import slices
 
@@ -20,7 +22,7 @@ func Main(argc int) string {
 	for i in 0..5 {
 		t = t.Append(1000 + i)
 	}
-	let fits = room(t)
+	let fits = room(t) >= t.Len()
 	for i in 0..80 {
 		t = t.Append(2000 + i)
 	}

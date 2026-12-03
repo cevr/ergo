@@ -19,6 +19,7 @@ cloincl=compiler/nb2/testdata/cloincl.ergo
 concatlinear=compiler/nb2/testdata/concatlinear.ergo
 subcap=compiler/nb2/testdata/subcap.ergo
 subcapgrow=compiler/nb2/testdata/subcapgrow.ergo
+subgrow=compiler/nb2/testdata/subgrow.ergo
 capedge=compiler/nb2/testdata/capedge.ergo
 closures=compiler/nb2/emit/testdata/closures.ergo
 cstrmember=compiler/nb2/testdata/cstrmember.ergo

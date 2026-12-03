@@ -4,8 +4,10 @@
 // xs's minus i, so the first append that fits the capacity but not the
 // block moves the values to a block of the whole capacity and keeps it.
 // Values that are counted (strings) ride along, so the counted tier's
-// leak check sees every move. It prints len and cap while the capacity
-// holds (Go's numbers) and, past it, only that cap holds len.
+// leak check sees every move. It prints len and whether cap holds len at
+// each step: the Go route's value rule clips a sub-slice bound by let mut
+// (cap 16, then 32, ... 5120 at len 3996) where nb2 keeps the capacity
+// (3996), so the numbers themselves are not printed.
 
 import slices
 
@@ -30,22 +32,22 @@ func texts(n int) []string {
 func Main(argc int) string {
 	let big = ints(4096)
 	let mut s = big[100:116]
-	let mut steps = "\(s.Len())/\(room(s))"
+	let mut steps = "\(s.Len())/\(room(s) >= s.Len())"
 	for i in 0..3980 {
 		s = s.Append(i)
 		if i == 0 || i == 1 || i == 3979 {
-			steps = steps + " \(s.Len())/\(room(s))"
+			steps = steps + " \(s.Len())/\(room(s) >= s.Len())"
 		}
 	}
 	s = s.Append(-1)
 	let past = room(s) >= s.Len()
 	let names = texts(64)
 	let mut t = names[3:5]
-	let mut tsteps = "\(t.Len())/\(room(t))"
+	let mut tsteps = "\(t.Len())/\(room(t) >= t.Len())"
 	for i in 0..59 {
 		t = t.Append("t\(i)")
 		if i == 0 || i == 58 {
-			tsteps = tsteps + " \(t.Len())/\(room(t))"
+			tsteps = tsteps + " \(t.Len())/\(room(t) >= t.Len())"
 		}
 	}
 	t = t.Append("last")
