@@ -1,0 +1,1 @@
+taskheap the counted interpreter's Transform model reports "overwrite live local" for a literal with a counted result (calls: units/NB2-EMIT-CORE/found-task-rc-interp.md); native and rc native agree with 0 leaks
