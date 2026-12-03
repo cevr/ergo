@@ -10,12 +10,14 @@ import strings
 // inside it, before it in a loop around both (the local declared outside
 // the loop), the same with the local declared in the loop (a copy serves:
 // new each iteration), and after it through a mut argument and a mut
-// receiver; then a captured mut parameter.
-let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n\nfunc viaParam(x mut int) int {\n\tlet f = func() int { *x }\n\t*x = 3\n\tf()\n}\n"
+// receiver; then a captured mut parameter; then a local frame that
+// leaves its function, capturing a slot's local (it takes a copy).
+let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n\nfunc viaParam(x mut int) int {\n\tlet f = func() int { *x }\n\t*x = 3\n\tf()\n}\n\nfunc leaves(a int) func() int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tw = w + 1\n\tlet g = func() int { w }\n\tlet _ = f()\n\tg\n}\n"
 
 // WritesAfterCaptureShareASlot lowers each function of captureSrc: a
 // let mut whose write can follow a staying capture gets a slot
-// (mir.OLocalRef), shared by its ref; the mut parameter is refused by
+// (mir.OLocalRef), shared by its ref with a literal that stays, never
+// with one that leaves; the mut parameter is refused by
 // name; the rest keep copies (found-closure.md). A literal that escapes
 // and is written after its capture is the checker's error (S108).
 test WritesAfterCaptureShareASlot {
@@ -73,7 +75,17 @@ test WritesAfterCaptureShareASlot {
 					break
 				}
 			}
+			for x in mf.Code {
+				if x.Op != mir.OClosure {
+					continue
+				}
+				for c in x.Xs {
+					if pb.tab.Types[mf.Locals[c]].Kind == mir.KRef {
+						got = got.Append(name + " shares")
+					}
+				}
+			}
 		}
-		assert strings.Join(got, "; ") == "afterOut slot; inside slot; loop slot; mutArg slot; mutRecv slot; viaParam captured local x is written after its capture, and only a let mut name has a slot to share"
+		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam captured local x is written after its capture, and only a let mut name has a slot to share; leaves slot; leaves shares"
 	}
 }

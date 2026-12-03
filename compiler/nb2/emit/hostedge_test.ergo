@@ -1,0 +1,64 @@
+import compiler/nb2/mir
+import os
+import strings
+
+// hostEdges calls the host-write rows (ergo_fs_*) at paths the kernel
+// cannot take, each errno two decimal digits of the result, in order:
+// WriteFile, Mkdir, Remove and Rename (from) of a 5,000-byte path
+// (ENAMETOOLONG, 36, before the call), WriteFile of a 4,090-byte path whose
+// first folder is missing (its sibling's name passes PATH_MAX: 36, as Go's
+// open of it), then Mkdir, Remove and Rename (to) of a path holding a NUL
+// (EINVAL, 22). Every path is under /nonexistent, so nothing is made.
+func hostEdges() mir.Program {
+	let long = "/nonexistent/loop-probe-x/" + strings.Repeat("a", 5000)
+	let mut near = "/nonexistent/loop-probe-x"
+	for near.Len()+201 <= 4090 {
+		near = near + "/" + strings.Repeat("b", 200)
+	}
+	near = near + "/" + strings.Repeat("c", 4090-near.Len()-1)
+	let strs = []string{long, near, "/nonexistent/loop-probe-x/a\x00b", "/nonexistent/loop-probe-x/y", "t"}
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let mut s = []int{}
+	for i in 0..strs.Len() {
+		let d = tLoc(&a, mir.TString)
+		tPut(&a, mkIns(mir.OStr, d, i, -1, -1))
+		s = s.Append(d)
+	}
+	let perm = tK(&a, 448)
+	let how = tK(&a, 0)
+	let calls = [](string, []int){
+		("ergo_fs_write_file", []int{s[0], s[4], perm, how}),
+		("ergo_fs_mkdir", []int{s[0], perm}),
+		("ergo_fs_remove", []int{s[0]}),
+		("ergo_fs_rename", []int{s[0], s[3]}),
+		("ergo_fs_write_file", []int{s[1], s[4], perm, how}),
+		("ergo_fs_mkdir", []int{s[2], perm}),
+		("ergo_fs_remove", []int{s[2]}),
+		("ergo_fs_rename", []int{s[3], s[2]}),
+	}
+	let hundred = tK(&a, 100)
+	let mut acc = tK(&a, 0)
+	for c in calls {
+		let (row, xs) = c
+		let e = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(e, xs, row))
+		acc = tBin(&a, tBin(&a, acc, hundred, mir.BMul), e, mir.BAdd)
+	}
+	tPut(&a, mkIns(mir.ORet, -1, acc, -1, -1))
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// HostWritesRefuseOverlongPaths runs hostEdges natively: each row gives
+// Go's errno (internal/selfhostcheck's write script has no path past
+// PATH_MAX and NUL only in WriteFile's).
+test HostWritesRefuseOverlongPaths {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRt("hostedges", hostEdges(), rt)
+		assert nativeObs(st, out, err, false) == "int:3636363636222222"
+	}
+}
