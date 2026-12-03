@@ -540,3 +540,35 @@ func awaitProcessGroupEnd(pgid int) {
 		time.Sleep(childGroupPoll)
 	}
 }
+
+func processWrapperExit(code int, line string) {
+	// One write, as fmt.Fprintln made; no fmt, which this init would link
+	// into every Ergo binary.
+	_, _ = os.Stderr.WriteString(line + "\n")
+	os.Exit(code)
+}
+
+func processWrapperExec(target string) {
+	// ProcessStart resolves the target against the child's PATH
+	// (processLookPath) before it sets processTargetEnv, so a target it sends
+	// holds a slash and execs as given. A bare name, which only another
+	// caller sends, is looked up by the same function against the same PATH:
+	// the child's, which is this process's own.
+	resolved := target
+	if !strings.Contains(target, "/") {
+		var err error
+		resolved, err = processLookPath(target, os.Getenv("PATH"), "")
+		if err != nil {
+			processWrapperExit(127, "ergo process wrapper: "+err.Error())
+		}
+	}
+	argv := append([]string{target}, os.Args[1:]...)
+	envSlice, err := buildChildEnv(OSEnviron(), "", 0)
+	if err != nil {
+		processWrapperExit(126, "ergo process wrapper: "+err.Error())
+	}
+	if err := syscall.Exec(resolved, argv, envSlice); err != nil {
+		processWrapperExit(127, "ergo process wrapper: exec "+resolved+": "+err.Error())
+	}
+	os.Exit(127)
+}

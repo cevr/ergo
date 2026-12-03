@@ -4,7 +4,7 @@ package v1
 
 import (
 	"bufio"
-	"fmt"
+	"errors"
 	"os"
 	"strings"
 
@@ -62,7 +62,7 @@ func decodeWireEnvelope(text string) (procWireEnvelope, error) {
 		return procWireEnvelope{}, err
 	}
 	if !c.BeginObject() {
-		return procWireEnvelope{}, fmt.Errorf("expected object")
+		return procWireEnvelope{}, errors.New("expected object")
 	}
 	var env procWireEnvelope
 	for c.More() {
@@ -79,7 +79,7 @@ func decodeWireEnvelope(text string) (procWireEnvelope, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireEnvelope{}, fmt.Errorf("invalid field in envelope")
+			return procWireEnvelope{}, errors.New("invalid field in envelope")
 		}
 	}
 	c.End()
@@ -91,7 +91,7 @@ func decodeWireEnvelope(text string) (procWireEnvelope, error) {
 
 func decodeWireLimits(c *Cursor) (procWireLimits, error) {
 	if !c.BeginObject() {
-		return procWireLimits{}, fmt.Errorf("expected limits object")
+		return procWireLimits{}, errors.New("expected limits object")
 	}
 	var out procWireLimits
 	for c.More() {
@@ -106,7 +106,7 @@ func decodeWireLimits(c *Cursor) (procWireLimits, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireLimits{}, fmt.Errorf("invalid limits field")
+			return procWireLimits{}, errors.New("invalid limits field")
 		}
 	}
 	c.End()
@@ -115,7 +115,7 @@ func decodeWireLimits(c *Cursor) (procWireLimits, error) {
 
 func decodeWireEnd(c *Cursor) (procWireEnd, error) {
 	if !c.BeginObject() {
-		return procWireEnd{}, fmt.Errorf("expected end object")
+		return procWireEnd{}, errors.New("expected end object")
 	}
 	var out procWireEnd
 	for c.More() {
@@ -132,7 +132,7 @@ func decodeWireEnd(c *Cursor) (procWireEnd, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireEnd{}, fmt.Errorf("invalid end field")
+			return procWireEnd{}, errors.New("invalid end field")
 		}
 	}
 	c.End()
@@ -141,7 +141,7 @@ func decodeWireEnd(c *Cursor) (procWireEnd, error) {
 
 func decodeWireScript(c *Cursor) (procWireScript, error) {
 	if !c.BeginObject() {
-		return procWireScript{}, fmt.Errorf("expected script object")
+		return procWireScript{}, errors.New("expected script object")
 	}
 	var out procWireScript
 	for c.More() {
@@ -162,7 +162,7 @@ func decodeWireScript(c *Cursor) (procWireScript, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWireScript{}, fmt.Errorf("invalid script field")
+			return procWireScript{}, errors.New("invalid script field")
 		}
 	}
 	c.End()
@@ -175,7 +175,7 @@ func decodeWirePlay(text string) (procWirePlay, error) {
 		return procWirePlay{}, err
 	}
 	if !c.BeginObject() {
-		return procWirePlay{}, fmt.Errorf("expected play object")
+		return procWirePlay{}, errors.New("expected play object")
 	}
 	var out procWirePlay
 	for c.More() {
@@ -198,7 +198,7 @@ func decodeWirePlay(text string) (procWirePlay, error) {
 			c.Skip()
 		}
 		if c.Wrong() {
-			return procWirePlay{}, fmt.Errorf("invalid play field")
+			return procWirePlay{}, errors.New("invalid play field")
 		}
 	}
 	c.End()

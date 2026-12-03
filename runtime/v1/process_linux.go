@@ -3,11 +3,9 @@
 package v1
 
 import (
-	"fmt"
+	"errors"
 	"os"
-	"os/exec"
 	"strconv"
-	"strings"
 	"syscall"
 )
 
@@ -25,47 +23,24 @@ func init() {
 		_ = os.Unsetenv(processTargetEnv)
 		_ = os.Unsetenv(processBytesEnv)
 		if target == "" {
-			fmt.Fprintln(os.Stderr, "ergo process wrapper: missing target binary")
-			os.Exit(127)
+			processWrapperExit(127, "ergo process wrapper: missing target binary")
 		}
 		if rawBytes != "" {
 			limitBytes, err := strconv.ParseInt(rawBytes, 10, 64)
 			if err != nil || limitBytes <= 0 {
-				fmt.Fprintf(os.Stderr, "ergo process wrapper: invalid memory limit %q\n", rawBytes)
-				os.Exit(126)
+				processWrapperExit(126, "ergo process wrapper: invalid memory limit "+strconv.Quote(rawBytes))
 			}
 			if err := applyProcessBytesLimit(limitBytes); err != nil {
-				fmt.Fprintf(os.Stderr, "ergo process wrapper: %v\n", err)
-				os.Exit(126)
+				processWrapperExit(126, "ergo process wrapper: "+err.Error())
 			}
 		}
-		resolved := target
-		if !strings.Contains(target, "/") {
-			var err error
-			resolved, err = exec.LookPath(target)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "ergo process wrapper: %v\n", err)
-				os.Exit(127)
-			}
-		}
-		argv := append([]string{target}, os.Args[1:]...)
-		envSlice, err := buildChildEnv(OSEnviron(), "", 0)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ergo process wrapper: %v\n", err)
-			os.Exit(126)
-		}
-		if err := syscall.Exec(resolved, argv, envSlice); err != nil {
-			fmt.Fprintf(os.Stderr, "ergo process wrapper: exec %s: %v\n", resolved, err)
-			os.Exit(127)
-		}
-		os.Exit(127)
+		processWrapperExec(target)
 	}
 	if rawBytes := os.Getenv(processBytesEnv); rawBytes != "" {
 		_ = os.Unsetenv(processBytesEnv)
 		if limitBytes, err := strconv.ParseInt(rawBytes, 10, 64); err == nil && limitBytes > 0 {
 			if err := applyProcessBytesLimit(limitBytes); err != nil {
-				fmt.Fprintf(os.Stderr, "ergo process limit: %v\n", err)
-				os.Exit(126)
+				processWrapperExit(126, "ergo process limit: "+err.Error())
 			}
 		}
 	}
@@ -78,14 +53,14 @@ func init() {
 func applyProcessBytesLimit(limitBytes int64) error {
 	var cur syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_DATA, &cur); err != nil {
-		return fmt.Errorf("getrlimit(RLIMIT_DATA): %w", err)
+		return processLimitError{op: "getrlimit(RLIMIT_DATA)", err: err}
 	}
 	want := uint64(limitBytes)
 	if cur.Max != ^uint64(0) && want > cur.Max {
 		want = cur.Max
 	}
 	if err := syscall.Setrlimit(syscall.RLIMIT_DATA, &syscall.Rlimit{Cur: want, Max: want}); err != nil {
-		return fmt.Errorf("setrlimit(RLIMIT_DATA, %d): %w", want, err)
+		return processLimitError{op: "setrlimit(RLIMIT_DATA, " + strconv.FormatUint(want, 10) + ")", err: err}
 	}
 	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0o644)
 	return nil
@@ -113,5 +88,14 @@ func processWrapperExecutable() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("cannot locate current executable")
+	return "", errors.New("cannot locate current executable")
 }
+
+type processLimitError struct {
+	op  string
+	err error
+}
+
+func (e processLimitError) Error() string { return e.op + ": " + e.err.Error() }
+
+func (e processLimitError) Unwrap() error { return e.err }
