@@ -3079,12 +3079,8 @@ law MapOpsPreserveOrderAndValueSemantics() {
 	let mut t = mir.NewTable()
 	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
 	let f = mir.Func{
-		Name:   "maplaw",
-		Params: 0,
-		Locals: []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("maplaw", 0, []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 10, F: 0.0, Xs: []int{}, S: ""},
@@ -3107,13 +3103,6 @@ law MapOpsPreserveOrderAndValueSemantics() {
 			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 10, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})
@@ -3129,12 +3118,8 @@ law SeqOpsMatchSemantics() {
 	let bs = mir.SliceOf(&t, u8)
 	let ints = mir.SliceOf(&t, mir.TInt)
 	let f = mir.Func{
-		Name:   "seqlaw",
-		Params: 0,
-		Locals: []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("seqlaw", 0, []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OStringBytes, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
@@ -3153,13 +3138,6 @@ law SeqOpsMatchSemantics() {
 			mir.Ins{Op: mir.OBin, D: 14, A: 13, B: 7, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 			mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1000)
 	let r = Call(&m, 0, []V{})

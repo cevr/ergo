@@ -330,12 +330,8 @@ func RunNativeRCWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, site
 func makeSometimesTestProg(threshold int) mir.Program {
 	let tab = mir.NewTable()
 	let lawFn = mir.Func{
-		Name:   "test.Some",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TBool, mir.TBool},
-		Result: mir.TBool,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("test.Some", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TBool, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 0},
 			mir.Ins{..wbIns(mir.OConst, 2, -1, -1, -1), K: 0},
 			wbIns(mir.OBin, 3, 0, 2, mir.BGt),
@@ -347,13 +343,7 @@ func makeSometimesTestProg(threshold int) mir.Program {
 			mir.Ins{..wbIns(mir.OConst, 7, -1, -1, -1), K: 1},
 			wbIns(mir.ORet, -1, 7, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	mir.Program{Types: tab, Funcs: []mir.Func{lawFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
