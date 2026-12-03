@@ -170,8 +170,10 @@ finish() {
 	echo "end $(stamp) load $(cat /proc/loadavg)" >> "$O/host.txt"
 	echo "steps $t green $g red $(( t - g - vd )) void $vd" > "$O/summary.txt"
 	stamp > "$O/done"
-	# Only the newest checkout stays (the backlog keeps its own).
-	for d in "$V"/src/* "$V"/scratch/*; do [ -d "$d" ] && [ "${d##*/}" != "$NAME" ] && rm -rf "$d"; done
+	# The checkouts of other ended runs go; a run still going (no done file) keeps its own.
+	for d in "$V"/src/* "$V"/scratch/*; do
+		[ -d "$d" ] && [ "${d##*/}" != "$NAME" ] && [ -f "$V/out/${d##*/}/done" ] && rm -rf "$d"
+	done
 	return 0
 }
 
