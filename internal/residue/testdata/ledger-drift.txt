@@ -174,14 +174,6 @@ row	internal/stage0/syntax	format-equation-as-block	from	2fbc028e91
 row	internal/stage0/syntax	format-hashing-dropped	from	2fbc028e91
 row	internal/stage0/syntax	orp-format-one-alt	from	2fbc028e91
 row	internal/stage0/syntax	tskip-format-drops-reason	from	2fbc028e91
-row	internal/stage0front	cs-snap-drops-law	from	9deb1f56b6
-row	internal/stage0front	ladt-skip-reported	from	14edd69847
-row	internal/stage0front	lc-context-runs-uncached	from	58264deac4
-row	internal/stage0front	lc-store-keeps-failure	from	7ff4111586
-row	internal/stage0front	lf2m-ir-module-call-refused	from	12c287a6ad
-row	internal/stage0front	lf6-corpus-kept	from	14edd69847
-row	internal/stage0front	lf6-library-unlicensed	from	14edd69847
-row	internal/stage0front	ws-work-v2-key-ignored	from	913a5fef6a
 row	modules/clientgen	emit-member-dropped	from	03ac3a810c
 row	modules/fleet	fleet-replicate-ack-before-segment-put	killer	-
 row	modules/fleet	fleet-replicate-fold-first-wins	killer	-
