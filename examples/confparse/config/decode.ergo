@@ -296,11 +296,11 @@ law DecodeInvertsEncode(c Config, seed int) {
 			continue
 		}
 		let d = toml.Parse(toml.Print(Encode(x))) catch {
-		case _:
+		case toml.Unexpected, toml.Unterminated, toml.BadEscape, toml.TooBig, toml.Duplicate:
 			return false
 		}
 		let back = Decode(d, Map[string, string]{}) catch {
-		case _:
+		case MissingKey, WrongType, OutOfRange, BadChoice, UnknownKey, UnknownTable, Clash:
 			return false
 		}
 		if back != x {
