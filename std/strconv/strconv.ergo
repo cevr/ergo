@@ -55,10 +55,13 @@ law FormatScaledReadsBack(n int, p int) {
 	i >= 1 && s.Len()-i-1 == places && whole == n && FormatScaled(n, 0) == Itoa(n)
 }
 
-// FormatInt is n in base, 2 to 36, with the digits 0-9 and then a-z, and
-// a "-" for a negative n: Go's strconv.FormatInt. A base outside 2..36 is
-// a defect, as Go's panics.
-func FormatInt(n int64, base int) string { strconv.FormatInt(n, base) }
+// Base is a base strconv writes and reads digits in: 2 to 36. A constant
+// enters it as written; any other int through ParseBase.
+type Base int where it >= 2 && it <= 36
+
+// FormatInt is n in base, with the digits 0-9 and then a-z, and a "-" for
+// a negative n: Go's strconv.FormatInt.
+func FormatInt(n int64, base Base) string { strconv.FormatInt(n, int(base)) }
 
 // Atoi is the decimal int in s, with an optional sign. Text that is not
 // one fails Malformed; a number out of int's range fails OutOfRange.
@@ -67,7 +70,7 @@ extern go github.com/cevr/ergo/runtime/v1.StrconvAtoi func Atoi(s string) int fa
 // ParseInt is the integer in s, in base (2 to 36, or 0: the base comes
 // from the prefix, 0b, 0o, 0x or 0, and underscores may separate digits,
 // as in Go source), that fits in bits bits (0 means int's size). A base or
-// bits outside those values is a defect.
+// bits outside those values fails Malformed: no text reads in it.
 extern go github.com/cevr/ergo/runtime/v1.StrconvParseInt func ParseInt(s string, base int, bits int) int64 fails Malformed | OutOfRange
 
 // ParseBool is the bool in s: 1, t, T, TRUE, true, True, 0, f, F, FALSE,
@@ -92,10 +95,16 @@ func FormatBool(b bool) string { strconv.FormatBool(b) }
 // strconv.AppendInt. It appends in place when out has room, so a writer
 // that holds its buffer (`t.out = AppendInt(t.out, n, 10)`) writes a
 // number with no copy and no text between, as std json's does.
-extern go github.com/cevr/ergo/runtime/v1.StrconvAppendInt func AppendInt(out []byte, n int64, base int) []byte
+func AppendInt(out []byte, n int64, base Base) []byte { appendInt64(out, n, int(base)) }
+
+// appendInt64 is AppendInt's Go body, which takes the base as an int.
+extern go github.com/cevr/ergo/runtime/v1.StrconvAppendInt func appendInt64(out []byte, n int64, base int) []byte
 
 // AppendUint is out with n in base appended, as AppendInt.
-extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func AppendUint(out []byte, n uint64, base int) []byte
+func AppendUint(out []byte, n uint64, base Base) []byte { appendUint64(out, n, int(base)) }
+
+// appendUint64 is AppendUint's Go body, which takes the base as an int.
+extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(out []byte, n uint64, base int) []byte
 
 // Quote is s as a double-quoted Go string literal, with Go escapes.
 func Quote(s string) string { strconv.Quote(s) }
@@ -142,14 +151,14 @@ law ParseIntInvertsFormat(n int) { try ParseInt(Itoa(n), 10, 64) } == { int64(n)
 // ParseIntInvertsFormatInt: FormatInt's text of n in a base 2 to 36, read
 // in that base at 64 bits, is n.
 law ParseIntInvertsFormatInt(n int64, b int) {
-	let base = 2 + (b%35+35)%35
-	try ParseInt(FormatInt(n, base), base, 64) == n
+	let base = try ParseBase(2 + (b%35+35)%35)
+	try ParseInt(FormatInt(n, base), int(base), 64) == n
 }
 
 // AppendsFormat: each appender appends the text its Format gives after
 // what out holds, the empty buffer and a written one alike.
 law AppendsFormat(n int64, u uint64, f float64, b int) {
-	let base = 2 + (b%35+35)%35
+	let base = try ParseBase(2 + (b%35+35)%35)
 	let out = AppendInt(AppendFloat(AppendUint(AppendInt([]byte{}, n, base), u>>1, base), f, 'g', -1), n, base)
 	strings.FromBytes(out) == FormatInt(n, base)+FormatInt(int64(u>>1), base)+FormatFloat(f, 'g', -1)+FormatInt(n, base)
 }

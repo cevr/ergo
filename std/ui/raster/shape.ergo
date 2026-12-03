@@ -155,7 +155,7 @@ law OpaqueRectIsExact(seed int) {
 	let x1 = x0 + r.IntN(w-x0+1)
 	let y1 = y0 + r.IntN(h-y0+1)
 	let color = (uint32(r.IntN(16777216)) << uint32(8)) | uint32(255)
-	let back = uint32(r.IntN(16777216)) << uint32(8) | uint32(r.IntN(256))
+	let back = uint32(r.IntN(16777216))<<uint32(8) | uint32(r.IntN(256))
 	let mut s = scene.New(back)
 	scene.Fill(&s, float32(x0), float32(y0), float32(x1-x0), float32(y1-y0), 0, color)
 	let mut fr = NewFrame(w, h)

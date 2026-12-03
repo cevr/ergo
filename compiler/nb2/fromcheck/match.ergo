@@ -22,6 +22,9 @@ func listValue(pb mut Pb, fb mut Fb, l syntax.List, want int) int fails Refused 
 func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
 	let want = fb.locals[d]
 	let v = try listValue(pb, fb, l, want)
+	if want < 0 && diverged(fb) {
+		return
+	}
 	if want < 0 {
 		fb.locals[d] = fb.locals[v]
 	}

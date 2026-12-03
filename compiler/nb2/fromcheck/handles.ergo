@@ -1,196 +1,306 @@
 import compiler/check/load
 import compiler/check/store
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // Handles (NB2-EXTERN, units/NB2-EXTERN/mir-announce.md): a sealed
-// runtime type (sync.Ref) is a mir handle, one word naming a runtime cell
-// every copy shares. Its operations are runtime symbols called with OExt;
-// a generic T reaches the runtime as its type descriptor (OTypeDesc).
+// runtime type is a mir handle, one word naming a runtime cell every copy
+// shares. Which extern go types are handles, and the runtime symbol of
+// each operation, are data std declares (handles-from-rows.md): a t row
+// of std/native.externs names an extern type's runtime kind (cell,
+// secret, queue, openqueue), and a c row keyed by the type's Go target,
+// "." and an operation (or by a constructor's Go target) names its
+// symbol, its arguments and its result in these spellings:
+//   - h: the handle word; desc: the type descriptor of the held type
+//     (OTypeDesc); any other parameter: the next argument;
+//   - no result: unit; one result: the operation's declared result;
+//   - status:S0/S1/…: a status word, alone or before the held value;
+//     status k means Sk: ok (the value, or unit), Some or None (the
+//     declared Option result), or the name of a failure of the
+//     operation's declared row. A status no Sk names, or a failure the
+//     row lacks, is a defect.
+// No std name appears here: the residue rule Nb2NamesNoStdType holds it.
+
+// handleKinds are the runtime kinds a t row may give a handle.
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset"}
+
+// handleDecl is where a handle type is declared: its package, its name
+// there and its extern Go target.
+type handleDecl { at int, name string, target string }
+
+// handleOf is the mir handle type of the extern type name of package at
+// holding elem, when a t row gives its Go target a handle kind.
+func handleOf(pb mut Pb, at int, name string, elem int) option.Option[int] fails Refused {
+	let (kind, target) = try typeRowKind(pb, at, name)
+	if !slices.Contains(handleKinds, kind) {
+		return option.None
+	}
+	let hn = kind + ":" + target
+	pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target})
+	option.Some{Value: mir.Handle(&pb.tab, hn, elem)}
+}
+
+// typeRowKind is the kind the t row of the extern type name of package at
+// gives (and its Go target), "" when it is no extern type or has no t row.
+func typeRowKind(pb mut Pb, at int, name string) (string, string) fails Refused {
+	let target = try typeTarget(pb, at, name)
+	if target == "" {
+		return ("", "")
+	}
+	match pb.rows.Get(target) {
+	case option.Some as r:
+		(r.Value.Kind, target)
+	case option.None:
+		("", target)
+	}
+}
+
+// handleRow is the handle type rt's declaration and the c row of its
+// operation op, refused by name when no row holds it.
+func handleRow(pb mut Pb, rt int, op string) (handleDecl, nativert.Row) fails Refused {
+	let ht = pb.tab.Types[rt]
+	let hd = match pb.handles.Get(ht.Name) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return refuse("handle: \(ht.Name) has no declaration")
+	}
+	let row = try rowFor(pb, hd.target+"."+op)
+	if row.Extern.Symbol == "" {
+		return refuse("handle: \(hd.target).\(op) has no runtime symbol")
+	}
+	(hd, row)
+}
+
+// spelled is the mir type of a handle row's spelling s, e the held type:
+// T, int, bool, string or func(T)T.
+func spelled(pb mut Pb, s string, e int) int fails Refused {
+	if s == "T" {
+		return e
+	}
+	if s == "func(T)T" {
+		return mir.FuncOf(&pb.tab, []int{e}, e, false)
+	}
+	try irType(pb, s)
+}
+
+// rowResult is the result and the failure set of a handle operation as
+// its row spells them: no result is unit; one is its spelling; a status
+// is the held value (ok), Option of it (Some, None) or unit, failing with
+// each failure it names, a record of the handle type's package.
+func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int) (int, []int) fails Refused {
+	let rs = row.Extern.Results
+	if rs.Len() == 0 {
+		return (mir.TUnit, []int{})
+	}
+	if !strings.HasPrefix(rs[0], "status:") {
+		return (try spelled(pb, rs[0], e), []int{})
+	}
+	let means = strings.Split(rs[0][7:rs[0].Len()], "/")
+	let mut failset = []int{}
+	let mut opt = false
+	for m in means {
+		if m == "Some" || m == "None" {
+			opt = true
+		} else if m != "ok" && m != "-" {
+			failset = failset.Append(try failureRecord(pb, hd.at, m))
+		}
+	}
+	let result = if opt { try optionOfElem(pb, e) } else if rs.Len() == 2 { e } else { mir.TUnit }
+	(result, failset)
+}
+
+// failureRecord is the mir type of the record name of package at (a
+// failure a handle row names).
+func failureRecord(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for r in d.K.Recs {
+		if r.Name == name && !r.Op {
+			return try recordOf(pb, at, pb.paths[at]+"."+name, name, r.Fields, []int{})
+		}
+	}
+	refuse("handle: no record \(pb.paths[at]).\(name)")
+}
 
 // handleMethod is the call x.name(args) on a value x of the handle type
-// rt: its runtime operation, refused by name when nb2 maps none.
+// rt: the runtime operation its c row names, refused by name when no row
+// holds it.
 func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
 	let tr = fb.p.Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
+	// A task set and a task are the generics worker's handles (tasks.ergo).
+	if strings.HasPrefix(ht.Name, "taskset:") || ht.Name == "prelude.Task" {
+		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
+	}
+	let (hd, row) = try handleRow(pb, rt, name)
 	let nargs = syntax.Len(ce.Args)
+	let mut np = 0
+	for p in row.Extern.Params {
+		if p != "h" && p != "desc" {
+			np = np + 1
+		}
+	}
+	if np != nargs {
+		return refuse("handle: \(hd.target).\(name) of \(nargs) arguments")
+	}
 	let h = try exprTo(pb, fb, se.X, rt)
-	if ht.Name == "sync.Ref" {
-		if name == "Get" && nargs == 0 {
-			let d = newLocal(fb, e)
-			emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
-			return d
+	let mut xs = []int{}
+	let mut next = 0
+	for p in row.Extern.Params {
+		if p == "h" {
+			xs = xs.Append(h)
+		} else if p == "desc" {
+			let dl = newLocal(fb, mir.TInt)
+			emit(fb, mir.Ins{..ins(mir.OTypeDesc, dl, -1, -1, -1), K: e})
+			xs = xs.Append(dl)
+		} else {
+			if next >= nargs {
+				return refuse("handle: \(hd.target).\(name)'s row names more arguments than it takes")
+			}
+			xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, next), try spelled(pb, p, e)))
+			next = next + 1
 		}
-		if name == "Set" && nargs == 1 {
-			let v = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), e)
-			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h, v}, S: "ergo_ref_set"})
-			return unitLocal(fb)
-		}
-		if name == "Update" && nargs == 1 {
-			let f = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.FuncOf(&pb.tab, []int{e}, e, false))
-			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h, f}, S: "ergo_ref_update"})
-			return unitLocal(fb)
-		}
 	}
-	if ht.Name == "config.Redacted" && name == "Reveal" && nargs == 0 {
-		let d = newLocal(fb, e)
-		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_redacted_reveal"})
-		return d
+	let (result, failset) = try rowResult(pb, hd, row, e)
+	let rs = row.Extern.Results
+	if rs.Len() == 0 || !strings.HasPrefix(rs[0], "status:") {
+		let d = newLocal(fb, if rs.Len() == 0 { mir.TUnit } else { result })
+		emit(fb, mir.Ins{..ins(mir.OExt, if rs.Len() == 0 { -1 } else { d }, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		return if rs.Len() == 0 { unitLocal(fb) } else { d }
 	}
-	if ht.Name == "queue.Queue" || ht.Name == "queue.OpenQueue" {
-		return try queueMethod(pb, fb, n, ce, h, rt, name)
-	}
-	refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
-}
-
-// handleFunc is the body of the extern function target (a constructor
-// or operation of a handle type) taking the parameters ps and giving
-// result, none when target is no handle's.
-func handleFunc(pb mut Pb, target string, ps []int, result int) []mir.Ins fails Refused {
-	let v1 = "github.com/cevr/ergo/runtime/v1."
-	if target == v1 + "NewRef" && ps.Len() == 1 {
-		let n = ps.Len()
-		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, n, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, n + 1, -1, -1, -1), Xs: []int{n, 0}, S: "ergo_ref_new"}, ins(mir.ORet, -1, n + 1, -1, -1)}
-	}
-	if target == "github.com/cevr/ergo/runtime/v1/redacted.NewRedacted" && ps.Len() == 1 {
-		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, 1, -1, -1, -1), K: ps[0]}, mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{1, 0}, S: "ergo_redacted_new"}, ins(mir.ORet, -1, 2, -1, -1)}
-	}
-	if (target == v1 + "New" || target == v1 + "NewOpen") && ps.Len() == 1 {
-		return []mir.Ins{mir.Ins{..ins(mir.OTypeDesc, 1, -1, -1, -1), K: pb.tab.Types[result].Elem}, mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{1, 0}, S: "ergo_queue_new"}, ins(mir.ORet, -1, 2, -1, -1)}
-	}
-	if target == v1 + "RefModify" && ps.Len() == 2 {
-		return []mir.Ins{mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_ref_modify"}, ins(mir.ORet, -1, 2, -1, -1)}
-	}
-	refuse("handle: extern \(target) has no runtime operation in nb2")
-}
-
-// isHandleFunc is whether the extern target is a handle type's function
-// (handleFunc).
-func isHandleFunc(target string) bool {
-	let v1 = "github.com/cevr/ergo/runtime/v1."
-	target == v1 + "NewRef" || target == v1 + "RefModify" || target == "github.com/cevr/ergo/runtime/v1/redacted.NewRedacted" || target == v1 + "New" || target == v1 + "NewOpen"
-}
-
-// handleFuncDesc is whether handleFunc's body for target holds a
-// descriptor local after the parameters.
-func handleFuncDesc(target string) bool { target != "github.com/cevr/ergo/runtime/v1.RefModify" }
-
-// queueMethod is x.name(args) on a queue handle (queue.Queue or
-// queue.OpenQueue, element e): the runtime operation, through a small
-// function per operation that turns its status word into the method's
-// failure (Closed, Full) or option (Poll, Slide).
-func queueMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
-	let tr = fb.p.Tree
-	let e = pb.tab.Types[rt].Elem
-	let nargs = syntax.Len(ce.Args)
-	if (name == "Cap" || name == "Len") && nargs == 0 {
-		let d = newLocal(fb, mir.TInt)
-		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: if name == "Cap" { "ergo_queue_cap" } else { "ergo_queue_len" }})
-		return d
-	}
-	if name == "End" && nargs == 0 {
-		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_queue_end"})
-		return unitLocal(fb)
-	}
-	let open = pb.tab.Types[rt].Name == "queue.OpenQueue"
-	let mut args = []int{h}
-	if name == "Push" || name == "Offer" || name == "Slide" {
-		if nargs != 1 {
-			return refuse("handle: \(pb.tab.Types[rt].Name).\(name) of \(nargs) arguments")
-		}
-		args = args.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), e))
-	} else if name != "Pop" && name != "Poll" || nargs != 0 {
-		return refuse("handle: \(pb.tab.Types[rt].Name).\(name) has no runtime operation in nb2")
-	}
-	if name != "Poll" && name != "Pop" && try closerType(pb, e) {
+	// A queue takes a value it may refuse or drop; nb2 runs no Close of it.
+	if (strings.HasPrefix(ht.Name, "queue:") || strings.HasPrefix(ht.Name, "openqueue:")) && next > 0 && try closerType(pb, e) {
 		return refuse("handle: a queue of Closer values (nb2 runs no Close of a value the queue rejects or drops)")
 	}
-	let opt = if name == "Poll" || name == "Slide" { try optionOfElem(pb, e) } else { -1 }
-	let (fi, result, failset) = try queueOp(pb, name, rt, e, open, opt)
+	let fi = try statusOp(pb, row, rt, xs.Len(), result, failset)
 	let d = newLocal(fb, result)
-	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: args}, failset, fb.backs.Len())
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
 }
 
-// queueOp is the function of the queue operation name on queue type q
-// (element e; opt the Option[e] a Poll or Slide gives): its index, its
-// result and its failure set. It calls the runtime symbol and branches on
-// the status word the contract gives (mir-announce.md).
-func queueOp(pb mut Pb, name string, q int, e int, open bool, opt int) (int, int, []int) fails Refused {
-	let at = try pkgIndex(pb, "queue")
-	let closed = try queueRecord(pb, at, "Closed")
-	let full = try queueRecord(pb, at, "Full")
-	let result = if name == "Pop" { e } else if name == "Poll" || name == "Slide" { opt } else { mir.TUnit }
-	let failset = if open { if name == "Offer" { []int{full} } else { []int{} } } else if name == "Offer" { []int{closed, full} } else if name == "Poll" { []int{} } else { []int{closed} }
-	let key = "nb2.queue." + name + "[" + pb.tab.Types[q].Key + "]"
+// statusOp is the function that calls the status-giving symbol of row
+// with nx arguments (the handle rt's operation) and turns its status into
+// the declared result or failure (the row's status:S0/S1/… spelling).
+func statusOp(pb mut Pb, row nativert.Row, rt int, nx int, result int, failset []int) int fails Refused {
+	let e = pb.tab.Types[rt].Elem
+	let key = "nb2.handle." + row.Extern.Symbol + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
-		return (i.Value, result, failset)
+		return i.Value
 	case option.None:
 	}
-	let np = if name == "Push" || name == "Offer" || name == "Slide" { 2 } else { 1 }
-	let mut fb = try newFb(pb, at, 0, []int{}, np)
-	let h = newLocal(&fb, q)
-	let mut xs = []int{h}
-	if np == 2 {
-		xs = xs.Append(newLocal(&fb, e))
+	let hd = match pb.handles.Get(pb.tab.Types[rt].Name) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return refuse("handle: \(pb.tab.Types[rt].Name) has no declaration")
+	}
+	let means = strings.Split(row.Extern.Results[0][7:row.Extern.Results[0].Len()], "/")
+	let withValue = row.Extern.Results.Len() == 2
+	let mut fb = try newFb(pb, hd.at, 0, []int{}, nx)
+	let mut xs = []int{}
+	let mut muts = []bool{}
+	for p in row.Extern.Params {
+		xs = xs.Append(newLocal(&fb, if p == "h" { rt } else if p == "desc" { mir.TInt } else { try spelled(pb, p, e) }))
+		muts = muts.Append(false)
 	}
 	fb.result = result
 	fb.failset = failset
 	let st = newLocal(&fb, mir.TInt)
 	let mut v = -1
-	if name == "Push" || name == "Offer" {
-		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: if name == "Push" { "ergo_queue_push" } else { "ergo_queue_offer" }})
-	} else {
-		let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, e})
-		let r = newLocal(&fb, tt)
-		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: "ergo_queue_" + strings.ToLower(name)})
+	if withValue {
+		let r = newLocal(&fb, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 		emit(&fb, ins(mir.OField, st, r, 0, -1))
 		v = newLocal(&fb, e)
 		emit(&fb, ins(mir.OField, v, r, 1, -1))
-	}
-	// Status 0: the value (Pop), unit (Push, Offer), Some (Poll), None (Slide).
-	let next = newLabel(&fb)
-	statusIs(&fb, st, 0, next)
-	if name == "Pop" {
-		emit(&fb, ins(mir.ORet, -1, v, -1, -1))
-	} else if name == "Poll" {
-		emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, opt, "Some", v), -1, -1))
-	} else if name == "Slide" {
-		emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, opt, "None", -1), -1, -1))
 	} else {
-		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 	}
-	label(&fb, next)
-	if name == "Poll" {
-		emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, opt, "None", -1), -1, -1))
-	} else if name == "Slide" {
-		let next2 = newLabel(&fb)
-		statusIs(&fb, st, 1, next2)
-		emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, opt, "Some", v), -1, -1))
-		label(&fb, next2)
-		failWith(&fb, closed, 0)
-	} else if name == "Offer" && !open {
-		let next2 = newLabel(&fb)
-		statusIs(&fb, st, 1, next2)
-		failWith(&fb, closed, 0)
-		label(&fb, next2)
-		failWith(&fb, full, 1)
-	} else if failset.Len() > 0 {
-		failWith(&fb, failset[0], 0)
-	} else {
-		emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: an open queue's \(name) failed"), -1, -1))
+	for k, m in means {
+		let no = newLabel(&fb)
+		statusIs(&fb, st, k, no)
+		if m == "ok" {
+			emit(&fb, ins(mir.ORet, -1, v, -1, -1))
+		} else if m == "Some" {
+			emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, result, "Some", v), -1, -1))
+		} else if m == "None" {
+			emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, result, "None", -1), -1, -1))
+		} else {
+			let mut fi = -1
+			for i, f in failset {
+				if pb.tab.Types[f].Name == m {
+					fi = i
+				}
+			}
+			if fi < 0 {
+				emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave status \(k), which this operation never gives"), -1, -1))
+			} else {
+				failWith(&fb, failset[fi], fi)
+			}
+		}
+		label(&fb, no)
 	}
+	emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave a status its row does not name"), -1, -1))
 	let fi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: np, Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: if np == 2 { []bool{false, false} } else { []bool{false} }, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: nx, Locals: fb.locals, Result: result, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: muts, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, fi)
-	(fi, result, failset)
+	fi
 }
+
+// handleFunc is the body of the extern function target whose c row
+// spells a handle or a descriptor (a handle type's constructor or
+// operation function), taking the parameters ps and giving result; the
+// descriptor, when the row names one, is the local after the parameters.
+func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int) []mir.Ins fails Refused {
+	let mut held = -1
+	if result < pb.tab.Types.Len() && pb.tab.Types[result].Kind == mir.KHandle {
+		held = pb.tab.Types[result].Elem
+	}
+	for i, p in row.Extern.Params {
+		if p == "h" && held < 0 && i < ps.Len() && pb.tab.Types[ps[i]].Kind == mir.KHandle {
+			held = pb.tab.Types[ps[i]].Elem
+		}
+	}
+	let n = ps.Len()
+	let desc = n
+	let mut code = []mir.Ins{}
+	let mut xs = []int{}
+	let mut next = 0
+	for p in row.Extern.Params {
+		if p == "desc" {
+			if held < 0 {
+				return refuse("handle: \(row.Extern.Path).\(row.Extern.Name)'s row names a descriptor and no handle")
+			}
+			code = code.Append(mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: held})
+			xs = xs.Append(desc)
+		} else {
+			if next >= n {
+				return refuse("handle: \(row.Extern.Path).\(row.Extern.Name)'s row names more arguments than it takes")
+			}
+			xs = xs.Append(next)
+			next = next + 1
+		}
+	}
+	let d = if handleFuncDesc(row) { n + 1 } else { n }
+	code = code.Append(mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+	code.Append(ins(mir.ORet, -1, d, -1, -1))
+}
+
+// isHandleFunc is whether the c row of an extern function spells a handle
+// or a descriptor (handleFunc lowers it).
+func isHandleFunc(row nativert.Row) bool { row.Extern.Symbol != "" && nativert.IsHandleRow(row) }
+
+// handleFuncDesc is whether handleFunc's body for row holds a descriptor
+// local after the parameters.
+func handleFuncDesc(row nativert.Row) bool { slices.Contains(row.Extern.Params, "desc") }
 
 // statusIs goes on when st holds k, else jumps to no.
 func statusIs(fb mut Fb, st int, k int, no int) {
@@ -226,17 +336,6 @@ func optionOf(pb mut Pb, fb mut Fb, opt int, name string, v int) int fails Refus
 	refuse("handle: \(ot.Name) has no variant \(name)")
 }
 
-// queueRecord is the mir type of the record name of package queue.
-func queueRecord(pb mut Pb, at int, name string) int fails Refused {
-	let d = try typedAt(pb, at)
-	for r in d.K.Recs {
-		if r.Name == name && !r.Op {
-			return try recordOf(pb, at, "queue." + name, name, r.Fields, []int{})
-		}
-	}
-	refuse("handle: no record queue.\(name)")
-}
-
 // closerType is whether t is a record type whose package declares a
 // Close of it (it implements core.Closer: expr.Fn.Close).
 func closerType(pb mut Pb, t int) bool fails Refused {
@@ -257,7 +356,7 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 	for f in d.K.Fns {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
-			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot + 1:k.Len()] {
+			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == k[dot+1:k.Len()] {
 				return true
 			}
 		}
@@ -265,30 +364,10 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 	false
 }
 
-// optionOfElem is option.Option[e]: the option package's Option read
-// with e for its parameter (the checker leaves a call of a generic
-// operation type's method untyped, so its result is built here).
-func optionOfElem(pb mut Pb, e int) int fails Refused {
-	let at = try pkgIndex(pb, "option")
-	let d = try typedAt(pb, at)
-	let decl = match store.Lookup(d.S, "Option") {
-	case option.Some as x:
-		x.Value
-	case option.None:
-		return refuse("handle: no type option.Option")
-	}
-	let mut sm = d.S
-	let nt = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, []dense.ID[store.TKey]{store.TParam(&sm, 0)})
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
-	}
-	try typeIn(pb, at, nt, []int{e})
-}
-
 // handleCallType is the result type of n when n is a method call on a
 // runtime handle that the checker left untyped (checker ask 13; Types the
-// checker owes, fromcheck.ergo): the type the handle's own type fixes
-// exactly, else a refusal by name. -1 when n is no call on a handle.
+// checker owes, fromcheck.ergo): the result its operation declares, read
+// at the handle's held type. -1 when n is no call on a handle.
 func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	let tr = fb.p.Tree
 	let ce = match syntax.ViewOf(tr, n) {
@@ -307,43 +386,31 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 	if rt < 0 || pb.tab.Types[rt].Kind != mir.KHandle {
 		return -1
 	}
-	let ht = pb.tab.Types[rt]
 	let name = text(fb, se.Sel)
-	let t = handleResult(ht.Name, name, ht.Elem)
-	if t == -2 {
-		pb.owed = pb.owed + 1
-		return try optionOfElem(pb, ht.Elem)
+	let (hd, row) = handleRow(pb, rt, name) catch {
+	case Refused:
+		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
 	}
-	if t < 0 {
-		return refuse("untyped: the checker left \(ht.Name).\(name)(…) untyped (checker ask 13), and its handle type does not fix its result")
-	}
+	let (t, _) = try rowResult(pb, hd, row, pb.tab.Types[rt].Elem)
 	pb.owed = pb.owed + 1
 	t
 }
 
-// handleResult is the result of the method name of the handle type h with
-// element e, as its declaration in std fixes it: -2 for Option[e], -1 for
-// a method it does not know.
-func handleResult(h string, name string, e int) int {
-	if h == "sync.Ref" {
-		return if name == "Get" { e } else if name == "Set" || name == "Update" { mir.TUnit } else { -1 }
+// optionOfElem is option.Option[e]: the option package's Option read
+// with e for its parameter (a handle row's Some or None).
+func optionOfElem(pb mut Pb, e int) int fails Refused {
+	let at = try pkgIndex(pb, "option")
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, "Option") {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("handle: no type option.Option")
 	}
-	if h == "config.Redacted" {
-		return if name == "Reveal" { e } else { -1 }
+	let mut sm = d.S
+	let nt = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, []dense.ID[store.TKey]{store.TParam(&sm, 0)})
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
 	}
-	if h == "queue.Queue" || h == "queue.OpenQueue" {
-		if name == "Pop" {
-			return e
-		}
-		if name == "Len" || name == "Cap" {
-			return mir.TInt
-		}
-		if name == "Poll" || name == "Slide" && h == "queue.Queue" {
-			return -2
-		}
-		if name == "Push" || name == "Offer" || name == "End" && h == "queue.Queue" {
-			return mir.TUnit
-		}
-	}
-	-1
+	try typeIn(pb, at, nt, []int{e})
 }

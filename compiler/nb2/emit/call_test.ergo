@@ -271,7 +271,7 @@ test TheRuntimeCallsClosures {
 // Main gives 15 + 103 + 101 = 219.
 func refOps() mir.Program {
 	let mut t = mir.NewTable()
-	let ref = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
 	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let fp = mir.FuncOf(&t, []int{mir.TInt}, pair, false)
@@ -304,7 +304,7 @@ test RefOpsRunNatively {
 // what is left (nothing). Main gives 2 + 1 + 1 + 2 + 1 + 4 + 1 = 12.
 func queueOps() mir.Program {
 	let mut t = mir.NewTable()
-	let q = mir.Handle(&t, "queue.Queue", mir.TInt)
+	let q = mir.Handle(&t, "queue:t.Queue", mir.TInt)
 	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
 	let sl = mir.SliceOf(&t, mir.TInt)
 	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{..xsIns(mir.OExt, d, -1, xs), S: s} }
@@ -509,5 +509,34 @@ test ClosureFailuresReachTheirHandler {
 				assert nativeObs(st, out, err, false) == interpObs(p)
 			}
 		}
+	}
+}
+
+// countedSlot: Main pins a string local (4) and reaches it only through
+// its ref (3), as fromcheck lowers a captured let mut: it stores itoa(7),
+// then itoa(42) over it and loads it. Run counted with the leak check, it
+// gives 0 (the load is shared with the slot) and leaves no live block:
+// the store drops the old value, the load dups (9 if not), and the return
+// drops the slot.
+func countedSlot() mir.Program {
+	let mut t = mir.NewTable()
+	let rs = mir.RefOf(&t, mir.TString)
+	let code = []mir.Ins{kIns(1, 7), mir.Ins{..xsIns(mir.OExt, 2, -1, []int{1}), S: "itoa"}, mkIns(mir.OLocalRef, 3, 4, -1, -1), mkIns(mir.ORefStore, -1, 3, 2, -1), kIns(5, 42), mir.Ins{..xsIns(mir.OExt, 6, -1, []int{5}), S: "itoa"}, mkIns(mir.ORefStore, -1, 3, 6, -1), mkIns(mir.ORefLoad, 7, 3, -1, -1), mkIns(mir.OIsUnique, 8, 7, -1, -1), mkIns(mir.ODrop, -1, 7, -1, -1), mkIns(mir.OBranch, -1, 8, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), kIns(9, 9), mkIns(mir.ORet, -1, 9, -1, -1), mkIns(mir.OLabel, -1, 1, -1, -1), kIns(10, 0), mkIns(mir.ORet, -1, 10, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, mir.TInt, mir.TString, rs, mir.TString, mir.TInt, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt}, mir.TInt, []int{}, 2, code)
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// PinnedSlotsCountWhatTheyHold runs countedSlot natively on the counted
+// path with the leak check (the interpreter keeps no counts, and the
+// oracle's slot programs run uncounted).
+test PinnedSlotsCountWhatTheyHold {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		let (st, out, err) = try runNativeRC("counted_slot", countedSlot(), rt, true)
+		assert nativeObs(st, out, err, false) == "int:0"
 	}
 }

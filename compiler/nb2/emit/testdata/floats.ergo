@@ -14,5 +14,5 @@ func Main(argc int) int {
 			acc = acc + 1
 		}
 	}
-	acc + int(float64(big - uint64(argc)) / 1e10)
+	acc + int(float64(big-uint64(argc))/1e10)
 }

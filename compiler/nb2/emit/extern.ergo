@@ -461,6 +461,11 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try handleCall(c, e, ins)
 		return
 	}
+	if c.rcMode && (ins.S == "ergo_std_append_str" || ins.S == "ergo_std_append_bytes" || ins.S == "ergo_std_append_from" || ins.S == "ergo_std_grow_bytes") {
+		try extBytesOpRC(c, e, ins)
+		return
+	}
+	let symName = if c.rcMode && ins.S == "ergo_std_str_slice" { "ergo_str_sub" } else { ins.S }
 	let res = try resOf(*c, ins.D)
 	let mut ints = match res {
 	case ThroughSret:
@@ -493,7 +498,41 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 			sses = sses + ns
 		}
 	}
-	try callC(c, e, rtSym(c, ins.S), args, res)
+	try callC(c, e, rtSym(c, symName), args, res)
+}
+
+// extBytesOpRC emits an OExt call to ergo_std_append_str, ergo_std_append_bytes,
+// ergo_std_append_from or ergo_std_grow_bytes under rcMode: OExt borrows its
+// []byte argument, so cap is passed as len (preventing in-place mutation of a
+// borrowed buffer) and if the runtime returns the same pointer (e.g. 0-byte
+// append/grow) the result is dup'd so it owns its own reference.
+func extBytesOpRC[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if ins.Xs.Len() < 2 || ins.D < 0 {
+		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
+	}
+	let a = ins.Xs[0]
+	let sp = stackOf(*e)
+	let t0 = scratch(*c, 0)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, a, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
+	let mut args = []CArg{ArgWord{V: a, Off: 0, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}, ArgWord{V: a, Off: 8, Width: 8, Signed: false}}
+	let mut i = 1
+	for i < ins.Xs.Len() {
+		let x = ins.Xs[i]
+		let parts = try argsOf(*c, x)
+		args = args.Concat(parts)
+		i = i + 1
+	}
+	try callC(c, e, rtSym(c, ins.S), args, ThroughSret{D: ins.D})
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	loadTo(*c, e, t0, ins.D, 0, 8, false)
+	let diffPtr = e.Label()
+	e.Compare(c.regs.args[0], t0)
+	e.JumpIf(objfmt.CondNe, diffPtr)
+	e.Call(rtSym(c, "ergo_rc_dup"))
+	e.Place(diffPtr)
 }
 // refCall calls a sync.Ref row (mir announce, NB2-EXTERN): the handle, a
 // closure and a descriptor go as words; a T, which the runtime knows only
@@ -528,8 +567,8 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
 }
-// byAddress is whether extern row s is a handle's (sync.Ref, std/queue,
-// config.Redacted), whose T values cross by address (handleCall).
+// byAddress is whether extern row s is a handle's (a cell, a queue,
+// a secret), whose T values cross by address (handleCall).
 func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new

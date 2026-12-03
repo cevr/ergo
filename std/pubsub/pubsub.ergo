@@ -29,14 +29,16 @@ type hub[T] { subs Map[int, queue.Queue[T]], next int, ended bool }
 // are unexported, so only Subscribe makes one.
 type Subscription[T] { values queue.Queue[T], id int, state sync.Ref[hub[T]] } implements core.Closer
 
+// Capacity is how many values a subscription holds that no subscriber has
+// taken yet: 1 or more, since with none every Publish would wait for a
+// Take. A constant enters it as written; any other count through
+// ParseCapacity.
+type Capacity int where it >= 1
+
 // New is a hub whose subscriptions each hold up to capacity values no
-// subscriber has taken yet. A capacity below 1 is a defect: every Publish
-// would wait for a Take.
-func New[T](capacity int) PubSub[T] {
-	if capacity < 1 {
-		Unreachable("pubsub.New: the capacity is 1 or more")
-	}
-	PubSub[T]{state: sync.NewRef[hub[T]](hub[T]{subs: Map[int, queue.Queue[T]]{}, next: 0, ended: false}), capacity: capacity}
+// subscriber has taken yet.
+func New[T](capacity Capacity) PubSub[T] {
+	PubSub[T]{state: sync.NewRef[hub[T]](hub[T]{subs: Map[int, queue.Queue[T]]{}, next: 0, ended: false}), capacity: int(capacity)}
 }
 
 // Subscribe joins p: the subscription receives every value published
@@ -111,7 +113,7 @@ func Close[T](s Subscription[T]) {
 // the values published after it subscribed, in order; one that joined
 // before gets those too.
 law EverySubscriberSeesEveryValueAfterItJoined(before []int, after []int) {
-	let p = New[int](before.Len() + after.Len() + 1)
+	let p = New[int](try ParseCapacity(before.Len() + after.Len() + 1))
 	let early = Subscribe(p)
 	for x in before {
 		try Publish(p, x)
@@ -137,7 +139,7 @@ law EverySubscriberSeesEveryValueAfterItJoined(before []int, after []int) {
 law SlowSubscriberBoundsThePublisher(c int, k int) {
 	let capacity = 1 + (c%3+3)%3
 	let n = capacity + 1 + (k%4+4)%4
-	let p = New[int](capacity)
+	let p = New[int](try ParseCapacity(capacity))
 	let s = Subscribe(p)
 	let publisher = task.Go() {
 		for i in 0..n {

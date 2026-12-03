@@ -759,15 +759,18 @@ law ReadyRaisesAJobsDefect(picks []int, n int, bad int) {
 	let threads = 1 + modOf(n, 4)
 	let t = task.Go() {
 		Ready(inputs, weights, threads, Together, func(i int, ins []option.Option[int]) int {
+			// Job at reads past an empty slice: an index fault, a
+			// defect whose text names the index.
+			let none = []int{}
 			if i == at {
-				Unreachable("job \(at) defected")
+				return none[at+1]
 			}
 			i + ins.Len()
 		})
 	}
 	match task.ExitOf(t) {
 	case task.Defected as d:
-		strings.Contains(d.Reason, "job \(at) defected")
+		strings.Contains(d.Reason, "index out of range [\(at + 1)] with length 0")
 	case _:
 		false
 	}

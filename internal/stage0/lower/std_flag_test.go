@@ -337,7 +337,8 @@ func TestFlagMatchesGo(t *testing.T) {
 // set, or with a handle of another kind or another default under the name
 // of one of the set's flags, ends the program with a defect (status 2 and
 // a runtime report), whether or not the flag was given. The set's own
-// handle reads its value.
+// handle reads its value. A set that declares a spelling twice fails
+// Invalid naming it, before help.
 //
 // It builds Go because it checks what the built program prints and how it
 // exits; no in-process check observes that, and Ergo has no reference
@@ -353,6 +354,9 @@ func main() needs Console | Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args[0] == "doubled" {
 		let _ = flag.Parse(flag.Set{Name: "p", Usage: "", Flags: []flag.Flag{Json, flag.String("json", "", "")}, Args: []flag.ArgSpec{}}, []string{"-h"}) catch {
+		case flag.Invalid as i:
+			Console.Println("invalid \(i.Name)")
+			return
 		case _:
 			Console.Println("refused")
 			return
@@ -387,16 +391,17 @@ func main() needs Console | Ambient {
 		}
 		for _, foreign := range []string{"kind", "default", "set"} {
 			stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", foreign, given)
-			// notInSet raises its defect with Unreachable (stdlib.md flag 6).
-			if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "panic: unreachable at std/flag/flag.ergo") {
+			// A foreign handle's slot read is the slice's own index
+			// fault (stdlib.md flag 6).
+			if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "panic: runtime error: index out of range") {
 				t.Errorf("%s handle, flag %s: exit %d (want 2), stdout %q, stderr %q", foreign, given, code, stdout, firstLines(stderr, 5))
 			}
 		}
 	}
-	// A set that declares a spelling twice is a defect before help
+	// A set that declares a spelling twice fails Invalid before help
 	// (validateFlags; mutant flagfloor-doubled-not-checked).
-	if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "doubled", "absent"); code != 2 || stdout != "" || !strings.Contains(stderr, "a flag spelling is declared twice: json") {
-		t.Errorf("doubled spelling: exit %d (want 2), stdout %q, stderr %q", code, stdout, firstLines(stderr, 5))
+	if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "doubled", "absent"); code != 0 || stdout != "invalid json\n" {
+		t.Errorf("doubled spelling: exit %d (want 0), stdout %q (want \"invalid json\\n\"), stderr %q", code, stdout, firstLines(stderr, 5))
 	}
 }
 

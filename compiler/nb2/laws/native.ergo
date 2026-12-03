@@ -1,16 +1,20 @@
 import compiler/nb2/emit
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import exec
 import fs
 import option
 import strconv
 import strings
 
-// NativeHolds, NativeRefused, and NativeDisagree are the native route verdicts.
+// NativeHolds, NativeRefused, NativeDisagree, NativeLeak, and NativeCrash are
+// the native and RC-native route verdicts.
 let NativeHolds = 0
 let NativeRefused = 1
 let NativeDisagree = 2
+let NativeLeak = 3
+let NativeCrash = 4
 
 let nativeExeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
@@ -269,6 +273,70 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
 	}
 	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
+}
+
+func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	let rcp = rc.Insert(wrapped)
+	let image = emit.LinkedRC(rcp, rt, true) catch {
+	case emit.NotEmitted as ne:
+		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
+	}
+	if tmpDir == "" {
+		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
+	}
+	fs.Writes.MkdirAll(tmpDir) catch {
+	case fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot make \(tmpDir)", FailCase: -1}
+	}
+	let binPath = tmpDir + "/" + binTag
+	fs.Writes.WriteFileMode(binPath, image.Text(), nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
+	}
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", binPath}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
+	}
+	if r.Status == 0 && r.Stderr == "" {
+		let raw = strings.TrimSpace(r.Stdout)
+		if raw == "0" {
+			return NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
+		}
+		let k = strconv.Atoi(raw) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return NativeResult{Status: NativeCrash, Why: "rc native returned unexpected output: \(raw)", FailCase: -1}
+		}
+		if k >= 1 && k <= casesLen {
+			return NativeResult{Status: NativeCrash, Why: "rc native returned false while interp returned true", FailCase: k - 1}
+		}
+		if k < 0 {
+			let sIdx = -k - 1
+			if sIdx >= 0 && sIdx < sites.Len() {
+				let s = sites[sIdx]
+				return NativeResult{Status: NativeCrash, Why: "\(s.Site): sometimes \(s.Expr) was never true across \(casesLen) cases", FailCase: -1}
+			}
+			return NativeResult{Status: NativeCrash, Why: "rc native sometimes site \(sIdx) was never true across \(casesLen) cases", FailCase: -1}
+		}
+		return NativeResult{Status: NativeCrash, Why: "rc native returned out-of-range case index \(k)", FailCase: -1}
+	}
+	if r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
+		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+	}
+	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
+		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + firstLine(r.Stderr), FailCase: -1}
+	}
+	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+}
+
+// RunNativeRC compiles p's law lawFi over cases through rc.Insert and
+// emit.LinkedRC(..., rt, true) with live-block leak checking enabled, and runs
+// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
+func RunNativeRC(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
+	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	execAndJudgeRC(wrapped, cases.Len(), []SometimesSite{}, rt, tmpDir, binTag)
 }
 
 // WrapForNativeMatchesInterpAndVerifies: WrapForNative emits SSA-verifiable

@@ -720,7 +720,7 @@ test EmitOTypeDescLoadsRuntimeAndWeakDescriptors {
 	let mpTy = mir.MapOf(&t, mir.TString, mir.TInt)
 	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
 	let tupTy = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
-	let hTy = mir.Handle(&t, "sync.Ref", recTy)
+	let hTy = mir.Handle(&t, "cell:t.Ref", recTy)
 	let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "CapT", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:t.CapT"})
 	let emptyRec = mkRecType(&t, "NoneRec", []mir.Field{})
 	let uTy = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "OptRec", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{emptyRec, recTy}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.OptRec"})
@@ -856,7 +856,7 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 		return
 	}
 	let mut t = mir.NewTable()
-	let hTy = mir.Handle(&t, "sync.Ref", mir.TInt)
+	let hTy = mir.Handle(&t, "cell:t.Ref", mir.TInt)
 	let recTy = mkRecType(&t, "Holder", []mir.Field{
 		mir.Field{Name: "H", T: hTy, Off: 0},
 		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
@@ -1047,9 +1047,10 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 	}
 }
 
-// EmitRedactedDescFlagAndFormatterNeverRender proves config.Redacted sets
-// ERGO_DESC_FLAG_REDACTED (bit 0) in ErgoTypeDesc.flags while sync.Ref does
-// not, and that formatting a failure record holding a config.Redacted
+// EmitRedactedDescFlagAndFormatterNeverRender proves a secret (a t row's
+// kind secret, named "secret:…") sets ERGO_DESC_FLAG_REDACTED (bit 0) in
+// ErgoTypeDesc.flags while a cell does not, and that formatting a failure
+// record holding a secret
 // through the runtime's descriptor formatter (ergo_desc_format) writes the
 // Go route's exact "<redacted>" placeholder bytes and never renders the
 // secret payload.
@@ -1059,11 +1060,11 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		return
 	}
 	let mut t = mir.NewTable()
-	let redHandle = mir.Handle(&t, "config.Redacted", mir.TString)
-	let refHandle = mir.Handle(&t, "sync.Ref", mir.TString)
+	let redHandle = mir.Handle(&t, "secret:t.Redacted", mir.TString)
+	let refHandle = mir.Handle(&t, "cell:t.Ref", mir.TString)
 	let redRec = mir.Intern(&t, mir.Type{
 		Kind:       mir.KRecord,
-		Name:       "config.Redacted",
+		Name:       "secret:t.Redacted",
 		Size:       0,
 		Align:      1,
 		Width:      0,
@@ -1074,7 +1075,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		Value:      -1,
 		Params:     []int{},
 		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
-		Key:        "config.Redacted[token]",
+		Key:        "secret:t.Redacted[token]",
 	})
 	let authErr = mkRecType(&t, "AuthErr", []mir.Field{
 		mir.Field{Name: "User", T: mir.TString, Off: 0},

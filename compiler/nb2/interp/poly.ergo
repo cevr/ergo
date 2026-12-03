@@ -63,6 +63,41 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
 }
 
+// refStep runs OLocalRef, ORefLoad or ORefStore in a frame of f whose
+// pinned slots pins gives by local. A ref is its slot's index in N and its
+// generation in Cap; a slot whose frame has returned is a defect, never a
+// read of another frame's slot.
+func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[int, int]) fails Defect {
+	if ins.Op == mir.OLocalRef {
+		let at = match (*pins).Get(ins.A) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			let s = m.slots.Len()
+			m.gen = m.gen + 1
+			m.slots = m.slots.Append(zeroVal(m.P.Types, f.Locals[ins.A]))
+			m.slotGens = m.slotGens.Append(m.gen)
+			*pins = (*pins).Put(ins.A, s)
+			s
+		}
+		(*ls)[ins.D] = V{..unit(), N: at, Cap: m.slotGens[at]}
+		return
+	}
+	let r = (*ls)[ins.A]
+	if r.N < 0 || r.N >= m.slots.Len() || m.slotGens[r.N] != r.Cap {
+		fail Defect{Msg: refOutlived}
+	}
+	if ins.Op == mir.ORefLoad {
+		(*ls)[ins.D] = m.slots[r.N]
+	} else {
+		m.slots[r.N] = (*ls)[ins.B]
+	}
+}
+
+// refOutlived is the defect of a ref read or written after its frame
+// returned.
+let refOutlived = "nb2: a frame ref outlived its frame"
+
 // callInto calls function fn with lead and then ins's Xs, its result to
 // D, its failure (when ins handles it) to C and on to label B.
 func callInto(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, lead []V) step {
@@ -107,6 +142,20 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
 		return Defect{Msg: args[0].S}
+	case "ergo_law_sometimes":
+		// Witness counter for sometimes e in a law body (routed.md; touched for MIR):
+		// args = [site int, cond bool].
+		let site = args[0].N
+		let cond = args[1].N != 0
+		if site >= 0 {
+			for m.SometimesHits.Len() <= site {
+				m.SometimesHits = m.SometimesHits.Append(0)
+			}
+			if cond {
+				m.SometimesHits[site] = m.SometimesHits[site] + 1
+			}
+		}
+		unit()
 	case "ergo_io_is_terminal":
 		// The interpreter's standard output is a buffer, never a terminal.
 		IntV(0)

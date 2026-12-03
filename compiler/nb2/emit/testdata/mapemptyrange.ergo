@@ -14,10 +14,10 @@ func Main(argc int) int {
 		acc = acc + k + v + 3000
 	}
 	for k, _ in m2 {
-		acc = acc + k * 7
+		acc = acc + k*7
 	}
 	for k, v in m2 {
-		acc = acc + k * 100 + v
+		acc = acc + k*100 + v
 	}
 	acc
 }

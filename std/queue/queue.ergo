@@ -147,6 +147,15 @@ law PollTakesTheFront(a int, b int) {
 	q.Poll() == option.Some[int]{Value: a} && q.Poll() == option.Some[int]{Value: b} && q.Poll() == option.None
 }
 
+// CapIsTheCapacity: Cap is the capacity New was given, whatever it holds.
+law CapIsTheCapacity(xs []int) {
+	let q = New[int](xs.Len() + 1)
+	for x in xs {
+		try q.Push(x)
+	}
+	q.Cap() == xs.Len()+1
+}
+
 // LenCountsUntaken: Len is the count of values pushed and not yet taken.
 law LenCountsUntaken(xs []int) {
 	let q = New[int](xs.Len())

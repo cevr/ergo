@@ -582,8 +582,8 @@ func CodeBalanced(c CodeBuf) bool {
 	!c.Underflow && !c.BadElse && c.IfStack.Len() == 0
 }
 
-// Unreachable emits the unreachable instruction.
-func Unreachable(c mut CodeBuf) { c.Buf.U8(OpUnreachable) }
+// Trap emits the unreachable instruction, which traps when it runs.
+func Trap(c mut CodeBuf) { c.Buf.U8(OpUnreachable) }
 
 // Nop emits the nop instruction.
 func Nop(c mut CodeBuf) { c.Buf.U8(OpNop) }

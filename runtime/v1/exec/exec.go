@@ -116,6 +116,91 @@ func execRun(t *rt.Task, root string, name string, args []string, env map[string
 	if err != nil {
 		return ExecResult{}, err
 	}
+	res, err := execRunCmd(t, root, name, cmd, grace)
+	if err != nil {
+		var se execStartError
+		if errors.As(err, &se) {
+			return ExecResult{}, execStartErr(name, se.err)
+		}
+		return ExecResult{}, err
+	}
+	return res, nil
+}
+
+// execStartError is execRunCmd's failure to start the program: its
+// cause, unmapped, for ExecHostRun's errno.
+type execStartError struct{ err error }
+
+func (e execStartError) Error() string { return e.err.Error() }
+
+// ExecHostRun is std exec's Run after its checks of the command (the
+// name, the environment): req is ergo_exec.c's request (compiler/nativert),
+// fields of length, ':' and bytes: the name, the directory, the standard
+// input, PATH, the count of arguments, the arguments and the "K=V"
+// entries. It gives ExecRun's status and output, or kind 3 with the
+// directory's errno (0: not a directory), 1 or 2 for a lookup that found
+// no program or only one that may not run, and 4 with the start's errno.
+// internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo holds
+// ergo_exec_run to it.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostRun(t *rt.Task, req string) (int, string, string, int, int) {
+	var fs []string
+	for req != "" {
+		n, rest, ok := strings.Cut(req, ":")
+		k, err := strconv.Atoi(n)
+		if !ok || err != nil || k > len(rest) {
+			panic("exec: a malformed ExecHostRun request")
+		}
+		fs, req = append(fs, rest[:k]), rest[k:]
+	}
+	name, dir, stdin, path := fs[0], fs[1], fs[2], fs[3]
+	argc, _ := strconv.Atoi(fs[4])
+	args, env := fs[5:5+argc], fs[5+argc:]
+	if dir != "" {
+		fi, err := os.Stat(dir)
+		if err != nil {
+			return 0, "", "", 3, errnoOf(err)
+		}
+		if !fi.IsDir() {
+			return 0, "", "", 3, 0
+		}
+	}
+	prog, err := ExecLookPath(name, path)
+	switch err.(type) {
+	case ExecNotFound:
+		return 0, "", "", 1, 0
+	case ExecDenied:
+		return 0, "", "", 2, 0
+	}
+	cmd := &exec.Cmd{Path: prog, Args: append([]string{name}, args...), Dir: dir, Env: append([]string{}, env...)}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	res, err := execRunCmd(t, "", name, cmd, 0)
+	if err != nil {
+		var se execStartError
+		if errors.As(err, &se) {
+			return 0, "", "", 4, errnoOf(se.err)
+		}
+		panic("exec: ExecHostRun: " + err.Error())
+	}
+	return res.Status, res.Stdout, res.Stderr, 0, 0
+}
+
+// errnoOf is err's errno; a failure with none is a defect of the twin.
+func errnoOf(err error) int {
+	var e syscall.Errno
+	if errors.As(err, &e) {
+		return int(e)
+	}
+	panic("exec: a host failure with no errno: " + err.Error())
+}
+
+// execRunCmd runs cmd, built by ExecCommand or ExecHostRun, as execRun
+// does; a failure to start is an execStartError.
+func execRunCmd(t *rt.Task, root string, name string, cmd *exec.Cmd, grace time.Duration) (ExecResult, error) {
 	cmd.SysProcAttr = execGroupAttr()
 	// Run owns the output pipes, and not os/exec, so that it can read the
 	// output to its end while the program is still unreaped (below).
@@ -143,7 +228,7 @@ func execRun(t *rt.Task, root string, name string, args []string, env map[string
 	outW.Close() // the program holds its own copies
 	errW.Close()
 	if err != nil {
-		return ExecResult{}, execStartErr(name, err)
+		return ExecResult{}, execStartError{err}
 	}
 	group := child.pid // the group's id: Setpgid made the program its leader
 	var stdout, stderr bytes.Buffer

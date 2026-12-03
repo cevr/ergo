@@ -234,7 +234,7 @@ func emitMain(dir string, name string, kind string, seed int, src string) string
 
 func emitProgram(dir string, name string, kind string, seed int, written []agree.Package) string fails os.Exit needs fs.Writes {
 	let mut pkgs = written
-	pkgs[pkgs.Len() - 1].Text = agree.Shown(pkgs[pkgs.Len() - 1].Text)
+	pkgs[pkgs.Len()-1].Text = agree.Shown(pkgs[pkgs.Len()-1].Text)
 	let mut listing = strings.NewBuilder()
 	let mut srcs = []nativelower.Source{}
 	let mut all = strings.NewBuilder()

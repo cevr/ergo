@@ -55,7 +55,7 @@ func small(k int) int needs Store {
 func look(k int) int needs Store {
 	let v = Store.Get(k) catch {
 	case Miss as m:
-		return m.Code * 7 + (if m.Key == "neg" { 1 } else { 2 })
+		return m.Code*7 + (if m.Key == "neg" { 1 } else { 2 })
 	case Busy as b:
 		return b.N * 11
 	}
@@ -65,18 +65,18 @@ func look(k int) int needs Store {
 func pair(k int) int needs Store {
 	let p = Store.Both(k) catch {
 	case Miss as m:
-		return m.Code * 13 + (if m.Key == "neg" { 1 } else { 2 })
+		return m.Code*13 + (if m.Key == "neg" { 1 } else { 2 })
 	case Busy as b:
 		return b.N * 17
 	}
-	p.A * 1000 + p.B
+	p.A*1000 + p.B
 }
 
 func Main(argc int) int {
 	with context { Store: Mem{Base: 5} } {
 		let mut acc = 0
 		for k in []int{3, -2, 200, argc, -argc, 150 + argc} {
-			acc = acc * 31 + look(k) + pair(k) + small(k)
+			acc = acc*31 + look(k) + pair(k) + small(k)
 		}
 		acc
 	}

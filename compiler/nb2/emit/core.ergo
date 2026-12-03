@@ -141,6 +141,7 @@ let staticFlag = 2
 // ret returns local v (-1: no value) in the result registers, a word to
 // a register, and closes the frame.
 func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+	try dropPinned(c, e) // touched for CALL: the frame's captured slots end with it
 	if retNeedsCall(*c) {
 		try callRet(c, e, v)
 		return
@@ -336,6 +337,9 @@ func emitConv[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	}
 	if ft.Kind == tt.Kind && ft.Size == tt.Size && !fi && tt.Kind != mir.KString {
 		copyBytes(*c, e, ins.D, ins.A, tt.Size)
+		if c.rcMode {
+			try rcEmitDupAt(c, e, ins.D, c.P.Funcs[c.fn].Locals[ins.D], 0)
+		}
 		return
 	}
 	refuse(*c, "conv", "\(ft.Name) to \(tt.Name) (E2: sequences)")

@@ -224,6 +224,12 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 			pkgs = pkgs.Append(try readPkg(scDir, "strconv"))
 		}
 	}
+	if stdDir != "" && seenPath.Get("slices") == option.None {
+		let slDir = filepath.Join([]string{stdDir, "slices"})
+		if existsDir(slDir) && driver.HasErgoFiles(slDir) {
+			pkgs = pkgs.Append(try readPkg(slDir, "slices"))
+		}
+	}
 	targetPaths = slices.Sort(targetPaths)
 	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())
 	let res = modcheck.Diagnose(pkgs, diagnose, cleanWD, stdDir, 1, false)

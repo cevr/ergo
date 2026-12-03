@@ -22,7 +22,7 @@ func bumpAll[T](rs []sync.Ref[T], f func(T) T) {
 func total(rs []sync.Ref[int]) int {
 	let mut t = 0
 	for r in rs {
-		t = t * 10 + r.Get()
+		t = t*10 + r.Get()
 	}
 	t
 }
