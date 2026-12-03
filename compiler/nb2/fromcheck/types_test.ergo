@@ -1,8 +1,10 @@
 import compiler/check/modcheck
+import compiler/syntax
 import compiler/check/store
 import compiler/driver
 import fs
 import fstest
+import option
 
 test TypeInGenericUnionWriteBack {
 	// Smallest repro for the std/slices index-out-of-range panic in typeIn:
@@ -297,5 +299,80 @@ test TypedLetsLowerAtTheirWrittenType {
 			assert rf.Why == ""
 			return
 		}
+	}
+}
+
+// TypedAtRetainsNoDepTrees proves that typedAt strips K.Deps after extracting
+// dep paths so pb.typed retains 0 expr.Dep values (and 0 syntax trees) from
+// imported packages, while cross-package calls still resolve through depPaths.
+test TypedAtRetainsNoDepTrees {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/a") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/m/b") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/a/a.ergo", "func Add(x int) int { x + 1 }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/b/b.ergo", "import m/a\n\nfunc Main(argc int) int { a.Add(argc) }\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"./a", "./b"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, true)
+		let mut bAt = -1
+		for i, d in p.Loaded {
+			if d.Path == "m/b" {
+				bAt = i
+			}
+		}
+		assert bAt >= 0
+		let _ = Func(&pb, bAt, 0, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		// Count every expr.Dep (and every dep carrying a parsed syntax tree)
+		// still reachable from pb.typed across all loaded packages.
+		let mut depCount = 0
+		let mut depTrees = 0
+		for td in pb.typed {
+			match td {
+			case option.Some as t:
+				for dep in t.Value.K.Deps {
+					depCount = depCount + 1
+					for pf in dep.K.Parsed {
+						if syntax.NumNodes(pf.Tree) > 0 {
+							depTrees = depTrees + 1
+						}
+					}
+				}
+			case option.None:
+			}
+		}
+		assert depCount == 0
+		assert depTrees == 0
 	}
 }

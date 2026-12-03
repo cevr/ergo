@@ -84,6 +84,8 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// touched for CORE: dep paths extracted from load.Typed before stripping K.Deps.
+	depPaths [][]string,
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -187,6 +189,7 @@ func NewPb(p load.Program, follow bool) Pb {
 	let mut typed = []option.Option[load.Typed]{}
 	let mut sds = []option.Option[sides]{}
 	let mut ls = []option.Option[Map[string, letDecl]]{}
+	let mut dp = [][]string{}
 	for i, d in p.Loaded {
 		paths = paths.Append(d.Path)
 		if index.Get(d.Path) == option.None {
@@ -195,8 +198,9 @@ func NewPb(p load.Program, follow bool) Pb {
 		typed = typed.Append(option.None)
 		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
+		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}}
+	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp}
 }
 
 // Program lowers the program's entry: the function named entry (Main or

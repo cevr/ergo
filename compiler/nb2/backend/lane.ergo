@@ -6,13 +6,20 @@ import strings
 type Refusal { Func string, Stage string, Node string, Lane string, Why string }
 
 // LaneOfLower is the owning lane for a fromcheck refusal message:
-// CHECKER (untyped expressions or basic 0), MIR (driver/std package),
+// CHECKER (untyped expressions, basic 0, or no-instance on untyped args),
+// STD (selector on a Go package member), MIR (driver/std package),
 // POLY (calls, generics, failures, caps, closures, externs), SEQ
 // (slices, strings, maps), or CORE (everything else in fromcheck).
 func LaneOfLower(why string) string {
 	let fam = NodeOfLower(why)
 	if fam == "untyped" || why == "type: basic 0" {
 		return "CHECKER"
+	}
+	if fam == "generic" && strings.Contains(why, "untyped argument") {
+		return "CHECKER"
+	}
+	if strings.HasPrefix(why, "call: selector on go package member") {
+		return "STD"
 	}
 	if strings.HasPrefix(why, "call: unresolved selector") {
 		return "MIR"
@@ -101,7 +108,7 @@ func FormatRefusal(r Refusal) string {
 }
 
 func isLowerLane(lane string) bool {
-	lane == "CHECKER" || lane == "CORE" || lane == "POLY" || lane == "SEQ" || lane == "MIR"
+	lane == "CHECKER" || lane == "CORE" || lane == "POLY" || lane == "SEQ" || lane == "MIR" || lane == "STD"
 }
 
 func isEmitLane(lane string) bool {
@@ -143,4 +150,11 @@ test DescEmitOpsRouteToE3b {
 	assert LaneOfEmit("rcshare", "not emitted yet") == "E3b"
 	assert LaneOfEmit("rcunique", "not emitted yet") == "E3b"
 	assert LaneOfEmit("op", "not emitted yet (E3b: iface)") == "E3b"
+}
+
+test LowerLaneRoutesStdAndUntypedNoInst {
+	assert LaneOfLower("call: selector on go package member encoding/base64.StdEncoding.EncodeToString") == "STD"
+	assert LaneOfLower("call: unresolved selector Foo") == "MIR"
+	assert LaneOfLower("generic: type parameter 0 of 1 not inferred (no instance recorded; untyped argument)") == "CHECKER"
+	assert LaneOfLower("generic: type parameter 0 of 2 not inferred (no instance recorded)") == "POLY"
 }

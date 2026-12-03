@@ -190,6 +190,36 @@
       "to": "\tlet layoutErrs = mir.ProgramLayoutErrs(prog)\n\tif false && layoutErrs.Len() > 0 {\n",
       "rule": "probeEmitOne runs mir.ProgramLayoutErrs before emit.ProbeFuncs so self-holding functions are refused even without recursive field ops.",
       "killers": ["compiler/nb2/backend:DirectBuildAndProbeRefuseSelfHoldingLayout"]
+    },
+    {
+      "name": "nb2-backend-lane-go-member-not-std",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif strings.HasPrefix(why, \"call: selector on go package member\") {\n\t\treturn \"STD\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"call: selector on go package member\") {\n\t\treturn \"MIR\"\n\t}\n",
+      "rule": "A selector on a Go package member routes to lane STD, not MIR.",
+      "killers": ["compiler/nb2/backend:LowerLaneRoutesStdAndUntypedNoInst"]
+    },
+    {
+      "name": "nb2-backend-lane-untyped-noinst-not-checker",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"generic\" && strings.Contains(why, \"untyped argument\") {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "to": "\tif false && fam == \"generic\" && strings.Contains(why, \"untyped argument\") {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "rule": "No-instance-recorded refusals caused by an untyped argument route to CHECKER, not POLY.",
+      "killers": ["compiler/nb2/backend:LowerLaneRoutesStdAndUntypedNoInst"]
+    },
+    {
+      "name": "nb2-backend-instances-count-dropped",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "filterScoreboard",
+      "from": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n\t\t\t\tbInstTotal = bInstTotal + 1\n",
+      "to": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n",
+      "rule": "filterScoreboard counts needed generic instances lowered and emitted for the build closure.",
+      "killers": ["compiler/nb2/backend:GenericScoredByInstancesAndUninstantiated"]
     }
   ]
 }

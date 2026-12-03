@@ -26,6 +26,9 @@ type Scoreboard {
 	Total          int,
 	Lowered        int,
 	Emitted        int,
+	InstTotal      int,
+	InstLowered    int,
+	InstEmitted    int,
 	Refusals       []Refusal,
 	ByPkg          []PkgScore,
 	Causes         []CauseRow,
@@ -398,6 +401,9 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 	let mut total = 0
 	let mut lowered = 0
 	let mut emitted = 0
+	let mut instTotal = 0
+	let mut instLowered = 0
+	let mut instEmitted = 0
 	let mut refusals = []Refusal{}
 	let mut uninst = []string{}
 	let mut pkgLow = Map[string, int]{}
@@ -420,10 +426,15 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			let mut allEm = true
 			for ii in is {
 				let inst = insts[ii]
-				if !inst.Lowered {
+				instTotal = instTotal + 1
+				if inst.Lowered {
+					instLowered = instLowered + 1
+				} else {
 					allLow = false
 				}
-				if !inst.Emitted {
+				if inst.Emitted {
+					instEmitted = instEmitted + 1
+				} else {
 					allEm = false
 				}
 				if inst.HasRef {
@@ -470,6 +481,9 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Total:          total,
 		Lowered:        lowered,
 		Emitted:        emitted,
+		InstTotal:      instTotal,
+		InstLowered:    instLowered,
+		InstEmitted:    instEmitted,
 		Refusals:       refusals,
 		ByPkg:          byPkg,
 		Causes:         groupCauses(refusals),
@@ -529,6 +543,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 	let mut bTotal = 0
 	let mut bLowered = 0
 	let mut bEmitted = 0
+	let mut bInstTotal = 0
+	let mut bInstLowered = 0
+	let mut bInstEmitted = 0
 	let mut bRefs = []Refusal{}
 	let mut bUninst = []string{}
 	let mut seenFunc = Map[string, int]{}
@@ -571,10 +588,15 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 			let mut allEm = true
 			for ii in buildIs {
 				let inst = insts[ii]
-				if !inst.Lowered {
+				bInstTotal = bInstTotal + 1
+				if inst.Lowered {
+					bInstLowered = bInstLowered + 1
+				} else {
 					allLow = false
 				}
-				if !inst.Emitted {
+				if inst.Emitted {
+					bInstEmitted = bInstEmitted + 1
+				} else {
 					allEm = false
 				}
 				if inst.HasRef {
@@ -616,6 +638,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		Total:          bTotal,
 		Lowered:        bLowered,
 		Emitted:        bEmitted,
+		InstTotal:      bInstTotal,
+		InstLowered:    bInstLowered,
+		InstEmitted:    bInstEmitted,
 		Refusals:       bRefs,
 		ByPkg:          []PkgScore{},
 		Causes:         groupCauses(bRefs),
@@ -1050,6 +1075,16 @@ func BuildSummaryLine(s Scoreboard) string {
 	"self build: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
 }
 
+// InstancesLine is the wide generic-instance headline printed beside SummaryLine.
+func InstancesLine(s Scoreboard) string {
+	"self: needed instances lowered \(s.InstLowered) of \(s.InstTotal), emitted \(s.InstEmitted) of \(s.InstTotal)"
+}
+
+// BuildInstancesLine is the build-closure generic-instance headline.
+func BuildInstancesLine(s Scoreboard) string {
+	"self build: needed instances lowered \(s.InstLowered) of \(s.InstTotal), emitted \(s.InstEmitted) of \(s.InstTotal)"
+}
+
 // FormatTable renders a scoreboard's refusal table by stage, count,
 // owning lane, and normalized cause, sorted by descending count.
 func FormatTable(s Scoreboard) string {
@@ -1082,6 +1117,7 @@ func FormatByCause(s Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(SummaryLine(s) + "\n")
+	out.WriteString(InstancesLine(s) + "\n")
 	if s.Link.Checked {
 		out.WriteString(BuildLinkLine(s) + "\n")
 	}
@@ -1101,10 +1137,12 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(BuildSummaryLine(build) + "\n")
+	out.WriteString(BuildInstancesLine(build) + "\n")
 	if build.Link.Checked {
 		out.WriteString(BuildLinkLine(build) + "\n")
 	}
 	out.WriteString(SummaryLine(wide) + "\n")
+	out.WriteString(InstancesLine(wide) + "\n")
 	for e in wide.PkgErrors {
 		out.WriteString("\n" + e + "\n")
 	}
@@ -1202,6 +1240,9 @@ test CausesSortedDescending {
 		Total:          10,
 		Lowered:        6,
 		Emitted:        3,
+		InstTotal:      0,
+		InstLowered:    0,
+		InstEmitted:    0,
 		Refusals:       refs,
 		ByPkg:          []PkgScore{},
 		Causes:         rows,
@@ -1337,4 +1378,8 @@ test GenericScoredByInstancesAndUninstantiated {
 	assert !strings.Contains(build.Refusals[0].Why, "P0")
 	assert build.Uninstantiated.Len() == 1 && build.Uninstantiated[0] == "p.Unused"
 	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.Unused"
+	assert build.InstTotal == 3 && build.InstLowered == 3 && build.InstEmitted == 2
+	assert wide.InstTotal == 3 && wide.InstLowered == 3 && wide.InstEmitted == 2
+	assert BuildInstancesLine(build) == "self build: needed instances lowered 3 of 3, emitted 2 of 3"
+	assert InstancesLine(wide) == "self: needed instances lowered 3 of 3, emitted 2 of 3"
 }

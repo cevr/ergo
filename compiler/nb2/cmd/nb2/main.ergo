@@ -700,7 +700,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		for k in slices.Sort(keys) {
 			io.Stdout.Println("\(cl.name)\tcause\t\(countOf(causes, k))\t\(k)")
 		}
-		for l in []string{"CORE", "POLY", "SEQ", "CHECKER", "MIR"} {
+		for l in []string{"CORE", "POLY", "SEQ", "CHECKER", "MIR", "STD"} {
 			io.Stdout.Println("\(cl.name)\tlane\t\(countOf(lanes, l))\t\(l)")
 		}
 		io.Stdout.Println("\(cl.name): packages \(cl.paths.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
