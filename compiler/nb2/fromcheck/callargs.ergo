@@ -1,0 +1,33 @@
+import compiler/check/store
+import compiler/syntax
+import dense
+
+// touched for NB2-FRONT-CORE by NB2-SPIKE (r15).
+
+// callArgs lowers a call's arguments in order, reading each mut argument's
+// place after the others: a mut argument is lent at the call, so a write a
+// later argument makes to its place (pushW(&p.t, parseStmt(p)), where
+// parseStmt adds rows to p.t) reaches the callee and survives the
+// write-back, as through Go's pointer. Go leaves the order of an address's
+// operands against the calls of a call's other arguments unspecified, so
+// reading the place last keeps every program Go's.
+func callArgs(pb mut Pb, fb mut Fb, argNodes []dense.ID[syntax.Node], ops []dense.ID[store.TKey], sub []int) []int fails Refused {
+	let mut args = []int{}
+	for i, an in argNodes {
+		if store.KindOfType(fb.d.S, ops[i]) == store.KPointer {
+			args = args.Append(-1)
+			continue
+		}
+		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
+		let lit = try bundledLit(pb, fb, an, ops[i], sub)
+		args = args.Append(if lit >= 0 { lit } else { try exprTo(pb, fb, an, pt) })
+	}
+	for i, an in argNodes {
+		if args[i] < 0 {
+			let _ = try typeIn(pb, fb.pkg, ops[i], sub)
+			let lit = try bundledLit(pb, fb, an, ops[i], sub)
+			args[i] = if lit >= 0 { lit } else { try mutPlace(pb, fb, an) }
+		}
+	}
+	args
+}
