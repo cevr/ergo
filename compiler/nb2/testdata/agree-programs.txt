@@ -44,6 +44,7 @@ mapemptyrange=compiler/nb2/emit/testdata/mapemptyrange.ergo
 mapinsorder=compiler/nb2/testdata/mapinsorder.ergo
 mapmutloop=compiler/nb2/testdata/mapmutloop.ergo
 maporder=compiler/nb2/emit/testdata/maporder.ergo
+mappedtext=compiler/nb2/testdata/mappedtext.ergo
 maprangerule=compiler/nb2/testdata/maprangerule.ergo
 maprecord=compiler/nb2/testdata/maprecord.ergo
 mapstrvalues=compiler/nb2/testdata/mapstrvalues.ergo

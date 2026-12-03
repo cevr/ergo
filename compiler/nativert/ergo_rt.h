@@ -344,6 +344,15 @@ int64_t ergo_queue_cap(void *h);
    at out, three int64s. */
 void *ergo_timeline_new(int64_t sec, int64_t nsec);
 void ergo_timeline_read(int64_t *out, void *h);
+
+/* ergo_mapped.c: std/fs's Mapped (touched for CORE: handles from rows). */
+void *ergo_mapped_new(const uint8_t *p, int64_t n);
+ErgoStr ergo_mapped_text(void *h);
+int64_t ergo_mapped_size(void *h);
+ErgoStr ergo_mapped_physical_path(void *h);
+void ergo_mapped_close(void *h);
+ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
+void ergo_mapped_drop_payload(void *h);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);

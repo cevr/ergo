@@ -908,6 +908,44 @@ law MapTextIsText(s string) {
 	Clone(m.Text()) == s
 }
 
+// MapTextSizesItsText: a Mapped of MapText is as long as its text, names
+// no file, and closes with its text released.
+law MapTextSizesItsText(s string) {
+	let m = MapText(s)
+	let ok = m.Size() == s.Len() && m.PhysicalPath() == ""
+	m.Close()
+	ok
+}
+
+// mapFileHost is hostMapFile over the host primitives, for a backend with
+// no mapping of its own (native.externs): the text of the file at path,
+// read at the call. As the Go binding does, a regular file of size 0 (a
+// /proc file) is the empty text and any other file is read whole.
+func mapFileHost(path string) Mapped fails NotFound | Denied | Failed {
+	let (size, mode, _, _, e) = rawStat(path)
+	try errnoFails(path, e)
+	if (mode&0xF000) == 0x8000 && size == 0 {
+		return MapText("")
+	}
+	let (t, e2) = rawReadFile(path)
+	MapText(try readFileOf(path, t, e2))
+}
+
+// MapFileAgreesWithGo: mapFileHost gives the text, or the failure, that
+// Go's mapping gives on the paths of seed k.
+law MapFileAgreesWithGo(k int) {
+	for p in hostLawPaths(k) {
+		assert outcome(func() string fails NotFound | Denied | Failed {
+			let m = try mapFileHost(p)
+			Clone(m.Text())
+		}) == outcome(func() string fails NotFound | Denied | Failed {
+			let m = try hostMapFile(p)
+			Clone(m.Text())
+		})
+	}
+	true
+}
+
 // ReadDir is the names of the entries of the directory at path, sorted.
 func ReadDir(h Host, path string) []string fails NotFound | Denied | Failed {
 	try hostReadDir(h, try at(h, path))
