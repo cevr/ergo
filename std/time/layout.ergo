@@ -5,6 +5,8 @@
 // format, parse and appendUTC (std/native.externs), held to the Go
 // bindings by FormatAgreesWithGo and ParseAgreesWithGo.
 
+import bits
+
 // The std chunks of a layout, Go's stdLongMonth and the rest.
 let stdLongMonth = 1
 let stdMonth = 2
@@ -208,7 +210,7 @@ let digitText = "0123456789"
 // '-' for a negative x: Go's appendInt.
 func decimal(x int64, width int) string {
 	let neg = x < 0
-	let mut u = if neg { uint64(0) - uint64(x) } else { uint64(x) }
+	let mut u = if neg { uint64(0) - bits.Unsigned64(x) } else { uint64(x) }
 	let mut ds = ""
 	if u == uint64(0) {
 		ds = "0"
@@ -481,7 +483,8 @@ func atoi(s0 string) (int64, bool) {
 	if !ok || rem.Len() > 0 {
 		return (int64(0), false)
 	}
-	let x = int64(q)
+	// q may be 1<<63, which Go's int(q) wraps to the least int64.
+	let x = bits.Signed64(q)
 	(if neg { -x } else { x }, true)
 }
 

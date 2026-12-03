@@ -15,6 +15,7 @@
 //     row, and a test binds Manual in its place.
 // Duration is the language's duration type (1500ms, 2h).
 
+import bits
 import option
 
 // Time is an instant: Unix seconds, nanoseconds in 0..999,999,999, and,
@@ -505,7 +506,9 @@ func divRem(unixSec int64, nsec0 int64, d int64) int64 {
 	} else if d%1000000000 == 0 {
 		r = sec%(d/1000000000)*1000000000 + nsec
 	} else {
-		r = int64(rem128(uint64(sec), uint64(nsec), uint64(d)))
+		// sec is below zero only at the least int64, which Go's uint64(sec)
+		// wraps.
+		r = int64(rem128(bits.Unsigned64(sec), uint64(nsec), uint64(d)))
 	}
 	if neg && r != 0 {
 		r = d - r
