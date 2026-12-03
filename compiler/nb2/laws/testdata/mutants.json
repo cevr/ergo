@@ -220,6 +220,16 @@
       "to": "\t\tlet mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {\n\t\tcase option.Some as sp:\n\t\t\tsp.Value\n\t\tcase option.None:\n\t\t\tcontinue\n\t\t}\n",
       "rule": "applyParamWheres must keep hasParamWhere set when a parameter where clause is outside the decidable single-parameter fragment.",
       "killers": ["compiler/nb2/laws:law:UnsupportedParamWhereStaysRefused"]
+    },
+    {
+      "name": "nb2-laws-reused-machine-skips-init",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "runInterpCase",
+      "from": "\tif !(*inited) || !reuseInits {\n\t\tlet r = interp.Run(m, args)\n",
+      "to": "\tif false && (!(*inited) || !reuseInits) {\n\t\tlet r = interp.Run(m, args)\n",
+      "rule": "runInterpCase must run package Inits via interp.Run before reusing the machine with interp.Call across subsequent cases.",
+      "killers": ["compiler/nb2/laws:law:ReusedInterpMachineMatchesFreshAndKeepsGlobals"]
     }
   ]
 }

@@ -506,10 +506,45 @@ func callInterp(prog mir.Program, args []interp.V, steps int) interp.Result {
 	interp.Run(&m, args)
 }
 
-func callInterpMachine(prog mir.Program, args []interp.V, steps int) (interp.Machine, interp.Result) {
-	let mut m = interp.New(prog, steps)
-	let r = interp.Run(&m, args)
-	(m, r)
+func canReuseMachineInits(p mir.Program) bool {
+	for ty in p.Globals {
+		if ty < 0 || ty >= p.Types.Types.Len() {
+			return false
+		}
+		let k = p.Types.Types[ty].Kind
+		if k == mir.KHandle || k == mir.KRef || k == mir.KCap {
+			return false
+		}
+	}
+	let mut isInit = Map[int, bool]{}
+	for fi in p.Inits {
+		isInit = isInit.Put(fi, true)
+	}
+	for fi, f in p.Funcs {
+		if isInit.Get(fi) != option.None {
+			continue
+		}
+		for ins in f.Code {
+			if ins.Op == mir.OSetGlobal {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int) interp.Result {
+	m.Steps = steps
+	m.Out = strings.NewBuilder()
+	m.SometimesHits = []int{}
+	if !(*inited) || !reuseInits {
+		let r = interp.Run(m, args)
+		if reuseInits && r.Kind == interp.RValue {
+			*inited = true
+		}
+		return r
+	}
+	interp.Call(m, m.P.Entry, args)
 }
 
 func isInterpRefusal(r interp.Result) bool {
@@ -581,7 +616,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 	load.Program{Loaded: deps, Units: units}
 }
 
-func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
 	let base = LawResult{
 		Pkg:          cand.pkg,
 		Name:         cand.name,
@@ -608,7 +643,11 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	}
 	let prog = match cand.member {
 	case option.Some as mb:
-		lowerMemberProgram(trimmed, loaded.Rows, mb.Value) catch {
+		if cand.pkg != *lastTrimPkg {
+			*trimmed = trimProgram(*loaded, cand.pkg)
+			*lastTrimPkg = cand.pkg
+		}
+		lowerMemberProgram(*trimmed, loaded.Rows, mb.Value) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
@@ -636,7 +675,7 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	for pi in 0..entry.Params {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	let (plan, planErr) = PlanInputs(prog.Types, refs, cand.pkg+"."+cand.name, paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
+	let (plan, planErr) = PlanInputs(prog.Types, *refs, cand.pkg+"."+cand.name, paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
 	if planErr != "" {
 		let k = CauseKey(planErr)
 		let ln = LaneOfCause(planErr)
@@ -646,19 +685,24 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 	let mut ran = 0
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
+	let reuseInits = canReuseMachineInits(prog)
+	let mut mPre = interp.New(prog, steps)
+	let mut mSsa = interp.New(ssa, steps)
+	let mut preInited = false
+	let mut ssaInited = false
 	for args in plan.Cases {
 		ran = ran + 1
-		let (mPre, r) = callInterpMachine(prog, args, steps)
+		let r = runInterpCase(&mPre, &preInited, reuseInits, args, steps)
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
 			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 		if isInterpDisagree(r) {
-			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				isInterpDisagree(callInterp(prog, trial, steps))
+			let small = ShrinkInput(prog.Types, *refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				isInterpDisagree(runInterpCase(&mPre, &preInited, reuseInits, trial, steps))
 			})
-			let smallR = callInterp(prog, small, steps)
+			let smallR = runInterpCase(&mPre, &preInited, reuseInits, small, steps)
 			return (
 				LawResult{
 					..base,
@@ -676,10 +720,10 @@ func judgeInterp(loaded Loaded, pbCache mut fromcheck.Pb, trimmed load.Program, 
 			)
 		}
 		RecordSometimesHits(&preSometimes, mPre.SometimesHits)
-		let (mSsa, rs) = callInterpMachine(ssa, args, steps)
+		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
-			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = callInterp(ssa, trial, steps)
+			let small = ShrinkInput(prog.Types, *refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
 				isInterpDisagree(tr) || isInterpRefusal(tr)
 			})
 			return (
@@ -874,18 +918,16 @@ func summarize(results []LawResult) Summary {
 // RunLoaded judges every eligible top-level law in loaded.Targets through
 // fromcheck, mir-interp (pre-SSA and verified SSA), and the native route.
 func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
-	let (cands, refs) = collectCandidates(loaded)
-	let mut pbCache = fromcheck.NewPb(loaded.Program, false)
-	fromcheck.SetRows(&pbCache, loaded.Rows)
-	let mut lastPkg = ""
+	let (cands, refs0) = collectCandidates(loaded)
+	let mut loadedMut = loaded
+	let mut refs = refs0
+	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+	fromcheck.SetRows(&pbCache, loadedMut.Rows)
+	let mut lastTrimPkg = ""
 	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
 	let mut results = []LawResult{}
 	for i, c in cands {
-		if c.pkg != lastPkg {
-			trimmed = trimProgram(loaded, c.pkg)
-			lastPkg = c.pkg
-		}
-		let (r0, jpOpt) = judgeInterp(loaded, &pbCache, trimmed, refs, c, opts)
+		let (r0, jpOpt) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
 		let mut r = r0
 		if opts.RunNative {
 			match jpOpt {
@@ -937,18 +979,16 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 // (native counts as refused "no link"), requiring no filesystem write or exec
 // capability for in-memory law tests.
 func RunLoadedInterp(loaded Loaded, opts Options) Summary {
-	let (cands, refs) = collectCandidates(loaded)
-	let mut pbCache = fromcheck.NewPb(loaded.Program, false)
-	fromcheck.SetRows(&pbCache, loaded.Rows)
-	let mut lastPkg = ""
+	let (cands, refs0) = collectCandidates(loaded)
+	let mut loadedMut = loaded
+	let mut refs = refs0
+	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+	fromcheck.SetRows(&pbCache, loadedMut.Rows)
+	let mut lastTrimPkg = ""
 	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
 	let mut results = []LawResult{}
 	for c in cands {
-		if c.pkg != lastPkg {
-			trimmed = trimProgram(loaded, c.pkg)
-			lastPkg = c.pkg
-		}
-		let (r, _) = judgeInterp(loaded, &pbCache, trimmed, refs, c, opts)
+		let (r, _) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
 		results = results.Append(r)
 	}
 	summarize(results)
@@ -1151,4 +1191,43 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 	let s = summarize(results)
 	let md = FormatByCause(s)
 	s.Total == 3 && s.Holds == 2 && s.Refused == 1 && s.NativeHolds == 1 && s.NativeRefused == 2 && s.NativeOnlyRefused == 1 && s.RCHolds == 1 && s.RCLeak == 1 && s.RCCrash == 0 && s.RCRefused == 1 && s.NativeOnlyCauses.Len() == 1 && s.NativeOnlyCauses[0].Lane == "E2" && strings.Contains(md, "| input: refined pattern type | LAWS | 1 |") && strings.Contains(md, "## Native-only refusals (held on interp, refused on native) (1 laws)") && strings.Contains(md, "rc native laws holds 1 leak 1 crash 0 refused 1 of 3") && strings.Contains(md, "FOUND p.NativeOnly rc-native: rc native leak:")
+}
+
+
+// ReusedInterpMachineMatchesFreshAndKeepsGlobals: reusing one interp.Machine
+// across cases preserves initialized package globals, resets per-case step and
+// sometimes state, and still shrinks a disagreeing law to its minimal input.
+law ReusedInterpMachineMatchesFreshAndKeepsGlobals() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "let table = []int{10, 20, 30, 40}\n\nlaw UsesGlobalTable(i int where 0 <= i && i < 4) { table[i] == (i+1)*10 }\n\nlaw FailsAboveGlobal(n int) { n < table[1] }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut okHold = false
+	let mut okFail = false
+	for r in sum.Results {
+		if r.Name == "UsesGlobalTable" && r.InterpStatus == VHolds && r.Exhaustive && r.CasesRun == 4 {
+			okHold = true
+		}
+		if r.Name == "FailsAboveGlobal" && r.InterpStatus == VDisagree && r.Input == "(n=20)" {
+			okFail = true
+		}
+	}
+	sum.Total == 2 && sum.Holds == 1 && sum.Disagree == 1 && okHold && okFail
 }
