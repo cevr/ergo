@@ -448,7 +448,7 @@ func StreamIn(r mut GenStream, lo []int64, hi []int64) int64 {
 	if w == uint64(0) {
 		return bits.Signed64(StreamNext(r))
 	}
-	a + int64(StreamNext(r)%w)
+	bits.Signed64(bits.Unsigned64(a) + StreamNext(r)%w)
 }
 
 // StreamLimit returns the structural length limit at depth d.
@@ -1453,6 +1453,21 @@ test StreamIntegerDrawsNegativeInt64 {
 		}
 	}
 	assert neg
+}
+
+test StreamInDrawsAcrossARangeWiderThanHalf {
+	let lo = []int64{-4611686018427387904}
+	let hi = []int64{9223372036854775807}
+	let mut r = NewGenStream(uint64(3), "wide", uint64(0))
+	let mut big = false
+	for k in 0..64 {
+		StreamStart(&r, uint32(k))
+		StreamRecord(&r)
+		let v = StreamIn(&r, lo, hi)
+		assert v >= int64(-4611686018427387904)
+		big = big || v >= int64(4611686018427387904)
+	}
+	assert big
 }
 
 test NearVariantsFlipsBitsAndDropsDoublesBytes {
