@@ -9,6 +9,7 @@
 # extern, an existing function and an existing law, and each Ergo row of
 # native.externs to exactly one row here.
 strconv.FormatInt	strconv.FormatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSMapFile	fs.MapFileAgreesWithGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -156,6 +157,7 @@ github.com/cevr/ergo/runtime/v1.UTF8RuneText	slices.TextPrimitivesAgree	runetext
 github.com/cevr/ergo/runtime/v1.CivilText	slices.TextPrimitivesAgree	text
 github.com/cevr/ergo/runtime/v1.SlicesClone	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesConcat	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.SlicesReverse	slices.ReverseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.SlicesRepeat	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesTake	slices.CopyBodiesAgree
 slices.Clone	slices.CopyBodiesAgree
@@ -214,3 +216,9 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Len	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_queue_cap
 github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
+github.com/cevr/ergo/runtime/v1.FSMapText	fs.MapTextIsText	ergo_mapped_new
+github.com/cevr/ergo/runtime/v1.Mapped.Text	fs.MapTextIsText	ergo_mapped_text
+github.com/cevr/ergo/runtime/v1.Mapped.Size	fs.MapTextSizesItsText	ergo_mapped_size
+github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	fs.MapTextSizesItsText	ergo_mapped_physical_path
+github.com/cevr/ergo/runtime/v1.Mapped.Close	fs.MapTextSizesItsText	ergo_mapped_close
+github.com/cevr/ergo/runtime/v1.FSClone	fs.MapTextIsText	ergo_mapped_clone

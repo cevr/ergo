@@ -381,6 +381,17 @@
       "killers": [
         "command:nb2asserts"
       ]
+    },
+    {
+      "name": "nativert-task-exit-unwritten-failure",
+      "origin": "wf10 NB2-EMIT-CALL (taskfailrc: Wait's success edge drops the pair)",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "        if (k->e != NULL) {\n            task_zero(o + e_off, k->e->size);\n        }\n",
+      "to": "",
+      "rule": "A task that ended with no failure leaves its exit pair's failure words zero, so the counted pass's drop of the pair on the success edge drops nothing.",
+      "killers": [
+        "command:nb2agree"
+      ]
     }
   ]
 }
