@@ -48,8 +48,9 @@ step() {
 	if [ $rc -ne 0 ]; then
 		{
 			echo "--- $name (exit $rc, ${e}s) log logs/$n-$name.log"
-			if grep -Eq -- '--- FAIL|panic:|FAILED' "$log"; then
-				grep -E -- '--- FAIL|panic:|FAILED' "$log" | cut -c1-400
+			# The log's first line is the step's own command: not a finding.
+			if tail -n +2 "$log" | grep -Eq -- '--- FAIL|panic:|FAILED'; then
+				tail -n +2 "$log" | grep -E -- '--- FAIL|panic:|FAILED' | cut -c1-400
 			else
 				echo "(no --- FAIL, panic: or FAILED line; the log's last 25 lines)"
 				tail -25 "$log" | cut -c1-400
