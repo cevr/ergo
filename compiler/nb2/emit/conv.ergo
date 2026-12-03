@@ -6,6 +6,7 @@
 
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 
 // convChecks is whether the conversion of an integer of type ft to the
 // integer type tt can meet a value outside tt.
@@ -110,4 +111,99 @@ func appendMem[E objfmt.Emitter](c Ctx, e mut E, fp uint8, dstSlotOff int, ptrOf
 	e.Load(rem, fp, lenOff, 8, false)
 	emitByteCopyLoop(e, pDst, pSrc, rem, scratch(c, 0))
 	e.Store(pDst, fp, dstSlotOff, 8)
+}
+
+// maskFolds is f's code with each mask that only feeds a narrowing
+// conversion folded into it (a shape, no name: types.md, Conversions 5):
+// t = x & K then d = T(t), where K holds every bit of T, t is written
+// once and read once, K's local is written once by a constant, and
+// neither x nor any label comes between, becomes d = T(x), the and
+// dropped. The conversion stores T's low bytes, which are x & K's, so
+// byte(w >> 16 & 0xff) costs what Go's byte(w >> 16) does. A checked
+// conversion (B 1) keeps its and: its check reads the masked value. A dropped
+// and is a skip of true at its index.
+func maskFolds(p mir.Program, f mir.Func) ([]mir.Ins, []bool) {
+	let n = f.Locals.Len()
+	let mut defs = []int{}
+	let mut uses = []int{}
+	let mut at = []int{}
+	for _ in 0..n {
+		defs = defs.Append(0)
+		uses = uses.Append(0)
+		at = at.Append(-1)
+	}
+	for i, ins in f.Code {
+		for d in mir.Defs(ins) {
+			if d >= 0 && d < n {
+				defs[d] = defs[d] + 1
+				at[d] = i
+			}
+		}
+		for u in mir.Uses(ins) {
+			if u >= 0 && u < n {
+				uses[u] = uses[u] + 1
+			}
+		}
+	}
+	let mut code = f.Code.Clone()
+	let mut skip = []bool{}
+	for _ in f.Code {
+		skip = skip.Append(false)
+	}
+	for j, ins in f.Code {
+		if ins.Op != mir.OConv || ins.B == 1 || ins.A < 0 || ins.A >= n || ins.D < 0 || defs[ins.A] != 1 || uses[ins.A] != 1 {
+			continue
+		}
+		let i = at[ins.A]
+		if i < 0 || i >= j {
+			continue
+		}
+		let and = f.Code[i]
+		if and.Op != mir.OBin || and.C != mir.BAnd || and.D != ins.A {
+			continue
+		}
+		let tt = p.Types.Types[f.Locals[ins.D]]
+		let ft = p.Types.Types[f.Locals[ins.A]]
+		if !isInt(tt) || !isInt(ft) || tt.Size > ft.Size {
+			continue
+		}
+		let (x, k) = if holdsMask(p, f, defs, at, and.B, tt.Size) { (and.A, and.B) } else if holdsMask(p, f, defs, at, and.A, tt.Size) { (and.B, and.A) } else { (-1, -1) }
+		if x < 0 || x >= n || k < 0 || !untouched(f, x, i, j) {
+			continue
+		}
+		code[j] = mir.Ins{..ins, A: x}
+		skip[i] = true
+	}
+	(code, skip)
+}
+
+// isInt is whether t is an integer type.
+func isInt(t mir.Type) bool { t.Kind == mir.KInt || t.Kind == mir.KUint }
+
+// holdsMask is whether local k is written once, by a constant whose low
+// size bytes are all ones.
+func holdsMask(p mir.Program, f mir.Func, defs []int, at []int, k int, size int) bool {
+	if k < 0 || k >= defs.Len() || defs[k] != 1 || at[k] < 0 {
+		return false
+	}
+	let c = f.Code[at[k]]
+	if c.Op != mir.OConst || c.D != k {
+		return false
+	}
+	if size >= 8 {
+		return c.K == -1
+	}
+	let m = (1 << (8 * size)) - 1
+	c.K&m == m
+}
+
+// untouched is whether no instruction from i to j writes x or is a label.
+func untouched(f mir.Func, x int, i int, j int) bool {
+	for at in i+1..j {
+		let ins = f.Code[at]
+		if ins.Op == mir.OLabel || slices.Contains(mir.Defs(ins), x) {
+			return false
+		}
+	}
+	true
 }
