@@ -1384,6 +1384,102 @@
       ]
     },
     {
+      "name": "emit-box-alloc-stores-null",
+      "origin": "wf10 NB2-EMIT-AGG r9 (emitAllocBox allocates a counted box cell holding src's value)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitAllocBox",
+      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_alloc\"), []CArg{ArgK{K: et.Size}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)\n",
+      "to": "\tlet z = scratch(*c, 0)\n\te.MoveImm(z, uint64(0))\n\tstoreFrom(*c, e, dst, dstOff, z, 8)\n\treturn\n",
+      "rule": "ORec, OVariant and OSetField on a non-zero-sized boxed edge must allocate a counted box cell holding the value rather than storing NULL.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedContractCasesAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-box-read-skips-dup",
+      "origin": "wf10 NB2-EMIT-AGG r9 (emitReadBox dups counted parts of the copied value under rcMode)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitReadBox",
+      "from": "\tif c.rcMode {\n\t\ttry rcEmitDupAt(c, e, dst, eTy, 0)\n\t}\n",
+      "to": "",
+      "rule": "OField and OPayload reading through a boxed edge borrow the box and must dup counted parts of the copied value under rcMode.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedContractCasesAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-box-setfield-overwrites-shared",
+      "origin": "wf10 NB2-EMIT-AGG r9 (emitSetField guards in-place box overwrite with ergo_rc_is_unique)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitSetField",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_is_unique\"), []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)\n\t\te.CompareImm(c.regs.rets[0], 0)\n\t\te.JumpIf(objfmt.CondEq, releaseAlloc)\n",
+      "to": "",
+      "rule": "OSetField on a boxed field under rcMode must check ergo_rc_is_unique before overwriting in place so a shared box leaves other holders unchanged.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedContractCasesAgreeAndLeakZero"
+      ]
+    },
+    {
+      "name": "emit-box-setfield-ignores-shared-flag",
+      "origin": "wf10 NB2-EMIT-AGG r9 (emitSetField checks ergo_rc_flags == 0 before reusing a box in place)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitSetField",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_flags\"), []CArg{ArgWord{V: ins.D, Off: f.Off, Width: 8, Signed: false}}, NoResult)\n\t\te.CompareImm(c.regs.rets[0], 0)\n\t\te.JumpIf(objfmt.CondNe, releaseAlloc)\n",
+      "to": "",
+      "rule": "OSetField on a boxed field must not overwrite a cell with ERGO_RC_FLAG_SHARED set in place (recursive-layout.md: unique means count 1, not shared).",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
+      ]
+    },
+    {
+      "name": "emit-box-eq-null-not-zero",
+      "origin": "wf10 NB2-EMIT-AGG r9 (ensureBoxEqFn treats a NULL box pointer as eTy's zero value)",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "ensureBoxEqFn",
+      "from": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.AddrSym(c.regs.args[1], zBuf, uint64(0))\n\t\ta.Place(bNonNull)\n",
+      "to": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.MoveImm(c.regs.rets[0], uint64(0))\n\t\ta.Jump(done)\n\t\ta.Place(bNonNull)\n",
+      "rule": "Equality through a boxed edge must compare a NULL box as E's zero value rather than returning false.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
+      ]
+    },
+    {
+      "name": "emit-box-drop-tail-edge-omitted",
+      "origin": "wf10 NB2-EMIT-AGG r9 (rcLastTailField identifies the last self-reaching boxed field for iterative tail-drop)",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcLastTailField",
+      "from": "\t\tif mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
+      "to": "",
+      "rule": "Dropping a box cell whose held value reaches the same cell type by its last boxed edge must loop iteratively so a 1,000,000-cell list drops in constant stack.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedLongListMillionCellsConstantStack"
+      ]
+    },
+    {
+      "name": "emit-box-typedesc-recursive-incomparable",
+      "origin": "wf10 NB2-EMIT-AGG r9 (tdIsComparable returns true coinductively on recursive boxed types)",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdIsComparable",
+      "from": "\tif tdHasInt(seen, ty) {\n\t\treturn true\n\t}\n",
+      "to": "\tif tdHasInt(seen, ty) {\n\t\treturn false\n\t}\n",
+      "rule": "Recursive comparable types with boxed edges must be comparable in TypeDescSym so Map[RecursiveType, V] hashes and compares keys by value.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
+      ]
+    },
+    {
+      "name": "emit-box-typedesc-skips-boxed-field",
+      "origin": "wf10 NB2-EMIT-AGG r9 (tdCollectRefs emits RefElems/RefCell for boxed record fields)",
+      "file": "compiler/nb2/emit/typedesc.ergo",
+      "decl": "tdCollectRefs",
+      "from": "\t\t\tif mir.Boxed(c.P.Types, ty, j) {\n\t\t\t\tlet ft = c.P.Types.Types[f.T]\n\t\t\t\tif ft.Size > 0 {\n\t\t\t\t\tlet rk = if ft.Desc.Drop { RefElems } else { RefCell }\n\t\t\t\t\tlet et = if ft.Desc.Drop { f.T } else { -1 }\n\t\t\t\t\tout = out.Append(TypeRef{Off: baseOff + uint32(f.Off), Kind: rk, ElemTy: et})\n\t\t\t\t}\n\t\t\t} else {\n",
+      "to": "\t\t\tif mir.Boxed(c.P.Types, ty, j) {\n\t\t\t} else {\n",
+      "rule": "tdCollectRefs must record boxed record/tuple fields as RefElems/RefCell in ErgoTypeDesc so ergo_desc_drop/dup/share walk through the box cell.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
+      ]
+    },
+    {
       "name": "emit-refstore-keeps-old",
       "origin": "wf10 NB2-EMIT-CALL (captured frame slots: OLocalRef, ORefLoad, ORefStore)",
       "file": "compiler/nb2/emit/call.ergo",

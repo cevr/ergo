@@ -212,3 +212,5 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Pop	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.OpenQueue.Poll	queue.OpenFirstInFirstOut	ergo_queue_poll
 github.com/cevr/ergo/runtime/v1.OpenQueue.Len	queue.OpenFirstInFirstOut	ergo_queue_len
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_queue_cap
+github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
+github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
