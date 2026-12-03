@@ -476,9 +476,15 @@ func (t *Basic) String() string { return t.Name }
 
 // IsTransitionalPreludeType reports whether o is currently re-exported in the
 // transitional prelude scope (such as option.Option/Some/None or collections.Seq
-// until NO-PRELUDE removes prelude re-exports).
+// until NO-PRELUDE removes prelude re-exports). It reads the declaration's
+// package path and name, not its identity, so a type a snapshot decodes
+// prints as the one the prelude scope holds.
 func IsTransitionalPreludeType(o *TypeName) bool {
-	return o != nil && preludeOnce.done.Load() && preludeOnce.r.scope != nil && preludeOnce.r.scope.names[o.Name] == o
+	if o == nil || o.Pkg == nil || !preludeOnce.done.Load() || preludeOnce.r.scope == nil {
+		return false
+	}
+	p, ok := preludeOnce.r.scope.names[o.Name].(*TypeName)
+	return ok && (p == o || p.Pkg != nil && p.Pkg.Path == o.Pkg.Path)
 }
 
 func (t *Named) String() string {
