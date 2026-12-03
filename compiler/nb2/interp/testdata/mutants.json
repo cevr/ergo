@@ -354,13 +354,13 @@
       ]
     },
     {
-      "name": "interp-ssa-store-copies-again",
+      "name": "interp-ssa-names-share-no-slot",
       "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
       "file": "compiler/nb2/interp/coalesce.ergo",
-      "decl": "fromOf",
-      "from": "\tif x.Op == mir.OSetIndex || x.Op == mir.OSetField {\n",
-      "to": "\tif x.Op == mir.OSetField {\n",
-      "rule": "An SSA index store whose source slice ends there takes its slot and writes in place: a store loop copies nothing per step.",
+      "decl": "ssaCoalesce",
+      "from": "\t\tlet o = if l < f.Origin.Len() && !fixed[l] { f.Origin[l] } else { -1 - l }\n",
+      "to": "\t\tlet o = -1 - l\n",
+      "rule": "The SSA names of one plain local share its slot (mir.Func.Origin), so an index store writes in place and a loop's slice goes round its block parameters with no copy.",
       "killers": [
         "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
       ]

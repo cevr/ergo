@@ -241,6 +241,18 @@
       "killers": [
         "compiler/nb2/mir:law:SharedBodiesBindByLayout"
       ]
+    },
+    {
+      "name": "mir-ssa-drops-origin",
+      "origin": "wf10 NB2-SPIKE r15 (found NB2-FRONT-SEQ 6)",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "toSSA",
+      "from": "Func{..g, Locals: locals, Origin: origin, Code: code,",
+      "to": "Func{..g, Locals: locals, Origin: []int{}, Code: code,",
+      "rule": "ToSSA records each SSA local's plain local (Func.Origin), so the interpreter runs the names of one local in one slot.",
+      "killers": [
+        "compiler/nb2/rc:FillLoopsCopyNothingPerStep"
+      ]
     }
   ]
 }

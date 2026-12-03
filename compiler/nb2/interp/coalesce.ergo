@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import option
 
 // coalesce is f as the interpreter runs it: an update (OSetIndex,
 // OSetField, OAppend) or a move whose source ends there is given its
@@ -6,14 +7,16 @@ import compiler/nb2/mir
 // rather than copying the slice (FOUND NB2-FRONT-SEQ 6; interp.ergo's
 // takeFrom writes in place when the two slots are one).
 //
-// In SSA form every local has one def point (an instruction, a block's
-// entry for a block parameter, the entry for a parameter), which
-// dominates its uses. When the source has no use reachable from the
-// update without passing its def point again (deadAfter), the two never
-// live at once: a path from the new local's def through the source's def
-// point to a use of the new local would reach that use from the entry
-// without the new local's def. So they share a slot, and so do chains of
-// them (a loop's slice parameter, its appended value and the move back).
+// In SSA form the names ToSSA gives one plain local share that local's
+// slot (mir.Func.Origin: ToSSA copies nothing, so two of them are never
+// live at once), and a block's arguments go to their own slots. A local
+// of one name (a temporary) that an update or a move defines joins its
+// source's slot when the source has no read reachable from the update
+// without passing its def point again (deadAfter): only one name of the
+// source's local is live at a time, so none is live while the temporary
+// is (a path from the temporary's def through the source's def point to
+// a use of the temporary would reach that use from the entry without the
+// temporary's def).
 // In the plain form the one shape fromcheck gives xs = xs.Append(x)
 // (OAppend t <- xs, x, then OMove xs <- t, with t defined and read there
 // alone) appends into xs and zeroes t.
@@ -148,16 +151,34 @@ func succBlocks(f mir.Func, fl ssaFlow, b int) []int {
 }
 
 func ssaCoalesce(f mir.Func, uses []int, fixed []bool) mir.Func {
+	let n = f.Locals.Len()
+	// Every name of one plain local takes the slot of its first name
+	// (mir.Func.Origin): ToSSA's names of one local are never live at once.
 	let mut to = []int{}
-	for l in 0..f.Locals.Len() {
-		to = to.Append(l)
+	let mut first = Map[int, int]{}
+	let mut names = []int{}
+	for l in 0..n {
+		let o = if l < f.Origin.Len() && !fixed[l] { f.Origin[l] } else { -1 - l }
+		let r = match first.Get(o) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			first = first.Put(o, l)
+			l
+		}
+		to = to.Append(r)
+		names = names.Append(0)
+	}
+	for l in 0..n {
+		names[to[l]] = names[to[l]] + 1
 	}
 	let mut flow = ssaFlow{bs: []mir.Block{}, labelAt: []int{}, blockOf: []int{}, defBlock: []int{}, readAt: [][]int{}}
 	let mut flowed = false
-	let mut merged = false
+	let mut merged = f.Origin.Len() > 0
 	for pc, x in f.Code {
 		let from = fromOf(x)
-		if from < 0 || x.D < 0 || from == x.D || fixed[from] || fixed[x.D] || f.Locals[from] != f.Locals[x.D] {
+		// A local of one name (a temporary) joins its source's slot.
+		if from < 0 || x.D < 0 || to[x.D] != x.D || names[x.D] != 1 || rootOf(to, from) == x.D || fixed[from] || fixed[x.D] || f.Locals[from] != f.Locals[x.D] {
 			continue
 		}
 		if uses[from] != 1 {

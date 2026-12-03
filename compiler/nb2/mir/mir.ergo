@@ -322,6 +322,10 @@ type Func {
 	// Outs[at]: the new names a call gives the locals it passes to its
 	// callee's mut parameters (SSA form; parallel to Code).
 	Outs [][]int,
+	// Origin[l]: the plain form's local that SSA local l renames (set by
+	// ToSSA, which copies nothing it renames, so two names of one plain
+	// local are never live at once and may share its slot); empty before.
+	Origin []int,
 	// ByLayout: the signature is read up to layout: a caller passes any
 	// value whose layout equals the parameter's (SameLayout) and takes a
 	// result of the result's layout; set for a function registered under a
@@ -334,7 +338,7 @@ type Func {
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, Origin: []int{}, ByLayout: false}
 }
 
 // Program is a lowered program: its types, functions and texts, and the

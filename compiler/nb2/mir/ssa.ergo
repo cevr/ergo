@@ -349,8 +349,10 @@ func toSSA(funcs []Func, f Func) Func {
 	let live = liveIns(g, bs, at)
 	let n = g.Locals.Len()
 	let mut locals = []int{}
+	let mut origin = []int{}
 	for i in 0..g.Params {
 		locals = locals.Append(g.Locals[i])
+		origin = origin.Append(i)
 	}
 	// touched for MIR (POLY, captured frame slots): a pinned local (OLocalRef's
 	// A) is one slot, never a value operand, so it keeps one name.
@@ -362,6 +364,7 @@ func toSSA(funcs []Func, f Func) Func {
 		if x.Op == OLocalRef && pinned[x.A] < 0 {
 			pinned[x.A] = locals.Len()
 			locals = locals.Append(g.Locals[x.A])
+			origin = origin.Append(x.A)
 		}
 	}
 	// The original locals live into each label, in order: the block's
@@ -381,6 +384,7 @@ func toSSA(funcs []Func, f Func) Func {
 					ps = ps.Append(x)
 					news = news.Append(locals.Len())
 					locals = locals.Append(g.Locals[x])
+					origin = origin.Append(x)
 				}
 			}
 			before[blk.Label] = ps
@@ -413,6 +417,7 @@ func toSSA(funcs []Func, f Func) Func {
 				} else if live[b][x] {
 					cur[x] = locals.Len()
 					locals = locals.Append(g.Locals[x])
+					origin = origin.Append(x)
 					code = code.Append(plain(OZero, cur[x], -1))
 					ea = ea.Append([]int{})
 					eb = eb.Append([]int{})
@@ -433,6 +438,7 @@ func toSSA(funcs []Func, f Func) Func {
 			for m in mutLocals(funcs, x) {
 				out = out.Append(locals.Len())
 				locals = locals.Append(g.Locals[m])
+				origin = origin.Append(m)
 			}
 			for j, m in mutLocals(funcs, x) {
 				cur[m] = out[j]
@@ -441,9 +447,11 @@ func toSSA(funcs []Func, f Func) Func {
 				let d = if x.D >= 0 { locals.Len() } else { -1 }
 				if x.D >= 0 {
 					locals = locals.Append(g.Locals[x.D])
+					origin = origin.Append(x.D)
 				}
 				let c = locals.Len()
 				locals = locals.Append(g.Locals[x.C])
+				origin = origin.Append(x.C)
 				r.D = d
 				r.C = c
 				for p in before[x.K] {
@@ -456,6 +464,7 @@ func toSSA(funcs []Func, f Func) Func {
 				if x.D >= 0 && Defs(x).Len() > 0 {
 					let d = locals.Len()
 					locals = locals.Append(g.Locals[x.D])
+					origin = origin.Append(x.D)
 					cur[x.D] = d
 					r.D = d
 				}
@@ -478,7 +487,7 @@ func toSSA(funcs []Func, f Func) Func {
 			i = i + 1
 		}
 	}
-	Func{..g, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}
+	Func{..g, Locals: locals, Origin: origin, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}
 }
 
 // ProgramToSSA is p with every function in SSA form.

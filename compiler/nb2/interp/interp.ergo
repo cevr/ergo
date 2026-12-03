@@ -60,7 +60,9 @@ let RDefect = 2
 // Boxes counts the boxes the machine has made (a boxed part built or
 // written): building a value of n links makes n, reading it makes none.
 // Copied counts the value nodes (CopySize) an update or Append copied
-// because it could not write its value in place (takeFrom).
+// because it could not write its value in place (takeFrom), and the
+// nodes below the top of each value a block argument copied into another
+// slot (enter): an int copies none, a slice its elements.
 // exits and exitFrames (touched for MIR, CALL) are the exit stack and
 // its frames' segments (exits.ergo).
 // ready marks the functions of P a call has given their slots
@@ -204,7 +206,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 				}
 				ls[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
 				if f.SSA {
-					enter(&ls, f.LabelParams[ins.B], f.EdgeB[at])
+					enter(m, &ls, f.LabelParams[ins.B], f.EdgeB[at])
 				}
 				pc = m.labels[fi][ins.B]
 				continue
@@ -213,7 +215,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 				ls[ins.D] = r.V
 			}
 			if f.SSA && ins.B >= 0 {
-				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				enter(m, &ls, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}
 		} else if op == mir.OTypeDesc {
@@ -311,16 +313,16 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi], Cap: capOf(x.Cap, n) - lo} }
 		} else if op == mir.OJump {
 			if f.SSA {
-				enter(&ls, f.LabelParams[ins.A], f.EdgeA[at])
+				enter(m, &ls, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
 		} else if op == mir.OBranch {
 			let yes = ls[ins.A].N != 0
 			if f.SSA {
 				if yes {
-					enter(&ls, f.LabelParams[ins.B], f.EdgeA[at])
+					enter(m, &ls, f.LabelParams[ins.B], f.EdgeA[at])
 				} else {
-					enter(&ls, f.LabelParams[ins.C], f.EdgeB[at])
+					enter(m, &ls, f.LabelParams[ins.C], f.EdgeB[at])
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
@@ -366,11 +368,11 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			if s.Jump >= 0 {
 				if f.SSA {
-					enter(&ls, f.LabelParams[s.Jump], f.EdgeB[at])
+					enter(m, &ls, f.LabelParams[s.Jump], f.EdgeB[at])
 				}
 				pc = m.labels[fi][s.Jump]
 			} else if f.SSA && (op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
-				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				enter(m, &ls, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}
 		} else {
@@ -655,10 +657,15 @@ func takeFrom(m mut Machine, ls mut []V, from int, d int) {
 // the locals args, all read before any is written (a parallel copy).
 // A parameter that shares its argument's slot (coalesce) keeps it: a
 // loop's slice goes round with no copy.
-func enter(ls mut []V, ps []int, args []int) {
+func enter(m mut Machine, ls mut []V, ps []int, args []int) {
 	let mut vs = []V{}
 	for j, a in args {
-		vs = vs.Append(if j < ps.Len() && ps[j] == a { unit() } else { (*ls)[a] })
+		if j < ps.Len() && ps[j] == a {
+			vs = vs.Append(unit())
+		} else {
+			m.Copied = m.Copied + CopySize((*ls)[a]) - 1
+			vs = vs.Append((*ls)[a])
+		}
 	}
 	for j, p in ps {
 		if p != args[j] {
