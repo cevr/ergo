@@ -121,6 +121,13 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		if vs.Len() > 0 {
 			return try unionOf(pb, at, key, name, vs, []int{})
 		}
+		// A runtime type with no type parameter (a t row's handle holding
+		// nothing of the program's: time's Timeline).
+		match try handleOf(pb, at, name, mir.TUnit) {
+		case option.Some as h:
+			return h.Value
+		case option.None:
+		}
 		for r in d.K.Recs {
 			if r.Name == name && !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
@@ -149,8 +156,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.
 		let dep0 = try pkgIndex(pb, path)
-		if args.Len() == 1 {
-			match try handleOf(pb, dep0, name, args[0]) {
+		if args.Len() <= 1 {
+			match try handleOf(pb, dep0, name, if args.Len() == 1 { args[0] } else { mir.TUnit }) {
 			case option.Some as h:
 				return h.Value
 			case option.None:

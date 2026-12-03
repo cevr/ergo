@@ -147,6 +147,15 @@ extern go github.com/cevr/ergo/runtime/v1.Timeline type Timeline {
 // The calling task is the first member of its domain (stdlib.md, time 6).
 func NewManual(sec int64) Manual { Manual{line: newTimeline(sec, 0)} }
 
+// ManualStartsAtItsSeconds: a Manual made at sec Unix seconds reads that
+// time, with no time elapsed (sec within the nanoseconds an int64 holds).
+law ManualStartsAtItsSeconds(sec int64) {
+	let s = within(sec, -9000000000, 9000000000)
+	let m = NewManual(s)
+	let t = m.Now()
+	t.UnixSeconds() == s && t.Nanosecond() == int64(0) && int64(m.Elapsed(t)) == int64(0)
+}
+
 // atEpoch is the context Timeline's laws run under (types.md, Laws 10):
 // each case starts a fresh timeline at the Unix epoch.
 let atEpoch = context { Timeline: newTimeline(0, 0) }
