@@ -1,15 +1,18 @@
 // stackbigframe: unbounded recursion of a function whose frame (a
 // 72,000-byte array) is larger than the 64 KiB margin below the stack's
 // limit: its compare must take sp minus its whole use, not sp
-// (NB2-MAIN-STACK). Each level fills its array, so the interpreter's
-// step budget ends its run (refused) long before its memory grows.
+// (NB2-MAIN-STACK). Each level also counts to 30,000, so the
+// interpreter's step budget ends its run (refused) after some 800
+// levels, before the arrays it holds take a gigabyte.
 
 func down(n int) int {
 	let mut a = [9000]int{}
-	for i in 0..9000 {
-		a[i] = n + i
+	a[n%9000] = n
+	let mut s = 0
+	for i in 0..30000 {
+		s = s + i
 	}
-	down(n+1) + a[n%9000]
+	down(n+1) + a[(n+7)%9000] + s
 }
 
 func Main(argc int) int {

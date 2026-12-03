@@ -1,12 +1,17 @@
 // stackbigarea: unbounded recursion whose every call passes three 2 KiB
 // records by value, a call area of 6 KiB, larger than a page: the
 // overflow comes inside a callee reached through that area
-// (NB2-MAIN-STACK).
+// (NB2-MAIN-STACK). Each level also counts to 1,000, work the
+// interpreter's step budget counts.
 
 type Big { f [256]int }
 
 func down(a Big, b Big, c Big, n int) int {
-	down(a, b, c, n+1) + a.f[n%256] + b.f[0] + c.f[1]
+	let mut s = 0
+	for i in 0..1000 {
+		s = s + i
+	}
+	down(a, b, c, n+1) + a.f[n%256] + b.f[0] + c.f[1] + s
 }
 
 func Main(argc int) int {
