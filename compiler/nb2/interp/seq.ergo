@@ -236,8 +236,8 @@ type RCStats {
 	InPlace     int,
 	// Boxes counts the boxes made (a boxed part built, or written through
 	// a shared box): building a value of n links makes n, reading none.
-	Boxes       int,
-	Errors      []string,
+	Boxes  int,
+	Errors []string,
 }
 
 let rcKindNone = uint8(0)

@@ -66,10 +66,10 @@ test LongListsCopyOneLinkPerStep {
 		let args = []interp.V{interp.IntV(n)}
 		let mut m = interp.New(p, 1000000)
 		let r = interp.Call(&m, 0, args)
-		assert r.V.N == n * (n - 1) / 2
-		assert m.Boxes == 2 * n
+		assert r.V.N == n*(n-1)/2
+		assert m.Boxes == 2*n
 		let (rr, _, st) = interp.CallChecked(post, 0, args, 1000000)
-		assert rr.V.N == n * (n - 1) / 2
+		assert rr.V.N == n*(n-1)/2
 		assert st.Boxes == n
 		assert st.LiveCells == 0
 		assert st.Errors.Len() == 0
