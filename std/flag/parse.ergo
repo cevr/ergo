@@ -15,7 +15,7 @@ import time
 // help wins over every other failure, wherever it stands before "--", as
 // in @effect/cli (helpAsked).
 func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Invalid | Missing | Extra {
-	validateFlags(s.Flags)
+	try validateFlags(s.Flags)
 	if mayAskHelp(args) && helpAsked(s, args) {
 		return Help{Text: UsageText(s)}
 	}
@@ -265,12 +265,13 @@ func isRequired(f Flag) bool {
 	}
 }
 
-// A spelling denotes one handle. Declaration errors are defects, not bad
-// user input. Check before help too, so help cannot hide an ambiguous set.
-func validateFlags(flags []Flag) {
+// A spelling denotes one handle: a set that declares one twice fails
+// Invalid, naming the spelling. Check before help too, so help cannot
+// hide an ambiguous set.
+func validateFlags(flags []Flag) fails Invalid {
 	match doubled(flags) {
 	case option.Some[string] as d:
-		Unreachable("flag: a flag spelling is declared twice: " + d.Value)
+		fail Invalid{Name: d.Value, Text: "", Reason: "the flag spelling is declared twice in this set"}
 	case option.None:
 	}
 }

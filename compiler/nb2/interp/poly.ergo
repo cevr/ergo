@@ -107,6 +107,20 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
 		return Defect{Msg: args[0].S}
+	case "ergo_law_sometimes":
+		// Witness counter for sometimes e in a law body (routed.md; touched for MIR):
+		// args = [site int, cond bool].
+		let site = args[0].N
+		let cond = args[1].N != 0
+		if site >= 0 {
+			for m.SometimesHits.Len() <= site {
+				m.SometimesHits = m.SometimesHits.Append(0)
+			}
+			if cond {
+				m.SometimesHits[site] = m.SometimesHits[site] + 1
+			}
+		}
+		unit()
 	case "ergo_io_is_terminal":
 		// The interpreter's standard output is a buffer, never a terminal.
 		IntV(0)

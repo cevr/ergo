@@ -106,4 +106,4 @@ uintindex=compiler/nb2/testdata/uintindex.ergo
 unioneq=compiler/nb2/testdata/unioneq.ergo
 unionvarlet=compiler/nb2/testdata/unionvarlet.ergo
 unionwidths=compiler/nb2/emit/testdata/unionwidths.ergo
-unreachable=compiler/nb2/testdata/unreachable.ergo
+die=compiler/nb2/testdata/die.ergo

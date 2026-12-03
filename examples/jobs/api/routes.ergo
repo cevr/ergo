@@ -35,7 +35,7 @@ type Jobs {
 // AgreesWithModel: generated request sequences, with the clock moved
 // between them, get from Handle the status, body and headers the model
 // gives, at each step.
-law AgreesWithModel(store jobs.Store, moves []int) { disagreement(store, moves) == "" }
+law AgreesWithModel(store jobs.Store, moves []int) { try disagreement(store, moves) == "" }
 
 // Entry is a job in the model: when it was submitted and, if it was,
 // cancelled, in ms since the start.
@@ -253,7 +253,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 // disagreement runs the steps of moves through Handle, over store and a
 // manual clock at the start, and through the model. It is "" when every
 // answer agrees, else the steps so far, Handle's answer and the model's.
-func disagreement(store jobs.Store, moves []int) string {
+func disagreement(store jobs.Store, moves []int) string fails http.Started {
 	let clock = time.NewManual(0)
 	let mut model = Model{Entries: Map[int, Entry]{}, Last: 0, Now: 0}
 	let mut log = ""
@@ -267,7 +267,7 @@ func disagreement(store jobs.Store, moves []int) string {
 			case Send as s:
 				let r = s.Request
 				log = log + r.Method + " " + r.Path + "\n"
-				let got = answerOf(with context { http.Streaming: http.NewRecorder() } { Handle(r) })
+				let got = answerOf(try with context { http.Streaming: http.NewRecorder() } { Handle(r) })
 				let (want, next) = Expect(model, r)
 				if got != want {
 					return log + "handle: " + AnswerText(got) + "\nmodel:  " + AnswerText(want)

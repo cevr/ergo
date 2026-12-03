@@ -140,15 +140,15 @@ law ProtocolHeadersAndSecurity(seed int) {
 		Body: http.Buffered{Text: ping},
 	}
 	with context { http.Streaming: http.NewRecorder() } {
-		let okResp = Handle(ep, okReq)
+		let okResp = try Handle(ep, okReq)
 		if okResp.Status != 200 || http.Header(okResp.Header, ProtocolVersionHeader) != (option.Some[string]{Value: mcp.Version}) {
 			return false
 		}
-		let notifResp = Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: notif}})
+		let notifResp = try Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: notif}})
 		if notifResp.Status != 202 || notifResp.Body != "" || http.Header(notifResp.Header, ProtocolVersionHeader) != (option.Some[string]{Value: mcp.Version}) {
 			return false
 		}
-		let evilOrigin = Handle(ep, http.Request{..okReq, Header: []http.Field{
+		let evilOrigin = try Handle(ep, http.Request{..okReq, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://evil-\(seed).test"},
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "application/json"},
@@ -156,26 +156,26 @@ law ProtocolHeadersAndSecurity(seed int) {
 		if evilOrigin.Status != 403 {
 			return false
 		}
-		let badAccept = Handle(ep, http.Request{..okReq, Header: []http.Field{
+		let badAccept = try Handle(ep, http.Request{..okReq, Header: []http.Field{
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "text/plain"},
 		}})
 		if badAccept.Status != 406 {
 			return false
 		}
-		let badCT = Handle(ep, http.Request{..okReq, Header: []http.Field{
+		let badCT = try Handle(ep, http.Request{..okReq, Header: []http.Field{
 			http.Field{Name: "Content-Type", Value: "text/plain"},
 			http.Field{Name: "Accept", Value: "application/json"},
 		}})
 		if badCT.Status != 415 {
 			return false
 		}
-		let tooBig = Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: strings.Repeat("a", 128)}})
+		let tooBig = try Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: strings.Repeat("a", 128)}})
 		if tooBig.Status != 413 {
 			return false
 		}
-		let getResp = Handle(ep, http.Request{..okReq, Method: "GET"})
-		let delResp = Handle(ep, http.Request{..okReq, Method: "DELETE"})
+		let getResp = try Handle(ep, http.Request{..okReq, Method: "GET"})
+		let delResp = try Handle(ep, http.Request{..okReq, Method: "DELETE"})
 		getResp.Status == 405 && delResp.Status == 405
 	}
 }
@@ -266,7 +266,7 @@ law SessionLifecycleAndIsolation(seed int) {
 	if Has(store, aliceID) || !Has(store, bobID) {
 		return false
 	}
-	let postDelete = with context { http.Streaming: http.NewRecorder() } {
+	let postDelete = try with context { http.Streaming: http.NewRecorder() } {
 		Handle(ep, http.Request{
 			Method:  "POST",
 			Path:    "/mcp",

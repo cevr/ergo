@@ -585,9 +585,9 @@ func writeCanonicalAST(st mut digestWalkState, p syntax.Parsed, nodeID dense.ID[
 	(*st).Out.WriteString(")")
 }
 
-// DigestIgnoresCommentsAndUnreachable checks that formatting whitespace, comments,
-// and unreachable helper edits preserve MapperSemanticDigest for the reachable mapper function.
-law DigestIgnoresCommentsAndUnreachable(unusedVal string) {
+// DigestIgnoresCommentsAndDeadHelpers checks that formatting whitespace, comments,
+// and edits of a helper no mapper reaches preserve MapperSemanticDigest for the reachable mapper function.
+law DigestIgnoresCommentsAndDeadHelpers(unusedVal string) {
 	let mut cleanBytes = []byte{}
 	for i in 0..unusedVal.Len() {
 		let c = unusedVal[i]

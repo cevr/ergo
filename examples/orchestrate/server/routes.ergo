@@ -120,7 +120,7 @@ func formatSSEFrame(id string, data string) string {
 	}
 }
 
-func handleEventsHTTP(hub ControlHub, req http.Request) http.Response needs http.Streaming {
+func handleEventsHTTP(hub ControlHub, req http.Request) http.Response fails http.Started needs http.Streaming {
 	if req.Method != "GET" {
 		return http.Response{Status: 405, Header: []http.Field{http.Field{Name: "Allow", Value: "GET"}}, Body: ""}
 	}
@@ -164,7 +164,7 @@ func handleEventsHTTP(hub ControlHub, req http.Request) http.Response needs http
 		http.Field{Name: "Content-Type", Value: "text/event-stream"},
 		http.Field{Name: "Cache-Control", Value: "no-cache"},
 	}
-	let resp = http.Stream(200, headers, func(w http.BodyWriter) fails http.WriteFailed {
+	let resp = try http.Stream(200, headers, func(w http.BodyWriter) fails http.WriteFailed {
 		let mut sentIDs = Map[string, bool]{}
 		for item in backlog.Items {
 			let sid = strconv.Itoa(item.Cursor)
@@ -228,7 +228,7 @@ func resolveSourceParam(req http.Request) json.Optional[string] {
 }
 
 // DispatchHTTP routes HTTP requests across /healthz, /readiness, /events (JSON and SSE), and /mcp (Streamable HTTP + SSE).
-func DispatchHTTP(hub ControlHub, ep httpmcp.Endpoint, req http.Request) http.Response needs http.Streaming {
+func DispatchHTTP(hub ControlHub, ep httpmcp.Endpoint, req http.Request) http.Response fails http.Started needs http.Streaming {
 	if req.Path == "/healthz" {
 		if req.Method != "GET" {
 			return http.Response{Status: 405, Header: []http.Field{http.Field{Name: "Allow", Value: "GET"}}, Body: ""}
@@ -242,7 +242,7 @@ func DispatchHTTP(hub ControlHub, ep httpmcp.Endpoint, req http.Request) http.Re
 		return handleEventsHTTP(hub, req)
 	}
 	if req.Path == "/mcp" {
-		let resp = httpmcp.Handle(ep, req)
+		let resp = try httpmcp.Handle(ep, req)
 		if req.Method == "POST" {
 			let _ = PollLedgerAndNotify(hub)
 		}

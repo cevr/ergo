@@ -7,7 +7,7 @@
 // A value if or match with an expected type has that type, whatever its
 // branches yield. Without one, the first branch with a value fixes the
 // type, and a later branch's constant takes it; a branch that leaves
-// (return, break, continue, Unreachable(…)) yields nothing and joins any
+// (return, break, continue, die) yields nothing and joins any
 // type, and when every branch leaves the value is no value. Branches of
 // different types join to the declared union that lists them
 // (types.Join); a value whose context the typer does not read is left
