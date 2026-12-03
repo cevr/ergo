@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import option
@@ -287,7 +288,7 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 	case ArgWord as w:
 		loadTo(*c, e, reg, w.V, w.Off, w.Width, w.Signed)
 	case ArgK as k:
-		e.MoveImm(reg, uint64(k.K))
+		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 	case ArgAddr as d:
 		addrTo(*c, e, reg, d.V)
 	case ArgSym as s:

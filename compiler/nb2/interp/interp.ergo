@@ -5,6 +5,7 @@
 // a union's payload in Xs. Values are copied as Ergo's are (value
 // semantics), so no aliasing is modelled.
 
+import bits
 import compiler/nb2/mir
 import option
 import utf8
@@ -369,17 +370,17 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 	let x = a.N
 	let y = b.N
 	if isUnsigned64(t, ty) {
-		let ux = uint64(x)
-		let uy = uint64(y)
+		let ux = bits.Unsigned64(int64(x))
+		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
 			return Defect{Msg: "panic: runtime error: integer divide by zero"}
 		}
 		return if op == mir.BDiv {
-			IntV(int(ux / uy))
+			IntV(int(bits.Signed64(ux / uy)))
 		} else if op == mir.BRem {
-			IntV(int(ux % uy))
+			IntV(int(bits.Signed64(ux % uy)))
 		} else if op == mir.BShr {
-			IntV(int(ux >> uy))
+			IntV(int(bits.Signed64(ux >> uy)))
 		} else if op == mir.BLt {
 			boolV(ux < uy)
 		} else if op == mir.BLe {
@@ -497,17 +498,8 @@ func convDefect(t mir.Table, strs []string, ins mir.Ins, from int, to int, n int
 	option.Some[string]{Value: ins.S + v + strs[ins.K]}
 }
 
-// unsignedText is the decimal of the uint64 whose bits n holds, with no
-// conversion: n/2 as a non-negative int, then the last digit apart.
-func unsignedText(n int) string {
-	if n >= 0 {
-		return strconv.Itoa(n)
-	}
-	let half = (n >> 1) & 0x7fffffffffffffff
-	let q = half / 5
-	let r = (half-q*5)*2 + (n & 1)
-	strconv.Itoa(q) + strconv.Itoa(r)
-}
+// unsignedText is the decimal of the uint64 whose bits n holds.
+func unsignedText(n int) string { "\(bits.Unsigned64(int64(n)))" }
 
 // fits is whether the integer n, held as the integer type from holds it,
 // is a value of the integer type to.
@@ -536,7 +528,7 @@ func convert(t mir.Table, from int, to int, v V) V {
 			return narrow(t, to, v)
 		}
 		if isUnsigned64(t, from) {
-			return narrow(t, to, V{..unit(), F: float64(uint64(v.N))})
+			return narrow(t, to, V{..unit(), F: float64(bits.Unsigned64(int64(v.N)))})
 		}
 		return narrow(t, to, V{..unit(), F: float64(v.N)})
 	}
@@ -585,7 +577,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 		return V{..unit(), S: strconv.Itoa(args[0].N)}
 	}
 	if name == "utoa" {
-		let u = uint64(args[0].N)
+		let u = bits.Unsigned64(int64(args[0].N))
 		return V{..unit(), S: "\(u)"}
 	}
 	if name == "btoa" {

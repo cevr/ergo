@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -88,7 +89,7 @@ func constBits(lt mir.Type, ins mir.Ins) uint64 {
 	if lt.Kind == mir.KFloat {
 		return if lt.Size == 4 { floatBits(float64(float32(ins.F)), 8, 23) } else { floatBits(ins.F, 11, 52) }
 	}
-	uint64(ins.K)
+	bits.Unsigned64(int64(ins.K))
 }
 
 // strSym is the symbol of the program's text i in .rodata, made once: a

@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import strings
@@ -37,7 +38,11 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	probe(*c, e)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
-	for ins in f.Code {
+	let (code, skip) = maskFolds(c.P, f)
+	for at, ins in code {
+		if skip[at] {
+			continue
+		}
 		let mut fam = mir.Family(ins.Op)
 		if ins.Op == mir.OStr {
 			fam = mir.FCore
@@ -95,7 +100,7 @@ func FuncKey(p mir.Program, fi int) uint64 {
 	}
 	for ins in f.Code {
 		h = keyInt(keyInt(keyInt(h, int(ins.Op)), ins.D), ins.B)
-		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(floatBits(ins.F, 11, 52)))
+		h = keyInt(keyInt(keyInt(h, ins.C), ins.K), int(bits.Signed64(floatBits(ins.F, 11, 52))))
 		h = keyText(h, ins.S)
 		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
 			let g = p.Funcs[ins.A]
@@ -120,7 +125,7 @@ func FuncKey(p mir.Program, fi int) uint64 {
 func keyInt(h uint64, n int) uint64 {
 	let mut x = h
 	for b in 0..8 {
-		x = (x ^ (uint64(n>>(8*b)) & uint64(0xFF))) * uint64(1099511628211)
+		x = (x ^ uint64((n>>(8*b))&0xFF)) * uint64(1099511628211)
 	}
 	x
 }

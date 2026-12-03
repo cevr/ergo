@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -13,7 +14,7 @@ func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
 	for arg in args {
 		match arg {
 		case RtImm as im:
-			cargs = cargs.Append(ArgK{K: int(im.V)})
+			cargs = cargs.Append(ArgK{K: int(bits.Signed64(im.V))})
 		case RtLocal as lc:
 			cargs = cargs.Append(ArgWord{V: lc.Local, Off: lc.Off, Width: lc.Width, Signed: lc.Signed})
 		case RtAddr as ad:
