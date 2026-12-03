@@ -261,8 +261,8 @@
       "name": "fd2-route-available-dropped",
       "origin": "wf10/fd2a",
       "file": "examples/domain-search/search/route/route.ergo",
-      "from": "\t\t\turl = url + \"&available=1\"\n",
-      "to": "\t\t\turl = url\n",
+      "from": "\t\t\tlink = link + \"&available=1\"\n",
+      "to": "\t\t\tlink = link\n",
       "rule": "A parsed URL prints to a URL that parses the same (law PrintParseIsCanonical).",
       "anchor": {
         "tests": [
