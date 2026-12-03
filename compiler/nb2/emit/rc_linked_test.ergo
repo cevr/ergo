@@ -71,25 +71,14 @@ func genRCProgram(seed int) mir.Program {
 	}
 	// Func 0: init global 0 with a heap-allocated string ("gX-" + "init").
 	let initF = mir.Func{
-		Name:   "rcInit",
-		Params: 0,
-		Locals: []int{mir.TString, mir.TString, mir.TString},
-		Result: mir.TUnit,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("rcInit", 0, []int{mir.TString, mir.TString, mir.TString}, mir.TUnit, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mkIns(mir.OStr, 0, 0, -1, -1),
 			mkIns(mir.OStr, 1, 1, -1, -1),
 			mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
 			mkIns(mir.OSetGlobal, -1, 0, 2, -1),
 			mkIns(mir.ORet, -1, -1, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	// Func 1: Main(argc int) string (even seed) or int (odd seed).
 	// Locals:
@@ -160,24 +149,14 @@ func genRCProgram(seed int) mir.Program {
 		code = code.Append(mkIns(mir.ORet, -1, 31, -1, -1))
 	}
 	let mainF = mir.Func{
-		Name:   "Main",
-		Params: 1,
+		..mir.NewFunc("Main", 1, []int{}, resTy, []int{}, code, 0),
 		Locals: []int{
 			mir.TInt, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
 			mir.TInt, boxTy, mir.TString, boxTy, uTy, boxTy, mir.TString, ifaceTy, boxTy, mir.TString,
 			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
 			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
 		},
-		Result:      resTy,
-		Fails:       []int{},
-		Code:        code,
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	mir.Program{Types: t, Funcs: []mir.Func{initF, mainF}, Strs: strs, Entry: 1, Globals: []int{mir.TString}, Inits: []int{0}}
 }
@@ -268,25 +247,15 @@ test EmitLinkedRCGeneratedProgramsAgreeAndLeakZero {
 		let leakP = mir.Program{
 			Types: mir.NewTable(),
 			Funcs: []mir.Func{mir.Func{
-				Name:   "Main",
-				Params: 1,
-				Locals: []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt},
-				Result: mir.TInt,
-				Fails:  []int{},
-				Code:   []mir.Ins{
+				..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+				Code: []mir.Ins{
 					mkIns(mir.OStr, 1, 0, -1, -1),
 					mkIns(mir.OStr, 2, 1, -1, -1),
 					mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
 					mkIns(mir.OLen, 4, 3, -1, -1),
 					mkIns(mir.ORet, -1, 4, -1, -1),
 				},
-				Labels:      0,
-				MutArgs:     []bool{false},
-				SSA:         false,
-				LabelParams: [][]int{},
-				EdgeA:       [][]int{},
-				EdgeB:       [][]int{},
-				Outs:        [][]int{},
+				MutArgs: []bool{false},
 			}},
 			Strs:    []string{"leak-", "test"},
 			Entry:   0,
@@ -360,8 +329,7 @@ test EmitLinkedRCSeqAndMapAgreeAndLeakZero {
 	// 44: bsTxt (string = bytestext(bs1))
 	// 45..52: concat results
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
+		..mir.NewFunc("Main", 1, []int{}, mir.TString, []int{}, []mir.Ins{}, 0),
 		Locals: []int{
 			mir.TInt,
 			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
@@ -373,9 +341,7 @@ test EmitLinkedRCSeqAndMapAgreeAndLeakZero {
 			slByte, slByte, mir.TString,
 			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
 		},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		Code: []mir.Ins{
 			mkIns(mir.OStr, 1, 0, -1, -1),
 			mkIns(mir.OStr, 2, 1, -1, -1),
 			mkIns(mir.OStr, 3, 2, -1, -1),
@@ -435,13 +401,7 @@ test EmitLinkedRCSeqAndMapAgreeAndLeakZero {
 			mkIns(mir.OBin, 51, 50, 44, mir.BAdd),
 			mkIns(mir.ORet, -1, 51, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (wantRes, wantObs) = interpRunObs(p)
@@ -470,16 +430,13 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 	// Func 0: writeLoop(xs []int, n int) int — writes xs[i%4] = i*3 for i in 0..n
 	// using OSetIndex in a loop on a unique slice, then returns xs[0]+xs[1]+xs[2]+xs[3].
 	let loopF = mir.Func{
-		Name:   "writeLoop",
-		Params: 2,
+		..mir.NewFunc("writeLoop", 2, []int{}, mir.TInt, []int{}, []mir.Ins{}, 3),
 		Locals: []int{
 			slInt, mir.TInt, // 0: xs, 1: n
 			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, // 2:i, 3:idx, 4:val, 5:four, 6:three, 7:one, 8:cond
 			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt,  // 9..15: readback & sum
 		},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
 			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 4},
 			mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
@@ -507,22 +464,12 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 			mkIns(mir.OBin, 14, 14, 15, mir.BAdd),
 			mkIns(mir.ORet, -1, 14, -1, -1),
 		},
-		Labels:      3,
-		MutArgs:     []bool{false, false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false, false},
 	}
 	// Func 1: mkSlice() []int — allocates a fresh 4-element []int{10, 20, 30, 40}.
 	let mkF = mir.Func{
-		Name:   "mkSlice",
-		Params: 0,
-		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, slInt},
-		Result: slInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("mkSlice", 0, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, slInt}, slInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 0, -1, -1, -1), K: 10},
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 20},
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 30},
@@ -530,13 +477,6 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 			mir.Ins{..mkIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{0, 1, 2, 3}},
 			mkIns(mir.ORet, -1, 4, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
 	}
 	let rawP = mir.Program{Types: t, Funcs: []mir.Func{loopF, mkF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = rc.Insert(rawP)
@@ -696,12 +636,8 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 	let mut t = mir.NewTable()
 	let mapII = mir.MapOf(&t, mir.TInt, mir.TInt)
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mapII, mapII, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt},
-		Result: mir.TInt,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mapII, mapII, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},
 			mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 11},
 			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 23},
@@ -717,13 +653,7 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 			mkIns(mir.OMove, 6, 8, -1, -1),
 			mkIns(mir.OJump, -1, 0, -1, -1),
 		},
-		Labels:      1,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = rc.Insert(p)
@@ -806,8 +736,7 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 	// 37: sEmpty (""), 38: sBang ("!")
 	// 39: out (string)
 	let f = mir.Func{
-		Name:   "Main",
-		Params: 1,
+		..mir.NewFunc("Main", 1, []int{}, mir.TString, []int{}, []mir.Ins{}, 0),
 		Locals: []int{
 			mir.TInt, tdTy, mir.TString, mir.TString, mir.TString,
 			refStr, mir.TString, mir.TString, mir.TString, mir.TInt,
@@ -818,9 +747,7 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 			slByte, slByte, mir.TString, nameTy, mir.TString,
 			tagsTy, slStr, mir.TString, mir.TString, mir.TString,
 		},
-		Result: mir.TString,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		Code: []mir.Ins{
 			mir.Ins{..mkIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TString},
 			mkIns(mir.OStr, 2, 0, -1, -1),
 			mkIns(mir.OStr, 3, 1, -1, -1),
@@ -875,13 +802,7 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 			mkIns(mir.OBin, 39, 39, 34, mir.BAdd),
 			mkIns(mir.ORet, -1, 39, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"hi-", "there", "", "!"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = rc.Insert(p)

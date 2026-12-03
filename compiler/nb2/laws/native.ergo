@@ -192,19 +192,8 @@ func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, s
 	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, zero, -1, -1, -1), K: 0})
 	wb.code = wb.code.Append(wbIns(mir.ORet, -1, zero, -1, -1))
 	let mainFn = mir.Func{
-		Name:        "nb2laws.Main",
-		Params:      1,
-		Locals:      wb.locals,
-		Result:      mir.TInt,
-		Fails:       []int{},
-		Code:        wb.code,
-		Labels:      wb.labels,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		..mir.NewFunc("nb2laws.Main", 1, wb.locals, mir.TInt, []int{}, wb.code, wb.labels),
+		MutArgs: []bool{false},
 	}
 	let funcs = p.Funcs.Append(mainFn)
 	(mir.Program{Types: wb.tab, Funcs: funcs, Strs: wb.strs, Entry: funcs.Len() - 1, Globals: p.Globals, Inits: p.Inits}, "")
@@ -345,23 +334,13 @@ func RunNativeRC(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpD
 law WrapForNativeMatchesInterpAndVerifies() {
 	let tab = mir.NewTable()
 	let lawFn = mir.Func{
-		Name:   "test.NonNeg",
-		Params: 1,
-		Locals: []int{mir.TInt, mir.TInt, mir.TBool},
-		Result: mir.TBool,
-		Fails:  []int{},
-		Code:   []mir.Ins{
+		..mir.NewFunc("test.NonNeg", 1, []int{mir.TInt, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
 			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 0},
 			wbIns(mir.OBin, 2, 0, 1, mir.BGe),
 			wbIns(mir.ORet, -1, 2, -1, -1),
 		},
-		Labels:      0,
-		MutArgs:     []bool{false},
-		SSA:         false,
-		LabelParams: [][]int{},
-		EdgeA:       [][]int{},
-		EdgeB:       [][]int{},
-		Outs:        [][]int{},
+		MutArgs: []bool{false},
 	}
 	let base = mir.Program{Types: tab, Funcs: []mir.Func{lawFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let (wPass, e1) = WrapForNative(base, 0, [][]interp.V{[]interp.V{interp.IntV(0)}, []interp.V{interp.IntV(7)}})

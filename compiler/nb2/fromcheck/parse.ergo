@@ -117,7 +117,7 @@ func parseFunc(pb mut Pb, at int, key string, r facts.Refinement, pt int, rt int
 	label(&fb, ok)
 	emit(&fb, ins(mir.ORet, -1, out, -1, -1))
 	let i = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 1, Locals: fb.locals, Result: rt, Fails: failset, Code: fb.code, Labels: fb.labels, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, fb.locals, rt, failset, fb.code, fb.labels), MutArgs: []bool{false}})
 	i
 }
 

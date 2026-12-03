@@ -30,7 +30,7 @@ func writeOneModule(t *testing.T, seed uint64) oneModule {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, seed^0x7e57))
 	m := oneModule{root: physicalTempDir(t), reaches: map[string]bool{}}
-	smokeWrite(t, m.root, "ergo.mod", "module gen\n")
+	smokeWrite(t, m.root, "ergo.mod", "module genmod\n")
 	n := 2 + r.IntN(3)
 	defect := -1
 	if r.IntN(2) == 0 {
@@ -53,7 +53,7 @@ func writeOneModule(t *testing.T, seed uint64) oneModule {
 			if r.IntN(2) == 0 {
 				imports = append(imports, j)
 				imported[j] = true
-				fmt.Fprintf(&b, "import gen/p%d\n", j)
+				fmt.Fprintf(&b, "import genmod/p%d\n", j)
 			}
 		}
 		c := 1 + r.IntN(9)
@@ -190,14 +190,21 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 				}
 				wantCode = max(wantCode, code)
 			}
-			// The shared run's go command logs each call: one link, and no
-			// package built alone after it. It links with go build (the
-			// reference path), since a direct build (BUILD-direct) calls
-			// the go command only to plan, so its calls count no link.
-			calls := filepath.Join(t.TempDir(), "go.log")
+			// Each run starts from the same clean module without any
+			// ergo.cases file the reference loop recorded.
+			if err := os.Remove(filepath.Join(m.root, "ergo.cases")); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			// The shared run links once (one go build, one shared test
+			// module, no fallback). It links with go build (the reference
+			// path), since a direct build (BUILD-direct) calls the go
+			// command only to plan, and uses its own XDG cache so the
+			// reference loop's stored binaries never bypass the shared link.
+			gotXdg := filepath.Join(t.TempDir(), "got-xdg")
+			report := filepath.Join(t.TempDir(), "stage.json")
 			command := exec.Command(bin, append([]string{"test", "./...", "--receipt", filepath.Join(m.root, "got")}, flags...)...)
 			command.Dir = m.root
-			command.Env = append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp, build.GoBuildVariable+"=go", "PATH="+goLogger(t, calls)+string(os.PathListSeparator)+os.Getenv("PATH"))
+			command.Env = append(os.Environ(), "XDG_CACHE_HOME="+gotXdg, "TMPDIR="+tmp, sharedIRC(t), build.GoBuildVariable+"=go", "ERGO_STAGE_REPORT="+report)
 			stdout, stderr, code := runSmokeCommand(t, command)
 			out, errText := string(stdout), withoutBuildNote(string(stderr))
 			if out != wantOut.String() || code != wantCode {
@@ -206,8 +213,10 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 			if withoutBuildNote(errText) != withoutBuildNote(wantErr.String()) {
 				fail("ergo test ./...: stderr\n%s--- each package\n%s", errText, wantErr.String())
 			}
-			if log, err := os.ReadFile(calls); err != nil || strings.Count(string(log), "\n") != 1 {
-				fail("ergo test ./... ran the go command %d times (%v), want one link of every package", strings.Count(string(log), "\n"), err)
+			counts := readStageReport(t, report)
+			if counts["modules_lowered"] != 1 || counts["shared_test_modules"] != 1 || counts["shared_fallbacks"] != 0 {
+				fail("ergo test ./... stage report: modules_lowered=%d shared_test_modules=%d shared_fallbacks=%d, want 1, 1, 0",
+					counts["modules_lowered"], counts["shared_test_modules"], counts["shared_fallbacks"])
 			}
 			for _, pkg := range packages {
 				rel := filepath.FromSlash(pkg.Path) + ".json"
@@ -271,22 +280,6 @@ func TestModuleCheckMatchesEachPackage(t *testing.T) {
 			t.Errorf("no seed reaches a %s; choose seeds that do", branch)
 		}
 	}
-}
-
-// goLogger is a folder whose go appends a line to log and runs the go
-// command of PATH.
-func goLogger(t *testing.T, log string) string {
-	t.Helper()
-	real, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }
 
 // TestModuleTestWorksOnce is TEST-one's counted work guard: a shared run

@@ -158,7 +158,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
 		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
 		let key = pb.paths[g.pkg] + "." + nameText(parsedOf(&gfb), g.name) + "$init"
-		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: gfb.locals, Result: gfb.result, Fails: []int{}, Code: gfb.code, Labels: gfb.labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels))
 		pb.keys = pb.keys.Append(key)
 		inits = inits.Append(pb.funcs.Len() - 1)
 		try drain(pb)
@@ -172,7 +172,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		emit(&fb, ins(mir.OSetGlobal, -1, k, d, -1))
 	}
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
-	pb.funcs = pb.funcs.Append(mir.Func{Name: "init", Params: 0, Locals: fb.locals, Result: mir.TUnit, Fails: []int{}, Code: fb.code, Labels: fb.labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
+	pb.funcs = pb.funcs.Append(mir.NewFunc("init", 0, fb.locals, mir.TUnit, []int{}, fb.code, fb.labels))
 	pb.keys = pb.keys.Append("init")
 	[]int{pb.funcs.Len() - 1}
 }

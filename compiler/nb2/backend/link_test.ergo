@@ -22,7 +22,7 @@ test ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol {
 		prebuiltExt(-1, "ergo_rc_drop", []int{3, 2}),
 		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 	}
-	let f = mir.Func{Name: "Main", Params: 1, Locals: locals, Result: mir.TInt, Fails: []int{}, Code: code, Labels: 0, MutArgs: []bool{false}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}}
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
 	let mp = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let start = try objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init"))
 	let obj = try emit.Object(mp, true)
