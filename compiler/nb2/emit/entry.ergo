@@ -63,10 +63,10 @@ func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
 	try objectWith(p, withRt, false, false)
 }
 
-// NativeObject is Object in the counted tier: p's reference counts written
-// by rc.Insert, unlinked, as Native emits it.
-func NativeObject(p mir.Program, withRt bool) []byte fails NotEmitted {
-	try objectWith(rc.Insert(p), withRt, true, false)
+// ObjectRC is Object for a program whose RC operations rc.Insert wrote: the
+// counted tier's object, unlinked, as Native emits it (touched for LINK).
+func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
+	try objectWith(p, withRt, true, false)
 }
 
 func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
