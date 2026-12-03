@@ -575,6 +575,9 @@ func report(m mono, n int) []Cycle {
 	out
 }
 
+// ImportPath is the path of the Ergo import of p that binds name, "" when
+// none does. A Go import (import go goos os) binds no Ergo package, so
+// its alias names none, though its path may be an Ergo package's too.
 func ImportPath(p syntax.Parsed, name string) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -587,6 +590,9 @@ func ImportPath(p syntax.Parsed, name string) string {
 			continue
 		}
 		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+			continue
+		}
 		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
 		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
 		let alias = match dense.Unpack(is.Name) {
