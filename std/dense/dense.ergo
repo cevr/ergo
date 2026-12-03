@@ -577,31 +577,25 @@ func Depth[T](s Stack[T]) int { s.top }
 func Mark[T](s Stack[T]) int { s.top }
 
 // Since is the rows pushed on s after mark m, bottom first: a window of
-// the stack, no copy. A mark above the top, or below 0, is a defect.
-func Since[T](s Stack[T], m int) []T {
-	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
-	}
-	s.items[m:s.top]
-}
+// the stack, no copy. A mark above the top, or below 0, is the slice's
+// bounds fault.
+func Since[T](s Stack[T], m int) []T { s.items[m:s.top] }
 
 // Cut drops the rows pushed after mark m: Depth is m after it, and the
-// rows below m are unchanged. A mark above the top, or below 0, is a
-// defect.
-func Cut[T](s mut Stack[T], m int) {
-	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
-	}
+// rows below m are unchanged. It is the rows it drops, Since(s, m) before
+// the cut, a window valid until the next push: a mark above the top, or
+// below 0, is that window's bounds fault.
+func Cut[T](s mut Stack[T], m int) []T {
+	let dropped = s.items[m:s.top]
 	s.top = m
+	dropped
 }
 
 // PutSince puts the rows pushed on s after mark m into p as one list and
 // cuts s to m: PutList(p, Since(s, m)), then Cut(s, m), with no copy
-// between.
+// between. A mark above the top, or below 0, is the window's bounds
+// fault.
 func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] {
-	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
-	}
 	let r = PutList(p, s.items[m:s.top])
 	s.top = m
 	r

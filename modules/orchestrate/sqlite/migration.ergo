@@ -398,7 +398,7 @@ func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs g
 }
 
 func migEnv(n int, actor string, cmd orchestrate.Command) orchestrate.Envelope {
-	orchestrate.Envelope{ID: orchestrate.CommandID("mig-\(n)"), Actor: actor, At: "2026-11-28T10:00:\(n + 10)Z", Command: cmd}
+	orchestrate.Envelope{ID: orchestrate.CommandID("mig-\(n)"), Actor: actor, At: time.Format(time.Unix(int64(1795860010+n), 0), time.RFC3339), Command: cmd}
 }
 
 func migExec(st Store, env orchestrate.Envelope) bool needs go.Foreign {
@@ -419,14 +419,14 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		migEnv(6, "root", orchestrate.EndLanding{Repo: "repo", Run: "mig", NewHead: "h1"}),
 		migEnv(7, "root", orchestrate.OpenUnit{Key: u2, Title: "Unit 2", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
 		migEnv(8, "root", orchestrate.TransferUnit{Unit: u2, To: "peer"}),
-		migEnv(9, "peer", orchestrate.CloseUnit{u2}),
+		migEnv(9, "peer", orchestrate.CloseUnit{Unit: u2, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}),
 		migEnv(10, "root", orchestrate.AddCommitment{ID: "c1", Title: "Commit 1", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}),
 		migEnv(11, "root", orchestrate.AssignCommitment{ID: "c1", Owner: "peer", Lane: "/lanes/1"}),
 		migEnv(12, "root", orchestrate.LandCommitment{ID: "c1", LandedSHA: "h1"}),
 		migEnv(13, "root", orchestrate.AddCommitment{ID: "c2", Title: "Commit 2", Kind: "plan-part", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}),
-		migEnv(14, "root", orchestrate.DecideCommitment{ID: "c2", Note: "dropped", Withdraw: true}),
+		migEnv(14, "root", orchestrate.DecideCommitment{ID: "c2", Note: "dropped", Withdraw: true, Close: json.Present[string]{"done"}}),
 		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent}),
-		migEnv(16, "root", orchestrate.RemoveQueueItem{"k1"}),
+		migEnv(16, "root", orchestrate.RemoveQueueItem{Key: "k1", Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}}),
 		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent}),
 	}
 	for env in first {
@@ -439,7 +439,7 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 		return false
 	}
 	let rest = []orchestrate.Envelope{
-		migEnv(18, "root", orchestrate.AnswerQuestion{ID: asked[0].ID, Answer: "yes", Withdraw: false}),
+		migEnv(18, "root", orchestrate.AnswerQuestion{ID: asked[0].ID, Answer: "yes", Withdraw: false, Close: json.Present[string]{"dropped"}}),
 		migEnv(19, "root", orchestrate.RecordDecision{Repo: "repo", Run: "mig", ID: "d1", Category: "ruling", Scope: "run", UnitID: option.Some{"u1"}, Title: "Decision", Body: "Body", Status: orchestrate.DecisionOpen, Supersedes: option.None, CreatedAt: option.None, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}),
 		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: 1, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}),
 		migEnv(21, "root", orchestrate.RecordLedgerEvent{Repo: "repo", Run: "mig", Kind: "hand-back", UnitID: option.Some{"u1"}, Summary: "Hand back", SourceKey: option.Some{"sk-1"}, CreatedAt: option.None}),
@@ -590,6 +590,34 @@ func CheckMigrationV8ToV9(_ livePersistence) bool needs go.Foreign {
 	})
 }
 
+func CheckMigrationV9ToV10(_ livePersistence) bool needs go.Foreign {
+	migKeeps(9, func(again Store) bool needs go.Foreign {
+		let snap = again.Snapshot() catch { case orchestrate.StoreFailed: return false }
+		let mut runLeft = false
+		for row in orchestrate.LeftoverRows(snap, 1795478400) {
+			runLeft = runLeft || (row.Kind == "run" && row.Key == "repo/mig" && row.Why == "no owner")
+		}
+		let u10 = orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u10"}
+		let steps = []orchestrate.Envelope{
+			migEnv(80, "root", orchestrate.SetReview{Thing: orchestrate.RunThing("repo", "mig"), Owner: option.Some{"root"}, ReviewBy: "2027-01-01T00:00:00Z", Why: "adopted after the migration"}),
+			migEnv(81, "root", orchestrate.CloseRun{Repo: "repo", Run: "mig", Kind: orchestrate.CloseSuperseded, Reason: "moved to the next run"}),
+			migEnv(82, "root", orchestrate.OpenUnit{Key: u10, Title: "after", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
+			migEnv(83, "host", orchestrate.ReportLane{Host: "box", Path: "/lanes/10", Repo: "repo", Branch: "b10", Head: "h10", Ahead: 2, Uncommitted: 0, Run: option.Some{"mig"}, Unit: option.Some{"u10"}, Session: option.None, Activity: "2026-11-28T10:00:00Z"}),
+			migEnv(84, "host", orchestrate.MarkLaneLanded{Host: "box", Path: "/lanes/10", Head: "h10", Commit: "m10"}),
+		}
+		for env in steps {
+			if !migExec(again, env) {
+				return false
+			}
+		}
+		let rows = again.Query("SELECT (SELECT owner || ' ' || review_by FROM reviews WHERE kind = 'run'), (SELECT close_kind || ' ' || reason FROM closes WHERE kind = 'run'), (SELECT owner || ' ' || review_by FROM reviews WHERE key = 'repo/mig/u10'), (SELECT on_main FROM lanes WHERE path = '/lanes/10')", 1) catch {
+		case _:
+			return false
+		}
+		runLeft && rows.Rows == [][]orchestrate.Cell{[]orchestrate.Cell{orchestrate.CellText{"root 2027-01-01T00:00:00Z"}, orchestrate.CellText{"superseded moved to the next run"}, orchestrate.CellText{"root 2026-12-05T10:01:32Z"}, orchestrate.CellText{"m10"}}}
+	})
+}
+
 func migKeeps(from int, then func(again Store) bool needs go.Foreign) bool needs go.Foreign {
 	let (dir, name) = nextVerifyDBPath("mig-keep-v\(from)") catch {
 	case orchestrate.StoreFailed:
@@ -635,13 +663,16 @@ func migReport(id string, rev int) orchestrate.ReportSession {
 
 func migDowngrade(st Store, to int) bool needs go.Foreign {
 	let db = openDB(st.db, st.err) catch { case orchestrate.StoreFailed: return false }
-	let mut ddl = "DROP INDEX idx_verifications_open; DROP INDEX idx_hand_backs_unrouted; DROP INDEX idx_starts_session; DROP TABLE verifications; DROP TABLE hand_backs; DROP TABLE starts;" +
-		"CREATE TABLE receipts_v8 (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));" +
-		"INSERT INTO receipts_v8 SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts WHERE unit_id IS NOT NULL;" +
-		"DROP TABLE receipts; ALTER TABLE receipts_v8 RENAME TO receipts; CREATE INDEX idx_receipts_unit_head ON receipts (repo, run, unit_id, head, seq_order);"
-	for c in v9Columns {
-		if c[0] != "receipts" {
-			ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+	let mut ddl = "DROP INDEX idx_reviews_due; DROP INDEX idx_lanes_repo; DROP TABLE reviews; DROP TABLE closes; DROP TABLE lanes;"
+	if to <= 8 {
+		ddl = ddl + "DROP INDEX idx_verifications_open; DROP INDEX idx_hand_backs_unrouted; DROP INDEX idx_starts_session; DROP TABLE verifications; DROP TABLE hand_backs; DROP TABLE starts;" +
+			"CREATE TABLE receipts_v8 (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));" +
+			"INSERT INTO receipts_v8 SELECT id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts WHERE unit_id IS NOT NULL;" +
+			"DROP TABLE receipts; ALTER TABLE receipts_v8 RENAME TO receipts; CREATE INDEX idx_receipts_unit_head ON receipts (repo, run, unit_id, head, seq_order);"
+		for c in v9Columns {
+			if c[0] != "receipts" {
+				ddl = ddl + "ALTER TABLE " + c[0] + " DROP COLUMN " + c[1] + ";"
+			}
 		}
 	}
 	if to <= 7 {

@@ -477,7 +477,7 @@ func edgeGraph(codes []int) ([]Command, []Command) {
 		case 0:
 			targets = targets.Append(ObserveLand{Unit: key, Head: "h-\(i)", Commit: "m-\(i)"})
 		case 1:
-			targets = targets.Append(CloseUnit{key})
+			targets = targets.Append(CloseUnit{Unit: key, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"law"}})
 		case _:
 		}
 		if (a/4)%2 == 0 {
@@ -485,7 +485,7 @@ func edgeGraph(codes []int) ([]Command, []Command) {
 		}
 		targets = targets.Append(AskQuestion{ID: option.Some[int]{i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent})
 		if (a/8)%2 == 0 {
-			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0})
+			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0, Close: json.Present[string]{"dropped"}})
 		}
 		if (a/32)%2 == 0 {
 			targets = targets.Append(MeetEdge{Repo: "repo", Run: "g", On: []string{"question", "hold", "wake", "owner"}[(a/64)%4], Ref: "\(i + 1)"})
