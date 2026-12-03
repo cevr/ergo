@@ -1,0 +1,27 @@
+// capinclude: an operation type that includes another (..Base): a
+// provider of it is called through both its own operation and the
+// included one.
+type Base {
+	Get(k int) int,
+}
+
+type Wide {
+	..Base,
+	Put(k int, v int) int,
+}
+
+type Mem { n int } implements Wide
+
+func Get(m Mem, k int) int { m.n + k }
+
+func Put(m Mem, k int, v int) int { m.n*k + v }
+
+func both(k int) int needs Wide {
+	Wide.Get(k) + Wide.Put(k, 3)
+}
+
+func Main(argc int) int {
+	with context { Wide: Mem{n: argc + 4} } {
+		both(7)
+	}
+}

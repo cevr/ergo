@@ -323,7 +323,14 @@ func exitFrames(fs []mir.Func) []mir.Func {
 		let mut code = []mir.Ins{mark("ergo_exit_enter")}
 		for x in f.Code {
 			if x.Op == mir.ORet || x.Op == mir.OFail {
-				code = code.Append(mark("ergo_exit_leave"))
+				// The leave goes before mutsBack's read-back of the shared
+				// mut parameters (ORefLoad into a parameter): an action's
+				// write to one reaches the caller, as through Go's pointer.
+				let mut at = code.Len()
+				for at > 0 && code[at-1].Op == mir.ORefLoad && code[at-1].D >= 0 && code[at-1].D < f.Params {
+					at = at - 1
+				}
+				code = code[0:at].Append(mark("ergo_exit_leave")).Concat(code[at:code.Len()])
 			}
 			code = code.Append(x)
 		}

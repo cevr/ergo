@@ -143,7 +143,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: []int{}, Result: mir.TUnit, Fails: []int{}, Code: []mir.Ins{}, Labels: 0, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}}
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
 		for j, o in outer {
 			let l = newLocal(&cfb, fb.locals[o])
 			cfb.vars = cfb.vars.Put(keys[j], l)
@@ -218,7 +218,7 @@ func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) {
 // let mut name of body and every literal between it and the capture stays
 // (litStays); it is shared already when it is a captured ref (fb.refs).
 // Any other is refused by name. fb.stays gets each literal that stays.
-func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	let tr = fb.p.Tree
 	let mut g = guard{lits: []dense.ID[syntax.Node]{}, up: Map[int, dense.ID[syntax.Node]]{}, trail: Map[int, dense.ID[syntax.Node]]{}, frames: Map[int, int]{}, uses: Map[int, []dense.ID[syntax.Node]]{}, muts: Map[int, bool]{}}
 	let mut loops = []dense.ID[syntax.Node]{}
@@ -309,7 +309,7 @@ func captureGuard(fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 					if at != -2 && (at < ls || at >= le) {
 						for j, wk in wkeys {
 							if wk == k && (wends[j] > ls || loopAround(fb, loops, ls, wstarts[j], at)) {
-								try shareSlot(fb, g, l, x, k, at)
+								try shareSlot(pb, fb, g, l, x, k, at)
 							}
 						}
 					}
@@ -369,7 +369,7 @@ func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
 // shareSlot admits the capture of the binding k (declared at the position
 // at, -1 for the enclosing frame's) by the literal l, the name x, which a
 // write follows: k is shared through its slot, or the body is refused.
-func shareSlot(fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int, at int) fails Refused {
+func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int, at int) fails Refused {
 	for o in g.lits {
 		let os = syntax.NodePos(fb.p, o)
 		let oe = syntax.NodeEnd(fb.p, o)
@@ -384,7 +384,17 @@ func shareSlot(fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.No
 		fb.pins = fb.pins.Put(k, true)
 		return
 	}
-	fail refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name has a slot to share")
+	if at == -1 {
+		match fb.vars.Get(k) {
+		case option.Some as p:
+			if fb.muts.Get(p.Value) != option.None {
+				shareParam(pb, fb, k, p.Value)
+				return
+			}
+		case option.None:
+		}
+	}
+	fail refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name or a mut parameter has a slot to share")
 }
 
 // litStays is whether the literal l (or trailing block) cannot outlive
@@ -633,4 +643,47 @@ func valueCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
 	try callValue(pb, fb, n, f, sig, argNodes)
+}
+
+// shareParam gives the mut parameter of key k (its local p) a slot, as
+// bindVar does a pinned let mut: the parameter's value is stored in the
+// slot before the body, the name reads and writes it through its ref, and
+// each exit reads the slot back into p (mutsBack), the value a mut
+// parameter writes back to its caller's place.
+func shareParam(pb mut Pb, fb mut Fb, k int, p int) {
+	let t = fb.locals[p]
+	let slot = newLocal(fb, t)
+	let r = newLocal(fb, mir.RefOf(&pb.tab, t))
+	emit(fb, ins(mir.OLocalRef, r, slot, -1, -1))
+	emit(fb, ins(mir.ORefStore, -1, r, p, -1))
+	fb.vars = fb.vars.Put(k, r)
+	fb.refs = fb.refs.Put(k, t)
+	fb.mutSlots = fb.mutSlots.Put(p, r)
+}
+
+// mutsBack reads each shared mut parameter's slot back into the parameter
+// before each return and failure exit of fb's code (shareParam).
+func mutsBack(fb mut Fb) {
+	if fb.mutSlots.Len() == 0 {
+		return
+	}
+	let mut ps = []int{}
+	for p, _ in fb.mutSlots {
+		ps = ps.Append(p)
+	}
+	ps = slices.Sort(ps)
+	let mut out = []mir.Ins{}
+	for x in fb.code {
+		if x.Op == mir.ORet || x.Op == mir.OFail {
+			for p in ps {
+				match fb.mutSlots.Get(p) {
+				case option.Some as r:
+					out = out.Append(ins(mir.ORefLoad, p, r.Value, -1, -1))
+				case option.None:
+				}
+			}
+		}
+		out = out.Append(x)
+	}
+	fb.code = out
 }

@@ -894,32 +894,16 @@ test EmitLinkedRCHandlesStringOpsAndConvAgreeAndLeakZero {
 }
 
 // EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit proves NB2-EMIT-CORE/found-rc-1:
-// LinkedRC refuses a program with a type that holds itself before any RC
-// emission (preventing stack overflow in rcEmitDupAt / rcEmitDropAt /
-// rcContainsUnion). mir.Seal boxes the cycle's edge, so the refusal is the
-// boxed edge's (op "box") until its cell is emitted.
+// LinkedRC still refuses hand-built unsealed MIR with a type that holds itself
+// by value without boxing using the form's layout message before any RC
+// emission (preventing stack overflow in rcEmitDupAt / rcEmitDropAt).
 test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 	let rt = nativert.PrebuiltLinuxAmd64()
-	// 1. Recursive union: List = Nil | Cons{head string, tail List} (receq/reclist shape)
+	// 1. Unsealed recursive union: List = Nil | Cons{head string, tail List} (no mir.Seal)
 	let mut t1 = mir.NewTable()
-	let uTy = mir.Reserve(&t1, "test.List")
-	let rTy = mir.Reserve(&t1, "test.Cons")
-	mir.Fill(&t1, rTy, mir.Type{
-		Kind:       mir.KRecord,
-		Name:       "Cons",
-		Size:       16,
-		Align:      8,
-		Width:      0,
-		Fields:     []mir.Field{mir.Field{Name: "head", T: mir.TString, Off: 0}, mir.Field{Name: "tail", T: uTy, Off: 16}},
-		Variants:   []int{},
-		PayloadOff: 0,
-		Elem:       -1,
-		Value:      -1,
-		Params:     []int{},
-		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
-		Key:        "test.Cons",
-	})
-	mir.Fill(&t1, uTy, mir.Type{
+	let uTy = t1.Types.Len()
+	let rTy = uTy + 1
+	t1.Types = t1.Types.Append(mir.Type{
 		Kind:       mir.KUnion,
 		Name:       "List",
 		Size:       24,
@@ -933,6 +917,21 @@ test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 		Params:     []int{},
 		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
 		Key:        "test.List",
+	})
+	t1.Types = t1.Types.Append(mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Cons",
+		Size:       16,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "head", T: mir.TString, Off: 0}, mir.Field{Name: "tail", T: uTy, Off: 16}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "test.Cons",
 	})
 	let f1 = mir.NewFunc("Main", 0, []int{uTy, uTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
 		mkIns(mir.OZero, 0, -1, -1, -1),
@@ -949,12 +948,12 @@ test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 		why1 = n.Why
 		[]byte{}
 	}
-	assert op1 == "box"
-	assert strings.Contains(why1, "mir.Boxed")
-	// 2. Direct self-holding record: Box{s string, next Box}
+	assert op1 == "layout"
+	assert strings.Contains(why1, "holds itself by value")
+	// 2. Unsealed direct self-holding record: Box{s string, next Box}
 	let mut t2 = mir.NewTable()
-	let boxTy = mir.Reserve(&t2, "test.Box")
-	mir.Fill(&t2, boxTy, mir.Type{
+	let boxTy = t2.Types.Len()
+	t2.Types = t2.Types.Append(mir.Type{
 		Kind:       mir.KRecord,
 		Name:       "Box",
 		Size:       16,
@@ -984,6 +983,190 @@ test EmitLinkedRCRefusesSelfHoldingTypeBeforeRCEmit {
 		why2 = n.Why
 		[]byte{}
 	}
-	assert op2 == "box"
-	assert strings.Contains(why2, "mir.Boxed")
+	assert op2 == "layout"
+	assert strings.Contains(why2, "holds itself by value")
+}
+
+// EmitLinkedRCBoxedContractCasesAgreeAndLeakZero proves that every case in
+// rc.BoxedContractCases() runs natively on both plain Linked and counted
+// LinkedRC (with checkLeak=true) and agrees with the interpreter with 0 leaks.
+test EmitLinkedRCBoxedContractCasesAgreeAndLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		for c in rc.BoxedContractCases() {
+			let _ = try LinkedRC(rc.Insert(c.Prog), nativert.PrebuiltLinuxAmd64(), true)
+		}
+		return
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	with onEmitHost {
+		for i, c in rc.BoxedContractCases() {
+			let mut m = interp.New(c.Prog, 10000)
+			let want = interp.Call(&m, 0, []interp.V{})
+			let wantStr = "int:\(want.V.N)"
+			let (pst, pout, perr) = try runNativeRt("box_plain_\(i)", c.Prog, rt)
+			assert nativeObs(pst, pout, perr, false) == wantStr
+			let (st, out, err) = try runNativeRC("box_rc_\(i)", rc.Insert(c.Prog), rt, true)
+			assert nativeObs(st, out, err, false) == wantStr
+			assert err == ""
+		}
+	}
+}
+
+// EmitLinkedRCBoxedLongListMillionCellsConstantStack proves recursive-layout.md's
+// iterative tail-drop contract: building, summing and dropping a 1,000,000-cell
+// List = Nil | Cons{head int, tail List} natively under LinkedRC with checkLeak
+// runs in constant native stack and leaks 0 blocks.
+test EmitLinkedRCBoxedLongListMillionCellsConstantStack {
+	let mut t = mir.NewTable()
+	let list = mir.Reserve(&t, "long.List")
+	let nilT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Nil", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "long.Nil"})
+	let cons = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Cons", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "head", T: mir.TInt, Off: 0}, mir.Field{Name: "tail", T: list, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "long.Cons"})
+	mir.Fill(&t, list, mir.Type{Kind: mir.KUnion, Name: "List", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{nilT, cons}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "long.List"})
+	assert mir.Boxed(t, cons, 1)
+	// Build a 1,000,000-cell list with heads i % 7, sum it in a loop, and drop it.
+	// Locals:
+	//  0: l (List)     1: i (int)     2: n (int=1000000)  3: one (int=1)
+	//  4: seven (int=7) 5: cond (bool) 6: h (int)          7: c (Cons)
+	//  8: nilV (Nil)   9: sum (int)   10: cur (List)      11: tag (int)
+	// 12: zero (int=0) 13: c2 (Cons)  14: hd (int)        15: tl (List)
+	let f = mir.NewFunc("Main", 0, []int{list, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, cons, nilT, mir.TInt, list, mir.TInt, mir.TInt, cons, mir.TInt, list}, mir.TInt, []int{}, []mir.Ins{
+		mkIns(mir.ORec, 8, -1, -1, -1),
+		mkIns(mir.OVariant, 0, 8, 0, -1),
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 1000000},
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 1},
+		mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 7},
+		mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 12, -1, -1, -1), K: 0},
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.OBin, 5, 1, 2, mir.BLt),
+		mkIns(mir.OBranch, -1, 5, 1, 2),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OBin, 6, 1, 4, mir.BRem),
+		mir.Ins{..mkIns(mir.ORec, 7, -1, -1, -1), Xs: []int{6, 0}},
+		mkIns(mir.OVariant, 0, 7, 1, -1),
+		mkIns(mir.OBin, 1, 1, 3, mir.BAdd),
+		mkIns(mir.OJump, -1, 0, -1, -1),
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OMove, 10, 0, -1, -1),
+		mkIns(mir.OLabel, -1, 3, -1, -1),
+		mkIns(mir.OTag, 11, 10, -1, -1),
+		mkIns(mir.OBin, 5, 11, 12, mir.BNe),
+		mkIns(mir.OBranch, -1, 5, 4, 5),
+		mkIns(mir.OLabel, -1, 4, -1, -1),
+		mkIns(mir.OPayload, 13, 10, -1, -1),
+		mkIns(mir.OField, 14, 13, 0, -1),
+		mkIns(mir.OBin, 9, 9, 14, mir.BAdd),
+		mkIns(mir.OField, 15, 13, 1, -1),
+		mkIns(mir.OMove, 10, 15, -1, -1),
+		mkIns(mir.OJump, -1, 3, -1, -1),
+		mkIns(mir.OLabel, -1, 5, -1, -1),
+		mkIns(mir.ORet, -1, 9, -1, -1),
+	}, 6)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		let _ = try LinkedRC(rc.Insert(p), rt, true)
+		return
+	}
+	// Sum of i%7 for i in 0..1000000: 142857 full blocks of (0+1+2+3+4+5+6=21) + 0 = 2999997.
+	with onEmitHost {
+		let (st, out, err) = try runNativeRC("box_million_rc", rc.Insert(p), rt, true)
+		assert "\(st)|\(out)|\(err)" == "0|2999997\n|"
+	}
+}
+
+// EmitLinkedRCBoxedMapShareNullEq proves:
+// 1. Map[List, int] hashes and compares recursive boxed values by value and
+//    drops without leaks.
+// 2. OShare through a boxed field marks the box shared so OSetField allocates
+//    a fresh cell instead of overwriting the shared box.
+// 3. A NULL box (OZero of Cons) compares equal to Cons{head: 0, tail: Nil}
+//    and identical box pointers compare equal.
+test EmitLinkedRCBoxedMapShareNullEq {
+	let mut t = mir.NewTable()
+	let list = mir.Reserve(&t, "meq.List")
+	let nilT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Nil", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "meq.Nil"})
+	let cons = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Cons", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "head", T: mir.TInt, Off: 0}, mir.Field{Name: "tail", T: list, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "meq.Cons"})
+	mir.Fill(&t, list, mir.Type{Kind: mir.KUnion, Name: "List", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{nilT, cons}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "meq.List"})
+	let mapT = mir.MapOf(&t, list, mir.TInt)
+	// Build:
+	//  a = Cons{0, Nil}, z = OZero(Cons) (null tail box == Nil!) -> a == z is true
+	//  l1 = Cons{7, Cons{3, Nil}}, l2 = Cons{7, Cons{3, Nil}} (distinct cells, same value)
+	//  m = Map[List, int]{}, m[l1] = 42, get m[l2] == 42
+	//  OShare on c1 = Cons{5, Cons{9, Nil}}, copy to c2, OSetField c1.tail = Nil -> c2.tail still has head 9
+	let f = mir.NewFunc("Main", 0, []int{
+		nilT, list, mir.TInt, cons, cons, mir.TBool,
+		mir.TInt, mir.TInt, cons, list, cons, list,
+		cons, list, cons, list,
+		mapT, mir.TInt, mir.TInt, mir.TInt,
+		cons, cons, list, cons, mir.TInt,
+		mir.TInt, mir.TBool, mir.TInt,
+	}, mir.TInt, []int{}, []mir.Ins{
+		// 0=Nil{}, 1=List(Nil), 2=0, 3=Cons{0, Nil}, 4=OZero(Cons), 5=(3 == 4)
+		mkIns(mir.ORec, 0, -1, -1, -1),
+		mkIns(mir.OVariant, 1, 0, 0, -1),
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2, 1}},
+		mkIns(mir.OZero, 4, -1, -1, -1),
+		mkIns(mir.OBin, 5, 3, 4, mir.BEq),
+		// 6=3, 7=7, l1 = Cons{7, Cons{3, Nil}} (11), l2 = Cons{7, Cons{3, Nil}} (15)
+		mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
+		mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 7},
+		mir.Ins{..mkIns(mir.ORec, 8, -1, -1, -1), Xs: []int{6, 1}},
+		mkIns(mir.OVariant, 9, 8, 1, -1),
+		mir.Ins{..mkIns(mir.ORec, 10, -1, -1, -1), Xs: []int{7, 9}},
+		mkIns(mir.OVariant, 11, 10, 1, -1),
+		mir.Ins{..mkIns(mir.ORec, 12, -1, -1, -1), Xs: []int{6, 1}},
+		mkIns(mir.OVariant, 13, 12, 1, -1),
+		mir.Ins{..mkIns(mir.ORec, 14, -1, -1, -1), Xs: []int{7, 13}},
+		mkIns(mir.OVariant, 15, 14, 1, -1),
+		// 26 = (l1 == l2)
+		mkIns(mir.OBin, 26, 11, 15, mir.BEq),
+		// Map[List, int]: put (l1 -> 42), get l2 -> 42
+		mkIns(mir.OMapLit, 16, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 17, -1, -1, -1), K: 42},
+		mkIns(mir.OMapPut, 16, 16, 11, 17),
+		mkIns(mir.OMapGet, 19, 16, 15, -1),
+		// Share c1 (20 = Cons{7, l1}), copy to c2 (21), overwrite c1.tail = Nil, read c2.tail.head (= 7)
+		mir.Ins{..mkIns(mir.ORec, 20, -1, -1, -1), Xs: []int{7, 11}},
+		mkIns(mir.OShare, -1, 20, -1, -1),
+		mkIns(mir.OMove, 21, 20, -1, -1),
+		mkIns(mir.OSetField, 20, 1, 1, -1),
+		mkIns(mir.OField, 22, 21, 1, -1),
+		mkIns(mir.OPayload, 23, 22, -1, -1),
+		mkIns(mir.OField, 24, 23, 0, -1),
+		// Combine: (if 5 { 100 } else { 0 }) + (if 26 { 1000 } else { 0 }) + 19 (42) + 24 (7) = 1149
+		mkIns(mir.OBranch, -1, 5, 0, 1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 25, -1, -1, -1), K: 100},
+		mkIns(mir.OJump, -1, 2, -1, -1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 25, -1, -1, -1), K: 0},
+		mkIns(mir.OLabel, -1, 2, -1, -1),
+		mkIns(mir.OBranch, -1, 26, 3, 4),
+		mkIns(mir.OLabel, -1, 3, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 27, -1, -1, -1), K: 1000},
+		mkIns(mir.OJump, -1, 5, -1, -1),
+		mkIns(mir.OLabel, -1, 4, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 27, -1, -1, -1), K: 0},
+		mkIns(mir.OLabel, -1, 5, -1, -1),
+		mkIns(mir.OBin, 25, 25, 27, mir.BAdd),
+		mkIns(mir.OBin, 25, 25, 19, mir.BAdd),
+		mkIns(mir.OBin, 25, 25, 24, mir.BAdd),
+		mkIns(mir.ORet, -1, 25, -1, -1),
+	}, 6)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		let _ = try LinkedRC(rc.Insert(p), rt, true)
+		return
+	}
+	with onEmitHost {
+		let (st, out, err) = try runNativeRC("box_map_share_nulleql", rc.Insert(p), rt, true)
+		assert "\(st)|\(out)|\(err)" == "0|1149\n|"
+	}
 }
