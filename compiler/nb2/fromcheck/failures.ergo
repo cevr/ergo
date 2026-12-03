@@ -88,7 +88,7 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 }
 
 func unparen(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.ParenExpr as pe:
 		unparen(fb, pe.X)
 	case _:
@@ -100,7 +100,7 @@ func unparen(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 // handler as the call left it.
 func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, handler) fails Refused {
 	let c = unparen(fb, x)
-	match syntax.ViewOf(fb.p.Tree, c) {
+	match syntax.ViewOf(parsedOf(fb).Tree, c) {
 	case syntax.CallExpr:
 	case _:
 		return refuse("try: of no call")
@@ -115,7 +115,7 @@ func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, hand
 // tryExpr is try f(…): f's failure is the function's own, each widened to
 // the member of its fails row it is.
 func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, want int) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, unparen(fb, te.X)) {
+	match syntax.ViewOf(parsedOf(fb).Tree, unparen(fb, te.X)) {
 	case syntax.CallExpr:
 	case _:
 		// try over an expression that is no call (try f(x) << 5): each
@@ -186,7 +186,7 @@ func variantIndexOf(pb mut Pb, u int, v int) int {
 // catchExpr is f(…) catch { case T as e: … }: the call's value, or the
 // arm of its failure's type; the arms' values join the call's.
 func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExpr, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let d = joinLocal(pb, fb, n, want)
 	let (v, h) = try guarded(pb, fb, ce.X, fb.locals[d])
 	if fb.locals[d] < 0 {
@@ -259,11 +259,11 @@ func catchRest(fb mut Fb, arm syntax.CatchArm) bool {
 	if syntax.Len(arm.Types) != 1 {
 		return false
 	}
-	let p = syntax.Item(fb.p.Tree, arm.Types, 0)
-	if syntax.KindOf(fb.p.Tree, p) != syntax.KIdent || text(fb, p) == "_" {
+	let p = syntax.Item(parsedOf(fb).Tree, arm.Types, 0)
+	if syntax.KindOf(parsedOf(fb).Tree, p) != syntax.KIdent || text(fb, p) == "_" {
 		return false
 	}
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, p)) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, p)) {
 	case bind.NotUse:
 		true
 	case _:
@@ -274,7 +274,7 @@ func catchRest(fb mut Fb, arm syntax.CatchArm) bool {
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
 // the caught failure: falls through on a match, else jumps to no.
 func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
 		let i = try failIndex(pb, fb, h, patName(fb, ap.X))
@@ -311,7 +311,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 // goError is whether the pattern p is go.Error, the error of a call
 // bound to Go.
 func goError(fb mut Fb, p dense.ID[syntax.Node]) bool {
-	match syntax.ViewOf(fb.p.Tree, p) {
+	match syntax.ViewOf(parsedOf(fb).Tree, p) {
 	case syntax.SelectorExpr as se:
 		text(fb, se.X) == "go" && text(fb, se.Sel) == "Error"
 	case _:
@@ -369,7 +369,7 @@ func wiredFails(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) [
 // P: the recorded row less the row's other members. wiredFails reads it
 // for the call and for the instance's body.
 func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let mut wired = []dense.ID[store.TKey]{}
 	let mut others = []int{}
 	for m in store.OperandsOf(s, row) {
@@ -394,7 +394,7 @@ func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[sto
 		return
 	}
 	let at = pnode(fb, n)
-	for w in fb.d.T.Wired {
+	for w in typedOf(fb).T.Wired {
 		if w.Call != at {
 			continue
 		}

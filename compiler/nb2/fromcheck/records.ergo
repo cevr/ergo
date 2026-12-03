@@ -19,7 +19,7 @@ func fieldIndex(pb mut Pb, fb mut Fb, t int, name string) int fails Refused {
 // (a function value, or a variant of no fields such as option.None).
 func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorExpr) int fails Refused {
 	let name = text(fb, se.Sel)
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.Sel)) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, se.Sel)) {
 	case bind.Imported as im:
 		match try importedLet(pb, fb, im.Ref) {
 		case option.Some as g:
@@ -29,9 +29,9 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 		return try unitValue(pb, fb, n, name)
 	case _:
 	}
-	match syntax.ViewOf(fb.p.Tree, se.X) {
+	match syntax.ViewOf(parsedOf(fb).Tree, se.X) {
 	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.X)) {
+		match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, se.X)) {
 		case bind.Imported:
 			return try unitValue(pb, fb, n, name)
 		case _:
@@ -46,9 +46,9 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 	// A package name bind does not record as an import (a std package
 	// whose types alias the prelude's, such as codec.WireObject): the
 	// member is the value the checker typed the selector as.
-	match syntax.ViewOf(fb.p.Tree, se.X) {
+	match syntax.ViewOf(parsedOf(fb).Tree, se.X) {
 	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, se.X)) {
+		match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, se.X)) {
 		case bind.Declared:
 		case _:
 			return try unitValue(pb, fb, n, name)
@@ -114,7 +114,7 @@ func variantLit(pb mut Pb, fb mut Fb, u int, cl syntax.CompositeLit) int fails R
 
 // recordLit is a literal of the record type t.
 func recordLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let tt = pb.tab.Types[t]
 	let k = syntax.Len(cl.Elts)
 	if tt.Kind != mir.KRecord {
@@ -162,7 +162,7 @@ func recordLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Re
 
 // arrayLit is [n]T{a, b, …}: its elements, then zero values up to n.
 func arrayLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let n = arrayLen(pb.tab, t)
 	let e = pb.tab.Types[t].Elem
 	if syntax.Len(cl.Elts) > n {
@@ -244,7 +244,7 @@ func zeroHolds(tab mir.Table, t int, stack []int) bool {
 
 // tuple is (a, b, …).
 func tuple(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TupleExpr, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
 		if want < 0 {

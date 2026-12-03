@@ -97,9 +97,9 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 // rangesOverFunc is whether rs ranges over a func: its operand's checked
 // type lowers to a function type.
 func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool {
-	match syntax.ViewOf(fb.p.Tree, rs.X) {
+	match syntax.ViewOf(parsedOf(fb).Tree, rs.X) {
 	case syntax.BinaryExpr as b:
-		if syntax.TokKind(fb.p, b.Op) == syntax.DotDot {
+		if syntax.TokKind(parsedOf(fb), b.Op) == syntax.DotDot {
 			return false
 		}
 	case _:

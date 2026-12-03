@@ -78,7 +78,7 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 // lowerExpr lowers the expression n; want is the type its context
 // expects (-1: none), read only where the checker leaves a literal to it.
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
 		try lowerExpr(pb, fb, pe.X, want)
@@ -87,7 +87,7 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.BasicLit as bl:
 		try basicLit(pb, fb, n, bl, want)
 	case syntax.Name as nm:
-		try nameExpr(pb, fb, n, syntax.TokText(fb.p, nm.Tok), want)
+		try nameExpr(pb, fb, n, syntax.TokText(parsedOf(fb), nm.Tok), want)
 	case syntax.UnaryExpr as u:
 		try unary(pb, fb, n, u, want)
 	case syntax.BinaryExpr as b:
@@ -154,8 +154,8 @@ func litType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int, dflt int) 
 }
 
 func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit, want int) int fails Refused {
-	let tk = syntax.TokKind(fb.p, bl.Tok)
-	let raw = syntax.TokText(fb.p, bl.Tok)
+	let tk = syntax.TokKind(parsedOf(fb), bl.Tok)
+	let raw = syntax.TokText(parsedOf(fb), bl.Tok)
 	if tk == syntax.Int {
 		let t = try litType(pb, fb, n, want, mir.TInt)
 		let v = try parseInt(raw)
@@ -271,7 +271,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 		return constInt(fb, mir.TBool, if name == "true" { 1 } else { 0 })
 	}
 	let pn = pnode(fb, n)
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pn) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pn) {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
@@ -290,7 +290,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 			return try globalOf(pb, fb, g.Value)
 		case option.None:
 		}
-		let fi = expr.FnAt(fb.d.K, dc.At)
+		let fi = expr.FnAt(typedOf(fb).K, dc.At)
 		if fi >= 0 {
 			let t = try typeOf(pb, fb, n)
 			let r = try funcRef(pb, fb.pkg, fi, []int{})
@@ -386,16 +386,16 @@ func binOp(tk uint8) int {
 }
 
 func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, want int) int fails Refused {
-	let tk = syntax.TokKind(fb.p, u.Op)
+	let tk = syntax.TokKind(parsedOf(fb), u.Op)
 	if tk == syntax.And {
 		return try localPlace(pb, fb, u.X)
 	}
 	let t = try litType(pb, fb, n, want, -1)
 	if tk == syntax.Sub {
-		match syntax.ViewOf(fb.p.Tree, u.X) {
+		match syntax.ViewOf(parsedOf(fb).Tree, u.X) {
 		case syntax.BasicLit as bl:
-			if syntax.TokKind(fb.p, bl.Tok) == syntax.Int && t >= 0 && pb.tab.Types[t].Kind != mir.KFloat {
-				return constInt(fb, t, 0-(try parseInt(syntax.TokText(fb.p, bl.Tok))))
+			if syntax.TokKind(parsedOf(fb), bl.Tok) == syntax.Int && t >= 0 && pb.tab.Types[t].Kind != mir.KFloat {
+				return constInt(fb, t, 0-(try parseInt(syntax.TokText(parsedOf(fb), bl.Tok))))
 			}
 		case _:
 		}
@@ -404,7 +404,7 @@ func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, wa
 	// A negated float literal is a constant, negated exactly as Go's
 	// constants are: -0.0 is zero, never negative zero.
 	let k = fb.code.Len()
-	if tk == syntax.Sub && syntax.KindOf(fb.p.Tree, u.X) == syntax.KBasicLit && pb.tab.Types[fb.locals[x]].Kind == mir.KFloat && k > 0 && fb.code[k-1].Op == mir.OConst && fb.code[k-1].D == x {
+	if tk == syntax.Sub && syntax.KindOf(parsedOf(fb).Tree, u.X) == syntax.KBasicLit && pb.tab.Types[fb.locals[x]].Kind == mir.KFloat && k > 0 && fb.code[k-1].Op == mir.OConst && fb.code[k-1].D == x {
 		fb.code[k-1] = mir.Ins{..fb.code[k-1], F: 0.0 - fb.code[k-1].F}
 		return x
 	}
@@ -422,7 +422,7 @@ func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, wa
 }
 
 func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, want int) int fails Refused {
-	let tk = syntax.TokKind(fb.p, b.Op)
+	let tk = syntax.TokKind(parsedOf(fb), b.Op)
 	if tk == syntax.Land || tk == syntax.Lor {
 		let d = newLocal(fb, mir.TBool)
 		let x = try exprTo(pb, fb, b.X, mir.TBool)
@@ -511,9 +511,9 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int {
 // name for any other method on such a receiver, -1 for any other node.
 // Each type it gives counts in Owed.
 func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+		match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, n)) {
 		case bind.Declared as dc:
 			let t = match fb.vars.Get(dense.Index(dc.At)) {
 			case option.Some as l:
@@ -541,7 +541,7 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		}
 		-1
 	case syntax.CallExpr as ce:
-		let fs = match syntax.ViewOf(fb.p.Tree, ce.Fun) {
+		let fs = match syntax.ViewOf(parsedOf(fb).Tree, ce.Fun) {
 		case syntax.SelectorExpr as s:
 			s
 		case _:
@@ -564,15 +564,15 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 }
 
 func interpolated(pb mut Pb, fb mut Fb, is syntax.InterpolatedString) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let mut acc = constStr(pb, fb, "")
 	for i in 0..syntax.Len(is.Parts) {
 		let part = syntax.Item(tr, is.Parts, i)
 		let piece = match syntax.ViewOf(tr, part) {
 		case syntax.BasicLit as bl:
-			let tk = syntax.TokKind(fb.p, bl.Tok)
+			let tk = syntax.TokKind(parsedOf(fb), bl.Tok)
 			if tk == syntax.StringHead || tk == syntax.StringMid || tk == syntax.StringTail || tk == syntax.String {
-				constStr(pb, fb, unescapeSegment(tk, syntax.TokText(fb.p, bl.Tok)))
+				constStr(pb, fb, unescapeSegment(tk, syntax.TokText(parsedOf(fb), bl.Tok)))
 			} else {
 				try textOf(pb, fb, try lowerExpr(pb, fb, part, -1))
 			}

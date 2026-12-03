@@ -63,7 +63,7 @@ func letOf(p syntax.Parsed, dn dense.ID[syntax.Node]) option.Option[letDecl] {
 func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) option.Option[letDecl] fails Refused {
 	match (try lets(pb, fb.pkg)).Get(name) {
 	case option.Some as g:
-		if bind.PNodeOf(fb.d.K.Ps, g.Value.file, g.Value.name) == at {
+		if bind.PNodeOf(typedOf(fb).K.Ps, g.Value.file, g.Value.name) == at {
 			return option.Some[letDecl]{Value: g.Value}
 		}
 		option.None
@@ -76,10 +76,10 @@ func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) optio
 // names no let of a loaded package.
 func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fails Refused {
 	let imp = int(ref.Import)
-	if imp < 1 || imp > fb.d.K.Ifaces.Len() {
+	if imp < 1 || imp > typedOf(fb).K.Ifaces.Len() {
 		return option.None
 	}
-	let ifc = fb.d.K.Ifaces[imp-1]
+	let ifc = typedOf(fb).K.Ifaces[imp-1]
 	let di = int(ref.Decl)
 	if di < 0 || di >= ifc.Decls.Len() || ifc.Decls[di].Type {
 		return option.None
@@ -157,7 +157,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		gfb.result = pb.gtypes[s]
 		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
 		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
-		let key = pb.paths[g.pkg] + "." + nameText(gfb.p, g.name) + "$init"
+		let key = pb.paths[g.pkg] + "." + nameText(parsedOf(&gfb), g.name) + "$init"
 		pb.funcs = pb.funcs.Append(mir.Func{Name: key, Params: 0, Locals: gfb.locals, Result: gfb.result, Fails: []int{}, Code: gfb.code, Labels: gfb.labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}})
 		pb.keys = pb.keys.Append(key)
 		inits = inits.Append(pb.funcs.Len() - 1)

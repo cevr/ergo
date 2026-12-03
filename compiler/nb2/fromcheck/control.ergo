@@ -51,7 +51,7 @@ func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
 // valueOf is the value of the statement or expression n, as want (-1:
 // its own type): a block's tail, an if's or a match's arm.
 func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, n) {
 	case syntax.BlockStmt as b:
 		let k = syntax.Len(b.List)
@@ -170,7 +170,7 @@ func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, wa
 
 // stmt lowers the statement n, for its effect.
 func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, n) {
 	case syntax.BlockStmt as b:
 		for i in 0..syntax.Len(b.List) {
@@ -203,7 +203,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 			return refuse("branch: outside a loop")
 		}
 		let lp = fb.loops[fb.loops.Len()-1]
-		let tk = syntax.TokKind(fb.p, br.Tok)
+		let tk = syntax.TokKind(parsedOf(fb), br.Tok)
 		jump(fb, if tk == syntax.Break { lp.brk } else { lp.cont })
 	case syntax.IfStmt as is:
 		let _ = try ifValue(pb, fb, n, is, mir.TUnit)
@@ -231,9 +231,9 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 // dieStmt is die x as the Go route raises it (runtime DieAt): a defect
 // whose text is "die at FILE:LINE:COL: " and x's text form.
 func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
-	let src = syntax.SourceOf(fb.p)
-	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
-	let file = fb.d.K.Files[fb.file].Name
+	let src = syntax.SourceOf(parsedOf(fb))
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(parsedOf(fb), n))
+	let file = typedOf(fb).K.Files[fb.file].Name
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
 	let head = "die at \(base):\(pos.Line):\(pos.Column): "
 	let v = try lowerExpr(pb, fb, x, -1)
@@ -276,11 +276,11 @@ func opaqueText(t mir.Type) string {
 // each operand's Ergo literal. A multi-line string comparison, whose report
 // adds a line diff, stops with a refusal instead.
 func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node], what string) fails Refused {
-	let src = syntax.SourceOf(fb.p)
-	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
-	let file = fb.d.K.Files[fb.file].Name
+	let src = syntax.SourceOf(parsedOf(fb))
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(parsedOf(fb), n))
+	let file = typedOf(fb).K.Files[fb.file].Name
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
-	let head = what + " at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(fb.p, x):syntax.NodeEnd(fb.p, x)]
+	let head = what + " at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(parsedOf(fb), x):syntax.NodeEnd(parsedOf(fb), x)]
 	let cmp = shownCompare(pb, fb, x)
 	let ok = newLabel(fb)
 	let bad = newLabel(fb)
@@ -323,9 +323,9 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 // checker's ShownCompare): ==, !=, <, <=, > or >= with an operand that is
 // not a literal constant.
 func shownCompare(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.BinaryExpr] {
-	match syntax.ViewOf(fb.p.Tree, unparen(fb, x)) {
+	match syntax.ViewOf(parsedOf(fb).Tree, unparen(fb, x)) {
 	case syntax.BinaryExpr as b:
-		let tk = syntax.TokKind(fb.p, b.Op)
+		let tk = syntax.TokKind(parsedOf(fb), b.Op)
 		if tk != syntax.Eql && tk != syntax.Neq && tk != syntax.Lss && tk != syntax.Leq && tk != syntax.Gtr && tk != syntax.Geq {
 			return option.None
 		}
@@ -393,7 +393,7 @@ func printable(pb mut Pb, fb mut Fb, t int, depth int) bool {
 // literalConst is whether x is built from literals alone (a constant the
 // checker folds).
 func literalConst(fb mut Fb, x dense.ID[syntax.Node]) bool {
-	match syntax.ViewOf(fb.p.Tree, x) {
+	match syntax.ViewOf(parsedOf(fb).Tree, x) {
 	case syntax.BasicLit:
 		true
 	case syntax.ParenExpr as p:
@@ -511,7 +511,7 @@ func refuseMultiline(pb mut Pb, fb mut Fb, l int, r int) fails Refused {
 // letStmt binds a let's names to new locals: each a copy (value
 // semantics: a later update of the source does not reach it).
 func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let spec = match syntax.ViewOf(tr, decl) {
 	case syntax.VarDecl as vd:
 		vd.Spec
@@ -542,7 +542,7 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		let nm = syntax.Item(tr, vs.Names, 0)
 		// The checker's record of the local (Go's Info.Defs): a written
 		// type, not the value's (let mut t Tree = Leaf is a Tree).
-		let want = match expr.DefType(fb.d.T, pnode(fb, nm)) {
+		let want = match expr.DefType(typedOf(fb).T, pnode(fb, nm)) {
 		case option.Some as dt:
 			typeIn(pb, fb.pkg, dt.Value, fb.subst) catch {
 			case Refused:
@@ -601,7 +601,7 @@ func bindVar(pb mut Pb, fb mut Fb, k int, l int) {
 // bindPattern binds the names of the let pattern p (a name, _, or a
 // tuple of patterns) to copies of the parts of the value l.
 func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, p) {
 	case syntax.ParenExpr as pe:
 		try bindPattern(pb, fb, pe.X, l)
@@ -632,7 +632,7 @@ func bindPattern(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], l int) fails Ref
 // into a new local, and the back that stores it through its ref is pushed
 // on fb.backs.
 func varOf(fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, n)) {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
@@ -653,8 +653,8 @@ func varOf(fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 }
 
 func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
-	let tr = fb.p.Tree
-	let tk = syntax.TokKind(fb.p, a.Tok)
+	let tr = parsedOf(fb).Tree
+	let tk = syntax.TokKind(parsedOf(fb), a.Tok)
 	let op = if tk == syntax.Assign { 0 } else { binOp(tk) }
 	match syntax.ViewOf(tr, a.Lhs) {
 	case syntax.Name:
@@ -715,7 +715,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 // whose type is pk in the caller's pool (pt its mir type): for a mut
 // parameter the place's own local, which the call writes back (mutsOut).
 func argTo(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], pk dense.ID[store.TKey], pt int) int fails Refused {
-	if store.KindOfType(fb.d.S, pk) == store.KPointer {
+	if store.KindOfType(typedOf(fb).S, pk) == store.KPointer {
 		return try mutPlace(pb, fb, an)
 	}
 	try exprTo(pb, fb, an, pt)
@@ -725,11 +725,11 @@ func argTo(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], pk dense.ID[store.TKe
 // place p read by placeRead, its write-backs left on fb.backs for the
 // call to store at both exits (afterCall).
 func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.ParenExpr as pe:
 		try mutPlace(pb, fb, pe.X)
 	case syntax.UnaryExpr as u:
-		if syntax.TokKind(fb.p, u.Op) != syntax.And {
+		if syntax.TokKind(parsedOf(fb), u.Op) != syntax.And {
 			return refuse("mut: an argument that is no place")
 		}
 		try placeRead(pb, fb, u.X)
@@ -742,7 +742,7 @@ func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 // variable or a mut parameter only, since nothing would store a nested
 // place back.
 func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.ParenExpr as pe:
 		try localPlace(pb, fb, pe.X)
 	case syntax.StarExpr as st:
@@ -766,7 +766,7 @@ let refBack = -2
 
 // isRef is whether the name n is bound in a slot (fb.refs).
 func isRef(fb mut Fb, n dense.ID[syntax.Node]) bool {
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, n)) {
 	case bind.Declared as dc:
 		fb.refs.Get(dense.Index(dc.At)) != option.None
 	case _:
@@ -779,7 +779,7 @@ func isRef(fb mut Fb, n dense.ID[syntax.Node]) bool {
 // place, is read into a new local, and the back that stores it into its
 // container is pushed on fb.backs, outermost first.
 func placeRead(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, n) {
 	case syntax.Name:
 		try varOf(fb, n)
@@ -905,7 +905,7 @@ func forStmt(pb mut Pb, fb mut Fb, fs syntax.ForStmt) fails Refused {
 }
 
 func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let top = newLabel(fb)
 	let body = newLabel(fb)
 	let cont = newLabel(fb)
@@ -915,7 +915,7 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 	let mut seq = -1
 	match syntax.ViewOf(tr, rs.X) {
 	case syntax.BinaryExpr as b:
-		if syntax.TokKind(fb.p, b.Op) == syntax.DotDot {
+		if syntax.TokKind(parsedOf(fb), b.Op) == syntax.DotDot {
 			let t0 = optType(pb, fb, b.X)
 			let t1 = optType(pb, fb, b.Y)
 			let it = if t0 >= 0 { t0 } else if t1 >= 0 { t1 } else { mir.TInt }
@@ -978,7 +978,7 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 
 // bindName binds the name n to a copy of l for one loop turn.
 func bindName(fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.Name:
 		if text(fb, n) == "_" {
 			return

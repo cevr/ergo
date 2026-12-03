@@ -55,7 +55,7 @@ type Pb {
 	prog    load.Program,
 	paths   []string,
 	index   Map[string, int],
-	typed   []option.Option[load.Typed],
+	typed   Map[int, load.Typed],
 	tab     mir.Table,
 	funcs   []mir.Func,
 	keys    []string,
@@ -65,7 +65,7 @@ type Pb {
 	strAt   Map[string, int],
 	follow  bool,
 	bad     Map[string, string],
-	sides   []option.Option[sides],
+	sides   Map[int, sides],
 	lets    []option.Option[Map[string, letDecl]],
 	gslot   Map[string, int],
 	gtypes  []int,
@@ -128,15 +128,14 @@ type want { pkg int, fn int, targs []int, at int }
 // loop is an enclosing loop's labels.
 type loop { brk int, cont int }
 
-// Fb is one function's lowering.
+// Fb is one function's lowering. Its package's typing (view) sits in at,
+// a Map of one entry: a Map entry is shared, never written in place, so a
+// copy of an Fb (a closure's, a global's) copies the table and not the
+// package's store, AST and sides (types.md, Bindings 2, the entry rule).
 type Fb {
 	pkg     int,
-	d       load.Typed,
+	at      Map[int, view],
 	file    int,
-	p       syntax.Parsed,
-	types   dense.Side[store.PNode, dense.Opt[store.TKey]],
-	callAt  dense.Side[store.PNode, int],
-	instAt  dense.Side[store.PNode, int],
 	subst   []int,
 	code    []mir.Ins,
 	locals  []int,
@@ -152,7 +151,6 @@ type Fb {
 	handlers []handler,
 	backs    []back,
 	caps     Map[string, int],
-	capAt    dense.Side[store.PNode, int],
 	// refs is the bindings whose vars entry is a ref (mir.KRef) to their
 	// slot, each with the slot's type: a let mut a staying frame captures
 	// and someone writes after the capture (closures.ergo, captureGuard).
@@ -202,8 +200,6 @@ func TypeName(pb mut Pb, ty int) string {
 func NewPb(p load.Program, follow bool) Pb {
 	let mut paths = []string{}
 	let mut index = Map[string, int]{}
-	let mut typed = []option.Option[load.Typed]{}
-	let mut sds = []option.Option[sides]{}
 	let mut ls = []option.Option[Map[string, letDecl]]{}
 	let mut dp = [][]string{}
 	for i, d in p.Loaded {
@@ -211,12 +207,10 @@ func NewPb(p load.Program, follow bool) Pb {
 		if index.Get(d.Path) == option.None {
 			index = index.Put(d.Path, i)
 		}
-		typed = typed.Append(option.None)
-		sds = sds.Append(option.None)
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: typed, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: sds, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -438,7 +432,7 @@ type sides {
 
 // sidesOf is the sides of the loaded package at, built once.
 func sidesOf(pb mut Pb, at int) sides fails Refused {
-	match pb.sides[at] {
+	match pb.sides.Get(at) {
 	case option.Some as sd:
 		return sd.Value
 	case option.None:
@@ -461,7 +455,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 		dense.SideSet(&capAt, c.Call, i+1)
 	}
 	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt}
-	pb.sides[at] = option.Some[sides]{Value: sd}
+	pb.sides[at] = sd
 	sd
 }
 
@@ -470,8 +464,30 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, d: d, file: file, p: d.K.Parsed[file], types: sd.types, callAt: sd.callAt, instAt: sd.instAt, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, capAt: sd.capAt, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1}
+	Fb{pkg: pkg, at: Map[int, view]{pkg: view{d: d, sd: sd}}, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1}
 }
+
+// view is a package's typing and its sides, as an Fb reads them.
+type view { d load.Typed, sd sides }
+
+// viewOf is fb's package's view.
+func viewOf(fb mut Fb) view {
+	match fb.at.Get(fb.pkg) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		Unreachable("fromcheck: an Fb without its package's view")
+	}
+}
+
+// typedOf is the checker's typing of fb's package.
+func typedOf(fb mut Fb) load.Typed { viewOf(fb).d }
+
+// parsedOf is the parsed file fb lowers in.
+func parsedOf(fb mut Fb) syntax.Parsed { viewOf(fb).d.K.Parsed[fb.file] }
+
+// sidesFb is fb's package's typing by node.
+func sidesFb(fb mut Fb) sides { viewOf(fb).sd }
 
 func newLocal(fb mut Fb, t int) int {
 	fb.locals = fb.locals.Append(t)
@@ -491,14 +507,14 @@ func label(fb mut Fb, l int) { emit(fb, ins(mir.OLabel, -1, l, -1, -1)) }
 
 func jump(fb mut Fb, l int) { emit(fb, ins(mir.OJump, -1, l, -1, -1)) }
 
-func pnodeIx(fb mut Fb, n dense.ID[syntax.Node]) int { dense.Index(bind.PNodeOf(fb.d.K.Ps, fb.file, n)) }
+func pnodeIx(fb mut Fb, n dense.ID[syntax.Node]) int { dense.Index(bind.PNodeOf(typedOf(fb).K.Ps, fb.file, n)) }
 
-func pnode(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(fb.d.K.Ps, fb.file, n) }
+func pnode(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(typedOf(fb).K.Ps, fb.file, n) }
 
 // checkedType is the checker's type of the expression n, none when it
 // left n untyped.
 func checkedType(fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
-	dense.Unpack(dense.SideOf(fb.types, pnode(fb, n)))
+	dense.Unpack(dense.SideOf(sidesFb(fb).types, pnode(fb, n)))
 }
 
 // typeOf is the mir type of the expression n, refused when the checker
@@ -512,7 +528,7 @@ func typeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	}
 }
 
-func kindName(fb mut Fb, n dense.ID[syntax.Node]) string { "node of kind \(syntax.KindOf(fb.p.Tree, n))" }
+func kindName(fb mut Fb, n dense.ID[syntax.Node]) string { "node of kind \(syntax.KindOf(parsedOf(fb).Tree, n))" }
 
 func strIndex(pb mut Pb, s string) int {
 	match pb.strAt.Get(s) {
@@ -525,6 +541,6 @@ func strIndex(pb mut Pb, s string) int {
 	pb.strs.Len() - 1
 }
 
-func text(fb mut Fb, n dense.ID[syntax.Node]) string { nameText(fb.p, n) }
+func text(fb mut Fb, n dense.ID[syntax.Node]) string { nameText(parsedOf(fb), n) }
 
 func depOf(d load.Typed, f expr.Fn) int { expr.DepOf(f) }

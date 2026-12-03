@@ -138,7 +138,7 @@ func failureRecord(pb mut Pb, at int, name string) int fails Refused {
 // rt: the runtime operation its c row names, refused by name when no row
 // holds it.
 func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
 	// A task set and a task are the generics worker's handles (tasks.ergo).
@@ -376,7 +376,7 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 // checker owes, fromcheck.ergo): the result its operation declares, read
 // at the handle's held type. -1 when n is no call on a handle.
 func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let ce = match syntax.ViewOf(tr, n) {
 	case syntax.CallExpr as c:
 		c
@@ -417,7 +417,7 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 	let mut sm = d.S
 	let nt = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, []dense.ID[store.TKey]{store.TParam(&sm, 0)})
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	try typeIn(pb, at, nt, []int{e})
 }

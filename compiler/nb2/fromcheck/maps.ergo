@@ -4,7 +4,7 @@ import dense
 import option
 
 func mapLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let tt = pb.tab.Types[t]
 	let mut xs = []int{}
 	for i in 0..syntax.Len(cl.Elts) {
@@ -121,7 +121,7 @@ func emitMapTakeRaw(pb mut Pb, fb mut Fb, m int, k int, tupT int) int fails Refu
 }
 
 func mapMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let nargs = syntax.Len(ce.Args)
 	if name == "Len" && nargs == 0 {
 		return try lenOf(pb, fb, se.X)
@@ -167,7 +167,7 @@ func mapIndex(pb mut Pb, fb mut Fb, m int, mt mir.Type, kNode dense.ID[syntax.No
 }
 
 func mapAssignIndex(pb mut Pb, fb mut Fb, base int, bt mir.Type, ie syntax.IndexExpr, rhs dense.ID[syntax.Node], op int) fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let k = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), bt.Elem)
 	let mut v = try exprTo(pb, fb, rhs, bt.Value)
 	if op != 0 {

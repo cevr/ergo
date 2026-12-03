@@ -17,7 +17,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if pb.self < 0 {
 		return option.None
 	}
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.SelectorExpr as s:
 		s
@@ -26,7 +26,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	}
 	let rk = match checkedType(fb, se.X) {
 	case option.Some as t:
-		store.KindOfType(fb.d.S, t.Value)
+		store.KindOfType(typedOf(fb).S, t.Value)
 	case option.None:
 		return option.None
 	}
@@ -71,14 +71,14 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 // substitution and a lookup, no inference and no interface value. None
 // for any other call.
 func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.SelectorExpr as s:
 		s
 	case _:
 		return option.None
 	}
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let mut u = match checkedType(fb, se.X) {
 	case option.Some as t:
 		t.Value

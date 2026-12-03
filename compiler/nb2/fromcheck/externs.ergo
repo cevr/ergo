@@ -347,12 +347,12 @@ func goImport(p syntax.Parsed, name string) string {
 // the host nb2 builds for, so the host's values are the program's, as the
 // Go route's are.
 func goValue(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[int] fails Refused {
-	match syntax.ViewOf(fb.p.Tree, se.X) {
+	match syntax.ViewOf(parsedOf(fb).Tree, se.X) {
 	case syntax.Name:
 	case _:
 		return option.None
 	}
-	let path = goImport(fb.p, text(fb, se.X))
+	let path = goImport(parsedOf(fb), text(fb, se.X))
 	if path == "" {
 		return option.None
 	}
@@ -368,18 +368,18 @@ func goValue(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[int] fa
 // strings.HasPrefix(s, p)): a call of the Ergo function its native.externs
 // row names; "" when x names no Go import.
 func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr) option.Option[int] fails Refused {
-	match syntax.ViewOf(fb.p.Tree, se.X) {
+	match syntax.ViewOf(parsedOf(fb).Tree, se.X) {
 	case syntax.Name:
 	case _:
 		return option.None
 	}
-	let path = goImport(fb.p, text(fb, se.X))
+	let path = goImport(parsedOf(fb), text(fb, se.X))
 	if path == "" {
 		return option.None
 	}
 	let target = path + "." + text(fb, se.Sel)
 	let row = try rowFor(pb, target)
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	if row.Package == "" {
 		if row.Extern.Params.Len() != syntax.Len(ce.Args) {
 			return refuse("extern: \(target) called with \(syntax.Len(ce.Args)) arguments, its c row takes \(row.Extern.Params.Len())")
