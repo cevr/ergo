@@ -1117,8 +1117,10 @@ func (r *runner) runProgram(p *program) {
 		}
 		cases = p.cases[at : at+1]
 	}
-	if !picked && !r.checkLegs(p) {
-		return
+	if failed := len(r.failures); !picked {
+		if r.checkLegs(p); len(r.failures) > failed {
+			return
+		}
 	}
 	dir, err := os.MkdirTemp(r.scratch, "build-")
 	if err != nil {
@@ -1160,22 +1162,24 @@ func (r *runner) runProgram(p *program) {
 }
 
 // checkLegs runs a program's legs before its build: mod, fmt, fix and
-// gen. It reports whether they passed.
-func (r *runner) checkLegs(p *program) bool {
+// gen. A leg that fails records its failure (r.fail) and ends them.
+func (r *runner) checkLegs(p *program) {
 	if p.tagged("mod") && !r.modLeg(p) {
-		return false
+		return
 	}
 	if o, err := r.tool(0, append([]string{"fmt", "--check"}, p.sources...)...); err != nil || !o.Passed() {
 		r.toolFailed(p, "fmt", o, err)
-		return false
+		return
 	}
 	for _, target := range p.tests {
 		if o, err := r.tool(0, "fix", "--check", target); err != nil || !o.Passed() {
 			r.toolFailed(p, "fix", o, err)
-			return false
+			return
 		}
 	}
-	return r.genProgram(p)
+	if !r.genProgram(p) {
+		return
+	}
 }
 
 // testProgram runs the test build of each package of the program: `ergo
