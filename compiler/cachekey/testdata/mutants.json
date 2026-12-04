@@ -1,0 +1,209 @@
+{
+  "about": "compiler/cachekey: action-key, build-id, law-key, framed-key, environment-filter, test-result, warm-key, and listing-digest cache key rules.",
+  "mutants": [
+    {
+      "name": "cachekey-fields-drop-length-framing",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Fields",
+      "from": "\t\tb = b.Append(\"\\(f.Name.Len()):\" + f.Name + \"\\(f.Value.Len()):\" + f.Value)\n",
+      "to": "\t\tb = b.Append(f.Name + f.Value)\n",
+      "rule": "Fields prefixes each field name and value with its byte length so moving bytes across the boundary changes the key.",
+      "killers": [
+        "compiler/cachekey:law:FieldsKeepTheirBounds"
+      ]
+    },
+    {
+      "name": "cachekey-fields-first-field-only",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Fields",
+      "from": "\tfor f in fs {\n\t\tb = b.Append(\"\\(f.Name.Len()):\" + f.Name + \"\\(f.Value.Len()):\" + f.Value)\n\t}",
+      "to": "\tfor f in fs {\n\t\tb = b.Append(\"\\(f.Name.Len()):\" + f.Name + \"\\(f.Value.Len()):\" + f.Value)\n\t\tbreak\n\t}",
+      "rule": "Fields hashes every field in the input slice rather than stopping after the first field.",
+      "killers": [
+        "compiler/driver:law:TestActionKeySensitiveToSeedAndFilter"
+      ]
+    },
+    {
+      "name": "cachekey-buildid-returns-empty",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "BuildID",
+      "from": "\tif raw.Len() < 15 {\n\t\treturn \"\"\n\t}",
+      "to": "\tif raw.Len() >= 0 {\n\t\treturn \"\"\n\t}",
+      "rule": "BuildID produces a non-empty Go build ID when the decoded hex key has at least 15 bytes.",
+      "killers": [
+        "compiler/driver:law:ActionKeySensitiveToFileEdit"
+      ]
+    },
+    {
+      "name": "cachekey-lawversion-changed",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "LawVersion",
+      "from": "let LawVersion = \"ergo-lawcache/2\"",
+      "to": "let LawVersion = \"ergo-lawcache/1\"",
+      "rule": "LawVersion pins the law-verdict store key version to \"ergo-lawcache/2\".",
+      "killers": [
+        "compiler/lawcache:law:KeyMatchesCacheKey"
+      ]
+    },
+    {
+      "name": "cachekey-lawkey-drops-version",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "LawKey",
+      "from": "\tb = b.Append(\"\\(LawVersion.Len()):\" + LawVersion)\n",
+      "to": "",
+      "rule": "LawKey prepends the length-framed LawVersion before hashing the parts.",
+      "killers": [
+        "compiler/lawcache:law:KeyMatchesCacheKey"
+      ]
+    },
+    {
+      "name": "cachekey-framed-drops-nul-separator",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Framed",
+      "from": "\t\tb = b.Append(\"\\(p.Len()):\" + p + \"\\x00\")\n",
+      "to": "\t\tb = b.Append(\"\\(p.Len()):\" + p)\n",
+      "rule": "Framed terminates each length-prefixed part with a NUL byte.",
+      "killers": [
+        "compiler/lawcache:law:KeyMatchesCacheKey"
+      ]
+    },
+    {
+      "name": "cachekey-framed-drops-length-prefix",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Framed",
+      "from": "\t\tb = b.Append(\"\\(p.Len()):\" + p + \"\\x00\")\n",
+      "to": "\t\tb = b.Append(p + \"\\x00\")\n",
+      "rule": "Framed prefixes each part with its byte length before the colon.",
+      "killers": [
+        "compiler/lawcache:law:KeyMatchesCacheKey"
+      ]
+    },
+    {
+      "name": "cachekey-environ-drops-go-prefix",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"CGO_\") || strings.HasPrefix(kv, \"ERGO_\") {\n",
+      "to": "\t\tif strings.HasPrefix(kv, \"CGO_\") || strings.HasPrefix(kv, \"ERGO_\") {\n",
+      "rule": "Environ keeps GO* build variables so changing GOFLAGS invalidates the key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "cachekey-environ-drops-ergo-prefix",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"CGO_\") || strings.HasPrefix(kv, \"ERGO_\") {\n",
+      "to": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"CGO_\") {\n",
+      "rule": "Environ keeps ERGO_* variables so unclassified ERGO_* settings invalidate the key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "cachekey-environ-keeps-nonbuild-vars",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"CGO_\") || strings.HasPrefix(kv, \"ERGO_\") {\n\t\t\tenv = env.Append(kv)\n\t\t}\n",
+      "to": "\t\tenv = env.Append(kv)\n",
+      "rule": "Environ keeps only GO*, CGO_*, and ERGO_* variables so unrelated variables like HOME do not change the key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "cachekey-testresult-keys-empty-toolchain",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "TestResult",
+      "from": "\tif id == \"\" {\n\t\treturn \"\"\n\t}\n",
+      "to": "",
+      "rule": "TestResult returns \"\" when toolchain identity id is empty so no cached result is replayed for an unknown Go.",
+      "killers": [
+        "compiler/cachekey:law:NoToolchainNoKey"
+      ]
+    },
+    {
+      "name": "warm-locations-drops-gotmpdir",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmLocations",
+      "from": "\t\"GOTMPDIR\", \"GOCACHE\",",
+      "to": "\t\"GOCACHE\",",
+      "rule": "WarmLocations includes GOTMPDIR so differing temporary directories keep the same warm key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-answerenviron-keeps-locations",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "answerEnviron",
+      "from": "\t\tif !slices.Contains(WarmLocations, name) {\n\t\t\tout = out.Append(kv)\n\t\t}\n",
+      "to": "\t\tlet _ = name\n\t\tout = out.Append(kv)\n",
+      "rule": "answerEnviron excludes WarmLocations entries so location variables do not change the warm key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-answerenviron-inverted-filter",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "answerEnviron",
+      "from": "\t\tif !slices.Contains(WarmLocations, name) {\n",
+      "to": "\t\tif slices.Contains(WarmLocations, name) {\n",
+      "rule": "answerEnviron retains non-location build variables rather than only WarmLocations entries.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-key-omits-env",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tlet env = answerEnviron(environ)\n\tall = all.Append(\"\\(env.Len())\")\n\tfor kv in env {\n\t\tall = all.Append(kv)\n\t}\n",
+      "to": "\tlet _ = answerEnviron(environ)\n",
+      "rule": "WarmKey includes answer-affecting build environment variables in the hashed key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-key-omits-experiments",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tall = all.Append(\"experiments \" + strings.Join(experiments, \",\"))\n",
+      "to": "",
+      "rule": "WarmKey includes Go experiments in the hashed key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-listingdigest-unsorted",
+      "origin": "wf10 N-H-LEDGER-COMPILER-CACHEKEY",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "ListingDigest",
+      "from": "\thex.Encode(sha256.Sum(strings.Join(slices.Sort(names), \"\\x00\")))",
+      "to": "\thex.Encode(sha256.Sum(strings.Join(names, \"\\x00\")))",
+      "rule": "ListingDigest sorts formatted entries before joining and hashing so listing order is ignored.",
+      "killers": [
+        "compiler/cachekey:law:ListingIgnoresOrder"
+      ]
+    }
+  ]
+}
