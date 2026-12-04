@@ -140,7 +140,7 @@ func withCwd(service orchestrate.Service, tools []mcp.Tool, project sync.Ref[opt
 
 func resolvedProject(svc orchestrate.Service) option.Option[string] {
 	let key = svc.ProjectResolve(orchestrate.ProjectResolveInput) catch {
-	case _:
+	case orchestrate.StoreFailed, orchestrate.NoProject:
 		return option.None
 	}
 	option.Some[string]{key}
@@ -227,7 +227,7 @@ func WithProjectMeta(hub ControlHub, answer string) string {
 // against the schema the ledger has; a store without SQL tables adds none.
 func withTableDDL(store orchestrate.Store, tools []mcp.Tool) []mcp.Tool {
 	let schema = store.Query("SELECT sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name", 500) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
 		return tools
 	}
 	let mut ddl = ""
