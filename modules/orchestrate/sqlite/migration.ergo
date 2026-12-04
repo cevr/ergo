@@ -14,7 +14,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 	}
 	let path = dir + "/" + name
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -128,7 +128,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 		At:      "2026-11-26T10:00:00Z",
 		Command: orchestrate.AskQuestion{ID: option.None, Prompt: "Post-migration?", Assumption: "Monotonic 5", ConcreteAction: "Verify", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}},
 	}) catch {
-	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
+	case orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed:
 		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
@@ -143,14 +143,14 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 			Text: "- 2026-11-26T10:01:00Z RULED (Migrate Cleanly): Keep existing v2 rows.\nMAIN MOVED 2026-11-26T10:02:00Z: main = deadbeef (Landing 3, group g3). Tips: u-landed\n",
 		},
 	}) catch {
-	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
+	case orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed:
 		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let orphanKey = orchestrate.UnitKey{Repo: "repo", Run: "v2run", ID: "u-orphan"}
 	let claimed = st.Execute(orchestrate.Envelope{ID: orchestrate.CommandID("v4-claim"), Actor: "agy-neon", At: "2026-11-26T10:02:00Z", Command: orchestrate.TransferUnit{Unit: orphanKey, To: "agy-neon"}}) catch {
-	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
+	case orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed:
 		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
@@ -160,7 +160,7 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 	case orchestrate.NotOwner as e:
 		claimedTwice = e.Owner == "agy-neon" && e.Actor == "opencode-root"
 		claimed
-	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
+	case orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed:
 		claimed
 	}
 	let orphan = st.Unit(orphanKey) catch { case orchestrate.StoreFailed: option.None }
@@ -251,7 +251,7 @@ func CheckMigrationV1ToV3(_ livePersistence) bool needs go.Foreign {
 	}
 	let path = dir + "/" + name
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -344,7 +344,7 @@ func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs g
 	}
 	let path = dir + "/" + name
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -483,7 +483,7 @@ func migLeaseKept(st Store) bool needs go.Foreign {
 	let _ = st.Execute(migEnv(30, "root", orchestrate.BeginLanding{Repo: "repo", Run: "held", ExpectedHead: "base9", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent})) catch {
 	case orchestrate.LandingBusy as e:
 		return e.Actor == "other-root"
-	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
+	case orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed:
 		return false
 	}
 	false
@@ -583,7 +583,7 @@ func CheckMigrationV8ToV9(_ livePersistence) bool needs go.Foreign {
 			}
 		}
 		let rows = again.Query("SELECT (SELECT spec_md FROM units WHERE id = 'u8'), (SELECT count(*) FROM receipts WHERE unit_id IS NULL AND tree = 't9' AND duration_ms = 1200), (SELECT session_id FROM queue WHERE key = 'k9'), (SELECT run FROM commitments WHERE id = 'c9'), (SELECT count(*) FROM edges WHERE subject = 'u8' AND met_at IS NOT NULL), (SELECT count(*) FROM verifications WHERE verdict IS NULL), (SELECT routing FROM hand_backs), (SELECT outcome FROM starts WHERE call_id = 'call-9'), (SELECT owner || ' ' || review_by || ' ' || refs_json FROM decisions WHERE id = 'n9')", 1) catch {
-		case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
+		case orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported:
 			return false
 		}
 		old && rows.Rows == [][]orchestrate.Cell{[]orchestrate.Cell{orchestrate.CellText{"# u8"}, orchestrate.CellInt{1}, orchestrate.CellText{"ses-root"}, orchestrate.CellText{"mig"}, orchestrate.CellInt{1}, orchestrate.CellInt{1}, orchestrate.CellText{"unrouted"}, orchestrate.CellText{"held"}, orchestrate.CellText{"root 2026-12-30T00:00:00Z [\"box:ses_a1/msg_b2\"]"}}}
@@ -611,7 +611,7 @@ func CheckMigrationV9ToV10(_ livePersistence) bool needs go.Foreign {
 			}
 		}
 		let rows = again.Query("SELECT (SELECT owner || ' ' || review_by FROM reviews WHERE kind = 'run'), (SELECT close_kind || ' ' || reason FROM closes WHERE kind = 'run'), (SELECT owner || ' ' || review_by FROM reviews WHERE key = 'repo/mig/u10'), (SELECT on_main FROM lanes WHERE path = '/lanes/10')", 1) catch {
-		case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
+		case orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported:
 			return false
 		}
 		runLeft && rows.Rows == [][]orchestrate.Cell{[]orchestrate.Cell{orchestrate.CellText{"root 2027-01-01T00:00:00Z"}, orchestrate.CellText{"superseded moved to the next run"}, orchestrate.CellText{"root 2026-12-05T10:01:32Z"}, orchestrate.CellText{"m10"}}}
@@ -826,7 +826,7 @@ func migShapeDDL(version int) string {
 func CheckMigrationV10ToV11(_ livePersistence) bool needs go.Foreign {
 	let kept = migKeeps(10, func(again Store) bool needs go.Foreign {
 		let rows = again.Query("SELECT (SELECT count(*) FROM queue WHERE repo IS NULL) + (SELECT count(*) FROM questions WHERE repo IS NULL) + (SELECT count(*) FROM reviews WHERE repo IS NULL) + (SELECT count(*) FROM closes WHERE repo IS NULL), (SELECT count(*) FROM queue) + (SELECT count(*) FROM questions) + (SELECT count(*) FROM reviews) + (SELECT count(*) FROM closes), (SELECT group_concat(key || '=' || remote) FROM projects)", 1) catch {
-		case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
+		case orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported:
 			return false
 		}
 		let placed = rows.Rows.Len() == 1 && rows.Rows[0].Len() == 3 && rows.Rows[0][0] == (orchestrate.CellInt{0}) && rows.Rows[0][1] != (orchestrate.CellInt{0}) && rows.Rows[0][2] == (orchestrate.CellText{"repo="})
@@ -886,7 +886,7 @@ func migRefusesUnplaced() bool needs go.Foreign {
 		reopened.Close() catch { case orchestrate.StoreFailed: }
 	}
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}

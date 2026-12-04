@@ -130,7 +130,7 @@ law ListQueueOrdersByPriorityThenKey(priorities []int) {
 				Repo:     json.Present[string]{"repo"},
 			},
 		}) catch {
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
 			return false
 		}
 		s = ApplyAll(s, evs)
@@ -221,9 +221,9 @@ func QueryRunSummary(state State, repo string, run string, landingsLimit int) Ru
 	let mut openCommitments = 0
 	for _, c in state.Commitments {
 		match c.Status {
-		case CommitOpen, CommitAssigned:
+		case CommitOpen | CommitAssigned:
 			openCommitments = openCommitments + 1
-		case CommitLanded, CommitDecided, CommitWithdrawn:
+		case CommitLanded | CommitDecided | CommitWithdrawn:
 		}
 	}
 	let recent = if landingsLimit <= 0 {
@@ -466,16 +466,16 @@ law UnitListPaginationAndFilterLaw(tag int) {
 	for i, uid in ids {
 		let k = UnitKey{Repo: "repo", Run: "r-\(tag)", ID: uid}
 		s = lawStep(s, "o-\(i)", OpenUnit{Key: k, Title: "Unit \(i)", Requires: []string{"test"}, Lane: option.None, Branch: option.None}) catch {
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
 			return false
 		}
 		if i > 0 {
 			s = lawStep(s, "rec-\(i)", RecordReceipt{Unit: k, Kind: "test", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}) catch {
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
 				return false
 			}
 			s = lawStep(s, "acc-\(i)", AcceptUnit{Unit: k, Head: "h"}) catch {
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
 				return false
 			}
 		}

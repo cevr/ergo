@@ -168,7 +168,7 @@ func signalKind(on EdgeOn) bool {
 
 func positiveRef(field string, ref string) string fails InvalidInput {
 	let n = strconv.Atoi(ref) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return InvalidInput{Field: field, Why: "must be a positive number"}
 	}
 	if n < 1 {

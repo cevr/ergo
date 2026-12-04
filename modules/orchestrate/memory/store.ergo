@@ -265,7 +265,7 @@ test ServiceHostTelemetryWiring {
 	case host.Unavailable:
 		bareStatusUnavail = true
 		orchestrate.HostStatusReport{Cores: 0, Load: host.LoadAvg{One: 0.0, Five: 0.0, Fifteen: 0.0, Running: 0, Entities: 0}, Memory: orchestrate.HostMemory{TotalBytes: 0, AvailableBytes: 0, FreeBytes: 0, UsedBytes: 0, TotalGiB: 0.0, AvailableGiB: 0.0, FreeGiB: 0.0, UsedGiB: 0.0}, Volumes: []orchestrate.HostVolume{}}
-	case orchestrate.InvalidInput, host.Malformed:
+	case orchestrate.InvalidInput | host.Malformed:
 		assert false
 		return
 	}
@@ -276,7 +276,7 @@ test ServiceHostTelemetryWiring {
 	case host.Unavailable:
 		bareProcsUnavail = true
 		orchestrate.HostProcessList{Items: []orchestrate.HostProcess{}, Total: 0, Limit: 0, Truncated: false}
-	case orchestrate.InvalidInput, host.Malformed:
+	case orchestrate.InvalidInput | host.Malformed:
 		assert false
 		return
 	}
@@ -289,14 +289,14 @@ test ServiceHostTelemetryWiring {
 	}
 	let svc = orchestrate.NewServiceWithHost(New(), time.NewManual(0), h)
 	let st = svc.HostStatus(orchestrate.HostStatusInput{Volumes: []string{"/", "/workspaces"}}) catch {
-	case orchestrate.InvalidInput, host.Malformed, host.Unavailable:
+	case orchestrate.InvalidInput | host.Malformed | host.Unavailable:
 		assert false
 		return
 	}
 	assert st.Cores == 8 && st.Memory.TotalGiB == 16.0 && st.Volumes.Len() == 2 && st.Volumes[1].Path == "/workspaces"
 
 	let ps = svc.HostProcesses(orchestrate.HostProcessesInput{Comm: json.Present[string]{Value: "ergo"}, PID: json.Absent, Limit: json.Present[int]{Value: 1}}) catch {
-	case orchestrate.InvalidInput, host.Malformed, host.Unavailable:
+	case orchestrate.InvalidInput | host.Malformed | host.Unavailable:
 		assert false
 		return
 	}
