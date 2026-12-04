@@ -19,7 +19,7 @@ func exitExtern(m mut Machine, name string, args []V) V fails Defect {
 	} else if name == "ergo_on_exit" {
 		m.exits = m.exits.Append(args[0])
 	} else {
-		fail Defect{Msg: "nb2 interp: no exit operation " + name}
+		fail Defect{"nb2 interp: no exit operation " + name}
 	}
 	unit()
 }
