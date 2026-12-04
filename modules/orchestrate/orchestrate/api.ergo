@@ -393,10 +393,10 @@ type Api {
 			Lane:      json.Absent,
 			Branch:    json.Absent,
 		}
-		let first = UnitOpen(input) catch { case _: return false }
-		let again = UnitOpen(input) catch { case _: return false }
+		let first = UnitOpen(input) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let again = UnitOpen(input) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let fetched = UnitState(UnitStateInput{Repo: input.Repo, Run: input.Run, ID: input.ID}) catch {
-		case _:
+		case NotFound, InvalidInput, StoreFailed:
 			return false
 		}
 		first == again && fetched == UnitView{Unit: first, Receipts: []Receipt{}}
@@ -406,24 +406,24 @@ type Api {
 	law ApiVerdictFollowsReceipts(tag int) {
 		let key = UnitStateInput{Repo: "repo", Run: "api", ID: "api-v-\(tag)"}
 		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-v-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Verdict", Requires: []string{"acceptance"}, Lane: json.Absent, Branch: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
-		let _ = ReceiptRecord(apiReceipt(key, "red-\(tag)", 1)) catch { case _: return false }
+		let _ = ReceiptRecord(apiReceipt(key, "red-\(tag)", 1)) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let mut refused = false
 		let _ = UnitAccept(apiVerdict(key, "accept-red-\(tag)")) catch {
 		case Unverified as u:
 			refused = u.Red == []string{"acceptance"} && u.Missing.Len() == 0
 			opened
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
-		let _ = ReceiptRecord(apiReceipt(key, "green-\(tag)", 0)) catch { case _: return false }
+		let _ = ReceiptRecord(apiReceipt(key, "green-\(tag)", 0)) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let accepted = UnitAccept(apiVerdict(key, "accept-green-\(tag)")) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
-		let view = UnitState(key) catch { case _: return false }
+		let view = UnitState(key) catch { case NotFound, InvalidInput, StoreFailed: return false }
 		refused && accepted.Status == UnitAccepted && accepted.Head == option.Some{"h"} && view.Unit == accepted && view.Receipts.Len() == 2
 	},
 
@@ -431,21 +431,21 @@ type Api {
 	law ApiUnitCloseEndsLifecycle(tag int) {
 		let key = UnitStateInput{Repo: "repo", Run: "api", ID: "api-close-\(tag)"}
 		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-cl-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Close", Requires: []string{"acceptance"}, Lane: json.Present[string]{"/lane/\(tag)"}, Branch: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let closeReq = UnitCloseInput{CommandID: CommandID("api-cl-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"not wanted"}}
-		let closed = UnitClose(closeReq) catch { case _: return false }
-		let replayed = UnitClose(closeReq) catch { case _: return false }
+		let closed = UnitClose(closeReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let replayed = UnitClose(closeReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let mut blocked = false
 		let _ = UnitClose(UnitCloseInput{CommandID: CommandID("api-cl-2-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"not wanted"}}) catch {
 		case InvalidTransition as t:
 			blocked = t.Kind == "unit" && t.From == "closed" && t.Action == "close"
 			closed
-		case _:
+		case NotFound, AlreadyExists, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
-		let view = UnitState(key) catch { case _: return false }
+		let view = UnitState(key) catch { case NotFound, InvalidInput, StoreFailed: return false }
 		UnitStatusName(opened.Status) == "open" && closed.Status == UnitClosed && replayed == closed && blocked && view.Unit == closed
 	},
 
@@ -455,31 +455,31 @@ type Api {
 		let idDecide = "c-api-b-\(tag)"
 		let idWithdraw = "c-api-c-\(tag)"
 		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let assigned = CommitmentAssign(CommitmentAssignInput{CommandID: CommandID("api-cas-\(tag)"), Actor: "root", ID: idLand, Owner: "worker-1", Lane: "/lane/a"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let landed = CommitmentLand(CommitmentLandInput{CommandID: CommandID("api-cln-\(tag)"), Actor: "root", ID: idLand, LandedSHA: "abc1234"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let decided = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cdc-\(tag)"), Actor: "root", ID: idDecide, Note: "done out of band", Withdraw: false, Close: json.Present[string]{"done"}}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let withdrawn = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cwd-\(tag)"), Actor: "root", ID: idWithdraw, Note: "superseded", Withdraw: true, Close: json.Present[string]{"superseded"}}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let mut badTransition = false
@@ -487,7 +487,7 @@ type Api {
 		case InvalidTransition:
 			badTransition = true
 			landed
-		case _:
+		case NotFound, AlreadyExists, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let mut badFilter = false
@@ -495,15 +495,15 @@ type Api {
 		case InvalidInput as inv:
 			badFilter = inv.Field == "status"
 			[]Commitment{}
-		case _:
+		case NoProject, StoreFailed:
 			return false
 		}
 		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present{"landed"}, Owner: json.Present{"worker-1"}, Repo: json.Absent}) catch {
-		case _:
+		case InvalidInput, NoProject, StoreFailed:
 			return false
 		}
 		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent, Repo: json.Absent}) catch {
-		case _:
+		case InvalidInput, NoProject, StoreFailed:
 			return false
 		}
 		added.Status == CommitOpen && assigned.Status == CommitAssigned && landed.Status == CommitLanded && decided.Status == CommitDecided && withdrawn.Status == CommitWithdrawn && badTransition && badFilter && landedRows == []Commitment{landed} && allRows.Len() == 3
@@ -514,41 +514,41 @@ type Api {
 		let kHigh = "q-api-h-\(tag)"
 		let kLow = "q-api-l-\(tag)"
 		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}
-		let first = QueueUpsert(reqHigh) catch { case _: return false }
-		let replayed = QueueUpsert(reqHigh) catch { case _: return false }
+		let first = QueueUpsert(reqHigh) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let replayed = QueueUpsert(reqHigh) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let readyRows = QueueList(QueueListInput{Status: json.Present{"ready"}, Session: json.Absent, Repo: json.Absent}) catch {
-		case _:
+		case InvalidInput, NoProject, StoreFailed:
 			return false
 		}
 		let allBefore = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) catch {
-		case _:
+		case InvalidInput, NoProject, StoreFailed:
 			return false
 		}
 		let rmReq = QueueRemoveInput{CommandID: CommandID("api-qr-1-\(tag)"), Actor: "root", Key: kHigh, Close: json.Present[string]{"done"}, Reason: json.Present[string]{"served"}}
-		QueueRemove(rmReq) catch { case _: return false }
-		QueueRemove(rmReq) catch { case _: return false }
+		QueueRemove(rmReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		QueueRemove(rmReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let mut missingAfter = false
 		QueueRemove(QueueRemoveInput{CommandID: CommandID("api-qr-2-\(tag)"), Actor: "root", Key: kHigh, Close: json.Present[string]{"done"}, Reason: json.Present[string]{"served"}}) catch {
 		case NotFound as nf:
 			missingAfter = nf.Kind == "queue" && nf.ID == kHigh
-		case _:
+		case AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
-		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) catch { case _: return false }
+		let allAfter = QueueList(QueueListInput{Status: json.Absent, Session: json.Absent, Repo: json.Absent}) catch { case InvalidInput, NoProject, StoreFailed: return false }
 		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
 	},
 
 	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
 	law ApiQuestionRoundTrips(tag int) {
 		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}
-		let q1 = QuestionAsk(ask1) catch { case _: return false }
-		let q1Replay = QuestionAsk(ask1) catch { case _: return false }
+		let q1 = QuestionAsk(ask1) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let q1Replay = QuestionAsk(ask1) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let mut nonMonotonic = false
@@ -556,19 +556,19 @@ type Api {
 		case InvalidInput as inv:
 			nonMonotonic = inv.Field == "id"
 			q1
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let openBefore = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent}) catch {
-		case _:
+		case NoProject, StoreFailed:
 			return false
 		}
 		let answered = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-1-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Use SQLite", Withdraw: false, Close: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let withdrawn = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-2-\(tag)"), Actor: "worker", ID: q2.ID, Answer: "not needed", Withdraw: true, Close: json.Present[string]{"dropped"}}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let mut reanswerBlocked = false
@@ -576,15 +576,15 @@ type Api {
 		case InvalidTransition:
 			reanswerBlocked = true
 			answered
-		case _:
+		case NotFound, AlreadyExists, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let openAfter = QuestionList(QuestionListInput{OpenOnly: true, Repo: json.Absent}) catch {
-		case _:
+		case NoProject, StoreFailed:
 			return false
 		}
 		let allAfter = QuestionList(QuestionListInput{OpenOnly: false, Repo: json.Absent}) catch {
-		case _:
+		case NoProject, StoreFailed:
 			return false
 		}
 		q1.ID >= 1 && q1Replay == q1 && q2.ID == q1.ID+2 && nonMonotonic && openBefore == []Question{q1, q2} && answered.Status == QuestionAnswered && withdrawn.Status == QuestionWithdrawn && reanswerBlocked && openAfter.Len() == 0 && allAfter == []Question{answered, withdrawn}
@@ -597,94 +597,94 @@ type Api {
 		let u2 = UnitStateInput{Repo: "repo", Run: run, ID: "u2"}
 		let u3 = UnitStateInput{Repo: "repo", Run: run, ID: "u3"}
 		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o1-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u1", Title: "One", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Title: "Two", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Title: "Three", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Kind: "test", Command: "ergo test", Head: "h2", ExitCode: 0, ExitLines: "PASS long-blob-omitted-in-unit-list", Tree: json.Absent, DurationMs: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = UnitAccept(UnitVerdictInput{CommandID: CommandID("pd-a2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Head: "h2"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Kind: "test", Command: "ergo test", Head: "h3", ExitCode: 0, ExitLines: "PASS", Tree: json.Absent, DurationMs: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = UnitAccept(UnitVerdictInput{CommandID: CommandID("pd-a3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Head: "h3"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = LandingBegin(LandingBeginInput{CommandID: CommandID("pd-lb-\(tag)"), Actor: "root", Repo: "repo", Run: run, ExpectedHead: "main-sha-1", LifetimeSeconds: 600, Heads: json.Absent, LandingNumber: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = UnitLand(UnitVerdictInput{CommandID: CommandID("pd-l3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Head: "h3"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let rm = LandingEnd(LandingEndInput{CommandID: CommandID("pd-rh-\(tag)"), Actor: "root", Repo: "repo", Run: run, NewHead: "main-sha-2"}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present{"2026-11-26T10:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present{"u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present{"d1"}, CreatedAt: json.Present{"2026-11-26T11:00:00Z"}, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let evReq = EventRecordInput{CommandID: CommandID("pd-ev1-\(tag)"), Actor: "w", Repo: "repo", Run: run, Kind: "hand-back", UnitID: json.Present{"u2"}, Summary: "Ready for merge", SourceKey: json.Present[string]{"hb-u2-\(tag)"}, CreatedAt: json.Absent}
-		let ev1 = EventRecord(evReq) catch { case _: return false }
-		let ev1Replay = EventRecord(evReq) catch { case _: return false }
+		let ev1 = EventRecord(evReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let ev1Replay = EventRecord(evReq) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let p1 = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Absent, Limit: json.Present{2}, Offset: json.Present{0}}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let p2 = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Absent, Limit: json.Present{2}, Offset: json.Present{2}}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let acceptedOnly = UnitList(UnitListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Status: json.Present{"accepted"}, Limit: json.Absent, Offset: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let openDecs = DecisionList(DecisionListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present{"open"}, Limit: json.Absent, Offset: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let supDecs = DecisionList(DecisionListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present{"superseded"}, Limit: json.Absent, Offset: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let landings = LandingList(LandingListInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Limit: json.Present{1}, Offset: json.Present{0}}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let evPage = EventLog(EventLogInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Kind: json.Present{"hand-back"}, UnitID: json.Present{"u2"}, Actor: json.Absent, Order: json.Present{"desc"}, Limit: json.Present{10}, Offset: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let overview = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Present{1}}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let mut badUnitStatus = false
@@ -692,7 +692,7 @@ type Api {
 		case InvalidInput as inv:
 			badUnitStatus = inv.Field == "status"
 			p1
-		case _:
+		case StoreFailed:
 			return false
 		}
 		let mut badLimit = false
@@ -700,7 +700,7 @@ type Api {
 		case InvalidInput as inv:
 			badLimit = inv.Field == "limit"
 			p1
-		case _:
+		case StoreFailed:
 			return false
 		}
 		let mut badOrder = false
@@ -708,10 +708,10 @@ type Api {
 		case InvalidInput as inv:
 			badOrder = inv.Field == "order"
 			evPage
-		case _:
+		case StoreFailed:
 			return false
 		}
-		let drill = UnitState(u2) catch { case _: return false }
+		let drill = UnitState(u2) catch { case NotFound, InvalidInput, StoreFailed: return false }
 		let _ = u1
 		let _ = u3
 			rm.MainHead == option.Some{"main-sha-2"} &&
@@ -740,19 +740,19 @@ type Api {
 			"MAIN MOVED 2026-11-26T19:00:30Z: main = origin/main = base = 6ebc20fc2 (Landing 122, group group-a, orchestrator). Tips: 1202 MOD-A r1 32aaff7e6 + 1203 MOD-B r2 d63976b25. Check (/var/log/group-a.log): ALL exit 0.\n" +
 			"- 2026-11-26T19:06:00Z DISPATCHED (Worker, Slot 10) ORCH-LEDGER-PD (lane /work/orch): implement ledger.\n"
 		let req1 = ImportPlanInput{CommandID: CommandID("api-imp-1-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan1}
-		let r1 = ImportPlan(req1) catch { case _: return false }
-		let r1Replay = ImportPlan(req1) catch { case _: return false }
+		let r1 = ImportPlan(req1) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
+		let r1Replay = ImportPlan(req1) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed: return false }
 		let plan2 = plan1 + "- 2026-11-26T19:10:00Z LANDING-START group-b: staged 1206 CHECK-FOOTPRINTS r1.\n"
 		let r2 = ImportPlan(ImportPlanInput{CommandID: CommandID("api-imp-2-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan2}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let evs = EventLog(EventLogInput{Repo: json.Present{"repo"}, Run: json.Present[string]{run}, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present{"asc"}, Limit: json.Absent, Offset: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let sum = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 			r1 == r1Replay &&
@@ -766,7 +766,7 @@ type Api {
 
 	// ApiHostStatusAgreesWithSystem verifies host status invariants, GiB conversions, blank-volume rejection, and unavailable-volume failure through Api.
 	law ApiHostStatusAgreesWithSystem(tag int) {
-		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch { case _: return false }
+		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch { case InvalidInput, host.Unavailable, host.Malformed: return false }
 		if base.Cores < 0 || base.Volumes.Len() != 0 {
 			return false
 		}
@@ -780,7 +780,7 @@ type Api {
 			return false
 		}
 		let withRoot = HostStatus(HostStatusInput{Volumes: []string{"/"}}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		if withRoot.Volumes.Len() != 1 || withRoot.Volumes[0].Path != "/" {
@@ -795,7 +795,7 @@ type Api {
 		case InvalidInput as inv:
 			blankRefused = inv.Field == "volumes"
 			base
-		case _:
+		case host.Unavailable, host.Malformed:
 			return false
 		}
 		let mut missingRefused = false
@@ -803,7 +803,7 @@ type Api {
 		case host.Unavailable as u:
 			missingRefused = u.Target == "/no-such-volume-orch-\(tag)"
 			base
-		case _:
+		case InvalidInput, host.Malformed:
 			return false
 		}
 		blankRefused && missingRefused
@@ -812,7 +812,7 @@ type Api {
 	// ApiHostProcessesAgreesWithSystem verifies host process listing, comm/pid/limit filters, tick sums, and invalid filter rejections through Api.
 	law ApiHostProcessesAgreesWithSystem(tag int) {
 		let all = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Absent}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		if all.Limit != defaultProcessLimit || all.Total < all.Items.Len() || all.Truncated != (all.Total > all.Items.Len()) || all.Items.Len() == 0 {
@@ -827,19 +827,19 @@ type Api {
 		}
 		let first = all.Items[0]
 		let byPID = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{first.PID}, Limit: json.Absent}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let byComm = HostProcesses(HostProcessesInput{Comm: json.Present[string]{first.Comm}, PID: json.Absent, Limit: json.Absent}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let limited = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present{1}}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let unmatched = HostProcesses(HostProcessesInput{Comm: json.Present[string]{"__missing_proc_\(tag)__"}, PID: json.Absent, Limit: json.Absent}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let mut commMatchOK = byComm.Total >= 1 && byComm.Items.Len() >= 1
@@ -853,7 +853,7 @@ type Api {
 		case InvalidInput as inv:
 			badPID = inv.Field == "pid"
 			all
-		case _:
+		case host.Unavailable, host.Malformed:
 			return false
 		}
 		let mut badLimit = false
@@ -861,7 +861,7 @@ type Api {
 		case InvalidInput as inv:
 			badLimit = inv.Field == "limit"
 			all
-		case _:
+		case host.Unavailable, host.Malformed:
 			return false
 		}
 		let mut badComm = false
@@ -869,7 +869,7 @@ type Api {
 		case InvalidInput as inv:
 			badComm = inv.Field == "comm"
 			all
-		case _:
+		case host.Unavailable, host.Malformed:
 			return false
 		}
 			byPID.Total == 1 && !byPID.Truncated && byPID.Items == []HostProcess{first} &&
@@ -882,31 +882,31 @@ type Api {
 	// ApiHostReadinessAndEventsSince verifies HostReadiness threshold hysteresis and EventsSince cursor progression through Api.
 	law ApiHostReadinessAndEventsSince(tag int) {
 		let r1 = HostReadiness(HostReadinessInput{Volume: json.Present{"/workspaces"}, MaxLoad: json.Present{"100"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present{"1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present{"99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Absent}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let r2 = HostReadiness(HostReadinessInput{Volume: json.Present{"/workspaces"}, MaxLoad: json.Present{"0.01"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present{"1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present{"99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Present{"ready"}}) catch {
-		case _:
+		case InvalidInput, host.Unavailable, host.Malformed:
 			return false
 		}
 		let _ = EventRecord(EventRecordInput{CommandID: CommandID("ae-1-\(tag)"), Actor: "root", Repo: "repo", Run: "ae-\(tag)", Kind: "status", UnitID: json.Absent, Summary: "first", SourceKey: json.Absent, CreatedAt: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let _ = EventRecord(EventRecordInput{CommandID: CommandID("ae-2-\(tag)"), Actor: "root", Repo: "repo", Run: "ae-\(tag)", Kind: "status", UnitID: json.Absent, Summary: "second", SourceKey: json.Absent, CreatedAt: json.Absent}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease, NoProject, StoreFailed:
 			return false
 		}
 		let p0 = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present{0}, Limit: json.Absent, Source: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let p1 = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{p0.Items[0].Cursor}, Limit: json.Absent, Source: json.Absent}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 		let pTr = EventsSince(EventsSinceInput{Repo: json.Present{"repo"}, Run: json.Present[string]{"ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present{0}, Limit: json.Absent, Source: json.Present{"transitions"}}) catch {
-		case _:
+		case InvalidInput, StoreFailed:
 			return false
 		}
 			r1.Ready && r1.State == "ready" &&
