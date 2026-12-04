@@ -1,3 +1,4 @@
+import core
 import exec
 import fleet/local
 import fs
@@ -101,7 +102,7 @@ func ready(net http.Remote, poolAddr string, name owner.Name, addr string) fails
 // claims a cell when it is sent a request for one no live node owns.
 func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let name = owner.ParseName(args[1]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no node name " + args[1])
 	}
 	let store = file.New(files, args[0], 10s)
@@ -334,7 +335,7 @@ func poolCase(files fs.Host, dir string, logs string) fails os.Exit needs os.Amb
 		return fail("cannot find its own executable")
 	}
 	let name = infra.ParsePool("fleet") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no pool fleet")
 	}
 	let store = file.New(files, dir, 10s)
@@ -397,7 +398,7 @@ func poolCase(files fs.Host, dir string, logs string) fails os.Exit needs os.Amb
 			ids = ids.Append(try sendTo(d, net, "n1", cell+"-n1-2", cell))
 		}
 		let left = pool.Stop(d.p.Get(), owner.ParseName("n1") catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return fail("no node n1")
 		}) catch {
 		case infra.Failed as f:
@@ -424,7 +425,7 @@ func countOnce(files fs.Host, dir string, ids []string) fails os.Exit needs io.C
 	with context { owner.Ownership: bucket.New(store) } {
 		for name in cellNames {
 			let cell = owner.ParseCell(name) catch {
-			case Unsatisfied:
+			case core.Unsatisfied:
 				return fail("no cell " + name)
 			}
 			let (state, by) = cellState(cell) catch {
@@ -480,7 +481,7 @@ func countOnce(files fs.Host, dir string, ids []string) fails os.Exit needs io.C
 // difference.
 func loadCost(files fs.Host, dir string, mode string, n int) fails os.Exit needs os.Ambient | io.Console {
 	let name = owner.ParseName("n1") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no node name n1")
 	}
 	let store = file.New(files, dir, 10s)

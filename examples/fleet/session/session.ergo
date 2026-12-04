@@ -6,6 +6,7 @@
 // Start once the node checkpoints, saved before the checkpoint runs). A process that loads it resumes as the process that
 // wrote it, as one paused past its lease does when it wakes.
 
+import core
 import fs
 import option
 import github.com/cevr/ergo/modules/fleet/owner
@@ -49,11 +50,11 @@ func Load(files fs.Host, path string, c owner.Config) Session fails Broken | fs.
 		return Broken{Path: path}
 	}
 	let name = owner.ParseName(parts[0]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return Broken{Path: path}
 	}
 	let cell = owner.ParseCell(parts[4]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return Broken{Path: path}
 	}
 	let lease = owner.Leased{Lease: owner.Lease{Inc: try num(parts[1], path), Until: int64(try num(parts[3], path))}, Tag: objstore.Tag(parts[2])}
