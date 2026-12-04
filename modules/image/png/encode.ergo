@@ -64,10 +64,10 @@ func Write(img raster.Image, opt Options) []byte fails raster.BadBuffer {
 }
 
 func be32put(b mut []byte, v int) {
-	*b = (*b).Append(byte(v >> 24))
-	*b = (*b).Append(byte(v >> 16))
-	*b = (*b).Append(byte(v >> 8))
-	*b = (*b).Append(byte(v))
+	*b = (*b).Append(byte(v >> 24 & 0xff))
+	*b = (*b).Append(byte(v >> 16 & 0xff))
+	*b = (*b).Append(byte(v >> 8 & 0xff))
+	*b = (*b).Append(byte(v & 0xff))
 }
 
 func chunk(b mut []byte, kind int, body []byte) {
