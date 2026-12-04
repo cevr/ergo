@@ -573,8 +573,8 @@
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "loadWord",
-      "from": "objfmt.MovImm64(a, r, uint64(v.Value))",
-      "to": "objfmt.MovImm64(a, r, uint64(v.Value + 1))",
+      "from": "objfmt.MovImm64(a, r, bits.Unsigned64(int64(v.Value)))",
+      "to": "objfmt.MovImm64(a, r, bits.Unsigned64(int64(v.Value + 1)))",
       "rule": "A constant slot holds no register and no frame word: every read of it is its constant (NB-6C step 1).",
       "killers": [
         "compiler/nativelower:NativeArithAgreesWithEval"
@@ -945,8 +945,8 @@
       "origin": "native tuple definitions",
       "file": "compiler/native/native.ergo",
       "decl": "statement",
-      "from": "\t\t\tdsts = dsts.Append(if int(int32(l)) < 0 { -1 } else { try local(st, l) })",
-      "to": "\t\t\tdsts = []int{if int(int32(l)) < 0 { -1 } else { try local(st, l) }}.Concat(dsts)",
+      "from": "\t\t\tdsts = dsts.Append(if int(bits.Signed32(l)) < 0 { -1 } else { try local(st, l) })",
+      "to": "\t\t\tdsts = []int{if int(bits.Signed32(l)) < 0 { -1 } else { try local(st, l) }}.Concat(dsts)",
       "rule": "A tuple definition binds the call's results to its locals in order: reversed, fs's confine refuses on a result type mismatch. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
@@ -1114,7 +1114,7 @@
       "origin": "NB-FLOAT-LOOPS",
       "file": "compiler/nativelower/float.ergo",
       "decl": "floatApply",
-      "from": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)",
+      "from": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)",
       "to": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(0)), d)",
       "rule": "A constant operand is read from the .rodata word holding its own bits. Unjudged (crunch).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
