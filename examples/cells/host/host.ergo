@@ -321,7 +321,7 @@ func writesTheChange(seed int) bool needs time.Scheduler {
 			if p.Label != "more" && !strings.HasPrefix(p.Label, "del") {
 				let before = Grid(&h)
 				step(&h, ui.Press[int]{Id: s.id}) catch {
-				case _:
+				case ui.BadPatch, actor.Stopped:
 					return false
 				}
 				return Written(&h) == grid.Changed(before, Grid(&h)) && Written(&h) == 1
@@ -654,11 +654,11 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 				let taps = StateOf(&h).Taps
 				let sends = !ui.AccessOf(&h.mirror, z).Disabled
 				Tap(&h, c, r) catch {
-				case _:
+				case ui.BadPatch, actor.Stopped:
 					return false
 				}
 				Settle(&h) catch {
-				case _:
+				case ui.BadPatch, actor.Stopped:
 					return false
 				}
 				if StateOf(&h).Taps != if sends { taps + 1 } else { taps } {
@@ -669,7 +669,7 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 		}
 		if round < 2 {
 			Play(&h, []ui.Act{ui.TapOn{Label: "more"}}) catch {
-			case _:
+			case ui.BadPatch, actor.Stopped, ui.Closed, ui.NoNode, ui.Ambiguous, ui.Mismatch:
 				return false
 			}
 		}
