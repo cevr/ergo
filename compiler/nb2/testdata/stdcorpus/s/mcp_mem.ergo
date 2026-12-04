@@ -8,7 +8,7 @@ import strings
 
 func polled(o option.Option[string]) string {
 	match o {
-	case option.Some[string] as s:
+	case option.Some as s:
 		s.Value
 	case option.None:
 		"none"

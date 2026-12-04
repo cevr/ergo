@@ -17,7 +17,7 @@ func script() memory.Sequence {
 		memory.Says{Deltas: []llm.Delta{llm.Text{"he"}, llm.Text{"llo"}}, Stop: llm.Ended, Usage: llm.Usage{Input: 3, Output: 2, CacheRead: 1, CacheWrite: 0}},
 		memory.Cuts{[]llm.Delta{llm.Text{"cu"}}},
 		memory.Breaks{Deltas: []llm.Delta{llm.Text{"br"}}, Failure: llm.Transport{"reset"}},
-		memory.Fails{Failure: llm.Overloaded},
+		memory.Fails{llm.Overloaded},
 	})
 }
 
