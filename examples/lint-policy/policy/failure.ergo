@@ -121,17 +121,14 @@ func forbiddenFailureHolds(specs []callableSpec, overflowFirst bool, missingFunc
 	let s = lint.Snapshot{..emptySnapshot(), Callables: callables, Calls: calls}
 	let fnList = if missingFunc { chosenNames.Append("main.nonesuch") } else { chosenNames }
 	let opts = json.Object{
-		Members: []json.Member{
-			json.Member{Key: "failure", Value: json.Str{Value: "main.Secret"}},
+		[]json.Member{
+			json.Member{Key: "failure", Value: json.Str{"main.Secret"}},
 			json.Member{Key: "functions", Value: jsonStrList(fnList)},
 		},
 	}
 	if missingFunc {
-		return ruleFailureReason(ForbiddenFailure, s, opts) == option.Some{Value: configured("function", "main.nonesuch").Reason}
+		return ruleFailureReason(ForbiddenFailure, s, opts) == option.Some{configured("function", "main.nonesuch").Reason}
 	}
-	let got = ForbiddenFailure.Check(s, opts) catch {
-	case lint.RuleFailed:
-		return false
-	}
+	let got = ForbiddenFailure.Check(s, opts) catch { case lint.RuleFailed: return false }
 	got == want
 }

@@ -143,21 +143,18 @@ func providerBoundaryHolds(specs []withSpec, missingProvider bool, missingAllow 
 	let s = lint.Snapshot{..emptySnapshot(), Types: types, Callables: callables, Withs: withs}
 	let allow = if missingAllow { []string{"main.allow0", "main.missing"} } else { []string{"main.allow0", "main.allow1"} }
 	let opts = json.Object{
-		Members: []json.Member{
-			json.Member{Key: "provider", Value: json.Str{Value: "main.Disk"}},
+		[]json.Member{
+			json.Member{Key: "provider", Value: json.Str{"main.Disk"}},
 			json.Member{Key: "allow", Value: jsonStrList(allow)},
 		},
 	}
 	if missingProvider {
-		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{Value: configured("provider", "main.Disk").Reason}
+		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{configured("provider", "main.Disk").Reason}
 	}
 	if missingAllow {
-		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{Value: configured("function", "main.missing").Reason}
+		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{configured("function", "main.missing").Reason}
 	}
-	let got = ProviderBoundary.Check(s, opts) catch {
-	case lint.RuleFailed:
-		return false
-	}
+	let got = ProviderBoundary.Check(s, opts) catch { case lint.RuleFailed: return false }
 	got == want
 }
 
@@ -166,15 +163,15 @@ func specEntrySpan(mode int, outerOff int, outerLen int, line int) option.Option
 		return option.None
 	}
 	if mode == 1 {
-		return option.Some{Value: spanAt("app.ergo", outerOff, outerLen, line)}
+		return option.Some{spanAt("app.ergo", outerOff, outerLen, line)}
 	}
 	if mode == 2 {
-		return option.Some{Value: spanAt("app.ergo", outerOff+1, outerLen-2, line)}
+		return option.Some{spanAt("app.ergo", outerOff+1, outerLen-2, line)}
 	}
 	if mode == 3 {
-		return option.Some{Value: spanAt("app.ergo", outerOff+outerLen, 5, line)}
+		return option.Some{spanAt("app.ergo", outerOff+outerLen, 5, line)}
 	}
-	option.Some{Value: spanAt("ctx.ergo", outerOff, outerLen, line)}
+	option.Some{spanAt("ctx.ergo", outerOff, outerLen, line)}
 }
 
 func specEntries(otherEntry bool, matchCount int, entrySpan option.Option[lint.Span]) []lint.ContextEntry {
@@ -184,7 +181,7 @@ func specEntries(otherEntry bool, matchCount int, entrySpan option.Option[lint.S
 			Capability: "type:main.Store",
 			Provider:   "type:main.Memory",
 			Converts:   true,
-			Span:       option.Some{Value: spanAt("other.ergo", 0, 5, 1)},
+			Span:       option.Some{spanAt("other.ergo", 0, 5, 1)},
 		})
 	}
 	for _ in 0..matchCount {
@@ -219,9 +216,6 @@ func specExpectedRelated(mode int, entrySpan option.Option[lint.Span]) []lint.Re
 }
 
 func ruleFailureReason(rule lint.Rule, s lint.Snapshot, opts json.Value) option.Option[string] {
-	let _ = rule.Check(s, opts) catch {
-	case lint.RuleFailed as f:
-		return option.Some{Value: f.Reason}
-	}
+	let _ = rule.Check(s, opts) catch { case lint.RuleFailed as f: return option.Some{f.Reason} }
 	option.None
 }

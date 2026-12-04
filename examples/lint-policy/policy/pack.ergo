@@ -106,10 +106,10 @@ func packManifestValid(execPath string) bool {
 	}
 	match json.Literal(lint.Manifest(Pack, execPath)) {
 	case json.Object as obj:
-			manifestStr(obj.Members, "namespace") == option.Some{Value: Pack.Namespace} &&
-			manifestStr(obj.Members, "version") == option.Some{Value: Pack.Version} &&
-			manifestExecPath(obj.Members) == option.Some{Value: execPath}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			manifestStr(obj.Members, "namespace") == option.Some{Pack.Namespace} &&
+			manifestStr(obj.Members, "version") == option.Some{Pack.Version} &&
+			manifestExecPath(obj.Members) == option.Some{execPath}
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 		false
 	}
 }
@@ -121,8 +121,8 @@ func manifestStr(members []json.Member, key string) option.Option[string] {
 		}
 		return match m.Value {
 		case json.Str as s:
-			option.Some{Value: s.Value}
-		case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+			option.Some{s.Value}
+		case json.Null | json.Boolean | json.Num | json.Array | json.Object:
 			option.None
 		}
 	}
@@ -137,7 +137,7 @@ func manifestExecPath(members []json.Member) option.Option[string] {
 		return match m.Value {
 		case json.Object as obj:
 			manifestStr(obj.Members, "path")
-		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 			option.None
 		}
 	}
@@ -169,10 +169,7 @@ func packSelectionHolds(fnCount int, pick []int, withMissing bool, missingAsTest
 			wantIds = wantIds.Append("func:" + name)
 		}
 	}
-	let got = functions(s, names) catch {
-	case Unselected:
-		return false
-	}
+	let got = functions(s, names) catch { case Unselected: return false }
 	if got != wantIds {
 		return false
 	}
@@ -186,7 +183,7 @@ func packSelectionHolds(fnCount int, pick []int, withMissing bool, missingAsTest
 		return true
 	}
 	let bad = if missingAsTest { "main.onlyTest" } else { "main.absent" }
-		selectMissing(s, names.Append(bad)) == option.Some{Value: bad} &&
+		selectMissing(s, names.Append(bad)) == option.Some{bad} &&
 		configured("function", bad).Reason == "configured function "+strconv.Quote(bad)+" is not declared"
 }
 
@@ -205,10 +202,7 @@ func namesMatchIdentities(s lint.Snapshot, ids []string) bool {
 }
 
 func selectMissing(s lint.Snapshot, names []string) option.Option[string] {
-	let _ = functions(s, names) catch {
-	case Unselected as u:
-		return option.Some{Value: u.Name}
-	}
+	let _ = functions(s, names) catch { case Unselected as u: return option.Some{u.Name} }
 	option.None
 }
 
@@ -267,7 +261,7 @@ func typeDecl(name string) lint.TypeDecl {
 func jsonStrList(xs []string) json.Value {
 	let mut items = []json.Value{}
 	for x in xs {
-		items = items.Append(json.Str{Value: x})
+		items = items.Append(json.Str{x})
 	}
-	json.Array{Items: items}
+	json.Array{items}
 }
