@@ -158,14 +158,42 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), try failsOf(pb, at, ops[np+1], []int{}))
 }
 
+// rowMembers is the members of the needs row (of package at's pool) in
+// the one order every package computes alike: by capability key (the
+// declaring package's import path and the name). The pool's order is its
+// interning order, which differs between packages, so a call across
+// packages would pass each capability in another's slot (NB2-LINK F2).
+func rowMembers(pb mut Pb, at int, s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut ts = []dense.ID[store.TKey]{}
+	let mut keys = []string{}
+	for t in store.OperandsOf(s, row) {
+		// A member capOf refuses (wired[T] of a concrete T) is skipped by
+		// every reader; its place is any one.
+		let c = capOf(pb, at, t) catch { case Refused: capRef{key: "", at: at, name: ""} }
+		let mut j = ts.Len()
+		ts = ts.Append(t)
+		keys = keys.Append(c.key)
+		for j > 0 && keys[j] < keys[j-1] {
+			let k = keys[j]
+			keys[j] = keys[j-1]
+			keys[j-1] = k
+			let x = ts[j]
+			ts[j] = ts[j-1]
+			ts[j-1] = x
+			j = j - 1
+		}
+	}
+	ts
+}
+
 // capParams adds the capabilities of the needs row (of fb's package) as
-// parameters after the function's own.
+// parameters after the function's own, in rowMembers' order.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	let s = typedOf(fb).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
-	for t in store.OperandsOf(s, row) {
+	for t in rowMembers(pb, fb.pkg, s, row) {
 		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], fb.subst) {
 			continue
 		}
@@ -244,7 +272,7 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
-	for t in store.OperandsOf(s, row) {
+	for t in rowMembers(pb, fb.pkg, s, row) {
 		let c = try capOf(pb, fb.pkg, t)
 		let b = bundleType(pb, s, t, sub)
 		if b < 0 {
@@ -287,14 +315,14 @@ func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] 
 }
 
 // capArgs is the caller's capability of each member of a callee's needs
-// row (of fb's package's pool), in the row's order.
+// row (of fb's package's pool), in rowMembers' order, the callee's.
 func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[store.TKey]) []int fails Refused {
 	let s = typedOf(fb).S
 	let mut out = []int{}
 	if store.KindOfType(s, row) != store.KRow {
 		return out
 	}
-	for t0 in store.OperandsOf(s, row) {
+	for t0 in rowMembers(pb, fb.pkg, s, row) {
 		if wiredBound(s, t0, inst, fb.subst) {
 			continue
 		}

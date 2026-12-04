@@ -342,7 +342,7 @@ func tokenCaps(pb mut Pb, at int, fi int) []int fails Refused {
 	if emptyRow(d.S, row) {
 		return out
 	}
-	for t in store.OperandsOf(d.S, row) {
+	for t in rowMembers(pb, at, d.S, row) {
 		let k = store.KindOfType(d.S, t)
 		if k == store.KRow || k == store.KParam {
 			return refuse("call: callee needs capabilities")
