@@ -1,13 +1,16 @@
 // The line protocol's tests: Answer with each Optimizer, and Run over a
 // scripted input with a Recorder, with no host.
 
+import calc/eval
 import calc/opt
+import calc/syntax
+import calc/typing
 import io
 
 // answer is Answer(src) with the Optimizer o, or "failed".
 func answer(src string) string needs opt.Optimizer {
 	Answer(src) catch {
-	case _:
+	case syntax.BadChar, syntax.Unexpected, syntax.TooBig, typing.Mismatch, typing.Unbound, eval.DivByZero, eval.Stuck, eval.Unset:
 		"failed"
 	}
 }

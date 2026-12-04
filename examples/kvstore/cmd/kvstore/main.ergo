@@ -39,7 +39,7 @@ let PaceLimit = int64(256 << 20)
 // not parse gets Go's own pace, and run reports the error.
 func pacing(args []string) pace.Pacing needs go.Foreign {
 	let v = flag.Parse(set, args) catch {
-	case _:
+	case flag.Help, flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra:
 		return pace.Default
 	}
 	match paceFlag.Get(v) {

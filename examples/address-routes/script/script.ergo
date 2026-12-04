@@ -147,7 +147,7 @@ law BackRestoresRoute(picks []int) {
 			}
 		})
 		let ok = backs(p, gone, clock, picks) catch {
-		case _:
+		case actor.Stopped, ui.BadPatch:
 			false
 		}
 		p.Stop()
