@@ -17,11 +17,11 @@ let fixtureSource = "func Spin(seed int, n int) int {\n\tlet mut x = seed\n\tlet
 // ergo.mod and one package file declaring func Main(argc int).
 func moduleHere(files fs.Host) fs.Host {
 	fs.WriteFileMode(files, "ergo.mod", fixtureMod, fs.Private()) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return files
 	}
 	fs.WriteFileMode(files, "fixture.ergo", fixtureSource, fs.Private()) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return files
 	}
 	files
@@ -36,7 +36,7 @@ test RecordsTheFolderModule {
 		let r = obs.Recorder.Record("", []string{}) catch {
 		case obs.Refused as f:
 			match f.Refusal {
-			case obs.NoCounter, obs.NotOnThisOs:
+			case obs.NoCounter | obs.NotOnThisOs:
 				return
 			case obs.NotLowered as l:
 				assert l.Reason == ""
@@ -47,7 +47,7 @@ test RecordsTheFolderModule {
 			case obs.StoreFailed as s:
 				assert s.Path+": "+s.Reason == ""
 				return
-			case obs.Multiplexed, obs.ClockUnsynced, obs.PtraceDenied, obs.NoDebugFile, obs.ReplayDiverged, obs.ReplayForeignThread, obs.Lossy, obs.DifferentInputs, obs.DifferentToolchain, obs.NotEquivalent, obs.NotRecorded, obs.Ambiguous:
+			case obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous:
 				assert false
 				return
 			}
