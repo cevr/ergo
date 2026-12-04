@@ -38,7 +38,7 @@ func header(s string) (int, string) fails chat.Malformed {
 	match strings.Cut(s, ":") {
 	case option.Some[strings.Halves] as h:
 		let n = strconv.Atoi(h.Value.Before) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return chat.Malformed{Frame: s, Why: "no number before the colon"}
 		}
 		(n, h.Value.After)

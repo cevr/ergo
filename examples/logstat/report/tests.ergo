@@ -17,7 +17,7 @@ func requests() []access.Request {
 	let mut out = []access.Request{}
 	for l in lines {
 		let r = access.Parse(l) catch {
-		case _:
+		case access.Missing, access.BadNumber, access.BadTime, access.BadRequest, access.Trailing:
 			continue
 		}
 		out = out.Append(r)
