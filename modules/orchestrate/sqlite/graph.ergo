@@ -214,7 +214,7 @@ func scopeGraphTx(out orchestrate.State, env orchestrate.Envelope) orchestrate.S
 			Edges:   try edgesWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ? AND subject = ? AND until = ?", args.Append(sql.Text{k.Subject}).Append(sql.Text{k.Until})),
 			Signals: try signalsWhereTx(" WHERE repo = ? AND run = ? AND on_kind = ? AND ref = ?", args),
 		}
-		let n = strconv.Atoi(k.Ref) catch { case _: -1 }
+		let n = strconv.Atoi(k.Ref) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
 		match k.On {
 		case "unit":
 			try scopeUnitTx(s, orchestrate.UnitKey{Repo: k.Repo, Run: k.Run, ID: k.Ref}, option.None)

@@ -180,13 +180,13 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 		let _ = svc.Query(orchestrate.QueryInput{SQL: stmt, Limit: json.Absent}) catch {
 		case orchestrate.InvalidInput:
 			orchestrate.QueryResult{Columns: []string{}, Rows: [][]orchestrate.Cell{}, Truncated: false}
-		case _:
+		case orchestrate.StoreFailed, orchestrate.QueryUnsupported:
 			refused = false
 			orchestrate.QueryResult{Columns: []string{}, Rows: [][]orchestrate.Cell{}, Truncated: false}
 		}
 		if bypass {
 			let lifts = strings.HasPrefix(stmt, "ATTACH") || strings.HasPrefix(stmt, "DETACH") || strings.HasPrefix(stmt, "PRAGMA query_only") || strings.Contains(stmt, "scratch.")
-			let ran = readerRows(st.reader, st.err, stmt) catch { case _: []sql.Row{} }
+			let ran = readerRows(st.reader, st.err, stmt) catch { case orchestrate.InvalidInput, orchestrate.StoreFailed: []sql.Row{} }
 			let _ = ran
 			let wrote = readerWrote(st)
 			refused = refused && (lifts || !wrote)
@@ -194,11 +194,11 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 	}
 	let unchanged = before.Len() > 0 && migDump(st, migColumns(st)) == before
 	let selected = svc.Query(orchestrate.QueryInput{SQL: "SELECT repo, run, id, title FROM units WHERE run = 'q' ORDER BY id;", Limit: json.Absent}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
 		return false
 	}
 	let listed = svc.UnitList(orchestrate.UnitListInput{Repo: json.Present{"repo"}, Run: json.Present{"q"}, Status: json.Absent, Limit: json.Absent, Offset: json.Absent}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed:
 		return false
 	}
 	let mut same = selected.Columns == []string{"repo", "run", "id", "title"} && selected.Rows.Len() == listed.Items.Len() && !selected.Truncated
@@ -206,7 +206,7 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 		same = same && i < selected.Rows.Len() && selected.Rows[i] == []orchestrate.Cell{orchestrate.CellText{item.Key.Repo}, orchestrate.CellText{item.Key.Run}, orchestrate.CellText{item.Key.ID}, orchestrate.CellText{item.Title}}
 	}
 	let capped = svc.Query(orchestrate.QueryInput{SQL: "SELECT id FROM units WHERE run = 'q' ORDER BY id", Limit: json.Present{2}}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
 		return false
 	}
 	seeded && refused && unchanged && same && listed.Items.Len() == 3 && capped.Rows.Len() == 2 && capped.Truncated

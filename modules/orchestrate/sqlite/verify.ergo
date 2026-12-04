@@ -427,7 +427,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		At:      "2026-11-24T10:00:00Z",
 		Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "fence", ID: "u-fence"}, Title: "Keep", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 	}) catch {
-	case _:
+	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
@@ -467,7 +467,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		return false
 	}
 	let raw = sqlite.Open(path) catch {
-	case _:
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -518,7 +518,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 		Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "rollback", ID: "rb-u-1"}, Title: "Committed", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 	}
 	let _ = st.Execute(baseEnv) catch {
-	case _:
+	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 		st.Close() catch { case orchestrate.StoreFailed: }
 		cleanupVerifyDB(dir, name)
 		return false
@@ -623,7 +623,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 				At:      "2026-11-24T12:00:0\(i)Z",
 				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "A \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
-			case _:
+			case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 				ok1 = false
 				emptyRes
 			}
@@ -642,7 +642,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 					DurationMs: json.Absent,
 				},
 			}) catch {
-			case _:
+			case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 				ok1 = false
 				emptyRes
 			}
@@ -659,7 +659,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 				At:      "2026-11-24T12:02:0\(i)Z",
 				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "B \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
-			case _:
+			case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 				ok2 = false
 				emptyRes
 			}
@@ -680,7 +680,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 					Repo:     json.Present[string]{"repo"},
 				},
 			}) catch {
-			case _:
+			case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed:
 				ok2 = false
 				emptyRes
 			}
