@@ -1,3 +1,4 @@
+import codec
 import http
 import jobsapp/jobs
 import json
@@ -20,15 +21,15 @@ let Failures = []http.FailureStatus{
 law FailuresCoverContract(f contractFailure) {
 	let body = json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error)
 	let r = json.Open(body, 0, 0) catch {
-	case _:
+	case json.Malformed:
 		return false
 	}
 	r.BeginObject() catch {
-	case _:
+	case codec.WireWrongKind:
 		return false
 	}
 	let tag = r.Tag() catch {
-	case _:
+	case codec.WireMissingField:
 		return false
 	}
 	http.StatusOf(Failures, tag) != option.None
