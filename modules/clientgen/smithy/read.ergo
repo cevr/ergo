@@ -361,7 +361,7 @@ law EveryTraitReadOrRefused(picks []int, shapes int) {
 	}
 	text = text + "}}"
 	let m = Read(text) catch {
-	case _:
+	case json.Malformed, NotSmithy:
 		return false
 	}
 	let mut got = [][]string{}
@@ -402,7 +402,7 @@ func sortedIds(ts []Trait) []string {
 law WriteReadRoundTrips(kinds []int, refs []int) {
 	let m = drawnModel(kinds, refs, true)
 	let back = Read(Write(m)) catch {
-	case _:
+	case json.Malformed, NotSmithy:
 		return false
 	}
 	back == m
