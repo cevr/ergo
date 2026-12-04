@@ -1,0 +1,234 @@
+{
+  "about": "Mutant ledger for scripts/gate/replay: declared-input parser, file-kind fail-closed rules, installation digests, whole-gate and package keys, stat recency, content-addressed store, merge-tier verification, and symlink traversal.",
+  "mutants": [
+    {
+      "name": "replay-declared-dedup",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/declared.go",
+      "from": "if !slices.Contains(out, a) {",
+      "to": "if true || !slices.Contains(out, a) {",
+      "rule": "declare joins its allowance lists and drops duplicate allowances.",
+      "killers": [
+        "scripts/gate/replay:TestParseDeclared"
+      ]
+    },
+    {
+      "name": "replay-declared-refuses-unknown-helper",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/declared.go",
+      "from": "return nil, fmt.Errorf(\"unknown helper %s\", name.Name)",
+      "to": "return nil, nil",
+      "rule": "ParseDeclared returns an error when a declared entry calls an unknown helper.",
+      "killers": [
+        "scripts/gate/replay:TestParseDeclaredRefusesUnknownForms"
+      ]
+    },
+    {
+      "name": "replay-keyable-chardev-before-device",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/keyable.go",
+      "from": "case mode&fs.ModeCharDevice != 0:",
+      "to": "case false && mode&fs.ModeCharDevice != 0:",
+      "rule": "otherKind classifies ModeCharDevice as character device before the general ModeDevice check.",
+      "killers": [
+        "scripts/gate/replay:TestKindOfKeysOnlyFilesDirectoriesAndLinks",
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-installation-skips-unkeyable",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/installation.go",
+      "from": "\t\tcase Other:\n\t\t\treturn err",
+      "to": "\t\tcase Other:\n\t\t\t_ = err\n\t\t\treturn nil",
+      "rule": "InstallationDigest returns *Unkeyable when an installation tree holds a FIFO, socket or device.",
+      "killers": [
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-installation-drops-file-hash",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/installation.go",
+      "from": "fmt.Fprintf(hash, \"%s\\x00%s\\x00\", f.relative, sums[index])",
+      "to": "fmt.Fprintf(hash, \"%s\\x00\", f.relative)",
+      "rule": "InstallationDigest hashes every regular file's content into the installation fingerprint.",
+      "killers": [
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-key-drops-index",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/key.go",
+      "from": "\tfor _, entry := range f.Index {\n\t\tput(h, \"index\", entry)\n\t}",
+      "to": "\tfor _, entry := range f.Index {\n\t\t_ = entry\n\t}",
+      "rule": "Facts.Key hashes every Git index entry so index changes invalidate the whole-gate key.",
+      "killers": [
+        "scripts/gate/replay:TestMergeTierAdmitsOnlyItsOwnWrites",
+        "scripts/gate/replay:TestWholeGateModel"
+      ]
+    },
+    {
+      "name": "replay-sources-drops-untracked",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/key.go",
+      "from": "if e.Kind != Directory && e.Kind != Other && e.Class != Ignored {",
+      "to": "if e.Kind != Directory && e.Kind != Other && e.Class != Ignored && e.Class != Untracked {",
+      "rule": "Facts.sources retains untracked files so the merge tier fails when an untracked file appears during the uncached run.",
+      "killers": [
+        "scripts/gate/replay:TestMergeTierAdmitsOnlyItsOwnWrites"
+      ]
+    },
+    {
+      "name": "replay-pkgkey-members-includes-subtree",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/pkgkey.go",
+      "from": "\tcase GrantMembers:\n\t\treturn p == a.Path || path.Dir(p) == a.Path && p != \".\"",
+      "to": "\tcase GrantMembers:\n\t\treturn p == a.Path || strings.HasPrefix(p, a.Path+\"/\")",
+      "rule": "GrantMembers covers only the path and its direct entries, never deeper descendants.",
+      "killers": [
+        "scripts/gate/replay:TestPackageKeyModel"
+      ]
+    },
+    {
+      "name": "replay-pkgkey-reads-git-disabled",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/pkgkey.go",
+      "from": "if a.Grant != GrantProgram && a.covers(\".git\", nil) {",
+      "to": "if false && a.Grant != GrantProgram && a.covers(\".git\", nil) {",
+      "rule": "Closure.ReadsGit includes HEAD and the Git index in a package key when a non-program allowance covers .git.",
+      "killers": [
+        "scripts/gate/replay:TestPackageKeyModelChangesEachInputAlone",
+        "scripts/gate/replay:TestPackageKeyModel"
+      ]
+    },
+    {
+      "name": "replay-pkgkey-select-skips-links",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/pkgkey.go",
+      "from": "for len(reached) > 0 {",
+      "to": "for false && len(reached) > 0 {",
+      "rule": "Closure.Select follows symlinks in the closure to a fixed point so reached checkout entries enter the package key.",
+      "killers": [
+        "scripts/gate/replay:TestPackageKeyModel"
+      ]
+    },
+    {
+      "name": "replay-pkgkey-record-ignores-end-key",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/pkgkey.go",
+      "from": "\tif endKey != key {\n\t\treturn fmt.Sprintf(\"gate: %s: not recorded: its inputs changed during the run\", step.Name)\n\t}",
+      "to": "\tif false && endKey != key {\n\t\treturn fmt.Sprintf(\"gate: %s: not recorded: its inputs changed during the run\", step.Name)\n\t}",
+      "rule": "Store.RecordPackage refuses to record a passed package step when its end key differs from its start key.",
+      "killers": [
+        "scripts/gate/replay:TestPackageKeyModel"
+      ]
+    },
+    {
+      "name": "replay-stat-recent-ignored",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/stat_linux.go",
+      "from": "return st.Mtim.Nano() > limit || st.Ctim.Nano() > limit",
+      "to": "return false && (st.Mtim.Nano() > limit || st.Ctim.Nano() > limit)",
+      "rule": "changedSince marks stat-keyed files whose mtime or ctime is after the RecentWindow cutoff so a run does not record under them.",
+      "killers": [
+        "scripts/gate/replay:TestRecentChangesAreNotRecorded",
+        "scripts/gate/replay:TestPackageKeyModel"
+      ]
+    },
+    {
+      "name": "replay-store-withdraw-noop",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/store.go",
+      "from": "\terr := os.Remove(s.RecordPath(key))",
+      "to": "\tvar err error",
+      "rule": "Store.Withdraw deletes the stored record at key so a failed or mismatched run cannot replay.",
+      "killers": [
+        "scripts/gate/replay:TestMergeMismatchWithdrawsOnEndChange",
+        "scripts/gate/replay:TestMergeMismatchWithdrawsFirst",
+        "scripts/gate/replay:TestWholeGateModel"
+      ]
+    },
+    {
+      "name": "replay-store-open-skips-verify",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/store.go",
+      "from": "if err := verify(object, private, step.Object, step.Bytes); err != nil {",
+      "to": "if _, err := io.Copy(private, object); err != nil {",
+      "rule": "Store.Lookup verifies every stored object's size and SHA-256 through the opened descriptor before replaying it.",
+      "killers": [
+        "scripts/gate/replay:TestWholeGateModel"
+      ]
+    },
+    {
+      "name": "replay-tier-tryreplay-ignores-problem",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/tier.go",
+      "from": "if problem := facts.Problem(); problem != \"\" {",
+      "to": "if problem := facts.Problem(); false && problem != \"\" {",
+      "rule": "Store.TryReplay refuses to replay a stored record when the facts carry an unreplayable problem.",
+      "killers": [
+        "scripts/gate/replay:TestNonRegularInputsRefuseReplay",
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-tier-compare-drops-record-only-step",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/tier.go",
+      "from": "\tif record != nil {\n\t\tfor _, step := range record.Steps {\n\t\t\tif !seen[step.Name] {",
+      "to": "\tif false && record != nil {\n\t\tfor _, step := range record.Steps {\n\t\t\tif !seen[step.Name] {",
+      "rule": "Compare tabulates steps present in the stored record that are no longer declared and marks them as differing.",
+      "killers": [
+        "scripts/gate/replay:TestMergeComparisonCoversEveryStep"
+      ]
+    },
+    {
+      "name": "replay-tier-merge-skips-withdraw",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/tier.go",
+      "from": "\tdiffer := len(comparison.Differ) > 0\n\tif differ {",
+      "to": "\tdiffer := len(comparison.Differ) > 0\n\tif false && differ {",
+      "rule": "MergeTier.Run withdraws a discredited whole-gate record on a verdict mismatch before collecting end facts.",
+      "killers": [
+        "scripts/gate/replay:TestMergeMismatchWithdrawsOnEndChange",
+        "scripts/gate/replay:TestMergeMismatchWithdrawsFirst"
+      ]
+    },
+    {
+      "name": "replay-walk-other-not-unreplayable",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/walk.go",
+      "from": "unreplayable = append(unreplayable, unkeyable.Error())",
+      "to": "_ = unkeyable",
+      "rule": "Walk records every non-regular checkout file (FIFO, socket, device) as unreplayable so the facts refuse replay and recording.",
+      "killers": [
+        "scripts/gate/replay:TestNonRegularInputsRefuseReplay",
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-walk-links-admits-git",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/walk.go",
+      "from": "if within(place, l.root) && !within(place, filepath.Join(l.root, \".git\")) {",
+      "to": "if within(place, l.root) {",
+      "rule": "Links.covered excludes .git inside the checkout so symlinks pointing into .git cannot be keyed.",
+      "killers": [
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    },
+    {
+      "name": "replay-walk-reaches-skips-symlink",
+      "origin": "wf10 H-LEDGER-SCRIPTS-GATE-REPLAY",
+      "file": "scripts/gate/replay/walk.go",
+      "from": "\t\tcase kind == Symlink:\n\t\t\t_, problem = l.follow(name, below, seen)",
+      "to": "\t\tcase false && kind == Symlink:\n\t\t\t_, problem = l.follow(name, below, seen)",
+      "rule": "Links.reaches follows symlinks inside a reached directory so links to unkeyable files or outside keyed roots refuse replay.",
+      "killers": [
+        "scripts/gate/replay:TestKeyFailsClosed"
+      ]
+    }
+  ]
+}
