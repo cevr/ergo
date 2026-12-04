@@ -114,7 +114,7 @@ func PostQuestions(store memory.Store, run string, steps []memory.UnitStep, atMs
 		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("ask-\(q.Id)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 		case memory.StoreFailed as f:
 			return UnitFailed{Reason: f.Reason}
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 			continue
 		}
 	}
@@ -297,14 +297,14 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 					case memory.InvalidInput:
 						refused = true
 						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
-					case _:
+					case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
 					}
 				}
 				let _ = store.Execute(memory.Envelope{ID: memory.CommandID("answer-\(id)"), Actor: answerer, AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: answer, By: turn.ResponderPrimary}}) catch {
 				case memory.StoreFailed as f:
 					return UnitFailed{Reason: f.Reason}
-				case _:
+				case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 					return UnitFailed{Reason: "the answer was refused"}
 				}
 				answered = true
