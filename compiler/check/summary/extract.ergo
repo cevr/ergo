@@ -585,7 +585,7 @@ func appendExportedFunc(st mut extractState, it declItem) uint32 {
 			NoIdx
 		}
 		st.sec.FnSelfBoundOps = st.sec.FnSelfBoundOps.Append(opT)
-		st.sec.FnSelfBoundArity = st.sec.FnSelfBoundArity.Append(uint32(sb.Arity))
+		st.sec.FnSelfBoundArity = st.sec.FnSelfBoundArity.Append(uint32(bits.Unsigned64(int64(sb.Arity)) & 0xffffffff))
 	}
 	st.sec.FnSelfBoundStarts = st.sec.FnSelfBoundStarts.Append(uint32(st.sec.FnSelfBoundOps.Len()))
 	st.sec.FnSelfArity = st.sec.FnSelfArity.Append(uint32(f.SelfArity))
