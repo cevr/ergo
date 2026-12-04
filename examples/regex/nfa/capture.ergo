@@ -249,7 +249,7 @@ law TagWorkIsBounded(seed int) {
 	let doubled = syntax.Star{Of: syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
 	for tree in []syntax.Node{doubled, syntax.CaptureSample(seed)} {
 		let p = syntax.Check(tree) catch {
-		case _:
+		case syntax.NullableRepeat, syntax.EmptyClass, syntax.DuplicateName, syntax.BadCount, syntax.ParallelGroups:
 			return false
 		}
 		let c = NewCapturing(p)
