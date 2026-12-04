@@ -180,6 +180,7 @@ law collections.Mappable.MapFuses for option.Option validated by eval h1:h+ckVE7
 law collections.SliceFoldOfMap validated by eval with go1.27.4 h1:O+i79wSxxNhN7WQbexPd+POMnC1YX0lwVmD5ItQ7YiM=
 law collections.SliceMapFuses validated by eval with go1.27.4 h1:Yg2oS3QU9cE08C81Wt1sV3eYnSitw7tezGhaH6A9mHU=
 law hex.DecodeInvertsEncode validated by eval with runtime/v1/digest@3d273eb9fb40 h1:tLIXtshZ3nl4LR/QhfWp/CKqU8pPc7ZRAqkL9qUf3CQ=
+law hex.EncodeAgreesWithGo validated by eval with go1.27.4,runtime/v1/digest@f4d375272b2e,runtime/v1@ee9fbbc97003 h1:nrt+w8c4r3EYbtqRyc1aCEl165087B6zsK51Kgq1LcQ=
 law hex.EncodeDoublesLength validated by eval with go1.27.4,runtime/v1/digest@f4d375272b2e h1:FdHyrQKD5cR8X3iDtrEUw71oKQCrF6sWMvPYTDCSc+Q=
 law json.Text.PlainIsRaw for json.text at ("None") proved by native with go1.27.4,runtime/v1@ea2e97a94740 h1:RJyI7C/fjLHrLMQvQ7lxw9GWJLZ7x5KUooVfwR0Hysk=
 law json.Text.PlainIsRaw for json.text at ("Some") proved by native with go1.27.4,runtime/v1@ea2e97a94740 h1:zXB8CzS2K3aprLe1q3S80GkZsNUg5/bNdQuOuYaoddI=
