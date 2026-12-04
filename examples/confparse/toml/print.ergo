@@ -32,7 +32,7 @@ law PrintParses(d Doc, seed int) {
 			continue
 		}
 		let back = Parse(Print(x)) catch {
-		case Unexpected, Unterminated, BadEscape, TooBig, Duplicate:
+		case Unexpected | Unterminated | BadEscape | TooBig | Duplicate:
 			return false
 		}
 		if !SameDoc(back, x) {
@@ -94,12 +94,12 @@ func isName(s string, dots bool) bool {
 law PrintIsCanonical(text string, seed int) {
 	for t in []string{text, "a = " + text, "[x]\nk = [" + text + "]", Print(Sample(seed))} {
 		let d = Parse(t) catch {
-		case Unexpected, Unterminated, BadEscape, TooBig, Duplicate:
+		case Unexpected | Unterminated | BadEscape | TooBig | Duplicate:
 			continue
 		}
 		let once = Print(d)
 		let again = Parse(once) catch {
-		case Unexpected, Unterminated, BadEscape, TooBig, Duplicate:
+		case Unexpected | Unterminated | BadEscape | TooBig | Duplicate:
 			return false
 		}
 		if Print(again) != once {

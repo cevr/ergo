@@ -82,7 +82,7 @@ func RiftCopies(t Tool, file string) []RiftCopy fails RiftUnread {
 
 func exists(t Tool, file string) bool {
 	let _ = t.files.Stat(file) catch {
-	case fs.Denied, fs.Failed, fs.NotFound:
+	case fs.Denied | fs.Failed | fs.NotFound:
 		return false
 	}
 	true
@@ -126,7 +126,7 @@ func livePath(all []Workspace, path string) option.Option[Workspace] {
 		match w.State {
 		case Trashed:
 			continue
-		case Creating, Active, Landing, Landed, Abandoned:
+		case Creating | Active | Landing | Landed | Abandoned:
 		}
 		if w.Path == path {
 			return option.Some[Workspace]{Value: w}
@@ -193,7 +193,7 @@ func riftLeft(t Tool, all []Workspace, c RiftCopy, parent string) string {
 		return "its folder is gone"
 	}
 	let marker = t.files.ReadFile(filepath.Join([]string{c.Path, RiftMarker})) catch {
-	case fs.Denied, fs.Failed, fs.NotFound:
+	case fs.Denied | fs.Failed | fs.NotFound:
 		return "it has no \(RiftMarker) marker"
 	}
 	if strings.TrimSpace(marker) != c.Id {

@@ -49,7 +49,7 @@ func stripped(s Shape, drop []string) Shape {
 		List{Member: strippedMember(l.Member, drop)}
 	case Mapping as mm:
 		Mapping{Key: strippedMember(mm.Key, drop), Value: strippedMember(mm.Value, drop)}
-	case Simple, Operation, Service, Resource, Unsupported:
+	case Simple | Operation | Service | Resource | Unsupported:
 		s.Kind
 	}
 	Shape{Id: s.Id, Kind: k, Traits: strippedTraits(s.Traits, drop), Keys: s.Keys}
@@ -109,7 +109,7 @@ func WithProvenance(m Model, p Provenance) Model {
 				ms = ms.Append(x)
 			}
 		}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 	}
 	Model{Version: m.Version, Metadata: jobj(ms.Append(entry)), Shapes: m.Shapes}
 }
@@ -131,7 +131,7 @@ func pruned(m Model, keep []string) Model fails Unknown {
 		case option.Some[int] as i:
 			match m.Shapes[i.Value].Kind {
 			case Operation:
-			case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Service, Resource, Unsupported:
+			case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Service | Resource | Unsupported:
 				return Unknown{Id: k}
 			}
 		case option.None:
@@ -156,7 +156,7 @@ func pruned(m Model, keep []string) Model fails Unknown {
 				services[s.Id] = kept
 				roots = roots.Concat(v.Errors)
 			}
-		case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Resource, Unsupported:
+		case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Operation | Resource | Unsupported:
 		}
 	}
 	let reached = reach(m, index, roots)
@@ -169,7 +169,7 @@ func pruned(m Model, keep []string) Model fails Unknown {
 				out = out.Append(Shape{Id: s.Id, Kind: Service{Version: v.Version, Operations: kept.Value, Resources: []string{}, Errors: v.Errors, Rename: v.Rename}, Traits: s.Traits, Keys: s.Keys})
 			case option.None:
 			}
-		case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Resource, Unsupported:
+		case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Operation | Resource | Unsupported:
 			if isIn(reached, s.Id) {
 				out = out.Append(s)
 			}
@@ -209,7 +209,7 @@ func opsUnder(m Model, index Map[string, int], ops []string, resources []string)
 				}
 				out = out.Concat(v.Operations).Concat(v.CollectionOperations)
 				work = work.Concat(v.Resources)
-			case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Service, Unsupported:
+			case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Operation | Service | Unsupported:
 			}
 		case option.None:
 		}
@@ -256,7 +256,7 @@ func refsOf(k Kind) []string {
 		case option.None:
 		}
 		out
-	case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Service, Resource, Unsupported:
+	case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Service | Resource | Unsupported:
 		let mut out = []string{}
 		for mem in membersOf(k) {
 			out = out.Append(mem.Target)
@@ -325,7 +325,7 @@ func named(k Kind) []string {
 		[]string{l.Member.Target}
 	case Mapping as mm:
 		[]string{mm.Key.Target, mm.Value.Target}
-	case Simple, Service, Resource, Unsupported:
+	case Simple | Service | Resource | Unsupported:
 		[]string{}
 	}
 }
@@ -362,7 +362,7 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 				keep = keep.Append(s.Id)
 			}
 			k = k + 1
-		case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Service, Resource, Unsupported:
+		case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Service | Resource | Unsupported:
 		}
 	}
 	let p = Prune(m, keep, drop) catch {
@@ -398,7 +398,7 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 		}
 	}
 	let back = Read(Write(p)) catch {
-	case json.Malformed, NotSmithy:
+	case json.Malformed | NotSmithy:
 		return false
 	}
 	if back != p {
@@ -410,7 +410,7 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 			if keep.Len() == 0 || v.Operations != keep {
 				return false
 			}
-		case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Resource, Unsupported:
+		case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Operation | Resource | Unsupported:
 			if !isIn(allowed, s.Id) {
 				return false
 			}

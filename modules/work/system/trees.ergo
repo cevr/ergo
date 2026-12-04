@@ -133,7 +133,7 @@ test UnsupportedSaysOneLine {
 	Failure(New(exec.Script{Results: Map[string, exec.Result]{}}, func(name string) string { "/bin/" + name }), "reflink", "cp", "/a", "/b", r, []string{"not supported"}) catch {
 	case work.Unsupported as u:
 		e = u.Why
-	case work.CloneFailed, work.Exists, work.NotSameVolume, work.NoSpace:
+	case work.CloneFailed | work.Exists | work.NotSameVolume | work.NoSpace:
 	}
 	assert e == "cp: failed to clone '/b/x': Operation not supported (and 2 more lines)"
 }
@@ -142,7 +142,7 @@ test UnsupportedSaysOneLine {
 // when it cannot tell (FileSystemScript).
 func FileSystemOf(t Trees, dir string) string {
 	let r = t.run.Run(exec.New("sh", []string{"-c", FileSystemScript, "work-fs", dir})) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return ""
 	}
 	if r.Status != 0 { "" } else { strings.TrimSpace(r.Stdout) }
@@ -445,7 +445,7 @@ func EntriesOf(t Trees, who string, root string) int fails work.Missing | work.C
 
 func count(t Trees, who string, name string, root string, r exec.Result, text string) int fails work.CloneFailed {
 	strconv.Atoi(text) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return commandFailure(t, who, name, strconv.Quote(root), r, "\(text) is not a count")
 	}
 }

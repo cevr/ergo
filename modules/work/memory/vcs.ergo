@@ -762,7 +762,7 @@ law BranchAtHeadWritesNoIndex(tree Map[string, string]) {
 	let w = try worldWith(true, tree, "", "")
 	let before = IndexWrites(w.vcs)
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
 	IndexWrites(w.vcs) == before
@@ -774,7 +774,7 @@ law InitRefreshesTheIndex(n int) {
 	let w = try world(true)
 	Touch(w.vcs, theBase, (n%5+5)%5+1)
 	let _ = w.tool.Init() catch {
-	case work.Unkept, fs.Denied, fs.Failed, work.BadConfig:
+	case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
 		return false
 	}
 	let left = w.vcs.StatDirty(theBase) catch {

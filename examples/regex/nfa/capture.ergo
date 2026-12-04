@@ -64,7 +64,7 @@ func StepTags(r mut Running, rd Read) {
 			if st.Class.Has(rd.C) {
 				v.add(p, st.Next, t.H, at)
 			}
-		case Split, Save, Accept:
+		case Split | Save | Accept:
 		}
 	}
 	r.Work = TagWork{Steps: r.Work.Steps + r.Threads.Len(), Events: r.Work.Events + v.events}
@@ -249,7 +249,7 @@ law TagWorkIsBounded(seed int) {
 	let doubled = syntax.Star{Of: syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
 	for tree in []syntax.Node{doubled, syntax.CaptureSample(seed)} {
 		let p = syntax.Check(tree) catch {
-		case syntax.NullableRepeat, syntax.EmptyClass, syntax.DuplicateName, syntax.BadCount, syntax.ParallelGroups:
+		case syntax.NullableRepeat | syntax.EmptyClass | syntax.DuplicateName | syntax.BadCount | syntax.ParallelGroups:
 			return false
 		}
 		let c = NewCapturing(p)

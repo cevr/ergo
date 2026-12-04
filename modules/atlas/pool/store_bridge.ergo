@@ -43,13 +43,13 @@ func EncodePoolAccount(entry AccountEntry, inflightStarts int, nowMs int64) memo
 		let p5Pct, p5Reset = match lim.Primary5h {
 		case WinReported as r5:
 			(PpmToPctRound(r5.UsedPpm), cmp.Max(int64(1), r5.ResetAtMs))
-		case WinUnknown, WinAbsent:
+		case WinUnknown | WinAbsent:
 			(0, int64(0))
 		}
 		let p7Pct, p7Reset = match lim.Weekly7d {
 		case WinReported as r7:
 			(PpmToPctRound(r7.UsedPpm), cmp.Max(int64(1), r7.ResetAtMs))
-		case WinUnknown, WinAbsent:
+		case WinUnknown | WinAbsent:
 			(0, int64(0))
 		}
 		let mut encodedModels = []memory.ModelWindowUsage{}
@@ -61,7 +61,7 @@ func EncodePoolAccount(entry AccountEntry, inflightStarts int, nowMs int64) memo
 					UsedPct:   PpmToPctRound(rm.UsedPpm),
 					ResetAtMs: cmp.Max(int64(1), rm.ResetAtMs),
 				})
-			case WinUnknown, WinAbsent:
+			case WinUnknown | WinAbsent:
 				let _ = mq
 			}
 		}
@@ -316,7 +316,7 @@ func execMemEnv(store memory.MemStore, op string, env memory.Envelope) memory.Ex
 		return PoolStoreRejected{Operation: op, Detail: sf.Reason}
 	case memory.InvalidInput as ii:
 		return PoolStoreRejected{Operation: op, Detail: ii.Reason}
-	case memory.InvalidTransition, memory.LeaseFenced, memory.NotFound, memory.CutoverDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.SubagentDomainErr, memory.ThreadDomainErr:
+	case memory.InvalidTransition | memory.LeaseFenced | memory.NotFound | memory.CutoverDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.SubagentDomainErr | memory.ThreadDomainErr:
 		return PoolStoreRejected{Operation: op, Detail: string(env.ID)}
 	}
 }
@@ -466,7 +466,7 @@ func execWALEnv(st sqlite.WALStore, op string, env memory.Envelope) memory.Execu
 		return PoolStoreRejected{Operation: op, Detail: sf.Reason}
 	case memory.InvalidInput as ii:
 		return PoolStoreRejected{Operation: op, Detail: ii.Reason}
-	case memory.InvalidTransition, memory.LeaseFenced, memory.NotFound, memory.CutoverDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.SubagentDomainErr, memory.ThreadDomainErr:
+	case memory.InvalidTransition | memory.LeaseFenced | memory.NotFound | memory.CutoverDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.SubagentDomainErr | memory.ThreadDomainErr:
 		return PoolStoreRejected{Operation: op, Detail: string(env.ID)}
 	}
 }
@@ -674,7 +674,7 @@ func CheckSqlitePoolPersistence() bool needs go.Foreign {
 	let pushEnd = nowMs + int64(300000)
 	let st = sqlite.NewWALStore()
 	let okSetup = RunWALPoolScenario(st, nowMs) catch {
-	case ErrRetryNotFuture, ErrHoldEmptyThread, ErrHoldEmptyKey, PoolStoreConflict, PoolStoreRejected:
+	case ErrRetryNotFuture | ErrHoldEmptyThread | ErrHoldEmptyKey | PoolStoreConflict | PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}
@@ -691,12 +691,12 @@ func CheckSqlitePoolPersistence() bool needs go.Foreign {
 	let pushActiveOk = decoded.Pushes.Len() == 1 && IsPushActiveAt(decoded.Pushes[0], nowMs+int64(1000))
 	let claimsOk = decoded.ResetClaims.Claims.Len() == 1
 	let rep = ReconcileDueHoldsInWAL(st, "wal", "scan-open", retryAt) catch {
-	case PoolStoreConflict, PoolStoreRejected:
+	case PoolStoreConflict | PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}
 	let rep2 = ReconcileDueHoldsInWAL(st, "wal", "scan-rescan", retryAt+int64(100)) catch {
-	case PoolStoreConflict, PoolStoreRejected:
+	case PoolStoreConflict | PoolStoreRejected:
 		closeWALStore(st)
 		return false
 	}

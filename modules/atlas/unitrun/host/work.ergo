@@ -21,7 +21,7 @@ func Ring(h Host) {
 	match h {
 	case OnHost as o:
 		o.Bell.Offer(1) catch {
-		case queue.Full, queue.Closed:
+		case queue.Full | queue.Closed:
 		}
 	case NoUnits:
 	}
@@ -51,7 +51,7 @@ func execute(store memory.Store, id string, atMs int64, cmd memory.Command) fail
 	let _ = store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "worker", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 	case memory.StoreFailed as f:
 		return unitrun.UnitFailed{Reason: f.Reason}
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return
 	}
 }
@@ -129,7 +129,7 @@ func AskPlan(store memory.Store, h Host, planPath string, session string) (strin
 	let (name, s) = state
 	match s {
 	case loop.PlanDone:
-	case loop.LoopHeld, loop.LoopWaiting, loop.LoopStopped:
+	case loop.LoopHeld | loop.LoopWaiting | loop.LoopStopped:
 		try openJob(store, "plan-"+name, session, "plan \(name)", o.Now())
 	}
 	state

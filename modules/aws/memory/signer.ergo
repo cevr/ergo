@@ -40,7 +40,7 @@ func textOf(r http.Request) string {
 	match r.Body {
 	case http.Buffered as b:
 		s + "\n\n" + b.Text
-	case http.BodyTooLarge, http.BodyReadFailed:
+	case http.BodyTooLarge | http.BodyReadFailed:
 		s
 	}
 }
@@ -54,22 +54,22 @@ func call(api s3.Api, n int, key string) {
 	let op = (n/8%4 + 4) % 4
 	if op == 0 {
 		let _ = api.HeadObject(s3.NewHeadObjectRequest("bk", key)) catch {
-		case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
+		case s3.NotFound | aws.Failed | aws.Malformed | http.RequestFailed:
 			return
 		}
 	} else if op == 1 {
 		let _ = api.GetObject(s3.NewGetObjectRequest("bk", key), func(part string) fails http.SinkFailed {}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
+		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed | s3.InvalidObjectState | s3.NoSuchKey:
 			return
 		}
 	} else if op == 2 {
 		let _ = api.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: "payload", Metadata: Map[string, string]{"Note": "n"}}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return
 		}
 	} else {
 		let _ = api.DeleteObject(s3.NewDeleteObjectRequest("bk", key)) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return
 		}
 	}

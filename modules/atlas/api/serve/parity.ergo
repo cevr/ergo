@@ -322,7 +322,7 @@ func verifyParityBothBackends() bool fails memory.StoreFailed | memory.InvalidIn
 // CheckMemorySqliteParity runs verifyParityBothBackends under go.Foreign.
 func CheckMemorySqliteParity(_ localServeChecks) bool needs go.Foreign {
 	verifyParityBothBackends() catch {
-	case memory.StoreFailed, memory.InvalidInput, memory.NotFound, api.HostCapacityFailed, api.McpAuthDenied:
+	case memory.StoreFailed | memory.InvalidInput | memory.NotFound | api.HostCapacityFailed | api.McpAuthDenied:
 		false
 	}
 }
@@ -519,7 +519,7 @@ func CheckSqliteSurfaces(_ localServeChecks) bool needs go.Foreign {
 		return false
 	}
 	let ok = runSurfaceFlow(sqlStore) catch {
-	case memory.StoreFailed, memory.InvalidInput, memory.NotFound, api.HostCapacityFailed, api.McpAuthDenied, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, http.Started:
+	case memory.StoreFailed | memory.InvalidInput | memory.NotFound | api.HostCapacityFailed | api.McpAuthDenied | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | http.Started:
 		false
 	}
 	sqlStore.Close() catch {
@@ -545,7 +545,7 @@ law BindPolicyEnforcesLoopbackAndTailnet() {
 // MemorySurfacesAndHttpMcpWork verifies direct, RPC, CLI, MCP, and scoped HTTP /mcp end-to-end on MemStore.
 law MemorySurfacesAndHttpMcpWork() {
 	runSurfaceFlow(memory.New()) catch {
-	case memory.StoreFailed, memory.InvalidInput, memory.NotFound, api.HostCapacityFailed, api.McpAuthDenied, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, http.Started:
+	case memory.StoreFailed | memory.InvalidInput | memory.NotFound | api.HostCapacityFailed | api.McpAuthDenied | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | http.Started:
 		false
 	}
 }

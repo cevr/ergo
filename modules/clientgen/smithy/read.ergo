@@ -78,7 +78,7 @@ func shapeOf(id string, v json.Value) Shape fails NotSmithy {
 	match kind {
 	case Unsupported:
 		return Shape{Id: id, Kind: kind, Traits: []Trait{}, Keys: []Unread{}}
-	case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Service, Resource:
+	case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Operation | Service | Resource:
 	}
 	let mut traits = []Trait{}
 	let mut keys = []Unread{}
@@ -289,7 +289,7 @@ func targetsAt(o json.Object, key string, path string) []string fails NotSmithy 
 			for i, x in a.Items {
 				out = out.Append(try targetOf(x, path+"/"+key+"/\(i)"))
 			}
-		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		case json.Null | json.Boolean | json.Num | json.Str | json.Object:
 			return NotSmithy{Path: path + "/" + key, Reason: "not a list of targets"}
 		}
 	case option.None:
@@ -319,7 +319,7 @@ func object(v json.Value, path string) json.Object fails NotSmithy {
 	match v {
 	case json.Object as o:
 		o
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 		NotSmithy{Path: path, Reason: "not an object"}
 	}
 }
@@ -328,7 +328,7 @@ func str(v json.Value, path string) string fails NotSmithy {
 	match v {
 	case json.Str as s:
 		s.Value
-	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+	case json.Null | json.Boolean | json.Num | json.Array | json.Object:
 		NotSmithy{Path: path, Reason: "not a string"}
 	}
 }
@@ -361,7 +361,7 @@ law EveryTraitReadOrRefused(picks []int, shapes int) {
 	}
 	text = text + "}}"
 	let m = Read(text) catch {
-	case json.Malformed, NotSmithy:
+	case json.Malformed | NotSmithy:
 		return false
 	}
 	let mut got = [][]string{}
@@ -402,7 +402,7 @@ func sortedIds(ts []Trait) []string {
 law WriteReadRoundTrips(kinds []int, refs []int) {
 	let m = drawnModel(kinds, refs, true)
 	let back = Read(Write(m)) catch {
-	case json.Malformed, NotSmithy:
+	case json.Malformed | NotSmithy:
 		return false
 	}
 	back == m

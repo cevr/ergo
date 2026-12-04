@@ -128,7 +128,7 @@ func OpenWatchedDesk(store memory.Store, nowMs int64, w Watcher) Desk fails memo
 			if !s.Ended {
 				held[s.StartID] = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4), Record: s, Seq: seq}
 			}
-		case memory.NoticeRecord, memory.SteerRecord, memory.DeskClockRecord:
+		case memory.NoticeRecord | memory.SteerRecord | memory.DeskClockRecord:
 		}
 	}
 	let d = deskOf(option.Some[memory.Store]{store}, holds, held, seq, w)
@@ -183,7 +183,7 @@ func record(d Desk, entries []memory.RefusalEntry, atMs int64) bool {
 	case option.Some[memory.Store] as st:
 		for _, e in entries {
 			let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(entryID(e)), Actor: "refusal", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
-			case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+			case memory.StoreFailed | memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 				return false
 			}
 		}
@@ -281,9 +281,9 @@ func tellOutcome(d Desk, r Refusal, outcome AnswerOutcome) bool {
 
 func phaseAfter(s Steer) StartPhase {
 	match s {
-	case SteerCancel, SteerNotThat:
+	case SteerCancel | SteerNotThat:
 		StartCancelled
-	case SteerModel, HoldReleased:
+	case SteerModel | HoldReleased:
 		StartResumed
 	}
 }
@@ -292,7 +292,7 @@ func admits(p StartPhase, s Steer) bool {
 	match s {
 	case HoldReleased:
 		MayResume(p)
-	case SteerCancel, SteerModel, SteerNotThat:
+	case SteerCancel | SteerModel | SteerNotThat:
 		AcceptsSteer(p)
 	}
 }
@@ -586,7 +586,7 @@ law TheLedgerHoldsWhatAnswerPlaced(seed int) {
 			if !s.Ended {
 				open = open + 1
 			}
-		case memory.NoticeRecord, memory.SteerRecord, memory.DeskClockRecord:
+		case memory.NoticeRecord | memory.SteerRecord | memory.DeskClockRecord:
 		}
 	}
 	live == HoldLines(HoldsOf(d), now).Len() && open == HeldIDs(d).Len()

@@ -1125,7 +1125,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: TrustUpdated{TrustSet{Subject: c.Subject, TakesFrom: c.TakesFrom}}}}
 
-	case CreateTask, CreatePlan, ClaimTask, RenewTask, ReleaseTask, CompleteTask, FailTask, BlockTask, UnblockTask, ReopenTask, AssignTask, UpdateTaskNeeds, CancelTask, ExpireTask:
+	case CreateTask | CreatePlan | ClaimTask | RenewTask | ReleaseTask | CompleteTask | FailTask | BlockTask | UnblockTask | ReopenTask | AssignTask | UpdateTaskNeeds | CancelTask | ExpireTask:
 		try decideTask(s, cmd, now)
 	}
 }
@@ -1151,16 +1151,16 @@ law MessageRecordsItsOrigin(agent bool, host string, session string, from string
 	let want Origin = if agent { origin } else { NoOrigin }
 	let s0 = InitialState([]Principal{SampleAdmin()}, 0)
 	let seed = Decide(s0, PostMessage{Caller: SampleAdminCaller(), Board: DefaultBoard, Channel: "dev", Text: "root", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 1) catch {
-	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+	case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 		return false
 	}
 	let s = Fold(s0, Stamp(s0, seed))
 	let mut written = 0
 	for cmd in originLawCommands(caller, from, text) {
 		let evts = Decide(s, cmd, 10) catch {
-		case SecretDetected, TooLarge:
+		case SecretDetected | TooLarge:
 			continue
-		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+		case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 			return false
 		}
 		for e in evts {
@@ -1412,7 +1412,7 @@ func Apply(s State, e Event) State {
 		st
 	case TrustUpdated as p:
 		State{..next, Trusts: next.Trusts.Put(p.Trust.Subject, p.Trust)}
-	case TaskCreated, TaskReadied, TaskClaimedEvent, TaskRenewed, TaskReleased, TaskExpired, TaskCompletedEvent, TaskFailedEvent, TaskBlockedEvent, TaskUnblocked, TaskReopened, TaskAssignedEvent, TaskNeedsChanged, TaskCanceledEvent:
+	case TaskCreated | TaskReadied | TaskClaimedEvent | TaskRenewed | TaskReleased | TaskExpired | TaskCompletedEvent | TaskFailedEvent | TaskBlockedEvent | TaskUnblocked | TaskReopened | TaskAssignedEvent | TaskNeedsChanged | TaskCanceledEvent:
 		applyTask(next, e)
 	}
 }

@@ -95,9 +95,9 @@ law DriverNameRoundTrips(d DriverKind) {
 // PathOfDriver returns whether a driver runs via Meta or Direct.
 func PathOfDriver(d DriverKind) ExecutionPath {
 	match d {
-	case ClaudeMeta, CodexMeta, AntigravityMeta, GenericAcpMeta, PaneFallbackMeta:
+	case ClaudeMeta | CodexMeta | AntigravityMeta | GenericAcpMeta | PaneFallbackMeta:
 		MetaPath
-	case CodexDirect, OpenCodeConsoleDirect, OpenCodeGoDirect, AnthropicDirect, AntigravityDirect:
+	case CodexDirect | OpenCodeConsoleDirect | OpenCodeGoDirect | AnthropicDirect | AntigravityDirect:
 		DirectPath
 	}
 }
@@ -107,7 +107,7 @@ func IsAntigravityDirect(d DriverKind) bool {
 	match d {
 	case AntigravityDirect:
 		true
-	case ClaudeMeta, CodexMeta, AntigravityMeta, GenericAcpMeta, PaneFallbackMeta, CodexDirect, OpenCodeConsoleDirect, OpenCodeGoDirect, AnthropicDirect:
+	case ClaudeMeta | CodexMeta | AntigravityMeta | GenericAcpMeta | PaneFallbackMeta | CodexDirect | OpenCodeConsoleDirect | OpenCodeGoDirect | AnthropicDirect:
 		false
 	}
 }
@@ -291,7 +291,7 @@ func CapabilitiesFor(driver DriverKind, agyDirectSupported bool) Capabilities {
 		}
 	case PaneFallbackMeta:
 		b
-	case CodexDirect, OpenCodeConsoleDirect, OpenCodeGoDirect, AnthropicDirect:
+	case CodexDirect | OpenCodeConsoleDirect | OpenCodeGoDirect | AnthropicDirect:
 		Capabilities{
 			..b,
 			Steer:                      true,
@@ -381,7 +381,7 @@ func RequireWriteApproval(mode PermissionMode, approved bool) bool fails Adapter
 	match mode {
 	case ModeYolo:
 		true
-	case ModeAsk, ModeSupervised, ModeAutoEdit:
+	case ModeAsk | ModeSupervised | ModeAutoEdit:
 		if !approved {
 			return WriteApprovalRequired
 		}
@@ -413,7 +413,7 @@ type Adapter {
 		let res = CheckSteer(turnActive, pendingPerm) catch {
 		case CapabilityUnsupported:
 			return !caps.Steer || !turnActive || pendingPerm
-		case DirectDriverDisabled, WriteApprovalRequired:
+		case DirectDriverDisabled | WriteApprovalRequired:
 			return false
 		}
 		res && caps.Steer && turnActive && !pendingPerm
@@ -427,7 +427,7 @@ type Adapter {
 			if caps.SupportsAutoEdit { got == ModeAutoEdit } else { got == ModeSupervised }
 		case ModeYolo:
 			if caps.SupportsYolo { got == ModeYolo } else { got == ModeSupervised }
-		case ModeAsk, ModeSupervised:
+		case ModeAsk | ModeSupervised:
 			got == requested
 		}
 	},
@@ -438,7 +438,7 @@ type Adapter {
 		let started = CanStart() catch {
 		case DirectDriverDisabled:
 			return !caps.OfficiallySupported
-		case CapabilityUnsupported, WriteApprovalRequired:
+		case CapabilityUnsupported | WriteApprovalRequired:
 			return false
 		}
 		if IsAntigravityDirect(d) && !caps.OfficiallySupported {
@@ -456,7 +456,7 @@ law DirectAntigravityDefaultDisabled() {
 	case DirectDriverDisabled:
 		disabled = true
 		false
-	case CapabilityUnsupported, WriteApprovalRequired:
+	case CapabilityUnsupported | WriteApprovalRequired:
 		false
 	}
 	disabled && !caps.OfficiallySupported && !caps.Steer && !caps.Fork
@@ -467,9 +467,9 @@ law ResolveModeNeverEmulatesYolo(requested PermissionMode) {
 	let agyCaps = CapabilitiesFor(AntigravityMeta, false)
 	let got = ResolvePermissionMode(agyCaps, requested)
 	match requested {
-	case ModeYolo, ModeAutoEdit:
+	case ModeYolo | ModeAutoEdit:
 		got == ModeSupervised
-	case ModeAsk, ModeSupervised:
+	case ModeAsk | ModeSupervised:
 		got == requested
 	}
 }
@@ -479,7 +479,7 @@ law WriteApprovalGateEnforced(mode PermissionMode, approved bool) {
 	let ok = RequireWriteApproval(mode, approved) catch {
 	case WriteApprovalRequired:
 		return !approved && mode != ModeYolo
-	case CapabilityUnsupported, DirectDriverDisabled:
+	case CapabilityUnsupported | DirectDriverDisabled:
 		return false
 	}
 	ok && (approved || mode == ModeYolo)
@@ -493,7 +493,7 @@ law ForkRefusesUnsupportedDrivers(fromTurn bool) {
 	case CapabilityUnsupported:
 		refused = true
 		false
-	case DirectDriverDisabled, WriteApprovalRequired:
+	case DirectDriverDisabled | WriteApprovalRequired:
 		false
 	}
 	refused

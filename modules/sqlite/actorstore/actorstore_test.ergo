@@ -49,7 +49,7 @@ func cleanupTempFiles(dir string) needs go.Foreign {
 
 func closeDBQuiet(db sqlite.DB) needs go.Foreign {
 	db.Close() catch {
-	case sql.Closed, sql.Other:
+	case sql.Closed | sql.Other:
 	}
 }
 
@@ -89,20 +89,20 @@ func runCrashableCounter(db sqlite.DB, actorID string, initial int, policy super
 
 func runAtomicCommitAndRollback() bool needs go.Foreign {
 	let db = sqlite.OpenMemory() catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	scope.OnExit() { closeDBQuiet(db) }
 	InitSchema(db) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	let lease = AcquireLease(db, "a1") catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	SaveTransition(db, lease, "s1".Bytes(), actor.NoAnchor(), [][]byte{"w1".Bytes(), "w2".Bytes()}) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease:
 		return false
 	}
 	let mut faultRolledBack = false
@@ -118,26 +118,26 @@ func runAtomicCommitAndRollback() bool needs go.Foreign {
 		return false
 	}
 	let snap = RecoverState(db, "a1") catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	let wakes = PendingOutbox(db, "a1") catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	let ep = CurrentLeaseEpoch(db, "a1") catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	if wakes.Len() != 2 || ep != (option.Some[int64]{Value: 1}) {
 		return false
 	}
 	AckOutbox(db, wakes[0].Seq) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	let wakesAfterAck = PendingOutbox(db, "a1") catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return false
 	}
 	match snap {
@@ -152,20 +152,20 @@ func runFencedLeaseRejectsStaleWriter() bool needs go.Foreign {
 	let clk = time.NewManual(0)
 	with context { time.Scheduler: clk, time.Clock: clk } {
 		let db = sqlite.OpenMemory() catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		scope.OnExit() { closeDBQuiet(db) }
 		InitSchema(db) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		let l1 = AcquireLease(db, "fence-1") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		let l2 = AcquireLease(db, "fence-1") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		if l1.Epoch != 1 || l2.Epoch != 2 {
@@ -175,18 +175,18 @@ func runFencedLeaseRejectsStaleWriter() bool needs go.Foreign {
 		SaveTransition(db, l1, "stale".Bytes(), actor.NoAnchor(), [][]byte{"stale-wake".Bytes()}) catch {
 		case actor.StaleLease as sl:
 			staleRejected = sl.Expected == 1 && sl.Observed == 2
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		if !staleRejected {
 			return false
 		}
 		let emptySnap = RecoverState(db, "fence-1") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		let emptyOutbox = PendingOutbox(db, "fence-1") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		if emptySnap != option.None || emptyOutbox.Len() != 0 {
@@ -222,7 +222,7 @@ func runFencedLeaseRejectsStaleWriter() bool needs go.Foreign {
 			return false
 		}
 		let newer = AcquireLease(db, "zombie") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		if newer.Epoch != 2 {
@@ -234,7 +234,7 @@ func runFencedLeaseRejectsStaleWriter() bool needs go.Foreign {
 		}
 		let ex = actor.PeerExit(actor.FromActor(a))
 		let wakes = PendingOutbox(db, "zombie") catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		let isAb = match ex {
@@ -251,7 +251,7 @@ func runCrashPreservesMonotonicDeadline() bool needs go.Foreign {
 	let clk = time.NewManual(1000000000000000)
 	with context { time.Scheduler: clk, time.Clock: clk } {
 		let db = sqlite.OpenMemory() catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		scope.OnExit() { closeDBQuiet(db) }
@@ -261,7 +261,7 @@ func runCrashPreservesMonotonicDeadline() bool needs go.Foreign {
 			Backoff:   schedule.Spaced(2s),
 		}
 		let a = runCrashableCounter(db, "timer-crash", 0, policy, func(o int) { let _ = o }) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease, decodeErr:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease | decodeErr:
 			return false
 		}
 		scope.OnExit() { a.Stop() }
@@ -302,11 +302,11 @@ func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 			Backoff:   schedule.Spaced(0s),
 		}
 		let db1 = sqlite.Open(path) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		let a1 = runCrashableCounter(db1, "upgrade-live", 0, policy, func(o int) { let _ = o }) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease, decodeErr:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease | decodeErr:
 			closeDBQuiet(db1)
 			return false
 		}
@@ -316,7 +316,7 @@ func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 			return false
 		}
 		let aExp1 = runCrashableCounter(db1, "upgrade-due", 0, policy, func(o int) { let _ = o }) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease, decodeErr:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease | decodeErr:
 			closeDBQuiet(db1)
 			return false
 		}
@@ -331,12 +331,12 @@ func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 
 		clk.Advance(6s)
 		let db2 = sqlite.Open(path) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return false
 		}
 		scope.OnExit() { closeDBQuiet(db2) }
 		let a2 = runCrashableCounter(db2, "upgrade-live", 0, policy, func(o int) { let _ = o }) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease, decodeErr:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease | decodeErr:
 			return false
 		}
 		scope.OnExit() { a2.Stop() }
@@ -350,7 +350,7 @@ func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 		}
 		clk.Advance(15s)
 		let aExp2 = runCrashableCounter(db2, "upgrade-due", 0, policy, func(o int) { let _ = o }) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other, actor.StaleLease, decodeErr:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other | actor.StaleLease | decodeErr:
 			return false
 		}
 		scope.OnExit() { aExp2.Stop() }

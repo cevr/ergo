@@ -35,11 +35,11 @@ func RequestOf(i int, k int) Request {
 	let name = Names[((k/8)%3+3)%3]
 	let small = ((k/24)%3 + 3) % 3
 	match ((k % 8) + 8) % 8 {
-	case 0, 1:
+	case 0 | 1:
 		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: "c\(i)", Run: name, Stages: ((k/24)%11+11)%11 - 1}}
 	case 2:
 		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: "c\(i)", Run: name, Why: "stop"}}
-	case 3, 4:
+	case 3 | 4:
 		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: "c\(i)", Run: name, Stage: small}}
 	case 5:
 		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: "c0", Run: name, Stages: 2}}
@@ -122,18 +122,18 @@ func asked[D, F](h mut ui.TestHost[screen.Screen, screen.Signal, D, F], r Reques
 		typing("", x.Id, "", "").Append(ui.TapOn{Label: "show"})
 	}
 	ui.Play(h, acts.Append(ui.SettleAll)) catch {
-	case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
+	case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 		return "the screen failed"
 	}
 	let sh = screen.ShownOf(ui.StateOf(h))
 	match r {
-	case pipelineapi.SubmitRequest, pipelineapi.CancelRequest, pipelineapi.RetryRequest:
+	case pipelineapi.SubmitRequest | pipelineapi.CancelRequest | pipelineapi.RetryRequest:
 		replyText(sh.Notice)
 	case pipelineapi.BoardRequest:
 		match sh.Board {
 		case ui.Ready[screen.Lines] as b:
 			rpc.Encode(viewOf(b.Value))
-		case ui.Loading, ui.Failed[pipeline.Unavailable]:
+		case ui.Loading | ui.Failed[pipeline.Unavailable]:
 			"no board"
 		}
 	case pipelineapi.RunOfRequest:
@@ -216,11 +216,11 @@ func answers(s Surface, rs []Request, failing int) []string fails domain.Conflic
 law SurfacesAgree(acts []int, failing int) {
 	let rs = requests(acts)
 	let byModel = answers(ThroughModel, rs, failing) catch {
-	case domain.Conflict, domain.Reused, domain.Unkept:
+	case domain.Conflict | domain.Reused | domain.Unkept:
 		return false
 	}
 	let byScreen = answers(ThroughScreen, rs, failing) catch {
-	case domain.Conflict, domain.Reused, domain.Unkept:
+	case domain.Conflict | domain.Reused | domain.Unkept:
 		return false
 	}
 	byScreen == byModel
@@ -254,7 +254,7 @@ func carried[F](w api.Transport[Request, pipelineapi.Outcome, F], r Request) pip
 law TransportsTakeEachCommandOnce(c pipeline.SubmitRun, t Transport) {
 	with context { time.Scheduler: time.NewManual(0), pipeline.Runner: runners.NewFlaky() } {
 		let m = pipeline.Open(memory.New[pipeline.Entry]()) catch {
-		case domain.Conflict, domain.Reused, domain.Unkept:
+		case domain.Conflict | domain.Reused | domain.Unkept:
 			return false
 		}
 		with context { pipeline.Pipeline: m } {

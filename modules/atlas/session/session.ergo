@@ -155,9 +155,9 @@ func NewSession(id handle.SessionID, threadID handle.ThreadID, driver adapter.Dr
 // IsSessionLive reports whether the session currently holds an active attached or in-turn process.
 func IsSessionLive(s SessionRecord) bool {
 	match s.Phase {
-	case SessionStarting, SessionAttached, SessionInTurn:
+	case SessionStarting | SessionAttached | SessionInTurn:
 		true
-	case SessionFresh, SessionReleased, SessionFailed:
+	case SessionFresh | SessionReleased | SessionFailed:
 		false
 	}
 }
@@ -185,7 +185,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 				Gen:           s.Gen + 1,
 				LiveProcCount: 1,
 			}
-		case SessionStarting, SessionAttached, SessionInTurn, SessionReleased, SessionFailed:
+		case SessionStarting | SessionAttached | SessionInTurn | SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "start_session"}
 		}
 
@@ -209,7 +209,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 				Phase: SessionAttached,
 				Token: tok,
 			}
-		case SessionFresh, SessionAttached, SessionInTurn, SessionReleased, SessionFailed:
+		case SessionFresh | SessionAttached | SessionInTurn | SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "attach_session"}
 		}
 
@@ -235,7 +235,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 				ActiveTurn: option.Some[turn.TurnID]{Value: bt.TurnID},
 				Token:      nextTok,
 			}
-		case SessionFresh, SessionStarting, SessionInTurn, SessionReleased, SessionFailed:
+		case SessionFresh | SessionStarting | SessionInTurn | SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "begin_turn"}
 		}
 
@@ -247,7 +247,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 				Phase:      SessionAttached,
 				ActiveTurn: option.None,
 			}
-		case SessionFresh, SessionStarting, SessionAttached, SessionReleased, SessionFailed:
+		case SessionFresh | SessionStarting | SessionAttached | SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "end_turn"}
 		}
 
@@ -271,7 +271,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 
 	case ActReleaseSession:
 		match s.Phase {
-		case SessionStarting, SessionAttached, SessionInTurn:
+		case SessionStarting | SessionAttached | SessionInTurn:
 			SessionRecord{
 				..s,
 				Phase:         SessionReleased,
@@ -283,13 +283,13 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 					Expired: true,
 				},
 			}
-		case SessionFresh, SessionReleased, SessionFailed:
+		case SessionFresh | SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "release_session"}
 		}
 
 	case ActFailSession:
 		match s.Phase {
-		case SessionFresh, SessionStarting, SessionAttached, SessionInTurn:
+		case SessionFresh | SessionStarting | SessionAttached | SessionInTurn:
 			SessionRecord{
 				..s,
 				Phase:         SessionFailed,
@@ -301,7 +301,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 					Expired: true,
 				},
 			}
-		case SessionReleased, SessionFailed:
+		case SessionReleased | SessionFailed:
 			InvalidSessionTransition{ID: s.ID, Phase: s.Phase, Action: "fail_session"}
 		}
 
@@ -316,9 +316,9 @@ func oneProcess(s SessionRecord) bool {
 
 func noOrphan(s SessionRecord) bool {
 	match s.Phase {
-	case SessionFresh, SessionReleased, SessionFailed:
+	case SessionFresh | SessionReleased | SessionFailed:
 		s.LiveProcCount == 0
-	case SessionStarting, SessionAttached, SessionInTurn:
+	case SessionStarting | SessionAttached | SessionInTurn:
 		true
 	}
 }
@@ -332,9 +332,9 @@ func processOnlyWhileAttached(s SessionRecord) bool {
 
 func tokenDiesWithSession(s SessionRecord) bool {
 	match s.Phase {
-	case SessionReleased, SessionFailed:
+	case SessionReleased | SessionFailed:
 		!s.Token.Live && s.Token.Expired
-	case SessionFresh, SessionStarting, SessionAttached, SessionInTurn:
+	case SessionFresh | SessionStarting | SessionAttached | SessionInTurn:
 		true
 	}
 }
@@ -350,7 +350,7 @@ func onlyATurnRevives(s SessionRecord) bool {
 law NewSessionValidatesDriverGate(d adapter.DriverKind, agy bool) {
 	let caps = adapter.CapabilitiesFor(d, agy)
 	let s = NewSession(handle.SessionID("s-law"), handle.ThreadID("t-law"), d, caps) catch {
-	case InvalidSessionTransition, SessionDriverBlocked, McpAuthDenied:
+	case InvalidSessionTransition | SessionDriverBlocked | McpAuthDenied:
 		return adapter.IsAntigravityDirect(d) && !agy
 	}
 	oneProcess(s) && noOrphan(s) && s.Token.Gen == 0
@@ -379,7 +379,7 @@ type SessionAct = ActSessStart | ActSessAttach | ActSessBeginTurn | ActSessEndTu
 func firstSessionRecord() SessionRecord {
 	let caps = adapter.CapabilitiesFor(adapter.CodexDirect, false)
 	NewSession(handle.SessionID("s-1"), handle.ThreadID("th-1"), adapter.CodexDirect, caps) catch {
-	case InvalidSessionTransition, SessionDriverBlocked, McpAuthDenied:
+	case InvalidSessionTransition | SessionDriverBlocked | McpAuthDenied:
 		SessionRecord{
 			ID:                   handle.SessionID("s-fallback"),
 			ThreadID:             handle.ThreadID("th-1"),
@@ -433,14 +433,14 @@ func stepSessionRecord(s SessionRecord, a SessionAct) machines.Decision[SessionR
 					RejectedCallCount: s.RejectedCallCount + 1,
 				},
 			}
-		case InvalidSessionTransition, SessionDriverBlocked:
+		case InvalidSessionTransition | SessionDriverBlocked:
 			return machines.Ignore
 		}
 	}
 	let extendedByMcp = match act {
 	case ActAuthenticateMcp:
 		next.Token.LastTouchedMs != beforeTouch
-	case ActStartSession, ActAttachSession, ActBeginTurn, ActEndTurn, ActReleaseSession, ActFailSession, ActReviveExpiredAttempt:
+	case ActStartSession | ActAttachSession | ActBeginTurn | ActEndTurn | ActReleaseSession | ActFailSession | ActReviveExpiredAttempt:
 		false
 	}
 	machines.Enter[SessionRecord]{
@@ -491,7 +491,7 @@ test SessionTokenNeverExtendedByMcpCallsAndExpiresAt24h {
 	case McpAuthDenied:
 		expiredDenied = true
 		s3
-	case InvalidSessionTransition, SessionDriverBlocked:
+	case InvalidSessionTransition | SessionDriverBlocked:
 		s3
 	}
 	assert expiredDenied
