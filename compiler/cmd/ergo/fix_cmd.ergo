@@ -713,16 +713,73 @@ func executeQualifiedFix(store driver.PkgStore, workDir string, opts FixOptions,
 }
 
 func runQualifiedModePass(opts FixOptions, pkgPath string, inputs []fix.PackageSource) fix.QualifiedPackageResult fails fix.OverlapError | fix.OutOfBoundsError {
+	let stdPrefix = "github.com/cevr/ergo/std/"
+	let currentStdPkg = if strings.HasPrefix(pkgPath, stdPrefix) {
+		strings.TrimPrefix(pkgPath, stdPrefix)
+	} else {
+		""
+	}
 	if opts.GlobalFuncs {
-		return try fix.GlobalFuncsPackage(pkgPath, inputs, "")
+		return try fix.GlobalFuncsPackage(pkgPath, inputs, currentStdPkg)
 	}
 	if opts.StdTypes {
-		return try fix.StdTypesPackage(pkgPath, inputs, "")
+		return try fix.StdTypesPackage(pkgPath, inputs, currentStdPkg)
 	}
 	if opts.Machines {
-		return try fix.MachineTypesPackage(pkgPath, inputs, "")
+		return try fix.MachineTypesPackage(pkgPath, inputs, currentStdPkg)
 	}
-	try fix.OptionTypesPackage(pkgPath, inputs, "")
+	try fix.OptionTypesPackage(pkgPath, inputs, currentStdPkg)
+}
+
+// RunQualifiedModePassRespectsStdPkg: inside std/<p>, bare names whose home is <p> stay unqualified without importing <p>; outside std, they are qualified and <p> is imported.
+law RunQualifiedModePassRespectsStdPkg(seed int) {
+	let m = ((seed % 4) + 4) % 4
+	let flag = match m {
+	case 0:
+		"--global-funcs"
+	case 1:
+		"--std-types"
+	case 2:
+		"--machines"
+	case _:
+		"--option"
+	}
+	let stdPkg = match m {
+	case 0:
+		"scope"
+	case 1:
+		"io"
+	case 2:
+		"machines"
+	case _:
+		"option"
+	}
+	let src = match m {
+	case 0:
+		"func Use(x int) int {\n\tInForce(x)\n}\n"
+	case 1:
+		"func Use(c Console) {\n\tlet _ = c\n}\n"
+	case 2:
+		"func Use() Decision {\n\tDone\n}\n"
+	case _:
+		"func Use(x Option[int]) Option[int] {\n\tNone\n}\n"
+	}
+	let imp = "import " + stdPkg
+	let qual = match m {
+	case 0:
+		"scope.InForce"
+	case 1:
+		"io.Console"
+	case 2:
+		"machines.Decision"
+	case _:
+		"option.Option"
+	}
+	let opts = ParseFixOptions([]string{flag}) catch { case FlagError: return false }
+	let inputs = []fix.PackageSource{fix.PackageSource{Path: "p.ergo", Src: src}}
+	let stdRes = runQualifiedModePass(opts, "github.com/cevr/ergo/std/"+stdPkg, inputs) catch { case fix.OverlapError | fix.OutOfBoundsError: return false }
+	let userRes = runQualifiedModePass(opts, "github.com/user/app", inputs) catch { case fix.OverlapError | fix.OutOfBoundsError: return false }
+	stdRes.Rewrites.Len() == 0 && stdRes.Files.Len() == 1 && stdRes.Files[0].Src == src && !strings.Contains(stdRes.Files[0].Src, imp) && userRes.Rewrites.Len() > 0 && userRes.Files.Len() == 1 && strings.Contains(userRes.Files[0].Src, imp) && strings.Contains(userRes.Files[0].Src, qual)
 }
 
 func readFixFile(path string) string fails fixExecError needs fs.Files {
