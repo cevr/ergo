@@ -422,9 +422,12 @@ case examples/native-hello/cmd/native-hello
 case examples/native-hello/hello
 case examples/native-hot/cmd/native-hot
 case examples/native-hot/hot
+case examples/native-rtlink/cmd/native-rtlink
+case examples/native-rtlink/tally
 case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
 case examples/orchestrate/server
+case examples/orchestrate/surface
 case examples/pager/cmd/pager
 case examples/pager/screen
 case examples/pairing/cmd/pairing
@@ -982,6 +985,9 @@ case internal/selfhostcheck/testdata/agree/bare-machine-neg/use
 case internal/selfhostcheck/testdata/agree/bare-machine/counter
 case internal/selfhostcheck/testdata/agree/bare-row-generics
 case internal/selfhostcheck/testdata/agree/block-row
+case internal/selfhostcheck/testdata/agree/capital-binder-neg
+case internal/selfhostcheck/testdata/agree/case-bar
+case internal/selfhostcheck/testdata/agree/case-bar-neg/use
 case internal/selfhostcheck/testdata/agree/claim-laws/box
 case internal/selfhostcheck/testdata/agree/claim-laws/refused
 case internal/selfhostcheck/testdata/agree/claim-laws/role
@@ -1000,6 +1006,7 @@ case internal/selfhostcheck/testdata/agree/compact-catch-neg/use
 case internal/selfhostcheck/testdata/agree/context-builds-neg/use
 case internal/selfhostcheck/testdata/agree/context-fails-import
 case internal/selfhostcheck/testdata/agree/context-needs-neg/use
+case internal/selfhostcheck/testdata/agree/entry-needs-neg
 case internal/selfhostcheck/testdata/agree/func-claim/client
 case internal/selfhostcheck/testdata/agree/func-claim/crossing
 case internal/selfhostcheck/testdata/agree/func-claim/disjoint-bounds
@@ -1024,6 +1031,8 @@ case internal/selfhostcheck/testdata/agree/imported-resource/res
 case internal/selfhostcheck/testdata/agree/keyed-literal
 case internal/selfhostcheck/testdata/agree/keyed-literal-neg/use
 case internal/selfhostcheck/testdata/agree/len-method
+case internal/selfhostcheck/testdata/agree/let-bar
+case internal/selfhostcheck/testdata/agree/let-bar-neg/use
 case internal/selfhostcheck/testdata/agree/lit-infallible
 case internal/selfhostcheck/testdata/agree/literal-row
 case internal/selfhostcheck/testdata/agree/literal-widen
@@ -1043,6 +1052,7 @@ case internal/selfhostcheck/testdata/agree/self-include
 case internal/selfhostcheck/testdata/agree/self_type
 case internal/selfhostcheck/testdata/agree/std-roles
 case internal/selfhostcheck/testdata/agree/task-held
+case internal/selfhostcheck/testdata/agree/test-only-neg/use
 case internal/selfhostcheck/testdata/agree/try-once
 case internal/selfhostcheck/testdata/agree/type-qualifier
 case internal/selfhostcheck/testdata/bind
@@ -1191,138 +1201,6 @@ case internal/stage0/check/testdata/v1/Esub5-context-charge.neg.ergo
 case internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo
 case internal/stage0/check/testdata/v1/L8-C1-lends.neg.ergo
 case internal/stage0/check/testdata/v1/L8-captures.neg.ergo
-case std
-case std/actor
-case std/api
-case std/archive
-case std/arena
-case std/atomic
-case std/base64
-case std/bench
-case std/bits
-case std/build
-case std/cache
-case std/civil
-case std/cmp
-case std/code
-case std/codec
-case std/codegraph
-case std/collections
-case std/color
-case std/config
-case std/content
-case std/core
-case std/crc32
-case std/cron
-case std/csv
-case std/decimal
-case std/dense
-case std/embed
-case std/exec
-case std/explore
-case std/filepath
-case std/flag
-case std/fs
-case std/fs/mapped
-case std/fstest
-case std/gen
-case std/glob
-case std/graph
-case std/hex
-case std/hmac
-case std/html
-case std/http
-case std/io
-case std/jobs
-case std/jobs/file
-case std/jobs/memory
-case std/journal
-case std/journal/file
-case std/journal/memory
-case std/json
-case std/jsonschema
-case std/kv
-case std/kv/file
-case std/kv/memory
-case std/lint
-case std/llm
-case std/llm/memory
-case std/llm/recorded
-case std/log
-case std/lsp
-case std/machines
-case std/maps
-case std/markdown
-case std/math
-case std/mcp
-case std/mcp/httpmcp
-case std/mcp/memory
-case std/mcp/stdio
-case std/metric
-case std/net
-case std/nettest
-case std/option
-case std/os
-case std/os/host
-case std/pace
-case std/process
-case std/profile
-case std/profile/memory
-case std/prompt
-case std/proof
-case std/proof/file
-case std/proof/memory
-case std/pubsub
-case std/queue
-case std/rand
-case std/ratelimit
-case std/ratelimit/memory
-case std/regex
-case std/rpc
-case std/schedule
-case std/scope
-case std/semver
-case std/session
-case std/session/file
-case std/session/memory
-case std/set
-case std/sha1
-case std/sha1dc
-case std/sha256
-case std/sha512
-case std/signal
-case std/slices
-case std/sql
-case std/sqltest
-case std/strconv
-case std/stream
-case std/strings
-case std/sync
-case std/task
-case std/tasks
-case std/temporal
-case std/term
-case std/testing
-case std/text
-case std/time
-case std/timeout
-case std/toml
-case std/totp
-case std/trace
-case std/tz
-case std/tz/host
-case std/tz/iana
-case std/ui
-case std/ui/layout
-case std/url
-case std/utf8
-case std/uuid
-case std/workflow
-case std/workflow/file
-case std/workflow/memory
-case std/xml
-case std/yaml
-case std/zlib
 case literal seed 1
 case literal seed 10
 case literal seed 100
@@ -2024,6 +1902,7 @@ case program examples/model-paths/durable/...
 case program examples/model-paths/probe/...
 case program examples/native-hello/...
 case program examples/native-hot/...
+case program examples/native-rtlink/...
 case program examples/objstore/...
 case program examples/orchestrate/...
 case program examples/pager/...
@@ -2130,6 +2009,141 @@ case program modules/sqlite/...
 case program modules/tn1/...
 case program modules/web/...
 case program modules/work/...
+case std
+case std/actor
+case std/api
+case std/archive
+case std/arena
+case std/atomic
+case std/base64
+case std/bench
+case std/bits
+case std/build
+case std/cache
+case std/civil
+case std/cmp
+case std/code
+case std/codec
+case std/codegraph
+case std/collections
+case std/color
+case std/config
+case std/content
+case std/core
+case std/crc32
+case std/cron
+case std/csv
+case std/decimal
+case std/dense
+case std/embed
+case std/exec
+case std/explore
+case std/filepath
+case std/flag
+case std/fs
+case std/fs/mapped
+case std/fstest
+case std/gen
+case std/glob
+case std/graph
+case std/hex
+case std/hmac
+case std/html
+case std/http
+case std/io
+case std/jobs
+case std/jobs/file
+case std/jobs/memory
+case std/journal
+case std/journal/file
+case std/journal/memory
+case std/json
+case std/jsonschema
+case std/kv
+case std/kv/file
+case std/kv/memory
+case std/lint
+case std/llm
+case std/llm/memory
+case std/llm/recorded
+case std/log
+case std/lsp
+case std/machines
+case std/maps
+case std/markdown
+case std/math
+case std/mcp
+case std/mcp/httpmcp
+case std/mcp/memory
+case std/mcp/stdio
+case std/metric
+case std/net
+case std/nettest
+case std/option
+case std/os
+case std/os/host
+case std/pace
+case std/process
+case std/profile
+case std/profile/memory
+case std/prompt
+case std/proof
+case std/proof/file
+case std/proof/memory
+case std/pubsub
+case std/queue
+case std/rand
+case std/ratelimit
+case std/ratelimit/memory
+case std/regex
+case std/rpc
+case std/schedule
+case std/scope
+case std/semver
+case std/session
+case std/session/file
+case std/session/memory
+case std/set
+case std/sha1
+case std/sha1dc
+case std/sha256
+case std/sha512
+case std/signal
+case std/slices
+case std/sql
+case std/sqltest
+case std/strconv
+case std/stream
+case std/strings
+case std/supervise
+case std/sync
+case std/task
+case std/tasks
+case std/temporal
+case std/term
+case std/testing
+case std/text
+case std/time
+case std/timeout
+case std/toml
+case std/totp
+case std/trace
+case std/tz
+case std/tz/host
+case std/tz/iana
+case std/ui
+case std/ui/layout
+case std/ui/raster
+case std/ui/scene
+case std/url
+case std/utf8
+case std/uuid
+case std/workflow
+case std/workflow/file
+case std/workflow/memory
+case std/xml
+case std/yaml
+case std/zlib
 case unused examples/address-routes/files/tree.ergo
 case unused examples/address-routes/people/people.ergo
 case unused examples/address-routes/route/route.ergo
@@ -2216,6 +2230,7 @@ case unused examples/model-paths/probe/replay/replay.ergo
 case unused examples/model-paths/probe/session/session.ergo
 case unused examples/native-hello/hello/hello.ergo
 case unused examples/native-hot/hot/hot.ergo
+case unused examples/native-rtlink/tally/tally.ergo
 case unused examples/pager/screen/screen.ergo
 case unused examples/pairing/pad/pad.ergo
 case unused examples/pairing/pair/devices.ergo
@@ -2370,10 +2385,12 @@ case unused std/session/memory/memory.ergo
 case unused std/session/session.ergo
 case unused std/set/set.ergo
 case unused std/sha1dc/ubc.ergo
+case unused std/sha256/native.ergo
 case unused std/sql/sql.ergo
 case unused std/sqltest/script.ergo
 case unused std/stream/debounced.ergo
 case unused std/strings/bytes.ergo
+case unused std/supervise/decide.ergo
 case unused std/temporal/temporal.ergo
 case unused std/testing/fuse.ergo
 case unused std/testing/lines.ergo
@@ -2384,6 +2401,8 @@ case unused std/text/span.ergo
 case unused std/trace/context.ergo
 case unused std/trace/event.ergo
 case unused std/ui/changes.ergo
+case unused std/ui/raster/generate.ergo
+case unused std/ui/scene/scene.ergo
 case unused std/url/url.ergo
 case unused std/uuid/uuid.ergo
 case unused std/workflow/file/file.ergo
@@ -2394,6 +2413,9 @@ case unused std/zlib/adler32.ergo
 site S104 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot use invalid type as api.Output in argument
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument
+site S108 extra in unused std/codec/codec.ergo: p.ergo 116:6+6: S108 ergo:builtin encode on main.Encode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
+site S108 extra in unused std/codec/codec.ergo: p.ergo 121:6+6: S108 ergo:builtin decode on main.Decode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
+site S108 extra in unused std/maps/maps.ergo: p.ergo 25:6+4: S108 ergo:builtin hash on main.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
 site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1+56: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1+48: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1+43: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
