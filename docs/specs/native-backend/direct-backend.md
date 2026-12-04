@@ -110,6 +110,16 @@ From Neon's clean-slate round, section E (neon-cleanslate-round-1.md, "The 100×
 
 Neon's summary: a hundred times faster than Go is not possible on steady-state compute and I/O, partly possible on allocation-heavy code, and possible (in several cases already reached) on start-up, size, actors, compile, incremental compile and cache size. Targets are stated per axis, never as one number.
 
+## Byte budgets
+
+`process.Run` with `Limits.Bytes > 0` fails `OverBytes{Limit}` on the native routes (spec/stdlib.md, Process 3 and 4); the Go route ignores the field in process.
+
+- **Per-task budget.** A task under a byte limit points at one `ErgoByteBudget` (live bytes, limit, parent, a tripped latch), held in the thread block beside the running fiber and switched with it; a task with no limit holds NULL.
+- **Flag on a counted cell.** `ergo_rc_alloc` charges a budgeted cell 16 bytes plus its payload rounded up to 16, records the budget in a 16-byte prefix and sets a header flag; `ergo_rc_free` credits the cell when the flag is set. A `Map`'s arrays, a `Queue`'s ring and an `Arena`'s chunks charge through the same entry.
+- **Nested Run.** A nested budget's parent is the enclosing one, and a charge is checked on every budget of the chain before the allocation, so the tightest bound wins. Over it, the charge is rolled back, the latch is set and the fiber unwinds as on a step overrun; masked cleanup may pass the bound by a 64 KiB reserve.
+- **Excluded.** Call-stack frames (the fiber stack reserve bounds them), static read-only data, kernel tables beyond a handle's cell, and `sendable` captures until a copy-on-write mutation allocates.
+- **Conditions.** The cost on an allocation with no budget is shown by a counted guard: the allocation benchmark's instructions with no budget agree at the base and the head within noise, or a budgeted task takes a separate entry. No allocation that can fail is made while a lock is held: a `Queue` grows its ring outside its lock.
+
 ## Differs from Go on purpose
 
 | Rule | Go (the Go route) | Here | Why | Program |
