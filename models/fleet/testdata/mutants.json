@@ -16,8 +16,8 @@
       "origin": "wf10 FLEET-MODEL",
       "file": "models/fleet/fleet.ergo",
       "decl": "next",
-      "from": "\t\tif mine(w, x.N, n) {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
-      "to": "\t\tif true {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "from": "\t\tif mine(w, x.N, n) {\n\t\t\treturn option.Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "to": "\t\tif true {\n\t\t\treturn option.Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
       "rule": "The reread after the proof must find the record still the node's at its epoch before the acknowledgement (law Design.StaleOwnerNeverAcks).",
       "killers": ["models/fleet:law:Design.StaleOwnerNeverAcks"]
     },

@@ -6,7 +6,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "takeBottom",
-      "from": "\tlet w3 = if len(q) == 1 { invalidate(w2, i) } else { w2 }\n",
+      "from": "\tlet w3 = if q.Len() == 1 { invalidate(w2, i) } else { w2 }\n",
       "to": "\tlet w3 = w2\n",
       "rule": "The owner's pop of a deque's last item takes it by a compare-and-swap of top, which fails a thief's pending steal of it; without it the owner and the thief run one fiber (Chase-Lev take).",
       "killers": ["models/sched:law:Design.OneWorker"]
@@ -76,8 +76,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "anyWork",
-      "from": "\tif len(w.Inj) > 0 || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {\n",
-      "to": "\tif len(w.Inj) > 0 || w.R[i] >= 0 || false {\n",
+      "from": "\tif w.Inj.Len() > 0 || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {\n",
+      "to": "\tif w.Inj.Len() > 0 || w.R[i] >= 0 || false {\n",
       "rule": "The recheck before a sleep looks at the worker's own completions and inbox too; a completion reaped by nobody waits with every worker asleep once its kick is spent.",
       "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
     },
@@ -86,8 +86,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "sysStep",
-      "from": "\t\t\tSome[World]{Value: unhunt(w, i, r.Value)}\n",
-      "to": "\t\t\tSome[World]{Value: r.Value}\n",
+      "from": "\t\t\toption.Some[World]{Value: unhunt(w, i, r.Value)}\n",
+      "to": "\t\t\toption.Some[World]{Value: r.Value}\n",
       "rule": "A hunter that reaps a completion leaves the hunt and takes its own runnext; one that keeps hunting never takes the woken fiber there (the first run of the v2 model found this starvation).",
       "killers": ["models/sched:law:IoDesign.StopReturns"]
     },

@@ -16,8 +16,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/scopes/scopes.ergo",
       "decl": "release",
-      "from": "\t\tif w.St[r] != Ended {\n\t\t\treturn None\n\t\t}\n",
-      "to": "\t\tif false {\n\t\t\treturn None\n\t\t}\n",
+      "from": "\t\tif w.St[r] != Ended {\n\t\t\treturn option.None\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn option.None\n\t\t}\n",
       "rule": "A task entry's release stops the task and waits until it ended (Task.Close); without the wait the scope closes with a running task.",
       "killers": ["models/scopes:law:Design.NoOutlive"]
     },
