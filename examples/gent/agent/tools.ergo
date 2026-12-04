@@ -49,19 +49,19 @@ type Tools {
 	// names a directory.
 	law ListedIsThere(dir string) {
 		let names = List(dir) catch {
-		case NotFound, Denied, Escapes, Unreadable:
+		case NotFound | Denied | Escapes | Unreadable:
 			return true
 		}
 		for name in names {
 			let path = Within(dir, name)
 			if strings.HasSuffix(name, "/") {
 				let _ = List(path) catch {
-				case NotFound, Denied, Escapes, Unreadable:
+				case NotFound | Denied | Escapes | Unreadable:
 					return false
 				}
 			} else {
 				let _ = Read(path) catch {
-				case NotFound, Denied, Escapes, Unreadable:
+				case NotFound | Denied | Escapes | Unreadable:
 					return false
 				}
 			}
@@ -76,7 +76,7 @@ type Tools {
 			let _ = Read(p) catch {
 			case Escapes:
 				continue
-			case NotFound, Denied, Unreadable:
+			case NotFound | Denied | Unreadable:
 				return false
 			}
 			return false
@@ -85,7 +85,7 @@ type Tools {
 			let _ = List(p) catch {
 			case Escapes:
 				continue
-			case NotFound, Denied, Unreadable:
+			case NotFound | Denied | Unreadable:
 				return false
 			}
 			return false
@@ -160,7 +160,7 @@ func Parse(c Call) Request fails UnknownTool | BadArguments {
 // told and the parser agree.
 law ParseReadsWhatSchemaNames(r Request) {
 	let got = Parse(written(r)) catch {
-	case UnknownTool, BadArguments:
+	case UnknownTool | BadArguments:
 		return false
 	}
 	got == r
@@ -253,7 +253,7 @@ type Verdict = Allow{} | Ask{} | Deny{}
 // stops the build until its verdict is written.
 func Gate(r Request) Verdict {
 	match r {
-	case ReadFile, ListDir:
+	case ReadFile | ListDir:
 		Allow
 	case RunShell:
 		Ask
