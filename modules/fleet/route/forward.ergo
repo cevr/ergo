@@ -1,3 +1,4 @@
+import core
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
 import hex
@@ -239,7 +240,7 @@ func readAnswer(text string) Answer {
 			return Unsure
 		}
 		let name = owner.ParseName(by) catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return Unsure
 		}
 		let epoch = strconv.Atoi(parts[2]) catch {
@@ -295,7 +296,7 @@ func post(p HTTP, to owner.Name, m message) Answer {
 
 func addressKey(node owner.Name) objstore.Key fails objstore.Unavailable {
 	objstore.ParseKey("routes/" + hex.Encode(string(node))) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "fleet", Reason: "no key for " + string(node)}
 	}
 }

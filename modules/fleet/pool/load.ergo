@@ -1,3 +1,4 @@
+import core
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
@@ -46,7 +47,7 @@ law ServedOnlyRises(inc int, from int, steps []int) {
 
 func loadKey(node owner.Name) objstore.Key fails objstore.Unavailable {
 	objstore.ParseKey("load/" + hex.Encode(string(node))) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "fleet", Reason: "no load key for " + string(node)}
 	}
 }

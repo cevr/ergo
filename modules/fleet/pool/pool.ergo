@@ -13,6 +13,7 @@
 // epoch. A node that ends by itself (a crash, a self-fence) is reported
 // by the provider and replaced while the pool is under Min.
 
+import core
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/infra
 import github.com/cevr/ergo/modules/objstore/objstore
@@ -71,7 +72,7 @@ func Look(p Pool, store objstore.Store) (Pool, Decision, []Member) fails infra.F
 // function gives for its name.
 func Start(p Pool, launch func(node owner.Name) infra.Launch) (Pool, Member) fails infra.Failed needs infra.Runner {
 	let node = owner.ParseName(p.Prefix + "\(p.Next + 1)") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return infra.Failed{ID: p.Prefix, Reason: "no node name from the prefix " + p.Prefix}
 	}
 	let name = try infra.Runner.Start(p.Name, launch(node))

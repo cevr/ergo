@@ -15,6 +15,7 @@
 // Claim and PutLease are CreateIfAbsent and PutIfMatch on the tag read;
 // PutSegment is CreateIfAbsent.
 
+import core
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
 import hex
@@ -33,7 +34,7 @@ func malformed(what string, key objstore.Key) objstore.Unavailable {
 
 func key(text string) objstore.Key fails objstore.Unavailable {
 	objstore.ParseKey(text) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "fleet", Reason: "no key " + text}
 	}
 }
@@ -76,7 +77,7 @@ func Record(b Bucket, cell owner.Cell) owner.Stamped fails objstore.Unavailable 
 		return malformed("record", k)
 	}
 	let name = owner.ParseName(try unhex(parts[0], "record", k)) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return malformed("record", k)
 	}
 	owner.Present{Record: owner.Record{Owner: name, Inc: try num(parts[1], "record", k), Epoch: try num(parts[2], "record", k)}, Tag: got.Tag}

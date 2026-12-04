@@ -1,3 +1,4 @@
+import core
 import bits
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
@@ -68,7 +69,7 @@ func keepsLease(seed int) bool fails owner.StillLeased | objstore.Unavailable {
 	let store = memory.New()
 	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
 		let name = owner.ParseName("a") catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return false
 		}
 		let c = owner.Config{TTL: 3s, Skew: 1s}

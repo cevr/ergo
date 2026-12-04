@@ -1,3 +1,4 @@
+import core
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
 
@@ -32,7 +33,7 @@ let sealedProof = context { Durable: proof{acked: Acked{W: Write{Id: "", Bytes: 
 
 func ackRepliesOnce(id string, epoch int) bool fails NotServing {
 	let cell = ParseCell("c") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return false
 	}
 	let w = Write{Id: id, Bytes: ""}

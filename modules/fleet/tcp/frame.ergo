@@ -4,6 +4,7 @@
 // is a tag, 'a' answered, 'd' declined (the peer does not hold the cell)
 // or 'u' unreadable, and for 'a' the answer's text.
 
+import core
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/remote
 import strings
@@ -96,7 +97,7 @@ func readCall(s string, at int, end int) incoming fails remote.Malformed {
 		return remote.Malformed{Text: s.Slice(at, end)}
 	}
 	let cell = owner.ParseCell(s.Slice(at+9, at+9+n)) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return remote.Malformed{Text: s.Slice(at, end)}
 	}
 	incoming{id: word(s, at+4), cell: cell, text: s.Slice(at+9+n, end)}
