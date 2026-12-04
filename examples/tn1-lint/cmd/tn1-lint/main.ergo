@@ -67,14 +67,14 @@ func read(path string) string fails os.Exit needs fs.Files | io.Stdin {
 		}
 	}
 	fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "tn1-lint: cannot read \(path)"}
 	}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
 	fs.Writes.WriteFile(path, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "tn1-lint: cannot write \(path)"}
 	}
 }

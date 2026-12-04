@@ -86,7 +86,7 @@ type loadFailed { Reason string }
 
 func loadNet(path string) tn1.Net fails loadFailed needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return loadFailed{Reason: "tn1-lint: cannot read \(path)"}
 	}
 	tn1.ParseNet(text) catch {

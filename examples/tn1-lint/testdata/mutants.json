@@ -72,6 +72,17 @@
       "killers": [
         "examples/tn1-lint/protocol:law:NoCommentFindingsSkipsDirectivesAndClearsAfterFix"
       ]
+    },
+    {
+      "name": "wire-current-unreadable-tag-drift",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/ts/wire.ts",
+      "from": "  readonly _tag: \"UnreadableReply\";",
+      "to": "  readonly _tag: \"WireReplyError\";",
+      "rule": "ts/wire.ts generates wire.d.ts matching tools/npm/tn1-lint/wire.d.ts (verified by case wire-current).",
+      "killers": [
+        "examples:tn1-lint"
+      ]
     }
   ]
 }

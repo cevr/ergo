@@ -10,7 +10,7 @@
 //   bun ts/wire.ts --check DIR [--source FILE]   exit 1 when they are not what it writes
 //
 // FILE is a file of the cmd/tn1-lint package (default
-// cmd/tn1-lint/serve.ergo), or --source-file F names a file that holds
+// protocol/protocol.ergo), or --source-file F names a file that holds
 // its path (the wire-current case: its copy of the program cannot resolve
 // go.mod's replace of ergo.dev/tn1, so tsmap reads the checkout's).
 // ERGO is the ergo binary (default: ergo).
@@ -28,7 +28,7 @@ const check = flag("--check")
 const dir = write ?? check
 if (dir === undefined) throw new Error("usage: bun ts/wire.ts --write DIR | --check DIR [--source FILE]")
 const sourceFile = flag("--source-file")
-const source = resolve(sourceFile === undefined ? (flag("--source") ?? "cmd/tn1-lint/serve.ergo") : readFileSync(sourceFile, "utf8").trim())
+const source = resolve(sourceFile === undefined ? (flag("--source") ?? "protocol/protocol.ergo") : readFileSync(sourceFile, "utf8").trim())
 
 const tsmap = Bun.spawnSync([process.env.ERGO || "ergo", "tsmap", "--emit-js", source])
 if (tsmap.exitCode !== 0) throw new Error(`ergo tsmap --emit-js ${source}: exit ${tsmap.exitCode}: ${tsmap.stderr}`)
