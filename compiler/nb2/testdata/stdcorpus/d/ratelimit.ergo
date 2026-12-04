@@ -83,9 +83,12 @@ func Main(argc int) string {
 		out = out + checked(rule) + ";"
 	}
 	out = out + newRule(ratelimit.TokenBucket{Capacity: 0, Every: ms(1)}) + "\n"
-	let bucket = memory.New(ratelimit.TokenBucket{Capacity: 3, Every: ms(100)}) catch { case _: return "new" }
-	let fixed = memory.New(ratelimit.FixedWindow{Limit: 4, Window: ms(1000)}) catch { case _: return "new" }
-	let sliding = memory.New(ratelimit.SlidingWindow{Limit: 4, Window: ms(1000)}) catch { case _: return "new" }
+	let bucketRule = ratelimit.TokenBucket{Capacity: 3, Every: ms(100)}
+	let fixedRule = ratelimit.FixedWindow{Limit: 4, Window: ms(1000)}
+	let slidingRule = ratelimit.SlidingWindow{Limit: 4, Window: ms(1000)}
+	let bucket = memory.New(bucketRule) catch { case ratelimit.BadRule: return "new" }
+	let fixed = memory.New(fixedRule) catch { case ratelimit.BadRule: return "new" }
+	let sliding = memory.New(slidingRule) catch { case ratelimit.BadRule: return "new" }
 	let mut b = takes(bucket, [][]int{[]int{1, 0}, []int{2, 0}, []int{1, 0}, []int{1, 50}, []int{1, 100}, []int{0, 100}, []int{4, 100}, []int{2, 199}, []int{2, 200}, []int{3, 400}})
 	b = b + " key" + take(bucket, "other", 3, 0) + take(bucket, "other", 1, 0) + take(bucket, "k", 1, 0)
 	let mut f = takes(fixed, [][]int{[]int{2, 0}, []int{2, 0}, []int{1, 0}, []int{1, 500}, []int{3, 1000}, []int{2, 1001}})

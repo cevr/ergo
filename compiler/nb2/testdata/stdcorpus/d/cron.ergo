@@ -81,7 +81,10 @@ func parsed(text string) string {
 
 // walk is whether text matches dt, then its next and previous firing.
 func walk(text string, dt civil.DateTime) string {
-	let e = cron.Parse(text) catch { case _: return "parse" }
+	let e = cron.Parse(text) catch {
+	case cron.FieldCount | cron.BadValue | cron.OutOfRange | cron.BadStep | cron.BadRange:
+		return "parse"
+	}
 	"\(cron.Matches(e, dt))|\(next(e, dt))|\(previous(e, dt))"
 }
 
