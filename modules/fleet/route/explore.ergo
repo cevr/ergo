@@ -1,3 +1,4 @@
+import core
 import bits
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
@@ -78,14 +79,14 @@ func unavailable(why string) objstore.Unavailable { objstore.Unavailable{Store: 
 
 func nodeName(i int) owner.Name fails objstore.Unavailable {
 	owner.ParseName(if i == 0 { "a" } else if i == 1 { "b" } else { "c" }) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return unavailable("no node name")
 	}
 }
 
 func walkStart(clock time.Manual) rwalk fails objstore.Unavailable needs owner.Ownership | time.Clock {
 	let cell = owner.ParseCell("cell") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return unavailable("no cell")
 	}
 	let mut nodes = []rnode{}

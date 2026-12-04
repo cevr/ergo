@@ -74,6 +74,7 @@
 // `ergo conform models/fleet --machine Design` decides whether each trace
 // is a behaviour of the design (examples/fleet README, Conformance).
 
+import core
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
 import slices
@@ -245,7 +246,7 @@ func renewalDeposes(w walk, k int, i int) bool fails objstore.Unavailable needs 
 func segmentsInSlotOrder(n int) objstore.Verdict fails objstore.Unavailable needs Ownership {
 	let count = 10 + (n%20+20)%20
 	let cell = ParseCell("order") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "law", Reason: "no cell order"}
 	}
 	for seq in 1..count+1 {
