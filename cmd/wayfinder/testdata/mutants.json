@@ -1,0 +1,197 @@
+{
+  "about": "Mutant ledger for cmd/wayfinder: canonical snapshot bytes, CLI command rules, live/offline relationship projection, frontier derivation and structural validation.",
+  "mutants": [
+    {
+      "name": "wayfinder-canonical-raw-control-1f",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/canonical.go",
+      "from": "\t\t\tif r < 0x20 {",
+      "to": "\t\t\tif r < 0x1f {",
+      "rule": "Every ASCII control character below U+0020 is escaped as \\uXXXX in canonical JSON.",
+      "killers": [
+        "cmd/wayfinder:TestSnapshotBytesAreCanonical"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestSnapshotBytesAreCanonical"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-canonical-unsorted-keys",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/canonical.go",
+      "from": "\tif sortKeys {\n\t\tfields = append(object(nil), fields...)",
+      "to": "\tif false && sortKeys {\n\t\tfields = append(object(nil), fields...)",
+      "rule": "Canonical snapshot output sorts every object's keys.",
+      "killers": [
+        "cmd/wayfinder:TestSnapshotBytesAreCanonical"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestSnapshotBytesAreCanonical"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-list-includes-map",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/main.go",
+      "from": "\t\t\tif issue.Number != document.Map {\n\t\t\t\tissues = append(issues, issue)\n\t\t\t}",
+      "to": "\t\t\tissues = append(issues, issue)",
+      "rule": "The list command excludes the map root issue itself from its output.",
+      "killers": [
+        "cmd/wayfinder:TestListDerivesEveryStatusAndExcludesIssuesOutsideTheMap"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestListDerivesEveryStatusAndExcludesIssuesOutsideTheMap"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-show-offline-includes-foreign",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/main.go",
+      "from": "func liveRecord(document Document, issue Issue) object {\n\trecord := issue.record(!document.live)\n\tif document.live {",
+      "to": "func liveRecord(document Document, issue Issue) object {\n\trecord := issue.record(!document.live)\n\tif true {",
+      "rule": "Offline JSON views never carry a foreign field because snapshots hold only one repository.",
+      "killers": [
+        "cmd/wayfinder:TestShowOfflineReportsRelationshipsWithoutNetwork"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestShowOfflineReportsRelationshipsWithoutNetwork"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-snapshot-check-writes-stale",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/main.go",
+      "from": "\t\tif string(current) != text {\n\t\t\tfmt.Fprintf(c.stderr, \"wayfinder: %s is stale; run `go run ./cmd/wayfinder snapshot`\\n\", shown)\n\t\t\treturn 1, nil\n\t\t}",
+      "to": "\t\tif string(current) != text {\n\t\t\t_ = os.WriteFile(c.output, []byte(text), 0o666)\n\t\t\tfmt.Fprintf(c.stderr, \"wayfinder: %s is stale; run `go run ./cmd/wayfinder snapshot`\\n\", shown)\n\t\t\treturn 1, nil\n\t\t}",
+      "rule": "snapshot --check reports staleness without modifying the snapshot file on disk.",
+      "killers": [
+        "cmd/wayfinder:TestSnapshotCheckReportsStalenessWithoutWriting"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestSnapshotCheckReportsStalenessWithoutWriting"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-snapshot-allows-invalid-map",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/main.go",
+      "from": "func (c cli) writeSnapshot(document Document) (int, error) {\n\tif errs, _ := document.check(); len(errs) > 0 {",
+      "to": "func (c cli) writeSnapshot(document Document) (int, error) {\n\tif errs, _ := document.check(); false && len(errs) > 0 {",
+      "rule": "snapshot refuses to write a file when the map has structural errors.",
+      "killers": [
+        "cmd/wayfinder:TestSnapshotRefusesAStructurallyInvalidMap"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestSnapshotRefusesAStructurallyInvalidMap"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-foreign-parent-joins-map",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "\t\tif node.Parent != nil && node.Parent.local(repo) {\n\t\t\tchildren[node.Parent.Number] = append(children[node.Parent.Number], node)\n\t\t}",
+      "to": "\t\tif node.Parent != nil {\n\t\t\tchildren[node.Parent.Number] = append(children[node.Parent.Number], node)\n\t\t}",
+      "rule": "A parent issue in another repository never grants membership in this repository's map even when its number matches.",
+      "killers": [
+        "cmd/wayfinder:TestForeignParentIsNotMapMembership"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestForeignParentIsNotMapMembership"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-endpoint-case-sensitive",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "func (e endpoint) local(repo string) bool { return strings.EqualFold(e.Repository.NameWithOwner, repo) }",
+      "to": "func (e endpoint) local(repo string) bool { return e.Repository.NameWithOwner == repo }",
+      "rule": "Endpoint repository ownership matches case-insensitively like GitHub repository names.",
+      "killers": [
+        "cmd/wayfinder:TestLocalEndpointsMatchTheRepositoryCaseInsensitively"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestLocalEndpointsMatchTheRepositoryCaseInsensitively"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-foreign-child-dropped-from-rollup",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "\tcase openCount(issue.ForeignChildren) > 0 || len(document.openChildren()[issue.Number]) > 0:\n\t\treturn \"rollup\"",
+      "to": "\tcase len(document.openChildren()[issue.Number]) > 0:\n\t\treturn \"rollup\"",
+      "rule": "An open foreign sub-issue keeps its parent in rollup status and off the frontier.",
+      "killers": [
+        "cmd/wayfinder:TestForeignChildKeepsItsParentOffTheFrontier"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestForeignChildKeepsItsParentOffTheFrontier"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-frontier-leaks-hitl",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "\t\tif status == \"ready\" || (includeHITL && status == \"hitl\") {",
+      "to": "\t\tif status == \"ready\" || status == \"hitl\" {",
+      "rule": "The default frontier excludes human-in-the-loop tickets unless --all is passed.",
+      "killers": [
+        "cmd/wayfinder:TestFrontierIsOpenUnclaimedUnblockedNonHITLLeaves"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestFrontierIsOpenUnclaimedUnblockedNonHITLLeaves"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-check-skips-map-references",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "\tfor _, reference := range document.MapReferences {\n\t\tif _, ok := issues[reference]; !ok {",
+      "to": "\tfor _, reference := range document.MapReferences {\n\t\tif _, ok := issues[reference]; false && !ok {",
+      "rule": "check fails when an issue number referenced in the map body is missing from the map.",
+      "killers": [
+        "cmd/wayfinder:TestMapBodyReferenceToAMissingIssueFails"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestMapBodyReferenceToAMissingIssueFails"
+        ]
+      }
+    },
+    {
+      "name": "wayfinder-check-skips-blocked-by-cycle",
+      "origin": "wf10 H-LEDGER-CMD-WAYFINDER",
+      "file": "cmd/wayfinder/model.go",
+      "from": "\tif cycle := findCycle(blockedBy); cycle != nil {\n\t\terrs = append(errs, \"blocked-by cycle: \"+arrows(cycle))\n\t}",
+      "to": "\tif cycle := findCycle(blockedBy); false && cycle != nil {\n\t\terrs = append(errs, \"blocked-by cycle: \"+arrows(cycle))\n\t}",
+      "rule": "check reports a cycle in blockedBy edges as a structural error.",
+      "killers": [
+        "cmd/wayfinder:TestStructuralErrorsFail"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestStructuralErrorsFail"
+        ]
+      }
+    }
+  ]
+}
