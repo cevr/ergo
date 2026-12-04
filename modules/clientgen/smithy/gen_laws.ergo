@@ -1,4 +1,5 @@
 import gen
+import json
 
 // PruneIdempotentAndProvenanceRoundTrip verifies over gen.Check that Prune is
 // idempotent and WithProvenance survives Write/Read round-trips intact.
@@ -39,7 +40,7 @@ law PruneIdempotentAndProvenanceRoundTrip() {
 		}
 		let stamped = WithProvenance(once, Provenance{Source: "test@v1", Sha256: "abc", Kept: keep, Dropped: drop, Note: "ok"})
 		let back = Read(Write(stamped)) catch {
-		case _:
+		case json.Malformed, NotSmithy:
 			return false
 		}
 		back == stamped
