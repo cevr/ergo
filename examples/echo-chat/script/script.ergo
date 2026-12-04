@@ -158,7 +158,7 @@ func act(h mut Host, chat Chat, echo memory.Echo, clock time.Manual, line string
 		memory.Vanish(echo)
 	case "wait":
 		let ms = strconv.Atoi(rest) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return Bad{Why: "wait takes milliseconds: \(rest)"}
 		}
 		try on(h, ui.AdvanceBy{By: time.Times(1ms, ms)})
