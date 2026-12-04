@@ -844,6 +844,7 @@ profile Counters.RegionsNest	none
 profile DisabledProfilerCostsOneBranch	none
 profile Sampler.NoProgramIsAFailure	none
 profile TextNamesEverySpan	none
+profile WholeRejectsOversizedChainLen	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws
