@@ -1,0 +1,43 @@
+// queue_fifo: docs/spec/runtime.md, Queues, rules 1, 2, 6 and 7: a bounded queue gives every value whose Push succeeded back exactly once, in the order it entered, and a Values loop ends at End.
+import queue
+import task
+
+// producer pushes 0 up to n-1 and ends admission, so the consumer's loop ends.
+func producer(q queue.Queue[int], n int) int {
+	let mut pushed = 0
+	for v in 0..n {
+		q.Push(v) catch {
+		case queue.Closed:
+			return pushed
+		}
+		pushed = pushed + 1
+	}
+	q.End()
+	pushed
+}
+
+// consumer drains the queue in FIFO order and writes it as "count:values".
+func consumer(q queue.Queue[int]) string {
+	let mut text = ""
+	let mut taken = 0
+	for v in q.Values() {
+		if taken == 0 {
+			text = "\(v)"
+		} else {
+			text = text + ",\(v)"
+		}
+		taken = taken + 1
+	}
+	"\(taken):\(text)"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let n = 6
+	let q = queue.New[int](n)
+	let p = task.Go() { producer(q, n) }
+	let c = task.Go() { consumer(q) }
+	let pushed = p.Wait()
+	let taken = c.Wait()
+	"cap=\(q.Cap()) pushed=\(pushed) taken=\(taken) len=\(q.Len())\n"
+}

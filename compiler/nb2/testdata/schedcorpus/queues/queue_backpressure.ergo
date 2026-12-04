@@ -1,0 +1,55 @@
+// queue_backpressure: docs/spec/runtime.md, Queues, rules 2 and 10: a Push on a full bounded queue waits for a Pop, and Len never counts a Push that still waits for room.
+import queue
+import task
+
+// fill pushes 1 to 6 into a queue of capacity 2; it marks the moment two are in.
+func fill(q queue.Queue[int], marks queue.Queue[bool]) int {
+	let mut pushed = 0
+	for v in 1..7 {
+		q.Push(v) catch {
+		case queue.Closed:
+			return pushed
+		}
+		pushed = pushed + 1
+		if pushed == 2 {
+			marks.Push(true) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	q.End()
+	pushed
+}
+
+// drain takes every value after the producer ends and writes it as "count:values".
+func drain(q queue.Queue[int]) string {
+	let mut text = ""
+	let mut taken = 0
+	for v in q.Values() {
+		if taken == 0 {
+			text = "\(v)"
+		} else {
+			text = text + ",\(v)"
+		}
+		taken = taken + 1
+	}
+	"\(taken):\(text)"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let q = queue.New[int](2)
+	let marks = queue.New[bool](1)
+	let p = task.Go() { fill(q, marks) }
+	let _ = marks.Pop() catch {
+	case queue.Closed:
+		false
+	}
+	// No Pop has run yet, so the queue holds its whole capacity and the
+	// producer's third Push waits for the consumer below.
+	let full = q.Len()
+	let c = task.Go() { drain(q) }
+	let pushed = p.Wait()
+	let taken = c.Wait()
+	"cap=\(q.Cap()) full=\(full) pushed=\(pushed) taken=\(taken) len=\(q.Len())\n"
+}
