@@ -369,10 +369,7 @@ func parsePkgDir(spec string) (string, string) fails pkgDirRefused {
 // pkgDirText is parsePkgDir's outcome as one line: "ok NAME=DIR" or
 // "refused WHY".
 func pkgDirText(spec string) string {
-	let (name, dir) = parsePkgDir(spec) catch {
-	case pkgDirRefused as r:
-		return "refused " + r.Why
-	}
+	let (name, dir) = parsePkgDir(spec) catch { case pkgDirRefused as r: return "refused " + r.Why }
 	"ok " + name + "=" + dir
 }
 
