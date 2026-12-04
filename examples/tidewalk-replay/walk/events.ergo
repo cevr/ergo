@@ -43,7 +43,7 @@ func record(w Walk, m Move) []Event {
 	return out
 }
 
-law BlockedRecordsNothing(w Walk, m Move) { !Blocked(target(w.At, m)) || Decide(Playing{W: w}, m).Len() == 0 }
+law BlockedRecordsNothing(w Walk, m Move) { !Blocked(target(w.At, m)) || Decide(Playing{w}, m).Len() == 0 }
 
 // A shell under the tide stays where it lies: from every open cell, a move
 // onto a cell the tide covers collects no shell, though every cell holds one.
@@ -55,7 +55,7 @@ law DrownedShellStays(m Move) {
 			let to = target(at, m)
 			if !Blocked(at) && !Blocked(to) {
 				let w = Walk{At: at, Tide: Height(to) + 1, Turn: 0, Shells: 0, Left: everyShell()}
-				kept = kept && !collects(Decide(Playing{W: w}, m))
+				kept = kept && !collects(Decide(Playing{w}, m))
 			}
 		}
 	}
@@ -119,8 +119,8 @@ func evolveWalk(w Walk, e Event) Game {
 }
 
 law FinishedEvolvesNot(w Walk, e Event) {
-	let won = Evolve(Won{W: w}, e)
-	let drowned = Evolve(Drowned{W: w}, e)
+	let won = Evolve(Won{w}, e)
+	let drowned = Evolve(Drowned{w}, e)
 	Status(won) == "won" && unchanged(WalkOf(won), w) && Status(drowned) == "drowned" && unchanged(WalkOf(drowned), w)
 }
 
