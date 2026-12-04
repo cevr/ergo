@@ -5,18 +5,18 @@
 //
 // For each package directory PKG it checks the package as nb2 build and nb2
 // gap do (compiler/nb2: the checker's result lowered to mir by
-// compiler/nb2/fromcheck, each function of the package lowered alone, its
-// callees named), inserts the reference counts with compiler/nb2/rc, and
-// prints one line per package:
+// compiler/nb2/fromcheck, every function of the package lowered, its
+// same-package callees lowered too), inserts the reference counts with
+// compiler/nb2/rc, and prints one line per package:
 //
 //	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n>
 //
-// funcs is the functions that lowered from the package's production files
+// funcs is the number of the package's production functions that lowered
 // (*_test.ergo left out, as compiler/cmd/rccost does); a function fromcheck
-// or rc refuses is named on standard error, never dropped silently. dups is ODup, drops
-// is ODrop of a value, refdrops is ODrop of a reference local (0 today:
-// emit drops a captured frame's slots without an op), and rc_ops is their
-// sum. touches is the counted variable and field reads and writes the
+// refuses is named on standard error, never dropped silently. dups is ODup,
+// drops is ODrop of a value, refdrops is ODrop of a reference local (0
+// today: emit drops a captured frame's slots without an op), and rc_ops is
+// their sum. touches is the counted variable and field reads and writes the
 // reference operations stand against, counted on the code before rc.Insert;
 // count.ergo names exactly which ops those are. std is the folder "std" in
 // the package's module or a folder above it, else above the working folder.

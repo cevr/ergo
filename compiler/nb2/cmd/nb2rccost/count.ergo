@@ -167,7 +167,7 @@ law ScalarFunctionsCountNothing() {
 law RCOpsAreDupDropAndRefDrop() {
 	let p = programOf([]mir.Func{copyTwice()})
 	let c = CountProgram(p.Types, p, rc.Insert(p))
-	c.Dups+c.Drops > 0 && c.Touches == 2 && c.RcOps == c.Dups+c.Drops+c.RefDrops && c.RcOps < c.RcOps+c.Touches
+	c.Dups+c.Drops > 0 && c.Touches == 2 && c.RcOps == c.Dups+c.Drops+c.RefDrops
 }
 
 // DropsAreNotRefDrops: a value's drop is counted in drops, not in
