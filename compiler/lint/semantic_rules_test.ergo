@@ -43,7 +43,7 @@ func semBuildInput(specs []semUnitSpec, checked bool) Input {
 		for k >= 0 {
 			let uIdx = prog.Units[k]
 			if uIdx >= 0 && uIdx < specs.Len() {
-				typedOf[uIdx] = option.Some[load.Typed]{Value: TypedForLint(prog, k)}
+				typedOf[uIdx] = option.Some[load.Typed]{TypedForLint(prog, k)}
 			}
 			k -= 1
 		}
@@ -197,7 +197,7 @@ test SemanticRuleConsoleOutsideEntry {
 
 test SemanticRuleWithAtEntry {
 	// Catches mutants lint-sem-with-at-entry-binary-skip and lint-sem-with-at-entry-with-call.
-	let opts = FunctionOptions{Functions: []string{}}
+	let opts = FunctionOptions{[]string{}}
 	let badSrc = "type Store { Get() int }\ntype MemStore {} implements Store\nfunc Get(m MemStore) int { 1 }\nfunc run() int needs Store { Store.Get() }\nfunc Bad() int {\n\twith context { Store: MemStore{} } { run() }\n}\n"
 	let badInp = semBuildInput([]semUnitSpec{
 		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
@@ -218,7 +218,7 @@ test SemanticRuleWithAtEntry {
 
 test SemanticRuleCapabilityOutsideOwner {
 	// Catches mutant lint-sem-capability-outside-owner-check.
-	let opts = OwnerOptions{Owners: Map[string, []string]{"Store": []string{"m/store"}}}
+	let opts = OwnerOptions{Map[string, []string]{"Store": []string{"m/store"}}}
 	let domSrc = "type Store { Get() int }\n"
 	let storeSrc = "import m/dom\nfunc Read() int needs dom.Store { dom.Store.Get() }\n"
 	let callerSrc = "import m/dom\nfunc Fetch() int needs dom.Store {\n\tdom.Store.Get()\n}\n"
