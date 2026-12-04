@@ -16,6 +16,7 @@
 // address names, so a store that ignores a condition fails the same
 // statement in both.
 
+import core
 import slices
 import strings
 import tasks
@@ -325,7 +326,7 @@ func ListAfterWriteHolds(prefix string, names []string, gone int) Verdict fails 
 	let mut written = []Key{}
 	for name in names {
 		let key = ParseKey(name) catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			continue
 		}
 		try Store.CreateIfAbsent(key, name) catch {
@@ -380,7 +381,7 @@ func ListIsCompleteHolds(n int) Verdict fails Unavailable needs Store {
 // digits, so their bytes sort as their numbers.
 func pageKey(i int) Key fails Unavailable {
 	ParseKey("page/" + strings.PadLeft("\(i)", 6, '0')) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return Unavailable{Store: "", Reason: "no key for page \(i)"}
 	}
 }
