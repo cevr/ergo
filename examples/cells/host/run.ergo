@@ -63,7 +63,7 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	}
 	with context { term.Terminal: fake, io.Stdout: fake } {
 		Run(&h) catch {
-		case ui.BadPatch, actor.Stopped:
+		case ui.BadPatch | actor.Stopped:
 			return false
 		}
 	}

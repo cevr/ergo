@@ -321,7 +321,7 @@ func writesTheChange(seed int) bool needs time.Scheduler {
 			if p.Label != "more" && !strings.HasPrefix(p.Label, "del") {
 				let before = Grid(&h)
 				step(&h, ui.Press[int]{Id: s.id}) catch {
-				case ui.BadPatch, actor.Stopped:
+				case ui.BadPatch | actor.Stopped:
 					return false
 				}
 				return Written(&h) == grid.Changed(before, Grid(&h)) && Written(&h) == 1
@@ -457,7 +457,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 	let pen = if off { grid.Faint } else { grid.Normal }
 	let m = TheMarks
 	match n {
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.FieldsetNode:
+	case ui.BoxNode | ui.RowNode | ui.ColumnNode | ui.FieldsetNode:
 		drawKids(h, g, t, ids, id, dy, clip)
 	case ui.ScrollNode:
 		h.spots = h.spots.Append(s)
@@ -534,7 +534,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 		drawKids(h, g, t, ids, id, dy, clip)
 	case ui.TransitionNode:
 		drawKids(h, g, t, ids, id, dy, clip)
-	case ui.LayerNode[E], ui.TrackNode:
+	case ui.LayerNode[E] | ui.TrackNode:
 		// a layer lays out in the flow and a track shows its target: the
 		// grid has no stacking and no motion (Omissions: Motion)
 		drawKids(h, g, t, ids, id, dy, clip)
@@ -654,11 +654,11 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 				let taps = StateOf(&h).Taps
 				let sends = !ui.AccessOf(&h.mirror, z).Disabled
 				Tap(&h, c, r) catch {
-				case ui.BadPatch, actor.Stopped:
+				case ui.BadPatch | actor.Stopped:
 					return false
 				}
 				Settle(&h) catch {
-				case ui.BadPatch, actor.Stopped:
+				case ui.BadPatch | actor.Stopped:
 					return false
 				}
 				if StateOf(&h).Taps != if sends { taps + 1 } else { taps } {
@@ -669,7 +669,7 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 		}
 		if round < 2 {
 			Play(&h, []ui.Act{ui.TapOn{Label: "more"}}) catch {
-			case ui.BadPatch, actor.Stopped, ui.Closed, ui.NoNode, ui.Ambiguous, ui.Mismatch:
+			case ui.BadPatch | actor.Stopped | ui.Closed | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 				return false
 			}
 		}
@@ -683,9 +683,9 @@ func sendersIn[E](spots []spot[E]) []ui.Id[E] {
 	let mut out = []ui.Id[E]{}
 	for s in spots {
 		match s.node {
-		case ui.ZoneNode, ui.SemanticNode[E]:
+		case ui.ZoneNode | ui.SemanticNode[E]:
 			out = out.Append(s.id)
-		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
+		case ui.BoxNode | ui.RowNode | ui.ColumnNode | ui.ScrollNode | ui.TextNode | ui.PressableNode[E] | ui.CheckNode[E] | ui.InputNode | ui.ToggleNode | ui.AreaNode | ui.CanvasNode | ui.RowsNode | ui.FieldsetNode | ui.LiveNode | ui.TransitionNode | ui.ReadoutNode | ui.LayerNode[E] | ui.TrackNode:
 		}
 	}
 	out
