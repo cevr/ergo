@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -1024,30 +1025,30 @@ func stepIt(c Cfg, w World, d Dec) option.Option[World] {
 }
 
 // stepWith is the step of the machine c.
-func stepWith(c Cfg, s St, a Act) Decision[St, string] {
+func stepWith(c Cfg, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Boot:
 		match a {
 		case Start as b:
-			Enter[St]{Next: Live{W: booted(b.Timer, b.Work)}}
+			machines.Enter[St]{Next: Live{W: booted(b.Timer, b.Work)}}
 		case _:
-			Ignore
+			machines.Ignore
 		}
 	case Live as l:
 		match next(c, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let v = canon(c, n.Value)
 			let why = broken(c, v)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: v}}
+				machines.Enter[St]{Next: Live{W: v}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
@@ -1059,8 +1060,8 @@ func mutant(m int, only string) Cfg {
 	Cfg{M: m, Senders: 2, Ghost: 0, Only: only}
 }
 
-func stepDesign2(s St, a Act) Decision[St, string] { stepWith(design(2), s, a) }
-func stepDesign3(s St, a Act) Decision[St, string] { stepWith(design(3), s, a) }
+func stepDesign2(s St, a Act) machines.Decision[St, string] { stepWith(design(2), s, a) }
+func stepDesign3(s St, a Act) machines.Decision[St, string] { stepWith(design(3), s, a) }
 
 // The design keeps every invariant in the scope, with 2 senders and with 3.
 // Design2 is the proof. Design3's search stops at its budget ("not
@@ -1081,70 +1082,70 @@ type Design3 machine[St, Act] {
 	law Safe never reaches Broken,
 }
 
-func stepNoEpoch(s St, a Act) Decision[St, string] {
+func stepNoEpoch(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoEpochMutant, "NoStaleStep"), s, a)
 }
-func stepArmEarly(s St, a Act) Decision[St, string] {
+func stepArmEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ArmEarlyMutant, "ExitBeforeEntry"), s, a)
 }
-func stepStayRestarts(s St, a Act) Decision[St, string] {
+func stepStayRestarts(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(StayRestartsMutant, "OneTimerPerEntry"), s, a)
 }
-func stepNoClose(s St, a Act) Decision[St, string] {
+func stepNoClose(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoCloseMutant, "NoStepAfterEnd"), s, a)
 }
-func stepAnswerTwice(s St, a Act) Decision[St, string] {
+func stepAnswerTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(AnswerTwiceMutant, "AskAnsweredOnce"), s, a)
 }
-func stepTwoAtOnce(s St, a Act) Decision[St, string] {
+func stepTwoAtOnce(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(TwoAtOnceMutant, "RunToCompletion"), s, a)
 }
-func stepAnyOrder(s St, a Act) Decision[St, string] {
+func stepAnyOrder(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(AnyOrderMutant, "PerSenderOrder"), s, a)
 }
-func stepNoWorkEpoch(s St, a Act) Decision[St, string] {
+func stepNoWorkEpoch(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoWorkEpochMutant, "NoStaleStep"), s, a)
 }
-func stepWorkEarly(s St, a Act) Decision[St, string] {
+func stepWorkEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(WorkEarlyMutant, "ExitBeforeEntry"), s, a)
 }
-func stepFailOnInterrupt(s St, a Act) Decision[St, string] {
+func stepFailOnInterrupt(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(FailOnInterruptMutant, "NothingAfterInterrupt"), s, a)
 }
-func stepWorkBeforeCommit(s St, a Act) Decision[St, string] {
+func stepWorkBeforeCommit(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(WorkBeforeCommitMutant, "WorkOnlyInItsEntry"), s, a)
 }
-func stepPublishFirst(s St, a Act) Decision[St, string] {
+func stepPublishFirst(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(PublishFirstMutant, "ObserversAfterWork"), s, a)
 }
-func stepNotifyTwice(s St, a Act) Decision[St, string] {
+func stepNotifyTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NotifyTwiceMutant, "ChangesInOrderOnce"), s, a)
 }
-func stepSkipBeforeStop(s St, a Act) Decision[St, string] {
+func stepSkipBeforeStop(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(SkipBeforeStopMutant, "NothingAfterEnd"), s, a)
 }
-func stepStaleSnapshot(s St, a Act) Decision[St, string] {
+func stepStaleSnapshot(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(StaleSnapshotMutant, "WaitForMatchesReplay"), s, a)
 }
-func stepDrainDrops(s St, a Act) Decision[St, string] {
+func stepDrainDrops(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(DrainDropsMutant, "DrainStepsQueued"), s, a)
 }
-func stepOutputLate(s St, a Act) Decision[St, string] {
+func stepOutputLate(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(OutputLateMutant, "OutputBeforeShown"), s, a)
 }
-func stepExitEarly(s St, a Act) Decision[St, string] {
+func stepExitEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitEarlyMutant, "ExitAfterWork"), s, a)
 }
-func stepEntryBeforeExit(s St, a Act) Decision[St, string] {
+func stepEntryBeforeExit(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(EntryBeforeExitMutant, "ExitBeforeEntry"), s, a)
 }
-func stepExitTwice(s St, a Act) Decision[St, string] {
+func stepExitTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitTwiceMutant, "ExitOncePerEntry"), s, a)
 }
-func stepExitSkippedAtEnd(s St, a Act) Decision[St, string] {
+func stepExitSkippedAtEnd(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitSkippedAtEndMutant, "ExitOncePerEntry"), s, a)
 }
-func stepExitSeesOpening(s St, a Act) Decision[St, string] {
+func stepExitSeesOpening(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitSeesOpeningMutant, "ExitSeesLast"), s, a)
 }
 
@@ -1375,18 +1376,18 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 	}
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	let c = Cfg{M: NoMutant, Senders: 2, Ghost: k, Only: ""}
 	match s {
 	case Live as l:
 		match next(c, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, c, l.W, a, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: canon(c, n.Value)}}
+				machines.Enter[St]{Next: Live{W: canon(c, n.Value)}}
 			}
 		}
 	case _:
@@ -1394,19 +1395,19 @@ func stepWitness(k int, s St, a Act) Decision[St, string] {
 	}
 }
 
-func stepStaleTick(s St, a Act) Decision[St, string]        { stepWitness(StaleTickWitness, s, a) }
-func stepStaleResult(s St, a Act) Decision[St, string]      { stepWitness(StaleResultWitness, s, a) }
-func stepInterruptedWork(s St, a Act) Decision[St, string]  { stepWitness(InterruptedWorkWitness, s, a) }
-func stepDefectEnd(s St, a Act) Decision[St, string]        { stepWitness(DefectEndWitness, s, a) }
-func stepEndAfterAsks(s St, a Act) Decision[St, string]     { stepWitness(EndAfterAsksWitness, s, a) }
-func stepFullInbox(s St, a Act) Decision[St, string]        { stepWitness(FullInboxWitness, s, a) }
-func stepTwoSendersQueued(s St, a Act) Decision[St, string] { stepWitness(TwoSendersQueuedWitness, s, a) }
-func stepLongObserver(s St, a Act) Decision[St, string]     { stepWitness(LongObserverWitness, s, a) }
-func stepLateWait(s St, a Act) Decision[St, string]         { stepWitness(LateWaitWitness, s, a) }
-func stepStopOvertakes(s St, a Act) Decision[St, string]    { stepWitness(StopOvertakesWitness, s, a) }
-func stepDrainEnd(s St, a Act) Decision[St, string]         { stepWitness(DrainEndWitness, s, a) }
-func stepEmitSeen(s St, a Act) Decision[St, string]         { stepWitness(EmitSeenWitness, s, a) }
-func stepExitAfterStay(s St, a Act) Decision[St, string]    { stepWitness(ExitAfterStayWitness, s, a) }
+func stepStaleTick(s St, a Act) machines.Decision[St, string]        { stepWitness(StaleTickWitness, s, a) }
+func stepStaleResult(s St, a Act) machines.Decision[St, string]      { stepWitness(StaleResultWitness, s, a) }
+func stepInterruptedWork(s St, a Act) machines.Decision[St, string]  { stepWitness(InterruptedWorkWitness, s, a) }
+func stepDefectEnd(s St, a Act) machines.Decision[St, string]        { stepWitness(DefectEndWitness, s, a) }
+func stepEndAfterAsks(s St, a Act) machines.Decision[St, string]     { stepWitness(EndAfterAsksWitness, s, a) }
+func stepFullInbox(s St, a Act) machines.Decision[St, string]        { stepWitness(FullInboxWitness, s, a) }
+func stepTwoSendersQueued(s St, a Act) machines.Decision[St, string] { stepWitness(TwoSendersQueuedWitness, s, a) }
+func stepLongObserver(s St, a Act) machines.Decision[St, string]     { stepWitness(LongObserverWitness, s, a) }
+func stepLateWait(s St, a Act) machines.Decision[St, string]         { stepWitness(LateWaitWitness, s, a) }
+func stepStopOvertakes(s St, a Act) machines.Decision[St, string]    { stepWitness(StopOvertakesWitness, s, a) }
+func stepDrainEnd(s St, a Act) machines.Decision[St, string]         { stepWitness(DrainEndWitness, s, a) }
+func stepEmitSeen(s St, a Act) machines.Decision[St, string]         { stepWitness(EmitSeenWitness, s, a) }
+func stepExitAfterStay(s St, a Act) machines.Decision[St, string]    { stepWitness(ExitAfterStayWitness, s, a) }
 
 type StaleTick machine[St, Act] {
 	initial: first(),

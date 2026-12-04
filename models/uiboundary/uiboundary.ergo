@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -337,22 +338,22 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	match next(m, s, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]         { stepWith(NoMutant, s, a) }
-func stepByKey(s World, a Act) Decision[World, string]          { stepWith(ByKeyMutant, s, a) }
-func stepNoRollback(s World, a Act) Decision[World, string]     { stepWith(NoRollbackMutant, s, a) }
-func stepDropCells(s World, a Act) Decision[World, string]      { stepWith(DropCellsMutant, s, a) }
-func stepStopLoad(s World, a Act) Decision[World, string]       { stepWith(StopLoadMutant, s, a) }
-func stepWholeComponent(s World, a Act) Decision[World, string] { stepWith(WholeComponentMutant, s, a) }
-func stepFailCrashes(s World, a Act) Decision[World, string]    { stepWith(FailCrashesMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]         { stepWith(NoMutant, s, a) }
+func stepByKey(s World, a Act) machines.Decision[World, string]          { stepWith(ByKeyMutant, s, a) }
+func stepNoRollback(s World, a Act) machines.Decision[World, string]     { stepWith(NoRollbackMutant, s, a) }
+func stepDropCells(s World, a Act) machines.Decision[World, string]      { stepWith(DropCellsMutant, s, a) }
+func stepStopLoad(s World, a Act) machines.Decision[World, string]       { stepWith(StopLoadMutant, s, a) }
+func stepWholeComponent(s World, a Act) machines.Decision[World, string] { stepWith(WholeComponentMutant, s, a) }
+func stepFailCrashes(s World, a Act) machines.Decision[World, string]    { stepWith(FailCrashesMutant, s, a) }
 
 // The invariants.
 

@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -534,24 +535,24 @@ func safe(w World) bool {
 
 // stepWith is the step under the fault f. The search stops at a state
 // that breaks a law.
-func stepWith(f int, w World, a Act) Decision[World, string] {
+func stepWith(f int, w World, a Act) machines.Decision[World, string] {
 	if !safe(w) {
-		return Ignore
+		return machines.Ignore
 	}
 	match next(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: World{..n.Value, Fell: w.Fell || n.Value.Rec.Epoch < w.Rec.Epoch}}
+		machines.Enter[World]{Next: World{..n.Value, Fell: w.Fell || n.Value.Rec.Epoch < w.Rec.Epoch}}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]              { stepWith(NoFault, s, a) }
-func stepAckBeforeProof(s World, a Act) Decision[World, string]      { stepWith(AckBeforeProofFault, s, a) }
-func stepAckWithoutReread(s World, a Act) Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
-func stepUnconditionalClaim(s World, a Act) Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
-func stepRestoreIgnoresEpoch(s World, a Act) Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
-func stepCheckpointBeforePut(s World, a Act) Decision[World, string] { stepWith(CheckpointBeforePutFault, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]              { stepWith(NoFault, s, a) }
+func stepAckBeforeProof(s World, a Act) machines.Decision[World, string]      { stepWith(AckBeforeProofFault, s, a) }
+func stepAckWithoutReread(s World, a Act) machines.Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
+func stepUnconditionalClaim(s World, a Act) machines.Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
+func stepRestoreIgnoresEpoch(s World, a Act) machines.Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
+func stepCheckpointBeforePut(s World, a Act) machines.Decision[World, string] { stepWith(CheckpointBeforePutFault, s, a) }
 
 // The witnesses.
 

@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -675,47 +676,47 @@ func broken(w World) string {
 // stepWith is the step under the mutant m. The design (want "") enters
 // Broken at any broken invariant. A mutant enters Broken only when the
 // invariant want breaks, and Other when another one breaks first.
-func stepWith(m int, want string, s St, a Act) Decision[St, string] {
+func stepWith(m int, want string, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if want != "" && !holds(want, n.Value) {
-				return Enter[St]{Next: Broken{Why: want}}
+				return machines.Enter[St]{Next: Broken{Why: want}}
 			}
 			let why = broken(n.Value)
 			if why == "" {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			} else if want == "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Other{Why: why}}
+				machines.Enter[St]{Next: Other{Why: why}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]            { stepWith(NoMutant, "", s, a) }
-func stepApplyResend(s St, a Act) Decision[St, string]       { stepWith(ApplyResend, "ReceiptsContiguous", s, a) }
-func stepTrustClient(s St, a Act) Decision[St, string]       { stepWith(TrustClient, "FreeInRange", s, a) }
-func stepKeepConfirmed(s St, a Act) Decision[St, string]     { stepWith(KeepConfirmed, "ViewCommittedPlusPending", s, a) }
-func stepSnapshotNoLastID(s St, a Act) Decision[St, string]  { stepWith(SnapshotNoLastID, "ViewCommittedPlusPending", s, a) }
-func stepAcceptGap(s St, a Act) Decision[St, string]         { stepWith(AcceptGap, "BaseIsPrefixReplay", s, a) }
-func stepAcceptOldSnapshot(s St, a Act) Decision[St, string] { stepWith(AcceptOldSnapshot, "ReadyIsStable", s, a) }
-func stepNoFloor(s St, a Act) Decision[St, string]           { stepWith(NoFloor, "ViewCommittedPlusPending", s, a) }
-func stepIDsNotJournaled(s St, a Act) Decision[St, string]   { stepWith(IDsNotJournaled, "NoLostMutation", s, a) }
-func stepDropOnUnlink(s St, a Act) Decision[St, string]      { stepWith(DropOnUnlink, "NoLostMutation", s, a) }
-func stepNoEpochCheck(s St, a Act) Decision[St, string]      { stepWith(NoEpochCheck, "NoStaleShown", s, a) }
-func stepNoOrderCheck(s St, a Act) Decision[St, string]      { stepWith(NoOrderCheck, "SettledShowsLatest", s, a) }
-func stepRefusalChangesState(s St, a Act) Decision[St, string] {
+func stepDesign(s St, a Act) machines.Decision[St, string]            { stepWith(NoMutant, "", s, a) }
+func stepApplyResend(s St, a Act) machines.Decision[St, string]       { stepWith(ApplyResend, "ReceiptsContiguous", s, a) }
+func stepTrustClient(s St, a Act) machines.Decision[St, string]       { stepWith(TrustClient, "FreeInRange", s, a) }
+func stepKeepConfirmed(s St, a Act) machines.Decision[St, string]     { stepWith(KeepConfirmed, "ViewCommittedPlusPending", s, a) }
+func stepSnapshotNoLastID(s St, a Act) machines.Decision[St, string]  { stepWith(SnapshotNoLastID, "ViewCommittedPlusPending", s, a) }
+func stepAcceptGap(s St, a Act) machines.Decision[St, string]         { stepWith(AcceptGap, "BaseIsPrefixReplay", s, a) }
+func stepAcceptOldSnapshot(s St, a Act) machines.Decision[St, string] { stepWith(AcceptOldSnapshot, "ReadyIsStable", s, a) }
+func stepNoFloor(s St, a Act) machines.Decision[St, string]           { stepWith(NoFloor, "ViewCommittedPlusPending", s, a) }
+func stepIDsNotJournaled(s St, a Act) machines.Decision[St, string]   { stepWith(IDsNotJournaled, "NoLostMutation", s, a) }
+func stepDropOnUnlink(s St, a Act) machines.Decision[St, string]      { stepWith(DropOnUnlink, "NoLostMutation", s, a) }
+func stepNoEpochCheck(s St, a Act) machines.Decision[St, string]      { stepWith(NoEpochCheck, "NoStaleShown", s, a) }
+func stepNoOrderCheck(s St, a Act) machines.Decision[St, string]      { stepWith(NoOrderCheck, "SettledShowsLatest", s, a) }
+func stepRefusalChangesState(s St, a Act) machines.Decision[St, string] {
 	stepWith(RefusalChangesState, "StateIsLogReplay", s, a)
 }
 
-func stepSnapshotDropsRefusals(s St, a Act) Decision[St, string] {
+func stepSnapshotDropsRefusals(s St, a Act) machines.Decision[St, string] {
 	stepWith(SnapshotDropsRefusals, "RefusalIsTold", s, a)
 }
 

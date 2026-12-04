@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -380,21 +381,21 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	match next(m, s, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]      { stepWith(NoMutant, s, a) }
-func stepNoGen(s World, a Act) Decision[World, string]       { stepWith(NoGenMutant, s, a) }
-func stepByLabel(s World, a Act) Decision[World, string]     { stepWith(ByLabelMutant, s, a) }
-func stepNoDebounce(s World, a Act) Decision[World, string]  { stepWith(NoDebounceMutant, s, a) }
-func stepRenewOnHit(s World, a Act) Decision[World, string]  { stepWith(RenewOnHitMutant, s, a) }
-func stepKeepPending(s World, a Act) Decision[World, string] { stepWith(KeepPendingMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]      { stepWith(NoMutant, s, a) }
+func stepNoGen(s World, a Act) machines.Decision[World, string]       { stepWith(NoGenMutant, s, a) }
+func stepByLabel(s World, a Act) machines.Decision[World, string]     { stepWith(ByLabelMutant, s, a) }
+func stepNoDebounce(s World, a Act) machines.Decision[World, string]  { stepWith(NoDebounceMutant, s, a) }
+func stepRenewOnHit(s World, a Act) machines.Decision[World, string]  { stepWith(RenewOnHitMutant, s, a) }
+func stepKeepPending(s World, a Act) machines.Decision[World, string] { stepWith(KeepPendingMutant, s, a) }
 
 // The invariants.
 

@@ -55,6 +55,7 @@
 //     two steps, and a Watch registers and then looks for the death
 //     without the lock (Breaks).
 
+import machines
 import option
 
 let K = 3
@@ -317,19 +318,19 @@ func next(fault int, w World, e Sig) option.Option[World] {
 	}
 }
 
-func stepWith(fault int, w World, e Sig) Decision[World, string] {
+func stepWith(fault int, w World, e Sig) machines.Decision[World, string] {
 	match next(fault, w, e) {
 	case option.Some as s:
-		Enter{s.Value}
+		machines.Enter{s.Value}
 	case option.None:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func design(w World, e Sig) Decision[World, string]         { stepWith(NoFault, w, e) }
-func lostWake(w World, e Sig) Decision[World, string]       { stepWith(LostWakeFault, w, e) }
-func doubleDelivery(w World, e Sig) Decision[World, string] { stepWith(DoubleDeliveryFault, w, e) }
-func monitorTwice(w World, e Sig) Decision[World, string]   { stepWith(MonitorTwiceFault, w, e) }
+func design(w World, e Sig) machines.Decision[World, string]         { stepWith(NoFault, w, e) }
+func lostWake(w World, e Sig) machines.Decision[World, string]       { stepWith(LostWakeFault, w, e) }
+func doubleDelivery(w World, e Sig) machines.Decision[World, string] { stepWith(DoubleDeliveryFault, w, e) }
+func monitorTwice(w World, e Sig) machines.Decision[World, string]   { stepWith(MonitorTwiceFault, w, e) }
 
 func oneConsumer(w World) bool {
 	let mut n = 0

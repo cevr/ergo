@@ -59,6 +59,7 @@
 // value is copied out; a cancelled P stops a C that borrows from it; a
 // chunk is reused.
 
+import machines
 import option
 
 type Chunk = K0{} | K1{} | K2{}
@@ -380,39 +381,39 @@ func next(m int, w World, a Act) option.Option[World] {
 // stepWith steps under the mutant m. With only set, a step enters Broken
 // only when it breaks that invariant, and a step that breaks another one
 // is not taken.
-func stepWith(m int, only string, s St, a Act) Decision[St, string] {
+func stepWith(m int, only string, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why == "" {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			} else if only == "" || why == only {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Ignore
+				machines.Ignore
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string] { stepWith(NoMutant, "", s, a) }
-func stepParentEndsFirst(s St, a Act) Decision[St, string] {
+func stepDesign(s St, a Act) machines.Decision[St, string] { stepWith(NoMutant, "", s, a) }
+func stepParentEndsFirst(s St, a Act) machines.Decision[St, string] {
 	stepWith(ParentEndsFirstMutant, "NoDanglingWord", s, a)
 }
-func stepFailureNotCopied(s St, a Act) Decision[St, string] {
+func stepFailureNotCopied(s St, a Act) machines.Decision[St, string] {
 	stepWith(FailureNotCopiedMutant, "NoDanglingWord", s, a)
 }
-func stepChunkReusedDuringMark(s St, a Act) Decision[St, string] {
+func stepChunkReusedDuringMark(s St, a Act) machines.Decision[St, string] {
 	stepWith(ChunkReusedDuringMarkMutant, "NoScanOfReusedChunk", s, a)
 }
-func stepOwnerKept(s St, a Act) Decision[St, string]   { stepWith(OwnerKeptMutant, "OneOwner", s, a) }
-func stepCancelLeaks(s St, a Act) Decision[St, string] { stepWith(CancelLeaksMutant, "RegionsClosed", s, a) }
+func stepOwnerKept(s St, a Act) machines.Decision[St, string]   { stepWith(OwnerKeptMutant, "OneOwner", s, a) }
+func stepCancelLeaks(s St, a Act) machines.Decision[St, string] { stepWith(CancelLeaksMutant, "RegionsClosed", s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -477,28 +478,28 @@ func witnessed(k int, v World) bool {
 	v.ReusedChunk
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepQuarantine(s St, a Act) Decision[St, string]      { stepWitness(QuarantineWitness, s, a) }
-func stepCopiedFailure(s St, a Act) Decision[St, string]   { stepWitness(CopiedFailureWitness, s, a) }
-func stepDrainedBorrower(s St, a Act) Decision[St, string] { stepWitness(DrainedBorrowerWitness, s, a) }
-func stepReusedChunk(s St, a Act) Decision[St, string]     { stepWitness(ReusedChunkWitness, s, a) }
+func stepQuarantine(s St, a Act) machines.Decision[St, string]      { stepWitness(QuarantineWitness, s, a) }
+func stepCopiedFailure(s St, a Act) machines.Decision[St, string]   { stepWitness(CopiedFailureWitness, s, a) }
+func stepDrainedBorrower(s St, a Act) machines.Decision[St, string] { stepWitness(DrainedBorrowerWitness, s, a) }
+func stepReusedChunk(s St, a Act) machines.Decision[St, string]     { stepWitness(ReusedChunkWitness, s, a) }
 
 type Quarantines machine[St, Act] {
 	initial: first(),

@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -318,19 +319,19 @@ func routeNext(f int, w RouteWorld, a RouteAct) option.Option[RouteWorld] {
 	}
 }
 
-func routeStep(f int, w RouteWorld, a RouteAct) Decision[RouteWorld, string] {
+func routeStep(f int, w RouteWorld, a RouteAct) machines.Decision[RouteWorld, string] {
 	match routeNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[RouteWorld] as n:
-		Enter[RouteWorld]{Next: n.Value}
+		machines.Enter[RouteWorld]{Next: n.Value}
 	}
 }
 
-func stepRoute(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(RouteSound, s, a) }
-func stepReplay(s RouteWorld, a RouteAct) Decision[RouteWorld, string]         { routeStep(ReplayFault, s, a) }
-func stepStale(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(StaleFault, s, a) }
-func stepDedupeInMemory(s RouteWorld, a RouteAct) Decision[RouteWorld, string] { routeStep(MemFault, s, a) }
+func stepRoute(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]          { routeStep(RouteSound, s, a) }
+func stepReplay(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]         { routeStep(ReplayFault, s, a) }
+func stepStale(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]          { routeStep(StaleFault, s, a) }
+func stepDedupeInMemory(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string] { routeStep(MemFault, s, a) }
 
 func appliedAtMostOnce(w RouteWorld) bool { w.Count <= 1 }
 func appliedTwice(w RouteWorld) bool      { w.Count > 1 }

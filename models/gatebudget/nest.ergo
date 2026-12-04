@@ -24,6 +24,7 @@
 // Witnesses (laws of Nest, each `sometimes`): a child runs in its parent's
 // grant; both parents finish.
 
+import machines
 import option
 
 type Parent = P0{} | P1{}
@@ -141,17 +142,17 @@ func nestNext(m int, n0 Nested, a NestAct) option.Option[Nested] {
 	return option.Some[Nested]{Value: n}
 }
 
-func nestWith(m int, n Nested, a NestAct) Decision[Nested, string] {
+func nestWith(m int, n Nested, a NestAct) machines.Decision[Nested, string] {
 	match nestNext(m, n, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[Nested] as x:
-		Enter[Nested]{Next: x.Value}
+		machines.Enter[Nested]{Next: x.Value}
 	}
 }
 
-func nestDesign(n Nested, a NestAct) Decision[Nested, string]  { nestWith(NestDesign, n, a) }
-func childQueues(n Nested, a NestAct) Decision[Nested, string] { nestWith(ChildQueuesMutant, n, a) }
+func nestDesign(n Nested, a NestAct) machines.Decision[Nested, string]  { nestWith(NestDesign, n, a) }
+func childQueues(n Nested, a NestAct) machines.Decision[Nested, string] { nestWith(ChildQueuesMutant, n, a) }
 
 func noHolderWaitsOnQueue(n Nested) bool {
 	for p in both() {

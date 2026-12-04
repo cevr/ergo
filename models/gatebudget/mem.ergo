@@ -62,6 +62,7 @@
 // an unknown run that would pass the budget; G waits after its
 // reservation was raised.
 
+import machines
 import option
 
 type MRn = MQ{} | MG{} | MK{}
@@ -383,21 +384,21 @@ func memNext(m int, c0 Mems, a MemAct) option.Option[Mems] {
 	return option.Some[Mems]{Value: c}
 }
 
-func memWith(m int, c Mems, a MemAct) Decision[Mems, string] {
+func memWith(m int, c Mems, a MemAct) machines.Decision[Mems, string] {
 	match memNext(m, c, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[Mems] as n:
-		Enter[Mems]{Next: n.Value}
+		machines.Enter[Mems]{Next: n.Value}
 	}
 }
 
-func memDesign(c Mems, a MemAct) Decision[Mems, string]  { memWith(MemDesign, c, a) }
-func byCores(c Mems, a MemAct) Decision[Mems, string]    { memWith(ByCoresMutant, c, a) }
-func lastPeak(c Mems, a MemAct) Decision[Mems, string]   { memWith(LastPeakMutant, c, a) }
-func capUnknown(c Mems, a MemAct) Decision[Mems, string] { memWith(CapUnknownMutant, c, a) }
-func capAtPeak(c Mems, a MemAct) Decision[Mems, string]  { memWith(CapAtPeakMutant, c, a) }
-func passFitsCoresOnly(c Mems, a MemAct) Decision[Mems, string] {
+func memDesign(c Mems, a MemAct) machines.Decision[Mems, string]  { memWith(MemDesign, c, a) }
+func byCores(c Mems, a MemAct) machines.Decision[Mems, string]    { memWith(ByCoresMutant, c, a) }
+func lastPeak(c Mems, a MemAct) machines.Decision[Mems, string]   { memWith(LastPeakMutant, c, a) }
+func capUnknown(c Mems, a MemAct) machines.Decision[Mems, string] { memWith(CapUnknownMutant, c, a) }
+func capAtPeak(c Mems, a MemAct) machines.Decision[Mems, string]  { memWith(CapAtPeakMutant, c, a) }
+func passFitsCoresOnly(c Mems, a MemAct) machines.Decision[Mems, string] {
 	memWith(PassFitsCoresOnlyMutant, c, a)
 }
 

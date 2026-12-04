@@ -313,25 +313,25 @@ func resumesDeleting(w World) bool { takesUp(w, Deleting) }
 
 // stepWith is the step of the model under the mutant m. A mutant stops at
 // its first unsafe state, so the explorer prints that World.
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	if !safe(s) {
-		return Ignore
+		return machines.Ignore
 	}
 	match next(m, s, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]       { stepWith(NoMutant, s, a) }
-func stepNoWriteAhead(s World, a Act) Decision[World, string] { stepWith(NoWriteAheadMutant, s, a) }
-func stepNoLock(s World, a Act) Decision[World, string]       { stepWith(NoLockMutant, s, a) }
-func stepLiveEarly(s World, a Act) Decision[World, string]    { stepWith(LiveEarlyMutant, s, a) }
-func stepNoResume(s World, a Act) Decision[World, string]     { stepWith(NoResumeMutant, s, a) }
-func stepNoSweep(s World, a Act) Decision[World, string]      { stepWith(NoSweepMutant, s, a) }
-func stepBreakLive(s World, a Act) Decision[World, string]    { stepWith(BreakLiveMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]       { stepWith(NoMutant, s, a) }
+func stepNoWriteAhead(s World, a Act) machines.Decision[World, string] { stepWith(NoWriteAheadMutant, s, a) }
+func stepNoLock(s World, a Act) machines.Decision[World, string]       { stepWith(NoLockMutant, s, a) }
+func stepLiveEarly(s World, a Act) machines.Decision[World, string]    { stepWith(LiveEarlyMutant, s, a) }
+func stepNoResume(s World, a Act) machines.Decision[World, string]     { stepWith(NoResumeMutant, s, a) }
+func stepNoSweep(s World, a Act) machines.Decision[World, string]      { stepWith(NoSweepMutant, s, a) }
+func stepBreakLive(s World, a Act) machines.Decision[World, string]    { stepWith(BreakLiveMutant, s, a) }
 
 // The design keeps every invariant in the scope, and reaches each witness.
 type Design machine[World, Act] {

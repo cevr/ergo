@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -276,31 +277,31 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func stepWith(m int, s Sv, a Act) Decision[Sv, string] {
+func stepWith(m int, s Sv, a Act) machines.Decision[Sv, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Done[string]{Output: "disabled"}
+			machines.Done[string]{Output: "disabled"}
 		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why != "" {
-				Enter[Sv]{Next: Broken{Why: why}}
+				machines.Enter[Sv]{Next: Broken{Why: why}}
 			} else {
-				Enter[Sv]{Next: Live{W: n.Value}}
+				machines.Enter[Sv]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s Sv, a Act) Decision[Sv, string]           { stepWith(NoMutant, s, a) }
-func stepReuseState(s Sv, a Act) Decision[Sv, string]       { stepWith(ReuseStateMutant, s, a) }
-func stepAskUnanswered(s Sv, a Act) Decision[Sv, string]    { stepWith(AskUnansweredMutant, s, a) }
-func stepRestartAfterDone(s Sv, a Act) Decision[Sv, string] { stepWith(RestartAfterDoneMutant, s, a) }
-func stepBudgetOffByOne(s Sv, a Act) Decision[Sv, string]   { stepWith(BudgetOffByOneMutant, s, a) }
-func stepFreshDropsAsks(s Sv, a Act) Decision[Sv, string]   { stepWith(FreshDropsAsksMutant, s, a) }
+func stepDesign(s Sv, a Act) machines.Decision[Sv, string]           { stepWith(NoMutant, s, a) }
+func stepReuseState(s Sv, a Act) machines.Decision[Sv, string]       { stepWith(ReuseStateMutant, s, a) }
+func stepAskUnanswered(s Sv, a Act) machines.Decision[Sv, string]    { stepWith(AskUnansweredMutant, s, a) }
+func stepRestartAfterDone(s Sv, a Act) machines.Decision[Sv, string] { stepWith(RestartAfterDoneMutant, s, a) }
+func stepBudgetOffByOne(s Sv, a Act) machines.Decision[Sv, string]   { stepWith(BudgetOffByOneMutant, s, a) }
+func stepFreshDropsAsks(s Sv, a Act) machines.Decision[Sv, string]   { stepWith(FreshDropsAsksMutant, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[Sv, Act] {
@@ -371,28 +372,28 @@ func witnessed(k int, v World) bool {
 	v.Restarts > 0 && v.St == 0 && v.Asked
 }
 
-func stepWitness(k int, s Sv, a Act) Decision[Sv, string] {
+func stepWitness(k int, s Sv, a Act) machines.Decision[Sv, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case option.None:
-			Done[string]{Output: "disabled"}
+			machines.Done[string]{Output: "disabled"}
 		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
-				Enter[Sv]{Next: Seen{What: "witness"}}
+				machines.Enter[Sv]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[Sv]{Next: Live{W: n.Value}}
+				machines.Enter[Sv]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepRestart(s Sv, a Act) Decision[Sv, string]           { stepWitness(RestartWitness, s, a) }
-func stepExhaustion(s Sv, a Act) Decision[Sv, string]        { stepWitness(ExhaustionWitness, s, a) }
-func stepFreshAfterCommits(s Sv, a Act) Decision[Sv, string] { stepWitness(FreshAfterCommitsWitness, s, a) }
-func stepFreshDefect(s Sv, a Act) Decision[Sv, string]       { stepWitness(FreshDefectWitness, s, a) }
+func stepRestart(s Sv, a Act) machines.Decision[Sv, string]           { stepWitness(RestartWitness, s, a) }
+func stepExhaustion(s Sv, a Act) machines.Decision[Sv, string]        { stepWitness(ExhaustionWitness, s, a) }
+func stepFreshAfterCommits(s Sv, a Act) machines.Decision[Sv, string] { stepWitness(FreshAfterCommitsWitness, s, a) }
+func stepFreshDefect(s Sv, a Act) machines.Decision[Sv, string]       { stepWitness(FreshDefectWitness, s, a) }
 
 type Restarts machine[Sv, Act] {
 	initial: first(),

@@ -53,6 +53,7 @@
 // waits (the lane class at its share); the budget is full with H and a
 // narrow runner.
 
+import machines
 import option
 
 type Rn = A{} | N{} | H{} | C{} | N2{}
@@ -304,20 +305,20 @@ func coreNext(m int, c0 Cores, a CoreAct) option.Option[Cores] {
 	return option.Some[Cores]{Value: c}
 }
 
-func coreWith(m int, c Cores, a CoreAct) Decision[Cores, string] {
+func coreWith(m int, c Cores, a CoreAct) machines.Decision[Cores, string] {
 	match coreNext(m, c, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[Cores] as n:
-		Enter[Cores]{Next: n.Value}
+		machines.Enter[Cores]{Next: n.Value}
 	}
 }
 
-func coreDesign(c Cores, a CoreAct) Decision[Cores, string] { coreWith(CoreDesign, c, a) }
-func byCount(c Cores, a CoreAct) Decision[Cores, string]    { coreWith(ByCountMutant, c, a) }
-func quitIdle(c Cores, a CoreAct) Decision[Cores, string]   { coreWith(QuitIdleMutant, c, a) }
-func backfill(c Cores, a CoreAct) Decision[Cores, string]   { coreWith(BackfillMutant, c, a) }
-func noBackfill(c Cores, a CoreAct) Decision[Cores, string] { coreWith(NoBackfillMutant, c, a) }
+func coreDesign(c Cores, a CoreAct) machines.Decision[Cores, string] { coreWith(CoreDesign, c, a) }
+func byCount(c Cores, a CoreAct) machines.Decision[Cores, string]    { coreWith(ByCountMutant, c, a) }
+func quitIdle(c Cores, a CoreAct) machines.Decision[Cores, string]   { coreWith(QuitIdleMutant, c, a) }
+func backfill(c Cores, a CoreAct) machines.Decision[Cores, string]   { coreWith(BackfillMutant, c, a) }
+func noBackfill(c Cores, a CoreAct) machines.Decision[Cores, string] { coreWith(NoBackfillMutant, c, a) }
 
 func withinBudget(c Cores) bool { used(c) <= B }
 

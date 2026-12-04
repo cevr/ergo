@@ -1,3 +1,5 @@
+import machines
+
 type Act = RunSyncCell{} | CallHitsUnfinished{} | RunLineAfterAwait{} | WaitHitsBound{} | RunExtraWaitPastBound{} | CutToHandle{} | DetachedAnswersUnfinished{} | RegistryWakeCall{} | OwnerWakeSpawned{} | RegistryClaimsShell{} | ReloadOwnerB{} | RestoreClean{} | RestoreLostBindings{} | RootWantsSlot{}
 
 type World {
@@ -53,37 +55,37 @@ func first() World {
 	}
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case RunSyncCell:
 		if w.CellActive || w.CutDone {
-			return Ignore
+			return machines.Ignore
 		}
 		w.CellActive = true
-		return Enter{w}
+		return machines.Enter{w}
 	case CallHitsUnfinished:
 		if !w.CellActive || w.AwaitedUnfinished || w.CutDone {
-			return Ignore
+			return machines.Ignore
 		}
 		w.AwaitedUnfinished = true
 		if mutant != RunAfterUnfinishedMutant {
 			w.CellActive = false
 			w.CutDone = true
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case RunLineAfterAwait:
 		if !w.AwaitedUnfinished || !w.CellActive || w.RanAfterUnfinished {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == RunAfterUnfinishedMutant {
 			w.RanAfterUnfinished = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case WaitHitsBound:
 		if !w.CellActive || w.WaitSpent >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.WaitSpent = w.WaitSpent + 1
 		if w.WaitSpent == 2 && mutant != SkipCutAtBoundMutant {
@@ -91,101 +93,101 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			w.CutDone = true
 			w.CallHandleOpen = true
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case RunExtraWaitPastBound:
 		if !w.CellActive || w.WaitSpent < 2 || w.MissedBoundCut {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == SkipCutAtBoundMutant {
 			w.MissedBoundCut = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case CutToHandle:
 		if !w.CellActive || w.CutDone {
-			return Ignore
+			return machines.Ignore
 		}
 		w.CellActive = false
 		w.CutDone = true
 		w.CallHandleOpen = true
-		return Enter{w}
+		return machines.Enter{w}
 	case DetachedAnswersUnfinished:
 		if !w.CallHandleOpen || w.CallHanded {
-			return Ignore
+			return machines.Ignore
 		}
 		w.CallHandleOpen = false
 		w.CallHanded = true
-		return Enter{w}
+		return machines.Enter{w}
 	case RegistryWakeCall:
 		if w.CallLetters >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.CallHanded {
 			if mutant == DoubleWakeUnfinishedMutant {
 				w.CallLetters = w.CallLetters + 1
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		if w.CallHandleOpen && w.CallLetters == 0 {
 			w.CallHandleOpen = false
 			w.CallLetters = 1
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.CallLetters == 1 && mutant == DoubleWakeUnfinishedMutant {
 			w.CallLetters = 2
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case OwnerWakeSpawned:
 		if !w.CallHanded || w.OwnerLetters >= 1 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.OwnerLetters = 1
-		return Enter{w}
+		return machines.Enter{w}
 	case RegistryClaimsShell:
 		if w.DelivererCollision {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == RegistryStealsShellMutant {
 			w.DelivererCollision = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case ReloadOwnerB:
 		if !w.OwnerBCallLive {
-			return Ignore
+			return machines.Ignore
 		}
 		w.OwnerBCallLive = false
 		if mutant == ForeignReloadRetiresMutant {
 			w.OwnerACallLive = false
 			w.ForeignCallRetired = true
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case RestoreClean:
 		if w.CleanNoticeEmitted {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == CleanNoticeMutant {
 			w.CleanNoticeEmitted = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case RestoreLostBindings:
 		if w.LostNoticeEmitted {
-			return Ignore
+			return machines.Ignore
 		}
 		w.LostNoticeEmitted = true
-		return Enter{w}
+		return machines.Enter{w}
 	case RootWantsSlot:
 		if w.RootQueued {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == QueueRootMutant {
 			w.RootQueued = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -211,14 +213,14 @@ func handedOffToldOnceByOwner(w World) bool { w.CallHanded && w.CallLetters == 0
 func reloadBLeavesALive(w World) bool       { !w.OwnerBCallLive && w.OwnerACallLive }
 func lostBindingsToldOnce(w World) bool     { w.LostNoticeEmitted && !w.CleanNoticeEmitted }
 
-func design(s World, a Act) Decision[World, string]             { return step(s, a, NoMutant) }
-func mutDoubleWake(s World, a Act) Decision[World, string]      { return step(s, a, DoubleWakeUnfinishedMutant) }
-func mutAfterUnfinished(s World, a Act) Decision[World, string] { return step(s, a, RunAfterUnfinishedMutant) }
-func mutSkipCut(s World, a Act) Decision[World, string]         { return step(s, a, SkipCutAtBoundMutant) }
-func mutStealShell(s World, a Act) Decision[World, string]      { return step(s, a, RegistryStealsShellMutant) }
-func mutForeignReload(s World, a Act) Decision[World, string]   { return step(s, a, ForeignReloadRetiresMutant) }
-func mutCleanNotice(s World, a Act) Decision[World, string]     { return step(s, a, CleanNoticeMutant) }
-func mutQueueRoot(s World, a Act) Decision[World, string]       { return step(s, a, QueueRootMutant) }
+func design(s World, a Act) machines.Decision[World, string]             { return step(s, a, NoMutant) }
+func mutDoubleWake(s World, a Act) machines.Decision[World, string]      { return step(s, a, DoubleWakeUnfinishedMutant) }
+func mutAfterUnfinished(s World, a Act) machines.Decision[World, string] { return step(s, a, RunAfterUnfinishedMutant) }
+func mutSkipCut(s World, a Act) machines.Decision[World, string]         { return step(s, a, SkipCutAtBoundMutant) }
+func mutStealShell(s World, a Act) machines.Decision[World, string]      { return step(s, a, RegistryStealsShellMutant) }
+func mutForeignReload(s World, a Act) machines.Decision[World, string]   { return step(s, a, ForeignReloadRetiresMutant) }
+func mutCleanNotice(s World, a Act) machines.Decision[World, string]     { return step(s, a, CleanNoticeMutant) }
+func mutQueueRoot(s World, a Act) machines.Decision[World, string]       { return step(s, a, QueueRootMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

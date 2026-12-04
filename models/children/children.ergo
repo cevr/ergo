@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -302,25 +303,25 @@ func next(m int, w World, a Act) option.Option[World] {
 }
 
 // stepWith is the step of the model under the mutant m.
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	// Preserve the old terminal counterexample boundary. A mutant stops at
 	// its first unsafe state; the explorer prints that World's exact facts.
 	if !safe(s) {
-		return Ignore
+		return machines.Ignore
 	}
 	match next(m, s, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]      { stepWith(NoMutant, s, a) }
-func stepLateOutput(s World, a Act) Decision[World, string]  { stepWith(LateOutputMutant, s, a) }
-func stepParentFirst(s World, a Act) Decision[World, string] { stepWith(ParentFirstMutant, s, a) }
-func stepByKind(s World, a Act) Decision[World, string]      { stepWith(ByKindMutant, s, a) }
-func stepEpochWraps(s World, a Act) Decision[World, string]  { stepWith(EpochWrapsMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]      { stepWith(NoMutant, s, a) }
+func stepLateOutput(s World, a Act) machines.Decision[World, string]  { stepWith(LateOutputMutant, s, a) }
+func stepParentFirst(s World, a Act) machines.Decision[World, string] { stepWith(ParentFirstMutant, s, a) }
+func stepByKind(s World, a Act) machines.Decision[World, string]      { stepWith(ByKindMutant, s, a) }
+func stepEpochWraps(s World, a Act) machines.Decision[World, string]  { stepWith(EpochWrapsMutant, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[World, Act] {
@@ -431,29 +432,29 @@ func witnessed(k int, w World, a Act, v World) bool {
 	!v.Alive[0] && stops(v) >= 2
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, l.W, a, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDrops(s St, a Act) Decision[St, string]              { stepWitness(DropsWitness, s, a) }
-func stepReentersAfterStops(s St, a Act) Decision[St, string] { stepWitness(ReentersAfterStopsWitness, s, a) }
-func stepTwoEditors(s St, a Act) Decision[St, string]         { stepWitness(TwoEditorsWitness, s, a) }
-func stepDeepChild(s St, a Act) Decision[St, string]          { stepWitness(DeepChildWitness, s, a) }
-func stepRootEndsAfterStops(s St, a Act) Decision[St, string] { stepWitness(RootEndsAfterStopsWitness, s, a) }
+func stepDrops(s St, a Act) machines.Decision[St, string]              { stepWitness(DropsWitness, s, a) }
+func stepReentersAfterStops(s St, a Act) machines.Decision[St, string] { stepWitness(ReentersAfterStopsWitness, s, a) }
+func stepTwoEditors(s St, a Act) machines.Decision[St, string]         { stepWitness(TwoEditorsWitness, s, a) }
+func stepDeepChild(s St, a Act) machines.Decision[St, string]          { stepWitness(DeepChildWitness, s, a) }
+func stepRootEndsAfterStops(s St, a Act) machines.Decision[St, string] { stepWitness(RootEndsAfterStopsWitness, s, a) }
 
 type Drops machine[St, Act] {
 	initial: first(),

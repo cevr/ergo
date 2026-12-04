@@ -29,6 +29,7 @@
 // The scope: one node, its lock, a lease of three thirds, and writes
 // without end.
 
+import machines
 import option
 
 // RenewWorld is the write lock (0 free, 1 a write's, 2 the renewer's,
@@ -98,17 +99,17 @@ func renewNext(f int, w RenewWorld, a RenewAct) option.Option[RenewWorld] {
 	}
 }
 
-func renewStep(f int, w RenewWorld, a RenewAct) Decision[RenewWorld, string] {
+func renewStep(f int, w RenewWorld, a RenewAct) machines.Decision[RenewWorld, string] {
 	match renewNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[RenewWorld] as n:
-		Enter[RenewWorld]{Next: n.Value}
+		machines.Enter[RenewWorld]{Next: n.Value}
 	}
 }
 
-func stepRenew(s RenewWorld, a RenewAct) Decision[RenewWorld, string]  { renewStep(RenewSound, s, a) }
-func stepQueued(s RenewWorld, a RenewAct) Decision[RenewWorld, string] { renewStep(QueuedFault, s, a) }
+func stepRenew(s RenewWorld, a RenewAct) machines.Decision[RenewWorld, string]  { renewStep(RenewSound, s, a) }
+func stepQueued(s RenewWorld, a RenewAct) machines.Decision[RenewWorld, string] { renewStep(QueuedFault, s, a) }
 
 func due(w RenewWorld) bool         { w.Due }
 func notDue(w RenewWorld) bool      { !w.Due }

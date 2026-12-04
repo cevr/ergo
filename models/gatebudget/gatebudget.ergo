@@ -53,6 +53,7 @@
 // Scope: the four runners above, each run once; "proved" means proved in
 // this scope.
 
+import machines
 import option
 
 type Runner = R0{} | R1{} | R2{} | R3{}
@@ -317,21 +318,21 @@ func next(m int, w0 World, a Act) option.Option[World] {
 	return option.Some[World]{Value: w}
 }
 
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	match next(m, s, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]        { stepWith(NoMutant, s, a) }
-func stepCheckThenTake(s World, a Act) Decision[World, string] { stepWith(CheckThenTakeMutant, s, a) }
-func stepLeakedChild(s World, a Act) Decision[World, string]   { stepWith(LeakedChildMutant, s, a) }
-func stepPoll(s World, a Act) Decision[World, string]          { stepWith(PollMutant, s, a) }
-func stepNewest(s World, a Act) Decision[World, string]        { stepWith(NewestMutant, s, a) }
-func stepNoGeneration(s World, a Act) Decision[World, string]  { stepWith(NoGenerationMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]        { stepWith(NoMutant, s, a) }
+func stepCheckThenTake(s World, a Act) machines.Decision[World, string] { stepWith(CheckThenTakeMutant, s, a) }
+func stepLeakedChild(s World, a Act) machines.Decision[World, string]   { stepWith(LeakedChildMutant, s, a) }
+func stepPoll(s World, a Act) machines.Decision[World, string]          { stepWith(PollMutant, s, a) }
+func stepNewest(s World, a Act) machines.Decision[World, string]        { stepWith(NewestMutant, s, a) }
+func stepNoGeneration(s World, a Act) machines.Decision[World, string]  { stepWith(NoGenerationMutant, s, a) }
 
 // The invariants.
 

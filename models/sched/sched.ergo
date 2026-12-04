@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -615,21 +616,21 @@ func next(fault int, w World, e Sig) option.Option[World] {
 	}
 }
 
-func stepWith(fault int, w World, e Sig) Decision[World, string] {
+func stepWith(fault int, w World, e Sig) machines.Decision[World, string] {
 	match next(fault, w, e) {
 	case option.Some as s:
-		Enter{s.Value}
+		machines.Enter{s.Value}
 	case option.None:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func design(w World, e Sig) Decision[World, string]        { stepWith(NoFault, w, e) }
-func lostWake(w World, e Sig) Decision[World, string]      { stepWith(LostWakeFault, w, e) }
-func doubleSteal(w World, e Sig) Decision[World, string]   { stepWith(DoubleStealFault, w, e) }
-func runnextLast(w World, e Sig) Decision[World, string]   { stepWith(RunnextLastFault, w, e) }
-func cancelResumes(w World, e Sig) Decision[World, string] { stepWith(CancelResumesFault, w, e) }
-func ringLostWake(w World, e Sig) Decision[World, string]  { stepWith(RingLostWakeFault, w, e) }
+func design(w World, e Sig) machines.Decision[World, string]        { stepWith(NoFault, w, e) }
+func lostWake(w World, e Sig) machines.Decision[World, string]      { stepWith(LostWakeFault, w, e) }
+func doubleSteal(w World, e Sig) machines.Decision[World, string]   { stepWith(DoubleStealFault, w, e) }
+func runnextLast(w World, e Sig) machines.Decision[World, string]   { stepWith(RunnextLastFault, w, e) }
+func cancelResumes(w World, e Sig) machines.Decision[World, string] { stepWith(CancelResumesFault, w, e) }
+func ringLostWake(w World, e Sig) machines.Decision[World, string]  { stepWith(RingLostWakeFault, w, e) }
 
 func runsOnce(w World) bool {
 	for f, st in w.FS {

@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -304,12 +305,12 @@ func gaveUp(g Group) bool { g.Ended }
 
 func droppedStale(g Group) bool { g.DropSeen }
 
-func gstep(g Group, a GAct) Decision[Group, string] {
+func gstep(g Group, a GAct) machines.Decision[Group, string] {
 	match gnext(g, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[Group] as n:
-		Enter[Group]{Next: n.Value}
+		machines.Enter[Group]{Next: n.Value}
 	}
 }
 

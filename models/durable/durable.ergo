@@ -61,6 +61,7 @@
 // are not vacuous: a recovery from a snapshot, a dropped work signal, a
 // crash after a save and before its commit, an answered Ask.
 
+import machines
 import option
 
 // Sig is an outside signal: Ignore, Stay (+1), Enter (+2) or Reject. The
@@ -323,29 +324,29 @@ func next(m int, w World, a Act) option.Option[World] {
 
 // stepWith is the step of the model under the mutant m, which checks the
 // invariants only selects.
-func stepWith(m int, only int, s St, a Act) Decision[St, string] {
+func stepWith(m int, only int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let why = broken(n.Value, only)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, All, s, a) }
-func stepSaveAfterAnswer(s St, a Act) Decision[St, string] { stepWith(SaveAfterAnswerMutant, AnsweredIsJournaled, s, a) }
-func stepSaveAtSend(s St, a Act) Decision[St, string]      { stepWith(SaveAtSendMutant, LiveIsTheFold, s, a) }
-func stepStaleSnapshot(s St, a Act) Decision[St, string]   { stepWith(StaleSnapshotMutant, LiveIsTheFold, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]          { stepWith(NoMutant, All, s, a) }
+func stepSaveAfterAnswer(s St, a Act) machines.Decision[St, string] { stepWith(SaveAfterAnswerMutant, AnsweredIsJournaled, s, a) }
+func stepSaveAtSend(s St, a Act) machines.Decision[St, string]      { stepWith(SaveAtSendMutant, LiveIsTheFold, s, a) }
+func stepStaleSnapshot(s St, a Act) machines.Decision[St, string]   { stepWith(StaleSnapshotMutant, LiveIsTheFold, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -401,28 +402,28 @@ func witnessed(k int, w World, a Act) bool {
 	}
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, l.W, a) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepSnapRecovery(s St, a Act) Decision[St, string]   { stepWitness(SnapRecoveryWitness, s, a) }
-func stepDrop(s St, a Act) Decision[St, string]           { stepWitness(DropWitness, s, a) }
-func stepCrashAfterSave(s St, a Act) Decision[St, string] { stepWitness(CrashAfterSaveWitness, s, a) }
-func stepAnswer(s St, a Act) Decision[St, string]         { stepWitness(AnswerWitness, s, a) }
+func stepSnapRecovery(s St, a Act) machines.Decision[St, string]   { stepWitness(SnapRecoveryWitness, s, a) }
+func stepDrop(s St, a Act) machines.Decision[St, string]           { stepWitness(DropWitness, s, a) }
+func stepCrashAfterSave(s St, a Act) machines.Decision[St, string] { stepWitness(CrashAfterSaveWitness, s, a) }
+func stepAnswer(s St, a Act) machines.Decision[St, string]         { stepWitness(AnswerWitness, s, a) }
 
 type SnapRecovery machine[St, Act] {
 	initial: first(),

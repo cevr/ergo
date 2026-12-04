@@ -1,3 +1,5 @@
+import machines
+
 // Who is one of two experiment units that measure on the same host.
 type Who = UnitX{} | UnitY{}
 
@@ -52,23 +54,23 @@ func lost(w MeasureWorld, id int) bool { if id == 1 { w.LostX } else { w.LostY }
 
 func otherStopped(w MeasureWorld, id int) bool { if id == 1 { w.StoppedY } else { w.StoppedX } }
 
-func measureStep(s MeasureWorld, act MeasureAct, mutant int) Decision[MeasureWorld, string] {
+func measureStep(s MeasureWorld, act MeasureAct, mutant int) machines.Decision[MeasureWorld, string] {
 	let mut w = s
 	match act {
 	case TimePasses:
 		if w.Now >= 4 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Now = w.Now + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case TakeSlot as t:
 		let id = idOf(t.P)
 		if measuring(w, id) {
-			return Ignore
+			return machines.Ignore
 		}
 		let held = w.Holder != 0 && w.Holder != id && (w.Now < w.Until || mutant == NeverLapsesMutant)
 		if held {
-			return Ignore
+			return machines.Ignore
 		}
 		let other = 3 - id
 		if measuring(w, other) {
@@ -77,11 +79,11 @@ func measureStep(s MeasureWorld, act MeasureAct, mutant int) Decision[MeasureWor
 		w.ByLapse = w.ByLapse || (w.Holder != 0 && w.Holder != id)
 		w.Holder = id
 		w.Until = w.Now + SlotTtl
-		return Enter{setMeasuring(w, id, true)}
+		return machines.Enter{setMeasuring(w, id, true)}
 	case FinishMeasure as f:
 		let id = idOf(f.P)
 		if !measuring(w, id) {
-			return Ignore
+			return machines.Ignore
 		}
 		let fenced = w.Holder == id && w.Now < w.Until
 		let recorded = fenced || mutant == UnfencedFinishMutant
@@ -94,17 +96,17 @@ func measureStep(s MeasureWorld, act MeasureAct, mutant int) Decision[MeasureWor
 		if w.Holder == id {
 			w.Holder = 0
 		}
-		return Enter{setLost(setMeasuring(w, id, false), id, false)}
+		return machines.Enter{setLost(setMeasuring(w, id, false), id, false)}
 	case StopMidMeasure as st:
 		let id = idOf(st.P)
 		if !measuring(w, id) {
-			return Ignore
+			return machines.Ignore
 		}
 		let n = setLost(setMeasuring(w, id, false), id, false)
 		if id == 1 {
-			return Enter{MeasureWorld{..n, StoppedX: true}}
+			return machines.Enter{MeasureWorld{..n, StoppedX: true}}
 		}
-		return Enter{MeasureWorld{..n, StoppedY: true}}
+		return machines.Enter{MeasureWorld{..n, StoppedY: true}}
 	}
 }
 
@@ -112,13 +114,13 @@ func noOverlap(w MeasureWorld) bool          { !w.Overlap }
 func overlapped(w MeasureWorld) bool         { w.Overlap }
 func measuredAfterAStop(w MeasureWorld) bool { w.AfterStop }
 
-func measureDesign(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+func measureDesign(s MeasureWorld, a MeasureAct) machines.Decision[MeasureWorld, string] {
 	return measureStep(s, a, SoundSlot)
 }
-func mutUnfencedFinish(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+func mutUnfencedFinish(s MeasureWorld, a MeasureAct) machines.Decision[MeasureWorld, string] {
 	return measureStep(s, a, UnfencedFinishMutant)
 }
-func mutNeverLapses(s MeasureWorld, a MeasureAct) Decision[MeasureWorld, string] {
+func mutNeverLapses(s MeasureWorld, a MeasureAct) machines.Decision[MeasureWorld, string] {
 	return measureStep(s, a, NeverLapsesMutant)
 }
 

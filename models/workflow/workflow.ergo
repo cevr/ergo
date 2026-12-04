@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -820,24 +821,24 @@ func deduped(w World) bool { w.Sends == MaxSends && hasWon(w.Ev, true) }
 
 func lateSignalKept(w World) bool { w.Inbox && hasWon(w.Ev, false) }
 
-func stepWith(m int, w World, a Act) Decision[World, string] {
+func stepWith(m int, w World, a Act) machines.Decision[World, string] {
 	match next(m, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(w World, a Act) Decision[World, string]             { stepWith(NoMutant, w, a) }
-func stepDeleteBeforeWinner(w World, a Act) Decision[World, string] { stepWith(DeleteBeforeWinnerMutant, w, a) }
-func stepArmAfterPark(w World, a Act) Decision[World, string]       { stepWith(ArmAfterParkMutant, w, a) }
-func stepAckByKey(w World, a Act) Decision[World, string]           { stepWith(AckByKeyMutant, w, a) }
-func stepEarlyRelease(w World, a Act) Decision[World, string]       { stepWith(EarlyReleaseMutant, w, a) }
-func stepKeyWithoutCount(w World, a Act) Decision[World, string]    { stepWith(KeyWithoutCountMutant, w, a) }
-func stepNoTailFence(w World, a Act) Decision[World, string]        { stepWith(NoTailFenceMutant, w, a) }
-func stepBlindCommit(w World, a Act) Decision[World, string]        { stepWith(BlindCommitMutant, w, a) }
-func stepUndoInOrder(w World, a Act) Decision[World, string]        { stepWith(UndoInOrderMutant, w, a) }
+func stepDesign(w World, a Act) machines.Decision[World, string]             { stepWith(NoMutant, w, a) }
+func stepDeleteBeforeWinner(w World, a Act) machines.Decision[World, string] { stepWith(DeleteBeforeWinnerMutant, w, a) }
+func stepArmAfterPark(w World, a Act) machines.Decision[World, string]       { stepWith(ArmAfterParkMutant, w, a) }
+func stepAckByKey(w World, a Act) machines.Decision[World, string]           { stepWith(AckByKeyMutant, w, a) }
+func stepEarlyRelease(w World, a Act) machines.Decision[World, string]       { stepWith(EarlyReleaseMutant, w, a) }
+func stepKeyWithoutCount(w World, a Act) machines.Decision[World, string]    { stepWith(KeyWithoutCountMutant, w, a) }
+func stepNoTailFence(w World, a Act) machines.Decision[World, string]        { stepWith(NoTailFenceMutant, w, a) }
+func stepBlindCommit(w World, a Act) machines.Decision[World, string]        { stepWith(BlindCommitMutant, w, a) }
+func stepUndoInOrder(w World, a Act) machines.Decision[World, string]        { stepWith(UndoInOrderMutant, w, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[World, Act] {

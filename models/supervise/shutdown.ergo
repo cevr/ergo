@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -189,28 +190,28 @@ func shNext(m int, w ShW, act ShAct) option.Option[ShW] {
 	}
 }
 
-func shStepWith(m int, s ShS, a ShAct) Decision[ShS, string] {
+func shStepWith(m int, s ShS, a ShAct) machines.Decision[ShS, string] {
 	match s {
 	case ShLive as l:
 		match shNext(m, l.W, a) {
 		case option.None:
-			Done[string]{Output: "disabled"}
+			machines.Done[string]{Output: "disabled"}
 		case option.Some[ShW] as n:
 			let why = shBroken(n.Value)
 			if why != "" {
-				Enter[ShS]{Next: ShBroken{Why: why}}
+				machines.Enter[ShS]{Next: ShBroken{Why: why}}
 			} else {
-				Enter[ShS]{Next: ShLive{W: n.Value}}
+				machines.Enter[ShS]{Next: ShLive{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func shDesign(s ShS, a ShAct) Decision[ShS, string]            { shStepWith(ShNone, s, a) }
-func shStartAfterEnd(s ShS, a ShAct) Decision[ShS, string]     { shStepWith(StartAfterEndMutant, s, a) }
-func shAnswerBeforeStart(s ShS, a ShAct) Decision[ShS, string] { shStepWith(AnswerBeforeStartMutant, s, a) }
+func shDesign(s ShS, a ShAct) machines.Decision[ShS, string]            { shStepWith(ShNone, s, a) }
+func shStartAfterEnd(s ShS, a ShAct) machines.Decision[ShS, string]     { shStepWith(StartAfterEndMutant, s, a) }
+func shAnswerBeforeStart(s ShS, a ShAct) machines.Decision[ShS, string] { shStepWith(AnswerBeforeStartMutant, s, a) }
 
 // The design keeps both invariants in the scope.
 type Shutdown machine[ShS, ShAct] {
@@ -237,27 +238,27 @@ type AnswerBeforeStart machine[ShS, ShAct] {
 let StartAfterShutWitness = 1
 let RefusedWitness = 2
 
-func shWitnessStep(k int, s ShS, a ShAct) Decision[ShS, string] {
+func shWitnessStep(k int, s ShS, a ShAct) machines.Decision[ShS, string] {
 	match s {
 	case ShLive as l:
 		match shNext(ShNone, l.W, a) {
 		case option.None:
-			Done[string]{Output: "disabled"}
+			machines.Done[string]{Output: "disabled"}
 		case option.Some[ShW] as n:
 			let seen = if k == StartAfterShutWitness { n.Value.AfterShut && n.Value.Ended } else { n.Value.Refused }
 			if seen {
-				Enter[ShS]{Next: ShSeen{What: "witness"}}
+				machines.Enter[ShS]{Next: ShSeen{What: "witness"}}
 			} else {
-				Enter[ShS]{Next: ShLive{W: n.Value}}
+				machines.Enter[ShS]{Next: ShLive{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func shStartAfterShut(s ShS, a ShAct) Decision[ShS, string] { shWitnessStep(StartAfterShutWitness, s, a) }
-func shRefused(s ShS, a ShAct) Decision[ShS, string]        { shWitnessStep(RefusedWitness, s, a) }
+func shStartAfterShut(s ShS, a ShAct) machines.Decision[ShS, string] { shWitnessStep(StartAfterShutWitness, s, a) }
+func shRefused(s ShS, a ShAct) machines.Decision[ShS, string]        { shWitnessStep(RefusedWitness, s, a) }
 
 // A child started after ShutBegin, and the Shutdown stopped it.
 type StartsAfterShut machine[ShS, ShAct] {

@@ -30,6 +30,7 @@
 // (the r4 runtime's): a new sender takes the slot the runner freed while
 // an older one waits (Breaks).
 
+import machines
 import option
 
 let AdmCap = 1
@@ -168,17 +169,17 @@ func admNext(barging bool, w Adm, e ASig) option.Option[Adm] {
 	}
 }
 
-func admStep(barging bool, w Adm, e ASig) Decision[Adm, string] {
+func admStep(barging bool, w Adm, e ASig) machines.Decision[Adm, string] {
 	match admNext(barging, w, e) {
 	case option.Some as s:
-		Enter{s.Value}
+		machines.Enter{s.Value}
 	case option.None:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func admission(w Adm, e ASig) Decision[Adm, string] { admStep(false, w, e) }
-func barging(w Adm, e ASig) Decision[Adm, string]   { admStep(true, w, e) }
+func admission(w Adm, e ASig) machines.Decision[Adm, string] { admStep(false, w, e) }
+func barging(w Adm, e ASig) machines.Decision[Adm, string]   { admStep(true, w, e) }
 
 func fair(w Adm) bool           { !w.Unfair }
 func unfair(w Adm) bool         { w.Unfair }

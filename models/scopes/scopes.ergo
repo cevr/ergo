@@ -55,6 +55,7 @@
 //   - CancelLost: a stop marks a task blocked in the ring and sends no
 //     cancel, so it is never woken (Starves).
 
+import machines
 import option
 
 // Task states.
@@ -361,19 +362,19 @@ func next(fault int, w World, e Sig) option.Option[World] {
 	}
 }
 
-func stepWith(fault int, w World, e Sig) Decision[World, string] {
+func stepWith(fault int, w World, e Sig) machines.Decision[World, string] {
 	match next(fault, w, e) {
 	case option.Some as s:
-		Enter{s.Value}
+		machines.Enter{s.Value}
 	case option.None:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func design(w World, e Sig) Decision[World, string]          { stepWith(NoFault, w, e) }
-func forkDuringClose(w World, e Sig) Decision[World, string] { stepWith(ForkDuringCloseFault, w, e) }
-func finalizerTwice(w World, e Sig) Decision[World, string]  { stepWith(FinalizerTwiceFault, w, e) }
-func cancelLost(w World, e Sig) Decision[World, string]      { stepWith(CancelLostFault, w, e) }
+func design(w World, e Sig) machines.Decision[World, string]          { stepWith(NoFault, w, e) }
+func forkDuringClose(w World, e Sig) machines.Decision[World, string] { stepWith(ForkDuringCloseFault, w, e) }
+func finalizerTwice(w World, e Sig) machines.Decision[World, string]  { stepWith(FinalizerTwiceFault, w, e) }
+func cancelLost(w World, e Sig) machines.Decision[World, string]      { stepWith(CancelLostFault, w, e) }
 
 func outlives(w World) bool {
 	for c in 1..4 {

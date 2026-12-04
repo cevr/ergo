@@ -1,3 +1,5 @@
+import machines
+
 type Act = StartNewServer{} | TransferH1{} | TransferH2{} | CommitCutover{} | AbortNewBeforeCommit{} | OldTriesActAfterCommit{} | FinishOldDrain{} | TriggerH1Event{} | DeliverH1Wake{} | CrashAndRecoverNewAfterCommit{}
 
 type World {
@@ -54,57 +56,57 @@ func first() World {
 	}
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case StartNewServer:
 		if w.Phase != PhaseOld || !w.OldLive || w.NewLive {
-			return Ignore
+			return machines.Ignore
 		}
 		w.NewLive = true
 		w.Phase = PhaseQuiesce
 		w.RolledBack = false
-		return Enter{w}
+		return machines.Enter{w}
 	case TransferH1:
 		if (w.Phase != PhaseQuiesce && w.Phase != PhaseTransfer) || !w.NewLive || w.OwnerH1 != OwnerOld {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Phase = PhaseTransfer
 		if mutant == DualOwnerMutant {
 			w.OwnerH1 = OwnerBoth
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.OwnerH1 = OwnerNew
-		return Enter{w}
+		return machines.Enter{w}
 	case TransferH2:
 		if (w.Phase != PhaseQuiesce && w.Phase != PhaseTransfer) || !w.NewLive || w.OwnerH2 != OwnerOld {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Phase = PhaseTransfer
 		if mutant == DualOwnerMutant {
 			w.OwnerH2 = OwnerBoth
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.OwnerH2 = OwnerNew
-		return Enter{w}
+		return machines.Enter{w}
 	case CommitCutover:
 		if w.Phase != PhaseTransfer || !w.NewLive {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.OwnerH1 != OwnerNew || w.OwnerH2 != OwnerNew {
 			if mutant != DualOwnerMutant {
-				return Ignore
+				return machines.Ignore
 			}
 		}
 		w.CommitPersisted = true
 		w.Phase = PhaseCommitted
-		return Enter{w}
+		return machines.Enter{w}
 	case AbortNewBeforeCommit:
 		if !w.NewLive || w.Phase == PhaseOld {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.CommitPersisted {
-			return Ignore
+			return machines.Ignore
 		}
 		w.NewLive = false
 		w.Phase = PhaseOld
@@ -118,24 +120,24 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 				w.OwnerH2 = OwnerNone
 				w.SilentDrop = true
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.OwnerH1 = OwnerOld
 		w.OwnerH2 = OwnerOld
-		return Enter{w}
+		return machines.Enter{w}
 	case OldTriesActAfterCommit:
 		if !w.CommitPersisted || !w.OldLive {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == SplitBrainMutant && !w.OldReclaimedAfterCommit {
 			w.OldReclaimedAfterCommit = true
 			w.OwnerH1 = OwnerBoth
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case FinishOldDrain:
 		if !w.OldLive {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.CommitPersisted {
 			if mutant == PrematureOldExitMutant && !w.SilentDrop {
@@ -148,40 +150,40 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 					w.OwnerH2 = OwnerNone
 					w.SilentDrop = true
 				}
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		w.OldLive = false
 		w.Phase = PhaseDone
 		w.CutoversDone = w.CutoversDone + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case CrashAndRecoverNewAfterCommit:
 		if !w.CommitPersisted || !w.NewLive || w.NewCrashedAfterCommit {
-			return Ignore
+			return machines.Ignore
 		}
 		w.NewCrashedAfterCommit = true
-		return Enter{w}
+		return machines.Enter{w}
 	case TriggerH1Event:
 		if w.H1Settled {
-			return Ignore
+			return machines.Ignore
 		}
 		w.H1Settled = true
-		return Enter{w}
+		return machines.Enter{w}
 	case DeliverH1Wake:
 		if !w.H1Settled || w.WakeH1 >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.WakeH1 == 0 {
 			w.WakeH1 = 1
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant == DoubleWakeCutoverMutant && (w.OwnerH1 == OwnerBoth || w.CommitPersisted || w.RolledBack) {
 			w.WakeH1 = 2
 			w.DoubleWake = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	}
 }
 
@@ -223,12 +225,12 @@ func eventSettledAcrossCutoverOnce(w World) bool {
 	w.Phase == PhaseDone && w.H1Settled && w.WakeH1 == 1 && !w.DoubleWake
 }
 
-func design(s World, a Act) Decision[World, string]         { return step(s, a, NoMutant) }
-func mutDualOwner(s World, a Act) Decision[World, string]   { return step(s, a, DualOwnerMutant) }
-func mutBadRollback(s World, a Act) Decision[World, string] { return step(s, a, BadRollbackDropMutant) }
-func mutSplitBrain(s World, a Act) Decision[World, string]  { return step(s, a, SplitBrainMutant) }
-func mutOldExit(s World, a Act) Decision[World, string]     { return step(s, a, PrematureOldExitMutant) }
-func mutDoubleWake(s World, a Act) Decision[World, string]  { return step(s, a, DoubleWakeCutoverMutant) }
+func design(s World, a Act) machines.Decision[World, string]         { return step(s, a, NoMutant) }
+func mutDualOwner(s World, a Act) machines.Decision[World, string]   { return step(s, a, DualOwnerMutant) }
+func mutBadRollback(s World, a Act) machines.Decision[World, string] { return step(s, a, BadRollbackDropMutant) }
+func mutSplitBrain(s World, a Act) machines.Decision[World, string]  { return step(s, a, SplitBrainMutant) }
+func mutOldExit(s World, a Act) machines.Decision[World, string]     { return step(s, a, PrematureOldExitMutant) }
+func mutDoubleWake(s World, a Act) machines.Decision[World, string]  { return step(s, a, DoubleWakeCutoverMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

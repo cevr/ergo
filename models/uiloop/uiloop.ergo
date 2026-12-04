@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -285,22 +286,22 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func step(m int, w World, a Act) Decision[World, string] {
+func step(m int, w World, a Act) machines.Decision[World, string] {
 	match next(m, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[World] as n:
-		Enter[World]{Next: n.Value}
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(w World, a Act) Decision[World, string] { step(NoMutant, w, a) }
+func stepDesign(w World, a Act) machines.Decision[World, string] { step(NoMutant, w, a) }
 
-func stepByKey(w World, a Act) Decision[World, string] { step(ByKeyMutant, w, a) }
+func stepByKey(w World, a Act) machines.Decision[World, string] { step(ByKeyMutant, w, a) }
 
-func stepDeadFrame(w World, a Act) Decision[World, string] { step(DeadFrameMutant, w, a) }
+func stepDeadFrame(w World, a Act) machines.Decision[World, string] { step(DeadFrameMutant, w, a) }
 
-func stepReportEach(w World, a Act) Decision[World, string] { step(ReportEachMutant, w, a) }
+func stepReportEach(w World, a Act) machines.Decision[World, string] { step(ReportEachMutant, w, a) }
 
 func noStaleReady(w World) bool { w.ReadyEpoch == -1 || w.ReadyEpoch == w.LoadEpoch }
 

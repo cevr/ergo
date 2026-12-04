@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -130,18 +131,18 @@ func callNext(f int, w CallWorld, a CallAct) option.Option[CallWorld] {
 	}
 }
 
-func callStep(f int, w CallWorld, a CallAct) Decision[CallWorld, string] {
+func callStep(f int, w CallWorld, a CallAct) machines.Decision[CallWorld, string] {
 	match callNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[CallWorld] as n:
-		Enter[CallWorld]{Next: n.Value}
+		machines.Enter[CallWorld]{Next: n.Value}
 	}
 }
 
-func stepCall(s CallWorld, a CallAct) Decision[CallWorld, string]               { callStep(CallSound, s, a) }
-func stepKeptRequest(s CallWorld, a CallAct) Decision[CallWorld, string]        { callStep(KeptFault, s, a) }
-func stepBreakAsUnreachable(s CallWorld, a CallAct) Decision[CallWorld, string] { callStep(BreakFault, s, a) }
+func stepCall(s CallWorld, a CallAct) machines.Decision[CallWorld, string]               { callStep(CallSound, s, a) }
+func stepKeptRequest(s CallWorld, a CallAct) machines.Decision[CallWorld, string]        { callStep(KeptFault, s, a) }
+func stepBreakAsUnreachable(s CallWorld, a CallAct) machines.Decision[CallWorld, string] { callStep(BreakFault, s, a) }
 
 func thisTry(w CallWorld) int { w.Applies[w.Tries-1] }
 

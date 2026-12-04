@@ -1,3 +1,5 @@
+import machines
+
 type Act = SpawnChild{} | SpawnGrandchild{} | StartDurableJob{} | StartVolatileCall{} | FinishLeaf{} | HandBackChildToRoot{} | RestartServer{} | ReconcileBoot{} | DeliverChildWake{} | DeliverRootWake{}
 
 type World {
@@ -65,97 +67,97 @@ func hasOpenDescendant(w World) bool {
 	w.GrandState == NodeRunning || w.GrandState == NodeParked || w.DurableJobOpen || w.VolatileCallOpen || w.ChildWakeOwed
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case SpawnChild:
 		if w.Down || w.ReconcilePending || w.RootState != NodeRunning || w.ChildState != NodeIdle {
-			return Ignore
+			return machines.Ignore
 		}
 		w.ChildState = NodeRunning
 		if mutant == BlockingWaitMutant {
 			w.BlockingSpin = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.RootState = NodeParked
-		return Enter{w}
+		return machines.Enter{w}
 	case SpawnGrandchild:
 		if w.Down || w.ReconcilePending || w.ChildState != NodeRunning || w.GrandState != NodeIdle {
-			return Ignore
+			return machines.Ignore
 		}
 		w.GrandState = NodeRunning
 		if mutant == BlockingWaitMutant {
 			w.BlockingSpin = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.ChildState = NodeParked
-		return Enter{w}
+		return machines.Enter{w}
 	case StartDurableJob:
 		if w.Down || w.ReconcilePending || w.GrandState != NodeRunning || w.DurableJobOpen {
-			return Ignore
+			return machines.Ignore
 		}
 		w.DurableJobOpen = true
 		w.GrandState = NodeParked
-		return Enter{w}
+		return machines.Enter{w}
 	case StartVolatileCall:
 		if w.Down || w.ReconcilePending || w.GrandState != NodeRunning || w.VolatileCallOpen {
-			return Ignore
+			return machines.Ignore
 		}
 		w.VolatileCallOpen = true
 		w.GrandState = NodeParked
-		return Enter{w}
+		return machines.Enter{w}
 	case FinishLeaf:
 		if w.Down || w.ReconcilePending {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.DurableJobOpen {
 			w.DurableJobOpen = false
 			if w.GrandState == NodeParked {
 				w.GrandState = NodeRunning
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.VolatileCallOpen {
 			w.VolatileCallOpen = false
 			if w.GrandState == NodeParked {
 				w.GrandState = NodeRunning
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.GrandState == NodeRunning {
 			w.GrandState = NodeDone
 			w.ChildWakeOwed = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case HandBackChildToRoot:
 		let allowParked = mutant == PrematureHandBackMutant && w.ChildState == NodeParked
 		if w.Down || w.ReconcilePending || (w.ChildState != NodeRunning && !allowParked) {
-			return Ignore
+			return machines.Ignore
 		}
 		if hasOpenDescendant(w) {
 			if mutant == PrematureHandBackMutant && !w.PrematureHandBack {
 				w.PrematureHandBack = true
 				w.ChildState = NodeDone
 				w.RootWakeOwed = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		w.ChildState = NodeDone
 		w.RootWakeOwed = true
-		return Enter{w}
+		return machines.Enter{w}
 	case RestartServer:
 		if w.Down || w.Restarts >= MaxRestarts {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Down = true
 		w.ReconcilePending = true
 		w.Restarts = w.Restarts + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case ReconcileBoot:
 		if !w.Down || !w.ReconcilePending {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Down = false
 		w.ReconcilePending = false
@@ -174,11 +176,11 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 				if w.GrandState == NodeParked {
 					w.GrandState = NodeRunning
 				}
-				return Enter{w}
+				return machines.Enter{w}
 			}
 			if mutant == SilentVolatileLossMutant {
 				w.UnreportedVolatileLoss = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
 			if w.VolatileLostReported == 0 {
 				w.VolatileLostReported = 1
@@ -190,10 +192,10 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		if mutant == DoubleWakeRestartMutant && w.RootWakeDelivered == 1 {
 			w.RootWakeOwed = true
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case DeliverChildWake:
 		if w.Down || w.ReconcilePending || !w.ChildWakeOwed {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.ChildWakeDelivered == 0 {
 			w.ChildWakeOwed = false
@@ -201,19 +203,19 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			if w.ChildState == NodeParked {
 				w.ChildState = NodeRunning
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant == DoubleWakeRestartMutant && w.ChildWakeDelivered < 2 {
 			w.ChildWakeOwed = false
 			w.ChildWakeDelivered = w.ChildWakeDelivered + 1
 			w.DuplicateWake = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.ChildWakeOwed = false
-		return Enter{w}
+		return machines.Enter{w}
 	case DeliverRootWake:
 		if w.Down || w.ReconcilePending || !w.RootWakeOwed {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.RootWakeDelivered == 0 {
 			w.RootWakeOwed = false
@@ -221,16 +223,16 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			if w.RootState == NodeParked {
 				w.RootState = NodeDone
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant == DoubleWakeRestartMutant && w.RootWakeDelivered < 2 {
 			w.RootWakeOwed = false
 			w.RootWakeDelivered = w.RootWakeDelivered + 1
 			w.DuplicateWake = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.RootWakeOwed = false
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -256,13 +258,13 @@ func durableJobCompletedAcrossRestart(w World) bool {
 	w.Restarts >= 1 && !w.Down && !w.DurableJobOpen && w.RootState == NodeDone
 }
 
-func design(s World, a Act) Decision[World, string]            { return step(s, a, NoMutant) }
-func mutBlocking(s World, a Act) Decision[World, string]       { return step(s, a, BlockingWaitMutant) }
-func mutPremature(s World, a Act) Decision[World, string]      { return step(s, a, PrematureHandBackMutant) }
-func mutDropWork(s World, a Act) Decision[World, string]       { return step(s, a, DropWorkOnRestartMutant) }
-func mutDoubleWake(s World, a Act) Decision[World, string]     { return step(s, a, DoubleWakeRestartMutant) }
-func mutSilentLoss(s World, a Act) Decision[World, string]     { return step(s, a, SilentVolatileLossMutant) }
-func mutReplayVolatile(s World, a Act) Decision[World, string] { return step(s, a, ReplayVolatileMutant) }
+func design(s World, a Act) machines.Decision[World, string]            { return step(s, a, NoMutant) }
+func mutBlocking(s World, a Act) machines.Decision[World, string]       { return step(s, a, BlockingWaitMutant) }
+func mutPremature(s World, a Act) machines.Decision[World, string]      { return step(s, a, PrematureHandBackMutant) }
+func mutDropWork(s World, a Act) machines.Decision[World, string]       { return step(s, a, DropWorkOnRestartMutant) }
+func mutDoubleWake(s World, a Act) machines.Decision[World, string]     { return step(s, a, DoubleWakeRestartMutant) }
+func mutSilentLoss(s World, a Act) machines.Decision[World, string]     { return step(s, a, SilentVolatileLossMutant) }
+func mutReplayVolatile(s World, a Act) machines.Decision[World, string] { return step(s, a, ReplayVolatileMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

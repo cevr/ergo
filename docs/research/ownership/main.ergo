@@ -23,6 +23,7 @@
 // A stopped task still ends with its result here; the stop-wins drop of
 // a body's result is B4's (Gap 47).
 
+import machines
 import option
 
 // Owner codes of C and D: not made yet, held by the queue (D) or by the
@@ -259,32 +260,32 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func stepWith(m int, s St, a Act) Decision[St, string] {
+func stepWith(m int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Broken:
-		Ignore
+		machines.Ignore
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]             { stepWith(Design, s, a) }
-func stepSenderKeepsCapture(s St, a Act) Decision[St, string] { stepWith(SenderKeepsCapture, s, a) }
-func stepFailedPushLoses(s St, a Act) Decision[St, string]    { stepWith(FailedPushLoses, s, a) }
-func stepDrainNoWait(s St, a Act) Decision[St, string]        { stepWith(DrainNoWait, s, a) }
-func stepQueueDrainSkips(s St, a Act) Decision[St, string]    { stepWith(QueueDrainSkips, s, a) }
-func stepDrainDropsResult(s St, a Act) Decision[St, string]   { stepWith(DrainDropsResult, s, a) }
-func stepStopWinsDrops(s St, a Act) Decision[St, string]      { stepWith(StopWinsDrops, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]             { stepWith(Design, s, a) }
+func stepSenderKeepsCapture(s St, a Act) machines.Decision[St, string] { stepWith(SenderKeepsCapture, s, a) }
+func stepFailedPushLoses(s St, a Act) machines.Decision[St, string]    { stepWith(FailedPushLoses, s, a) }
+func stepDrainNoWait(s St, a Act) machines.Decision[St, string]        { stepWith(DrainNoWait, s, a) }
+func stepQueueDrainSkips(s St, a Act) machines.Decision[St, string]    { stepWith(QueueDrainSkips, s, a) }
+func stepDrainDropsResult(s St, a Act) machines.Decision[St, string]   { stepWith(DrainDropsResult, s, a) }
+func stepStopWinsDrops(s St, a Act) machines.Decision[St, string]      { stepWith(StopWinsDrops, s, a) }
 
 // Ownership is the design: no run breaks an invariant.
 type Ownership machine[St, Act] {

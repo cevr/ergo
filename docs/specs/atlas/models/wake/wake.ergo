@@ -1,3 +1,5 @@
+import machines
+
 type Act = Set{} | Due{} | Fire{Lost bool} | Cancel{} | Crash{} | Recover{}
 
 type World {
@@ -25,35 +27,35 @@ func first() World {
 	World{W: 0, IsDue: false, Runs: 0, Messages: 0, Early: false, AfterCancel: false, Down: false, Crashes: 0, TimerSet: false}
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case Set:
 		if w.W != 0 || w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		w.W = 1
 		w.TimerSet = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Due:
 		if w.IsDue || w.W == 0 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.IsDue = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Fire as a:
 		if w.Down || w.Runs >= MaxRuns {
-			return Ignore
+			return machines.Ignore
 		}
 		let mut can = w.W == 1 && w.TimerSet
 		if mutant == FireCancelledMutant {
 			can = (w.W == 1 || w.W == 3) && w.TimerSet
 		}
 		if !can {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.IsDue && mutant != FireEarlyMutant {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Runs = w.Runs + 1
 		if !w.IsDue {
@@ -69,34 +71,34 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			w.Down = true
 			w.Crashes = w.Crashes + 1
 			if w.Crashes > MaxCrashes {
-				return Ignore
+				return machines.Ignore
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.W = 2
-		return Enter{w}
+		return machines.Enter{w}
 	case Cancel:
 		if w.W != 1 || w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		w.W = 3
-		return Enter{w}
+		return machines.Enter{w}
 	case Crash:
 		if w.Down || w.Crashes >= MaxCrashes {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Crashes = w.Crashes + 1
 		w.Down = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Recover:
 		if !w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Down = false
 		if mutant == TimerInMemoryMutant {
 			w.TimerSet = false
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -120,11 +122,11 @@ func firedAfterRestart(w World) bool    { w.W == 2 && w.Crashes == 1 && w.Runs =
 func firedAfterLostAnswer(w World) bool { w.W == 2 && w.Runs == 2 && w.Messages == 1 }
 func cancelled(w World) bool            { w.W == 3 && w.IsDue && w.Messages == 0 }
 
-func design(s World, a Act) Decision[World, string]        { return step(s, a, NoMutant) }
-func noDedupe(s World, a Act) Decision[World, string]      { return step(s, a, NoDedupeMutant) }
-func fireEarly(s World, a Act) Decision[World, string]     { return step(s, a, FireEarlyMutant) }
-func fireCancelled(s World, a Act) Decision[World, string] { return step(s, a, FireCancelledMutant) }
-func timerInMemory(s World, a Act) Decision[World, string] { return step(s, a, TimerInMemoryMutant) }
+func design(s World, a Act) machines.Decision[World, string]        { return step(s, a, NoMutant) }
+func noDedupe(s World, a Act) machines.Decision[World, string]      { return step(s, a, NoDedupeMutant) }
+func fireEarly(s World, a Act) machines.Decision[World, string]     { return step(s, a, FireEarlyMutant) }
+func fireCancelled(s World, a Act) machines.Decision[World, string] { return step(s, a, FireCancelledMutant) }
+func timerInMemory(s World, a Act) machines.Decision[World, string] { return step(s, a, TimerInMemoryMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

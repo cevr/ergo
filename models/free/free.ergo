@@ -66,6 +66,7 @@
 // mark is a no-op; a stale word keeps garbage through a mark; Start
 // empties a list that held an object.
 
+import machines
 import option
 
 type Obj = A{} | B{} | C{}
@@ -430,39 +431,39 @@ func next(m int, w World, a Act) option.Option[World] {
 // only when it breaks that invariant, and a step that breaks another one
 // is not taken, so a mutant's law shows the invariant it is meant to
 // break, not the first one its run meets.
-func stepWith(m int, only string, s St, a Act) Decision[St, string] {
+func stepWith(m int, only string, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why == "" {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			} else if only == "" || why == only {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Ignore
+				machines.Ignore
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string] { stepWith(NoMutant, "", s, a) }
-func stepFreeDuringMark(s St, a Act) Decision[St, string] {
+func stepDesign(s St, a Act) machines.Decision[St, string] { stepWith(NoMutant, "", s, a) }
+func stepFreeDuringMark(s St, a Act) machines.Decision[St, string] {
 	stepWith(FreeDuringMarkMutant, "NoScanDuringRewrite", s, a)
 }
-func stepListsKept(s St, a Act) Decision[St, string] {
+func stepListsKept(s St, a Act) machines.Decision[St, string] {
 	stepWith(ListsKeptMutant, "NoScanDuringRewrite", s, a)
 }
-func stepFreeTwice(s St, a Act) Decision[St, string] { stepWith(FreeTwiceMutant, "ReturnedOnce", s, a) }
-func stepFreeWithAlias(s St, a Act) Decision[St, string] {
+func stepFreeTwice(s St, a Act) machines.Decision[St, string] { stepWith(FreeTwiceMutant, "ReturnedOnce", s, a) }
+func stepFreeWithAlias(s St, a Act) machines.Decision[St, string] {
 	stepWith(FreeWithAliasMutant, "ListedUnreachable", s, a)
 }
-func stepReuseWhite(s St, a Act) Decision[St, string] { stepWith(ReuseWhiteMutant, "LiveNotSwept", s, a) }
+func stepReuseWhite(s St, a Act) machines.Decision[St, string] { stepWith(ReuseWhiteMutant, "LiveNotSwept", s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -527,28 +528,28 @@ func witnessed(k int, v World) bool {
 	v.Emptied
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepReused(s St, a Act) Decision[St, string]    { stepWitness(ReusedWitness, s, a) }
-func stepNoOpFree(s St, a Act) Decision[St, string]  { stepWitness(NoOpFreeWitness, s, a) }
-func stepStaleKept(s St, a Act) Decision[St, string] { stepWitness(StaleKeptWitness, s, a) }
-func stepEmptied(s St, a Act) Decision[St, string]   { stepWitness(EmptiedWitness, s, a) }
+func stepReused(s St, a Act) machines.Decision[St, string]    { stepWitness(ReusedWitness, s, a) }
+func stepNoOpFree(s St, a Act) machines.Decision[St, string]  { stepWitness(NoOpFreeWitness, s, a) }
+func stepStaleKept(s St, a Act) machines.Decision[St, string] { stepWitness(StaleKeptWitness, s, a) }
+func stepEmptied(s St, a Act) machines.Decision[St, string]   { stepWitness(EmptiedWitness, s, a) }
 
 type Reuses machine[St, Act] {
 	initial: first(),

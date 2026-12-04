@@ -64,6 +64,7 @@
 // none (absent, sealed, or a dead owner's: each is claimable; the epoch
 // and the lease are Design's).
 
+import machines
 import option
 
 // PSlot names a runner slot of the pool's scope.
@@ -390,19 +391,19 @@ func heldBy(w PoolWorld, c int) int {
 	-1
 }
 
-func poolStep(f int, w PoolWorld, a PoolAct) Decision[PoolWorld, string] {
+func poolStep(f int, w PoolWorld, a PoolAct) machines.Decision[PoolWorld, string] {
 	match poolNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[PoolWorld] as n:
-		Enter[PoolWorld]{Next: n.Value}
+		machines.Enter[PoolWorld]{Next: n.Value}
 	}
 }
 
-func stepPool(s PoolWorld, a PoolAct) Decision[PoolWorld, string]       { poolStep(PoolSound, s, a) }
-func stepStopOwning(s PoolWorld, a PoolAct) Decision[PoolWorld, string] { poolStep(StopOwningFault, s, a) }
-func stepPastMax(s PoolWorld, a PoolAct) Decision[PoolWorld, string]    { poolStep(PastMaxFault, s, a) }
-func stepLateWrite(s PoolWorld, a PoolAct) Decision[PoolWorld, string]  { poolStep(LateWriteFault, s, a) }
+func stepPool(s PoolWorld, a PoolAct) machines.Decision[PoolWorld, string]       { poolStep(PoolSound, s, a) }
+func stepStopOwning(s PoolWorld, a PoolAct) machines.Decision[PoolWorld, string] { poolStep(StopOwningFault, s, a) }
+func stepPastMax(s PoolWorld, a PoolAct) machines.Decision[PoolWorld, string]    { poolStep(PastMaxFault, s, a) }
+func stepLateWrite(s PoolWorld, a PoolAct) machines.Decision[PoolWorld, string]  { poolStep(LateWriteFault, s, a) }
 
 func withinMax(w PoolWorld) bool          { !w.OverMax }
 func overMax(w PoolWorld) bool            { w.OverMax }

@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -152,19 +153,19 @@ func muxNext(f int, w MuxWorld, a MuxAct) option.Option[MuxWorld] {
 	}
 }
 
-func muxStep(f int, w MuxWorld, a MuxAct) Decision[MuxWorld, string] {
+func muxStep(f int, w MuxWorld, a MuxAct) machines.Decision[MuxWorld, string] {
 	match muxNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[MuxWorld] as n:
-		Enter[MuxWorld]{Next: n.Value}
+		machines.Enter[MuxWorld]{Next: n.Value}
 	}
 }
 
-func stepMux(s MuxWorld, a MuxAct) Decision[MuxWorld, string]               { muxStep(MuxSound, s, a) }
-func stepWriterEndsItself(s MuxWorld, a MuxAct) Decision[MuxWorld, string]  { muxStep(WriterEndsFault, s, a) }
-func stepReplyKeepsEntry(s MuxWorld, a MuxAct) Decision[MuxWorld, string]   { muxStep(KeepsEntryFault, s, a) }
-func stepRegisterAfterTake(s MuxWorld, a MuxAct) Decision[MuxWorld, string] { muxStep(AfterTakeFault, s, a) }
+func stepMux(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]               { muxStep(MuxSound, s, a) }
+func stepWriterEndsItself(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]  { muxStep(WriterEndsFault, s, a) }
+func stepReplyKeepsEntry(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]   { muxStep(KeepsEntryFault, s, a) }
+func stepRegisterAfterTake(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string] { muxStep(AfterTakeFault, s, a) }
 
 func waitingAt(w MuxWorld, i int) bool { w.Phase[i] != MuxIdle && w.Ends[i] == 0 }
 
@@ -323,17 +324,17 @@ func serveNext(f int, w ServeWorld, a ServeAct) option.Option[ServeWorld] {
 	}
 }
 
-func serveStep(f int, w ServeWorld, a ServeAct) Decision[ServeWorld, string] {
+func serveStep(f int, w ServeWorld, a ServeAct) machines.Decision[ServeWorld, string] {
 	match serveNext(f, w, a) {
 	case option.None:
-		Ignore
+		machines.Ignore
 	case option.Some[ServeWorld] as n:
-		Enter[ServeWorld]{Next: n.Value}
+		machines.Enter[ServeWorld]{Next: n.Value}
 	}
 }
 
-func stepServe(s ServeWorld, a ServeAct) Decision[ServeWorld, string]         { serveStep(ServeSound, s, a) }
-func stepServesInOrder(s ServeWorld, a ServeAct) Decision[ServeWorld, string] { serveStep(InOrderFault, s, a) }
+func stepServe(s ServeWorld, a ServeAct) machines.Decision[ServeWorld, string]         { serveStep(ServeSound, s, a) }
+func stepServesInOrder(s ServeWorld, a ServeAct) machines.Decision[ServeWorld, string] { serveStep(InOrderFault, s, a) }
 
 func overtaken(w ServeWorld) bool {
 	w.Phase[1] == ReplyWritten && w.Other[1] == 0 && w.Phase[0] == Running && w.Other[0] == 0 && !w.Released

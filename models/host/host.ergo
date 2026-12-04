@@ -1,3 +1,4 @@
+import machines
 import option
 import slices
 
@@ -509,33 +510,33 @@ func next(m int, rec bool, w World, a Act) option.Option[World] {
 
 // stepWith is the step of the model under the mutant m, which checks the
 // invariants only selects.
-func stepWith(m int, only int, rec bool, s St, a Act) Decision[St, string] {
+func stepWith(m int, only int, rec bool, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, rec, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			let why = broken(n.Value, only)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]       { stepWith(NoMutant, Every, false, s, a) }
-func stepPublishEarly(s St, a Act) Decision[St, string] { stepWith(PublishEarlyMutant, FillBeforePublish, false, s, a) }
-func stepFillAfterEnd(s St, a Act) Decision[St, string] { stepWith(FillAfterEndMutant, NoFillAfterEnd, false, s, a) }
-func stepGetNewer(s St, a Act) Decision[St, string]     { stepWith(GetNewerMutant, GetSeesItsEntry, false, s, a) }
-func stepRecover(s St, a Act) Decision[St, string]      { stepWith(NoMutant, Every, true, s, a) }
-func stepKeepRest(s St, a Act) Decision[St, string]     { stepWith(KeepRestMutant, NoLeak, true, s, a) }
-func stepBindNone(s St, a Act) Decision[St, string]     { stepWith(BindNoneMutant, NoLeak, true, s, a) }
-func stepRebindOld(s St, a Act) Decision[St, string]    { stepWith(RebindOldMutant, GetSeesItsEntry, true, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]       { stepWith(NoMutant, Every, false, s, a) }
+func stepPublishEarly(s St, a Act) machines.Decision[St, string] { stepWith(PublishEarlyMutant, FillBeforePublish, false, s, a) }
+func stepFillAfterEnd(s St, a Act) machines.Decision[St, string] { stepWith(FillAfterEndMutant, NoFillAfterEnd, false, s, a) }
+func stepGetNewer(s St, a Act) machines.Decision[St, string]     { stepWith(GetNewerMutant, GetSeesItsEntry, false, s, a) }
+func stepRecover(s St, a Act) machines.Decision[St, string]      { stepWith(NoMutant, Every, true, s, a) }
+func stepKeepRest(s St, a Act) machines.Decision[St, string]     { stepWith(KeepRestMutant, NoLeak, true, s, a) }
+func stepBindNone(s St, a Act) machines.Decision[St, string]     { stepWith(BindNoneMutant, NoLeak, true, s, a) }
+func stepRebindOld(s St, a Act) machines.Decision[St, string]    { stepWith(RebindOldMutant, GetSeesItsEntry, true, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -638,30 +639,30 @@ func witnessed(k int, w World, a Act) bool {
 	}
 }
 
-func stepWitness(k int, rec bool, s St, a Act) Decision[St, string] {
+func stepWitness(k int, rec bool, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, rec, l.W, a) {
 		case option.None:
-			Ignore
+			machines.Ignore
 		case option.Some[World] as n:
 			if witnessed(k, l.W, a) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepChildGet(s St, a Act) Decision[St, string]     { stepWitness(ChildGetWitness, false, s, a) }
-func stepStoppedGet(s St, a Act) Decision[St, string]   { stepWitness(StoppedGetWitness, false, s, a) }
-func stepWaitPublish(s St, a Act) Decision[St, string]  { stepWitness(WaitPublishWitness, false, s, a) }
-func stepCarry(s St, a Act) Decision[St, string]        { stepWitness(CarryWitness, false, s, a) }
-func stepRecoveredGet(s St, a Act) Decision[St, string] { stepWitness(RecoveredGetWitness, true, s, a) }
-func stepStartCloses(s St, a Act) Decision[St, string]  { stepWitness(StartClosesWitness, true, s, a) }
+func stepChildGet(s St, a Act) machines.Decision[St, string]     { stepWitness(ChildGetWitness, false, s, a) }
+func stepStoppedGet(s St, a Act) machines.Decision[St, string]   { stepWitness(StoppedGetWitness, false, s, a) }
+func stepWaitPublish(s St, a Act) machines.Decision[St, string]  { stepWitness(WaitPublishWitness, false, s, a) }
+func stepCarry(s St, a Act) machines.Decision[St, string]        { stepWitness(CarryWitness, false, s, a) }
+func stepRecoveredGet(s St, a Act) machines.Decision[St, string] { stepWitness(RecoveredGetWitness, true, s, a) }
+func stepStartCloses(s St, a Act) machines.Decision[St, string]  { stepWitness(StartClosesWitness, true, s, a) }
 
 type RecoveredGet machine[St, Act] {
 	initial: first(),

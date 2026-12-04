@@ -1,3 +1,5 @@
+import machines
+
 // The scheduler's baton protocol. Scope: three tasks, started once each.
 // Status: 0 new, 1 ready, 2 running, 3 parked, 4 sleeping, 5 done.
 // A boolean records whether time moved: its absolute value has no bearing
@@ -50,30 +52,30 @@ func safe(w World) bool {
 }
 // A disabled choice is Ignore. All enabled handoffs are signals, so the
 // explorer checks all of them, rather than drawing one at random.
-func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
 	let sig = match event {
 	case Choose as chosen:
 		chosen
 	case Idle:
-		return Ignore
+		return machines.Ignore
 	}
 	match s {
 	case Live as live:
 		let mut w = live.W
-		if w.Over { return Ignore }
+		if w.Over { return machines.Ignore }
 		let p = index(sig.Pick)
 		let j = index(sig.Target)
 		let mut handoff = false
 		match sig.Action {
 		case Spawn:
-			if w.Started >= 3 { return Ignore }
+			if w.Started >= 3 { return machines.Ignore }
 			w.Status[w.Started] = 1
 			w.Started = w.Started + 1
 		case Wake:
-			if w.Status[j] != 3 { return Ignore }
+			if w.Status[j] != 3 { return machines.Ignore }
 			if mutant == 3 { w.LostWake = true } else { w.Status[j] = 1 }
 		case EarlyTick:
-			if mutant != 2 || w.Status[j] != 4 { return Ignore }
+			if mutant != 2 || w.Status[j] != 4 { return machines.Ignore }
 			w.TickedEnabled = w.TickedEnabled || enabled(w)
 			w.Status[j] = 1
 			w.Ticked = true
@@ -91,14 +93,14 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 		}
 		if handoff {
 			if enabled(w) {
-				if w.Status[p] != 1 && w.Status[p] != 2 { return Ignore }
+				if w.Status[p] != 1 && w.Status[p] != 2 { return machines.Ignore }
 				for i, status in w.Status {
 					if status == 2 && mutant != 1 { w.Status[i] = 1 }
 				}
 				w.Status[p] = 2
 				w.Holder = p
 			} else if sleeping(w) {
-				if w.Status[p] != 4 { return Ignore }
+				if w.Status[p] != 4 { return machines.Ignore }
 				w.Status[p] = 2
 				w.Holder = p
 				w.Ticked = true
@@ -108,22 +110,22 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 				w.Deadlock = !allDone(w)
 			}
 		}
-		if !safe(w) { return Enter{Broken{Why: "baton invariant"}} }
-		if witness == 1 && w.Deadlock { return Enter{Deadlocked} }
-		if witness == 2 && w.Over && !w.Deadlock { return Enter{Finished} }
-		if witness == 3 && w.Ticked { return Enter{Ticked} }
-		return Enter{Live{W: w}}
+		if !safe(w) { return machines.Enter{Broken{Why: "baton invariant"}} }
+		if witness == 1 && w.Deadlock { return machines.Enter{Deadlocked} }
+		if witness == 2 && w.Over && !w.Deadlock { return machines.Enter{Finished} }
+		if witness == 3 && w.Ticked { return machines.Enter{Ticked} }
+		return machines.Enter{Live{W: w}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
-func design(s State, sig Signal) Decision[State, string]    { return step(s, sig, 0, 0) }
-func twoBatons(s State, sig Signal) Decision[State, string] { return step(s, sig, 1, 0) }
-func earlyTick(s State, sig Signal) Decision[State, string] { return step(s, sig, 2, 0) }
-func lostWake(s State, sig Signal) Decision[State, string]  { return step(s, sig, 3, 0) }
-func deadlock(s State, sig Signal) Decision[State, string]  { return step(s, sig, 0, 1) }
-func finish(s State, sig Signal) Decision[State, string]    { return step(s, sig, 0, 2) }
-func tick(s State, sig Signal) Decision[State, string]      { return step(s, sig, 0, 3) }
+func design(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 0, 0) }
+func twoBatons(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 1, 0) }
+func earlyTick(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 2, 0) }
+func lostWake(s State, sig Signal) machines.Decision[State, string]  { return step(s, sig, 3, 0) }
+func deadlock(s State, sig Signal) machines.Decision[State, string]  { return step(s, sig, 0, 1) }
+func finish(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 0, 2) }
+func tick(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 0, 3) }
 type Design machine[State, Signal] { initial: initial(), step: design, law Safe never reaches Broken }
 type TwoBatons machine[State, Signal] { initial: initial(), step: twoBatons, law Breaks reaches Broken }
 type EarlyClock machine[State, Signal] { initial: initial(), step: earlyTick, law Breaks reaches Broken }

@@ -1,3 +1,4 @@
+import machines
 import option
 
 // MapperKind identifies whether a content mapper belongs to the standard library or userland code.
@@ -461,7 +462,7 @@ func keyInitial(mutant int) KeyState {
 	return KRunning{L: KeyLive{W: w, C: c}}
 }
 
-func keyStep(s KeyState, sig KeySignal, mutant int, witness int) Decision[KeyState, string] {
+func keyStep(s KeyState, sig KeySignal, mutant int, witness int) machines.Decision[KeyState, string] {
 	match s {
 	case KRunning{L: cur}:
 		let oldW = cur.W
@@ -523,55 +524,55 @@ func keyStep(s KeyState, sig KeySignal, mutant int, witness int) Decision[KeySta
 			}
 		}
 		if wasHit && gotOut != keyScratchOut(w) {
-			return Enter{KBadCache}
+			return machines.Enter{KBadCache}
 		}
 		if c.Valid && c.Out%10 == kModeAborted {
-			return Enter{KPoisonedCache}
+			return machines.Enter{KPoisonedCache}
 		}
 		if gotOrig != w.Comment {
-			return Enter{KStaleOrigin}
+			return machines.Enter{KStaleOrigin}
 		}
 		match sig {
 		case KEditComment:
 			if oldW.Mode != kModeAborted && cur.C.Valid && !wasHit {
-				return Enter{KMissedReuse}
+				return machines.Enter{KMissedReuse}
 			}
 			if witness == kWitComment && wasHit && w.Comment != c.OrigLine {
-				return Enter{KReusedComment}
+				return machines.Enter{KReusedComment}
 			}
 		case KEditCompanion:
 			if witness == kWitCompanion && !wasHit {
-				return Enter{KCompanionMissed}
+				return machines.Enter{KCompanionMissed}
 			}
 		case KEditCallee:
 			if witness == kWitCallee && !wasHit {
-				return Enter{KCalleeMissed}
+				return machines.Enter{KCalleeMissed}
 			}
 		case KEditBuild:
 			if witness == kWitBuild && !wasHit {
-				return Enter{KBuildMissed}
+				return machines.Enter{KBuildMissed}
 			}
 		case _:
 		}
-		return Enter{KRunning{L: KeyLive{W: w, C: c}}}
+		return machines.Enter{KRunning{L: KeyLive{W: w, C: c}}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
 
-func kDesign(s KeyState, sig KeySignal) Decision[KeyState, string]         { return keyStep(s, sig, kMutDesign, kWitNone) }
-func kDropsAsset(s KeyState, sig KeySignal) Decision[KeyState, string]     { return keyStep(s, sig, kMutDropsAsset, kWitNone) }
-func kDropsCompanion(s KeyState, sig KeySignal) Decision[KeyState, string] { return keyStep(s, sig, kMutDropsCompanion, kWitNone) }
-func kDropsBody(s KeyState, sig KeySignal) Decision[KeyState, string]      { return keyStep(s, sig, kMutDropsBody, kWitNone) }
-func kDropsCallee(s KeyState, sig KeySignal) Decision[KeyState, string]    { return keyStep(s, sig, kMutDropsCallee, kWitNone) }
-func kDropsBuild(s KeyState, sig KeySignal) Decision[KeyState, string]     { return keyStep(s, sig, kMutDropsBuild, kWitNone) }
-func kCachesFail(s KeyState, sig KeySignal) Decision[KeyState, string]     { return keyStep(s, sig, kMutCachesFailure, kWitNone) }
-func kCachesOrig(s KeyState, sig KeySignal) Decision[KeyState, string]     { return keyStep(s, sig, kMutCachesOrigin, kWitNone) }
-func kReadsComment(s KeyState, sig KeySignal) Decision[KeyState, string]   { return keyStep(s, sig, kMutReadsComment, kWitNone) }
-func kWitCommentStep(s KeyState, sig KeySignal) Decision[KeyState, string] { return keyStep(s, sig, kMutDesign, kWitComment) }
-func kWitCompStep(s KeyState, sig KeySignal) Decision[KeyState, string]    { return keyStep(s, sig, kMutDesign, kWitCompanion) }
-func kWitCalleeStep(s KeyState, sig KeySignal) Decision[KeyState, string]  { return keyStep(s, sig, kMutDesign, kWitCallee) }
-func kWitBuildStep(s KeyState, sig KeySignal) Decision[KeyState, string]   { return keyStep(s, sig, kMutDesign, kWitBuild) }
+func kDesign(s KeyState, sig KeySignal) machines.Decision[KeyState, string]         { return keyStep(s, sig, kMutDesign, kWitNone) }
+func kDropsAsset(s KeyState, sig KeySignal) machines.Decision[KeyState, string]     { return keyStep(s, sig, kMutDropsAsset, kWitNone) }
+func kDropsCompanion(s KeyState, sig KeySignal) machines.Decision[KeyState, string] { return keyStep(s, sig, kMutDropsCompanion, kWitNone) }
+func kDropsBody(s KeyState, sig KeySignal) machines.Decision[KeyState, string]      { return keyStep(s, sig, kMutDropsBody, kWitNone) }
+func kDropsCallee(s KeyState, sig KeySignal) machines.Decision[KeyState, string]    { return keyStep(s, sig, kMutDropsCallee, kWitNone) }
+func kDropsBuild(s KeyState, sig KeySignal) machines.Decision[KeyState, string]     { return keyStep(s, sig, kMutDropsBuild, kWitNone) }
+func kCachesFail(s KeyState, sig KeySignal) machines.Decision[KeyState, string]     { return keyStep(s, sig, kMutCachesFailure, kWitNone) }
+func kCachesOrig(s KeyState, sig KeySignal) machines.Decision[KeyState, string]     { return keyStep(s, sig, kMutCachesOrigin, kWitNone) }
+func kReadsComment(s KeyState, sig KeySignal) machines.Decision[KeyState, string]   { return keyStep(s, sig, kMutReadsComment, kWitNone) }
+func kWitCommentStep(s KeyState, sig KeySignal) machines.Decision[KeyState, string] { return keyStep(s, sig, kMutDesign, kWitComment) }
+func kWitCompStep(s KeyState, sig KeySignal) machines.Decision[KeyState, string]    { return keyStep(s, sig, kMutDesign, kWitCompanion) }
+func kWitCalleeStep(s KeyState, sig KeySignal) machines.Decision[KeyState, string]  { return keyStep(s, sig, kMutDesign, kWitCallee) }
+func kWitBuildStep(s KeyState, sig KeySignal) machines.Decision[KeyState, string]   { return keyStep(s, sig, kMutDesign, kWitBuild) }
 
 // KeySoundnessDesign verifies lawcache key soundness, invalidation, origin rebasing, and non-poisoning.
 type KeySoundnessDesign machine[KeyState, KeySignal] {
@@ -667,7 +668,7 @@ func retInitial(omitAsset bool) RetState {
 	return RRunning{L: RetLive{W: w, C: c}}
 }
 
-func retStep(s RetState, sig RetSignal, omitAsset bool, witness int) Decision[RetState, string] {
+func retStep(s RetState, sig RetSignal, omitAsset bool, witness int) machines.Decision[RetState, string] {
 	match s {
 	case RRunning{L: cur}:
 		let mut w = cur.W
@@ -683,22 +684,22 @@ func retStep(s RetState, sig RetSignal, omitAsset bool, witness int) Decision[Re
 			w.Mode = 2
 		case RTrim0:
 			if !c.V0 {
-				return Ignore
+				return machines.Ignore
 			}
 			c.V0 = false
 			c.K0 = -1
 			c.O0 = -1
 			w.Trimmed = true
-			return Enter{RRunning{L: RetLive{W: w, C: c}}}
+			return machines.Enter{RRunning{L: RetLive{W: w, C: c}}}
 		case RTrim1:
 			if !c.V1 {
-				return Ignore
+				return machines.Ignore
 			}
 			c.V1 = false
 			c.K1 = -1
 			c.O1 = -1
 			w.Trimmed = true
-			return Enter{RRunning{L: RetLive{W: w, C: c}}}
+			return machines.Enter{RRunning{L: RetLive{W: w, C: c}}}
 		case RReeval:
 		}
 		let lk = retKey(w, omitAsset)
@@ -725,32 +726,32 @@ func retStep(s RetState, sig RetSignal, omitAsset bool, witness int) Decision[Re
 			}
 		}
 		if hit && got != retOut(w) {
-			return Enter{RBadCache}
+			return machines.Enter{RBadCache}
 		}
 		if (c.V0 && c.O0%10 == 2) || (c.V1 && c.O1%10 == 2) {
-			return Enter{RPoisoned}
+			return machines.Enter{RPoisoned}
 		}
 		match sig {
 		case REditAsset:
 			if witness == 1 && hit {
-				return Enter{RReusedAba}
+				return machines.Enter{RReusedAba}
 			}
 		case RReeval:
 			if witness == 2 && hit && w.Trimmed {
-				return Enter{RReusedTrim}
+				return machines.Enter{RReusedTrim}
 			}
 		case _:
 		}
-		return Enter{RRunning{L: RetLive{W: w, C: c}}}
+		return machines.Enter{RRunning{L: RetLive{W: w, C: c}}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
 
-func rDesign(s RetState, sig RetSignal) Decision[RetState, string]  { return retStep(s, sig, false, 0) }
-func rMutOmit(s RetState, sig RetSignal) Decision[RetState, string] { return retStep(s, sig, true, 0) }
-func rWitAba(s RetState, sig RetSignal) Decision[RetState, string]  { return retStep(s, sig, false, 1) }
-func rWitTrim(s RetState, sig RetSignal) Decision[RetState, string] { return retStep(s, sig, false, 2) }
+func rDesign(s RetState, sig RetSignal) machines.Decision[RetState, string]  { return retStep(s, sig, false, 0) }
+func rMutOmit(s RetState, sig RetSignal) machines.Decision[RetState, string] { return retStep(s, sig, true, 0) }
+func rWitAba(s RetState, sig RetSignal) machines.Decision[RetState, string]  { return retStep(s, sig, false, 1) }
+func rWitTrim(s RetState, sig RetSignal) machines.Decision[RetState, string] { return retStep(s, sig, false, 2) }
 
 // RetentionDesign verifies two-slot lawcache soundness and non-poisoning across ABA and trims.
 type RetentionDesign machine[RetState, RetSignal] {
@@ -856,7 +857,7 @@ func pipeEval(form int, role int, mode int, mutant int) []int {
 	return []int{1, 1, 1}
 }
 
-func pipeStep(s PipeState, sig PipeSignal, mutant int, witness int) Decision[PipeState, string] {
+func pipeStep(s PipeState, sig PipeSignal, mutant int, witness int) machines.Decision[PipeState, string] {
 	match s {
 	case PLive{W: cur}:
 		let mut w = cur
@@ -896,42 +897,42 @@ func pipeStep(s PipeState, sig PipeSignal, mutant int, witness int) Decision[Pip
 			w.Evaluated = true
 			if w.Form == pFormProvider {
 				if usedContentPipe == 1 {
-					return Enter{ProviderMisrouted}
+					return machines.Enter{ProviderMisrouted}
 				}
 				if witness == pWitProviderClean && ok == 1 {
-					return Enter{ProviderClean}
+					return machines.Enter{ProviderClean}
 				}
-				return Enter{PLive{W: w}}
+				return machines.Enter{PLive{W: w}}
 			}
 			let userRes = pipeEval(w.Form, pRoleUser, w.Mode, mutant)
 			if ok != userRes[0] || parseRan != userRes[1] {
-				return Enter{PrivilegedStd}
+				return machines.Enter{PrivilegedStd}
 			}
 			if w.Mode != pModeClean && parseRan == 1 {
-				return Enter{BadParse}
+				return machines.Enter{BadParse}
 			}
 			if witness == pWitBothLowered && ok == 1 && w.Role == pRoleStd {
-				return Enter{BothLowered}
+				return machines.Enter{BothLowered}
 			}
 			if witness == pWitDiagStopped && w.Mode == pModeDiag && parseRan == 0 {
-				return Enter{DiagStopped}
+				return machines.Enter{DiagStopped}
 			}
 		}
-		return Enter{PLive{W: w}}
+		return machines.Enter{PLive{W: w}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
 
-func pDesign(s PipeState, sig PipeSignal) Decision[PipeState, string]      { return pipeStep(s, sig, pMutDesign, pWitNone) }
-func pParsesDiag(s PipeState, sig PipeSignal) Decision[PipeState, string]  { return pipeStep(s, sig, pMutParsesOnDiag, pWitNone) }
-func pStdPurity(s PipeState, sig PipeSignal) Decision[PipeState, string]   { return pipeStep(s, sig, pMutStdPurity, pWitNone) }
-func pStdBudget(s PipeState, sig PipeSignal) Decision[PipeState, string]   { return pipeStep(s, sig, pMutStdBudget, pWitNone) }
-func pStdSpan(s PipeState, sig PipeSignal) Decision[PipeState, string]     { return pipeStep(s, sig, pMutStdSpan, pWitNone) }
-func pProvContent(s PipeState, sig PipeSignal) Decision[PipeState, string] { return pipeStep(s, sig, pMutProviderContent, pWitNone) }
-func pWitBoth(s PipeState, sig PipeSignal) Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitBothLowered) }
-func pWitDiag(s PipeState, sig PipeSignal) Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitDiagStopped) }
-func pWitProv(s PipeState, sig PipeSignal) Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitProviderClean) }
+func pDesign(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]      { return pipeStep(s, sig, pMutDesign, pWitNone) }
+func pParsesDiag(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]  { return pipeStep(s, sig, pMutParsesOnDiag, pWitNone) }
+func pStdPurity(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]   { return pipeStep(s, sig, pMutStdPurity, pWitNone) }
+func pStdBudget(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]   { return pipeStep(s, sig, pMutStdBudget, pWitNone) }
+func pStdSpan(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]     { return pipeStep(s, sig, pMutStdSpan, pWitNone) }
+func pProvContent(s PipeState, sig PipeSignal) machines.Decision[PipeState, string] { return pipeStep(s, sig, pMutProviderContent, pWitNone) }
+func pWitBoth(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitBothLowered) }
+func pWitDiag(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitDiagStopped) }
+func pWitProv(s PipeState, sig PipeSignal) machines.Decision[PipeState, string]     { return pipeStep(s, sig, pMutDesign, pWitProviderClean) }
 
 // PipelineDesign verifies zero std privilege, no cascade parse on error, and Provider isolation.
 type PipelineDesign machine[PipeState, PipeSignal] {
