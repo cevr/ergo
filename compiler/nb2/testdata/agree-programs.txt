@@ -227,3 +227,4 @@ tailfail=compiler/nb2/testdata/tailfail.ergo
 mapfield=compiler/nb2/testdata/mapfield.ergo
 appendstr=compiler/nb2/testdata/appendstr.ergo
 stmt_catch=compiler/nb2/testdata/refusals_s/stmt_catch.ergo
+lit_try_fails=compiler/nb2/testdata/refusals_s/lit_try_fails.ergo
