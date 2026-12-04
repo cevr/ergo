@@ -1,3 +1,4 @@
+import core
 import bits
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
@@ -60,14 +61,14 @@ type line { Signal string, N int, After string }
 
 func name(prefix string, i int) Name fails objstore.Unavailable {
 	ParseName(prefix + (if i == 0 { "a" } else { "b" })) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "walk", Reason: "no name " + prefix}
 	}
 }
 
 func start(prefix string, clock time.Manual) walk fails objstore.Unavailable needs Ownership | time.Clock {
 	let cell = ParseCell(prefix + "c") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "walk", Reason: "no cell " + prefix}
 	}
 	let mut nodes = []node{}
