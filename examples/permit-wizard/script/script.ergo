@@ -65,7 +65,7 @@ func Read(lines []string) []Line fails Bad {
 			Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: screen.CodePlaceholder}, Text: rest}}
 		case "wait":
 			let ms = strconv.Atoi(rest) catch {
-			case strconv.Malformed, strconv.OutOfRange:
+			case strconv.Malformed | strconv.OutOfRange:
 				return Bad{Line: n, Why: "wait takes a number of milliseconds"}
 			}
 			Act{Act: ui.AdvanceBy{By: time.Times(1ms, ms)}}
@@ -170,7 +170,7 @@ law ScreenOffersOnlyTransitions(picks []int) {
 	with context { time.Scheduler: clock } {
 		let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 		let ok = walk(clerk, clock, picks) catch {
-		case actor.Stopped, ui.BadPatch:
+		case actor.Stopped | ui.BadPatch:
 			false
 		}
 		clerk.Stop()
@@ -189,7 +189,7 @@ func walk(clerk Clerk, clock time.Manual, picks []int) bool fails actor.Stopped 
 		}
 		let before = clerk.State().Next
 		ui.Play(&h, []ui.Act{acts[((p%acts.Len())+acts.Len())%acts.Len()], ui.SettleAll}) catch {
-		case ui.NoNode, ui.Ambiguous, ui.Mismatch:
+		case ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		case actor.Stopped as s:
 			return s
