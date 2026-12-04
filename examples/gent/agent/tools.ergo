@@ -49,19 +49,19 @@ type Tools {
 	// names a directory.
 	law ListedIsThere(dir string) {
 		let names = List(dir) catch {
-		case _:
+		case NotFound, Denied, Escapes, Unreadable:
 			return true
 		}
 		for name in names {
 			let path = Within(dir, name)
 			if strings.HasSuffix(name, "/") {
 				let _ = List(path) catch {
-				case _:
+				case NotFound, Denied, Escapes, Unreadable:
 					return false
 				}
 			} else {
 				let _ = Read(path) catch {
-				case _:
+				case NotFound, Denied, Escapes, Unreadable:
 					return false
 				}
 			}
@@ -76,7 +76,7 @@ type Tools {
 			let _ = Read(p) catch {
 			case Escapes:
 				continue
-			case _:
+			case NotFound, Denied, Unreadable:
 				return false
 			}
 			return false
@@ -85,7 +85,7 @@ type Tools {
 			let _ = List(p) catch {
 			case Escapes:
 				continue
-			case _:
+			case NotFound, Denied, Unreadable:
 				return false
 			}
 			return false
@@ -160,7 +160,7 @@ func Parse(c Call) Request fails UnknownTool | BadArguments {
 // told and the parser agree.
 law ParseReadsWhatSchemaNames(r Request) {
 	let got = Parse(written(r)) catch {
-	case _:
+	case UnknownTool, BadArguments:
 		return false
 	}
 	got == r
