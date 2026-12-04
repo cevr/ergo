@@ -313,7 +313,7 @@ func rerunRef(s lease.Pool, cs []domain.Envelope[lease.Cmd]) lease.Pool {
 	let mut out = s
 	for c in cs {
 		let events = lease.Decide(out, c) catch {
-		case _:
+		case lease.Refusal:
 			continue
 		}
 		for e in events {
