@@ -20,7 +20,7 @@ func runCommand(store memory.Store, id string, atMs int64, cmd memory.Command) f
 		return memory.InvalidInput{Field: "run", Reason: "the run is \(t.From); it cannot \(t.Action)"}
 	case memory.NotFound as n:
 		return memory.InvalidInput{Field: "run", Reason: "no ended run \(n.Target)"}
-	case _:
+	case memory.AlreadyExists, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
 	}
 }

@@ -27,6 +27,7 @@
 // bytes left before it is read, and a payload cut short, one with bytes
 // after its value, or one of no value fails Malformed.
 
+import bits
 import codec
 import json
 import strconv
@@ -116,7 +117,7 @@ func Int(o mut out, n int64) {
 		return
 	}
 	put(o, 3)
-	putVarint(o, uint64(n<<1)^uint64(n>>63))
+	putVarint(o, bits.Unsigned64(n<<1)^bits.Unsigned64(n>>63))
 }
 
 func Uint(o mut out, n uint64) {
