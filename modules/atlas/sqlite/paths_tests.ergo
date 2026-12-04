@@ -19,7 +19,7 @@ type SQLDriveErr {
 
 func projectSQLState(store Store, prefix string) memory.PmState needs go.Foreign {
 	let snap = store.Snapshot() catch {
-	case _:
+	case memory.StoreFailed:
 		memory.InitialState()
 	}
 	let leaseOpt = snap.Leases.Get("\(prefix)-lease")
@@ -280,7 +280,7 @@ func ApplySession(_ atlasSQLitePathProvider, id int, cmd memory.PmCmd) explore.O
 	let _ = slot.store.Execute(env) catch {
 	case memory.StoreFailed as e:
 		return SQLDriveErr{detail: e.Reason}
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return memory.PmReject(projectSQLState(slot.store, slot.prefix))
 	}
 	let after = projectSQLState(slot.store, slot.prefix)

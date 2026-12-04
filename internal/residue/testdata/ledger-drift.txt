@@ -55,16 +55,9 @@ row	compiler/check/types	foreign-union-not-expanded	from	9b11d68728
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
 row	compiler/check/types	union-member-type-dropped	from	9b11d68728
 row	compiler/check/types	wired-param-ignored	from	9b11d68728
-row	compiler/ir	ir-read-escape-dropped	killer	-
 row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
 row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
 row	compiler/objfmt	objfmt-link-section-copied-twice	killer	-
-row	examples/domain-search	fd2-route-available-dropped	from	ded5c6776e
-row	examples/gallery	fk9g1-click-is-emit	from	ccc48c4fa8
-row	hosts/opentui	OTUL-feed-records-len-plus-one	from	1b2e89518d
-row	hosts/opentui	OTUL-read-output-len-plus-one	from	1b2e89518d
-row	hosts/opentui	OTUL-resolved-chars-len-plus-one	from	1b2e89518d
-row	internal/budget	budget-no-slice-cap	from	37496caff3
 row	internal/experimental/irspike	adapted-seq-refused	from	39a63d295c
 row	internal/experimental/irspike	f7b-witness-order-reversed	from	16a1ba9f0f
 row	internal/experimental/irspike	f7cs-tree-shared-binding-unset	from	97fb317d4f
@@ -90,8 +83,6 @@ row	internal/experimental/irspike	mono-ir-calls-stencil	from	12c287a6ad
 row	internal/experimental/irspike	opc-adapt2-std-trailing-gated	from	12c287a6ad
 row	internal/experimental/irspike	tf-range-blank-unspelled	from	b44e8e9737
 row	internal/experimental/irspike	wr-unit-result-single	from	97fb317d4f
-row	internal/residue	gs18-cmd-cache-kept	from	bf57b788e2
-row	internal/residue	ssb-slot-sourced-callee	from	1b876e8e4e
 row	internal/selfhostcheck	ir-zero-pos-not-written	from	e9ab598960
 row	internal/selfhostcheck	lower-agree-guess-split-export	from	e1d26915bd
 row	internal/selfhostcheck	lower-alias-dropped	from	9072ef3820
@@ -191,10 +182,6 @@ row	modules/fleet	fleet-replicate-segments-unpadded	killer	-
 row	modules/fleet	fleet-replicate-sqlite-checkpoints-before-put	killer	-
 row	modules/fleet	fleet-route-dedupe-not-durable	killer	-
 row	modules/fleet	fleet-route-stale-route-kept	killer	-
-row	modules/git	git-oracle-compare-ignores-oid	killer	-
-row	modules/git	git-oracle-drops-z-nul-parse	killer	-
-row	modules/git	git-oracle-inherits-ambient-config	killer	-
-row	modules/git	git-oracle-uses-wall-clock	killer	-
 row	modules/infra	attrs-is-apply-check-inverted	killer	-
 row	modules/objstore	s3-list-stops-at-first-page	killer	-
 row	modules/qualify	case-shares-a-folder	killer	-
@@ -219,7 +206,3 @@ row	runtime/v1/exec	cu4b-checks-stopped-caller	from	db9707ef3d
 row	runtime/v1/exec	cu4b-invented-status	from	db9707ef3d
 row	runtime/v1/exec	cu4b-skips-reap	from	db9707ef3d
 row	runtime/v1/exec	cu4b-skips-shutdown	from	db9707ef3d
-row	scripts/ergotests	lawkiller-law-name-ignored	from	34a70d3577
-row	scripts/examples	module-run-with-full-tier	from	1271184094
-row	scripts/examples	one-module-per-package	from	1271184094
-row	scripts/mutants	xpkg-note-kept	from	9055ce312b

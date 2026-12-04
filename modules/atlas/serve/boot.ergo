@@ -348,7 +348,7 @@ func seedBootCrashState(store memory.Store, nowMs int64, deadOwner handle.OwnerI
 	}
 	for _, env in cmds {
 		let _ = store.Execute(env) catch {
-		case _:
+		case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 			return false
 		}
 	}
@@ -369,27 +369,27 @@ law BootReconcileIsIdempotentAndSettlesLostCallsOnce(epochSeed int) {
 	cfg = DaemonConfig{..cfg, LiveForeignOwners: []handle.OwnerID{liveForeign}}
 	let bootMs = baseMs + int64(10000)
 	let r1 = BootReconcileDaemon(store, cfg, bootMs, "boot-1") catch {
-	case _:
+	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
 		return false
 	}
 	let snapAfter1 = store.Snapshot() catch {
-	case _:
+	case memory.StoreFailed:
 		return false
 	}
 	let r2 = BootReconcileDaemon(store, cfg, bootMs+int64(100), "boot-2") catch {
-	case _:
+	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
 		return false
 	}
 	let snapAfter2 = store.Snapshot() catch {
-	case _:
+	case memory.StoreFailed:
 		return false
 	}
 	let r3 = BootReconcileDaemon(store, cfg, bootMs+int64(200), "boot-3") catch {
-	case _:
+	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
 		return false
 	}
 	let snapAfter3 = store.Snapshot() catch {
-	case _:
+	case memory.StoreFailed:
 		return false
 	}
 	let wakeKey = pool.WakeDeliveryID(handle.ThreadID("boot-th-due"), baseMs+int64(5000))
@@ -485,7 +485,7 @@ func verifyBootWalReconcile() bool fails ServeError | memory.StoreFailed needs g
 // CheckBootWalReconcile executes WAL SQLite boot reconciliation verification under go.Foreign.
 func CheckBootWalReconcile(_ goBootWalChecks, _ int) bool needs go.Foreign {
 	verifyBootWalReconcile() catch {
-	case _:
+	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed, memory.StoreFailed:
 		false
 	}
 }
