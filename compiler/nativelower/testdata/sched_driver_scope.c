@@ -14,8 +14,8 @@ static uint32_t task(void *env, uint64_t *value, uint64_t *failure) {
 uint64_t driver_scope(void) {
     ErgoScope s;
     ergo_scope_open(&s, false);
-    ErgoTask *a = ergo_task_go(&s, "a", task, (void *)(uintptr_t)3u);
-    ErgoTask *b = ergo_task_go(&s, "b", task, (void *)(uintptr_t)4u);
+    ErgoTask *a = ergo_sched_go(&s, "a", task, (void *)(uintptr_t)3u);
+    ErgoTask *b = ergo_sched_go(&s, "b", task, (void *)(uintptr_t)4u);
     uint64_t va = 0, vb = 0, f = 0;
     uint32_t sa = ergo_task_wait(a, &va, &f);
     uint32_t sb = ergo_task_wait(b, &vb, &f);

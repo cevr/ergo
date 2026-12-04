@@ -228,7 +228,7 @@ func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name stri
 		return refuse("type: named type \(name) is no record, union or newtype")
 	}
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	try typeIn(pb, at, u, subst)
 }
@@ -290,7 +290,7 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 	let nt = store.TNamed(&sm, decl)
 	let u = expr.Underlying(&sm, d.K, nt)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	u
 }
@@ -392,7 +392,7 @@ func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey
 	let mut sm = d.S
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	vs
 }
@@ -419,7 +419,7 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	vs
 }
@@ -555,7 +555,7 @@ func rowElems(pb mut Pb, t int) []int {
 
 // typedAt is the checker's typing of the loaded package at, typed once.
 func typedAt(pb mut Pb, at int) load.Typed fails Refused {
-	match pb.typed[at] {
+	match pb.typed.Get(at) {
 	case option.Some as d:
 		return d.Value
 	case option.None:
@@ -569,7 +569,7 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 	}
 	pb.depPaths[at] = ps
 	let d = load.Typed{S: d0.S, K: expr.WithDeps(d0.K, []expr.Dep{}), T: d0.T}
-	pb.typed[at] = option.Some[load.Typed]{Value: d}
+	pb.typed[at] = d
 	d
 }
 

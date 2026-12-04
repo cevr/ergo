@@ -1,3 +1,4 @@
+import bits
 import compiler/nb2/interp
 import compiler/nb2/mir
 import strings
@@ -75,7 +76,7 @@ func formatVal(tab mir.Table, ty int, v interp.V) string {
 	}
 	if tt.Kind == mir.KUint {
 		if tt.Width == 8 {
-			return "\(uint64(v.N))"
+			return "\(bits.Unsigned64(int64(v.N)))"
 		}
 		return "\(v.N)"
 	}

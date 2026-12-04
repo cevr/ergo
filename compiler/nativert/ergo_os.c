@@ -18,6 +18,7 @@
    lane's freestanding port owns making these lazy tables thread-safe. */
 
 #include "ergo_os.h"
+#include "ergo_sysno.h"
 
 enum {
     HOST_BYTES = 0x5354u,
@@ -64,6 +65,7 @@ int ergo_rt_argc(void);
 char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
+int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
 uint8_t *ergo_host_block(int64_t cap);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
@@ -74,6 +76,7 @@ ErgoSlice ergo_os_env_entries(void);
 ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
+ErgoHostText ergo_io_read_chunk(int64_t max);
 
 static _Noreturn void os_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
@@ -578,5 +581,116 @@ ErgoHostLine ergo_io_line(void) {
     r.err = in.err;
     in.ended = false;
     in.err = 0;
+    return r;
+}
+
+/* The next chunk of standard input, at most max bytes (65536, std io's
+   DefaultChunk, when max is not positive), as runtime/v1's IOHostRead
+   answers it for std io's readBody (touched for CALL: POLY's rows): what
+   the buffer holds, or what the next read lands, without waiting to fill
+   max; at the end "" and the read error (0 at the end), taken once. */
+ErgoHostText ergo_io_read_chunk(int64_t max) {
+    ErgoHostText r;
+    if (max <= 0) {
+        max = 65536;
+    }
+    for (;;) {
+        int64_t held = in.end - in.start;
+        if (held > 0) {
+            int64_t n = held < max ? held : max;
+            r.v = ergo_host_text(in.buf + in.start, n);
+            r.err = 0;
+            in.start += n;
+            if (in.start == in.end) {
+                in.start = in.end = 0;
+            }
+            return r;
+        }
+        if (in.ended) {
+            break;
+        }
+        in_read();
+    }
+    r.v = ergo_host_text((const uint8_t *)"", 0);
+    r.err = in.err;
+    in.ended = false;
+    in.err = 0;
+    return r;
+}
+
+/* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */
+int64_t ergo_os_getpid(void) { return ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0); }
+
+/* Go's os.Executable on Linux, raw, as runtime/v1's OSHostExecutable
+   answers it for std os's executableBody: os.Readlink("/proc/self/exe")
+   with a " (deleted)" suffix trimmed; a failure's v is the operation and
+   path Go's error names ("readlink /proc/self/exe") and err its errno.
+   Go doubles its buffer until the link fits; the kernel writes at most
+   PATH_MAX (4096) bytes for this link, so one buffer past that holds
+   every answer. */
+ErgoHostText ergo_os_executable(void) {
+    static const char proc[] = "/proc/self/exe";
+    static const char op[] = "readlink /proc/self/exe";
+    static const char deleted[] = " (deleted)";
+    char buf[HOST_CWD_MAX + 1];
+    ErgoHostText r;
+    int64_t n;
+    do {
+        n = ergo_sys_readlinkat(H_AT_FDCWD, proc, buf, sizeof buf);
+    } while (n == -H_EINTR);
+    if (n < 0) {
+        r.v = ergo_host_text((const uint8_t *)op, (int64_t)(sizeof(op) - 1u));
+        r.err = -n;
+        return r;
+    }
+    int64_t d = (int64_t)(sizeof(deleted) - 1u);
+    if (n >= d) {
+        int64_t i = 0;
+        while (i < d && buf[n - d + i] == deleted[i]) {
+            i++;
+        }
+        if (i == d) {
+            n -= d;
+        }
+    }
+    r.v = ergo_host_text((const uint8_t *)buf, n);
+    r.err = 0;
+    return r;
+}
+
+/* time.Host's clocks (runtime/v1 TimeHostNow and TimeHostMono; touched for
+   CALL: POLY's rows). A Reading is the wall clock's Unix seconds and
+   nanoseconds and the monotonic nanoseconds since the program's first
+   read: Go's are since its start (hostStart), and a Mono is only ever
+   compared with another of the same run, so the two starts read alike. */
+typedef struct ErgoReading {
+    int64_t sec;
+    int64_t nsec;
+    int64_t mono;
+} ErgoReading;
+
+uint64_t ergo_os_mono_ns(void);
+
+static struct {
+    bool made;
+    uint64_t start;
+} mono0;
+
+int64_t ergo_time_host_mono(void) {
+    uint64_t now = ergo_os_mono_ns();
+    if (!mono0.made) {
+        mono0.made = true;
+        mono0.start = now;
+    }
+    return (int64_t)(now - mono0.start);
+}
+
+ErgoReading ergo_time_host_now(void) {
+    int64_t ts[2] = {0, 0};
+    (void)ergo_sys_call6(ERGO_NR_CLOCK_GETTIME, 0 /* CLOCK_REALTIME */, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
+    ErgoReading r;
+    r.mono = ergo_time_host_mono();
+    r.sec = ts[0];
+    r.nsec = ts[1];
     return r;
 }

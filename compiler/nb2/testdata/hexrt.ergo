@@ -1,0 +1,29 @@
+// hexrt: std/hex's Encode and Decode on the native route (wf10
+// NB2-FRONT-POLY r4: their Ergo bodies replace runtime/v1/digest's): every
+// byte value round-trips, upper-case digits read, and a text that is not
+// hexadecimal fails Malformed at Go's offset (the first non-digit before
+// an odd length).
+import hex
+import strings
+
+func tryDecode(s string) string {
+	let v = hex.Decode(s) catch {
+	case hex.Malformed as m:
+		return "malformed@\(m.Offset)"
+	}
+	"\(v.Len()):\(hex.Encode(v))"
+}
+
+func Main(argc int) string {
+	let mut all = ""
+	for i in 0..256 {
+		all = all + strings.FromByte(byte((i*(argc+2))%256))
+	}
+	let e = hex.Encode(all)
+	let back = hex.Decode(e) catch {
+	case hex.Malformed:
+		return "lost\n"
+	}
+	let parts = []string{tryDecode("DEADbeef"), tryDecode("abc"), tryDecode("abxz"), tryDecode("zz1"), tryDecode(""), tryDecode("0" + strings.FromByte(byte(argc+47)))}
+	"\(e.Len()) \(back == all) \(e[0:16]) | \(strings.Join(parts, " "))\n"
+}

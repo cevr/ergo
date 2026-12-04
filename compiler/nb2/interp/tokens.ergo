@@ -1,0 +1,58 @@
+import compiler/nb2/mir
+
+// The prelude's runtime-made values Ergo code only passes on, as
+// ergo_tokens.c holds them: an AlarmClock (the t row kind alarms) and a
+// TestDirectory (the t row kind testdir). The runtime operations are the
+// native.externs c rows' symbols:
+//   ergo_alarms_host() handle          ergo_timeline_alarms(h) handle
+//   ergo_testdir_name(h) string
+// An AlarmClock's cell keeps which time it names (alarmsHost, or
+// alarmsTimeline for a timeline's, timeline.ergo); no operation reads it.
+// Only the test runner makes a TestDirectory, so no row here makes one.
+
+// alarmsHost and alarmsTimeline are the time an AlarmClock's cell names:
+// the host's timers or a timeline.
+let alarmsHost = 0
+
+let alarmsTimeline = 1
+
+func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_alarms_host" {
+		return newCell(m, mir.TUnit, IntV(alarmsHost))
+	}
+	if name == "ergo_testdir_name" {
+		let c = args[0].N - 1
+		if c < 0 || c >= m.cells.Len() {
+			return Defect{Msg: "nb2 interp: \(name) of no TestDirectory cell"}
+		}
+		return V{..unit(), S: m.cells[c].S}
+	}
+	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
+}
+
+// rcKindAlarms is an AlarmClock's cell (capTys [time]); rcKindTestDir a
+// TestDirectory's (str its folder). Their numbers are their own among the
+// cell kinds (seq.ergo's 0..11, rcKindTimeline, rcKindMapped).
+let rcKindAlarms = uint8(14)
+
+let rcKindTestDir = uint8(15)
+
+// alarmsCellRC is a new AlarmClock cell naming the time t.
+func alarmsCellRC(h mut rcHeap, t int) rv {
+	let id = allocCell(h, rcCell{kind: rcKindAlarms, str: "", elems: []rv{}, capTys: []int{t}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+	rv{..rvZero(), cell: id}
+}
+
+func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_alarms_host" {
+		return alarmsCellRC(h, alarmsHost)
+	}
+	if name == "ergo_testdir_name" {
+		let id = args[0].cell
+		if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTestDir {
+			return Defect{Msg: "nb2 interp: \(name) of no TestDirectory cell"}
+		}
+		return allocStr(h, h.cells[id].str)
+	}
+	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
+}

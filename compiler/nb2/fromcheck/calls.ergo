@@ -16,8 +16,8 @@ let basicNames = []string{"bool", "string", "int", "int8", "int16", "int32", "in
 // check/expr resolved (directly, or as a method on its first argument),
 // with the type arguments it inferred.
 func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
-	let tr = fb.p.Tree
-	if dense.SideOf(fb.narrowAt, pnode(fb, n)) == int(expr.ProofBits)+1 && syntax.Len(ce.Args) == 1 {
+	let tr = parsedOf(fb).Tree
+	if dense.SideOf(sidesFb(fb).narrowAt, pnode(fb, n)) == int(expr.ProofBits)+1 && syntax.Len(ce.Args) == 1 {
 		// A call of a "// ergo:builtin intbits" function: the unchecked
 		// conversion its body means (types.md, Conversions 6).
 		let to = try typeOf(pb, fb, n)
@@ -32,7 +32,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	if trailing != option.None && ce.TrailingFunc {
 		return refuse("call: a trailing func literal")
 	}
-	let ix = dense.SideOf(fb.callAt, pnode(fb, n))
+	let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, n))
 	if ix == 0 {
 		match trailing {
 		case option.Some as b:
@@ -56,7 +56,20 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		}
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
-	let to = fb.d.T.Calls[ix-1]
+	let to = typedOf(fb).T.Calls[ix-1]
+	// An operation of a runtime handle whose type the checker resolved
+	// through an embedded type (fs.HostRoot's ..Root) is the handle's
+	// row's, as an unresolved one is.
+	if to.Recv {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			let rt = optType(pb, fb, se.X)
+			if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle && handleRowed(pb, rt, text(fb, se.Sel)) {
+				return try handleMethod(pb, fb, n, ce, se, rt, text(fb, se.Sel))
+			}
+		case _:
+		}
+	}
 	// An array's Len is its length (arrays lower as slices; arrayOf). The
 	// receiver's kind is read from the checker's type: no lowering of it.
 	if to.Recv && syntax.Len(ce.Args) == 0 {
@@ -88,7 +101,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let (pkg, fi) = try calleeOf(pb, fb, to.Callee)
 	let cd = try typedAt(pb, pkg)
 	let cf = cd.K.Fns[fi]
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let ops = store.OperandsOf(s, to.Callee.Sig)
 	if store.KindOfType(s, to.Callee.Sig) != store.KSig || ops.Len() < 3 {
 		return refuse("call: callee has no signature")
@@ -100,10 +113,10 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	}
 	let mut targs = []int{}
 	let mut inst = []dense.ID[store.TKey]{}
-	let ii = dense.SideOf(fb.instAt, pnode(fb, n))
+	let ii = dense.SideOf(sidesFb(fb).instAt, pnode(fb, n))
 	if ii > 0 {
-		inst = fb.d.T.Insts[ii-1].Args
-		for a in fb.d.T.Insts[ii-1].Args {
+		inst = typedOf(fb).T.Insts[ii-1].Args
+		for a in typedOf(fb).T.Insts[ii-1].Args {
 			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
 		}
 	}
@@ -156,7 +169,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 func isArray(fb mut Fb, n dense.ID[syntax.Node]) bool {
 	match checkedType(fb, n) {
 	case option.Some as t:
-		let s = fb.d.S
+		let s = typedOf(fb).S
 		let mut u = t.Value
 		for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KEntry {
 			u = store.OperandsOf(s, u)[0]
@@ -209,7 +222,7 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: []option.Option[load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: []option.Option[sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: load.Program{Loaded: []expr.Dep{}, Units: []int{}}, paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -250,13 +263,61 @@ func calleeOf(pb mut Pb, fb mut Fb, f expr.Fn) (int, int) fails Refused {
 	if fi < 0 {
 		return refuse("call: callee is no function of \(pb.paths[pkg]) (a parse function or a law)")
 	}
+	let target = funcAliasOf(cd, cd.K.Fns[fi])
+	if target != "" && callsOwnName(cd, cd.K.Fns[fi], target) {
+		// Its body calls its own name, which the checker resolves to the
+		// function itself, not to the prelude's (checker ask 34): lowered,
+		// it would call itself until the stack ran out.
+		return refuse("call: \(pb.paths[pkg]).\(target) re-exports the prelude's \(target) (ergo:alias), which the checker resolves to its own declaration (checker ask 34)")
+	}
 	(pkg, fi)
+}
+
+// callsOwnName is whether the body of the function f of d is the one
+// call name(…): a re-export's body that names the prelude's function.
+func callsOwnName(d load.Typed, f expr.Fn, name string) bool {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Body) {
+		case option.Some as b:
+			let body = strings.TrimSpace(syntax.SourceOf(p)[syntax.NodePos(p, b.Value):syntax.NodeEnd(p, b.Value)])
+			let inner = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, "{"), "}"))
+			strings.HasPrefix(inner, name+"(")
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// funcAliasOf is the prelude function the function f of d re-exports by
+// an `// ergo:alias NAME` directive (time.NewLiveScheduler is the
+// prelude's NewLiveScheduler), "" when none.
+func funcAliasOf(d load.Typed, f expr.Fn) string {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return ""
+		}
+		for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)], "\n") {
+			let t = strings.TrimSpace(l)
+			if strings.HasPrefix(t, "// ergo:alias ") {
+				return strings.TrimSpace(t["// ergo:alias ".Len():t.Len()])
+			}
+		}
+		""
+	case _:
+		""
+	}
 }
 
 // unresolvedCall is a call check/expr resolved to no function: a
 // conversion or a builtin.
 func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let nargs = syntax.Len(ce.Args)
 	match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.Name:
@@ -278,7 +339,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
 		}
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, ce.Fun)) {
+		match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, ce.Fun)) {
 		case bind.Declared as dc:
 			if fb.vars.Get(dense.Index(dc.At)) != option.None {
 				return try valueCall(pb, fb, n, ce)
@@ -343,7 +404,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		case syntax.SelectorExpr as inner:
 			match syntax.ViewOf(tr, inner.X) {
 			case syntax.Name:
-				let gpath = goImport(fb.p, text(fb, inner.X))
+				let gpath = goImport(parsedOf(fb), text(fb, inner.X))
 				if gpath != "" {
 					fail refuse("call: selector on go package member \(gpath).\(text(fb, inner.Sel)).\(name)")
 				}
@@ -357,11 +418,15 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}
 		// A conversion to an instance of a generic newtype
-		// (collections.Seq[int](f)): the checker types the call, never its
-		// type operand, and a newtype lowers as the type it is defined
-		// over, so the operand is the value. (An indexed value called,
-		// fs[i](x), is typed: checker ask 7.)
-		if nargs == 1 && checkedType(fb, ce.Fun) == option.None {
+		// (collections.Seq[int](f), core.Seq[string](func…) in io.Lines and
+		// strings.Lines): the checker types the call and records its type
+		// operand at the type, as the Go checker records a type expression,
+		// so the call and its operand have one type (an indexed value
+		// called, fs[i](x), has its result's: checker ask 7). A newtype
+		// lowers as the type it is defined over, so the operand is the
+		// value. Touched for the generics lane (POLY) by the checker lane:
+		// it compares two types the checker recorded and infers none.
+		if nargs == 1 && (checkedType(fb, ce.Fun) == option.None || checkedType(fb, ce.Fun) == checkedType(fb, n)) {
 			match checkedType(fb, n) {
 			case option.Some as t:
 				let to = try typeIn(pb, fb.pkg, t.Value, fb.subst)
@@ -402,7 +467,7 @@ func funcField(pb mut Pb, t int, name string) bool {
 // checker's types of the arguments (and of a trailing block) and its result
 // against the call's type. A parameter left unbound is refused.
 func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[store.TKey], argNodes []dense.ID[syntax.Node], trailing option.Option[dense.ID[syntax.Node]], tparams int) []dense.ID[store.TKey] fails Refused {
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let np = ops.Len() - 3
 	let mut binds = []dense.ID[store.TKey]{}
 	let mut set = []bool{}
@@ -464,15 +529,15 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 			members = blockNeeds(fb, b.Value)
 		case option.None:
 		}
-		let mut d = fb.d
+		let mut d = typedOf(fb)
 		for i in rows {
 			binds[i] = store.TRow(&d.S, if needsParam(s, ops, i) { members } else { []dense.ID[store.TKey]{} })
 			set[i] = true
 		}
 		// The rows are interned in the package's pool: every reader of
-		// it (typedAt, fb.d) sees them.
-		pb.typed[fb.pkg] = option.Some[load.Typed]{Value: d}
-		fb.d = d
+		// it (typedAt, typedOf(fb)) sees them.
+		pb.typed[fb.pkg] = d
+		fb.at[fb.pkg] = view{..viewOf(fb), d: d}
 	}
 	for i, ok in set {
 		if !ok {
@@ -579,8 +644,8 @@ func inRow(s store.Store, ops []dense.ID[store.TKey], i int, capRow bool) bool {
 // once: the needs rows of the functions they call (their concrete
 // members) and the capability each operation call is charged to.
 func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
-	let s = fb.d.S
-	let tr = fb.p.Tree
+	let s = typedOf(fb).S
+	let tr = parsedOf(fb).Tree
 	let mut out = []dense.ID[store.TKey]{}
 	let mut stack = []dense.ID[syntax.Node]{block}
 	for stack.Len() > 0 {
@@ -593,9 +658,9 @@ func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
 				found = found.Append(t.Value)
 			case option.None:
 			}
-			let ix = dense.SideOf(fb.callAt, pnode(fb, x))
+			let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, x))
 			if ix > 0 {
-				let sg = fb.d.T.Calls[ix-1].Callee.Sig
+				let sg = typedOf(fb).T.Calls[ix-1].Callee.Sig
 				if store.KindOfType(s, sg) == store.KSig {
 					let ops = store.OperandsOf(s, sg)
 					found = found.Concat(capMembers(s, ops[ops.Len()-1]))
@@ -622,21 +687,21 @@ func blockNeeds(fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[store.TKey] {
 // text before the value and K the index of the text after it. Any other
 // conversion is plain, B -1.
 func convIns(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], fun dense.ID[syntax.Node], d int, x int) mir.Ins {
-	if dense.SideOf(fb.narrowAt, pnode(fb, n)) != int(expr.ProofNone)+1 {
+	if dense.SideOf(sidesFb(fb).narrowAt, pnode(fb, n)) != int(expr.ProofNone)+1 {
 		return ins(mir.OConv, d, x, -1, -1)
 	}
-	let file = fb.d.K.Files[fb.file].Name
+	let file = typedOf(fb).K.Files[fb.file].Name
 	let lines = match pb.lines.Get(file) {
 	case option.Some as l:
 		l.Value
 	case option.None:
-		let l = syntax.LinesOf(syntax.SourceOf(fb.p))
+		let l = syntax.LinesOf(syntax.SourceOf(parsedOf(fb)))
 		pb.lines = pb.lines.Put(file, l)
 		l
 	}
-	let pos = syntax.PositionOf(lines, syntax.NodePos(fb.p, n))
-	let src = syntax.SourceOf(fb.p)
-	let typ = src[syntax.NodePos(fb.p, fun):syntax.NodeEnd(fb.p, fun)]
+	let pos = syntax.PositionOf(lines, syntax.NodePos(parsedOf(fb), n))
+	let src = syntax.SourceOf(parsedOf(fb))
+	let typ = src[syntax.NodePos(parsedOf(fb), fun):syntax.NodeEnd(parsedOf(fb), fun)]
 	let at = file[strings.LastIndex(file, "/")+1:file.Len()] + ":\(pos.Line):\(pos.Column)"
 	mir.Ins{..ins(mir.OConv, d, x, 1, -1), S: "panic: conversion at " + at + ": ", K: strIndex(pb, " does not fit "+typ)}
 }
@@ -648,12 +713,12 @@ func convIns(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], fun dense.ID[syntax.
 // time and stops through the runtime's ergo_unreachable. The call's value
 // (the bottom type: want, or none) is a zero no path reaches.
 func unreachable(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], reason dense.ID[syntax.Node], want int) int fails Refused {
-	let src = syntax.SourceOf(fb.p)
-	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(fb.p, n))
-	let file = fb.d.K.Files[fb.file].Name
+	let src = syntax.SourceOf(parsedOf(fb))
+	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(parsedOf(fb), n))
+	let file = typedOf(fb).K.Files[fb.file].Name
 	let at = file[strings.LastIndex(file, "/")+1:file.Len()] + ":\(pos.Line):\(pos.Column)"
 	let head = "panic: unreachable at " + at + ": "
-	match syntax.ViewOf(fb.p.Tree, reason) {
+	match syntax.ViewOf(parsedOf(fb).Tree, reason) {
 	case syntax.BasicLit:
 		let r = try lowerExpr(pb, fb, reason, mir.TString)
 		match constText(pb, fb, r) {

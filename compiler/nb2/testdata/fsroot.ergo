@@ -1,0 +1,118 @@
+// package prog
+import fs
+import io
+import strings
+
+// fsroot: fs.OpenRoot and a HostRoot on the host (wf10 NB2-FRONT-CORE,
+// the HostRoot rows): a root opened in a function, read while it holds
+// it, and read again after that function returns (its release ran at
+// that function's exit: Failed "file already closed"); opens that fail (a
+// file, nothing, the empty path), which register nothing; and a root's
+// reads over a hostile tree: links inside it, a link out by "..", a link
+// to an absolute path, a link to itself and to nowhere, ".." that stays
+// and that leaves, paths that start "/", end in "/" or are empty, a
+// component longer than a name, a link swapped to lead out after a read
+// through it, and a folder removed after its root is opened. The folder
+// is cut to R. It removes what it made.
+
+type Stop { Code int }
+
+func said(f func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes) string {
+	let t = f() catch {
+	case fs.Escapes as x:
+		return "Escapes \(x.Path)"
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func reads(root fs.HostRoot, p string) string {
+	let a = said(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try root.ReadFile(p) })
+	let b = said(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { strings.Join(try root.ReadDir(p), ",") })
+	let c = said(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+		let i = try root.Stat(p)
+		"\(i.Name) \(i.Dir) \(i.Perm)"
+	})
+	p + ": " + a + " | " + b + " | " + c + "\n"
+}
+
+// opened opens dir and reads f through it while it holds it; the root
+// it returns is closed when opened returns.
+func opened(dir string) (fs.HostRoot, string) fails fs.NotFound | fs.Denied | fs.Failed needs Ambient {
+	let root = try fs.OpenRoot(dir)
+	(root, "held " + reads(root, "f"))
+}
+
+func openText(dir string) string needs Ambient {
+	let root = fs.OpenRoot(dir) catch {
+	case fs.NotFound as n:
+		return "open NotFound \(n.Path)\n"
+	case fs.Denied as d:
+		return "open Denied \(d.Path)\n"
+	case fs.Failed as x:
+		return "open Failed \(x.Path) \(x.Reason)\n"
+	}
+	"open \(root.Name())\n"
+}
+
+func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.NotRegular | fs.TooLarge | fs.CrossDevice needs fs.Writes | Ambient {
+	try fs.Writes.Mkdir(r, fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/r", fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/r/d", fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/gone", fs.PrivateDir())
+	try fs.Writes.WriteFile(r+"/r/f", "inside")
+	try fs.Writes.WriteFile(r+"/r/d/g", "deep")
+	try fs.Writes.WriteFile(r+"/outside", "secret")
+	for link in [][]string{[]string{"f", "l"}, []string{"d", "ld"}, []string{"../outside", "out"}, []string{r + "/outside", "abs"}, []string{"loop", "loop"}, []string{"nope", "dang"}, []string{"d/..", "up"}, []string{"d", "s"}} {
+		try fs.Symlink(h, link[0], r+"/r/"+link[1])
+	}
+	let mut out = strings.NewBuilder()
+	let (kept, first) = opened(r + "/r") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "opened failed"
+	}
+	out.WriteString(first)
+	out.WriteString("after " + reads(kept, "f"))
+	out.WriteString("name \(kept.Name())\n")
+	for d in []string{r + "/r/f", r + "/nope", "", r + "/r"} {
+		out.WriteString(openText(d))
+	}
+	let root = try fs.OpenRoot(r + "/r")
+	let long = strings.Repeat("x", 300)
+	for p in []string{"f", "d", "d/g", "l", "ld/g", "ld/../f", "up/f", "out", "abs", "loop", "dang", "", ".", "..", "../outside", "d/../f", "d/../../outside", "d/./g", "f/", "d/", "l/", "f/x", "/f", "nope", "nope/x", long, long + "/" + long, "s/g"} {
+		out.WriteString(strings.ReplaceAll(reads(root, p), long, "X300"))
+	}
+	try fs.Writes.Remove(r + "/r/s")
+	try fs.Symlink(h, "../outside", r+"/r/s")
+	out.WriteString("swapped " + reads(root, "s"))
+	let gone = try fs.OpenRoot(r + "/gone")
+	try fs.Writes.Remove(r + "/gone")
+	out.WriteString("gone " + reads(gone, ".") + "gone " + reads(gone, "x"))
+	for n in []string{"l", "ld", "out", "abs", "loop", "dang", "up", "s", "d/g", "d", "f"} {
+		try fs.Writes.Remove(r + "/r/" + n)
+	}
+	try fs.Writes.Remove(r + "/r")
+	try fs.Writes.Remove(r + "/outside")
+	try fs.Writes.Remove(r)
+	out.String()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-fsroot-" + strings.TrimSpace(id)
+		let text = run(fs.NewHost(), r) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists, fs.NotRegular, fs.TooLarge, fs.CrossDevice:
+			fail Stop{Code: 4}
+		}
+		io.Stdout.Print(strings.ReplaceAll(text, r, "R"))
+	}
+}

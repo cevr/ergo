@@ -42,7 +42,7 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	if !found {
 		return -1
 	}
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let ops = store.OperandsOf(s, f.Sig)
 	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() != 4 || argNodes.Len() != 1 {
 		fail refuse("parse: a parse function of \(argNodes.Len()) arguments")

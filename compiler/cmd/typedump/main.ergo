@@ -17,15 +17,18 @@
 // side writes both. It is the Ergo side of S3t's type agreement.
 
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
+import compiler/contentmap
 import compiler/syntax
 import dense
 import fs
 import io
 import option
 import os
+import slices
 import strconv
 import strings
 
@@ -142,6 +145,17 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		srcs = srcs.Append(src)
 	}
 	let paths = args[2:args.Len()]
+	// With -std, the package's inline derives are expanded first, as the
+	// checker binds them (contentmap.ExpandUnit; modcheck), so the types
+	// a derive declares (regex.Pattern's records and Find functions) are
+	// read as the Go checker reads its generated files.
+	if paths.Len() > 0 && std != "" {
+		files = contentmap.ExpandUnit(load.Unit{Tab: load.TablesOf("", ""), Files: files, Paths: paths, Path: pkgPath, Dir: load.Dir(paths[0])}, srcs, std).Unit.Files
+		parsed = []syntax.Parsed{}
+		for f in files {
+			parsed = parsed.Append(f.Parsed)
+		}
+	}
 	let m = if paths.Len() > 0 { load.ModuleOf(load.Dir(paths[0])) } else { option.None }
 	let pkgs = load.Imported(bind.Imports(files), []string{pkgPath}, m, std)
 	let done = load.Interfaces(pkgs, ext, foreign, []types.Iface{})
@@ -150,6 +164,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let ext2 = load.Join(ext, types.ExtOf(s, deps))
 	let table = types.WithAliases(foreign, s, deps)
 	let kinds = types.SolveKinds(s, parsed, ext2)
+	// The declarations a directive makes another's: an ergo:alias name is
+	// the prelude's, an ergo:builtin function the builtin (expr.Fn.Builtin);
+	// the Go checker declares neither as its own, so neither is printed.
+	let aside = directedNames(parsed)
 	let mut out = []string{}
 	if kindsOnly {
 		for i, name in kinds.Names {
@@ -177,7 +195,9 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		let mut b = strings.NewBuilder()
 		for l in out {
-			b.WriteString(l + "\n")
+			if !directed(l, aside) {
+				b.WriteString(l + "\n")
+			}
 		}
 		io.Stdout.Print(b.String())
 		return
@@ -216,6 +236,14 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			out = out.Append("func \(r.Parse) \(types.Text(s, names, t))")
 		}
 	}
+	let closers = types.CloserTypes(&s, parsed, kinds, ext2, table, deps)
+	let tnames = types.Names{Params: []string{}, Foreign: table, Pkg: pkgName, Deps: deps}
+	for sh in types.NormalShapes(&s, parsed, kinds, ext2, table, deps) {
+		let r = types.Text(s, tnames, sh.Recv)
+		let k = types.Text(s, tnames, sh.Key)
+		out = out.Append("func NormalForm func(\(r)) bool")
+		out = out.Append("func NormalKey func(\(r), \(k)) \(k)")
+	}
 	for f in types.SolveFuncKinds(s, parsed, ext2, kinds) {
 		let p = parsed[f.File]
 		match syntax.ViewOf(p.Tree, f.Decl) {
@@ -228,16 +256,65 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				out = out.Append("func \(f.Name) ?")
 				continue
 			}
-			let t = types.Resolve(&s, env, fd.Type)
+			let t = expr.TakenSignature(&s, closers, p, f.Name, fd.Type, types.Resolve(&s, env, fd.Type))
 			out = out.Append("func \(f.Name) \(types.Text(s, names, t))")
 		case _:
 		}
 	}
 	let mut b = strings.NewBuilder()
 	for l in out {
-		b.WriteString(l + "\n")
+		if !directed(l, aside) {
+			b.WriteString(l + "\n")
+		}
 	}
 	io.Stdout.Print(b.String())
+}
+
+// directedNames is the names of the top-level types and functions of
+// parsed whose doc writes ergo:alias, and the functions whose doc writes
+// ergo:builtin, but for "ergo:builtin intbits": that function is the
+// package's own for the Go checker too, its directive a fact of its calls
+// (std/bits).
+func directedNames(parsed []syntax.Parsed) []string {
+	let mut out = []string{}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if syntax.HasAliasDirective(p, td.Doc) {
+						out = out.Append(types.NameText(p, td.Name))
+					}
+				case syntax.FuncDecl as fd:
+					let b = expr.DirectiveBuiltin(p, fd.Doc)
+					if syntax.HasAliasDirective(p, fd.Doc) || b != "" && b != "intbits" {
+						out = out.Append("func " + types.NameText(p, fd.Name))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// directed is whether the line l is about a name of aside: "NAME …",
+// "NAME.FIELD …" or "func NAME …".
+func directed(l string, aside []string) bool {
+	let w = strings.Fields(l)
+	if w.Len() == 0 {
+		return false
+	}
+	if w[0] == "func" {
+		return w.Len() > 1 && slices.Contains(aside, "func "+w[1])
+	}
+	let head = strings.Split(w[0], ".")[0]
+	slices.Contains(aside, head)
 }
 
 func main() fails os.Exit needs os.Ambient {
