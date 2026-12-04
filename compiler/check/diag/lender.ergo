@@ -118,19 +118,22 @@ func collectLend(x lendCtx) lendFile {
 		case _:
 		}
 	}
-	let mut lf = lendFile{x: x, aliases: Map[int, []lendPlace]{}, lits: Map[int, []dense.ID[syntax.Node]]{}, nonEsc: Map[int, []dense.ID[store.PNode]]{}}
+	let mut aliases = Map[int, []lendPlace]{}
+	let mut lits = Map[int, []dense.ID[syntax.Node]]{}
+	let mut nonEsc = Map[int, []dense.ID[store.PNode]]{}
 	let mut total = 0
 	for {
+		let pass = lendFile{x: x, aliases: aliases, lits: lits, nonEsc: nonEsc}
 		let mut next = Map[int, []lendPlace]{}
 		let mut count = 0
 		for e in edges {
-			let ps = borrowPlacesIn(lf, e.val, []lendPlace{})
+			let ps = borrowPlacesIn(pass, e.val, []lendPlace{})
 			if ps.Len() > 0 {
 				next[dense.Index(e.to)] = placesOf(next, dense.Index(e.to)).Concat(ps)
 				count = count + ps.Len()
 			}
 		}
-		lf.aliases = next
+		aliases = next
 		if count == total {
 			break
 		}
@@ -141,11 +144,11 @@ func collectLend(x lendCtx) lendFile {
 		let (ls, vs) = funcValuesIn(c, e.val)
 		via = via.Append(vs)
 		for l in ls {
-			lf.lits[dense.Index(e.to)] = addNode(litsOf(lf.lits, dense.Index(e.to)), l)
+			lits[dense.Index(e.to)] = addNode(litsOf(lits, dense.Index(e.to)), l)
 		}
 	}
 	for s in seeds {
-		lf.nonEsc[dense.Index(s)] = []dense.ID[store.PNode]{s}
+		nonEsc[dense.Index(s)] = []dense.ID[store.PNode]{s}
 	}
 	let mut changed = true
 	for changed {
@@ -153,24 +156,24 @@ func collectLend(x lendCtx) lendFile {
 		for i, e in edges {
 			let to = dense.Index(e.to)
 			for v in via[i] {
-				for l in litsOf(lf.lits, dense.Index(v)) {
-					let have = litsOf(lf.lits, to)
+				for l in litsOf(lits, dense.Index(v)) {
+					let have = litsOf(lits, to)
 					if indexIn(have, l) < 0 {
-						lf.lits[to] = have.Append(l)
+						lits[to] = have.Append(l)
 						changed = true
 					}
 				}
-				for o in originsOf(lf.nonEsc, dense.Index(v)) {
-					let have = originsOf(lf.nonEsc, to)
+				for o in originsOf(nonEsc, dense.Index(v)) {
+					let have = originsOf(nonEsc, to)
 					if !hasPNode(have, o) {
-						lf.nonEsc[to] = have.Append(o)
+						nonEsc[to] = have.Append(o)
 						changed = true
 					}
 				}
 			}
 		}
 	}
-	lf
+	lendFile{x: x, aliases: aliases, lits: lits, nonEsc: nonEsc}
 }
 
 func placesOf(m Map[int, []lendPlace], k int) []lendPlace {
@@ -907,29 +910,32 @@ func lendCall(lf lendFile, st mut cbState, x dense.ID[syntax.Node]) {
 	let call = syntax.CallExprOf(p.Tree, x)
 	let fun = syntax.Unparen(p, call.Fun)
 	let ct = lf.x.calls.Get(dense.Index(bind.PNodeOf(c.ps, c.f, x)))
-	let mut borrows = []lendPlace{}
-	let mut callee = noSig(p)
-	let mut off = 0
-	match ct {
+	let callee = match ct {
 	case option.Some{to}:
-		callee = declSig(lf.x.k, to.Callee)
-		if to.Recv && syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
-			off = 1
-			let fs = paramFields(callee)
-			if fs.Len() > 0 && fieldBorrows(callee.p, fs[0]) {
-				borrows = addExpanded(lf, borrows, syntax.SelectorExprOf(p.Tree, fun).X)
-			}
-		}
+		declSig(lf.x.k, to.Callee)
 	case option.None:
-		callee = valueSig(c, fun)
-		if syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
-			match resolvedPlace(c, syntax.SelectorExprOf(p.Tree, fun).X) {
-			case option.Some{pl}:
-				if isSome(lf.aliases.Get(dense.Index(pl.decl))) {
-					borrows = borrows.Concat(expand(lf, pl))
-				}
-			case option.None:
+		valueSig(c, fun)
+	}
+	let isSel = syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr
+	let off = match ct {
+	case option.Some{to}:
+		if to.Recv && isSel { 1 } else { 0 }
+	case option.None:
+		0
+	}
+	let mut borrows = []lendPlace{}
+	if off == 1 {
+		let fs = paramFields(callee)
+		if fs.Len() > 0 && fieldBorrows(callee.p, fs[0]) {
+			borrows = addExpanded(lf, borrows, syntax.SelectorExprOf(p.Tree, fun).X)
+		}
+	} else if !isSome(ct) && isSel {
+		match resolvedPlace(c, syntax.SelectorExprOf(p.Tree, fun).X) {
+		case option.Some{pl}:
+			if isSome(lf.aliases.Get(dense.Index(pl.decl))) {
+				borrows = borrows.Concat(expand(lf, pl))
 			}
+		case option.None:
 		}
 	}
 	for i in 0..syntax.Len(call.Args) {
