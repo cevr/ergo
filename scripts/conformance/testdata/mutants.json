@@ -1,0 +1,291 @@
+{
+  "about": "scripts/conformance mutants across main, mapping, foldkit, pyjson, and shared helpers, each killed by an existing top-level test in scripts/conformance.",
+  "mutants": [
+    {
+      "name": "conf-check-run-skipped-flag",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/main.go",
+      "from": "\tif *runEvidence {\n",
+      "to": "\tif *runEvidence && false {\n",
+      "rule": "conformance check --run executes the selected Go evidence tests when --run is passed.",
+      "killers": [
+        "scripts/conformance:TestCheckRunNeedsTheCaseSubtestToPass"
+      ]
+    },
+    {
+      "name": "conf-check-run-ignores-missing-claim",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/main.go",
+      "from": "\t\t\tif claimErr != nil {\n\t\t\t\treturn fail(claimErr)\n\t\t\t}\n",
+      "to": "\t\t\tif claimErr != nil && false {\n\t\t\t\treturn fail(claimErr)\n\t\t\t}\n",
+      "rule": "conformance check --run fails when an evidence subtest did not run and pass, even if go test exited 0.",
+      "killers": [
+        "scripts/conformance:TestCheckRunNeedsTheCaseSubtestToPass"
+      ]
+    },
+    {
+      "name": "conf-check-run-hides-exec-error",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/main.go",
+      "from": "\t\t\tif runErr != nil && !errors.As(runErr, &exit) {\n\t\t\t\treturn fail(fmt.Errorf(\"cannot execute Go evidence runner: %v\", runErr))\n\t\t\t}\n",
+      "to": "\t\t\tif runErr != nil && !errors.As(runErr, &exit) && false {\n\t\t\t\treturn fail(fmt.Errorf(\"cannot execute Go evidence runner: %v\", runErr))\n\t\t\t}\n",
+      "rule": "conformance check --run returns a structured CLI refusal when the Go test runner cannot execute.",
+      "killers": [
+        "scripts/conformance:TestMissingOrUnexecutableGoIsAStructuredCLIRefusal"
+      ]
+    },
+    {
+      "name": "conf-mapping-untracked-evidence-accepted",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\t\tif err := requireTracked(root, file); err != nil {\n",
+      "to": "\t\t\tif err := requireTracked(root, file); err != nil && false {\n",
+      "rule": "An evidence file must be tracked by Git in the repository root; untracked test files are refused.",
+      "killers": [
+        "scripts/conformance:TestUntrackedEvidenceFails"
+      ]
+    },
+    {
+      "name": "conf-mapping-subtest-any-function",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif !ok || function.Recv != nil || function.Name.Name != test || function.Body == nil {\n",
+      "to": "\t\tif !ok || function.Recv != nil || function.Body == nil {\n",
+      "rule": "An evidence claim requires the named top-level Test* function itself, not another function in the file, to call t.Run with the case ID.",
+      "killers": [
+        "scripts/conformance:TestEvidenceTestMustNameItsCase"
+      ]
+    },
+    {
+      "name": "conf-mapping-claims-accept-skipped-subtest",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif event.Test != \"\" && event.Action == \"pass\" {\n",
+      "to": "\t\tif event.Test != \"\" && (event.Action == \"pass\" || event.Action == \"skip\") {\n",
+      "rule": "Only a pass event for the subtest satisfies an evidence claim; skipped subtests fail.",
+      "killers": [
+        "scripts/conformance:TestClaimsMustRunAndPass"
+      ]
+    },
+    {
+      "name": "conf-mapping-claims-check-other-package",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif claim.test.pkg == pkg && !passed[claim.subtest()] {\n",
+      "to": "\t\tif !passed[claim.subtest()] {\n",
+      "rule": "checkClaimsRan checks only claims belonging to the package whose go test -json output is read.",
+      "killers": [
+        "scripts/conformance:TestClaimsMustRunAndPass"
+      ]
+    },
+    {
+      "name": "conf-mapping-targets-allow-extra",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\treturn ok && len(targets) == 1 && targets[0] == \"go\"\n",
+      "to": "\treturn ok && len(targets) >= 1 && targets[0] == \"go\"\n",
+      "rule": "Evidence targets must be strictly [\"go\"]; extra targets are refused.",
+      "killers": [
+        "scripts/conformance:TestInvalidNativeEvidenceTargetsFail"
+      ]
+    },
+    {
+      "name": "conf-mapping-status-evidence-mismatch",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif !ok || (len(evidence) > 0) != (status == \"covered\" || status == \"difference\") {\n",
+      "to": "\t\tif !ok {\n",
+      "rule": "Only covered and difference cases may carry evidence, and they must have non-empty evidence.",
+      "killers": [
+        "scripts/conformance:TestReferenceOnlyCasesCannotBeCalledCoveredWithoutEvidence"
+      ]
+    },
+    {
+      "name": "conf-mapping-evidence-commands-merge-packages",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tfor end < len(tests) && tests[end].pkg == tests[start].pkg {\n",
+      "to": "\t\tfor end < len(tests) {\n",
+      "rule": "evidenceCommands builds one go test -json command per distinct Go package of the evidence tests.",
+      "killers": [
+        "scripts/conformance:TestEvidenceInAnyPackageRunsPerPackage"
+      ]
+    },
+    {
+      "name": "conf-mapping-duplicate-upstream-case-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif upstreamCases[key] {\n\t\t\treturn nil, nil, fmt.Errorf(\"duplicate upstream case for %s\", identity)\n\t\t}\n",
+      "to": "\t\tif upstreamCases[key] && false {\n\t\t\treturn nil, nil, fmt.Errorf(\"duplicate upstream case for %s\", identity)\n\t\t}\n",
+      "rule": "Two mapping cases may not point to the same upstream file and line.",
+      "killers": [
+        "scripts/conformance:TestMissingChangedOrDuplicateUpstreamCaseFails"
+      ]
+    },
+    {
+      "name": "conf-foldkit-executable-bit-ignored",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/foldkit.go",
+      "from": "\t\t\tif executable != (mode == \"100755\") {\n",
+      "to": "\t\t\tif false && executable != (mode == \"100755\") {\n",
+      "rule": "Snapshot verification refuses regular files whose owner executable bit disagrees with the manifest mode (100644 vs 100755).",
+      "killers": [
+        "scripts/conformance:TestFoldkitSnapshotModesFollowTheGitExecutableBitOnly"
+      ]
+    },
+    {
+      "name": "conf-foldkit-executable-checks-all-perm-bits",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/foldkit.go",
+      "from": "\t\t\texecutable := info.Mode().Perm()&0o100 != 0\n",
+      "to": "\t\t\texecutable := info.Mode().Perm() != 0o644\n",
+      "rule": "Snapshot regular-file mode verification reads only the owner executable bit (0o100), so non-executable 0o600 files remain valid.",
+      "killers": [
+        "scripts/conformance:TestFoldkitSnapshotModesFollowTheGitExecutableBitOnly"
+      ]
+    },
+    {
+      "name": "conf-foldkit-symlink-referent-absent-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/foldkit.go",
+      "from": "\tfor _, link := range symlinkReferents {\n\t\tif !expectedPaths[link.referent] {\n",
+      "to": "\tfor _, link := range symlinkReferents {\n\t\tif false && !expectedPaths[link.referent] {\n",
+      "rule": "Every symlink referent in the Foldkit snapshot must be listed in the snapshot manifest.",
+      "killers": [
+        "scripts/conformance:TestFoldkitSymlinkReferentMustBeListedInSnapshotManifest"
+      ]
+    },
+    {
+      "name": "conf-foldkit-failed-capture-keeps-stage",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/foldkit.go",
+      "from": "\tdefer func() {\n\t\tif !published {\n\t\t\tos.RemoveAll(stage)\n\t\t}\n\t}()\n",
+      "to": "\tdefer func() {\n\t\tif !published {\n\t\t\t_ = stage\n\t\t}\n\t}()\n",
+      "rule": "A failed captureFoldkit removes its unpublished staging directory before returning.",
+      "killers": [
+        "scripts/conformance:TestFoldkitFailedCaptureRemovesUnpublishedSnapshotAndStage"
+      ]
+    },
+    {
+      "name": "conf-foldkit-manifest-non-object-accepted",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/foldkit.go",
+      "from": "\tmanifest, ok := decoded.(map[string]any)\n\tif !ok {\n\t\treturn nil, errors.New(\"invalid Foldkit snapshot manifest: root must be an object\")\n\t}\n",
+      "to": "\tmanifest, ok := decoded.(map[string]any)\n\tif !ok {\n\t\treturn map[string]any{}, nil\n\t}\n",
+      "rule": "validateFoldkitSnapshot refuses a manifest whose JSON root is not an object.",
+      "killers": [
+        "scripts/conformance:TestFoldkitMalformedSnapshotManifestIsRefused"
+      ]
+    },
+    {
+      "name": "conf-pyjson-trailing-tokens-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/pyjson.go",
+      "from": "\tif _, err := decoder.Token(); err != io.EOF {\n",
+      "to": "\tif _, err := decoder.Token(); err != io.EOF && false {\n",
+      "rule": "decodeJSON rejects any non-whitespace token trailing the top-level JSON value.",
+      "killers": [
+        "scripts/conformance:TestMalformedTrailingDataIsRefusedAtTheMappingBoundary"
+      ]
+    },
+    {
+      "name": "conf-pyjson-ascii-escape-ignored",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/pyjson.go",
+      "from": "\t\t\tcase r < 0x20 || (ensureASCII && r > 0x7e):\n",
+      "to": "\t\t\tcase r < 0x20:\n",
+      "rule": "encodePyString with ensureASCII=true escapes non-ASCII runes (r > 0x7e) using \\uXXXX or surrogate pairs.",
+      "killers": [
+        "scripts/conformance:TestEncodingMatchesPythonJSON"
+      ]
+    },
+    {
+      "name": "conf-pyjson-info-sep-not-space",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/pyjson.go",
+      "from": "\treturn unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)\n",
+      "to": "\treturn unicode.IsSpace(r)\n",
+      "rule": "pyIsSpace treats ASCII information separators U+001C..U+001F as whitespace, matching Python's str.isspace().",
+      "killers": [
+        "scripts/conformance:TestPythonTextHelpers"
+      ]
+    },
+    {
+      "name": "conf-pyjson-float-exponent-threshold",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/pyjson.go",
+      "from": "\tif exponent < -4 || exponent >= 16 {\n",
+      "to": "\tif exponent < -5 || exponent >= 16 {\n",
+      "rule": "pyFloatRepr switches to scientific notation for exponents less than -4 (matching Python's 1e-05 formatting).",
+      "killers": [
+        "scripts/conformance:TestEncodingMatchesPythonJSON"
+      ]
+    },
+    {
+      "name": "conf-shared-unsafe-parent-segment-accepted",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/shared.go",
+      "from": "|| slices.Contains(pathParts(text), \"..\") {",
+      "to": "|| (false && slices.Contains(pathParts(text), \"..\")) {",
+      "rule": "safeRelativePath refuses any path containing a .. parent traversal segment.",
+      "killers": [
+        "scripts/conformance:TestPythonTextHelpers"
+      ]
+    },
+    {
+      "name": "conf-shared-git-process-drops-stdin",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/shared.go",
+      "from": "\tif stdin != nil {\n\t\tcommand.Stdin = bytes.NewReader(stdin)\n\t}\n",
+      "to": "\tif stdin != nil && false {\n\t\tcommand.Stdin = bytes.NewReader(stdin)\n\t}\n",
+      "rule": "gitProcess supplies stdin to git commands such as git cat-file --batch.",
+      "killers": [
+        "scripts/conformance:TestFoldkitFailedCaptureRemovesUnpublishedSnapshotAndStage"
+      ]
+    },
+    {
+      "name": "conf-shared-canonical-sha-ignores-content",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/shared.go",
+      "from": "func canonicalSHA256(value any) string {\n\treturn sha256Hex(canonicalJSON(value))\n}",
+      "to": "func canonicalSHA256(value any) string {\n\treturn sha256Hex(nil)\n}",
+      "rule": "canonicalSHA256 hashes the canonical JSON bytes of the given value rather than a constant empty input.",
+      "killers": [
+        "scripts/conformance:TestFoldkitPinnedSnapshotIsSourceBacked"
+      ]
+    },
+    {
+      "name": "conf-mapping-claims-sort-reversed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\treturn a.caseID < b.caseID\n",
+      "to": "\t\treturn a.caseID > b.caseID\n",
+      "rule": "validateMapping returns claims sorted ascending by caseID within each evidence test.",
+      "killers": [
+        "scripts/conformance:TestCommittedMappingClaims"
+      ]
+    },
+    {
+      "name": "conf-mapping-duplicate-case-id-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\tif !ok || !mappingCaseID.MatchString(identity) || ids[identity] {\n",
+      "to": "\t\tif !ok || !mappingCaseID.MatchString(identity) {\n",
+      "rule": "Every case id in conformance/effect-cases.json must be unique.",
+      "killers": [
+        "scripts/conformance:TestPinAndDuplicateIDsFail"
+      ]
+    },
+    {
+      "name": "conf-mapping-extra-case-keys-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\tif !ok || len(object) != len(keys) {\n",
+      "to": "\tif !ok {\n",
+      "rule": "hasExactKeys rejects objects with extra undocumented keys such as passedUpstreamSuite.",
+      "killers": [
+        "scripts/conformance:TestBehaviorLimitsAndClosedSchemaAreRequired"
+      ]
+    }
+  ]
+}
