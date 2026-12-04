@@ -2139,6 +2139,40 @@
       }
     },
     {
+      "name": "stateimage-section-overflow-heap-len",
+      "origin": "B-CONV-GAP-ATLAS-VIEW",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize || heapLen > b.fileSize {\n",
+      "to": "\tif kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize {\n",
+      "rule": "A section entry whose heapLen exceeds the file size is refused as Malformed before building Truncated.Need.",
+      "killers": [
+        "modules/atlas/stateimage:law:EntryRefusesAbsurdHeapLen"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:EntryRefusesAbsurdHeapLen"
+        ]
+      }
+    },
+    {
+      "name": "stateimage-section-overflow-data-len",
+      "origin": "B-CONV-GAP-ATLAS-VIEW",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif next > maxInt || (words != 0 && (words > maxInt/8 || count > (maxInt-next)/8/words)) {\n",
+      "to": "\tif false && (next > maxInt || (words != 0 && (words > maxInt/8 || count > (maxInt-next)/8/words))) {\n",
+      "rule": "A section entry whose next + count*words*8 is not representable in int is refused as Malformed before building Truncated.Need.",
+      "killers": [
+        "modules/atlas/stateimage:law:EntryRefusesOverflowingSectionSize"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:EntryRefusesOverflowingSectionSize"
+        ]
+      }
+    },
+    {
       "name": "atlas-serve-core-window-holds-pool",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/scope.ergo",
