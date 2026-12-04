@@ -29,7 +29,7 @@ law EnvWins(c Config, seed int, p Port) {
 			continue
 		}
 		let back = Decode(Encode(x), Map[string, string]{"CONFPARSE_LISTEN_PORT": "\(p)"}) catch {
-		case MissingKey, WrongType, OutOfRange, BadChoice, UnknownKey, UnknownTable, Clash:
+		case MissingKey | WrongType | OutOfRange | BadChoice | UnknownKey | UnknownTable | Clash:
 			return false
 		}
 		if back != (Config{..x, Listen: Listen{..x.Listen, Port: p}}) {
