@@ -4,6 +4,5 @@
 # SpecStatusIsGenerated. The list is exact: it only shrinks.
 grammar.md	SPEC1b
 interop.md	SPEC1e
-rows.md	SPEC1b
 runtime.md	SPEC1d
 types.md	SPEC1c
