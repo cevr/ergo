@@ -1074,7 +1074,7 @@ func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 func writeIRModule(t *testing.T, dir, corpus string, e nativeEntry) {
 	t.Helper()
 	if _, err := os.Stat(filepath.Join(corpus, e.Name+".pkgs")); err != nil {
-		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, e.Name+".ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
