@@ -296,18 +296,40 @@ func main(){bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout
 	})
 }
 
-// producerHostFixture copies the producer package's sources into a module
-// under directory, for a tiny host that embeds it, and returns the module.
+// producerHostFixture copies the producer package, and every package of this
+// module it imports, into a module under directory, for a tiny host that
+// embeds it, and returns the module. The imported set comes from go list -deps,
+// so a new import in the producer package cannot leave the fixture stale and
+// break the fixture's own build.
 func producerHostFixture(t *testing.T, directory, owner string) string {
 	t.Helper()
 	fixture := filepath.Join(directory, "host")
-	sources, err := filepath.Glob(filepath.Join(owner, "*.go"))
-	if err != nil || len(sources) == 0 {
-		t.Fatalf("producer sources: %v %v", sources, err)
+	root := owner
+	for {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			t.Fatalf("no go.mod above %s", owner)
+		}
+		root = parent
 	}
-	for _, source := range sources {
-		if !strings.HasSuffix(source, "_test.go") {
-			smokeWrite(t, fixture, filepath.Join("internal", "producer", filepath.Base(source)), producerSmokeRead(t, source))
+	const module = "github.com/cevr/ergo/"
+	listed := producerSmokeRun(t, root, "go", "list", "-deps", "-f", "{{.ImportPath}}\t{{.Dir}}", module+"internal/producer")
+	for _, line := range strings.Split(strings.TrimSpace(listed), "\n") {
+		importPath, dir, ok := strings.Cut(line, "\t")
+		if !ok || !strings.HasPrefix(importPath, module) {
+			continue
+		}
+		sources, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(sources) == 0 {
+			t.Fatalf("%s sources: %v %v", importPath, sources, err)
+		}
+		for _, source := range sources {
+			if !strings.HasSuffix(source, "_test.go") {
+				smokeWrite(t, fixture, filepath.Join(strings.TrimPrefix(importPath, module), filepath.Base(source)), producerSmokeRead(t, source))
+			}
 		}
 	}
 	smokeWrite(t, fixture, "go.mod", "module github.com/cevr/ergo\n\ngo 1.27\n")

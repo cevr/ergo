@@ -162,7 +162,7 @@ func RetireOwnerCalls(s RegistryState, deadOwner OwnerID) (RegistryState, []Hand
 			let hv = h.Value
 			if hv.Owner == deadOwner && hv.Kind == KindCall && IsOpen(hv.Disposition) {
 				let (next, _) = SettleHandle(cur, id, DispLost) catch {
-				case _:
+				case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 					(cur, false)
 				}
 				cur = next
@@ -182,7 +182,7 @@ func CancelSessionHandles(s RegistryState, session SessionID) RegistryState {
 		case option.Some[WakeHandle] as h:
 			if h.Value.Session == session && IsOpen(h.Value.Disposition) {
 				let (next, _) = SettleHandle(cur, id, DispCancelled) catch {
-				case _:
+				case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 					(cur, false)
 				}
 				cur = next
@@ -242,31 +242,31 @@ func stepHandleWorld(s HandleWorld, act HandleAct) machines.Decision[HandleWorld
 	match act {
 	case OpenCallA:
 		let reg = OpenRegistryHandle(s.Registry, OpenHandleSpec{ID: slotID(SlotCallA), Kind: KindCall, Owner: ownerA(), Session: SessionID("s1"), Summary: "call a"}) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case OpenCallB:
 		let reg = OpenRegistryHandle(s.Registry, OpenHandleSpec{ID: slotID(SlotCallB), Kind: KindCall, Owner: ownerB(), Session: SessionID("s2"), Summary: "call b"}) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case OpenLandA:
 		let reg = OpenRegistryHandle(s.Registry, OpenHandleSpec{ID: slotID(SlotLandA), Kind: KindLand, Owner: ownerA(), Session: SessionID("s1"), Summary: "land a"}) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case HandOffCallB:
 		let reg = MarkHanded(s.Registry, slotID(SlotCallB), HandleID("job-b")) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case SettleCallA:
 		let (reg, woke) = SettleHandle(s.Registry, slotID(SlotCallA), DispSucceeded) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		if !woke {
@@ -275,7 +275,7 @@ func stepHandleWorld(s HandleWorld, act HandleAct) machines.Decision[HandleWorld
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case SettleCallB:
 		let (reg, woke) = SettleHandle(s.Registry, slotID(SlotCallB), DispSucceeded) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		if !woke {
@@ -284,7 +284,7 @@ func stepHandleWorld(s HandleWorld, act HandleAct) machines.Decision[HandleWorld
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case SettleLandA:
 		let (reg, woke) = SettleHandle(s.Registry, slotID(SlotLandA), DispSucceeded) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		if !woke {
@@ -293,7 +293,7 @@ func stepHandleWorld(s HandleWorld, act HandleAct) machines.Decision[HandleWorld
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, Registry: reg}}
 	case TryRegistryShell:
 		let _ = OpenRegistryHandle(s.Registry, OpenHandleSpec{ID: HandleID("shell-1"), Kind: KindShell, Owner: ownerA(), Session: SessionID("s1"), Summary: "sh"}) catch {
-		case _:
+		case DelivererCollision, HandleNotFound, HandleAlreadyTerminal, InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[HandleWorld]{Next: HandleWorld{..s, DelivererCollision: true}}
