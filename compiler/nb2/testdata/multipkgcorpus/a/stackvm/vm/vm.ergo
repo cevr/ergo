@@ -123,7 +123,7 @@ func pair(stack []int, at int) (int, int) fails Trap {
 // instructions or its end.
 func target(at int, to int, size int) int fails Trap {
 	if to < 0 || to > size {
-		return Trap{PC: at, Why: BadTarget{To: to}}
+		return Trap{PC: at, Why: BadTarget{to}}
 	}
 	to
 }

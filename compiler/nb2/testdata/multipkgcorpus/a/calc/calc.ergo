@@ -18,7 +18,7 @@ func amount(v eval.Value) int {
 
 func Main(argc int) int {
 	let env = eval.Def{Name: "x", V: eval.IntV{argc + 6}, Outer: eval.Emp}
-	let e = ast.Bin{Op: ast.Add, L: ast.Lit{2}, R: ast.Bin{Op: ast.Mul, L: ast.Neg{X: ast.Lit{3}}, R: ast.Var{Name: "x"}}}
+	let e = ast.Bin{Op: ast.Add, L: ast.Lit{2}, R: ast.Bin{Op: ast.Mul, L: ast.Neg{ast.Lit{3}}, R: ast.Var{"x"}}}
 	let v = eval.Eval(e, env) catch {
 	case eval.DivByZero:
 		return -1
@@ -35,7 +35,7 @@ func Main(argc int) int {
 	case eval.Unset:
 		eval.IntV{200}
 	})
-	let missing = amount(eval.Eval(ast.Var{Name: "y"}, env) catch {
+	let missing = amount(eval.Eval(ast.Var{"y"}, env) catch {
 	case eval.Unset as u:
 		eval.IntV{u.Name.Len()}
 	case eval.DivByZero:
@@ -43,7 +43,7 @@ func Main(argc int) int {
 	case eval.Stuck:
 		eval.IntV{400}
 	})
-	let typed = amount(eval.Eval(ast.Not{X: ast.Lit{1}}, env) catch {
+	let typed = amount(eval.Eval(ast.Not{ast.Lit{1}}, env) catch {
 	case eval.Stuck as s:
 		eval.IntV{s.Reason.Len()}
 	case eval.DivByZero:
