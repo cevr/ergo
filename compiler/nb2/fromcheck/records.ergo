@@ -26,6 +26,11 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 			return try globalOf(pb, fb, g.Value)
 		case option.None:
 		}
+		match try importedFunc(pb, fb, n, im.Ref) {
+		case option.Some as f:
+			return f.Value
+		case option.None:
+		}
 		return try unitValue(pb, fb, n, name)
 	case _:
 	}
