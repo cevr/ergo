@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
 import compiler/nb2/mir
+import compiler/objfmt
 import compiler/syntax
 import option
 import strings
@@ -12,7 +13,7 @@ func tierProgram(k int) (Scoreboard, Scoreboard) {
 }
 
 func rowsPrinted(md string) int {
-	let at = strings.Index(md, "## Build-closure refusal rows, counted tier (")
+	let at = strings.Index(md, "## Entry-reach refusal rows, counted tier (")
 	if at < 0 {
 		return -1
 	}
@@ -38,8 +39,8 @@ test HeadlineCountsEveryRowAndLinksOnlyAtZero {
 	for k in 0..4 {
 		let (build, wide) = tierProgram(k)
 		let md = FormatByCausePair(build, wide)
-		let rows = RefusalRows(build).Len()
-		assert strings.HasPrefix(md, "to link: \(rows) refusals, ")
+		let rows = ReachRows(build).Len()
+		assert strings.HasPrefix(md, "to link by entry reach: \(rows) refusals, ")
 		assert rowsPrinted(md) == rows
 		assert build.Reach.ExternsTotal-build.Reach.ExternsBound == k
 		let last = strings.Split(strings.TrimSpace(md), "\n")
@@ -60,9 +61,9 @@ test HeadlineCountsEveryRowAndLinksOnlyAtZero {
 // the last line "links yes" without the real whole-program link.
 test CountedRowsCountAndProbeLinksNeverSayYes {
 	let (build, _) = tierProgram(0)
-	let r = Refusal{Func: "p.f", Stage: "counted", Node: "drop", Lane: "E3b", Why: "drop of T (kind 9)"}
+	let r = Refusal{Func: "p.Main", Stage: "counted", Node: "drop", Lane: "E3b", Why: "drop of T (kind 9)"}
 	let sb = Scoreboard{..build, Tier: TierSummary{..build.Tier, Counted: []Refusal{r}, Links: false}, Link: LinkSummary{..build.Link, Links: true}}
-	assert strings.HasPrefix(Headline(sb), "to link: 1 refusals, ")
+	assert strings.HasPrefix(Headline(sb), "to link by entry reach: 1 refusals, ")
 	assert CountedLine(sb) == "self build: counted tier refuses 1 functions the uncounted emitter takes"
 	assert LastLine(sb) == "links no: R = 1"
 }
@@ -151,4 +152,116 @@ test PackageClosureCountsOnlyFuncs {
 		let (build, _) = SelfScorePair(externProgram(k), "", ParseClosure("pkg\tp\tcompiler\t1\n"))
 		assert build.Total == 1
 	}
+}
+
+// LargestCountsOwnSectionRelocs: a function's relocs column counts the
+// relocations in its own text section within its bytes, never another
+// section's at the same offsets (one call in f's text; one 8-byte address
+// at the same offset of the data section).
+test LargestCountsOwnSectionRelocs {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let target = o.EnsureUndefSym("ergo_target")
+	let code = []byte{byte(0xE8), byte(0), byte(0), byte(0), byte(0), byte(0xC3), byte(0x90), byte(0x90), byte(0x90), byte(0x90)}
+	let off = o.AppendText(code)
+	let _ = o.AddSym(objfmt.SymSpec{Name: "nb2.0.f", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(off), Size: uint64(code.Len())})
+	o.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + 1, Kind: objfmt.RelocCall, Sym: target, Addend: 0})
+	let doff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	o.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: doff + 1, Kind: objfmt.RelocAbs64, Sym: target, Addend: 0})
+	let obj = objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError:
+		assert false
+		[]byte{}
+	}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let l = largestFuncs(obj, p)
+	assert l.Len() == 2 && l[0].Name == "nb2.0.f" && l[0].Relocs == 1
+}
+
+func reachProgram(src string) Scoreboard { reachProgramRows(src, "") }
+
+func reachProgramRows(src string, rows string) Scoreboard {
+	let prog = reachLoad(src)
+	let (build, _) = SelfScorePair(prog, rows, BuildClosureOf(prog, "p"))
+	build
+}
+
+func reachLoad(src string) load.Program {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func reachHasRow(s Scoreboard, fn string) bool {
+	for r in ReachRows(s) {
+		if r.Func == fn {
+			return true
+		}
+	}
+	false
+}
+
+// EntryReachFollowsValuesAndInits: the entry reach holds what a build of
+// the entry needs, so an extern no row binds stays a row of the headline
+// when it is reached only through a function value (also one a refused
+// function names, which the walk behind it follows), or only through a
+// package-let initialiser (which also makes the measured program's missing
+// initialisers a row); an extern nothing reaches leaves the headline but
+// stays in the by-closure line. The counted link never names a symbol
+// outside the reach.
+test EntryReachFollowsValuesAndInits {
+	let ext = "extern go test/rt.Gone0 func gone0(x int) int\nextern go test/rt.Gone1 func gone1(x int) int\nfunc f(x int) int { gone0(x) }\nfunc H(x int) int { gone1(x) }\n"
+	let byValue = reachProgram(ext + "func Main(argc int) int {\n\tlet g = f\n\tg(argc)\n}\n")
+	assert reachHasRow(byValue, "p.gone0") && !reachHasRow(byValue, "p.gone1")
+	assert RefusalRows(byValue).Len() == ReachRows(byValue).Len()+1
+	assert unsoundSymbols(byValue).Len() == 0 && byValue.Tier.Inits.Len() == 0
+	let byInit = reachProgram(ext + "let k = f(1)\nfunc Main(argc int) int { argc + k }\n")
+	assert byInit.Tier.Reach.Measured
+	assert reachHasRow(byInit, "p.gone0")
+	assert !reachHasRow(byInit, "p.gone1")
+	assert byInit.Tier.Inits.Len() == 1 && byInit.Tier.Reach.InitPkgs == 1
+	assert unsoundSymbols(byInit).Len() == 0
+	let byRef = reachProgram(ext + "extern go test/rt.Gone2 func gone2(x int) int\nextern go test/rt.Box type Box {\n\tName() string,\n}\nextern go test/rt.MkBox func mkBox() Box\nfunc h2(x int) int { gone2(x) }\nfunc f2(x int) int {\n\tlet b = mkBox()\n\tlet g = h2\n\tgone0(g(x)) + b.Name().Len()\n}\nfunc Main(argc int) int { f2(argc) }\n")
+	assert reachHasRow(byRef, "p.gone2")
+}
+
+// EntryReachCountsNativeBodiesOutsideTheClosure: a native.externs row's
+// function and what it calls are outside the closure (which stops at the
+// extern) yet in the whole program; the reach names them native-route
+// bodies, never an unsound function outside the closure, and a refusal
+// inside one is a row of the entry-reach line, counted once. A real whole
+// program's functions key the reach by declaration (its main is in it).
+test EntryReachCountsNativeBodiesOutsideTheClosure {
+	let src = "extern go test/rt.Gone0 func gone0(x int) int\nfunc leaf(x int) int { x + 1 }\nfunc apply(x int, g func(int) int) int { g(x) }\nfunc helper(x int) int { apply(x, leaf) * 2 }\nfunc nat(x int) int { helper(x) }\nfunc Main(argc int) int { gone0(argc) }\n"
+	let s = reachProgramRows(src, "test/rt.Gone0\tp\tnat\n")
+	let r = s.Tier.Reach
+	assert r.Measured && s.Tier.Real
+	assert r.InClosure == 1
+	assert r.Outside.Len() == 0
+	assert r.Native.Len() == 4
+	assert !strings.Contains(ReachLine(s), "UNSOUND") && !Unsound(s)
+	let refused = reachProgramRows(strings.ReplaceAll(src, "func leaf(x int) int { x + 1 }", "extern go test/rt.Box type Box {\n\tName() string,\n}\nextern go test/rt.MkBox func mkBox() Box\nfunc leaf(x int) int { x + mkBox().Name().Len() }"), "test/rt.Gone0\tp\tnat\n")
+	assert reachHasRow(refused, "p.leaf") && nativeRowCount(refused) == 1
+	assert !Unsound(refused)
+}
+
+// ReachOutsideClosureAndNativeIsUnsound: a reached function in neither
+// the build closure nor the native-route bodies makes the reach unsound:
+// the reach line says UNSOUND and the self score fails.
+test ReachOutsideClosureAndNativeIsUnsound {
+	let src = "func ghost(x int) int { x }\nfunc Main(argc int) int { argc }\n"
+	let s = reachProgram(src)
+	let decls = Map[string, hiddenDecl]{}.Put("p#0", hiddenDecl{name: "p.ghost", lowered: true, isExt: false, inBuild: false, generic: false})
+	let r = entryReach(reachLoad(src), decls, Map[string, bool]{}.Put("p#0", true), []string{}, []string{})
+	assert r.Outside.Len() == 1 && r.Native.Len() == 0
+	let bad = Scoreboard{..s, Tier: TierSummary{..s.Tier, Reach: r}}
+	assert Unsound(bad) && strings.Contains(ReachLine(bad), "UNSOUND")
+	assert !Unsound(s)
+}
+
+// SelfScoreProbesCheckedConversion: the probe of one function keeps the
+// fault text of each checked integer conversion (mir.OConv B 1, Strs[K])
+// in its trimmed program, so the self score emits it instead of indexing
+// past the trimmed strings (the panic of "ergo-nb2 self" at main 449).
+test SelfScoreProbesCheckedConversion {
+	let s = reachProgram("func Narrow(x int) int8 { int8(x) }\nfunc Main(argc int) int { int(Narrow(argc)) }\n")
+	assert s.Total == 2 && s.Emitted == s.Total
 }

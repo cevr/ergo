@@ -842,6 +842,12 @@ func buildTrimmedProbeWith(snap mut mir.Program, f mir.Func, missing Map[string,
 			let next = strs.Len()
 			strs = strs.Append(snap.Strs[ins.A])
 			code = code.Append(mir.Ins{..ins, A: next})
+		} else if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < snap.Strs.Len() {
+			// a checked conversion's fault text is Strs[K] (mir.OConv)
+			changed = true
+			let next = strs.Len()
+			strs = strs.Append(snap.Strs[ins.K])
+			code = code.Append(mir.Ins{..ins, K: next})
 		} else if (ins.Op == mir.OGlobal || ins.Op == mir.OSetGlobal) && ins.A >= 0 && ins.A < snap.Globals.Len() {
 			changed = true
 			let next = globals.Len()
@@ -1322,7 +1328,9 @@ func FormatByCause(s Scoreboard) string {
 func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 	let mut out = strings.NewBuilder()
 	if build.Tier.Checked {
-		out.WriteString(Headline(build) + "\n\n")
+		out.WriteString(Headline(build) + "\n")
+		out.WriteString(ClosureHeadline(build) + "\n")
+		out.WriteString(ReachLine(build) + "\n\n")
 	}
 	out.WriteString("# Self-build refusals by cause\n\n")
 	out.WriteString(BuildSummaryLine(build) + "\n")
@@ -1360,6 +1368,7 @@ func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
 		writeStageTable(&out, "Build-closure whole program (entry/inits first refusal only; counted whole-program emission)", "whole", build.Tier.Whole.Len(), tierCauses)
 		writeUndefinedTable(&out, "Whole-program counted object undefined symbols", LinkSummary{..build.Link, Undefined: build.Tier.Undefined, LinkError: ""})
 		writeRows(&out, build)
+		writeReachByPkg(&out, build)
 		writeHidden(&out, build.Tier.Hidden)
 		writeLargest(&out, build)
 	}

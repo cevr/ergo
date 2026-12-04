@@ -290,9 +290,11 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		let (build, wide) = backend.SelfScorePair(c.Program, externsText, cl)
 		if byCause {
 			io.Stdout.Print(backend.FormatByCausePair(build, wide))
-			return 0
+			return if backend.Unsound(build) { 1 } else { 0 }
 		}
 		io.Stdout.Println(backend.Headline(build))
+		io.Stdout.Println(backend.ClosureHeadline(build))
+		io.Stdout.Println(backend.ReachLine(build))
 		io.Stdout.Println(backend.BuildSummaryLine(build))
 		io.Stdout.Println(backend.BuildInstancesLine(build))
 		if build.Link.Checked {
@@ -312,7 +314,7 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		io.Stdout.Print(backend.FormatLinkUndefined(build))
 		io.Stdout.Print(backend.FormatTable(build))
 		io.Stdout.Println(backend.LastLine(build))
-		return 0
+		return if backend.Unsound(build) { 1 } else { 0 }
 	}
 	let s = backend.SelfScore(c.Program, externsText)
 	if byCause {
