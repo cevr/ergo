@@ -1,0 +1,66 @@
+// Package screen is the visible screen a VT parser writes: cells carrying
+// a rune and a style, the actions of package parse applied to it, and a
+// fold over the whole screen.
+import prog/parse
+
+// Style is how a cell is drawn.
+type Style = Plain{} | Bold{} | Reverse{}
+
+// Cell is one screen cell: a byte and its style.
+type Cell { Ch int, Style Style }
+
+// Screen is a line of cells and the parser's effects on it.
+type Screen { Cells []Cell, Cursor int, Bold bool, Dispatches int, Executed int }
+
+// New is an empty screen.
+func New() Screen { Screen{Cells: []Cell{}, Cursor: 0, Bold: false, Dispatches: 0, Executed: 0} }
+
+func styleOf(s Screen) Style {
+	if s.Bold {
+		Bold
+	} else {
+		Plain
+	}
+}
+
+// Put appends ch in the current style.
+func Put(s Screen, ch int) Screen {
+	Screen{..s, Cells: s.Cells.Append(Cell{Ch: ch, Style: styleOf(s)}), Cursor: s.Cursor + 1}
+}
+
+// Apply is s after the parser's action a. The Act variant is matched
+// exhaustively on this side of the package line.
+func Apply(s Screen, a parse.Act) Screen {
+	match a {
+	case parse.PrintByte as p:
+		Put(s, p.Byte)
+	case parse.ExecuteByte:
+		Screen{..s, Executed: s.Executed + 1}
+	case parse.CsiDispatch:
+		Screen{..s, Bold: !s.Bold, Dispatches: s.Dispatches + 1}
+	case parse.EscDispatch:
+		Screen{..s, Dispatches: s.Dispatches + 3}
+	case parse.NoAct:
+		s
+	}
+}
+
+func styleScore(st Style) int {
+	match st {
+	case Plain:
+		1
+	case Bold:
+		2
+	case Reverse:
+		3
+	}
+}
+
+// Score folds every cell and counter into one number.
+func Score(s Screen) int {
+	let mut n = s.Cursor*3 + s.Executed*5 + s.Dispatches*7
+	for c in s.Cells {
+		n = (n*31 + c.Ch*11 + styleScore(c.Style)) % 100003
+	}
+	n
+}

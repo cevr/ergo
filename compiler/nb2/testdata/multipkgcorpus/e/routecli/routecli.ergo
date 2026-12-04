@@ -1,0 +1,28 @@
+// routecli is the multi-package corpus port of examples/routecli: fixed
+// word lists become typed route commands in package cli, the command's
+// text and weight come from package routing, and an add that cannot be
+// parsed is a Bad caught here.
+import prog/cli
+import prog/routing
+
+// run folds one parsed command: its description's length and its weight.
+func run(words []string) int fails cli.Bad {
+	let c = try cli.Parse(words)
+	routing.Weight(c) + routing.Describe(c).Len()*19
+}
+
+func Main(argc int) int {
+	let full = []string{"add", "alpha", "-n", "dock 4", "-p", "3", "-t", "a", "-t", "bb", "-t", "ccc"}
+	let bare = []string{"add", "beta"}
+	let listing = []string{"list"}
+	let unknown = []string{"add", "gamma", "-x", "1"}
+	let unnamed = []string{"add", "-t", "z"}
+	let noCommand = []string{}
+	let a = run(full) catch { case cli.Bad as bad: 900 + bad.At }
+	let b = run(bare) catch { case cli.Bad as bad: 900 + bad.At }
+	let c = run(listing) catch { case cli.Bad as bad: 900 + bad.At }
+	let d = run(unknown) catch { case cli.Bad as bad: 900 + bad.At }
+	let e = run(unnamed) catch { case cli.Bad as bad: 900 + bad.At }
+	let f = run(noCommand) catch { case cli.Bad as bad: 900 + bad.At }
+	argc + a*3 + b*5 + c*7 + d*11 + e*13 + f*17
+}

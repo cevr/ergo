@@ -1,0 +1,42 @@
+// sorted_insert is the multi-package corpus port of examples/sorted-insert:
+// a fixed list is inserted in ascending order through the generic Insert of
+// package ordered, with the less closures written here, and package fold
+// folds the result with another closure.
+import prog/fold
+import prog/ordered
+
+// Rank is a record inserted through the same generic body as an int.
+type Rank { N int, Tag string }
+
+func Main(argc int) int {
+	let less = func(a int, b int) bool { a < b }
+	let lessDesc = func(a int, b int) bool { a > b }
+	let lessRank = func(a Rank, b Rank) bool {
+		if a.N < b.N {
+			true
+		} else if a.N == b.N {
+			a.Tag.Len() < b.Tag.Len()
+		} else {
+			false
+		}
+	}
+	let mut xs = []int{}
+	for n in []int{5, 1, 9, 1, 7, 3, 3, 2} {
+		xs = ordered.Insert(xs, n, less)
+	}
+	let mut ws = []string{}
+	for w in []string{"pear", "fig", "apple", "fig", "banana"} {
+		ws = ordered.Insert(ws, w, func(a string, b string) bool { a < b })
+	}
+	let mut rs = []Rank{}
+	for r in []Rank{Rank{N: 3, Tag: "bb"}, Rank{N: 1, Tag: "a"}, Rank{N: 3, Tag: "a"}, Rank{N: 2, Tag: "ccc"}} {
+		rs = ordered.Insert(rs, r, lessRank)
+	}
+	let desc = ordered.Insert(ordered.Insert(ordered.Insert([]int{}, 4, lessDesc), 2, lessDesc), 6, lessDesc)
+	let stat = fold.OfInts(xs)
+	let folded = fold.Fold(xs, func(a int, b int) int { (a*37 + b) % 100003 }, argc)
+	let tagSum = fold.Fold([]int{rs[0].Tag.Len(), rs[1].Tag.Len(), rs[2].Tag.Len(), rs[3].Tag.Len()}, func(a int, b int) int { a*7 + b }, argc)
+	let ok = ordered.IsSorted(xs, less) && ordered.IsSorted(ws, func(a string, b string) bool { a < b }) && ordered.IsSorted(desc, lessDesc) && ordered.IsSorted(rs, lessRank)
+	let textLen = fold.Text(xs).Len() + fold.Text(desc).Len() + ws.Len()
+	argc + stat.Count*3 + stat.Sum*5 + stat.Last*7 + folded*11 + tagSum*13 + textLen*17 + (if ok { 1 } else { 1000 }) + desc[0]*19
+}

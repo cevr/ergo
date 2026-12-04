@@ -1,0 +1,38 @@
+// router_model is the multi-package corpus port of examples/router-model:
+// a fixed script of signals drives the server machine of package route,
+// and fixed requests probe the table of package table. The state, the
+// decisions and the table's answers all cross the package line.
+import prog/route
+import prog/table
+
+// pathWeight folds one request's answer, matching the table's Lookup
+// exhaustively in this package.
+func pathWeight(p string, m table.Method) int {
+	match table.Match(table.Table, m, p) {
+	case table.Found as f:
+		p.Len()*7 + f.Handler.Len()
+	case table.WrongMethod:
+		41
+	case table.Missing:
+		43
+	}
+}
+
+func Main(argc int) int {
+	let signals = []route.Signal{route.Begin, route.Begin, route.Reload, route.Begin, route.Loaded, route.End, route.Drain, route.Halt, route.Begin, route.Halt}
+	let mut s = route.Start()
+	let mut log = 0
+	for sig in signals {
+		let d = route.Step(s, sig)
+		log = (log*31 + route.Score(d, s)) % 1000003
+		s = route.Next(s, d)
+	}
+	let mut lookups = 0
+	for m in []table.Method{table.Get, table.Put, table.Delete} {
+		for p in []string{"/", "/health", "/items", "/elsewhere"} {
+			lookups = (lookups*37 + pathWeight(p, m)) % 1000003
+		}
+	}
+	let end = route.InFlight(s) + route.GenNumber(route.Blue)*2 + route.GenNumber(route.Green)
+	argc + log*3 + lookups*5 + end*7
+}

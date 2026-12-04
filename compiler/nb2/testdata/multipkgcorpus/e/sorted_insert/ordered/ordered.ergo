@@ -1,0 +1,32 @@
+// Package ordered keeps a list in ascending order under a caller's less.
+// Insert and IsSorted are generic, so one body serves ints, strings and
+// records, and the less closure is defined on the other side of the
+// package line.
+
+// Insert is xs with x in its place: before the first element greater than
+// x under less.
+func Insert[T](xs []T, x T, less func(T, T) bool) []T {
+	let mut out = []T{}
+	let mut placed = false
+	for y in xs {
+		if !placed && less(x, y) {
+			out = out.Append(x)
+			placed = true
+		}
+		out = out.Append(y)
+	}
+	if !placed {
+		out = out.Append(x)
+	}
+	out
+}
+
+// IsSorted reports whether xs ascends under less.
+func IsSorted[T](xs []T, less func(T, T) bool) bool {
+	for i in 1..xs.Len() {
+		if less(xs[i], xs[i-1]) {
+			return false
+		}
+	}
+	true
+}

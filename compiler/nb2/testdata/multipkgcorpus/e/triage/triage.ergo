@@ -1,0 +1,50 @@
+// triage is the multi-package corpus port of examples/triage: a generated
+// log is parsed by package entry, sorted in two orders by the providers of
+// package order, and its hosts counted through package entry's case-free
+// hashing map. The Bad of a line is caught here.
+import prog/entry
+import prog/order
+import slices
+import strings
+
+// read parses every non-empty line of text.
+func read(text string) []entry.Entry fails entry.Bad {
+	let lines = strings.Split(text, "\n")
+	let mut out = []entry.Entry{}
+	let mut n = 0
+	for line in lines {
+		if line == "" {
+			continue
+		}
+		n = n + 1
+		out = out.Append(try entry.Parse(line, n))
+	}
+	out
+}
+
+// lineNumber is 900 plus the line number Parse refuses, or 0 when text
+// parses.
+func lineNumber(text string) int {
+	let _ = entry.Parse(text, 7) catch { case entry.Bad as bad: return 900 + bad.Line }
+	0
+}
+
+func Main(argc int) int {
+	let logText = entry.Generate(8)
+	let entries = read(logText) catch { case entry.Bad as bad: []entry.Entry{entry.Entry{Severity: 3, Host: "bad", Line: bad.Line}} }
+	let badLine = lineNumber("fatal host-x")
+	let bySeverity = slices.SortBy(entries, order.BySeverity)
+	let byHost = slices.SortBy(entries, order.ByHost)
+	let mut sevSum = 0
+	for e in bySeverity {
+		sevSum = (sevSum*31 + e.Severity*7 + e.Host.Len() + e.Line) % 100003
+	}
+	let mut hostSum = 0
+	for e in byHost {
+		hostSum = (hostSum*37 + entry.Format(e).Len()) % 100003
+	}
+	let counts = entry.Counts(entries)
+	let countsSum = entry.CountOf(counts, "host-1")*3 + entry.CountOf(counts, "HOST-2")*5 + entry.CountOf(counts, "host-5")*7 + entry.CountOf(counts, "nope")*11
+	let head = entry.Format(bySeverity[0]).Len()*13 + bySeverity[0].Severity*17 + byHost[0].Host.Len()*19
+	argc + sevSum*3 + hostSum*5 + countsSum*7 + head*11 + badLine*23
+}

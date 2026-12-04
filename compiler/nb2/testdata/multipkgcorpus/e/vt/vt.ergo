@@ -1,0 +1,19 @@
+// vt is the multi-package corpus port of examples/vt: a fixed byte script
+// drives the parser of package parse, every action crosses the package
+// line into package screen, and the parser's state and the screen's cells
+// both fold into the answer.
+import prog/parse
+import prog/screen
+
+func Main(argc int) int {
+	let mut p = parse.Start()
+	let mut s = screen.New()
+	let mut acts = 0
+	for b in []int{65, 66, 27, 91, 49, 59, 51, 109, 67, 13, 27, 91, 50, 74, 128, 200, 27, 93, 120, 7} {
+		let (np, a) = parse.Advance(p, parse.ClassOf(b), b)
+		p = np
+		s = screen.Apply(s, a)
+		acts = (acts*31 + parse.ActScore(a)) % 1000003
+	}
+	argc + acts*3 + screen.Score(s)*5 + p.Params*7 + p.Inter*11
+}

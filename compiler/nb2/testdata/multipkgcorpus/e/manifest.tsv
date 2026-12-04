@@ -1,0 +1,6 @@
+routecli	agree	Command variant and option fields cross into routing; the typed Bad of cli is caught in the root
+router_model	agree	Server, Signal and Event variants and Decision records cross route into the root, and the table's Lookup is matched in the root
+scopes	refused	a mut Table is lent through chain into table; a native equality on Option[Map] is refused (finding)
+sorted_insert	agree	generic Insert is instantiated for int, string and Rank across the package line; the less and fold closures are written in the root
+triage	refused	entry's cmp.Order providers sort across order, and its case-free HostCase map crosses to the root; a native provider member is missing (finding)
+vt	agree	State, Class and Act variants and the Parser and Screen records cross parse and screen, with tuple returns

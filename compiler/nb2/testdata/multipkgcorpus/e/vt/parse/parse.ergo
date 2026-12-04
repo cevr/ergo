@@ -1,0 +1,158 @@
+// Package parse is a small VT parser: a byte class moves a state machine
+// and acts on it (print, execute, dispatch). Its state, its transitions
+// and its actions are records and variants, and they cross the package
+// line to the screen.
+
+// State is the parser's state.
+type State = Ground{} | Escape{} | CsiEntry{} | CsiParam{} | CsiIgnore{} | OscString{}
+
+// Class is the class of a byte.
+type Class = C0{} | EscByte{} | CsiIntro{} | OscIntro{} | Digit{} | Semi{} | Final{} | Bel{} | High{} | Other{}
+
+// Act is what a transition does to the screen.
+type Act = PrintByte{Byte int} | ExecuteByte{Byte int} | CsiDispatch{} | EscDispatch{} | NoAct{}
+
+// Transition is the action of a step and the state after it.
+type Transition { Do Act, To State }
+
+// Parser is the parser's state and its collector's counts.
+type Parser { At State, Params int, Inter int }
+
+// Start is a fresh parser in the ground state.
+func Start() Parser { Parser{At: Ground, Params: 0, Inter: 0} }
+
+// ClassOf is the class of byte b.
+func ClassOf(b int) Class {
+	if b == 27 {
+		EscByte
+	} else if b == 91 {
+		CsiIntro
+	} else if b == 93 {
+		OscIntro
+	} else if b == 7 {
+		Bel
+	} else if b < 32 {
+		C0
+	} else if b >= 48 && b <= 57 {
+		Digit
+	} else if b == 59 {
+		Semi
+	} else if b >= 64 && b <= 126 {
+		Final
+	} else if b >= 128 {
+		High
+	} else {
+		Other
+	}
+}
+
+// Next is the transition of at over class c.
+func Next(at State, c Class) Transition {
+	match at {
+	case Ground:
+		match c {
+		case C0:
+			Transition{Do: ExecuteByte{Byte: 0}, To: Ground}
+		case EscByte:
+			Transition{Do: NoAct, To: Escape}
+		case _:
+			Transition{Do: PrintByte{Byte: 0}, To: Ground}
+		}
+	case Escape:
+		match c {
+		case CsiIntro:
+			Transition{Do: NoAct, To: CsiEntry}
+		case OscIntro:
+			Transition{Do: NoAct, To: OscString}
+		case Final:
+			Transition{Do: EscDispatch, To: Ground}
+		case _:
+			Transition{Do: NoAct, To: Ground}
+		}
+	case CsiEntry:
+		match c {
+		case Digit | Semi:
+			Transition{Do: NoAct, To: CsiParam}
+		case Final:
+			Transition{Do: CsiDispatch, To: Ground}
+		case C0:
+			Transition{Do: ExecuteByte{Byte: 0}, To: CsiEntry}
+		case EscByte:
+			Transition{Do: NoAct, To: Escape}
+		case _:
+			Transition{Do: NoAct, To: CsiIgnore}
+		}
+	case CsiParam:
+		match c {
+		case Digit | Semi:
+			Transition{Do: NoAct, To: CsiParam}
+		case Final:
+			Transition{Do: CsiDispatch, To: Ground}
+		case C0:
+			Transition{Do: ExecuteByte{Byte: 0}, To: CsiParam}
+		case EscByte:
+			Transition{Do: NoAct, To: Escape}
+		case _:
+			Transition{Do: NoAct, To: CsiIgnore}
+		}
+	case CsiIgnore:
+		match c {
+		case Final:
+			Transition{Do: NoAct, To: Ground}
+		case EscByte:
+			Transition{Do: NoAct, To: Escape}
+		case _:
+			Transition{Do: NoAct, To: CsiIgnore}
+		}
+	case OscString:
+		match c {
+		case Bel:
+			Transition{Do: NoAct, To: Ground}
+		case EscByte:
+			Transition{Do: NoAct, To: Escape}
+		case _:
+			Transition{Do: NoAct, To: OscString}
+		}
+	}
+}
+
+// Advance is the step of p over byte b of class c: the parser after the
+// transition, and the action bound to b.
+func Advance(p Parser, c Class, b int) (Parser, Act) {
+	let t = Next(p.At, c)
+	let act = match t.Do {
+	case PrintByte:
+		PrintByte{Byte: b}
+	case ExecuteByte:
+		ExecuteByte{Byte: b}
+	case CsiDispatch:
+		CsiDispatch
+	case EscDispatch:
+		EscDispatch
+	case NoAct:
+		NoAct
+	}
+	let params = match c {
+	case Semi:
+		p.Params + 1
+	case _:
+		p.Params
+	}
+	(Parser{At: t.To, Params: params, Inter: p.Inter}, act)
+}
+
+// ActScore folds an action into one number.
+func ActScore(a Act) int {
+	match a {
+	case PrintByte as p:
+		1 + p.Byte%7
+	case ExecuteByte as e:
+		11 + e.Byte%5
+	case CsiDispatch:
+		23
+	case EscDispatch:
+		29
+	case NoAct:
+		31
+	}
+}

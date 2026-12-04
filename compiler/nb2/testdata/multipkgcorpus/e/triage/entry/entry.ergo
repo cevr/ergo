@@ -1,0 +1,95 @@
+// Package entry is a log entry, the line grammar that reads it, and the
+// hosts of a log as one map that ignores case. Everything here is pure:
+// the log is data, not a stream.
+import maps
+import option
+import strconv
+import strings
+
+// Entry is one line of a log: how severe it is (its rank in Severities,
+// debug 0 to error 3), the host that wrote it, and its line number.
+type Entry { Severity int, Host string, Line int }
+
+// Severities are the severity names, by rank.
+let Severities = []string{"debug", "info", "warn", "error"}
+
+// Bad is a line of the log that is not `SEVERITY HOST`.
+type Bad { Line int, Text string }
+
+// Parse is the entry the n-th line of a log, text, holds.
+func Parse(text string, n int) Entry fails Bad {
+	let fields = strings.Fields(text)
+	if fields.Len() != 2 {
+		fail Bad{Line: n, Text: text}
+	}
+	let severity = rank(fields[0])
+	if severity < 0 {
+		fail Bad{Line: n, Text: text}
+	}
+	Entry{Severity: severity, Host: fields[1], Line: n}
+}
+
+// rank is the rank of the severity name, or -1 when it names none.
+func rank(name string) int {
+	for i in 0..Severities.Len() {
+		if Severities[i] == name {
+			return i
+		}
+	}
+	-1
+}
+
+// Format is the line a triage prints for e.
+func Format(e Entry) string {
+	Severities[e.Severity] + " " + e.Host + " " + strconv.Itoa(e.Line)
+}
+
+// Generate is a log of n entries, the same for the same n: severities and
+// hosts drawn by a linear congruential generator.
+func Generate(n int) string {
+	let mut b = strings.NewBuilder()
+	let mut x = 7
+	for _ in 0..n {
+		x = (x*1103515245 + 12345) % 2147483648
+		let severity = x / 65536 % 4
+		x = (x*1103515245 + 12345) % 2147483648
+		let host = x / 65536 % 37
+		b.WriteString(Severities[severity] + " host-" + strconv.Itoa(host) + "\n")
+	}
+	b.String()
+}
+
+// HostCase compares hosts as a resolver does: case does not matter.
+type HostCase {} implements maps.Hashing[string]
+
+// Hash is the hash of the host's lower-case form.
+func Hash(_ HostCase, host string) uint64 { maps.Hash(strings.ToLower(host)) }
+
+// Equal reports whether a and b are one host.
+func Equal(_ HostCase, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+// Counts is the number of entries of each host, hosts compared by
+// HostCase; a host keeps its first spelling.
+func Counts(entries []Entry) Map[string, int, HostCase] {
+	let mut out = Map[string, int, HostCase]{}
+	for e in entries {
+		let n = match out.Get(e.Host) {
+		case option.Some[int] as c:
+			c.Value + 1
+		case option.None:
+			1
+		}
+		out[e.Host] = n
+	}
+	out
+}
+
+// CountOf is the number of entries of host in counts, or 0.
+func CountOf(counts Map[string, int, HostCase], host string) int {
+	match counts.Get(host) {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		0
+	}
+}

@@ -1,0 +1,40 @@
+// Package fold folds a sorted list of ints into a record and a string, and
+// runs a caller's combining closure over it. The closure crosses the
+// package line as a value of a function type.
+import strconv
+import strings
+
+// Stat is the shape of a list: how many elements, a positional sum, and
+// the last element.
+type Stat { Count int, Sum int, Last int }
+
+// OfInts is the stat of xs.
+func OfInts(xs []int) Stat {
+	let mut count = 0
+	let mut sum = 0
+	let mut last = 0
+	for x in xs {
+		count = count + 1
+		sum = (sum*31 + x) % 100003
+		last = x
+	}
+	Stat{Count: count, Sum: sum, Last: last}
+}
+
+// Text is xs as one line of numbers.
+func Text(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(strconv.Itoa(x))
+	}
+	strings.Join(parts, " ")
+}
+
+// Fold is f folded over xs from start, left to right.
+func Fold(xs []int, f func(int, int) int, start int) int {
+	let mut acc = start
+	for x in xs {
+		acc = f(acc, x)
+	}
+	acc
+}

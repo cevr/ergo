@@ -1,0 +1,22 @@
+// Package order is the triage's providers of cmp.Order[entry.Entry]: each
+// order is a record with no fields whose Compare chains the field
+// comparisons with cmp.Then.
+import cmp
+import prog/entry
+
+// BySeverity orders entries the most severe first, then by host, then by
+// line.
+type BySeverity {} implements cmp.Order[entry.Entry]
+
+// Compare is BySeverity's order.
+func Compare(_ BySeverity, a entry.Entry, b entry.Entry) int {
+	cmp.Then(cmp.Compare(b.Severity, a.Severity), cmp.Then(cmp.Compare(a.Host, b.Host), cmp.Compare(a.Line, b.Line)))
+}
+
+// ByHost orders entries by host, then the most severe first, then by line.
+type ByHost {} implements cmp.Order[entry.Entry]
+
+// Compare is ByHost's order.
+func Compare(_ ByHost, a entry.Entry, b entry.Entry) int {
+	cmp.Then(cmp.Compare(a.Host, b.Host), cmp.Then(cmp.Compare(b.Severity, a.Severity), cmp.Compare(a.Line, b.Line)))
+}

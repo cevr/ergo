@@ -1,0 +1,74 @@
+// Package chain builds a table of nested scopes and folds a walk of it.
+// It lends the table, and package table lends it on, so one mut Table
+// crosses two package lines on every call.
+import prog/table
+
+// Report is how a walk of a chain ended: how many names resolved, how far
+// out the walk went, the sum of their values, and how many readings were
+// unbound.
+type Report { Found int, Out int, Sum int, Unbound int }
+
+// Build opens n scopes, each inside the one before it (every eight scopes
+// a new root child), and declares v<i> = i*10 in scope i.
+func Build(n int) table.Table {
+	let mut t = table.New()
+	for s in 1..n+1 {
+		let parent = if (s-1)%8 == 0 { 0 } else { s - 1 }
+		match table.OpenScope(&t, s, parent) {
+		case table.Open:
+		case table.Taken | table.NoScope:
+		}
+		let _ = table.Declare(&t, s, "v\(s)", s*10)
+	}
+	t
+}
+
+// Walk resolves v<i> from the innermost scope of i's chain and folds the
+// answers; a name the table never binds must be unbound from every scope.
+func Walk(t mut table.Table, n int) Report {
+	let mut found = 0
+	let mut out = 0
+	let mut sum = 0
+	let mut unbound = 0
+	for s in 1..n+1 {
+		let inner = ((s-1)/8)*8 + 8
+		let from = if inner > n { n } else { inner }
+		match table.Resolve(&t, from, "v\(s)") {
+		case table.Bound as r:
+			found = found + 1
+			out = out + r.Out
+			sum = sum + r.Value
+		case table.Unbound:
+			unbound = unbound + 1
+		}
+	}
+	for s in 1..n+1 {
+		match table.Resolve(&t, s, "nowhere") {
+		case table.Bound:
+			unbound = unbound + 100
+		case table.Unbound:
+			unbound = unbound + 1
+		}
+	}
+	Report{Found: found, Out: out, Sum: sum, Unbound: unbound}
+}
+
+// Shadow declares x in the root and another x in scope inner, and reports
+// both readings: the same name, two values.
+func Shadow(t mut table.Table, inner int, outerValue int, innerValue int) (int, int) {
+	let _ = table.Declare(&t, 0, "x", outerValue)
+	let _ = table.Declare(&t, inner, "x", innerValue)
+	let a = match table.Resolve(&t, 0, "x") {
+	case table.Bound as r:
+		r.Value
+	case table.Unbound:
+		-1
+	}
+	let b = match table.Resolve(&t, inner, "x") {
+	case table.Bound as r:
+		r.Value
+	case table.Unbound:
+		-1
+	}
+	(a, b)
+}

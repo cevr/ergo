@@ -1,0 +1,40 @@
+// Package table is the router's route table: a method and a path match to
+// the first route's handler, a path with routes of other methods, or no
+// route at all.
+
+// Method is the method of a request.
+type Method = Get{} | Put{} | Delete{}
+
+// Route sends the requests of Method to Path to Handler.
+type Route { Method Method, Path string, Handler string }
+
+// Lookup is the table's answer for a request.
+type Lookup = Found{Handler string} | WrongMethod{} | Missing{}
+
+// Match is the answer of routes for a request of m to path; the first
+// route of the method and path wins.
+func Match(routes []Route, m Method, path string) Lookup {
+	let mut seen = false
+	for r in routes {
+		if r.Path == path {
+			if r.Method == m {
+				return Found{Handler: r.Handler}
+			}
+			seen = true
+		}
+	}
+	if seen {
+		WrongMethod
+	} else {
+		Missing
+	}
+}
+
+// Table is the router's table.
+let Table = []Route{
+	Route{Method: Get, Path: "/", Handler: "index"},
+	Route{Method: Get, Path: "/health", Handler: "health"},
+	Route{Method: Get, Path: "/items", Handler: "list"},
+	Route{Method: Put, Path: "/items", Handler: "store"},
+	Route{Method: Get, Path: "/items", Handler: "shadowed"},
+}

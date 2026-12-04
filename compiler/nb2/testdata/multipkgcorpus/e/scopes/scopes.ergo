@@ -1,0 +1,20 @@
+// scopes is the multi-package corpus port of examples/scopes: a chain of
+// nested scopes built in package chain through package table's mut
+// parameter, a walk that folds every resolution, and the Resolved variant
+// matched here.
+import prog/chain
+import prog/table
+
+func Main(argc int) int {
+	let mut t = chain.Build(12)
+	let first = chain.Walk(&t, 12)
+	let (outer, inner) = chain.Shadow(&t, 5, 70, 90)
+	let second = chain.Walk(&t, 12)
+	let missing = match table.Resolve(&t, 12, "missing") {
+	case table.Bound as b:
+		b.Value
+	case table.Unbound:
+		7
+	}
+	argc + first.Found*3 + first.Out*5 + first.Sum*7 + first.Unbound*11 + outer*13 + inner*17 + second.Sum*19 + missing*23
+}

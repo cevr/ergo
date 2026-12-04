@@ -1,0 +1,61 @@
+// Package routing is a typed route plan: the commands a route planner
+// takes, the option values an add carries, and the text and the weight of
+// each command.
+import option
+import strconv
+import strings
+
+// Command is the typed input to a route planner.
+type Command = Add{Name string, Note option.Option[string], Priority option.Option[int], Targets []string} | List{}
+
+// DefaultPriority is the priority of an add that names none.
+let DefaultPriority = 1
+
+// Describe is the command as the planner prints it.
+func Describe(c Command) string {
+	match c {
+	case List:
+		"list routes"
+	case Add as a:
+		let note = match a.Note {
+		case option.None:
+			"absent"
+		case option.Some as n:
+			strconv.Quote(n.Value)
+		}
+		let priority = match a.Priority {
+		case option.None:
+			"absent"
+		case option.Some as n:
+			strconv.Itoa(n.Value)
+		}
+		"add " + a.Name + " note=" + note + " priority=" + priority + " targets=" + strings.Join(a.Targets, ",")
+	}
+}
+
+// Weight folds the command into one number: every field of an add takes
+// part, so a wrong field changes it.
+func Weight(c Command) int {
+	match c {
+	case List:
+		3
+	case Add as a:
+		let mut w = a.Name.Len()*7 + a.Targets.Len()*11 + DefaultPriority
+		for t in a.Targets {
+			w = (w*31 + t.Len()) % 100003
+		}
+		let p = match a.Priority {
+		case option.None:
+			0
+		case option.Some as n:
+			n.Value
+		}
+		let n = match a.Note {
+		case option.None:
+			1
+		case option.Some as s:
+			s.Value.Len()
+		}
+		w + p*13 + n*17
+	}
+}

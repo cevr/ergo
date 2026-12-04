@@ -1,0 +1,167 @@
+// Package route is the router's state machine: a table generation, the
+// requests in flight, and the signals of a reload, a drain and a halt.
+// Every function is pure; the root's fixed script is the only input.
+
+// Gen is which of the two route tables serves.
+type Gen = Blue{} | Green{}
+
+// Server is the router's state.
+type Server = Serving{Gen Gen, InFlight int} | Reloading{Gen Gen, InFlight int} | Draining{InFlight int} | Stopped{}
+
+// Signal is what the server reads.
+type Signal = Begin{} | End{} | Reload{} | Loaded{} | Drain{} | Halt{}
+
+// Event is what the server tells when a table loads or the server closes.
+type Event = Swapped{Gen Gen} | Closed{}
+
+// Decision is the step's outcome: the next state, and the event of an emit.
+type Decision = Enter{Next Server} | Emit{Next Server, Output Event} | Ignore{} | Reject{}
+
+// MaxInFlight is how many requests a server keeps open at once.
+let MaxInFlight = 2
+
+func other(g Gen) Gen {
+	match g {
+	case Blue:
+		Green
+	case Green:
+		Blue
+	}
+}
+
+// GenNumber is the generation's rank, so a fold can see which one serves.
+func GenNumber(g Gen) int {
+	match g {
+	case Blue:
+		2
+	case Green:
+		3
+	}
+}
+
+// Start is the state of a fresh server.
+func Start() Server {
+	Serving{Gen: Blue, InFlight: 0}
+}
+
+// Step is the server's transition.
+func Step(s Server, sig Signal) Decision {
+	match s {
+	case Serving as v:
+		stepOpen(v.Gen, v.InFlight, sig, false)
+	case Reloading as r:
+		stepOpen(r.Gen, r.InFlight, sig, true)
+	case Draining as d:
+		match sig {
+		case Begin:
+			Reject
+		case End:
+			if d.InFlight > 0 {
+				Enter{Next: Draining{InFlight: d.InFlight - 1}}
+			} else {
+				Ignore
+			}
+		case Reload | Loaded | Drain:
+			Ignore
+		case Halt:
+			if d.InFlight == 0 {
+				Emit{Next: Stopped, Output: Closed}
+			} else {
+				Reject
+			}
+		}
+	case Stopped:
+		Ignore
+	}
+}
+
+// stepOpen is the step of an open table, serving or reloading; a loaded
+// table swaps only from reloading.
+func stepOpen(gen Gen, inFlight int, sig Signal, reloading bool) Decision {
+	match sig {
+	case Begin:
+		if inFlight < MaxInFlight {
+			Enter{Next: openAt(gen, inFlight+1, reloading)}
+		} else {
+			Reject
+		}
+	case End:
+		if inFlight > 0 {
+			Enter{Next: openAt(gen, inFlight-1, reloading)}
+		} else {
+			Ignore
+		}
+	case Reload:
+		if reloading {
+			Ignore
+		} else {
+			Enter{Next: Reloading{Gen: gen, InFlight: inFlight}}
+		}
+	case Loaded:
+		if reloading {
+			Emit{Next: Serving{Gen: other(gen), InFlight: inFlight}, Output: Swapped{Gen: other(gen)}}
+		} else {
+			Ignore
+		}
+	case Drain:
+		Enter{Next: Draining{InFlight: inFlight}}
+	case Halt:
+		Reject
+	}
+}
+
+// openAt is the open-table state of gen with inFlight requests.
+func openAt(gen Gen, inFlight int, reloading bool) Server {
+	if reloading {
+		Reloading{Gen: gen, InFlight: inFlight}
+	} else {
+		Serving{Gen: gen, InFlight: inFlight}
+	}
+}
+
+// Next is the state after the decision d in s.
+func Next(s Server, d Decision) Server {
+	match d {
+	case Enter as e:
+		e.Next
+	case Emit as em:
+		em.Next
+	case Ignore, Reject:
+		s
+	}
+}
+
+// InFlight is the number of open requests of s.
+func InFlight(s Server) int {
+	match s {
+	case Serving as v:
+		v.InFlight
+	case Reloading as r:
+		r.InFlight
+	case Draining as d:
+		d.InFlight
+	case Stopped:
+		0
+	}
+}
+
+// Score folds the decision and the state it was taken from into one
+// number, so a wrong transition or a wrong event changes the root's answer.
+func Score(d Decision, s Server) int {
+	match d {
+	case Enter as e:
+		1 + InFlight(e.Next)*3 + GenNumber(Blue)*5
+	case Emit as em:
+		let event = match em.Output {
+		case Swapped as w:
+			5 + GenNumber(w.Gen)*7
+		case Closed:
+			11
+		}
+		61 + InFlight(em.Next)*11 + event*13
+	case Ignore:
+		101 + InFlight(s)
+	case Reject:
+		103 + InFlight(s)
+	}
+}
