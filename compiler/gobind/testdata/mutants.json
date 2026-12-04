@@ -91,6 +91,6 @@
       "rule": "Stale reports any content mismatch between committed and freshly written bindings.",
       "killers": ["compiler/gobind:StaleMemoryFixture"]
     },
-    {"name":"nopre-gobind-ambient-unqualified","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gobind/map.ergo","decl":"mapFuncDecl","from":"\t\t\tneedStr = \" needs \" + placeholdStd(\"os\") + \".Ambient\"\n","to":"\t\t\tneedStr = \" needs Ambient\"\n","rule":"A binding of a host call charges os.Ambient, qualified and imported, so it checks on a std root without the prelude.","killers":["compiler/gobind:law:HostCallNamesOsAmbient"]}
+    {"name":"nopre-gobind-ambient-unqualified","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gobind/map.ergo","decl":"mapFuncDecl","from":"\t\t\tneedStr = \" needs \" + placeholdStd(\"core\") + \".Ambient\"\n","to":"\t\t\tneedStr = \" needs Ambient\"\n","rule":"A binding of a host call charges core.Ambient, qualified and imported, so it checks on a std root without the prelude.","killers":["compiler/gobind:law:HostCallNamesCoreAmbient"]}
   ]
 }

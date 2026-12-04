@@ -1155,7 +1155,7 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	if needStr == " needs go.Foreign" && !ss.ctxParam && hostActs(ctx, target) {
 		match gofacts.HostOf(ctx.ET, target) {
 		case option.Some{Value: e}:
-			needStr = " needs " + placeholdStd("os") + ".Ambient"
+			needStr = " needs " + placeholdStd("core") + ".Ambient"
 			ms.host = e.Reason
 		case option.None:
 		}
@@ -1183,11 +1183,11 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	mappedFuncResult{ergo: out, variadic: sr.variadic, ctx: ss.ctxParam}
 }
 
-// HostCallNamesOsAmbient: a binding of a host call (its gofacts host row
-// acts) charges os.Ambient, qualified, with its import, and the rendered
+// HostCallNamesCoreAmbient: a binding of a host call (its gofacts host row
+// acts) charges core.Ambient, qualified, with its import, and the rendered
 // file checks on a std root that has no prelude.ergo, so it names no
 // prelude name.
-law HostCallNamesOsAmbient() {
+law HostCallNamesCoreAmbient() {
 	let path = "github.com/cevr/ergo/runtime/v1/hostfs"
 	let target = path + ".Stat"
 	let mut gt = NewGoTypeTable()
@@ -1209,14 +1209,14 @@ law HostCallNamesOsAmbient() {
 	ctx.Ledger = gofacts.ParseGuardLines("fact " + gofacts.HostKey(target) + " validated by guard with " + ctx.Toolchain + " " + gofacts.HostDigest(host, ctx.Toolchain) + "\n")
 	let ds = Decls(ctx, path)
 	let text = Render(path, "hostfs", "go1.27 linux/amd64", "", ds) catch { case RenderError: return false }
-	strings.Contains(text, "\nimport os\n") && strings.Contains(text, "fails go.Error needs os.Ambient\n") && checkedWithoutPrelude(text) == ""
+	strings.Contains(text, "\nimport core\n") && strings.Contains(text, "fails go.Error needs core.Ambient\n") && checkedWithoutPrelude(text) == ""
 }
 // checkedWithoutPrelude is the diagnostics the checker reports on a
 // binding's text as the package example.com/hostfs, over a std root that
-// has builtin.ergo, the package os and no prelude.ergo; "" when it checks.
+// has builtin.ergo, the package core and no prelude.ergo; "" when it checks.
 func checkedWithoutPrelude(text string) string {
 	let mem = fstest.NewMemory()
-	let files = []string{"/std/builtin.ergo", "/std/os/os.ergo", "/ws/ergo.mod", "/ws/hostfs/hostfs.ergo"}
+	let files = []string{"/std/builtin.ergo", "/std/core/types.ergo", "/ws/ergo.mod", "/ws/hostfs/hostfs.ergo"}
 	let texts = []string{"// builtin\n", "type Ambient {\n\tambient(),\n}\n", "module example.com\n", text}
 	for i, p in files {
 		mem.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: return "cannot make " + p }
