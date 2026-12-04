@@ -29,7 +29,7 @@ import (
 // Mutant (residue's ledger): tracked-ledger-left-stale (a digest of
 // examples/counter/ergo.laws changed; no other test reads that file).
 func TestTrackedLawsFilesAreCurrent(t *testing.T) {
-	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	top, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		t.Fatalf("git rev-parse: %v", err)
 	}
