@@ -1,0 +1,26 @@
+import sync
+import task
+
+func nonAtomicMove(from sync.Ref[int], to sync.Ref[int], n int) {
+	let fv = from.Get()
+	let tv = to.Get()
+	from.Set(fv - n)
+	to.Set(tv + n)
+}
+
+test NonAtomicMoveBreaksConservation {
+	let a = sync.NewRef(4)
+	let b = sync.NewRef(0)
+	let c = sync.NewRef(0)
+	let mover = task.Go() { nonAtomicMove(a, b, 2) }
+	let claimer = task.Go() {
+		if b.Get() >= 2 {
+			nonAtomicMove(b, c, 2)
+		}
+	}
+	let observer = task.Go() { a.Get() + b.Get() + c.Get() }
+	mover.Wait()
+	claimer.Wait()
+	assert observer.Wait() == 4
+	assert a.Get()+b.Get()+c.Get() == 4
+}
