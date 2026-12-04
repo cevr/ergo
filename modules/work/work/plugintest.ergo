@@ -4,6 +4,7 @@
 // a law is refused with the law's name, the file and why.
 
 import filepath
+import fs
 import maps
 import option
 import slices
@@ -111,7 +112,7 @@ func sample(t Tool, patterns []string, max int) Map[string, string] fails VcsFai
 	for k in 0..keep {
 		let path = paths[k*n/keep]
 		let text = t.files.ReadFile(filepath.Join([]string{t.base, path})) catch {
-		case _:
+		case fs.Denied, fs.Failed, fs.NotFound:
 			continue
 		}
 		if utf8.ValidString(text) {
