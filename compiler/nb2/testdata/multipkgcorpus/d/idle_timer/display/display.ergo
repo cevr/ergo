@@ -1,0 +1,51 @@
+// Package display is the pure half of examples/idle-timer: the waits of a
+// display, its screens, and the policy it can run. No function needs a
+// clock.
+type Policy { StartMs int, ScreenMs int, AssistFactor int, PromptMs int, TapWindowMs int, AdminMs int }
+
+// AdminTaps is how many quick corner taps open the admin screen.
+let AdminTaps = 5
+
+// Standard is the policy of the sample display.
+func Standard() Policy {
+	Policy{StartMs: 30000, ScreenMs: 60000, AssistFactor: 2, PromptMs: 10000, TapWindowMs: 600, AdminMs: 120000}
+}
+
+// BadPolicy is a policy a display cannot run: a wait that is not positive
+// fires at once, and the factor must be at least 1.
+type BadPolicy { Why string }
+
+func Check(p Policy) Policy fails BadPolicy {
+	if p.StartMs <= 0 || p.ScreenMs <= 0 || p.TapWindowMs <= 0 || p.AdminMs <= 0 {
+		return BadPolicy{"every wait is positive"}
+	}
+	if p.PromptMs < 1000 {
+		return BadPolicy{"the prompt shows at least 1s"}
+	}
+	if p.AssistFactor < 1 {
+		return BadPolicy{"the assist factor is at least 1"}
+	}
+	p
+}
+
+// Screen is the screen a session shows; Home has its own, shorter wait.
+type Screen = Home{} | Menu{} | Form{}
+
+// Session is the screen and whether the assist mode is on.
+type Session { Screen Screen, Assist bool }
+
+// WaitMs is the session's wait: its screen's, times the assist factor.
+func WaitMs(p Policy, s Session) int {
+	let base = match s.Screen {
+	case Home:
+		p.StartMs
+	case Menu:
+		p.ScreenMs
+	case Form:
+		p.ScreenMs
+	}
+	if s.Assist { base * p.AssistFactor } else { base }
+}
+
+// PromptSeconds is how many seconds a prompt of p shows.
+func PromptSeconds(p Policy) int { (p.PromptMs + 999) / 1000 }

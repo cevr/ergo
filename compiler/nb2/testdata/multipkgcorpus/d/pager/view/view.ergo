@@ -1,0 +1,56 @@
+// Package view reads a screen's marks and lines as a reader shows them: it
+// matches a mark's variant exhaustively, refuses a reversed range with a
+// typed failure, and walks a screen with a closure it gives to screen.
+import prog/screen
+
+// BadRange is a range whose start is after its end.
+type BadRange { From int, To int }
+
+// MarkCode is a mark's number in the checksum: a page's index, or a mark
+// past the buffer.
+func MarkCode(m screen.Marked) int {
+	match m {
+	case screen.Page as p:
+		10 + p.Index
+	case screen.OutOfRange:
+		99
+	}
+}
+
+// MarkText is the word of a mark.
+func MarkText(m screen.Marked) string {
+	match m {
+	case screen.Page as p:
+		"page \(p.Index)"
+	case screen.OutOfRange:
+		"out of range"
+	}
+}
+
+// Check is true when from to to is a range of s, or BadRange.
+func Check(s screen.Screen, from int, to int) bool fails BadRange {
+	if from < 0 || from > to || to > screen.Len(s) {
+		return BadRange{From: from, To: to}
+	}
+	true
+}
+
+// Span is lines from to to (not included) of s, or BadRange.
+func Span(s screen.Screen, from int, to int) []string fails BadRange {
+	let _ = try Check(s, from, to)
+	let mut out = []string{}
+	for i in from..to {
+		out = out.Append(screen.Line(s, i))
+	}
+	out
+}
+
+// Drain is every line of s with its place in front, for the checksum: the
+// closure is this package's, passed to screen's Each.
+func Drain(s screen.Screen) []string {
+	let mut out = []string{}
+	screen.Each(s, func(i int, line string) {
+		out = out.Append("\(i):\(line)")
+	})
+	out
+}

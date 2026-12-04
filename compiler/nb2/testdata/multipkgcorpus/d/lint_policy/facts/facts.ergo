@@ -1,0 +1,56 @@
+// Package facts is the resolved input of a lint policy: what a program
+// calls, what it fails with, and where. It reads the snapshot only.
+
+// Span is a place in a file.
+type Span { File string, Offset int, Length int }
+
+// Related is a place that explains a finding.
+type Related { Message string, Span Span }
+
+// Callable is a function the snapshot resolved, with its checked failure
+// row.
+type Callable { Identity string, Package string, Name string, Fails []string, Span Span }
+
+// Call is one call site and the failures it adds to its caller's row.
+type Call { Caller string, Fails []string, Span Span }
+
+// Snapshot is the resolved program a policy reads.
+type Snapshot { Callables []Callable, Calls []Call }
+
+// Unselected is a configured function name the snapshot does not hold.
+type Unselected { Name string }
+
+// Select is the callables whose identity is in names, in snapshot order;
+// a name the snapshot does not hold is Unselected.
+func Select(s Snapshot, names []string) []Callable fails Unselected {
+	let mut out = []Callable{}
+	for n in names {
+		let mut found = false
+		for c in s.Callables {
+			if c.Identity == n {
+				out = out.Append(c)
+				found = true
+			}
+		}
+		if !found {
+			return Unselected{n}
+		}
+	}
+	out
+}
+
+// Within reports whether a lies within b of the same file.
+func Within(a Span, b Span) bool {
+	a.File == b.File && a.Offset >= b.Offset && a.Offset+a.Length <= b.Offset+b.Length
+}
+
+// Count is how many of xs satisfy keep.
+func Count[T](xs []T, keep func(T) bool) int {
+	let mut n = 0
+	for x in xs {
+		if keep(x) {
+			n += 1
+		}
+	}
+	n
+}

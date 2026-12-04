@@ -1,0 +1,50 @@
+// idle_timer is the multi-package oracle program for examples/idle-timer:
+// the policy, session and screen cross two package lines, and a fixed
+// trace drives the pure state machine. Nothing reads a clock.
+import prog/display
+import prog/session
+
+// tally folds one step of the display into the checksum.
+func tally(acc int, k session.Display, told []session.Event) int {
+	let mut sum = acc*31 + session.Code(k)
+	for e in told {
+		sum = sum*7 + session.EventCode(e)
+	}
+	sum
+}
+
+// refusal is the length of the reason a policy is refused, or 0: the
+// failure crosses from display and is caught here.
+func refusal(p display.Policy) int {
+	let _ = display.Check(p) catch { case display.BadPolicy as b: return b.Why.Len() }
+	0
+}
+
+func Main(argc int) int {
+	let policy = display.Check(display.Standard()) catch {
+	case display.BadPolicy as b:
+		return -b.Why.Len()
+	}
+	let loose = display.Policy{StartMs: 1 + argc, ScreenMs: 4000, AssistFactor: 3, PromptMs: 2000, TapWindowMs: 300, AdminMs: 9000}
+	let zero = display.Policy{StartMs: 0, ScreenMs: 1, AssistFactor: 1, PromptMs: 1, TapWindowMs: 1, AdminMs: 1}
+	let home = display.WaitMs(policy, display.Session{Screen: display.Home, Assist: false})
+	let menu = display.WaitMs(policy, display.Session{Screen: display.Menu, Assist: true})
+	let trace = []session.Signal{
+		session.Touch,
+		session.Open{display.Menu},
+		session.Assist{true},
+		session.CornerTap,
+		session.CornerTap,
+		session.CornerTap,
+		session.CornerTap,
+		session.CornerTap,
+		session.Leave,
+		session.Finish,
+		session.Touch,
+		session.Idle,
+		session.Tick,
+		session.Expired,
+	}
+	let (last, folded) = session.Drive(trace, session.Begin(policy), session.Step, tally)
+	refusal(loose) + refusal(zero) + home + menu + folded + session.Code(last) + argc
+}

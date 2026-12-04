@@ -1,0 +1,58 @@
+// metrics is the multi-package oracle program for examples/metrics: a
+// sample record and parse failures cross from prog/series and a bucket
+// record feeds prog/alert's machine. The input is fixed.
+import prog/alert
+import prog/series
+
+// widthOr is a zero width's BadWidth, caught from series.
+func widthOr(samples []series.Sample) int {
+	let _ = series.Tumbling(samples, 0) catch { case series.BadWidth as w: return int(w.Width) + 1 }
+	0
+}
+
+// parseOr is 0 for a good text, else the failure's number.
+func parseOr(text string) int {
+	let _ = series.Parse(text) catch {
+	case series.BadSample as b:
+		return b.Line*10 + b.Text.Len()
+	case series.Unordered as u:
+		return u.Line*100 + int(u.At) - int(u.After)
+	}
+	0
+}
+
+func Main(argc int) int {
+	let good = "1000 1.5\n2000 2.5\n2600 3.0\n4000 0.5\n4100 1.0\n"
+	let samples = series.Parse(good) catch {
+	case series.BadSample as b:
+		return -b.Line
+	case series.Unordered as u:
+		return -u.Line
+	}
+	let buckets = series.Tumbling(samples, 1000) catch {
+	case series.BadWidth as w:
+		return -int(w.Width)
+	}
+	let zero = widthOr(samples)
+	let p = alert.Policy{AtMost: 2, WindowMs: 2000}
+	let mut state = alert.Initial(p)
+	let mut told = 0
+	let mut held = 0
+	for b in buckets {
+		let m = alert.Step(p, state, alert.Breach{At: b.Start + 500, Value: b.Sum})
+		state = m.Next
+		told += m.Told.Len()
+		let c = alert.Step(p, state, alert.Calm{b.Start + 900})
+		state = c.Next
+		told += c.Told.Len()
+		held += alert.Muted(state)
+	}
+	let total = series.Sum(samples, func(s series.Sample) float64 { s.Value })
+	let parts = series.Sum(buckets, func(b series.Bucket) float64 { b.Sum })
+	let values = series.Sum(buckets, func(b series.Bucket) float64 { float64(b.Values.Len()) })
+	let within = alert.Within(alert.Sent(state), p)
+	let bad = parseOr("1 1.0\nnope\n")
+	let late = parseOr("10 1.0\n5 2.0\n")
+	let quiet = alert.Muted(alert.Initial(p))
+	int(total*10.0) + int(parts*10.0) + int(values) + told*101 + held*7 + bad*3 + late*5 + (if within { 1 } else { 0 }) + quiet + buckets.Len()*13 + int(series.StartOf(2500, 1000)) + zero + argc
+}

@@ -1,0 +1,43 @@
+// Package text reads a document's blocks as words: it escapes markup,
+// counts words, and refuses a heading level markup has no tag for.
+import prog/render
+import strings
+
+// BadHeading is a heading level outside 1 to 6.
+type BadHeading { Level int }
+
+// Level is the level of a heading, or BadHeading; a block that is not a
+// heading has level 0.
+func Level(b render.Block) int fails BadHeading {
+	match b {
+	case render.Heading as h:
+		if h.Level < 1 || h.Level > 6 {
+			return BadHeading{h.Level}
+		}
+		h.Level
+	case render.Para | render.Quote | render.Rule:
+		0
+	}
+}
+
+// Escape writes s as markup text.
+func Escape(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+}
+
+// Words is how many words s holds.
+func Words(s string) int { strings.Fields(s).Len() }
+
+// Describe is the one-line word of a block, for the checksum.
+func Describe(b render.Block) string {
+	match b {
+	case render.Heading as h:
+		"h\(h.Level):\(Words(h.Text))"
+	case render.Para as p:
+		"p:\(Words(p.Text))"
+	case render.Quote as q:
+		"q:\(q.Lines.Len())"
+	case render.Rule:
+		"r"
+	}
+}

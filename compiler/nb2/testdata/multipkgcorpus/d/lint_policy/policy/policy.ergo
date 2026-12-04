@@ -1,0 +1,63 @@
+// Package policy is a rule pack over resolved facts: it names the
+// boundaries a project enforces and reads only the snapshot.
+import prog/facts
+import slices
+
+// Severity is how loudly a finding reports.
+type Severity = Error{} | Warning{}
+
+// Finding is one rule's report at a place.
+type Finding { Message string, Severity Severity, Span facts.Span, Related []facts.Related }
+
+// RuleFailed is a rule that could not run.
+type RuleFailed { Why string }
+
+// FailureOptions are forbidden-failure's options.
+type FailureOptions { Failure string, Functions []string }
+
+// Configured is a finding about a configured name, at the snapshot's edge.
+func Configured(kind string, name string) Finding {
+	Finding{Message: "unknown " + kind + " " + name, Severity: Warning, Span: facts.Span{File: "", Offset: 0, Length: 0}, Related: []facts.Related{}}
+}
+
+// ForbiddenFailure reports every chosen function whose checked failure row
+// holds o.Failure, with each call that brings the failure into its body as
+// a related place. A function list the snapshot does not hold is
+// Unselected, from facts.Select.
+func ForbiddenFailure(s facts.Snapshot, o FailureOptions) []Finding fails RuleFailed | facts.Unselected {
+	if o.Failure.Len() == 0 {
+		return RuleFailed{"the failure option is required"}
+	}
+	let chosen = try facts.Select(s, o.Functions)
+	let mut out = []Finding{}
+	for c in chosen {
+		if !slices.Contains(c.Fails, o.Failure) {
+			continue
+		}
+		let mut related = []facts.Related{}
+		for call in s.Calls {
+			if call.Caller == c.Identity && slices.Contains(call.Fails, o.Failure) && related.Len() < 3 {
+				related = related.Append(facts.Related{Message: o.Failure + " enters the body here", Span: call.Span})
+			}
+		}
+		out = out.Append(Finding{Message: "failure " + o.Failure + " can escape " + c.Package + "." + c.Name, Severity: Error, Span: c.Span, Related: related})
+	}
+	out
+}
+
+// Reached reports the call sites whose failure row holds failure, one
+// finding per site, unless every site is beyond limit: limit keeps the
+// rule's output bounded.
+func Reached(s facts.Snapshot, failure string, limit int) []Finding {
+	let mut out = []Finding{}
+	for call in s.Calls {
+		if slices.Contains(call.Fails, failure) && out.Len() < limit+1 {
+			out = out.Append(Finding{Message: "a call throws " + failure, Severity: Warning, Span: call.Span, Related: []facts.Related{}})
+		}
+	}
+	out
+}
+
+// Note is the configured-name finding a rule returns for a name it never
+// sees used.
+func Note(name string) Finding { Configured("function", name) }

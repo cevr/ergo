@@ -1,0 +1,76 @@
+// lint_policy is the multi-package oracle program for examples/lint-policy:
+// resolved facts cross into prog/policy, its findings and their severities
+// come back, and failures on both sides of the line are caught here. The
+// snapshot is fixed data, so two runs print the same value.
+import prog/facts
+import prog/policy
+
+// severityCode is a severity's number in the checksum.
+func severityCode(s policy.Severity) int {
+	match s {
+	case policy.Error:
+		1
+	case policy.Warning:
+		2
+	}
+}
+
+// tally folds the findings of one rule into the checksum.
+func tally(acc int, found []policy.Finding) int {
+	let mut sum = acc*31 + found.Len()
+	for f in found {
+		sum = sum*7 + f.Message.Len() + severityCode(f.Severity) + f.Span.Offset + f.Related.Len()
+		for r in f.Related {
+			sum = sum*3 + r.Span.Length
+		}
+	}
+	sum
+}
+
+// missingCount is how a configured name the snapshot does not hold is
+// reported: the Unselected failure crosses from facts and is caught here.
+func missingCount(s facts.Snapshot) int {
+	let unknown = []string{"pkg.Main.run", "pkg.Nope"}
+	let _ = policy.ForbiddenFailure(s, policy.FailureOptions{Failure: "pkg.Bad", Functions: unknown}) catch {
+	case policy.RuleFailed as r:
+		return r.Why.Len()
+	case facts.Unselected as u:
+		return u.Name.Len()
+	}
+	0
+}
+
+// snapshot is the resolved program both rules read.
+func snapshot() facts.Snapshot {
+	facts.Snapshot{
+		Callables: []facts.Callable{
+			facts.Callable{Identity: "pkg.Reader.read", Package: "pkg.Reader", Name: "read", Fails: []string{"pkg.Bad"}, Span: facts.Span{File: "reader.ergo", Offset: 10, Length: 20}},
+			facts.Callable{Identity: "pkg.Writer.write", Package: "pkg.Writer", Name: "write", Fails: []string{}, Span: facts.Span{File: "writer.ergo", Offset: 40, Length: 14}},
+			facts.Callable{Identity: "pkg.Main.run", Package: "pkg.Main", Name: "run", Fails: []string{"pkg.Bad", "pkg.Slow"}, Span: facts.Span{File: "main.ergo", Offset: 70, Length: 9}},
+		},
+		Calls: []facts.Call{
+			facts.Call{Caller: "pkg.Reader.read", Fails: []string{"pkg.Bad"}, Span: facts.Span{File: "reader.ergo", Offset: 12, Length: 6}},
+			facts.Call{Caller: "pkg.Main.run", Fails: []string{"pkg.Bad"}, Span: facts.Span{File: "main.ergo", Offset: 80, Length: 5}},
+			facts.Call{Caller: "pkg.Main.run", Fails: []string{"pkg.Slow"}, Span: facts.Span{File: "main.ergo", Offset: 90, Length: 7}},
+			facts.Call{Caller: "pkg.Writer.write", Fails: []string{}, Span: facts.Span{File: "writer.ergo", Offset: 44, Length: 3}},
+		},
+	}
+}
+
+func Main(argc int) int {
+	let s = snapshot()
+	let o = policy.FailureOptions{Failure: "pkg.Bad", Functions: []string{"pkg.Main.run", "pkg.Reader.read"}}
+	let found = policy.ForbiddenFailure(s, o) catch {
+	case policy.RuleFailed as r:
+		return -r.Why.Len()
+	case facts.Unselected as u:
+		return -u.Name.Len()
+	}
+	let missing = missingCount(s)
+	let calls = policy.Reached(s, "pkg.Bad", argc%3)
+	let quiet = policy.Reached(s, "pkg.Calm", argc%11)
+	let overlap = facts.Count(found, func(f policy.Finding) bool { f.Related.Len() > 0 })
+	let big = facts.Count(found, func(f policy.Finding) bool { f.Message.Len() > 30 })
+	let warned = policy.Note("pkg.Calm")
+	tally(argc, found) + tally(argc, calls) + tally(argc, quiet) + missing + overlap*5 + big*11 + severityCode(warned.Severity) + s.Callables.Len() + s.Calls.Len()
+}

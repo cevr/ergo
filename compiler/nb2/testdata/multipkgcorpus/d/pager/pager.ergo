@@ -1,0 +1,55 @@
+// pager is the multi-package oracle program for examples/pager: a screen
+// record is lent mutably across the package line, a mark's variant is
+// matched exhaustively in prog/view, and a bad range is a typed failure
+// caught here. The buffer is fixed data, so two runs print the same value.
+import prog/screen
+import prog/view
+
+// spanCode is the length of the lines of a range, or the range's own
+// number when it is refused: BadRange crosses from view and is caught here.
+func spanCode(s screen.Screen, from int, to int) int {
+	let lines = view.Span(s, from, to) catch { case view.BadRange as b: return -(b.From + b.To) }
+	let mut n = 0
+	for line in lines {
+		n += line.Len()
+	}
+	n
+}
+
+// refusedCode is the range Check refuses, or 0.
+func refusedCode(s screen.Screen, from int, to int) int {
+	let _ = view.Check(s, from, to) catch { case view.BadRange as b: return b.From*10 + b.To }
+	0
+}
+
+func Main(argc int) int {
+	let mut s = screen.New(6)
+	for i in 0..6 {
+		screen.Draw(&s, i, "old\(i)")
+	}
+	let marked = screen.Mark(&s, 1, 4)
+	let sum = view.MarkCode(marked)
+	for i in 0..6 {
+		screen.Draw(&s, i, "new\(i + argc%3)")
+	}
+	let page = screen.PageOf(s, 0)
+	let mut kept = 0
+	for i, line in page {
+		if line == "old\(i + 1)" {
+			kept += 1
+		}
+	}
+	let bad = screen.Mark(&s, 5, 9)
+	let outOfRange = view.MarkText(bad).Len()
+	let first = screen.Insert(&s, 2, "ins\(argc)")
+	let last = screen.Insert(&s, 99, "never")
+	let span = spanCode(s, 1, 4)
+	let reversed = spanCode(s, 4, 1)
+	let refused = refusedCode(s, 9, 2)
+	let drained = view.Drain(s)
+	let mut text = 0
+	for line in drained {
+		text += line.Len()
+	}
+	sum + kept*17 + outOfRange*3 + page.Len()*5 + span*7 + drained.Len()*11 + text + screen.Len(s)*13 + (if first { 1 } else { 0 }) + (if last { 100 } else { 0 }) + refused*19 + reversed*23 + argc
+}

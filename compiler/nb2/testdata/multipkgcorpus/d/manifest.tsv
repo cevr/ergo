@@ -1,0 +1,6 @@
+idle_timer	refused	a policy record, the screen and session records, and the display/event variants cross two package lines; a global function of an imported package is passed as a value
+lint_policy	agree	the resolved-fact records and their slices cross to the rules, Unselected and RuleFailed cross back, and a generic Count is instantiated at a cross-package record
+markup	agree	the block variants cross to render and text, matched exhaustively in both, with a BadHeading failure caught in the root and generic Map/Sum over blocks
+metrics	agree	sample and bucket records and the BadSample/Unordered/BadWidth failures cross from series, and the alert state machine's variants and events cross back
+pager	agree	a screen record is lent mutably across the line, a mark variant is matched in view, strings cross both ways, and the BadRange failure is caught in the root
+relay	refused	the event and Malformed variants cross to text, generic round trips are instantiated at two event records, and a global function of an imported package is passed as a value

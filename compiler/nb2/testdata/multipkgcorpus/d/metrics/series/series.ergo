@@ -1,0 +1,87 @@
+// Package series is the data of examples/metrics: timestamped samples, the
+// typed failures of parsing them, and tumbling windows over them.
+import strconv
+import strings
+
+type Sample { At int64, Value float64 }
+
+// BadSample is a line of input that is not "AT VALUE".
+type BadSample { Line int, Text string }
+
+// Unordered is a sample older than the one before it.
+type Unordered { Line int, At int64, After int64 }
+
+// Parse is the samples of text, one "AT VALUE" per line, in time order;
+// blank lines and lines starting with # are skipped.
+func Parse(text string) []Sample fails BadSample | Unordered {
+	let mut out = []Sample{}
+	for n, l in strings.Split(text, "\n") {
+		let fields = strings.Fields(l)
+		if fields.Len() == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		if fields.Len() != 2 {
+			return BadSample{Line: n + 1, Text: l}
+		}
+		let at = strconv.ParseInt(fields[0], 10, 64) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return BadSample{Line: n + 1, Text: l}
+		}
+		let v = strconv.ParseFloat(fields[1]) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return BadSample{Line: n + 1, Text: l}
+		}
+		if out.Len() > 0 && at < out[out.Len()-1].At {
+			return Unordered{Line: n + 1, At: at, After: out[out.Len()-1].At}
+		}
+		out = out.Append(Sample{At: at, Value: v})
+	}
+	out
+}
+
+// BadWidth is a window width below one millisecond.
+type BadWidth { Width int64 }
+
+// Bucket is one tumbling window [Start, Start+width) and its samples.
+type Bucket { Start int64, Count int, Sum float64, Min float64, Max float64, Values []float64 }
+
+// StartOf is the start of the tumbling window of width that holds at.
+func StartOf(at int64, width int64) int64 {
+	let r = at % width
+	if r < 0 { at - r - width } else { at - r }
+}
+
+// Tumbling is the non-empty tumbling windows of width over in-order
+// samples.
+func Tumbling(samples []Sample, width int64) []Bucket fails BadWidth {
+	if width < 1 {
+		return BadWidth{width}
+	}
+	let mut out = []Bucket{}
+	for s in samples {
+		let start = StartOf(s.At, width)
+		if out.Len() > 0 && out[out.Len()-1].Start == start {
+			let i = out.Len() - 1
+			out[i].Count += 1
+			out[i].Sum += s.Value
+			if s.Value < out[i].Min {
+				out[i].Min = s.Value
+			}
+			if s.Value > out[i].Max {
+				out[i].Max = s.Value
+			}
+			out[i].Values = out[i].Values.Append(s.Value)
+		} else {
+			out = out.Append(Bucket{Start: start, Count: 1, Sum: s.Value, Min: s.Value, Max: s.Value, Values: []float64{s.Value}})
+		}
+	}
+	out
+}
+
+func Sum[T](xs []T, f func(T) float64) float64 {
+	let mut total = 0.0
+	for x in xs {
+		total += f(x)
+	}
+	total
+}

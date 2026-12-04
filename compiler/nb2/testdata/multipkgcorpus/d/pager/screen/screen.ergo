@@ -1,0 +1,73 @@
+// Package screen is examples/pager's scrollback buffer and marked pages.
+// The buffer's fields stay private: a caller draws, marks and reads lines
+// through the package. A mark copies its window once, at the mark.
+import slices
+
+// Screen is the buffer and the marked pages.
+type Screen { lines []string, marks [][]string }
+
+// New is a screen of n blank lines.
+func New(n int) Screen {
+	let mut lines = []string{}
+	for _ in 0..n {
+		lines = lines.Append("")
+	}
+	Screen{lines: lines, marks: [][]string{}}
+}
+
+// Marked is the outcome of a mark.
+type Marked = Page{Index int} | OutOfRange{}
+
+// Draw writes line i of the buffer; a line past the end is ignored.
+func Draw(s mut Screen, i int, text string) {
+	if i >= 0 && i < s.lines.Len() {
+		s.lines[i] = text
+	}
+}
+
+// Mark keeps lines from to to (not included) as a page.
+func Mark(s mut Screen, from int, to int) Marked {
+	if from < 0 || to > s.lines.Len() || from > to {
+		return OutOfRange
+	}
+	s.marks = s.marks.Append(slices.Slice(s.lines, from, to))
+	Page{s.marks.Len() - 1}
+}
+
+// Insert writes text at line i, moving the lines after it down; a place
+// past the end is refused and the buffer stays as it was.
+func Insert(s mut Screen, i int, text string) bool {
+	if i < 0 || i > s.lines.Len() {
+		return false
+	}
+	let mut lines = []string{}
+	for k in 0..i {
+		lines = lines.Append(s.lines[k])
+	}
+	lines = lines.Append(text)
+	for k in i..s.lines.Len() {
+		lines = lines.Append(s.lines[k])
+	}
+	s.lines = lines
+	true
+}
+
+// PageOf is marked page i, empty when there is none.
+func PageOf(s Screen, i int) []string {
+	if i < 0 || i >= s.marks.Len() { []string{} } else { s.marks[i] }
+}
+
+// Line is line i of the buffer, empty past the end.
+func Line(s Screen, i int) string {
+	if i < 0 || i >= s.lines.Len() { "" } else { s.lines[i] }
+}
+
+// Len is how many lines the buffer holds.
+func Len(s Screen) int { s.lines.Len() }
+
+// Each calls f with every line of the buffer and its place.
+func Each(s Screen, f func(i int, line string)) {
+	for i, line in s.lines {
+		f(i, line)
+	}
+}

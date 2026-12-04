@@ -1,0 +1,102 @@
+// Package text writes events as plain text. Each codec is a pair of
+// functions: a sender's byte length and a colon before the sender and the
+// body for a Note, the seat and a colon before the name for a Join.
+import option
+import prog/chat
+import strconv
+import strings
+
+// Header is the number before the first colon of a payload, and the rest.
+type Header { Size int, Rest string }
+
+// header reads a payload's leading number and the text after the colon.
+func header(s string) option.Option[Header] {
+	match strings.Cut(s, ":") {
+	case option.Some as h:
+		let n = strconv.Atoi(h.Value.Before) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return option.None
+		}
+		option.Some{Header{Size: n, Rest: h.Value.After}}
+	case option.None:
+		option.None
+	}
+}
+
+// EncodeNote writes {From: "ann", Body: "hi"} as "3:annhi".
+func EncodeNote(n chat.Note) string { "\(n.From.Len()):\(n.From)\(n.Body)" }
+
+// DecodeNote is a Note from s, or false when the sender is longer than the
+// frame or the header is missing.
+func DecodeNote(s string) (chat.Event, bool) {
+	match header(s) {
+	case option.Some as h:
+		if h.Value.Size < 0 || h.Value.Size > h.Value.Rest.Len() {
+			return (chat.Note{From: "", Body: ""}, false)
+		}
+		(chat.Note{From: strings.Slice(h.Value.Rest, 0, h.Value.Size), Body: strings.Slice(h.Value.Rest, h.Value.Size, h.Value.Rest.Len())}, true)
+	case option.None:
+		(chat.Note{From: "", Body: ""}, false)
+	}
+}
+
+// EncodeJoin writes {Name: "bo", Seat: 2} as "2:bo".
+func EncodeJoin(j chat.Join) string { "\(j.Seat):\(j.Name)" }
+
+// DecodeJoin is a Join from s, or false when the header is missing.
+func DecodeJoin(s string) (chat.Event, bool) {
+	match header(s) {
+	case option.Some as h:
+		(chat.Join{Name: h.Value.Rest, Seat: h.Value.Size}, true)
+	case option.None:
+		(chat.Join{Name: "", Seat: 0}, false)
+	}
+}
+
+// JoinOf is a Join at seat, or Malformed for a seat below zero.
+func JoinOf(seat int, name string) chat.Join fails chat.Malformed {
+	if seat < 0 {
+		return chat.Malformed{Frame: name, Why: "a seat is not negative"}
+	}
+	chat.Join{Name: name, Seat: seat}
+}
+
+// DecodeNoteTyped is DecodeNote as a fallible codec: a payload it refuses
+// is Malformed.
+func DecodeNoteTyped(s string) chat.Note fails chat.Malformed {
+	let (e, ok) = DecodeNote(s)
+	if !ok {
+		return chat.Malformed{Frame: s, Why: "no note payload"}
+	}
+	match e {
+	case chat.Note as n:
+		n
+	case chat.Join as j:
+		chat.Malformed{Frame: s, Why: "a join at seat \(j.Seat)"}
+	}
+}
+
+// DecodeJoinTyped is DecodeJoin as a fallible codec.
+func DecodeJoinTyped(s string) chat.Join fails chat.Malformed {
+	let (e, ok) = DecodeJoin(s)
+	if !ok {
+		return chat.Malformed{Frame: s, Why: "no join payload"}
+	}
+	match e {
+	case chat.Join as j:
+		j
+	case chat.Note as n:
+		chat.Malformed{Frame: s, Why: "a note from \(n.From)"}
+	}
+}
+
+// RoundTrip is what a codec writes, read back: a value the decoder changed
+// is Malformed.
+func RoundTrip[T comparable](v T, encode func(T) string, decode func(string) T fails chat.Malformed) T fails chat.Malformed {
+	let s = encode(v)
+	let back = try decode(s)
+	if back != v {
+		return chat.Malformed{Frame: s, Why: "the round trip changed the value"}
+	}
+	back
+}

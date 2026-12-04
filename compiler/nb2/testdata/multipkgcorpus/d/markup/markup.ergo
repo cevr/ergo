@@ -1,0 +1,50 @@
+// markup is the multi-package oracle program for examples/markup: a
+// document's block variants cross from the root into prog/render and
+// prog/text, matched exhaustively in both, and a bad heading is a typed
+// failure caught here. The document is fixed, so two runs print the same
+// value.
+import prog/render
+import prog/text
+
+// lineScore folds one line of markup into the checksum.
+func lineScore(acc int, i int, line string) int {
+	acc*17 + i + line.Len()
+}
+
+func Main(argc int) int {
+	let doc = []render.Block{
+		render.Heading{Level: 1 + argc%3, Text: "Title & <one>"},
+		render.Para{"a b c"},
+		render.Quote{[]string{"q1", "q2", "q3"}},
+		render.Rule,
+		render.Heading{Level: 7, Text: "too deep"},
+	}
+	let lines = render.Lines(doc)
+	let tagged = render.Tagged(lines, "t\(argc)")
+	let mut sum = 0
+	for i, line in lines {
+		sum = lineScore(sum, i, line)
+	}
+	for i, line in tagged {
+		sum = sum*3 + line.Len() + i
+	}
+	let described = render.Map(doc, func(b render.Block) string { text.Describe(b) })
+	for d in described {
+		sum = sum*5 + d.Len()
+	}
+	let escaped = render.Map(doc, func(b render.Block) string { text.Escape(text.Describe(b)) })
+	for e in escaped {
+		sum = sum*11 + e.Len()
+	}
+	let level = text.Level(doc[0]) catch { case text.BadHeading as b: return -b.Level }
+	let bad = levelOf(doc[4])
+	let kept = lines.Len() == 3*3+2*3+1+3
+	let words = text.Words("one two  three") + text.Words("")
+	render.Sum(described, func(s string) int { s.Len() }) + sum + level + bad + words + (if kept { 1 } else { 0 }) + argc
+}
+
+// levelOf is the level of a heading, or the length of the reason it has
+// none: BadHeading crosses from text and is caught here.
+func levelOf(b render.Block) int {
+	text.Level(b) catch { case text.BadHeading as bad: return bad.Level + 100 }
+}

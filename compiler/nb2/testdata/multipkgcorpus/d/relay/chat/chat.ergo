@@ -1,0 +1,59 @@
+// Package chat is examples/relay's event and its wire form: a Note from
+// one member to the room, or a member who Joins at a seat, read and
+// written by decoder and encoder function values the caller supplies.
+import option
+import strings
+
+// Event is what travels through the relay.
+type Event = Note{From string, Body string} | Join{Name string, Seat int}
+
+// Malformed is a frame the relay cannot read, and why.
+type Malformed { Frame string, Why string }
+
+// Describe is the line the relay shows for an event.
+func Describe(e Event) string {
+	match e {
+	case Note as n:
+		"\(n.From): \(n.Body)"
+	case Join as j:
+		"\(j.Name) joins at seat \(j.Seat)"
+	}
+}
+
+// Read is the event of one frame, "<kind> <payload>": the kind chooses the
+// decoder, each a function value the caller supplies. An unknown kind, a
+// frame with no kind, and a payload its decoder refuses are Malformed.
+func Read(frame string, note func(string) (Event, bool), join func(string) (Event, bool)) Event fails Malformed {
+	match strings.Cut(frame, " ") {
+	case option.Some as h:
+		match h.Value.Before {
+		case "note":
+			let (e, ok) = note(h.Value.After)
+			if !ok {
+				return Malformed{Frame: frame, Why: "the note payload is malformed"}
+			}
+			e
+		case "join":
+			let (e, ok) = join(h.Value.After)
+			if !ok {
+				return Malformed{Frame: frame, Why: "the join payload is malformed"}
+			}
+			e
+		case _:
+			return Malformed{Frame: frame, Why: "unknown kind " + h.Value.Before}
+		}
+	case option.None:
+		return Malformed{Frame: frame, Why: "no kind"}
+	}
+}
+
+// Forward is the frame the relay sends on for an event, in the same text
+// form it reads: the caller supplies each kind's encoder.
+func Forward(e Event, note func(Note) string, join func(Join) string) string {
+	match e {
+	case Note as n:
+		"note " + note(n)
+	case Join as j:
+		"join " + join(j)
+	}
+}

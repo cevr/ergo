@@ -1,0 +1,104 @@
+// Package alert is examples/metrics' rate limiter, as a machine.
+type Policy { AtMost int, WindowMs int64 }
+
+// Signal is one check of the watched value: above the threshold, or not.
+type Signal = Breach{At int64, Value float64} | Calm{At int64}
+
+// State is quiet, or firing since a breach; Sent holds the alert times in
+// the last window and Muted the breaches held back.
+type State =
+	| Quiet{Sent []int64, Muted int}
+	| Firing{Since int64, Sent []int64, Muted int}
+
+type Event = Alerted{At int64, Value float64} | Held{At int64} | Resolved{At int64}
+
+// Move is one step: the next state, and what it told.
+type Move { Next State, Told []Event }
+
+func Initial(p Policy) State { Quiet{Sent: []int64{}, Muted: 0} }
+
+// recent is the times of sent still within window of now.
+func recent(sent []int64, now int64, window int64) []int64 {
+	let mut out = []int64{}
+	for t in sent {
+		if t > now-window {
+			out = out.Append(t)
+		}
+	}
+	out
+}
+
+// Step alerts a breach while the window has room and holds it otherwise;
+// calm resolves a firing limiter.
+func Step(p Policy, s State, sig Signal) Move {
+	match s {
+	case Quiet as q:
+		quiet(p, q, sig)
+	case Firing as f:
+		firing(p, f, sig)
+	}
+}
+
+func quiet(p Policy, q Quiet, sig Signal) Move {
+	match sig {
+	case Breach as b:
+		let sent = recent(q.Sent, b.At, p.WindowMs)
+		if sent.Len() >= p.AtMost {
+			Move{Next: Quiet{Sent: sent, Muted: q.Muted + 1}, Told: []Event{Held{b.At}}}
+		} else {
+			Move{Next: Firing{Since: b.At, Sent: sent.Append(b.At), Muted: q.Muted}, Told: []Event{Alerted{At: b.At, Value: b.Value}}}
+		}
+	case Calm:
+		Move{Next: q, Told: []Event{}}
+	}
+}
+
+func firing(p Policy, f Firing, sig Signal) Move {
+	match sig {
+	case Breach as b:
+		let sent = recent(f.Sent, b.At, p.WindowMs)
+		if sent.Len() >= p.AtMost {
+			Move{Next: Firing{Since: f.Since, Sent: sent, Muted: f.Muted + 1}, Told: []Event{Held{b.At}}}
+		} else {
+			Move{Next: Firing{Since: f.Since, Sent: sent.Append(b.At), Muted: f.Muted}, Told: []Event{Alerted{At: b.At, Value: b.Value}}}
+		}
+	case Calm as c:
+		Move{Next: Quiet{Sent: recent(f.Sent, c.At, p.WindowMs), Muted: f.Muted}, Told: []Event{Resolved{c.At}}}
+	}
+}
+
+// Muted is how many breaches a state held back.
+func Muted(s State) int {
+	match s {
+	case Quiet as q:
+		q.Muted
+	case Firing as f:
+		f.Muted
+	}
+}
+
+func Sent(s State) []int64 {
+	match s {
+	case Quiet as q:
+		q.Sent
+	case Firing as f:
+		f.Sent
+	}
+}
+
+// Within reports whether no window of p.WindowMs holds more than p.AtMost
+// of times.
+func Within(times []int64, p Policy) bool {
+	for t in times {
+		let mut n = 0
+		for u in times {
+			if u > t-p.WindowMs && u <= t {
+				n += 1
+			}
+		}
+		if n > p.AtMost {
+			return false
+		}
+	}
+	true
+}

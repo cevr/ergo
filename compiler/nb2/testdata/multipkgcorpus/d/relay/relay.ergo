@@ -1,0 +1,58 @@
+// relay is the multi-package oracle program for examples/relay: an event
+// and its Malformed failure cross between prog/chat and prog/text, the
+// root gives chat local closures built over text's codecs, and generic
+// round trips are instantiated at two event records. The frames are fixed
+// data, so two runs print the same value.
+import prog/chat
+import prog/text
+
+// readCode reads one frame and folds it with its forward text: a
+// Malformed failure from chat or text is caught here.
+func readCode(frame string, note func(string) (chat.Event, bool), join func(string) (chat.Event, bool)) (int, string) {
+	let e = chat.Read(frame, note, join) catch {
+	case chat.Malformed as m:
+		return (m.Frame.Len()*10 + m.Why.Len(), "!")
+	}
+	let fwd = chat.Forward(e, func(n chat.Note) string { text.EncodeNote(n) }, func(j chat.Join) string { text.EncodeJoin(j) })
+	(chat.Describe(e).Len(), fwd)
+}
+
+// joinCode is a Join or the reason it is refused, from text.
+func joinCode(seat int, name string) int {
+	let j = text.JoinOf(seat, name) catch {
+	case chat.Malformed as m:
+		return m.Frame.Len() + m.Why.Len()
+	}
+	j.Seat + j.Name.Len()
+}
+
+// roundNote is a note, or the length of the reason its round trip failed:
+// the generic RoundTrip is instantiated here at a record.
+func roundNote(n chat.Note) int {
+	let back = text.RoundTrip(n, func(v chat.Note) string { text.EncodeNote(v) }, text.DecodeNoteTyped) catch {
+	case chat.Malformed as m:
+		return -m.Why.Len()
+	}
+	back.From.Len()*10 + back.Body.Len()
+}
+
+func Main(argc int) int {
+	let noteDecoder = func(s string) (chat.Event, bool) { text.DecodeNote(s) }
+	let joinDecoder = func(s string) (chat.Event, bool) { text.DecodeJoin(s) }
+	let frames = []string{"note 3:annhi", "join 2:bo", "note 1:zw", "join 0:", "note 99:a", "note 9:abc", "shout hi", "note", ""}
+	let mut sum = 0
+	for frame in frames {
+		let (code, fwd) = readCode(frame, noteDecoder, joinDecoder)
+		sum = sum*37 + code + fwd.Len()*3
+	}
+	let described = chat.Describe(chat.Join{Name: "ann", Seat: 4})
+	let noted = chat.Describe(chat.Note{From: "bo", Body: "hello"})
+	let refused = joinCode(-1, "bo")
+	let accepted = joinCode(3, "cy")
+	let round = roundNote(chat.Note{From: "dee", Body: "hey"})
+	let seed = text.RoundTrip(chat.Join{Name: "eve", Seat: 2}, func(v chat.Join) string { text.EncodeJoin(v) }, text.DecodeJoinTyped) catch {
+	case chat.Malformed as m:
+		return -m.Frame.Len()
+	}
+	sum + described.Len() + noted.Len() + refused + accepted*7 + round*11 + seed.Seat + argc
+}

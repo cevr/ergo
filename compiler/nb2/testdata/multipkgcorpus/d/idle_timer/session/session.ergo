@@ -1,0 +1,144 @@
+// Package session is the pure state machine of examples/idle-timer: the
+// display states, the signals it reads, and the events it tells.
+import prog/display
+
+type Display = Suspended{P display.Policy} | Waiting{P display.Policy, S display.Session} | Prompt{P display.Policy, S display.Session, Left int} | Tapping{P display.Policy, S display.Session, Taps int} | Admin{P display.Policy}
+
+// Signal is the user's input and the timers the runner would send.
+type Signal = Touch{} | Open{Screen display.Screen} | Assist{On bool} | CornerTap{} | Tick{} | Finish{} | Leave{} | Idle{} | Expired{} | WindowClosed{} | AdminIdle{}
+
+// Event is what the display tells.
+type Event = Began{} | Abandoned{} | Ended{} | AdminOpened{} | AdminClosed{}
+
+// Move is one step: the next state, and what it told.
+type Move { Next Display, Told []Event }
+
+// Begin is the first state of a display with policy p.
+func Begin(p display.Policy) Display { Suspended{p} }
+
+func stay(k Display) Move { Move{Next: k, Told: []Event{}} }
+
+func tell(k Display, e Event) Move { Move{Next: k, Told: []Event{e}} }
+
+// Step is the transition: activity re-enters Waiting, which restarts its
+// timer, and a Tick in Prompt only counts down.
+func Step(k Display, s Signal) Move {
+	match k {
+	case Suspended as z:
+		match s {
+		case Touch:
+			tell(Waiting{P: z.P, S: display.Session{Screen: display.Home, Assist: false}}, Began)
+		case Open as o:
+			tell(Waiting{P: z.P, S: display.Session{Screen: o.Screen, Assist: false}}, Began)
+		case Assist as a:
+			tell(Waiting{P: z.P, S: display.Session{Screen: display.Home, Assist: a.On}}, Began)
+		case CornerTap | Tick | Finish | Leave | Idle | Expired | WindowClosed | AdminIdle:
+			stay(z)
+		}
+	case Waiting as w:
+		match s {
+		case Touch:
+			stay(w)
+		case Open as o:
+			stay(Waiting{P: w.P, S: display.Session{..w.S, Screen: o.Screen}})
+		case Assist as a:
+			stay(Waiting{P: w.P, S: display.Session{..w.S, Assist: a.On}})
+		case CornerTap:
+			stay(Tapping{P: w.P, S: w.S, Taps: 1})
+		case Idle:
+			stay(Prompt{P: w.P, S: w.S, Left: display.PromptSeconds(w.P)})
+		case Finish:
+			tell(Suspended{w.P}, Ended)
+		case Tick | Leave | Expired | WindowClosed | AdminIdle:
+			stay(w)
+		}
+	case Prompt as p:
+		match s {
+		case Touch | CornerTap:
+			stay(Waiting{P: p.P, S: p.S})
+		case Open as o:
+			stay(Waiting{P: p.P, S: display.Session{..p.S, Screen: o.Screen}})
+		case Assist as a:
+			stay(Waiting{P: p.P, S: display.Session{..p.S, Assist: a.On}})
+		case Tick:
+			stay(Prompt{..p, Left: if p.Left > 0 { p.Left - 1 } else { 0 }})
+		case Finish:
+			tell(Suspended{p.P}, Ended)
+		case Expired:
+			tell(Suspended{p.P}, Abandoned)
+		case Leave | Idle | WindowClosed | AdminIdle:
+			stay(p)
+		}
+	case Tapping as t:
+		match s {
+		case Touch:
+			stay(Waiting{P: t.P, S: t.S})
+		case CornerTap:
+			if t.Taps+1 >= display.AdminTaps {
+				tell(Admin{t.P}, AdminOpened)
+			} else {
+				stay(Tapping{..t, Taps: t.Taps + 1})
+			}
+		case WindowClosed:
+			stay(Waiting{P: t.P, S: t.S})
+		case Finish:
+			tell(Suspended{t.P}, Ended)
+		case Open | Assist | Tick | Leave | Idle | Expired | AdminIdle:
+			stay(t)
+		}
+	case Admin as a:
+		match s {
+		case Touch:
+			stay(a)
+		case Leave | AdminIdle:
+			tell(Suspended{a.P}, AdminClosed)
+		case Open | Assist | CornerTap | Tick | Finish | Idle | Expired | WindowClosed:
+			stay(a)
+		}
+	}
+}
+
+// Code is the state's number in the checksum.
+func Code(k Display) int {
+	match k {
+	case Suspended:
+		1
+	case Waiting:
+		2
+	case Prompt as p:
+		3 + p.Left
+	case Tapping as t:
+		30 + t.Taps
+	case Admin:
+		50
+	}
+}
+
+// EventCode is an event's number in the checksum.
+func EventCode(e Event) int {
+	match e {
+	case Began:
+		1
+	case Abandoned:
+		2
+	case Ended:
+		3
+	case AdminOpened:
+		4
+	case AdminClosed:
+		5
+	}
+}
+
+// Drive folds each state and its events with the caller's score closure,
+// which Step reaches through the call: the function value crosses back.
+func Drive(trace []Signal, start Display, step func(Display, Signal) Move, score func(int, Display, []Event) int) (Display, int) {
+	let mut k = start
+	let mut acc = 0
+	for s in trace {
+		let m = step(k, s)
+		k = m.Next
+		acc = score(acc, k, m.Told)
+	}
+	(k, acc)
+}
