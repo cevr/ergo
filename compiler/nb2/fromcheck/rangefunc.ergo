@@ -32,7 +32,7 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 		return refuse("range: a key over a func")
 	case option.None:
 	}
-	let (keys, held) = capturesOf(fb, rs.Body)
+	let (keys, held) = try capturesOf(pb, fb, rs.Body)
 	let mut capKeys = []string{}
 	for k, _ in fb.caps {
 		capKeys = capKeys.Append(k)
@@ -58,7 +58,7 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 		slotRefs = slotRefs.Append(retRef)
 	}
 	slotRefs = slotRefs.Concat(errRefs)
-	let key = pb.paths[fb.pkg] + "#range\(pnodeIx(fb, rs.Body))" + argKey(pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#range\(try pnodeIx(pb, fb, rs.Body))" + argKey(pb, fb.subst)
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
@@ -96,15 +96,15 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 
 // rangesOverFunc is whether rs ranges over a func: its operand's checked
 // type lowers to a function type.
-func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool {
-	match syntax.ViewOf(parsedOf(fb).Tree, rs.X) {
+func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, rs.X) {
 	case syntax.BinaryExpr as b:
-		if syntax.TokKind(parsedOf(fb), b.Op) == syntax.DotDot {
+		if syntax.TokKind(try parsedOf(pb, fb), b.Op) == syntax.DotDot {
 			return false
 		}
 	case _:
 	}
-	match checkedType(fb, rs.X) {
+	match try checkedType(pb, fb, rs.X) {
 	case option.Some as t:
 		let mt = typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
 		case Refused:
@@ -186,7 +186,7 @@ func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int
 	for j in 0..errRefs.Len() {
 		failK = failK.Append(constInt(&cfb, mir.TInt, 2+j))
 	}
-	try bindName(&cfb, rs.Value, v)
+	try bindName(pb, &cfb, rs.Value, v)
 	let cont = newLabel(&cfb)
 	let brk = newLabel(&cfb)
 	cfb.loops = []loop{loop{brk: brk, cont: cont}}

@@ -10,20 +10,20 @@ import strings
 // funcLit is a function literal's value: a closure of the function its
 // body lowers to, over the enclosing locals the body reads.
 func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let fl = match syntax.ViewOf(tr, n) {
 	case syntax.FuncLit as x:
 		x
 	case _:
 		return refuse("closure: no function literal")
 	}
-	let sig = match checkedType(fb, n) {
+	let sig = match try checkedType(pb, fb, n) {
 	case option.Some as t:
 		t.Value
 	case option.None:
-		return refuse("untyped: the checker left a \(kindName(fb, n)) untyped")
+		return refuse("untyped: the checker left a \(try kindName(pb, fb, n)) untyped")
 	}
-	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, fb.subst)
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, fb.subst)
 }
 
 // bundledLit is the function literal n passed for a parameter of type
@@ -32,13 +32,13 @@ func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 // taking the bundle and reading its capabilities from it (closureCaps).
 // -1 when n is no literal or sig binds no such row.
 func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
-	let fl = match syntax.ViewOf(parsedOf(fb).Tree, n) {
+	let fl = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
 	case syntax.FuncLit as x:
 		x
 	case _:
 		return -1
 	}
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	let sg = ownedSig(s, sig)
 	if store.KindOfType(s, sg) != store.KSig {
 		return -1
@@ -54,7 +54,7 @@ func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[stor
 	if !bound {
 		return -1
 	}
-	try closureOf(pb, fb, n, fl.Body, paramNames(fb, fl.Type), sig, sub)
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, sub)
 }
 
 // ownedSig is t with its own and entry wrappers taken off (an own func
@@ -76,7 +76,7 @@ func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 // the capabilities it takes read from them (touched for CALL). v itself
 // when sig binds no such row or v takes a bundle already.
 func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	let sg = ownedSig(s, sig)
 	if store.KindOfType(s, sg) != store.KSig {
 		return v
@@ -95,7 +95,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	if !bound {
 		return v
 	}
-	let vt = match checkedType(fb, n) {
+	let vt = match try checkedType(pb, fb, n) {
 	case option.Some as t:
 		try sigOf(s, t.Value)
 	case option.None:
@@ -197,8 +197,8 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 
 // paramNames is the parameter name nodes of the function type ft, in
 // order.
-func paramNames(fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
-	let tr = parsedOf(fb).Tree
+func paramNames(pb mut Pb, fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
 	let mut out = []dense.ID[syntax.Node]{}
 	match syntax.ViewOf(tr, ft) {
 	case syntax.FuncType as t:
@@ -242,17 +242,17 @@ func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Ref
 // those locals: a copy of each, or the ref of one in a slot (fb.refs)
 // when the literal stays (captureGuard).
 func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	let sg = try sigOf(s, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
 	if np != names.Len() {
 		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
 	}
-	let (keys, held) = capturesOf(fb, body)
+	let (keys, held) = try capturesOf(pb, fb, body)
 	// A slot (fb.refs) is shared by its ref with a literal that stays; one
 	// that escapes holds a copy of what the slot holds now.
-	let stays = fb.stays.Get(pnodeIx(fb, at)) != option.None
+	let stays = fb.stays.Get(try pnodeIx(pb, fb, at)) != option.None
 	let mut outer = []int{}
 	for j, o in held {
 		outer = outer.Append(match fb.refs.Get(keys[j]) {
@@ -274,7 +274,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
-	let key = pb.paths[fb.pkg] + "#lit\(pnodeIx(fb, at))" + argKey(pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst)
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
@@ -297,7 +297,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
-			cfb.vars = cfb.vars.Put(pnodeIx(fb, nm), l)
+			cfb.vars = cfb.vars.Put(try pnodeIx(pb, fb, nm), l)
 		}
 		try closureCaps(pb, &cfb, ops[np+2], sub)
 		try lowerBody(pb, &cfb, body)
@@ -315,8 +315,8 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 
 // capturesOf is the enclosing locals body reads: each one's binding (the
 // key of fb.vars) and its local, in the order the body first names them.
-func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) {
-	let tr = parsedOf(fb).Tree
+func capturesOf(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
 	let mut keys = []int{}
 	let mut outer = []int{}
 	let mut stack = []dense.ID[syntax.Node]{body}
@@ -325,7 +325,7 @@ func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) {
 		stack = stack[0 : stack.Len()-1]
 		match syntax.ViewOf(tr, x) {
 		case syntax.Name:
-			match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, x)) {
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
 			case bind.Declared as dc:
 				let k = dense.Index(dc.At)
 				match fb.vars.Get(k) {
@@ -359,7 +359,7 @@ func capturesOf(fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) {
 // (litStays); it is shared already when it is a captured ref (fb.refs).
 // Any other is refused by name. fb.stays gets each literal that stays.
 func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let mut g = guard{lits: []dense.ID[syntax.Node]{}, up: Map[int, dense.ID[syntax.Node]]{}, trail: Map[int, dense.ID[syntax.Node]]{}, frames: Map[int, int]{}, uses: Map[int, []dense.ID[syntax.Node]]{}, muts: Map[int, bool]{}}
 	let mut loops = []dense.ID[syntax.Node]{}
 	let mut bodies = []dense.ID[syntax.Node]{}
@@ -371,7 +371,7 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 	for stack.Len() > 0 {
 		let x = stack[stack.Len()-1]
 		stack = stack[0 : stack.Len()-1]
-		declAt = declAt.Put(pnodeIx(fb, x), syntax.NodePos(parsedOf(fb), x))
+		declAt = declAt.Put(try pnodeIx(pb, fb, x), syntax.NodePos(try parsedOf(pb, fb), x))
 		let mut roots = []int{}
 		match syntax.ViewOf(tr, x) {
 		case syntax.FuncLit:
@@ -382,14 +382,14 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 			loops = loops.Append(x)
 			// A range over a func runs its body as a closure that stays
 			// (rangefunc.ergo).
-			if rangesOverFunc(pb, fb, rs) {
+			if try rangesOverFunc(pb, fb, rs) {
 				g.lits = g.lits.Append(rs.Body)
 				bodies = bodies.Append(rs.Body)
 			}
 		case syntax.VarDecl as vd:
-			noteLet(fb, &g, vd)
+			try noteLet(pb, fb, &g, vd)
 		case syntax.Name:
-			match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, x)) {
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
 			case bind.Declared as dc:
 				let k = dense.Index(dc.At)
 				let us = match g.uses.Get(k) {
@@ -402,18 +402,18 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 			case _:
 			}
 		case syntax.AssignStmt as a:
-			roots = placeRoots(fb, a.Lhs)
+			roots = try placeRoots(pb, fb, a.Lhs)
 		case syntax.UnaryExpr as u:
-			if u.Op >= 0 && syntax.TokKind(parsedOf(fb), u.Op) == syntax.And {
-				roots = placeRoots(fb, u.X)
+			if u.Op >= 0 && syntax.TokKind(try parsedOf(pb, fb), u.Op) == syntax.And {
+				roots = try placeRoots(pb, fb, u.X)
 			}
 		case syntax.CallExpr as ce:
-			roots = mutArgRoots(fb, x, ce)
-			if dense.SideOf(sidesFb(fb).callAt, pnode(fb, x)) > 0 {
+			roots = try mutArgRoots(pb, fb, x, ce)
+			if dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, x)) > 0 {
 				match dense.Unpack(ce.Trailing) {
 				case option.Some as b:
 					g.lits = g.lits.Append(b.Value)
-					g.trail = g.trail.Put(pnodeIx(fb, b.Value), x)
+					g.trail = g.trail.Put(try pnodeIx(pb, fb, b.Value), x)
 				case option.None:
 				}
 			}
@@ -421,33 +421,33 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 		}
 		for k in roots {
 			wkeys = wkeys.Append(k)
-			wstarts = wstarts.Append(syntax.NodePos(parsedOf(fb), x))
-			wends = wends.Append(syntax.NodeEnd(parsedOf(fb), x))
+			wstarts = wstarts.Append(syntax.NodePos(try parsedOf(pb, fb), x))
+			wends = wends.Append(syntax.NodeEnd(try parsedOf(pb, fb), x))
 		}
 		for c in syntax.Children(tr, x, []uint32{}) {
 			let cn = syntax.NodeAt(tr, int(c))
-			g.up = g.up.Put(pnodeIx(fb, cn), x)
+			g.up = g.up.Put(try pnodeIx(pb, fb, cn), x)
 			stack = stack.Append(cn)
 		}
 	}
 	for l in g.lits {
-		if litStays(fb, g, l) {
-			fb.stays = fb.stays.Put(pnodeIx(fb, l), true)
+		if try litStays(pb, fb, g, l) {
+			fb.stays = fb.stays.Put(try pnodeIx(pb, fb, l), true)
 		}
 	}
 	for b in bodies {
-		fb.stays = fb.stays.Put(pnodeIx(fb, b), true)
+		fb.stays = fb.stays.Put(try pnodeIx(pb, fb, b), true)
 	}
 	for l in g.lits {
-		let ls = syntax.NodePos(parsedOf(fb), l)
-		let le = syntax.NodeEnd(parsedOf(fb), l)
+		let ls = syntax.NodePos(try parsedOf(pb, fb), l)
+		let le = syntax.NodeEnd(try parsedOf(pb, fb), l)
 		let mut st = []dense.ID[syntax.Node]{l}
 		for st.Len() > 0 {
 			let x = st[st.Len()-1]
 			st = st[0 : st.Len()-1]
 			match syntax.ViewOf(tr, x) {
 			case syntax.Name:
-				match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, x)) {
+				match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
 				case bind.Declared as dc:
 					let k = dense.Index(dc.At)
 					let at = match declAt.Get(k) {
@@ -458,7 +458,7 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 					}
 					if at != -2 && (at < ls || at >= le) {
 						for j, wk in wkeys {
-							if wk == k && (wends[j] > ls || loopAround(fb, loops, ls, wstarts[j], at)) {
+							if wk == k && (wends[j] > ls || try loopAround(pb, fb, loops, ls, wstarts[j], at)) {
 								try shareSlot(pb, fb, g, l, x, k, at)
 							}
 						}
@@ -489,8 +489,8 @@ type guard {
 
 // noteLet records the let vd in g: its names when it is a let mut, its
 // literal when it binds one name to one, without mut.
-func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
-	let tr = parsedOf(fb).Tree
+func noteLet(pb mut Pb, fb mut Fb, g mut guard, vd syntax.VarDecl) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
 	let vs = match syntax.ViewOf(tr, vd.Spec) {
 	case syntax.VarSpec as v:
 		v
@@ -499,7 +499,7 @@ func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
 	}
 	if vd.Mut >= 0 {
 		for i in 0..syntax.Len(vs.Names) {
-			g.muts = g.muts.Put(pnodeIx(fb, syntax.Item(tr, vs.Names, i)), true)
+			g.muts = g.muts.Put(try pnodeIx(pb, fb, syntax.Item(tr, vs.Names, i)), true)
 		}
 		return
 	}
@@ -508,9 +508,9 @@ func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
 	}
 	match dense.Unpack(vs.Value) {
 	case option.Some as v:
-		let lit = unparen(fb, v.Value)
+		let lit = try unparen(pb, fb, v.Value)
 		if syntax.KindOf(tr, lit) == syntax.KFuncLit {
-			g.frames = g.frames.Put(pnodeIx(fb, lit), pnodeIx(fb, syntax.Item(tr, vs.Names, 0)))
+			g.frames = g.frames.Put(try pnodeIx(pb, fb, lit), try pnodeIx(pb, fb, syntax.Item(tr, vs.Names, 0)))
 		}
 	case option.None:
 	}
@@ -521,10 +521,10 @@ func noteLet(fb mut Fb, g mut guard, vd syntax.VarDecl) {
 // write follows: k is shared through its slot, or the body is refused.
 func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int, at int) fails Refused {
 	for o in g.lits {
-		let os = syntax.NodePos(parsedOf(fb), o)
-		let oe = syntax.NodeEnd(parsedOf(fb), o)
-		if os <= syntax.NodePos(parsedOf(fb), l) && syntax.NodeEnd(parsedOf(fb), l) <= oe && !(os <= at && at < oe) && fb.stays.Get(pnodeIx(fb, o)) == option.None {
-			fail refuse("closure: a frame nb2 cannot prove non-escaping captures \(text(fb, x)), written after the capture (types.md, Function values 3)")
+		let os = syntax.NodePos(try parsedOf(pb, fb), o)
+		let oe = syntax.NodeEnd(try parsedOf(pb, fb), o)
+		if os <= syntax.NodePos(try parsedOf(pb, fb), l) && syntax.NodeEnd(try parsedOf(pb, fb), l) <= oe && !(os <= at && at < oe) && fb.stays.Get(try pnodeIx(pb, fb, o)) == option.None {
+			fail refuse("closure: a frame nb2 cannot prove non-escaping captures \(try text(pb, fb, x)), written after the capture (types.md, Function values 3)")
 		}
 	}
 	if at == -1 && fb.refs.Get(k) != option.None {
@@ -544,19 +544,19 @@ func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.I
 		case option.None:
 		}
 	}
-	fail refuse("closure: captured local \(text(fb, x)) is written after its capture, and only a let mut name or a mut parameter has a slot to share")
+	fail refuse("closure: captured local \(try text(pb, fb, x)) is written after its capture, and only a let mut name or a mut parameter has a slot to share")
 }
 
 // litStays is whether the literal l (or trailing block) cannot outlive
 // the frame (types.md, Function values 2): it is called where it stands,
 // passed for a parameter of a function type that is not own, or bound by
 // a let whose every use is one of those, in no literal that escapes.
-func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
-	match g.trail.Get(pnodeIx(fb, l)) {
+func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails Refused {
+	match g.trail.Get(try pnodeIx(pb, fb, l)) {
 	case option.Some as c:
-		let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, c.Value))
-		let sg = typedOf(fb).T.Calls[ix-1].Callee.Sig
-		let s = typedOf(fb).S
+		let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, c.Value))
+		let sg = (try typedOf(pb, fb)).T.Calls[ix-1].Callee.Sig
+		let s = (try typedOf(pb, fb)).S
 		if store.KindOfType(s, sg) != store.KSig {
 			return false
 		}
@@ -564,7 +564,7 @@ func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 		return ops.Len() >= 4 && store.KindOfType(s, ops[ops.Len()-4]) == store.KSig
 	case option.None:
 	}
-	match g.frames.Get(pnodeIx(fb, l)) {
+	match g.frames.Get(try pnodeIx(pb, fb, l)) {
 	case option.Some as k:
 		let us = match g.uses.Get(k.Value) {
 		case option.Some as u:
@@ -573,11 +573,11 @@ func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 			[]dense.ID[syntax.Node]{}
 		}
 		for u in us {
-			if !useStays(fb, g, u) {
+			if !(try useStays(pb, fb, g, u)) {
 				return false
 			}
 			for o in g.lits {
-				if o != l && within(fb, u, o) && !within(fb, l, o) && !litStays(fb, g, o) {
+				if o != l && try within(pb, fb, u, o) && !(try within(pb, fb, l, o)) && !(try litStays(pb, fb, g, o)) {
 					return false
 				}
 			}
@@ -585,20 +585,20 @@ func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 		return true
 	case option.None:
 	}
-	useStays(fb, g, l)
+	try useStays(pb, fb, g, l)
 }
 
 // within is whether the node x lies inside the node o.
-func within(fb mut Fb, x dense.ID[syntax.Node], o dense.ID[syntax.Node]) bool {
-	syntax.NodePos(parsedOf(fb), o) <= syntax.NodePos(parsedOf(fb), x) && syntax.NodeEnd(parsedOf(fb), x) <= syntax.NodeEnd(parsedOf(fb), o)
+func within(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], o dense.ID[syntax.Node]) bool fails Refused {
+	syntax.NodePos(try parsedOf(pb, fb), o) <= syntax.NodePos(try parsedOf(pb, fb), x) && syntax.NodeEnd(try parsedOf(pb, fb), x) <= syntax.NodeEnd(try parsedOf(pb, fb), o)
 }
 
 // useStays is whether the value at x is called where it stands or passed
 // for a parameter of a function type that is not own.
-func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
-	let tr = parsedOf(fb).Tree
+func useStays(pb mut Pb, fb mut Fb, g guard, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
 	let mut at = x
-	let mut p = match g.up.Get(pnodeIx(fb, at)) {
+	let mut p = match g.up.Get(try pnodeIx(pb, fb, at)) {
 	case option.Some as u:
 		u.Value
 	case option.None:
@@ -606,7 +606,7 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 	}
 	for syntax.KindOf(tr, p) == syntax.KParenExpr {
 		at = p
-		p = match g.up.Get(pnodeIx(fb, p)) {
+		p = match g.up.Get(try pnodeIx(pb, fb, p)) {
 		case option.Some as u:
 			u.Value
 		case option.None:
@@ -631,16 +631,16 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 	if i < 0 {
 		return false
 	}
-	let s = typedOf(fb).S
-	let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, p))
+	let s = (try typedOf(pb, fb)).S
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, p))
 	let sg = if ix > 0 {
-		let to = typedOf(fb).T.Calls[ix-1]
+		let to = (try typedOf(pb, fb)).T.Calls[ix-1]
 		if to.Recv {
 			i = i + 1
 		}
 		to.Callee.Sig
 	} else {
-		match checkedType(fb, ce.Fun) {
+		match try checkedType(pb, fb, ce.Fun) {
 		case option.Some as t:
 			sigOf(s, t.Value) catch {
 			case Refused:
@@ -660,10 +660,10 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 // loopAround is whether one of loops holds both the positions lit and
 // w but not decl (a local declared in the loop is new each iteration;
 // decl -1 is a parameter's).
-func loopAround(fb mut Fb, loops []dense.ID[syntax.Node], lit int, w int, decl int) bool {
+func loopAround(pb mut Pb, fb mut Fb, loops []dense.ID[syntax.Node], lit int, w int, decl int) bool fails Refused {
 	for lp in loops {
-		let s = syntax.NodePos(parsedOf(fb), lp)
-		let e = syntax.NodeEnd(parsedOf(fb), lp)
+		let s = syntax.NodePos(try parsedOf(pb, fb), lp)
+		let e = syntax.NodeEnd(try parsedOf(pb, fb), lp)
 		if s <= lit && lit < e && s <= w && w < e && !(s <= decl && decl < e) {
 			return true
 		}
@@ -674,30 +674,30 @@ func loopAround(fb mut Fb, loops []dense.ID[syntax.Node], lit int, w int, decl i
 // placeRoots is the bindings (keys of fb.vars) the places x writes are
 // rooted at: a name, or a field, index, deref or & of one, or each item
 // of a tuple of places.
-func placeRoots(fb mut Fb, x dense.ID[syntax.Node]) []int {
-	let tr = parsedOf(fb).Tree
+func placeRoots(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.Name:
-		match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, x)) {
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
 		case bind.Declared as dc:
 			[]int{dense.Index(dc.At)}
 		case _:
 			[]int{}
 		}
 	case syntax.SelectorExpr as se:
-		placeRoots(fb, se.X)
+		try placeRoots(pb, fb, se.X)
 	case syntax.IndexExpr as ie:
-		placeRoots(fb, ie.X)
+		try placeRoots(pb, fb, ie.X)
 	case syntax.ParenExpr as pe:
-		placeRoots(fb, pe.X)
+		try placeRoots(pb, fb, pe.X)
 	case syntax.StarExpr as sx:
-		placeRoots(fb, sx.X)
+		try placeRoots(pb, fb, sx.X)
 	case syntax.UnaryExpr as u:
-		if u.Op >= 0 && syntax.TokKind(parsedOf(fb), u.Op) == syntax.And { placeRoots(fb, u.X) } else { []int{} }
+		if u.Op >= 0 && syntax.TokKind(try parsedOf(pb, fb), u.Op) == syntax.And { try placeRoots(pb, fb, u.X) } else { []int{} }
 	case syntax.TupleExpr as te:
 		let mut out = []int{}
 		for i in 0..syntax.Len(te.Elts) {
-			out = out.Concat(placeRoots(fb, syntax.Item(tr, te.Elts, i)))
+			out = out.Concat(try placeRoots(pb, fb, syntax.Item(tr, te.Elts, i)))
 		}
 		out
 	case _:
@@ -707,14 +707,14 @@ func placeRoots(fb mut Fb, x dense.ID[syntax.Node]) []int {
 
 // mutArgRoots is the bindings the resolved call n passes to a mut
 // parameter (its receiver included), which the call writes back.
-func mutArgRoots(fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int {
-	let tr = parsedOf(fb).Tree
-	let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, n))
+func mutArgRoots(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
 	if ix == 0 {
 		return []int{}
 	}
-	let to = typedOf(fb).T.Calls[ix-1]
-	let s = typedOf(fb).S
+	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, to.Callee.Sig) != store.KSig {
 		return []int{}
 	}
@@ -733,7 +733,7 @@ func mutArgRoots(fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int {
 	let mut out = []int{}
 	for i, a in args {
 		if i+3 <= ops.Len()-1 && store.KindOfType(s, ops[i]) == store.KPointer {
-			out = out.Concat(placeRoots(fb, a))
+			out = out.Concat(try placeRoots(pb, fb, a))
 		}
 	}
 	out
@@ -750,7 +750,7 @@ func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.I
 // parameters standing for sub; with op set, f is an interface value and
 // the call is of its operation op (OIfaceCall).
 func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
-	let s = if at == fb.pkg { typedOf(fb).S } else { (try typedAt(pb, at)).S }
+	let s = if at == fb.pkg { (try typedOf(pb, fb)).S } else { (try typedAt(pb, at)).S }
 	let sg = try sigOf(s, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
@@ -780,12 +780,12 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 // valueCall is the call n of a value: its callee expression lowered, then
 // called through (callValue).
 func valueCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
-	let tr = parsedOf(fb).Tree
-	let sig = match checkedType(fb, ce.Fun) {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let sig = match try checkedType(pb, fb, ce.Fun) {
 	case option.Some as t:
 		t.Value
 	case option.None:
-		return refuse("untyped: the checker left a \(kindName(fb, ce.Fun)) untyped")
+		return refuse("untyped: the checker left a \(try kindName(pb, fb, ce.Fun)) untyped")
 	}
 	let f = try lowerExpr(pb, fb, ce.Fun, -1)
 	let mut argNodes = []dense.ID[syntax.Node]{}
