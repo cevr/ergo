@@ -32,18 +32,15 @@ examples/model-paths/probe/session	nonPrograms fixture module in scripts/example
 examples/model-paths/probe/userland	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
 examples/native-hello/hello	tagged cc in examples/native-hello/tags; not in default or full-tier gate
 examples/native-hot/hot	tagged cc in examples/native-hot/tags; not in default or full-tier gate
-examples/native-rtlink/tally	red at main: known-reds.md examples/native-rtlink: no tags
 site/examples/checked/lookup	checked and formatted by site/cmd/snippets (ergo check + fmt --check); laws not run by ergo test
 site/examples/checked/readme/counter	checked and formatted by site/cmd/snippets (ergo check + fmt --check); law not run by ergo test
 site/examples/refuted/dec-below-zero	intentional refutation snippet under site/examples/refuted; not run by ergo test
-compiler/nativert:test-scope	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-scope-free	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-scope-asan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-scope-tsan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-heap-free	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-heap-tsan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-heap-check	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
-compiler/nativert:test-actor-asan	timeout/slow >144s under ASan; non-sanitizer test-actor and test-actor-free run in steps.txt
-compiler/nativert:test-actor-tsan	timeout/slow >144s under TSan; non-sanitizer test-actor and test-actor-free run in steps.txt
-compiler/nativert:test-free-arm64	needs aarch64-linux-gnu-gcc and qemu-aarch64-static cross-toolchain
-compiler/nb2/nb2laws.sh	red at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees; >300s at base)
+compiler/nativert:test-scope	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-scope-free	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-scope-asan	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-scope-tsan	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-heap-free	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-heap-tsan	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-heap-check	red at main: known-reds.md 2026-12-04 make -C compiler/nativert test-scope (scope.h:107 conflicting types for ergo_task_go); unit NATIVERT-SCOPE-TARGETS
+compiler/nativert:test-free-arm64	needs qemu-aarch64-static emulator (not installed on host) for aarch64 execution
+compiler/nb2/nb2laws.sh	red at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees); timeout 600s exits 124 on merged tree

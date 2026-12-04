@@ -42,4 +42,5 @@ nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding
 nativert-std 1800 8G make -C compiler/nativert test-std
 nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-map test-ref test-std-compile test-sched test-sched-free test-io test-io-free test-actor test-actor-free test-host
 nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan
+nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan
 site-snippets-test 1800 8G bin/ergo test ./site/snippets
