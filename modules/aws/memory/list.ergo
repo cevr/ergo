@@ -167,7 +167,7 @@ law ListingRoundTrips(keys []int, sizes []int, seconds []int, truncated bool, to
 		NextContinuationToken: next.Map(func(n int) string { "n<\(n)" }),
 	}
 	let back = s3.DecodeListObjectsV2Output([]http.Field{}, s3.EncodeListObjectsV2Output(listing)) catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 	back == listing
@@ -182,7 +182,7 @@ law UrlEncodedKeysListBack(names []string) {
 	for name in names {
 		let key = "\x00" + name + "\x01<&"
 		let _ = api.PutObject(s3.NewPutObjectRequest("bk", key)) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return false
 		}
 		if !slices.Contains(want, key) {
@@ -193,7 +193,7 @@ law UrlEncodedKeysListBack(names []string) {
 	let mut token option.Option[string] = option.None
 	for _ in 0..want.Len()+2 {
 		let out = api.ListObjectsV2(s3.ListObjectsV2Request{..s3.NewListObjectsV2Request("bk"), MaxKeys: option.Some[int]{1}, ContinuationToken: token, EncodingType: option.Some[s3.EncodingType]{s3.EncodingTypeUrl}}) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.NoSuchBucket:
 			return false
 		}
 		for o in out.Contents {
@@ -222,14 +222,14 @@ law PagesListEveryKeyOnce(keys []int, size int) {
 	for n in keys {
 		let key = "k/\((n%40 + 40) % 40)&x"
 		let _ = api.PutObject(s3.NewPutObjectRequest("bk", key)) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return false
 		}
 		if !slices.Contains(want, key) {
 			want = want.Append(key)
 		}
 		let _ = api.PutObject(s3.NewPutObjectRequest("other", key+"-o")) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return false
 		}
 	}
@@ -238,7 +238,7 @@ law PagesListEveryKeyOnce(keys []int, size int) {
 	let mut token option.Option[string] = option.None
 	for _ in 0..want.Len()+2 {
 		let out = api.ListObjectsV2(s3.ListObjectsV2Request{..s3.NewListObjectsV2Request("bk"), MaxKeys: option.Some[int]{page}, ContinuationToken: token}) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.NoSuchBucket:
 			return false
 		}
 		if out.Contents.Len() > page {
