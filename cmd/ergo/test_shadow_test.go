@@ -16,7 +16,9 @@ import (
 // test as the test binary's own standard error: the in-process tests
 // cover the line's reader (TestShadowLinesReadAcrossWrites) and the
 // ledger writer (sketchfront's TestShadowRefutationJoinsTheLedger), and
-// only a real test binary shows the two are wired together.
+// only a real test binary shows the two are wired together. It runs
+// --native: without it the check-time evaluator answers the package
+// (TESTSPEED FT1), and the evaluator rewrites no call, so it has no shadow.
 //
 // The program is a module's binary, whose ledger names its package by its
 // folder's import path while the test build's shadow names it main (the
@@ -32,7 +34,7 @@ func TestTestWritesShadowRefutation(t *testing.T) {
 	root := physicalTempDir(t)
 	smokeWrite(t, root, "ergo.mod", "module shadowref\n")
 	smokeWrite(t, root, "main.ergo", "func Enc(s string) string { s + \"!\" }\n\nfunc Dec(s string) string {\n\tif s == \"zq-17!\" {\n\t\treturn \"other\"\n\t}\n\ts[:len(s) - 1]\n}\n\nlaw DecEnc(s string) { Dec(Enc(s)) } == { s }\n\nfunc F(t string) string { Dec(Enc(t)) }\n\ntest G {\n\tassert F(\"zq-17\") == \"zq-17\"\n}\n\nfunc main() needs Console {\n\tConsole.Println(F(\"hello\"))\n}\n")
-	command := exec.Command(bin, "test", ".")
+	command := exec.Command(bin, "test", "--native", ".")
 	command.Dir = root
 	command.Env = append(os.Environ(), "GOFLAGS=")
 	out, stderr, code := runSmokeCommand(t, command)
