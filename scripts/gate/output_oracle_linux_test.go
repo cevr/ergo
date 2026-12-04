@@ -4,16 +4,21 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // The output-placement oracle. The test, not the gate, judges where step
@@ -54,25 +59,109 @@ type scopeReport struct {
 
 // scopeWatch samples the scope of a started helper every millisecond.
 type scopeWatch struct {
-	done   chan struct{}
-	result chan scopeReport
+	done       chan struct{}
+	acceptDone chan struct{}
+	ln         net.Listener
+	result     chan scopeReport
+}
+
+const (
+	oracleWatchSocketVariable = "GATE_ORACLE_WATCH_SOCK"
+	oracleChurnFDVariable     = "GATE_ORACLE_CHURN_FD"
+	churnWatchSamples         = 40
+)
+
+type watchRequest struct {
+	mode byte
+	conn net.Conn
 }
 
 // watchScope starts a watch on the scope named unit that the process pid
-// joins.
-func watchScope(pid int, unit string) *scopeWatch {
-	w := &scopeWatch{done: make(chan struct{}), result: make(chan scopeReport, 1)}
+// joins, and answers sample-readiness requests arriving on ln.
+func watchScope(pid int, unit string, ln net.Listener) *scopeWatch {
+	w := &scopeWatch{
+		done:       make(chan struct{}),
+		acceptDone: make(chan struct{}),
+		ln:         ln,
+		result:     make(chan scopeReport, 1),
+	}
+	requests := make(chan watchRequest)
 	go func() {
+		defer close(w.acceptDone)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var buf [1]byte
+			if _, err := io.ReadFull(conn, buf[:]); err != nil {
+				_ = conn.Close()
+				continue
+			}
+			select {
+			case requests <- watchRequest{mode: buf[0], conn: conn}:
+			case <-w.done:
+				_ = conn.Close()
+				return
+			}
+		}
+	}()
+	go func() {
+		type pendingWaiter struct {
+			mode      byte
+			conn      net.Conn
+			needUntil int
+		}
+		var waiters []pendingWaiter
 		report := scopeReport{shmem: -1, memoryFiles: map[string]int64{}}
 		tick := time.NewTicker(time.Millisecond)
 		defer tick.Stop()
+		defer func() {
+			for _, waiter := range waiters {
+				_ = waiter.conn.Close()
+			}
+		}()
+		addWaiter := func(req watchRequest) {
+			need := report.samples + 1
+			if req.mode == 'C' {
+				need = report.samples + churnWatchSamples
+			}
+			waiters = append(waiters, pendingWaiter{mode: req.mode, conn: req.conn, needUntil: need})
+		}
 		for {
+		drain:
+			for {
+				select {
+				case req := <-requests:
+					addWaiter(req)
+				default:
+					break drain
+				}
+			}
 			report.sample(pid, unit)
+			if report.scope != "" && report.shmem >= 0 {
+				kept := waiters[:0]
+				for _, waiter := range waiters {
+					ready := report.samples >= waiter.needUntil
+					if waiter.mode == 'M' && report.shmem <= gateShmemLimit {
+						ready = false
+					}
+					if ready {
+						_, _ = waiter.conn.Write([]byte{'K'})
+						_ = waiter.conn.Close()
+					} else {
+						kept = append(kept, waiter)
+					}
+				}
+				waiters = kept
+			}
 			select {
 			case <-w.done:
 				report.sample(pid, unit)
 				w.result <- report
 				return
+			case req := <-requests:
+				addWaiter(req)
 			case <-tick.C:
 			}
 		}
@@ -83,6 +172,8 @@ func watchScope(pid int, unit string) *scopeWatch {
 // stop ends the watch and returns what it saw.
 func (w *scopeWatch) stop() scopeReport {
 	close(w.done)
+	_ = w.ln.Close()
+	<-w.acceptDone
 	return <-w.result
 }
 
@@ -267,14 +358,34 @@ func shmemIn(stat []byte) int64 {
 // runWatched runs a scope helper under a scopeWatch.
 func runWatched(t *testing.T, h *scopeHelper) scopeReport {
 	t.Helper()
+	sock := "@" + h.unit
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatalf("listen on watch socket %s: %v", sock, err)
+	}
+	h.command.Env = setEnvironmentVariable(h.command.Env, oracleWatchSocketVariable, sock)
 	if err := h.command.Start(); err != nil {
+		_ = ln.Close()
 		t.Fatalf("start the scope helper: %v", err)
 	}
-	watch := watchScope(h.command.Process.Pid, h.unit)
+	var timedOut atomic.Bool
+	stopWatchdog := testwait.AfterFunc(t, func() {
+		timedOut.Store(true)
+		_ = ln.Close()
+		if h.command.Process != nil {
+			_ = h.command.Process.Kill()
+		}
+	})
+	watch := watchScope(h.command.Process.Pid, h.unit, ln)
 	if err := h.command.Wait(); err != nil {
 		t.Logf("scope helper exited %v", err)
 	}
-	return watch.stop()
+	stopWatchdog()
+	report := watch.stop()
+	if timedOut.Load() {
+		t.Fatalf("timed out waiting for scopeWatch sample readiness on %s", h.unit)
+	}
+	return report
 }
 
 // checkPlacement checks a scopeReport of a gateOutputCase helper. On a
@@ -469,6 +580,15 @@ const churnStepLife = 20 * time.Millisecond
 // memory ever holds a byte, so a watch that says one does mixed the facts
 // of the two files.
 func reuseDescriptor(dir string, life time.Duration) error {
+	return reuseDescriptorFor(dir, life, nil)
+}
+
+func reuseDescriptorFor(dir string, life time.Duration, onReady func() error) error {
+	until := time.Now().Add(life)
+	return reuseDescriptorUntil(dir, onReady, func() bool { return !time.Now().Before(until) })
+}
+
+func reuseDescriptorUntil(dir string, onReady func() error, shouldStop func() bool) error {
 	disk, err := oracleFileIn(dir)
 	if err != nil {
 		return err
@@ -487,7 +607,12 @@ func reuseDescriptor(dir string, life time.Duration) error {
 		return err
 	}
 	defer syscall.Close(fd)
-	for until := time.Now().Add(life); time.Now().Before(until); {
+	if onReady != nil {
+		if err := onReady(); err != nil {
+			return err
+		}
+	}
+	for !shouldStop() {
 		if err := syscall.Dup3(int(disk.Fd()), fd, syscall.O_CLOEXEC); err != nil {
 			return err
 		}
@@ -616,9 +741,6 @@ func TestBudgetOutputOracleChurn(t *testing.T) {
 // oracleCase is the GATE_BUDGET_CASE of the oracle helper.
 const oracleCase = "output-oracle"
 
-// oracleHold is how long the oracle helper holds a file open, many samples.
-const oracleHold = 300 * time.Millisecond
-
 // memfdCreateNumber is memfd_create(2)'s system call number by GOARCH.
 var memfdCreateNumber = map[string]uintptr{"amd64": 319, "arm64": 279}
 
@@ -663,13 +785,104 @@ func writeOutput(file *os.File) error {
 	return err
 }
 
+// waitWatchSample blocks until scopeWatch has completed a full sample of the
+// helper scope after this call reached readiness. When memory is true, it
+// also waits for the kernel cgroup shmem statistic to flush past
+// gateShmemLimit.
+func waitWatchSample(memory bool) error {
+	sock := os.Getenv(oracleWatchSocketVariable)
+	if sock == "" {
+		return fmt.Errorf("%s is unset", oracleWatchSocketVariable)
+	}
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		return fmt.Errorf("dial scopeWatch %s: %w", sock, err)
+	}
+	defer conn.Close()
+	mode := byte('H')
+	if memory {
+		mode = 'M'
+	}
+	if _, err := conn.Write([]byte{mode}); err != nil {
+		return fmt.Errorf("signal scopeWatch readiness: %w", err)
+	}
+	var ack [1]byte
+	if _, err := io.ReadFull(conn, ack[:]); err != nil {
+		return fmt.Errorf("wait for scopeWatch sample: %w", err)
+	}
+	return nil
+}
+
+// startWatchChurn notifies scopeWatch that churn has started and returns a
+// channel closed once scopeWatch has completed its churn samples.
+func startWatchChurn() (<-chan struct{}, func(), error) {
+	sock := os.Getenv(oracleWatchSocketVariable)
+	if sock == "" {
+		return nil, nil, fmt.Errorf("%s is unset", oracleWatchSocketVariable)
+	}
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		return nil, nil, fmt.Errorf("dial scopeWatch %s: %w", sock, err)
+	}
+	if _, err := conn.Write([]byte{'C'}); err != nil {
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("signal scopeWatch churn: %w", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var ack [1]byte
+		_, _ = io.ReadFull(conn, ack[:])
+	}()
+	return done, func() { _ = conn.Close() }, nil
+}
+
+func signalChurnReady() error {
+	if fdText := os.Getenv(oracleChurnFDVariable); fdText != "" {
+		fd, err := strconv.Atoi(fdText)
+		if err != nil {
+			return err
+		}
+		f := os.NewFile(uintptr(fd), "churn-ready")
+		_, writeErr := f.Write([]byte{'R'})
+		closeErr := f.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		return closeErr
+	}
+	return nil
+}
+
+func reuseUntilWatchStops(dir string) error {
+	var stopped atomic.Bool
+	var closeConn func()
+	defer func() {
+		if closeConn != nil {
+			closeConn()
+		}
+	}()
+	return reuseDescriptorUntil(dir, func() error {
+		done, cleanup, err := startWatchChurn()
+		if err != nil {
+			return err
+		}
+		closeConn = cleanup
+		go func() {
+			<-done
+			stopped.Store(true)
+		}()
+		return nil
+	}, stopped.Load)
+}
+
 // runOracleHelper is TestBudgetScopeHelper for oracleCase. As a gate, it
 // opens its scope and puts the output in a file by GATE_ORACLE_ALLOCATOR;
 // as a step (GATE_ORACLE_STEP), it makes, writes and holds the file itself.
 func runOracleHelper(scope string) error {
 	backing := os.Getenv("GATE_ORACLE_BACKING")
 	if os.Getenv("GATE_ORACLE_STEP") == "churn" {
-		return reuseDescriptor(os.Getenv("GATE_ORACLE_DISK"), churnStepLife)
+		return reuseDescriptorFor(os.Getenv("GATE_ORACLE_DISK"), churnStepLife, signalChurnReady)
 	}
 	if os.Getenv("GATE_ORACLE_STEP") != "" {
 		file, err := oracleFile(backing)
@@ -680,8 +893,7 @@ func runOracleHelper(scope string) error {
 		if err := writeOutput(file); err != nil {
 			return err
 		}
-		time.Sleep(oracleHold)
-		return nil
+		return waitWatchSample(backing != "disk")
 	}
 	budget, err := currentBudget()
 	if err != nil {
@@ -720,24 +932,59 @@ func runOracleHelper(scope string) error {
 		if err := writeOutput(file); err != nil {
 			return err
 		}
-		time.Sleep(oracleHold)
-		return nil
+		return waitWatchSample(backing != "disk")
 	case "step":
 		command := exec.Command(os.Args[0], "-test.run=^TestBudgetScopeHelper$", "-test.count=1")
 		command.Env = append(os.Environ(), "GATE_ORACLE_STEP=1")
 		return step(command)
 	case "reuse":
-		return reuseDescriptor(os.Getenv("GATE_ORACLE_DISK"), oracleHold)
+		return reuseUntilWatchStops(os.Getenv("GATE_ORACLE_DISK"))
 	case "exit":
 		// Steps that each reuse a descriptor and exit, four at a time,
-		// for oracleHold: processes leave the scope while it is scanned.
-		until := time.Now().Add(oracleHold)
+		// until scopeWatch finishes its churn samples: processes leave
+		// the scope while it is scanned.
+		rPipe, wPipe, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		defer rPipe.Close()
+		defer wPipe.Close()
+		var stopped atomic.Bool
+		churnErr := make(chan error, 1)
+		var closeConn atomic.Pointer[func()]
+		defer func() {
+			if fn := closeConn.Load(); fn != nil {
+				(*fn)()
+			}
+		}()
+		go func() {
+			var buf [1]byte
+			if _, err := rPipe.Read(buf[:]); err != nil {
+				stopped.Store(true)
+				churnErr <- nil
+				return
+			}
+			done, cleanup, err := startWatchChurn()
+			if err != nil {
+				stopped.Store(true)
+				churnErr <- err
+				return
+			}
+			closeConn.Store(&cleanup)
+			churnErr <- nil
+			<-done
+			stopped.Store(true)
+		}()
 		started := 0
-		for time.Now().Before(until) {
+		for !stopped.Load() {
 			errs := make(chan error, 4)
 			for range 4 {
 				command := exec.Command(os.Args[0], "-test.run=^TestBudgetScopeHelper$", "-test.count=1")
 				command.Env = append(os.Environ(), "GATE_ORACLE_STEP=churn")
+				if started == 0 {
+					command.Env = append(command.Env, oracleChurnFDVariable+"=3")
+					command.ExtraFiles = []*os.File{wPipe}
+				}
 				go func() { errs <- step(command) }()
 			}
 			for range 4 {
@@ -745,7 +992,13 @@ func runOracleHelper(scope string) error {
 					return err
 				}
 			}
+			if started == 0 {
+				_ = wPipe.Close()
+			}
 			started += 4
+		}
+		if err := <-churnErr; err != nil {
+			return err
 		}
 		fmt.Printf("oracle: %d churn steps\n", started)
 		return nil
@@ -760,8 +1013,7 @@ func runOracleHelper(scope string) error {
 		if err := step(command); err != nil {
 			return err
 		}
-		time.Sleep(oracleHold)
-		return nil
+		return waitWatchSample(backing != "disk")
 	default:
 		return fmt.Errorf("no allocator %q", allocator)
 	}
