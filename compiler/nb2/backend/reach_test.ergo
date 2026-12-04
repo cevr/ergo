@@ -6,13 +6,13 @@ import strings
 
 // SelfScoreNamesUnboundExternsAndCountsThemAtLink: a build closure whose
 // Main lowers and calls two externs this road binds to nothing (a Go
-// function with no native.externs row, and the generic builtin cap) names
+// function with no native.externs row, and a generic one) names
 // both in the build table, counts them in "externs bound 0 of 2", and the
 // partial link walk counts both as missing callees, undefined at link.
 test SelfScoreNamesUnboundExternsAndCountsThemAtLink {
 	let src = strings.Join([]string{
 		"extern go test/rt.Gone func gone(x int) int",
-		"extern go cap func room[T](xs []T) int",
+		"extern go test/rt.Room func room[T](xs []T) int",
 		"func Main(argc int) int { gone(argc) + room([]int{argc}) }",
 	}, "\n") + "\n"
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
@@ -24,7 +24,7 @@ test SelfScoreNamesUnboundExternsAndCountsThemAtLink {
 	assert CalleesLine(build) == "self build: refused callees 2, outside the function count 2"
 	let md = FormatByCausePair(build, wide)
 	assert strings.Contains(md, "- p.gone: extern: no native.externs row for test/rt.Gone [lane POLY] (extern, called by 1, outside the function count)")
-	assert strings.Contains(md, "- p.room[int]: extern: no native.externs row for cap [lane POLY] (extern, called by 1, outside the function count)")
+	assert strings.Contains(md, "- p.room[int]: extern: no native.externs row for test/rt.Room [lane POLY] (extern, called by 1, outside the function count)")
 	assert strings.Contains(md, "| extern: no native.externs row for test/rt.Gone | POLY | 1 |")
 	assert !build.Link.Links
 	assert MissingLine(build) == "self build: missing callees 2"
