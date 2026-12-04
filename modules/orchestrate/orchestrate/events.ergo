@@ -594,7 +594,7 @@ law ReplayMatchesIncremental(steps []int) {
 	let mut all = []Event{}
 	for i, code in steps {
 		let env = generatedEnvelope(i, code)
-		let evs = Decide(incremental, env) catch { case _: []Event{} }
+		let evs = Decide(incremental, env) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease: []Event{} }
 		for ev in evs {
 			incremental = Apply(incremental, ev)
 			all = all.Append(ev)

@@ -130,7 +130,7 @@ law ListQueueOrdersByPriorityThenKey(priorities []int) {
 				Repo:     json.Present[string]{"repo"},
 			},
 		}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		s = ApplyAll(s, evs)
@@ -466,16 +466,16 @@ law UnitListPaginationAndFilterLaw(tag int) {
 	for i, uid in ids {
 		let k = UnitKey{Repo: "repo", Run: "r-\(tag)", ID: uid}
 		s = lawStep(s, "o-\(i)", OpenUnit{Key: k, Title: "Unit \(i)", Requires: []string{"test"}, Lane: option.None, Branch: option.None}) catch {
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		if i > 0 {
 			s = lawStep(s, "rec-\(i)", RecordReceipt{Unit: k, Kind: "test", Command: "ergo test", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}) catch {
-			case _:
+			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 				return false
 			}
 			s = lawStep(s, "acc-\(i)", AcceptUnit{Unit: k, Head: "h"}) catch {
-			case _:
+			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 				return false
 			}
 		}

@@ -374,7 +374,7 @@ test HostTelemetryQueriesAndErrors {
 	}
 
 	let gotStatus = QueryHostStatus(staticSys, HostStatusInput{Volumes: []string{"/", "/workspaces"}}) catch {
-	case _:
+	case InvalidInput, host.Unavailable, host.Malformed:
 		assert false
 		return
 	}
@@ -386,7 +386,7 @@ test HostTelemetryQueriesAndErrors {
 	assert gotStatus.Volumes[1].Path == "/workspaces" && gotStatus.Volumes[1].AvailableGiB == 80.0
 
 	let gotProcs = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Absent}) catch {
-	case _:
+	case InvalidInput, host.Unavailable, host.Malformed:
 		assert false
 		return
 	}
@@ -395,7 +395,7 @@ test HostTelemetryQueriesAndErrors {
 	assert gotProcs.Items[1].PID == 42 && gotProcs.Items[1].Comm == "worker (io) pool" && gotProcs.Items[1].Ticks == int64(250)
 
 	let mismatch = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Present[string]{Value: "ergo"}, PID: json.Present[int]{Value: 42}, Limit: json.Absent}) catch {
-	case _:
+	case InvalidInput, host.Unavailable, host.Malformed:
 		assert false
 		return
 	}
@@ -406,7 +406,7 @@ test HostTelemetryQueriesAndErrors {
 	case host.Unavailable as u:
 		unavail = u.Target == "host"
 		gotStatus
-	case _:
+	case InvalidInput, host.Malformed:
 		assert false
 		return
 	}
@@ -418,7 +418,7 @@ test HostTelemetryQueriesAndErrors {
 	case host.Malformed as m:
 		malStatus = m.Source == "meminfo" && m.Reason == "corrupt header"
 		gotStatus
-	case _:
+	case InvalidInput, host.Unavailable:
 		assert false
 		return
 	}
@@ -429,7 +429,7 @@ test HostTelemetryQueriesAndErrors {
 	case host.Malformed as m:
 		malProcs = m.Source == "meminfo"
 		gotProcs
-	case _:
+	case InvalidInput, host.Unavailable:
 		assert false
 		return
 	}
@@ -440,7 +440,7 @@ test HostTelemetryQueriesAndErrors {
 	case InvalidInput as inv:
 		badVol = inv.Field == "volumes"
 		gotStatus
-	case _:
+	case host.Unavailable, host.Malformed:
 		assert false
 		return
 	}
@@ -451,7 +451,7 @@ test HostTelemetryQueriesAndErrors {
 	case InvalidInput as inv:
 		badLimit = inv.Field == "limit"
 		gotProcs
-	case _:
+	case host.Unavailable, host.Malformed:
 		assert false
 		return
 	}
