@@ -1,0 +1,299 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import option
+import slices
+
+type semUnitSpec {
+	path    string,
+	dir     string,
+	name    string,
+	isEntry bool,
+	isDep   bool,
+	files   [](string, string),
+}
+
+func semBuildInput(specs []semUnitSpec, checked bool) Input {
+	let mut pkgFiles = slices.WithCapacity[[]FileInput](specs.Len())
+	let mut pkgBind = slices.WithCapacity[[]bind.File](specs.Len())
+	let mut loadUnits = slices.WithCapacity[load.Unit](specs.Len())
+	for sp in specs {
+		let mut files = []FileInput{}
+		let mut bfiles = []bind.File{}
+		let mut paths = []string{}
+		for pair in sp.files {
+			let (rel, src) = pair
+			let p = syntax.Parse(src)
+			files = files.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+			bfiles = bfiles.Append(bind.File{Name: SlashBase(rel), Parsed: p})
+			paths = paths.Append(rel)
+		}
+		pkgFiles = pkgFiles.Append(files)
+		pkgBind = pkgBind.Append(bfiles)
+		let mut lu = load.UnitOf(load.TablesOf("", "@pkg \(sp.name) \(sp.path) 1\n"), bfiles, paths)
+		lu.Path = sp.path
+		lu.Dir = sp.dir
+		loadUnits = loadUnits.Append(lu)
+	}
+	let mut typedOf = slices.Repeat([]option.Option[load.Typed]{option.None}, specs.Len())
+	if checked && loadUnits.Len() > 0 {
+		let prog = load.LoadAll(loadUnits, []types.Iface{}, 1)
+		let mut k = prog.Units.Len() - 1
+		for k >= 0 {
+			let uIdx = prog.Units[k]
+			if uIdx >= 0 && uIdx < specs.Len() {
+				typedOf[uIdx] = option.Some[load.Typed]{Value: TypedForLint(prog, k)}
+			}
+			k -= 1
+		}
+	}
+	let mut units = slices.WithCapacity[UnitInput](specs.Len())
+	for i, sp in specs {
+		units = units.Append(UnitInput{
+			Module:     "m",
+			Path:       sp.path,
+			Dir:        sp.dir,
+			Name:       sp.name,
+			Dependency: sp.isDep,
+			HasEntry:   sp.isEntry,
+			Files:      pkgFiles[i],
+			BindFiles:  pkgBind[i],
+			Typed:      typedOf[i],
+		})
+	}
+	Input{
+		Checked:    checked,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      units,
+	}
+}
+
+func semRuleLines(out []Finding, rule string) []int {
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == rule {
+			lines = lines.Append(f.Line)
+		}
+	}
+	lines
+}
+
+test SemanticRuleWireKeyQuote {
+	// Catches mutant lint-sem-wire-key-quote-unquoted.
+	let badSrc = "type WireRec {\n\tName string \"\\\"age\\\"\",\n}\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
+	}, false)
+	assert !badInp.Units[0].Files[0].Parsed.Failed
+	let mut badOut = []Finding{}
+	CheckWireKeyQuote(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "wire-key-quote") == []int{2}
+
+	let cleanSrc = "type WireRec {\n\tName string \"age\",\n\tLang string \"xml:lang\",\n}\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", cleanSrc)}},
+	}, false)
+	assert !cleanInp.Units[0].Files[0].Parsed.Failed
+	let mut cleanOut = []Finding{}
+	CheckWireKeyQuote(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "wire-key-quote") == []int{}
+}
+
+test SemanticRuleBannedWords {
+	// Catches mutants lint-sem-banned-words-bare-verb and lint-sem-banned-words-def-ident.
+	let opts = WordOptions{
+		Words:    []string{"shape"},
+		Verbs:    DefaultGenericVerbs(),
+		Glossary: "",
+		Avoid:    []AvoidTerm{},
+	}
+	let badSrc = "func process(n int) int { n }\nfunc badShape(n int) int { n }\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
+	}, false)
+	let mut badOut = []Finding{}
+	CheckBannedWords(badInp, BuildProgramGraph(badInp), SeverityWarning, opts, &badOut)
+	assert semRuleLines(badOut, "banned-words") == []int{1, 2}
+
+	let cleanSrc = "func ParseUser(n int) int { n }\nfunc helper(n int) int { n }\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", cleanSrc)}},
+	}, false)
+	let mut cleanOut = []Finding{}
+	CheckBannedWords(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, opts, &cleanOut)
+	assert semRuleLines(cleanOut, "banned-words") == []int{}
+}
+
+test SemanticRuleDeprecated {
+	// Catches mutant lint-sem-deprecated-cross-pkg.
+	let aDepSrc = "// Old computes n.\n//\n// Deprecated: use Current instead.\nfunc Old(n int) int { n }\n"
+	let bCallSrc = "import m/a\nfunc Call(n int) int { a.Old(n) }\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/a", dir: "a", name: "a", isEntry: false, isDep: false, files: [](string, string){("a/a.ergo", aDepSrc)}},
+		semUnitSpec{path: "m/b", dir: "b", name: "b", isEntry: false, isDep: false, files: [](string, string){("b/b.ergo", bCallSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckDeprecated(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "deprecated") == []int{2}
+
+	let aCleanSrc = "// Current computes n.\nfunc Current(n int) int { n }\n"
+	let bCleanSrc = "import m/a\nfunc Call(n int) int { a.Current(n) }\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/a", dir: "a", name: "a", isEntry: false, isDep: false, files: [](string, string){("a/a.ergo", aCleanSrc)}},
+		semUnitSpec{path: "m/b", dir: "b", name: "b", isEntry: false, isDep: false, files: [](string, string){("b/b.ergo", bCleanSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckDeprecated(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "deprecated") == []int{}
+}
+
+test SemanticRuleForeignOutsideAdapter {
+	// Catches mutant lint-sem-foreign-outside-adapter-pure-check.
+	let badSrc = "import go net/http\ntype Store { Get(k string) string }\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", badSrc)}},
+	}, false)
+	let mut badOut = []Finding{}
+	CheckForeignOutsideAdapter(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "foreign-outside-adapter") == []int{1}
+
+	let cleanPureSrc = "import go strings\ntype Store { Get(k string) string }\n"
+	let cleanAdapterSrc = "import go net/http\nfunc Fetch() int { 1 }\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", cleanPureSrc)}},
+		semUnitSpec{path: "m/adp", dir: "adp", name: "adp", isEntry: false, isDep: false, files: [](string, string){("adp/adp.ergo", cleanAdapterSrc)}},
+	}, false)
+	let mut cleanOut = []Finding{}
+	CheckForeignOutsideAdapter(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "foreign-outside-adapter") == []int{}
+}
+
+test SemanticRuleConsoleOutsideEntry {
+	// Catches mutant lint-sem-console-outside-entry-domain.
+	let consoleSrc = "type Console { Write(s string) }\n"
+	let badSrc = "import console\ntype Store { Get(k string) string }\nfunc Log() needs console.Console { console.Console.Write(\"hi\") }\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "console", dir: "console", name: "console", isEntry: false, isDep: true, files: [](string, string){("console/console.ergo", consoleSrc)}},
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", badSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckConsoleOutsideEntry(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "console-outside-entry") == []int{1}
+
+	let cleanEntrySrc = "import console\ntype Store { Get(k string) string }\nfunc main() needs console.Console { console.Console.Write(\"hi\") }\n"
+	let cleanDomSrc = "type Store { Get(k string) string }\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "console", dir: "console", name: "console", isEntry: false, isDep: true, files: [](string, string){("console/console.ergo", consoleSrc)}},
+		semUnitSpec{path: "m/cmd/app", dir: "cmd/app", name: "main", isEntry: true, isDep: false, files: [](string, string){("cmd/app/main.ergo", cleanEntrySrc)}},
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", cleanDomSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckConsoleOutsideEntry(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "console-outside-entry") == []int{}
+}
+
+test SemanticRuleWithAtEntry {
+	// Catches mutants lint-sem-with-at-entry-binary-skip and lint-sem-with-at-entry-with-call.
+	let opts = FunctionOptions{Functions: []string{}}
+	let badSrc = "type Store { Get() int }\ntype MemStore {} implements Store\nfunc Get(m MemStore) int { 1 }\nfunc run() int needs Store { Store.Get() }\nfunc Bad() int {\n\twith context { Store: MemStore{} } { run() }\n}\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
+	}, true)
+	assert !badInp.Units[0].Files[0].Parsed.Failed
+	let mut badOut = []Finding{}
+	CheckWithAtEntry(badInp, BuildProgramGraph(badInp), SeverityWarning, opts, &badOut)
+	assert semRuleLines(badOut, "with-at-entry") == []int{6}
+
+	let cleanSrc = "type Store { Get() int }\ntype MemStore {} implements Store\nfunc Get(m MemStore) int { 1 }\nfunc run() int needs Store { Store.Get() }\nfunc main() int {\n\twith context { Store: MemStore{} } { run() }\n}\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/cmd/app", dir: "cmd/app", name: "main", isEntry: true, isDep: false, files: [](string, string){("cmd/app/main.ergo", cleanSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckWithAtEntry(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, opts, &cleanOut)
+	assert semRuleLines(cleanOut, "with-at-entry") == []int{}
+}
+
+test SemanticRuleCapabilityOutsideOwner {
+	// Catches mutant lint-sem-capability-outside-owner-check.
+	let opts = OwnerOptions{Owners: Map[string, []string]{"Store": []string{"m/store"}}}
+	let domSrc = "type Store { Get() int }\n"
+	let storeSrc = "import m/dom\nfunc Read() int needs dom.Store { dom.Store.Get() }\n"
+	let callerSrc = "import m/dom\nfunc Fetch() int needs dom.Store {\n\tdom.Store.Get()\n}\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/store", dir: "store", name: "store", isEntry: false, isDep: false, files: [](string, string){("store/store.ergo", storeSrc)}},
+		semUnitSpec{path: "m/caller", dir: "caller", name: "caller", isEntry: false, isDep: false, files: [](string, string){("caller/caller.ergo", callerSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckCapabilityOutsideOwner(badInp, BuildProgramGraph(badInp), SeverityWarning, opts, &badOut)
+	assert semRuleLines(badOut, "capability-outside-owner") == []int{3}
+
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/store", dir: "store", name: "store", isEntry: false, isDep: false, files: [](string, string){("store/store.ergo", storeSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckCapabilityOutsideOwner(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, opts, &cleanOut)
+	assert semRuleLines(cleanOut, "capability-outside-owner") == []int{}
+}
+
+test SemanticRuleTestReadsUnexported {
+	// Catches mutant lint-sem-test-reads-unexported-non-test.
+	let prodSrc = "func helper(n int) int { n + 1 }\nfunc Pub(n int) int { helper(n) }\n"
+	let badTestSrc = "test ReadsPrivate {\n\tassert helper(1) == 2\n}\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", prodSrc), ("p/a_test.ergo", badTestSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckTestReadsUnexported(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "test-reads-unexported") == []int{2}
+
+	let cleanTestSrc = "func testOnly(n int) int { n + 2 }\ntest ReadsPublic {\n\tassert Pub(1) == 2\n\tassert testOnly(1) == 3\n}\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", prodSrc), ("p/a_test.ergo", cleanTestSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckTestReadsUnexported(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "test-reads-unexported") == []int{}
+}
+
+test SemanticRuleUnusedDeclaration {
+	// Catches mutant lint-sem-unused-declaration-func.
+	let badSrc = "func deadFn(n int) int { n }\nfunc Pub(n int) int { n }\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckUnusedDeclaration(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "unused-declaration") == []int{1}
+
+	let cleanSrc = "func liveFn(n int) int { n }\nfunc Pub(n int) int { liveFn(n) }\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", cleanSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckUnusedDeclaration(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "unused-declaration") == []int{}
+}
+
+test SemanticRuleSilentCatch {
+	// Catches mutant lint-sem-silent-catch-trace-check.
+	let badSrc = "type Bad {}\nfunc failer() int fails Bad { return Bad{} }\nfunc Run() int {\n\tfailer() catch {\n\tcase Bad:\n\t\t0\n\t}\n}\n"
+	let badInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", badSrc)}},
+	}, true)
+	let mut badOut = []Finding{}
+	CheckSilentCatch(badInp, BuildProgramGraph(badInp), SeverityWarning, &badOut)
+	assert semRuleLines(badOut, "silent-catch") == []int{5}
+
+	let cleanSrc = "type Bad { Code int }\nfunc failer() int fails Bad { return Bad{Code: 1} }\nfunc Run() int {\n\tfailer() catch {\n\tcase Bad as e:\n\t\te.Code\n\t}\n}\n"
+	let cleanInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", cleanSrc)}},
+	}, true)
+	let mut cleanOut = []Finding{}
+	CheckSilentCatch(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
+	assert semRuleLines(cleanOut, "silent-catch") == []int{}
+}
