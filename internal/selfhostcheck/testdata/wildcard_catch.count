@@ -119,7 +119,7 @@ examples/wire-config 0
 examples/work 0
 examples/wtcache 0
 std 283
-modules/atlas 174
+modules/atlas 0
 modules/aws 6
 modules/board 133
 modules/clientgen 6
@@ -133,4 +133,4 @@ modules/simd 0
 modules/sqlite 47
 modules/tn1 0
 modules/web 7
-modules/work 304
+modules/work 243

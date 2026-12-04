@@ -350,7 +350,7 @@ func onlyATurnRevives(s SessionRecord) bool {
 law NewSessionValidatesDriverGate(d adapter.DriverKind, agy bool) {
 	let caps = adapter.CapabilitiesFor(d, agy)
 	let s = NewSession(handle.SessionID("s-law"), handle.ThreadID("t-law"), d, caps) catch {
-	case _:
+	case InvalidSessionTransition, SessionDriverBlocked, McpAuthDenied:
 		return adapter.IsAntigravityDirect(d) && !agy
 	}
 	oneProcess(s) && noOrphan(s) && s.Token.Gen == 0
@@ -379,7 +379,7 @@ type SessionAct = ActSessStart | ActSessAttach | ActSessBeginTurn | ActSessEndTu
 func firstSessionRecord() SessionRecord {
 	let caps = adapter.CapabilitiesFor(adapter.CodexDirect, false)
 	NewSession(handle.SessionID("s-1"), handle.ThreadID("th-1"), adapter.CodexDirect, caps) catch {
-	case _:
+	case InvalidSessionTransition, SessionDriverBlocked, McpAuthDenied:
 		SessionRecord{
 			ID:                   handle.SessionID("s-fallback"),
 			ThreadID:             handle.ThreadID("th-1"),

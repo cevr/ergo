@@ -174,7 +174,7 @@ type Api {
 			LinkOriginKind:     json.Absent,
 			LinkOriginTarget:   json.Absent,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		if t0.ThreadID != tid || t0.Path != "meta" {
@@ -192,7 +192,7 @@ type Api {
 			AgyDirectSupported: false,
 			SharedHome:         json.Absent,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let t2 = PromptEnqueue(PromptEnqueueInput{
@@ -204,7 +204,7 @@ type Api {
 			Body:          "hello",
 			RequestedMode: "ask",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let t3 = PromptDequeue(PromptDequeueInput{
@@ -213,7 +213,7 @@ type Api {
 			AtMs:      int64(1030),
 			ThreadID:  tid,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let t4 = TurnStart(TurnStartInput{
@@ -223,7 +223,7 @@ type Api {
 			ThreadID:  tid,
 			TurnID:    "turn-1",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let sessID = match t4.ActiveSessionID {
@@ -243,7 +243,7 @@ type Api {
 			Scopes:         []string{"*"},
 			RotateExisting: false,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.InvalidInput, memory.StoreFailed, McpAuthDenied:
 			return false
 		}
 		let _ = TurnStep(TurnStepInput{
@@ -256,7 +256,7 @@ type Api {
 			FailureDetail: json.Absent,
 			ResetAtMs:     json.Absent,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let t5 = TurnStep(TurnStepInput{
@@ -269,7 +269,7 @@ type Api {
 			FailureDetail: json.Absent,
 			ResetAtMs:     json.Absent,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let t6 = ThreadArchive(ThreadArchiveInput{
@@ -279,11 +279,11 @@ type Api {
 			ThreadID:      tid,
 			ArchiveReason: json.Present[string]{Value: "done"},
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let toks = McpTokenList(McpTokenListInput{ThreadID: tid, IncludeRevoked: true}) catch {
-		case _:
+		case memory.InvalidInput:
 			return false
 		}
 		t1.Path == "direct" && t2.QueuedPrompts.Len() == 1 && t3.QueuedPrompts.Len() == 0 && t5.TurnsCompleted == 1 && t6.Archived && tok.BearerToken != "" && toks.Tokens.Len() == 1 && toks.Tokens[0].Revoked
@@ -293,11 +293,11 @@ type Api {
 	law ApiHoldIsTheOwners(why string) {
 		let reason = if strings.TrimSpace(why) == "" { "a reason" } else { strings.TrimSpace(why) }
 		let down = HoldDown(HoldDownInput{Why: reason}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let again = HoldDown(HoldDownInput{Why: reason + " again"}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let ran = UnitRun(UnitRunInput{Brief: "/nonexistent/brief.json", Session: json.Absent}) catch {
@@ -308,7 +308,7 @@ type Api {
 		}
 		let refused = ran.Run == "refused"
 		let up = HoldRelease(HoldReleaseInput{Note: ""}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		down.Held && down.Why == reason && again.Why == reason && refused && !up.Held
@@ -334,11 +334,11 @@ type Api {
 			LinkOriginKind:     json.Absent,
 			LinkOriginTarget:   json.Absent,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let live = UnitSteer(UnitSteerInput{Unit: tid, Text: "use sonnet"}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let delivered = match live.Outcome {
@@ -348,19 +348,19 @@ type Api {
 			false
 		}
 		let first = UnitNext(UnitNextInput{Unit: tid}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let second = UnitNext(UnitNextInput{Unit: tid}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let _ = ThreadArchive(ThreadArchiveInput{CommandID: "sta-\(tag)", Actor: "root", AtMs: int64(1010), ThreadID: tid, ArchiveReason: json.Absent}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let late = UnitSteer(UnitSteerInput{Unit: tid, Text: "too late"}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let ended = match late.Outcome {
@@ -370,7 +370,7 @@ type Api {
 			false
 		}
 		let stray = UnitSteer(UnitSteerInput{Unit: "\(tid)-nobody", Text: "hello"}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		let unknown = match stray.Outcome {
@@ -380,7 +380,7 @@ type Api {
 			false
 		}
 		let after = UnitNext(UnitNextInput{Unit: tid}) catch {
-		case _:
+		case memory.InvalidInput, memory.StoreFailed:
 			return false
 		}
 		delivered && ended && unknown && first.Steers.Len() == 1 && first.Steers[0].From == "owner" && first.Steers[0].Text == "use sonnet" && second.Steers.Len() == 0 && after.Steers.Len() == 0
@@ -399,7 +399,7 @@ type Api {
 			MaxFanOut: 4,
 			MaxBudget: 8,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let spawned = SubagentSpawn(SubagentSpawnInput{
@@ -411,7 +411,7 @@ type Api {
 			ChildID:   child,
 			Role:      "worker",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let _ = SubagentControlHandle(SubagentControlHandleInput{
@@ -423,7 +423,7 @@ type Api {
 			TargetID:  child,
 			HandleID:  "sh-\(tag)",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let _ = SubagentSettleHandle(SubagentSettleHandleInput{
@@ -434,7 +434,7 @@ type Api {
 			NodeID:    child,
 			HandleID:  "sh-\(tag)",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let handed = SubagentHandBack(SubagentHandBackInput{
@@ -444,7 +444,7 @@ type Api {
 			RootID:    root,
 			NodeID:    child,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let qAsked = QuestionAsk(QuestionAskInput{
@@ -464,7 +464,7 @@ type Api {
 			Options:       []string{"yes", "no"},
 			TargetRole:    "worker",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let qAns = QuestionAnswer(QuestionAnswerInput{
@@ -475,7 +475,7 @@ type Api {
 			Answer:     "yes",
 			Responder:  "primary",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		spawned.BudgetUsed == 1 && handed.Nodes.Len() == 2 && qAsked.Status == "open" && qAns.Status == "answered"
@@ -498,7 +498,7 @@ type Api {
 			InflightStarts:  1,
 			LimitedUntilMs:  int64(0),
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let _ = KernelSnapshotSave(KernelSnapshotSaveInput{
@@ -512,7 +512,7 @@ type Api {
 			SnapshotBytes: 2,
 			LostNotice:    "",
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let _ = LeaseAcquire(LeaseAcquireInput{
@@ -525,11 +525,11 @@ type Api {
 			OwnerEpoch:    1,
 			ExpectedEpoch: 0,
 		}) catch {
-		case _:
+		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 			return false
 		}
 		let hc = HostCapacityGet(HostCapacityInput{Volumes: []string{"/"}}) catch {
-		case _:
+		case memory.InvalidInput, HostCapacityFailed:
 			return false
 		}
 		let wr = WellnessReportGet(WellnessReportInput{
@@ -541,7 +541,7 @@ type Api {
 			MinMemAvailGiB:       json.Absent,
 			MaxDiskUsedPct:       json.Absent,
 		}) catch {
-		case _:
+		case memory.InvalidInput:
 			return false
 		}
 		hc.Cores > 0 && hc.Volumes.Len() == 1 && wr.StoreReadable && wr.Healthy
