@@ -242,7 +242,6 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls = ls.Append(unit())
 		}
 	}
-	let tab = m.P.Types
 	let mut pc = 0
 	for pc < f.Code.Len() {
 		m.Steps = m.Steps - 1
@@ -259,37 +258,37 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		if op == mir.OZero {
 			ls[ins.D] = unit()
 		} else if op == mir.OConst {
-			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { narrow(tab, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
+			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
 		} else if op == mir.OStr {
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
 		} else if op == mir.OBin {
-			let r = binary(tab, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
+			let r = binary(m.P.Types, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
 			case Defect as d:
 				return defect(d.Msg)
 			}
-			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { narrow(tab, f.Locals[ins.D], r) }
+			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
 			let x = ls[ins.A]
 			let ty = f.Locals[ins.D]
 			ls[ins.D] = if ins.C == mir.UNot {
 				boolV(x.N == 0)
-			} else if tab.Types[ty].Kind == mir.KFloat {
+			} else if m.P.Types.Types[ty].Kind == mir.KFloat {
 				V{..unit(), F: -x.F}
 			} else if ins.C == mir.UNeg {
-				IntV(wrap(tab, ty, 0-x.N))
+				IntV(wrap(m.P.Types, ty, 0-x.N))
 			} else {
-				IntV(wrap(tab, ty, x.N^-1))
+				IntV(wrap(m.P.Types, ty, x.N^-1))
 			}
 		} else if op == mir.OConv {
-			match convDefect(tab, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
+			match convDefect(m.P.Types, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
 			case option.Some as msg:
 				return defect(msg.Value)
 			case option.None:
 			}
-			ls[ins.D] = convert(tab, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+			ls[ins.D] = convert(m.P.Types, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
 		} else if op == mir.OCall {
 			let mut vs = []V{}
 			for x in ins.Xs {
@@ -336,7 +335,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.ORec {
 			let mut xs = []V{}
 			for j, x in ins.Xs {
-				if mir.Boxed(tab, f.Locals[ins.D], j) {
+				if mir.Boxed(m.P.Types, f.Locals[ins.D], j) {
 					m.Boxes = m.Boxes + 1
 					xs = xs.Append(boxV(ls[x]))
 				} else {
@@ -346,10 +345,10 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = V{..unit(), Xs: xs}
 		} else if op == mir.OField {
 			let fv = xsOf(ls[ins.A])[ins.B]
-			ls[ins.D] = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { unboxV(tab, f.Locals[ins.D], fv) } else { fv }
+			ls[ins.D] = if mir.Boxed(m.P.Types, f.Locals[ins.A], ins.B) { unboxV(m.P.Types, f.Locals[ins.D], fv) } else { fv }
 		} else if op == mir.OSetField {
 			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
-			if mir.Boxed(tab, f.Locals[ins.D], ins.B) {
+			if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
 				m.Boxes = m.Boxes + 1
 				r.Xs[ins.B] = boxV(ls[ins.A])
 			} else {
@@ -357,7 +356,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = r
 		} else if op == mir.OVariant {
-			let boxed = mir.VariantBoxed(tab, f.Locals[ins.D], ins.B)
+			let boxed = mir.VariantBoxed(m.P.Types, f.Locals[ins.D], ins.B)
 			if boxed {
 				m.Boxes = m.Boxes + 1
 			}
@@ -366,7 +365,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = IntV(ls[ins.A].N)
 		} else if op == mir.OPayload {
 			let pv = xsOf(ls[ins.A])[0]
-			ls[ins.D] = if mir.VariantBoxed(tab, f.Locals[ins.A], ls[ins.A].N) { unboxV(tab, f.Locals[ins.D], pv) } else { pv }
+			ls[ins.D] = if mir.VariantBoxed(m.P.Types, f.Locals[ins.A], ls[ins.A].N) { unboxV(m.P.Types, f.Locals[ins.D], pv) } else { pv }
 		} else if op == mir.OSlice {
 			let mut xs = []V{}
 			for x in ins.Xs {
@@ -376,11 +375,11 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OIndex {
 			let x = ls[ins.A]
 			let i = ls[ins.B].N
-			let n = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() }
+			let n = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() }
 			if i < 0 || i >= n {
 				return defect(indexDefect(i, n))
 			}
-			ls[ins.D] = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { xsOf(x)[i] }
+			ls[ins.D] = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { xsOf(x)[i] }
 		} else if op == mir.OSetIndex {
 			let x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
 			let i = ls[ins.B].N
@@ -396,7 +395,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = sharedV(es, x.Cap)
 		} else if op == mir.OLen {
 			let x = ls[ins.A]
-			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() })
+			ls[ins.D] = IntV(if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() })
 		} else if op == mir.OAppend {
 			let xs = xsOf(ls[ins.A])
 			m.Copied = m.Copied + xs.Len()
@@ -405,7 +404,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, xsOf(ls[ins.A]).Len()))
 		} else if op == mir.OSub {
 			let x = ls[ins.A]
-			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			let isStr = m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString
 			let n = if isStr { x.S.Len() } else { xsOf(x).Len() }
 			let lo = if ins.B >= 0 { ls[ins.B].N } else { 0 }
 			let hi = if ins.C >= 0 { ls[ins.C].N } else { n }
@@ -455,8 +454,15 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 		} else if isCoreOp(op) {
 			stepCore(m, &ls, ins)
+		} else if op == mir.OMapGet {
+			match mapFind(ls[ins.A], ls[ins.B]) {
+			case option.Some as v:
+				ls[ins.D] = v.Value
+			case option.None:
+				ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
+			}
 		} else if isSeqOp(op) {
-			let r = stepSeq(tab, f, ls, ins) catch {
+			let r = stepSeq(f, ls, ins) catch {
 			case Defect as d:
 				return defect(d.Msg)
 			}
