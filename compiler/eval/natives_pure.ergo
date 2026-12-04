@@ -316,7 +316,7 @@ func DurationText(d int64) string {
 	let u = if d == minI64 {
 		uint64(1) << 63
 	} else if neg {
-		uint64(0) - uint64(d)
+		uint64(0) - bits.Unsigned64(d)
 	} else {
 		uint64(d)
 	}
@@ -457,7 +457,7 @@ func ParseDurationText(orig string) (int64, string) {
 		total = total + addVal
 	}
 	if neg {
-		return (int64(uint64(0) - total), "")
+		return (bits.Signed64(uint64(0) - total), "")
 	}
 	(int64(total), "")
 }
@@ -472,7 +472,7 @@ func DurationISO(d int64) string {
 	let n = if d == minI64 {
 		uint64(1) << 63
 	} else if neg {
-		uint64(0) - uint64(d)
+		uint64(0) - bits.Unsigned64(d)
 	} else {
 		uint64(d)
 	}
@@ -592,7 +592,7 @@ func ParseDurationISO(s string) (int64, string) {
 		i = i + 1
 	}
 	if neg {
-		return (int64(uint64(0) - total), "")
+		return (bits.Signed64(uint64(0) - total), "")
 	}
 	(int64(total), "")
 }
@@ -686,7 +686,7 @@ func padDigits(val uint64, width int) string {
 
 func expandedYearText(y int64) string {
 	let neg = y < int64(0)
-	let u = if neg { uint64(0) - uint64(y) } else { uint64(y) }
+	let u = if neg { uint64(0) - bits.Unsigned64(y) } else { uint64(y) }
 	let sign = if neg { "-" } else { "+" }
 	sign + padDigits(u, 6)
 }
@@ -1023,7 +1023,7 @@ func sha1SumBytes(msg []byte) []byte {
 	}
 	let bitLen = uint64(msg.Len()) * uint64(8)
 	for sh in []int{56, 48, 40, 32, 24, 16, 8, 0} {
-		padded = padded.Append(byte(bitLen >> sh))
+		padded = padded.Append(byte(bitLen >> sh & 0xff))
 	}
 	let mut h0 = uint32(0x67452301)
 	let mut h1 = uint32(0xefcdab89)
@@ -1075,9 +1075,9 @@ func sha1SumBytes(msg []byte) []byte {
 	let mut out = slices.WithCapacity[byte](20)
 	for hw in []uint32{h0, h1, h2, h3, h4} {
 		out = out.Append(byte(hw >> 24))
-		out = out.Append(byte(hw >> 16))
-		out = out.Append(byte(hw >> 8))
-		out = out.Append(byte(hw))
+		out = out.Append(byte(hw >> 16 & 0xff))
+		out = out.Append(byte(hw >> 8 & 0xff))
+		out = out.Append(byte(hw & 0xff))
 	}
 	out
 }
@@ -1126,7 +1126,7 @@ func sha512SumBytes(msg []byte) []byte {
 	}
 	let bitLen = uint64(msg.Len()) * uint64(8)
 	for sh in []int{56, 48, 40, 32, 24, 16, 8, 0} {
-		padded = padded.Append(byte(bitLen >> sh))
+		padded = padded.Append(byte(bitLen >> sh & 0xff))
 	}
 	let mut w = slices.WithCapacity[uint64](80)
 	for _ in 0..80 {
@@ -1180,7 +1180,7 @@ func sha512SumBytes(msg []byte) []byte {
 	let mut out = slices.WithCapacity[byte](64)
 	for hv in h {
 		for sh in []int{56, 48, 40, 32, 24, 16, 8, 0} {
-			out = out.Append(byte(hv >> sh))
+			out = out.Append(byte(hv >> sh & 0xff))
 		}
 	}
 	out
@@ -1478,12 +1478,12 @@ func queryEscapeStr(s string) string {
 	strings.FromBytes(out)
 }
 
-func mathConvChecked(prog mut Program, f float64, bits int, signed bool, targetType uint32) (Val, Val) {
-	let lo = if signed { -pow2Float64(bits - 1) } else { 0.0 }
-	let hi = if signed { pow2Float64(bits - 1) } else { pow2Float64(bits) }
+func mathConvChecked(prog mut Program, f float64, width int, signed bool, targetType uint32) (Val, Val) {
+	let lo = if signed { -pow2Float64(width - 1) } else { 0.0 }
+	let hi = if signed { pow2Float64(width - 1) } else { pow2Float64(width) }
 	let tr = math.Trunc(f)
 	if !math.IsNaN(f) && tr >= lo && tr < hi {
-		let u = if signed { uint64(int64(tr)) } else { uint64(tr) }
+		let u = if signed { bits.Unsigned64(int64(tr)) } else { uint64(tr) }
 		return (MakeIntVal(prog.Types, targetType, u), UnitVal())
 	}
 	(UnitVal(), makeStdRecordVal(prog, "OutOfRange", []string{"Value"}, []Val{MakeFloatVal(prog.Types, TypeFloat64, f)}))
@@ -1530,25 +1530,25 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		return (MakeFloatVal(prog.Types, TypeFloat32, float64(f32)), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsLetter {
-		return (BoolVal(TypeBool, unicode.IsLetter(rune(args[0].Data))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, unicode.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsDigit {
-		return (BoolVal(TypeBool, unicode.IsDigit(rune(args[0].Data))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, unicode.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsSpace {
-		return (BoolVal(TypeBool, unicode.IsSpace(rune(args[0].Data))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, unicode.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsUpper {
-		return (BoolVal(TypeBool, unicode.IsUpper(rune(args[0].Data))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, unicode.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvQuoteRune {
-		return (AllocStrVal(&prog.Arena, TypeString, strconv.QuoteRune(rune(args[0].Data))), UnitVal(), "", uint64(1))
+		return (AllocStrVal(&prog.Arena, TypeString, strconv.QuoteRune(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrCompare {
 		let a = ReadStr(prog.Arena, args[0])
 		let b = ReadStr(prog.Arena, args[1])
 		let c = if a < b { int64(-1) } else if a > b { int64(1) } else { int64(0) }
-		return (MakeIntVal(prog.Types, TypeInt, uint64(c)), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(c)), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrStringsBytes {
 		let s = ReadStr(prog.Arena, args[0])
@@ -1694,8 +1694,8 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		}
 		let step = args[2].Data
 		let msg = []byte{
-			byte(step >> 56), byte(step >> 48), byte(step >> 40), byte(step >> 32),
-			byte(step >> 24), byte(step >> 16), byte(step >> 8), byte(step),
+			byte(step >> 56), byte(step >> 48 & 0xff), byte(step >> 40 & 0xff), byte(step >> 32 & 0xff),
+			byte(step >> 24 & 0xff), byte(step >> 16 & 0xff), byte(step >> 8 & 0xff), byte(step & 0xff),
 		}
 		let h = computeKeyedPadsSum(int64(1), ip, op, msg)
 		let off = int(h[h.Len()-1] & byte(15))
@@ -1805,7 +1805,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if err != "" {
 			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{AllocStrVal(&prog.Arena, TypeString, ""), args[0], AllocStrVal(&prog.Arena, TypeString, err)}), "", uint64(1 + s.Len()))
 		}
-		return (MakeIntVal(prog.Types, TypeDuration, uint64(d)), UnitVal(), "", uint64(1 + s.Len()))
+		return (MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d)), UnitVal(), "", uint64(1 + s.Len()))
 	}
 	if id == NatTimeDurationISO {
 		return (AllocStrVal(&prog.Arena, TypeString, DurationISO(Int64FromBits(args[0].Data))), UnitVal(), "", uint64(1))
@@ -1816,7 +1816,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if err != "" {
 			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{AllocStrVal(&prog.Arena, TypeString, "ISO 8601 duration"), args[0], AllocStrVal(&prog.Arena, TypeString, err)}), "", uint64(1 + s.Len()))
 		}
-		return (MakeIntVal(prog.Types, TypeDuration, uint64(d)), UnitVal(), "", uint64(1 + s.Len()))
+		return (MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d)), UnitVal(), "", uint64(1 + s.Len()))
 	}
 	if id == NatTimeTruncate || id == NatTimeRound {
 		let s = Int64FromBits(args[0].Data)
@@ -1824,8 +1824,8 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let d = Int64FromBits(args[2].Data)
 		let (os, ons) = if id == NatTimeTruncate { timeTruncateUTC(s, ns, d) } else { timeRoundUTC(s, ns, d) }
 		let rec = makeStdRecordVal(prog, "Reading", []string{"Sec", "Nsec", "Mono"}, []Val{
-			MakeIntVal(prog.Types, TypeInt64, uint64(os)),
-			MakeIntVal(prog.Types, TypeInt64, uint64(ons)),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(os)),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(ons)),
 			MakeIntVal(prog.Types, TypeInt64, uint64(0)),
 		})
 		return (rec, UnitVal(), "", uint64(1))
@@ -1851,8 +1851,8 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{args[0], args[1], AllocStrVal(&prog.Arena, TypeString, msg)}), "", uint64(1 + value.Len()))
 		}
 		let rec = makeStdRecordVal(prog, "Reading", []string{"Sec", "Nsec", "Mono"}, []Val{
-			MakeIntVal(prog.Types, TypeInt64, uint64(s)),
-			MakeIntVal(prog.Types, TypeInt64, uint64(ns)),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(s)),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(ns)),
 			MakeIntVal(prog.Types, TypeInt64, uint64(0)),
 		})
 		return (rec, UnitVal(), "", uint64(1 + value.Len()))

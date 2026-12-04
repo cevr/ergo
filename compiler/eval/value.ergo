@@ -1,3 +1,4 @@
+import bits
 import go math
 import option
 import slices
@@ -1121,7 +1122,7 @@ func convertFloatToBits(f float64, width uint8, signed bool) uint64 {
 			if width == uint8(32) { return uint64(0xffffffff) }
 			return u64AllOnes
 		}
-		return WrapIntBits(uint64(int64(f)), width, false)
+		return WrapIntBits(bits.Unsigned64(int64(f)), width, false)
 	}
 	if math.IsNaN(f) {
 		return uint64(0)
@@ -1132,7 +1133,7 @@ func convertFloatToBits(f float64, width uint8, signed bool) uint64 {
 	if f <= -9223372036854775808.0 {
 		return u64SignBit
 	}
-	WrapIntBits(uint64(int64(f)), width, true)
+	WrapIntBits(bits.Unsigned64(int64(f)), width, true)
 }
 
 // ConvertVal converts value v to targetType matching Ergo and Go conversion semantics.
@@ -1255,7 +1256,7 @@ law SliceAppendLeavesOriginalUntouched(xs []int) {
 	let sliceT = InternSlice(&tp, TypeInt)
 	let mut elems = []Val{}
 	for x in xs {
-		elems = elems.Append(MakeIntVal(tp, TypeInt, uint64(x)))
+		elems = elems.Append(MakeIntVal(tp, TypeInt, bits.Unsigned64(int64(x))))
 	}
 	let a = MakeSliceVal(&arena, sliceT, elems, uint32(elems.Len()))
 	RetainVal(&arena, a)
