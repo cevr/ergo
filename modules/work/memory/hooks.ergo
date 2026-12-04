@@ -196,11 +196,11 @@ law HooksRunInOrder(n []int) {
 	}
 	let w = try worldWith(true, Map[string, string]{}, hookConfig(counts), "")
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let _ = w.tool.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 		return false
 	}
 	let mut ran = []HookRun{}
@@ -216,21 +216,21 @@ law HooksRunInOrder(n []int) {
 law NoHookUnderTheLock(stack bool, failing bool) {
 	let w = try worldWith(true, Map[string, string]{}, hookConfig([]int{1, 2, 1, 1}), if failing { "c1" } else { "" })
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	if stack {
 		let _ = w.tool.New("b", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{Value: "a"}, Token: option.None}) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 		let _ = w.tool.Rm("b", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			return false
 		}
 	}
 	let _ = w.tool.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 		return false
 	}
 	w.hooks.Runs().Len() > 0 && slices.IndexFunc(w.hooks.Runs(), func(r HookRun) bool { r.Held != 0 }) < 0 && w.lock.Holds() == 0
@@ -248,7 +248,7 @@ law UnallowedConfigRunsNothing(n int) {
 		return false
 	}
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let want = work.ParseConfig(changed) catch {
@@ -270,19 +270,19 @@ law UnallowedConfigRunsNothing(n int) {
 	case work.Untrusted:
 		installRefused = true
 		work.NoDeps
-	case _:
+	case work.Unkept, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.DepsFailed, work.NotHere:
 		work.NoDeps
 	}
 	if !refused || !installRefused || w.hooks.Runs().Len() != 0 || w.runner.Ran().Len() != 0 {
 		return false
 	}
 	let _ = w.tool.Trust() catch {
-	case _:
+	case work.Unkept, fs.NotFound, fs.Denied, fs.Failed, work.BadConfig, work.NoBase:
 		return false
 	}
 	w.runner.install.Set(want.Install)
 	let _ = w.tool.Deps(work.DepsOptions{Name: option.Some[string]{Value: "a"}}) catch {
-	case _:
+	case work.Unkept, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Untrusted, work.DepsFailed, work.NotHere:
 		return false
 	}
 	w.runner.Ran().Len() == 1
@@ -301,7 +301,7 @@ law FailedPostcreateLeavesActive(before int) {
 	list = list.Append("\"after\"")
 	let w = try worldWith(true, Map[string, string]{}, "[hooks]\npostcreate = [\(strings.Join(list, ", "))]\n", "bad")
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let failed = match made.Hooks {
@@ -323,7 +323,7 @@ law FailedPostcreateLeavesActive(before int) {
 law InstallOnlyWhenTheLockDiffers(locks []string) {
 	let w = try worldWith(true, Map[string, string]{}, "[deps]\nlock = \"bun.lock\"\ninstall = \"bun install\"\n", "")
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	// The workspace starts with no lock file: an empty one differs.
@@ -339,7 +339,7 @@ law InstallOnlyWhenTheLockDiffers(locks []string) {
 			last = option.Some[string]{Value: text}
 		}
 		let _ = w.tool.Deps(work.DepsOptions{Name: option.Some[string]{Value: "a"}}) catch {
-		case _:
+		case work.Unkept, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Untrusted, work.DepsFailed, work.NotHere:
 			return false
 		}
 	}
