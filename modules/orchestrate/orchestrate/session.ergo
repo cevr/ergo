@@ -337,7 +337,7 @@ func earliest(have option.Option[string], got option.Option[string]) option.Opti
 }
 
 func startUnix(at string) int64 {
-	let t = time.Parse(time.RFC3339, at) catch { case _: return 0 }
+	let t = time.Parse(time.RFC3339, at) catch { case time.ParseError: return 0 }
 	time.UnixSeconds(t)
 }
 
@@ -405,7 +405,7 @@ func decideReportSession(state State, c ReportSession, at string) []Event fails 
 	}
 	match c.Started {
 	case option.Some[string] as st:
-		let _ = time.Parse(time.RFC3339, st.Value) catch { case _: return InvalidInput{Field: "started", Why: "must be an RFC 3339 time"} }
+		let _ = time.Parse(time.RFC3339, st.Value) catch { case time.ParseError: return InvalidInput{Field: "started", Why: "must be an RFC 3339 time"} }
 	case option.None:
 	}
 	match c.Round {
