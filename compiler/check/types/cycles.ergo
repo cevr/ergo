@@ -7,6 +7,7 @@
 // weight-1 edge instantiates D with ever larger types: it is reported once,
 // at its first weight-1 edge.
 
+import slices
 import strings
 import compiler/check/store
 import compiler/syntax
@@ -16,11 +17,19 @@ import option
 // Cycle is one reported instantiation cycle: the file and offset of the
 // growing instantiation, the instantiated type's name and its argument's
 // text.
-type Cycle { File int, Offset int, Inst string, Arg string }
+type Cycle { File int, Offset int, Length int, Inst string, Arg string }
+
+// BodyInst is an instantiation a function body makes, written or
+// inferred (the typer's instances; mono.go recordInstantiation): the call
+// at Offset, Length bytes long, in the function declared at Decl in
+// File, of the generic function declared at CalleeDecl in CalleeFile,
+// named Callee, with the type arguments Args, written over the caller's
+// type parameters.
+type BodyInst { File int, Decl dense.ID[syntax.Node], Offset int, Length int, CalleeFile int, CalleeDecl dense.ID[syntax.Node], Callee string, Args []dense.ID[store.TKey] }
 
 // monoEdge is an edge of the parameter graph: vertices are parameter
 // places (gen.base + i for a type's, after every type's for a function's).
-type monoEdge { from int, to int, weight int, file int, at int, inst string, arg string }
+type monoEdge { from int, to int, weight int, file int, at int, len int, inst string, arg string }
 
 // byFrom[v] is the indices in edges of v's edges, in edges' order.
 type mono { edges []monoEdge, byFrom [][]int, steps int }
@@ -116,7 +125,7 @@ func record(c mut cyc, o owner, f int, env Env, head dense.ID[syntax.Node], indi
 			}
 			// A diagnostic names the package's own types bare.
 			let arg = Text(c.s, Names{Params: o.names, Foreign: c.foreign, Pkg: "", Deps: c.deps}, t)
-			addEdge(&c.m, monoEdge{from: v, to: c.gens[g].base + i, weight: if t == q { 0 } else { 1 }, file: f, at: syntax.NodePos(p, at), inst: nameText(p, head), arg: arg})
+			addEdge(&c.m, monoEdge{from: v, to: c.gens[g].base + i, weight: if t == q { 0 } else { 1 }, file: f, at: syntax.NodePos(p, at), len: syntax.NodeEnd(p, at) - syntax.NodePos(p, at), inst: nameText(p, head), arg: arg})
 		}
 	}
 }
@@ -437,8 +446,8 @@ func link(c mut cyc, o owner, f int, env Env, fd syntax.FuncDecl) {
 				continue
 			}
 			let at = syntax.NodePos(p, a)
-			linkEdge(&c.m, monoEdge{from: o.verts[j], to: q, weight: 0, file: f, at: at, inst: nameText(p, head), arg: n})
-			linkEdge(&c.m, monoEdge{from: q, to: o.verts[j], weight: 0, file: f, at: at, inst: nameText(p, head), arg: n})
+			linkEdge(&c.m, monoEdge{from: o.verts[j], to: q, weight: 0, file: f, at: at, len: syntax.NodeEnd(p, a) - at, inst: nameText(p, head), arg: n})
+			linkEdge(&c.m, monoEdge{from: q, to: o.verts[j], weight: 0, file: f, at: at, len: syntax.NodeEnd(p, a) - at, inst: nameText(p, head), arg: n})
 		}
 	}
 }
@@ -463,6 +472,11 @@ func typedOf(kinds []int) []bool {
 // growing instantiations were recorded: the type declarations' bodies in
 // collect order, then each function's receiver link and signature.
 func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds, ext []Ext, foreign []Foreign, deps []Iface) []Cycle {
+	CyclesWith(s, files, kinds, funcs, ext, foreign, deps, []BodyInst{})
+}
+
+// CyclesWith is Cycles with the instantiations the function bodies make.
+func CyclesWith(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds, ext []Ext, foreign []Foreign, deps []Iface, bodies []BodyInst) []Cycle {
 	let mut ownMap = false
 	match store.Lookup(s, "Map") {
 	case option.Some[dense.ID[store.Decl]] as d:
@@ -486,6 +500,8 @@ func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds
 			cwalk(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
 		}
 	}
+	let mut owners = []owner{}
+	let mut ownerAt = []FuncKinds{}
 	for fk in funcs {
 		if fk.Params.Len() == 0 || fk.Name == "main" {
 			continue
@@ -496,6 +512,8 @@ func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds
 		}
 		next = next + fk.Params.Len()
 		let o = owner{names: fk.Params, verts: verts, typed: typedOf(fk.Kinds), kinds: fk.Kinds}
+		owners = owners.Append(o)
+		ownerAt = ownerAt.Append(fk)
 		match syntax.ViewOf(files[fk.File].Tree, fk.Decl) {
 		case syntax.FuncDecl as fd:
 			let env = NewEnv(s, files, files[fk.File], o.names, kinds, ext, foreign, deps)
@@ -504,7 +522,101 @@ func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds
 		case _:
 		}
 	}
+	// The bodies' instantiations, after every signature's (mono.go: the
+	// bodies are checked after the declarations).
+	for b in bodies {
+		let from = ownerOf(ownerAt, b.File, b.Decl)
+		let to = ownerOf(ownerAt, b.CalleeFile, b.CalleeDecl)
+		if from < 0 || to < 0 {
+			continue
+		}
+		let o = owners[from]
+		for i, a in b.Args {
+			if i >= owners[to].verts.Len() || !owners[to].typed[i] {
+				continue
+			}
+			for j, v in o.verts {
+				if !o.typed[j] {
+					continue
+				}
+				let q = store.TParam(&c.s, j)
+				if !occursIn(&c.s, a, q) {
+					continue
+				}
+				let arg = Text(c.s, Names{Params: o.names, Foreign: c.foreign, Pkg: "", Deps: c.deps}, a)
+				addEdge(&c.m, monoEdge{from: v, to: owners[to].verts[i], weight: if a == q { 0 } else { 1 }, file: b.File, at: b.Offset, len: b.Length, inst: b.Callee, arg: arg})
+			}
+		}
+	}
 	report(c.m, next)
+}
+
+// AliasLoop is an alias reached again while its own target resolves
+// (decl.go aliasOf): At, in File, is the name that closes the loop, and
+// Name the alias it names.
+type AliasLoop { File int, At dense.ID[syntax.Node], Name string }
+
+// AliasLoops is the package's loops of aliases each naming the next by
+// its bare name (type A = B, type B = A), one per loop, at the name that
+// closes it when the aliases resolve in declaration order.
+func AliasLoops(s store.Store, files []syntax.Parsed) []AliasLoop {
+	let mut out = []AliasLoop{}
+	let mut done = []bool{}
+	for _ in 0..store.NumDecls(s) {
+		done = done.Append(false)
+	}
+	for i in 0..store.NumDecls(s) {
+		let mut chain = []int{}
+		let mut cur = i
+		for cur >= 0 && !done[cur] {
+			done[cur] = true
+			chain = chain.Append(cur)
+			let next = aliasNext(s, files, cur)
+			if next < 0 || next >= done.Len() {
+				break
+			}
+			if slices.Contains(chain, next) {
+				match aliasTarget(s, store.DeclAt(s, cur), files) {
+				case option.Some{a}:
+					out = out.Append(AliasLoop{File: int(store.DeclOf(s, store.DeclAt(s, cur)).File), At: a.x, Name: NameText(a.p, a.x)})
+				case option.None:
+				}
+				break
+			}
+			cur = next
+		}
+	}
+	out
+}
+
+// aliasNext is the declaration the alias declared at d names by its bare
+// name, or -1.
+func aliasNext(s store.Store, files []syntax.Parsed, d int) int {
+	match aliasTarget(s, store.DeclAt(s, d), files) {
+	case option.Some{a}:
+		if syntax.KindOf(a.p.Tree, a.x) != syntax.KIdent {
+			return -1
+		}
+		match store.Lookup(s, NameText(a.p, a.x)) {
+		case option.Some{n}:
+			dense.Index(n)
+		case option.None:
+			-1
+		}
+	case option.None:
+		-1
+	}
+}
+
+// ownerOf is the index in fks of the function declared at decl in file,
+// or -1.
+func ownerOf(fks []FuncKinds, file int, decl dense.ID[syntax.Node]) int {
+	for i, fk in fks {
+		if fk.File == file && fk.Decl == decl {
+			return i
+		}
+	}
+	-1
 }
 
 // tarjan is the state of Tarjan's strongly connected components.
@@ -570,7 +682,7 @@ func report(m mono, n int) []Cycle {
 			continue
 		}
 		done = done.Append(t.comp[e.from])
-		out = out.Append(Cycle{File: e.file, Offset: e.at, Inst: e.inst, Arg: e.arg})
+		out = out.Append(Cycle{File: e.file, Offset: e.at, Length: e.len, Inst: e.inst, Arg: e.arg})
 	}
 	out
 }

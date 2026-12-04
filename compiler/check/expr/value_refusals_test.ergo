@@ -46,6 +46,16 @@ test MapLiteralKeysAreDistinct {
 	assert typerDiags("func F() Map[int, int] { return Map[int, int]{1: 1, 2: 2} }\n") == ""
 }
 
+// An instantiation cycle that grows is S108, in a type's body and in a
+// function's (mono.go); so is an alias that names itself (decl.go aliasOf).
+test GrowingInstantiationsAndAliasLoopsAreRefused {
+	assert typerDiags("type E[T] []E[[]T]\n") == "12 S108 instantiation cycle: E is instantiated with []T, which grows on every round, so its instances never end (types.md, Generics 6; Go rejects it too)"
+	assert typerDiags("func f[T](x T) { f([]T{x}) }\n") == "17 S108 instantiation cycle: f is instantiated with []T, which grows on every round, so its instances never end (types.md, Generics 6; Go rejects it too)"
+	assert typerDiags("type E[T] []E[T]\nfunc f[T](x T) { if false { f(x) } }\n") == ""
+	assert typerDiags("type A = A\n") == "9 S108 the alias A names itself (types.md, Unions 7)"
+	assert typerDiags("type A = B\ntype B = C\ntype C = int\n") == ""
+}
+
 // Only the host calls main, so it is never a value (expr.go ident).
 test MainIsNoValue {
 	assert typerDiags("func main() {}\nfunc F() func() { return main }\n") == "40 S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)"

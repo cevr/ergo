@@ -770,9 +770,6 @@
 #   type Uq0 = Uq0
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 12: p.ergo 1:12+3: S108 the alias Uq0 names itself (types.md, Unions 7)
-2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 1:12+3: S108 the alias Uq8 names itself (types.md, Unions 7)
-2026-11-30 silent miss: S108 missing in neg declarations seed 47: p.ergo 1:12+3: S108 the alias Uq4 names itself (types.md, Unions 7)
 
 # == S108 decl.go:2499 "generic type %s needs type arguments": 3 sites; smallest program, neg expressions seed 18:
 #   type Fq1[T] func(T) T
@@ -2740,7 +2737,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg cycles seed 2: p.ergo 3:25+26: S108 instantiation cycle: gq8 is instantiated with Bq8ox[T], which grows on every round, so its instances never end (types.md, Generics 6; Go rejects it too)
 
 # == S108 operators.go:149 "cannot take the address of this expression; a borrow &x names a variable, field or element": 1 sites; smallest program, neg operators seed 1:
 #   func fq7() int {
