@@ -2,6 +2,7 @@
 // alone (no clock, no unseeded randomness, no map order), so a checked-in
 // weights file is the output of its generator and a diff of either reads.
 
+import bits
 import strings
 
 // trits is the text of a row of n trits, all 0.
@@ -129,7 +130,7 @@ func randomRow(state mut uint64, n int, every int) string {
 // line offset. Its findings mean nothing; it is a conformance vector.
 func Seeded(seed int, d int, f int, k int, h int) string {
 	let n = f + Planes
-	let mut state = uint64(seed)
+	let mut state = bits.Unsigned64(int64(seed))
 	let mut b = strings.NewBuilder()
 	b.WriteString("# seeded network, seed \(seed), D=\(d) F=\(f) K=\(k) H=\(h) (gen.ergo, Seeded)\n")
 	b.WriteString("tn1 2 \(d) \(f) \(k) \(h)\nembed\n")
