@@ -1,0 +1,73 @@
+// Program forge is the multi-package port of examples/forge: the machine
+// takes ore through the assayer contract that ore keeps, and the run
+// folds into one checksum.
+import prog/forge
+import prog/ore
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+// script is the fixed signal at step i.
+func script(i int, argc int) forge.Signal {
+	match i % 4 {
+	case 0:
+		forge.Ore{At: i, Worth: 25}
+	case 1:
+		forge.Select{At: i, Slot: "A1"}
+	case 2:
+		forge.Ore{At: i, Worth: 100 + argc}
+	case _:
+		forge.Tick{i + 30}
+	}
+}
+
+// score is one figure for a state, so a wrong state changes the answer.
+func score(s forge.State) int {
+	match s {
+	case forge.Idle as i:
+		1 + i.Slots.Len()
+	case forge.Heating as h:
+		3 + h.Credit%97 + h.Slots.Len()
+	case forge.Forging as f:
+		5 + f.Slot.Len() + f.Slots.Len()
+	}
+}
+
+// drive runs the signals through the machine.
+func drive(argc int, sigs []forge.Signal) int needs forge.Assayer {
+	let rack = []forge.Slot{forge.Slot{Name: "A1", Item: "sword", Cost: 125, Count: 2}, forge.Slot{Name: "B2", Item: "arrows", Cost: 75, Count: 0}}
+	let mut st = forge.Start(rack)
+	let mut h = argc + 2
+	for sig in sigs {
+		let evs = forge.Decide(st, sig) catch { case forge.Refusal: []forge.Event{} }
+		h = fold(h, evs.Len()*3)
+		for e in evs {
+			st = forge.Evolve(st, forge.AtOf(sig), e)
+			match e {
+			case forge.Forged as d:
+				h = fold(h, d.Leftover+d.Cost%11)
+			case forge.Accepted as a:
+				h = fold(h, a.Worth/5)
+			case forge.Returned as r:
+				h = fold(h, r.Worth)
+			case forge.CameBack:
+				h = fold(h, 7)
+			}
+		}
+		h = fold(h, score(st))
+	}
+	h = fold(h, forge.Assayer.Value("iron") catch { case forge.Slag as s: 50 + s.Name.Len() })
+	fold(h, forge.Assayer.Value("mud") catch { case forge.Slag as s: 60 + s.Name.Len() })
+}
+
+func Main(argc int) int {
+	let a forge.Assayer = ore.Standard()
+	let mut sigs = []forge.Signal{}
+	for i in 0..12 {
+		sigs = sigs.Append(script(i, argc))
+	}
+	with context { forge.Assayer: a } { drive(argc, sigs) }
+}

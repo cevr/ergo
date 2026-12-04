@@ -1,0 +1,60 @@
+// Package settings is a write-through cache of text settings: each value
+// lives in a Backing as one line per key, the value quoted by
+// strconv.Quote, and the Cache keeps the decoded values it read back.
+
+import option
+import strconv
+
+// Backing is where the settings persist: a line per key.
+type Backing {
+	Write(key string, line string),
+	Read(key string) option.Option[string],
+}
+
+// Encode is value's line: value quoted.
+func Encode(value string) string { strconv.Quote(value) }
+
+// Decode is the value of line, a line Encode wrote.
+func Decode(line string) string fails strconv.Malformed { try strconv.Unquote(line) }
+
+// Cache is the decoded values of the settings, by key.
+type Cache { values Map[string, string] }
+
+// NewCache is an empty Cache.
+func NewCache() Cache { Cache{Map[string, string]{}} }
+
+// Put writes line under key through the Backing.
+func Put(key string, line string) needs Backing { Backing.Write(key, line) }
+
+// Set writes value under key through to the Backing, then keeps the value
+// the Backing's line decodes to.
+func Set(c Cache, key string, value string) Cache fails strconv.Malformed needs Backing {
+	let line = Encode(value)
+	Backing.Write(key, line)
+	let kept = try Decode(line)
+	let mut values = c.values
+	values[key] = kept
+	Cache{values}
+}
+
+// Get is the value of key, from the cache alone.
+func Get(c Cache, key string) option.Option[string] { c.values.Get(key) }
+
+// Load is the value of key, read from the Backing into the cache when the
+// cache holds none.
+func Load(c Cache, key string) (Cache, option.Option[string]) fails strconv.Malformed needs Backing {
+	match Get(c, key) {
+	case option.Some as v:
+		return (c, option.Some{v.Value})
+	case option.None:
+	}
+	match Backing.Read(key) {
+	case option.Some as line:
+		let value = try Decode(line.Value)
+		let mut values = c.values
+		values[key] = value
+		(Cache{values}, option.Some{value})
+	case option.None:
+		(c, option.None)
+	}
+}

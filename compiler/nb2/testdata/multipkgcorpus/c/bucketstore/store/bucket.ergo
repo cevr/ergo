@@ -1,0 +1,93 @@
+// Package store is a bucket store: buckets of counters and labels, in a
+// Map. It is pure; every operation returns the store it changed.
+
+import option
+
+// Bucket is a bucket's counters and labels.
+type Bucket { counts Map[string, int], labels Map[string, int] }
+
+// Store is the buckets by name.
+type Store { buckets Map[string, Bucket] }
+
+// Cell is a value with a note: a generic record that crosses packages.
+type Cell[A] { Value A, Note string }
+
+// Wrap is v with note.
+func Wrap[A](v A, note string) Cell[A] { Cell{Value: v, Note: note} }
+
+// Unwrap is the value of c.
+func Unwrap[A](c Cell[A]) A { c.Value }
+
+// New is an empty store.
+func New() Store { Store{Map[string, Bucket]{}} }
+
+// Fresh is a bucket with no counters yet, labelled as new.
+func Fresh() Bucket {
+	Bucket{counts: Map[string, int]{}, labels: Map[string, int]{"state": 1}}
+}
+
+// Put is s with b under name.
+func Put(s Store, name string, b Bucket) Store {
+	let mut m = s.buckets
+	m[name] = b
+	Store{m}
+}
+
+// Find is the bucket name, or a fresh bucket.
+func Find(s Store, name string) Bucket {
+	match s.buckets.Get(name) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		Fresh()
+	}
+}
+
+// Bump is s with one more on counter c of bucket name, and the new count.
+func Bump(s Store, name string, c string) (Store, int) {
+	let mut k = Find(s, name)
+	let n = match k.counts.Get(c) {
+	case option.Some as x:
+		x.Value + 1
+	case option.None:
+		1
+	}
+	k.counts[c] = n
+	k.labels["state"] = 2 + n%3
+	(Put(s, name, k), n)
+}
+
+// PutLabel is s with label label of bucket name set to value.
+func PutLabel(s Store, name string, label string, value int) Store {
+	let mut k = Find(s, name)
+	k.labels[label] = value
+	Put(s, name, k)
+}
+
+// Count is counter c of bucket name, 0 when it was never bumped.
+func Count(s Store, name string, c string) int {
+	let k = Find(s, name)
+	match k.counts.Get(c) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		0
+	}
+}
+
+// Label is label of bucket name, 0 when it was never set.
+func Label(s Store, name string, label string) int {
+	let k = Find(s, name)
+	match k.labels.Get(label) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+// Labels is the number of labels on bucket name.
+func Labels(s Store, name string) int { Find(s, name).labels.Len() }
+
+// Buckets is the number of buckets.
+func Buckets(s Store) int { s.buckets.Len() }

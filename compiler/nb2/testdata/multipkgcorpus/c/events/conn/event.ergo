@@ -1,0 +1,57 @@
+// Package conn is a connection log's events and a generated log of them:
+// the same n yields the same events. It is pure.
+
+import strings
+
+// Event is one thing that happened to a connection.
+type Event = Opened | Sent | Closed | Failed
+
+// Opened: connection ID opened at time At.
+type Opened { ID int, At int }
+
+// Sent: connection ID sent Bytes bytes.
+type Sent { ID int, Bytes int }
+
+// Closed: connection ID closed.
+type Closed { ID int }
+
+// Failed: connection ID ended with an error.
+type Failed { ID int, Reason string }
+
+// BadName is a connection name that is not "conn-<n>".
+type BadName { Name string }
+
+// Nth is the i-th event of a generated log: connections open, send twice
+// and close, and every tenth one fails.
+func Nth(i int) Event {
+	let id = i / 4
+	match i % 4 {
+	case 0:
+		Opened{ID: id, At: i}
+	case 1 | 2:
+		Sent{ID: id, Bytes: (i * 7919) % 65536}
+	case _:
+		if id%10 == 0 {
+			Failed{ID: id, Reason: "reset by peer"}
+		} else {
+			Closed{id}
+		}
+	}
+}
+
+// Log is the first n events of a generated log.
+func Log(n int) []Event {
+	let mut out = []Event{}
+	for i in 0..n {
+		out = out.Append(Nth(i))
+	}
+	out
+}
+
+// Parse is the number in a connection name, or BadName.
+func Parse(name string) int fails BadName {
+	if !strings.HasPrefix(name, "conn-") || name.Len() <= 5 {
+		return BadName{name}
+	}
+	name.Len() - 5
+}

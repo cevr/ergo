@@ -1,0 +1,6 @@
+backups	agree	Command, Event and State records cross to the keeper saga and the root; a mut Ledger is lent across; the Rejection union is caught by member type.
+bucketstore	agree	Bucket and Store records plus a generic Cell[Report] cross to batch and back; Maps travel inside records.
+events	agree	Event variants are matched exhaustively in tally; []conn.Event and a predicate closure cross the line; BadName is caught across.
+forge	refused	Slot, State and Event variants cross between the machine, the ore contract implementation and the root; Refusal is caught by its union alias.
+inbox	agree	Msg and Inbox records and Filed variants cross; the Inbox is lent as a mut parameter; option and digest's NoName cross.
+wtcache	refused	The settings.Backing contract is implemented by memory.Lines and provided in context; Cache, option and strconv.Malformed cross.

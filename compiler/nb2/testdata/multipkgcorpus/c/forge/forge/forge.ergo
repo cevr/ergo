@@ -1,0 +1,142 @@
+// Package forge is the forge of a small crafting game: it takes ore,
+// forges an item from a slot and returns the leftover. It is pure; the
+// assayer is a contract that the ore package keeps.
+type Slag { Name string }
+let Grades = []int{5, 10, 25, 100}
+
+// Assayer tells the value of an ore by its name, or refuses it.
+type Assayer {
+	Value(ore string) int fails Slag,
+}
+
+// IsGrade reports whether worth is a value the machine takes.
+func IsGrade(worth int) bool {
+	for g in Grades {
+		if g == worth {
+			return true
+		}
+	}
+	false
+}
+
+type Slot { Name string, Item string, Cost int, Count int }
+type Signal = Ore{At int, Worth int} | Select{At int, Slot string} | Tick{At int}
+type NotEnough { Slot string, Cost int, Credit int }
+type NoStock { Slot string }
+type NoSuchSlot { Slot string }
+type Busy {}
+type BadOre { Worth int }
+type Refusal = NotEnough | NoStock | NoSuchSlot | Busy | BadOre
+type Event = Accepted{Worth int} | Forged{Slot string, Item string, Cost int, Leftover int} | Returned{Worth int} | CameBack{}
+type State = Idle{Slots []Slot} | Heating{Slots []Slot, Credit int, Until int} | Forging{Slots []Slot, Slot string, Until int}
+
+// Wait is how long the machine keeps a credit, Drop how long a forged
+// item takes to fall into the tray.
+let Wait = 30
+let Drop = 2
+
+// Start is a machine switched on with slots.
+func Start(slots []Slot) State { Idle{slots} }
+
+// Parts is the slots and the credit of s; only Heating holds a credit.
+func Parts(s State) ([]Slot, int) {
+	match s {
+	case Idle as i:
+		(i.Slots, 0)
+	case Heating as h:
+		(h.Slots, h.Credit)
+	case Forging as f:
+		(f.Slots, 0)
+	}
+}
+
+// find is the slot named name in slots.
+func find(slots []Slot, name string) Slot fails NoSuchSlot {
+	for s in slots {
+		if s.Name == name {
+			return s
+		}
+	}
+	NoSuchSlot{name}
+}
+
+// take is slots with one fewer in the slot named name.
+func take(slots []Slot, name string) []Slot {
+	let mut out = []Slot{}
+	for s in slots {
+		out = out.Append(if s.Name == name { Slot{..s, Count: s.Count - 1} } else { s })
+	}
+	out
+}
+
+// craft is the events of a key for name with credit: the guards are the
+// slot, its stock and its cost, in that order.
+func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoStock | NotEnough {
+	let s = try find(slots, name)
+	if s.Count <= 0 {
+		return NoStock{name}
+	}
+	if credit < s.Cost {
+		return NotEnough{Slot: name, Cost: s.Cost, Credit: credit}
+	}
+	[]Event{Forged{Slot: name, Item: s.Item, Cost: s.Cost, Leftover: credit - s.Cost}}
+}
+
+// Decide is the events of sig in s; a refused signal is a failure and a
+// signal that changes nothing has no events.
+func Decide(s State, sig Signal) []Event fails Refusal {
+	let slots, credit = Parts(s)
+	match (s, sig) {
+	case (Forging as v, Tick as t):
+		if t.At >= v.Until {
+			[]Event{CameBack}
+		} else {
+			[]Event{}
+		}
+	case (Forging, _):
+		Busy
+	case (_, Ore as o):
+		if !IsGrade(o.Worth) {
+			BadOre{o.Worth}
+		} else {
+			[]Event{Accepted{o.Worth}}
+		}
+	case (_, Select as k):
+		try craft(slots, k.Slot, credit)
+	case (Heating as h, Tick as t):
+		if t.At >= h.Until {
+			[]Event{Returned{h.Credit}}
+		} else {
+			[]Event{}
+		}
+	case (Idle, Tick):
+		[]Event{}
+	}
+}
+
+// AtOf is the time of sig.
+func AtOf(sig Signal) int {
+	match sig {
+	case Ore as o:
+		o.At
+	case Select as k:
+		k.At
+	case Tick as t:
+		t.At
+	}
+}
+
+// Evolve is s after e at the time at.
+func Evolve(s State, at int, e Event) State {
+	let slots, credit = Parts(s)
+	match e {
+	case Accepted as a:
+		Heating{Slots: slots, Credit: credit + a.Worth, Until: at + Wait}
+	case Forged as d:
+		Forging{Slots: take(slots, d.Slot), Slot: d.Slot, Until: at + Drop}
+	case Returned:
+		Idle{slots}
+	case CameBack:
+		Idle{slots}
+	}
+}

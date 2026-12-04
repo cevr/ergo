@@ -1,0 +1,54 @@
+// Package tally adds a log of another package's events up: a count of
+// each kind, the bytes sent, and the connections still open. It is pure.
+
+import prog/conn
+
+// Tally is what a log of events adds up to.
+type Tally { Opened int, Sent int, Bytes int, Closed int, Failed int }
+
+// Empty is the tally of no events.
+let Empty = Tally{Opened: 0, Sent: 0, Bytes: 0, Closed: 0, Failed: 0}
+
+// Add is t with e counted; the match is exhaustive over the other
+// package's events.
+func Add(t Tally, e conn.Event) Tally {
+	match e {
+	case conn.Opened:
+		Tally{..t, Opened: t.Opened + 1}
+	case conn.Sent as s:
+		Tally{..t, Sent: t.Sent + 1, Bytes: t.Bytes + s.Bytes}
+	case conn.Closed:
+		Tally{..t, Closed: t.Closed + 1}
+	case conn.Failed:
+		Tally{..t, Failed: t.Failed + 1}
+	}
+}
+
+// Open is how many connections opened and did not end.
+func Open(t Tally) int { t.Opened - t.Closed - t.Failed }
+
+// Report is the tally's text, one line per figure.
+func Report(t Tally) string {
+	"opened \(t.Opened)\nsent \(t.Sent) (\(t.Bytes) bytes)\nclosed \(t.Closed)\nfailed \(t.Failed)\nopen \(t.Open())\n"
+}
+
+// Of is the tally of es.
+func Of(es []conn.Event) Tally {
+	let mut t = Empty
+	for e in es {
+		t = Add(t, e)
+	}
+	t
+}
+
+// CountWhere is how many of es the predicate f accepts; the closure
+// crosses the package line.
+func CountWhere(es []conn.Event, f func(conn.Event) bool) int {
+	let mut n = 0
+	for e in es {
+		if f(e) {
+			n = n + 1
+		}
+	}
+	n
+}

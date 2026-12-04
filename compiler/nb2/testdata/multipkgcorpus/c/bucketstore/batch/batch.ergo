@@ -1,0 +1,34 @@
+// Package batch applies a run of bucket operations to a store and
+// reports what the run did. It is pure.
+
+import prog/store
+
+// Op is one bucket operation.
+type Op = Bump{Bucket string, Counter string} | Label{Bucket string, Name string, Value int} | Reset{Bucket string}
+
+// Report is what a run of operations did.
+type Report { Bumps int, Total int, Labels int }
+
+// Apply is the store after ops and their report.
+func Apply(s store.Store, ops []Op) (store.Store, Report) {
+	let mut now = s
+	let mut r = Report{Bumps: 0, Total: 0, Labels: 0}
+	for op in ops {
+		match op {
+		case Bump as b:
+			let next, n = store.Bump(now, b.Bucket, b.Counter)
+			now = next
+			r = Report{..r, Bumps: r.Bumps + 1, Total: r.Total + n}
+		case Label as l:
+			now = store.PutLabel(now, l.Bucket, l.Name, l.Value)
+			r = Report{..r, Labels: r.Labels + 1}
+		case Reset as z:
+			now = store.PutLabel(now, z.Bucket, "state", 0)
+		}
+	}
+	(now, r)
+}
+
+// Note is r with a note: a generic record instantiated across the
+// package line.
+func Note(r Report) store.Cell[Report] { store.Wrap(r, "run") }

@@ -1,0 +1,92 @@
+// Package backup is the backup aggregate: its commands, its events, its
+// rejections and its state. It is pure, so Evolve is total.
+type File { Path string, Count int, Size int64 }
+type Command = Plan{Backup string, Host string, Files []File} | Store{Backup string, Size int64} | Verify{Backup string} | Abort{Backup string, Reason string}
+type Event = Planned{Backup string, Host string} | FileAdded{Backup string, Path string, Count int, Size int64} | Stored{Backup string, Size int64} | Verified{Backup string} | Aborted{Backup string, Reason string, Freed int64}
+type UnknownBackup { Backup string }
+type AlreadyPlanned { Backup string }
+type InvalidFile { Backup string, Path string, Reason string }
+type WrongSize { Backup string, Due int64, Got int64 }
+type NotAllowed { Backup string, Action string }
+type Rejection = UnknownBackup | AlreadyPlanned | InvalidFile | WrongSize | NotAllowed
+type Summary { Host string, Total int64, Files int }
+type State = Absent{} | Open{S Summary} | Held{S Summary} | Sound{S Summary} | Void{S Summary, Reason string}
+
+// BackupOf is the backup a command is about.
+func BackupOf(c Command) string {
+	match c {
+	case Plan as p:
+		p.Backup
+	case Store as p:
+		p.Backup
+	case Verify as v:
+		v.Backup
+	case Abort as a:
+		a.Backup
+	}
+}
+
+// PlanEvents is Planned and one FileAdded per file of p, or the file that
+// makes p invalid.
+func PlanEvents(p Plan) []Event fails InvalidFile {
+	if p.Files.Len() == 0 {
+		return InvalidFile{Backup: p.Backup, Path: "", Reason: "empty"}
+	}
+	let mut events = []Event{Planned{Backup: p.Backup, Host: p.Host}}
+	for f in p.Files {
+		if f.Path == "" || f.Count < 1 || f.Count > 99 || f.Size <= 0 {
+			return InvalidFile{Backup: p.Backup, Path: f.Path, Reason: "bad file"}
+		}
+		events = events.Append(FileAdded{Backup: p.Backup, Path: f.Path, Count: f.Count, Size: f.Size})
+	}
+	events
+}
+
+// Decide is the events c records in s, or the rejection that refuses it.
+func Decide(s State, c Command) []Event fails Rejection {
+	match (s, c) {
+	case (Absent, Plan as p):
+		try PlanEvents(p)
+	case (_, Plan as p):
+		AlreadyPlanned{p.Backup}
+	case (Absent, _):
+		UnknownBackup{BackupOf(c)}
+	case (Open as o, Store as p):
+		if p.Size != o.S.Total {
+			return WrongSize{Backup: p.Backup, Due: o.S.Total, Got: p.Size}
+		}
+		[]Event{Stored{Backup: p.Backup, Size: p.Size}}
+	case (Open, Abort as x):
+		[]Event{Aborted{Backup: x.Backup, Reason: x.Reason, Freed: 0}}
+	case (Held, Verify as v):
+		[]Event{Verified{v.Backup}}
+	case (Held as h, Abort as x):
+		[]Event{Aborted{Backup: x.Backup, Reason: x.Reason, Freed: h.S.Total}}
+	case (_, Store as p):
+		NotAllowed{Backup: p.Backup, Action: "store"}
+	case (_, Verify as v):
+		NotAllowed{Backup: v.Backup, Action: "verify"}
+	case (_, Abort as x):
+		NotAllowed{Backup: x.Backup, Action: "abort"}
+	}
+}
+
+// Evolve is the state after e; Decide records no event it cannot follow.
+func Evolve(s State, e Event) State {
+	match (s, e) {
+	case (Absent, Planned as p):
+		Open{Summary{Host: p.Host, Total: 0, Files: 0}}
+	case (Open as o, FileAdded as f):
+		Open{Summary{..o.S, Total: o.S.Total + int64(f.Count)*f.Size, Files: o.S.Files + f.Count}}
+	case (Open as o, Stored):
+		Held{o.S}
+	case (Open as o, Aborted as x):
+		Void{S: o.S, Reason: x.Reason}
+	case (Held as h, Verified):
+		Sound{h.S}
+	case (Held as h, Aborted as x):
+		Void{S: h.S, Reason: x.Reason}
+	case (_, _):
+		s
+	}
+}

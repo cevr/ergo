@@ -1,0 +1,85 @@
+// Package threads files messages into threads: the messages of a thread
+// in the order they came, and the unread count of each. It is pure.
+
+import option
+
+// Msg is one message.
+type Msg { Thread string, From string, Body string }
+
+// Inbox is the threads and the unread count of each.
+type Inbox { threads Map[string, []Msg], unread Map[string, int] }
+
+// Filed is the outcome of filing a message: it opened a thread, joined
+// one, or was refused for an empty body.
+type Filed = Opened{Thread string} | Joined{Thread string, Count int} | EmptyBody{}
+
+// New is an empty inbox.
+func New() Inbox { Inbox{threads: Map[string, []Msg]{}, unread: Map[string, int]{}} }
+
+// File puts m at the end of its thread. The inbox is lent across the
+// package line as a mut parameter.
+func File(b mut Inbox, m Msg) Filed {
+	if m.Body.Len() == 0 {
+		return EmptyBody
+	}
+	let mut msgs = []Msg{}
+	match b.threads.Get(m.Thread) {
+	case option.Some as t:
+		msgs = t.Value
+	case option.None:
+	}
+	let opened = msgs.Len() == 0
+	msgs = msgs.Append(m)
+	let count = msgs.Len()
+	b.threads[m.Thread] = msgs
+	b.unread[m.Thread] = Unread(*b, m.Thread) + 1
+	if opened {
+		return Opened{m.Thread}
+	}
+	Joined{Thread: m.Thread, Count: count}
+}
+
+// Forward adds m to the end of thread to without touching the unread
+// counts, and returns the thread's new length.
+func Forward(b mut Inbox, to string, m Msg) int {
+	let mut msgs = []Msg{}
+	match b.threads.Get(to) {
+	case option.Some as t:
+		msgs = t.Value
+	case option.None:
+	}
+	msgs = msgs.Append(m)
+	b.threads[to] = msgs
+	msgs.Len()
+}
+
+// Thread is the messages of thread name, in the order they were filed.
+func Thread(b Inbox, name string) []Msg {
+	match b.threads.Get(name) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		[]Msg{}
+	}
+}
+
+// Unread is the unread count of thread name.
+func Unread(b Inbox, name string) int {
+	match b.unread.Get(name) {
+	case option.Some as n:
+		n.Value
+	case option.None:
+		0
+	}
+}
+
+// MarkRead returns the unread count of thread name and clears it, keeping
+// the messages.
+func MarkRead(b mut Inbox, name string) int {
+	let n = Unread(*b, name)
+	b.unread[name] = 0
+	n
+}
+
+// Threads is the number of threads.
+func Threads(b Inbox) int { b.threads.Len() }

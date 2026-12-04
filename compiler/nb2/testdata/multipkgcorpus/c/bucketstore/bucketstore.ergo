@@ -1,0 +1,45 @@
+// Program bucketstore is the multi-package port of examples/bucketstore:
+// the store's buckets are bumped by batch and folded here into one
+// checksum.
+
+import prog/batch
+import prog/store
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+// script is the fixed operation at step i.
+func script(i int, argc int) batch.Op {
+	match i % 5 {
+	case 0:
+		batch.Bump{Bucket: "a", Counter: "hits"}
+	case 1:
+		batch.Bump{Bucket: "b", Counter: "hits"}
+	case 2:
+		batch.Label{Bucket: "a", Name: "owner", Value: argc}
+	case 3:
+		batch.Bump{Bucket: "a", Counter: "hits"}
+	case _:
+		batch.Reset{"b"}
+	}
+}
+
+func Main(argc int) int {
+	let mut st = store.New()
+	let mut h = argc + 9
+	let mut i = 0
+	for i < 15 {
+		let next, r = batch.Apply(st, []batch.Op{script(i, argc)})
+		st = next
+		h = fold(h, r.Bumps*3+r.Total*5+r.Labels*7)
+		h = fold(h, store.Count(st, "a", "hits")+store.Count(st, "b", "hits")*2+store.Buckets(st)*11)
+		let cell = batch.Note(r)
+		h = fold(h, store.Unwrap(cell).Bumps*13+cell.Note.Len())
+		i = i + 1
+	}
+	h = fold(h, store.Label(st, "a", "state")+store.Label(st, "a", "owner")*3)
+	fold(h, store.Labels(st, "a")+store.Labels(st, "b")*5)
+}

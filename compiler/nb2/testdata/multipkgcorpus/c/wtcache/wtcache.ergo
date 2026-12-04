@@ -1,0 +1,76 @@
+// Program wtcache is the multi-package port of examples/wtcache: the
+// settings cache writes through the backing contract that memory keeps,
+// and the session folds into one checksum.
+
+import option
+import prog/memory
+import prog/settings
+import strconv
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+func Main(argc int) int {
+	let l = memory.NewLines()
+	let mut h = argc + 4
+	let c0 = settings.NewCache()
+	let c1 = with context { settings.Backing: l } {
+		settings.Set(c0, "alpha", "one") catch { case strconv.Malformed: c0 }
+	}
+	let c2 = with context { settings.Backing: l } {
+		settings.Set(c1, "beta", "two \(argc)") catch { case strconv.Malformed: c1 }
+	}
+	let rt = settings.Decode(settings.Encode("round \(argc)")) catch { case strconv.Malformed: "lost" }
+	h = fold(h, rt.Len())
+	match settings.Get(c2, "alpha") {
+	case option.Some as v:
+		h = fold(h, v.Value.Len())
+	case option.None:
+		h = fold(h, 3)
+	}
+	match settings.Get(c2, "beta") {
+	case option.Some as v:
+		h = fold(h, v.Value.Len()+1)
+	case option.None:
+		h = fold(h, 5)
+	}
+	let c3, loaded = with context { settings.Backing: l } {
+		settings.Load(c2, "alpha") catch { case strconv.Malformed: (c2, option.None) }
+	}
+	match loaded {
+	case option.Some as v:
+		h = fold(h, v.Value.Len()+7)
+	case option.None:
+		h = fold(h, 9)
+	}
+	with context { settings.Backing: l } { settings.Put("gamma", settings.Encode("three")) }
+	let c4, gamma = with context { settings.Backing: l } {
+		settings.Load(c3, "gamma") catch { case strconv.Malformed: (c3, option.None) }
+	}
+	match gamma {
+	case option.Some as v:
+		h = fold(h, v.Value.Len()+11)
+	case option.None:
+		h = fold(h, 13)
+	}
+	with context { settings.Backing: l } { settings.Put("bad", "not quoted") }
+	let c5, bad = with context { settings.Backing: l } {
+		settings.Load(c4, "bad") catch { case strconv.Malformed: (c4, option.None) }
+	}
+	match bad {
+	case option.Some:
+		h = fold(h, 19)
+	case option.None:
+		h = fold(h, 17)
+	}
+	let mut text = ""
+	match settings.Get(c5, "gamma") {
+	case option.Some as v:
+		text = v.Value
+	case option.None:
+	}
+	fold(h, text.Len()+settings.Encode(text).Len()+memory.Writes(l)*13)
+}

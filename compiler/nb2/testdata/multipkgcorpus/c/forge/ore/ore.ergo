@@ -1,0 +1,33 @@
+// Package ore is the assayer's table: an ore's value in units, or Slag
+// when the table does not take it. It keeps another package's contract.
+import prog/forge
+import option
+
+// Ores is a forge.Assayer over a table from an ore's name to its value.
+type Ores { values Map[string, int] } implements forge.Assayer
+
+// NewOres is the ores of values whose value is a grade.
+func NewOres(values Map[string, int]) Ores {
+	let mut taken = Map[string, int]{}
+	for name, worth in values {
+		if forge.IsGrade(worth) {
+			taken[name] = worth
+		}
+	}
+	Ores{taken}
+}
+
+// Standard is the ores of the standard table that the machine takes.
+func Standard() Ores {
+	NewOres(Map[string, int]{"tin": 5, "copper": 10, "iron": 25, "gold": 100, "mud": 7})
+}
+
+// Value is the value of ore, or Slag when the table has no such ore.
+func Value(c Ores, ore string) int fails forge.Slag {
+	match c.values.Get(ore) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		forge.Slag{ore}
+	}
+}

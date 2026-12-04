@@ -1,0 +1,46 @@
+// Package digest adds a fixed set of threads up: their counts, the
+// unread messages and the longest thread. It reads another package's
+// inbox and raises its own failure.
+
+import prog/threads
+
+// Summary is what the named threads hold together.
+type Summary { Threads int, Messages int, Unread int, Longest int }
+
+// Tone is how busy the threads are.
+type Tone = Quiet{} | Busy{Count int} | Crowded{Count int}
+
+// NoName is a request for the thread with no name.
+type NoName {}
+
+// Count is the messages of thread name, or NoName for the empty name.
+func Count(b threads.Inbox, name string) int fails NoName {
+	if name == "" {
+		return NoName
+	}
+	threads.Thread(b, name).Len()
+}
+
+// Summarize is the summary of the named threads.
+func Summarize(b threads.Inbox, names []string) Summary {
+	let mut s = Summary{Threads: 0, Messages: 0, Unread: 0, Longest: 0}
+	for name in names {
+		let n = Count(b, name) catch { case NoName: 0 }
+		if n > 0 {
+			let long = if n > s.Longest { n } else { s.Longest }
+			s = Summary{Threads: s.Threads + 1, Messages: s.Messages + n, Unread: s.Unread + threads.Unread(b, name), Longest: long}
+		}
+	}
+	s
+}
+
+// ToneOf is the tone of a count of messages.
+func ToneOf(n int) Tone {
+	if n == 0 {
+		return Quiet
+	}
+	if n < 5 {
+		return Busy{n}
+	}
+	Crowded{n}
+}

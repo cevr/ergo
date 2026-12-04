@@ -1,0 +1,53 @@
+// Program inbox is the multi-package port of examples/inbox: the threads
+// inbox is filed by the root and summarised by digest, and the whole
+// script folds into one checksum.
+
+import prog/digest
+import prog/threads
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+func Main(argc int) int {
+	let mut b = threads.New()
+	let mut h = argc + 3
+	let names = []string{"work", "home", "work", "junk", "home", "work"}
+	let mut i = 0
+	for i < names.Len() {
+		let m = threads.Msg{Thread: names[i], From: "a", Body: "m(i)_(argc)"}
+		match threads.File(&b, m) {
+		case threads.Opened as o:
+			h = fold(h, 1+o.Thread.Len())
+		case threads.Joined as j:
+			h = fold(h, 2+j.Count*3)
+		case threads.EmptyBody:
+			h = fold(h, 7)
+		}
+		i = i + 1
+	}
+	match threads.File(&b, threads.Msg{Thread: "x", From: "a", Body: ""}) {
+	case threads.EmptyBody:
+		h = fold(h, 11)
+	case threads.Opened | threads.Joined:
+		h = fold(h, 13)
+	}
+	h = fold(h, digest.Count(b, "work") catch { case digest.NoName: -1 })
+	h = fold(h, digest.Count(b, "") catch { case digest.NoName: -5 })
+	let s = digest.Summarize(b, []string{"work", "home", "junk"})
+	h = fold(h, s.Threads+s.Messages*3+s.Unread*5+s.Longest*7)
+	match digest.ToneOf(s.Messages) {
+	case digest.Quiet:
+		h = fold(h, 2)
+	case digest.Busy as busy:
+		h = fold(h, 4+busy.Count)
+	case digest.Crowded as c:
+		h = fold(h, 6+c.Count)
+	}
+	h = fold(h, threads.MarkRead(&b, "work")*3)
+	h = fold(h, threads.Unread(b, "work")+threads.Threads(b)*2)
+	h = fold(h, threads.Forward(&b, "work", threads.Msg{Thread: "work", From: "z", Body: "late"})*5)
+	fold(h, threads.Thread(b, "home").Len())
+}

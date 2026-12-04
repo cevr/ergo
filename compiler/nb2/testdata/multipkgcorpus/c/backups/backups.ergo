@@ -1,0 +1,89 @@
+// Program backups is the multi-package port of examples/backups: the
+// aggregate and the keeper saga cross into the root, which folds a fixed
+// command script into one checksum.
+import prog/backup
+import prog/keeper
+
+// attempt is the events of c in s and the code of the rejection, 0 when
+// c was recorded.
+func attempt(s backup.State, c backup.Command) ([]backup.Event, int) {
+	let evs = backup.Decide(s, c) catch {
+	case backup.UnknownBackup as r:
+		return ([]backup.Event{}, 1 + r.Backup.Len())
+	case backup.AlreadyPlanned as r:
+		return ([]backup.Event{}, 2 + r.Backup.Len())
+	case backup.InvalidFile as r:
+		return ([]backup.Event{}, 3 + r.Path.Len() + r.Reason.Len())
+	case backup.WrongSize as r:
+		return ([]backup.Event{}, 4 + int(r.Due%int64(13)) + int(r.Got%int64(7)))
+	case backup.NotAllowed as r:
+		return ([]backup.Event{}, 5 + r.Action.Len())
+	}
+	(evs, 0)
+}
+
+// score is one figure for a state, so a wrong state changes the answer.
+func score(s backup.State) int {
+	match s {
+	case backup.Absent:
+		1
+	case backup.Open as o:
+		2 + int(o.S.Total%int64(97)) + o.S.Files*3
+	case backup.Held as h:
+		4 + int(h.S.Total%int64(89)) + h.S.Files*5
+	case backup.Sound as d:
+		6 + int(d.S.Total%int64(83)) + d.S.Files*7
+	case backup.Void as v:
+		8 + int(v.S.Total%int64(79)) + v.Reason.Len()
+	}
+}
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+// script is the fixed command at step i.
+func script(i int, argc int) backup.Command {
+	match i % 6 {
+	case 0:
+		backup.Plan{Backup: "nightly", Host: "box", Files: []backup.File{backup.File{Path: "a.db", Count: 2, Size: 150}, backup.File{Path: "b.log", Count: 1, Size: 40}}}
+	case 1 | 4:
+		backup.Store{Backup: "nightly", Size: int64(340 + argc)}
+	case 2:
+		backup.Store{Backup: "nightly", Size: 300}
+	case 3:
+		backup.Verify{"nightly"}
+	case _:
+		backup.Abort{Backup: "nightly", Reason: "operator"}
+	}
+}
+
+func Main(argc int) int {
+	let mut state backup.State = backup.Absent
+	let mut h = argc + 7
+	let mut l = keeper.NewLedger()
+	for i in 0..12 {
+		let c = script(i, argc)
+		let evs, code = attempt(state, c)
+		h = fold(h, code*17+backup.BackupOf(c).Len())
+		for e in evs {
+			state = backup.Evolve(state, e)
+			match keeper.Consider(&l, keeper.Saw{e}) {
+			case keeper.Send as sent:
+				h = fold(h, backup.BackupOf(sent.C).Len()+11)
+			case keeper.Nothing:
+				h = fold(h, 13)
+			}
+		}
+		match keeper.Consider(&l, keeper.Tick{i}) {
+		case keeper.Send:
+			h = fold(h, 19)
+		case keeper.Nothing:
+			h = fold(h, 23)
+		}
+		h = fold(h, score(state))
+	}
+	fold(h, keeper.Progress(l))
+}

@@ -1,0 +1,60 @@
+// Package keeper is the saga over a backup's events and the clock's
+// ticks: it sends commands and never changes a backup itself.
+import prog/backup
+
+type Stage = AwaitingStore{Backup string, Due int} | AwaitingVerify{Backup string}
+type Signal = Saw{E backup.Event} | Tick{Now int}
+type Reaction = Send{C backup.Command} | Nothing{}
+type Ledger { Stage Stage, Seen int, Sent int }
+
+// NewLedger is a saga already waiting for the store of nightly.
+func NewLedger() Ledger { Ledger{Stage: AwaitingStore{Backup: "nightly", Due: 4}, Seen: 0, Sent: 0} }
+
+// Step is the saga's transition: a store sends Verify, a tick past the
+// deadline sends Abort, and every other signal changes nothing.
+func Step(st Stage, sig Signal) Reaction {
+	match (st, sig) {
+	case (AwaitingStore, Saw as seen):
+		match seen.E {
+		case backup.Stored as d:
+			Send{backup.Verify{d.Backup}}
+		case backup.Planned | backup.FileAdded | backup.Verified | backup.Aborted:
+			Nothing
+		}
+	case (AwaitingStore as w, Tick as t):
+		if t.Now < w.Due {
+			Nothing
+		} else {
+			Send{backup.Abort{Backup: w.Backup, Reason: "deadline"}}
+		}
+	case (AwaitingVerify, _):
+		Nothing
+	}
+}
+
+// Consider steps the ledger's saga and records the signal and any send.
+func Consider(l mut Ledger, sig Signal) Reaction {
+	l.Seen = l.Seen + 1
+	let r = Step(l.Stage, sig)
+	match r {
+	case Send:
+		l.Sent = l.Sent + 1
+	case Nothing:
+	}
+	match sig {
+	case Saw as seen:
+		match seen.E {
+		case backup.Stored:
+			l.Stage = AwaitingVerify{"nightly"}
+		case backup.Planned | backup.FileAdded | backup.Verified | backup.Aborted:
+		}
+	case Tick as t:
+		if t.Now >= 4 {
+			l.Stage = AwaitingVerify{"nightly"}
+		}
+	}
+	r
+}
+
+// Progress is how many signals the ledger took and commands it sent.
+func Progress(l Ledger) int { l.Seen*3 + l.Sent*5 }

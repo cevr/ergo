@@ -1,0 +1,56 @@
+// Program events is the multi-package port of examples/events: the
+// connection log is generated in conn, tallied in tally and folded here
+// into one checksum.
+
+import prog/conn
+import prog/tally
+import strings
+
+// fold mixes v into h so any changed step changes the answer.
+func fold(h int, v int) int {
+	let m = (h*31 + v) % 1000000007
+	if m < 0 { m + 1000000007 } else { m }
+}
+
+// lines folds the length of every line of text.
+func lines(h int, text string) int {
+	let mut acc = h
+	for line in strings.Split(text, "\n") {
+		acc = fold(acc, line.Len())
+	}
+	acc
+}
+
+func Main(argc int) int {
+	let es = conn.Log(4*argc + 20)
+	let t = tally.Of(es)
+	let mut h = argc + 5
+	h = fold(h, t.Opened+t.Sent*3+t.Bytes%1000+t.Closed*7+t.Failed*11+t.Open()*13)
+	h = lines(h, t.Report())
+	h = fold(h, tally.CountWhere(es, func(e conn.Event) bool {
+		match e {
+		case conn.Sent as s:
+			s.Bytes%2 == 0
+		case conn.Opened | conn.Closed | conn.Failed:
+			false
+		}
+	}))
+	h = fold(h, conn.Parse("conn-\(argc)") catch { case conn.BadName as b: b.Name.Len() })
+	h = fold(h, conn.Parse("nope") catch { case conn.BadName as b: 100 + b.Name.Len() })
+	h = fold(h, tally.Open(t)*5+tally.Empty.Closed)
+	let mut i = 0
+	for i < es.Len() {
+		match es[i] {
+		case conn.Failed as f:
+			h = fold(h, f.Reason.Len()+f.ID)
+		case conn.Sent as s:
+			h = fold(h, s.Bytes%97)
+		case conn.Opened as o:
+			h = fold(h, o.At%17)
+		case conn.Closed as c:
+			h = fold(h, c.ID%23)
+		}
+		i = i + 1
+	}
+	h
+}
