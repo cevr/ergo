@@ -55,7 +55,7 @@ func Check(root string, std string, targets []string) load.Program fails fromche
 // CheckFailed naming the error, and nothing is lowered from it; the same
 // program without the error checks and lowers.
 law CheckErrorsEndTheRoute(n int) {
-	let k = if n < 0 { 0 - n % 1000 } else { n % 1000 }
+	let k = if n < 0 { 0 - n%1000 } else { n % 1000 }
 	let valid = "func Main(argc int) int {\n\tlet x\(k) = \(k)\n\targc + x\(k)\n}\n"
 	let unused = "func Main(argc int) int {\n\tlet x\(k) = \(k)\n\targc\n}\n"
 	let undefined = "func Main(argc int) int {\n\targc + nope\(k)\n}\n"

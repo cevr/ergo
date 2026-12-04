@@ -809,7 +809,7 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		let at = filepath.Clean(filepath.Dir(filepath.AbsFrom(dir, f.File)))
 		for id in 0..int(driver.PackageCount(st)) {
 			if filepath.Clean(driver.PackageDir(st, uint32(id))) == at {
-				invalid = invalid.Put(driver.PackagePath(st, uint32(id)), "refused by the checker: " + nb2.FindingLine(f))
+				invalid = invalid.Put(driver.PackagePath(st, uint32(id)), "refused by the checker: "+nb2.FindingLine(f))
 			}
 		}
 	}

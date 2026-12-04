@@ -27,7 +27,7 @@
       "file": "compiler/nb2/nb2.ergo",
       "decl": "Check",
       "from": "\tif !r.Checked && r.Diagnostics.Len() > 0 {\n\t\treturn CheckFailed{r.Diagnostics}\n\t}\n\tif !r.Checked {\n\t\treturn fromcheck.Refused{Why: \"check: not checked, with no finding\"}\n\t}\n",
-      "to": "",
+      "to": "\tlet _ = r\n",
       "rule": "A program the checker refuses is never returned by Check, so no route lowers it.",
       "killers": ["compiler/nb2:law:CheckErrorsEndTheRoute"]
     }
