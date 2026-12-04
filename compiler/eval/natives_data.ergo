@@ -1,3 +1,4 @@
+import bits
 import go math
 import option
 import slices
@@ -665,7 +666,7 @@ func InvokeNativeObjMethod(prog mut Program, na mut NativeObjArena, recv Val, na
 			v = pv
 			na.JsonCursorWrong[cid] = st != uint8(0)
 		}
-		return (MakeIntVal(prog.Types, TypeInt64, uint64(v)), true)
+		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(v)), true)
 	}
 	if name == "Uint" {
 		let (nid, ok) = cursorReadKind(na, cid, uint8(2))

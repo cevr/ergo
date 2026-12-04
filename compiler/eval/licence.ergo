@@ -1,3 +1,4 @@
+import bits
 import go math
 import option
 import slices
@@ -428,7 +429,7 @@ func DecodeLicenceCase(prog Program, arena mut ValArena, typesList []uint32, lin
 				if st != uint8(0) {
 					return ([]Val{}, false)
 				}
-				vals = vals.Append(MakeIntVal(prog.Types, tid, uint64(n)))
+				vals = vals.Append(MakeIntVal(prog.Types, tid, bits.Unsigned64(n)))
 			} else {
 				let mut v uint64 = uint64(0)
 				let mut ok = f.Len() > 0
@@ -736,7 +737,7 @@ test LicenceCorpusEncodeDecodeRoundtrips {
 		let vals = []Val{
 			AllocStrVal(&prog.Arena, TypeString, ss[i]),
 			BoolVal(TypeBool, bs[i]),
-			MakeIntVal(prog.Types, TypeInt64, uint64(ns[i])),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(ns[i])),
 		}
 		let (enc, ok1) = EncodeLicenceCase(prog, prog.Arena, typesList, vals)
 		assert ok1
