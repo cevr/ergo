@@ -235,12 +235,16 @@ func TestFileRowsChargeAmbient(t *testing.T) {
 // binding of os, whose Getenv is bound with needs Ambient and its line,
 // checks clean exactly when the std ledger holds the row's guard line
 // current and validated; a missing line and a refuted one are diagnostics at the
-// binding that say which; and a binding that writes needs Ambient for a Go
-// function with no host line (a hand edit) is refused.
+// binding that say which; a binding that writes needs Ambient for a Go
+// function with no host line (a hand edit) is refused; and a host row
+// that names another package's own Ambient (amb.Ambient, not the
+// prelude's reached through core) is refused, since the row is read by
+// object, not by spelling.
 //
 // Mutants it alone catches: ffi-host-unguarded-acts (a host row acts with
 // no guard line), ffi-host-ambient-unvouched (a binding's needs Ambient
-// with no host line is admitted).
+// with no host line is admitted), nopre-host-ambient-by-spelling (any
+// selector named Ambient passes for the prelude's).
 func TestHostRowsActOnlyValidated(t *testing.T) {
 	saved := check.FactLedger
 	t.Cleanup(func() { check.FactLedger = saved })
@@ -264,6 +268,13 @@ func TestHostRowsActOnlyValidated(t *testing.T) {
 		t.Fatalf("the binding of os has no line %q", unset)
 	}
 	edited := strings.Replace(binding, unset, strings.Replace(unset, "go.Foreign", "Ambient", 1), 1)
+	// The other edit: Getenv's host row names a Go package's own Ambient.
+	const getenv = "extern go os.Getenv func Getenv(key string) string needs core.Ambient"
+	if !strings.Contains(binding, getenv) {
+		t.Fatalf("the binding of os has no line %q", getenv)
+	}
+	other := strings.Replace(strings.Replace(binding, getenv, strings.Replace(getenv, "core.Ambient", "amb.Ambient", 1), 1), "import core\n", "import core\nimport go example.com/amb\n", 1)
+	const amb = "// ergo:bind example.com/amb go1.27 linux/amd64\n\n// ergo:go type Ambient struct\nextern go example.com/amb.Ambient type Ambient {}\n"
 	for _, c := range []struct {
 		name, ledger, binding, target, want string
 	}{
@@ -271,12 +282,16 @@ func TestHostRowsActOnlyValidated(t *testing.T) {
 		{"missing", withLine(key, ""), binding, target, target + " is bound as a host call without a reviewed row that acts (the std ledger has no guard line for " + key},
 		{"refuted", withLine(key, refuted.Line()), binding, target, target + " is bound as a host call, and its reviewed row does not hold: its guard refuted it"},
 		{"unvouched", stdlib.Ledger(), edited, "os.Unsetenv", "os.Unsetenv is bound with needs Ambient and no host line: only a host row of internal/gofacts charges Ambient for a Go call"},
+		{"other", stdlib.Ledger(), other, target, target + " is bound as a host call, so its row is needs Ambient alone"},
 	} {
 		ledger, src := c.ledger, c.binding
 		check.FactLedger = func() string { return ledger }
 		set := check.NewGoBindings(func(path string) (string, bool) {
 			if path == "os" {
 				return src, true
+			}
+			if path == "example.com/amb" {
+				return amb, true
 			}
 			return gostd.Binding(path)
 		})
