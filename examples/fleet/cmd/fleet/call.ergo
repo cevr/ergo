@@ -1,3 +1,4 @@
+import core
 import exec
 import fleet/account
 import fleet/account/accountfleet
@@ -28,7 +29,7 @@ let accountCell = "acct"
 
 func acct() owner.Cell fails os.Exit {
 	owner.ParseCell(accountCell) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no cell " + accountCell)
 	}
 }
@@ -84,7 +85,7 @@ func overWire[R](w Wire, store objstore.Store, body func(link remote.Link) fails
 func callNode(files fs.Host, args []string, hold int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let framed = try wireOf(args, 3) == Framed
 	let name = owner.ParseName(args[1]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no node name " + args[1])
 	}
 	let cell = try acct()
