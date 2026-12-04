@@ -1,0 +1,13 @@
+{
+  "about": "The emit package's mutants: each is an edit of the writer that the package's laws must notice. StreamedOpsEmitPartialTryCatch judges the streamed call's catch text as the law draws a streamed operation; examples:modules/clientgen runs every package of the module, this one's laws included.",
+  "mutants": [
+    {
+      "name": "clientgen-streamed-identity-reraise", "origin": "wf10 GEN-CATCH-TRY-CLIENTGEN",
+      "file": "modules/clientgen/emit/write.ergo",
+      "from": "let resp = try a.net.SendInto(",
+      "to": "let resp = a.net.SendInto(",
+      "rule": "A streamed call's catch is partial: the emitted call starts with try and has no identity re-raise of RequestFailed or SinkFailed: StreamedOpsEmitPartialTryCatch.",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["modules/clientgen/emit:law:StreamedOpsEmitPartialTryCatch", "examples:modules/clientgen"]
+    }
+  ]
+}

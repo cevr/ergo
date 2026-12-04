@@ -422,13 +422,9 @@ func call(op Op, p Provider) []string {
 	b = b.Append("\tlet req = http.Request{Method: \(quote(op.Method)), Path: \(path), RawPath: \(raw), Query: q, Header: h, Body: http.Buffered{Text: \(body)}}")
 	if streamed(op) {
 		b = b.Concat([]string{
-			"\tlet resp = a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch {",
+			"\tlet resp = try a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch {",
 			"\tcase http.StatusRefused as s:",
 			"\t\treturn try \(low)Failed(s.Status, s.Prefix)",
-			"\tcase http.RequestFailed as e:",
-			"\t\treturn e",
-			"\tcase http.SinkFailed as e:",
-			"\t\treturn e",
 			"\t}",
 		})
 	} else {
@@ -1022,4 +1018,19 @@ test CleanEmissionShapes {
 	assert strings.Contains(code, "func tierOutOf(s string) TierOut {\n")
 	assert !strings.Contains(code, "func tierOutWire(")
 	assert !strings.Contains(code, "func tierOutIn(")
+}
+
+// StreamedOpsEmitPartialTryCatch: a streamed operation's call writes a
+// partial try...catch: it catches StatusRefused into the operation's
+// failure and lets RequestFailed and SinkFailed propagate, never an
+// identity arm.
+law StreamedOpsEmitPartialTryCatch(seed int) {
+	let k = 2 + 3*((seed%4+4)%4)
+	let m = drawnModel([]int{}, []int{k})
+	let files = Emit(m, drawnProvider) catch {
+	case Refused:
+		return false
+	}
+	let out = files[0].Text
+	strings.Contains(out, "try a.net.SendInto(") && !strings.Contains(out, "case http.RequestFailed as e:") && !strings.Contains(out, "case http.SinkFailed as e:")
 }
