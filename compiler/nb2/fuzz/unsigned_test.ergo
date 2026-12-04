@@ -18,7 +18,7 @@ let onUnsignedHost = context needs os.TestAmbient {
 
 // unsignedProgram is SrcGen("unsigned", seed) written to a module of its
 // own and lowered by nb2.
-func unsignedProgram(seed int, src string) mir.Program fails fromcheck.Refused needs fs.Writes | fs.Files | modcheck.Expander {
+func unsignedProgram(seed int, src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Writes | fs.Files | modcheck.Expander {
 	let dir = "unsigned\(seed)"
 	fs.Writes.MkdirAll(dir) catch {
 	case _:
@@ -57,6 +57,9 @@ test UnsignedValuesAgreeWithGoOnEveryTier {
 			let p = unsignedProgram(seed, src) catch {
 			case fromcheck.Refused as r:
 				bad = bad + "FOUND unsigned seed=\(seed): nb2 refused: \(r.Why)\n"
+				continue
+			case nb2.CheckFailed as c:
+				bad = bad + "FOUND unsigned seed=\(seed): refused by the checker: \(nb2.FindingLine(c.Findings[0]))\n"
 				continue
 			}
 			let tiers = []Outcome{RunInterp(p), RunNativeLinked(p, rt), RunNativeLinkedRC(p, rt, true)}

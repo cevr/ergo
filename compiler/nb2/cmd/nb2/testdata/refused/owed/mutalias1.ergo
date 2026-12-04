@@ -1,0 +1,15 @@
+// package prog
+// Owed to CHECK-BORROWS2-CAPTURE: stage 0 refuses it with S108 (types.md, Borrows 2); the self-hosted checker does not yet.
+type B { xs []int }
+
+func Main(argc int) int {
+	let mut b = B{[]int{}}
+	let mut seen = 0
+	let w = func(x mut B) {
+		x.xs = x.xs.Append(1)
+		seen = b.xs.Len()
+	}
+	w(&b)
+	seen*10 + b.xs.Len()
+}
+

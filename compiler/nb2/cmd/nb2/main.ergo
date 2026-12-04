@@ -66,6 +66,16 @@ func write(path string, text string) fails os.Exit needs fs.Writes {
 	}
 }
 
+// checkerLines is a checker's refusal as the command prints it: one line
+// per finding, as ergo check prints it.
+func checkerLines(c nb2.CheckFailed) string {
+	let mut lines = []string{}
+	for f in c.Findings {
+		lines = lines.Append("nb2: refused by the checker: " + nb2.FindingLine(f))
+	}
+	strings.Join(lines, "\n")
+}
+
 // Source is one package of an in-memory program.
 type Source { Path string, Text string }
 
@@ -74,7 +84,7 @@ type Source { Path string, Text string }
 // from std, as ergo check loads one. The root package's file is named
 // file, as the Go route names it (a defect's position names the file);
 // each other package's is prog.ergo.
-func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -109,7 +119,7 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -511,6 +521,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		es = kept
 	}
 	let mut manifest = strings.NewBuilder()
+	// A program the checker refuses is no row: it is reported, no route
+	// writes its output, and the command fails once every program is run.
+	let mut invalid = []string{}
+	let mut kept = []entry{}
 	for e in es {
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
@@ -518,7 +532,16 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		case nb2.CheckFailed as c:
+			for f in c.Findings {
+				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
+			}
+			for ext in []string{".nb2", ".native", ".native.why", ".native.rc", ".native.rc.why"} {
+				try drop(dir + "/" + e.name + ext)
+			}
+			continue
 		case fromcheck.Refused as r:
+			kept = kept.Append(e)
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
@@ -527,13 +550,17 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
 		}
+		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	try write(dir+"/manifest.txt", manifest.String())
-	try goRoute(dir+"/goroute", es)
+	try goRoute(dir+"/goroute", kept)
+	if invalid.Len() > 0 {
+		return os.Exit{Code: 1, Message: strings.Join(invalid, "\n")}
+	}
 }
 
 // runtimeObjects is compiler/nativert's freestanding runtime compiled with
@@ -673,6 +700,8 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	case nb2.CheckFailed as c:
+		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
@@ -974,6 +1003,8 @@ func main() fails os.Exit needs os.Ambient {
 			// DIR (import path PATH) of the module ROOT and run it in the
 			// interpreter, both forms (B*: compiler/nb2/nb2stage.sh).
 			let prog = nb2.Compile(args[1], args[2], []string{args[3]}, args[4], "main") catch {
+			case nb2.CheckFailed as c:
+				return os.Exit{Code: 1, Message: checkerLines(c)}
 			case fromcheck.Refused as r:
 				return os.Exit{Code: 1, Message: "nb2 stage: refused: " + r.Why}
 			}

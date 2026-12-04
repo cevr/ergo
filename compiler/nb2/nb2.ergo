@@ -9,11 +9,24 @@ import compiler/driver
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import fs
+import fstest
+import strconv
+
+// CheckFailed is a program the checker refuses: its findings, each an
+// error. It is the end of every route: nothing is lowered from such a
+// program. A route that cannot lower a valid program fails Refused instead.
+type CheckFailed { Findings []modcheck.Finding }
+
+// FindingLine is a finding as ergo check prints it.
+func FindingLine(f modcheck.Finding) string {
+	f.File + ":" + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + ": error " + f.Code + ": " + f.Message
+}
 
 // Check is the program compiler/check loads for the packages targets
 // (folders relative to root) of the module at root, std read from std:
-// as ergo check loads one, through fs.Files only.
-func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused needs fs.Files | modcheck.Expander {
+// as ergo check loads one, through fs.Files only. A program with a
+// checker error fails CheckFailed and is never returned.
+func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused | CheckFailed needs fs.Files | modcheck.Expander {
 	let st = driver.Discover(root, targets) catch {
 	case driver.DiscoverError as e:
 		return fromcheck.Refused{Why: "check: discover " + e.Reason}
@@ -28,17 +41,63 @@ func Check(root string, std string, targets []string) load.Program fails fromche
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "check: read"}
 	}
+	if !r.Checked && r.Diagnostics.Len() > 0 {
+		return CheckFailed{r.Diagnostics}
+	}
 	if !r.Checked {
-		let d = r.Diagnostics[0]
-		return fromcheck.Refused{Why: "check: \(d.Code) \(d.Line):\(d.Column) \(d.Message)"}
+		return fromcheck.Refused{Why: "check: not checked, with no finding"}
 	}
 	p
+}
+
+// CheckErrorsEndTheRoute: a program with a checker error (an unused
+// variable, S110; an undefined name, S104) fails Check and Compile with
+// CheckFailed naming the error, and nothing is lowered from it; the same
+// program without the error checks and lowers.
+law CheckErrorsEndTheRoute(n int) {
+	let k = if n < 0 { 0 - n % 1000 } else { n % 1000 }
+	let valid = "func Main(argc int) int {\n\tlet x\(k) = \(k)\n\targc + x\(k)\n}\n"
+	let unused = "func Main(argc int) int {\n\tlet x\(k) = \(k)\n\targc\n}\n"
+	let undefined = "func Main(argc int) int {\n\targc + nope\(k)\n}\n"
+	routeOf(valid) == "lowered" && routeOf(unused) == "S110" && routeOf(undefined) == "S104"
+}
+
+// routeOf is how Compile ends for the one-file program src: "lowered",
+// the first finding's code when the checker refuses it (Check fails the
+// same), "refused" when nb2 cannot lower it, "broken" otherwise.
+func routeOf(src string) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch { case fs.Denied | fs.Failed: return "broken" }
+	mem.WriteFile("/ws/ergo.mod", "module prog\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "broken" }
+	mem.WriteFile("/ws/prog.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "broken" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let checked = checkCode()
+		let _ = Compile("/ws", "", []string{"."}, "prog", "Main") catch {
+		case CheckFailed as c:
+			return if c.Findings[0].Code == checked { checked } else { "broken" }
+		case fromcheck.Refused:
+			return "refused"
+		}
+		if checked == "" { "lowered" } else { "broken" }
+	}
+}
+
+// checkCode is how Check ends for the module at /ws: "" when it checks,
+// the first finding's code when the checker refuses it, "refused" else.
+func checkCode() string needs fs.Files | modcheck.Expander {
+	let _ = Check("/ws", "", []string{"."}) catch {
+	case CheckFailed as c:
+		return c.Findings[0].Code
+	case fromcheck.Refused:
+		return "refused"
+	}
+	""
 }
 
 // Compile is the mir program of the package rootPath's function entry
 // (and everything it calls), checked from root as Check does, its
 // externs bound by std's native.externs.
-func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files | modcheck.Expander {
+func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused | CheckFailed needs fs.Files | modcheck.Expander {
 	let p = try Check(root, std, targets)
 	// The extern table: std's native.externs (none without std).
 	let text = if std == "" {
