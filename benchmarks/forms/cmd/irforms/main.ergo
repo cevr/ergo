@@ -1,4 +1,6 @@
+import core
 import fs
+import io
 import irforms/view
 import os
 import slices
@@ -339,7 +341,7 @@ type Gauge {
 	Read(x int) int,
 }
 
-type Counter { k int } implements Gauge, Closer
+type Counter { k int } implements Gauge, core.Closer
 
 func Read(c Counter, x int) int { x*c.k + 1 }
 
@@ -570,7 +572,7 @@ func run(kind string, n int, h fs.Host) int {
 	}
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -580,6 +582,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "irforms: N is not a count"}
 		}
-		Console.Println("\(run(args[1], n, fs.NewHost()))")
+		io.Console.Println("\(run(args[1], n, fs.NewHost()))")
 	}
 }

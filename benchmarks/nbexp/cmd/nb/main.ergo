@@ -5,6 +5,7 @@
 //
 //	nb bench KIND N
 
+import io
 import os
 import slices
 import strconv
@@ -133,7 +134,7 @@ func run(kind string, n int) int {
 	}
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -143,6 +144,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "nb: N is not a count"}
 		}
-		Console.Println("\(run(args[1], n))")
+		io.Console.Println("\(run(args[1], n))")
 	}
 }

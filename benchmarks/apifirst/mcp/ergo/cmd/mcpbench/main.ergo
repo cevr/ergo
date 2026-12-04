@@ -5,6 +5,7 @@
 //
 //	mcpbench bench N    answer N lines; print "N calls, sum S"
 
+import io
 import mcpbench/counter
 import mcpbench/counter/countermcp
 import mcp
@@ -44,7 +45,7 @@ func Bench(n int) int {
 	}
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() != 2 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: mcpbench bench N"}
@@ -53,5 +54,5 @@ func main() fails os.Exit needs Console | Ambient {
 	case _:
 		return os.Exit{Code: 2, Message: "mcpbench: N is not a number"}
 	}
-	Console.Println("\(n) calls, sum \(Bench(n))")
+	io.Console.Println("\(n) calls, sum \(Bench(n))")
 }

@@ -4,6 +4,7 @@
 //
 //	indentbench bench N
 
+import io
 import json
 import os
 import strconv
@@ -19,7 +20,7 @@ func fnv(s string) uint64 {
 	h
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 2 || args[0] != "bench" {
@@ -36,6 +37,6 @@ func main() fails os.Exit needs Console | Ambient {
 				return os.Exit{Code: 1, Message: "indentbench: malformed"}
 			}
 		}
-		Console.Println("\(out.Len()) \(fnv(out))")
+		io.Console.Println("\(out.Len()) \(fnv(out))")
 	}
 }

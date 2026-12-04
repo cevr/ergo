@@ -9,6 +9,7 @@
 // unit is one write. It prints the digest's first byte, so the twin's
 // output is checked against it.
 
+import io
 import os
 import sha256
 import strconv
@@ -33,7 +34,7 @@ func bench(n int) int {
 	int(h.Digest()[0])
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 2 || args[0] != "bench" {
@@ -43,6 +44,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "hashbench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

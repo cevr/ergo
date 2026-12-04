@@ -12,6 +12,7 @@
 // values the gets found, or the count of puts.
 
 import fs
+import io
 import kv
 import kv/file
 import kv/memory
@@ -52,7 +53,7 @@ func puts(s kv.Store, n int) int fails kv.Failed {
 	n
 }
 
-func bench(kind string, n int, dir string) int fails kv.Failed needs Ambient {
+func bench(kind string, n int, dir string) int fails kv.Failed needs os.Ambient {
 	if kind == "get" {
 		return try gets(n)
 	}
@@ -68,7 +69,7 @@ func bench(kind string, n int, dir string) int fails kv.Failed needs Ambient {
 	try puts(try file.Open(host, host, path), n)
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -88,6 +89,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case kv.Failed as f:
 			return os.Exit{Code: 1, Message: "kvbench: " + f.Reason}
 		}
-		Console.Println("\(sum)")
+		io.Console.Println("\(sum)")
 	}
 }

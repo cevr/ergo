@@ -9,6 +9,7 @@
 // One unit is one read; half the keys miss. The results are summed, so a
 // read whose result went unread cannot be dropped.
 
+import io
 import os
 import strconv
 
@@ -347,7 +348,7 @@ func bench(kind string, n int) int {
 	mapsHand(m, n)
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -357,6 +358,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "absencebench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

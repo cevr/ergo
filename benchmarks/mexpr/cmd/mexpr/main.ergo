@@ -12,6 +12,7 @@
 //
 //	mexpr bench KIND N
 
+import io
 import machines
 import os
 import strconv
@@ -112,7 +113,7 @@ func run(kind string, n int) string fails machines.Rejected {
 	show(s)
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -126,6 +127,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case machines.Rejected:
 			return os.Exit{Code: 1, Message: "mexpr: rejected"}
 		}
-		Console.Println(out)
+		io.Console.Println(out)
 	}
 }

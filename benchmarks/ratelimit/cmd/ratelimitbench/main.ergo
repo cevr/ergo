@@ -10,6 +10,7 @@
 // One unit is one take. KIND is bucket, window or sliding. It prints the
 // number of takes granted.
 
+import io
 import os
 import ratelimit
 import ratelimit/memory
@@ -53,7 +54,7 @@ func bench(kind string, n int) int {
 	granted
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -63,6 +64,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "ratelimitbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

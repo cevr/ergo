@@ -10,6 +10,7 @@
 // two tasks).
 
 import actor
+import io
 import os
 import strconv
 import task
@@ -35,7 +36,7 @@ func spawn(n int) int {
 	acc
 }
 
-func ask(n int) int fails os.Exit needs Scheduler {
+func ask(n int) int fails os.Exit needs time.Scheduler {
 	let a = actor.StartMachine(counter(), 0, func(o int) {})
 	let mut acc = 0
 	for i in 0..n {
@@ -54,7 +55,7 @@ func ask(n int) int fails os.Exit needs Scheduler {
 	acc
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = os.NewHost().Args()
 	if args.Len() != 3 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: park bench KIND N"}
@@ -65,10 +66,10 @@ func main() fails os.Exit needs Console | Ambient {
 	}
 	match args[1] {
 	case "spawn":
-		Console.Println(strconv.Itoa(spawn(n)))
+		io.Console.Println(strconv.Itoa(spawn(n)))
 	case "ask":
-		let acc = with context { Scheduler: time.NewLiveScheduler() } { try ask(n) }
-		Console.Println(strconv.Itoa(acc))
+		let acc = with context { time.Scheduler: time.NewLiveScheduler() } { try ask(n) }
+		io.Console.Println(strconv.Itoa(acc))
 	case _:
 		return os.Exit{Code: 2, Message: "park: unknown kind \(args[1])"}
 	}

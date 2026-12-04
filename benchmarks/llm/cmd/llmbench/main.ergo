@@ -18,6 +18,7 @@
 // Generate. One unit is one exchange: the cost of a replayed ask from
 // its line to its turn.
 
+import io
 import llm
 import llm/memory
 import llm/recorded
@@ -39,7 +40,7 @@ func reply(r int) []llm.Delta {
 	ds
 }
 
-func bench(kind string, n int) int needs Ambient {
+func bench(kind string, n int) int needs os.Ambient {
 	let mut t = 0
 	if kind == "fold" {
 		for r in 0..n/part {
@@ -83,7 +84,7 @@ func bench(kind string, n int) int needs Ambient {
 	t
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -93,6 +94,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "llmbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

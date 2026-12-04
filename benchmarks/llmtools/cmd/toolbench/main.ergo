@@ -10,6 +10,7 @@
 // Query of the find tool). One unit is one call: the cost of a model's
 // call from its argument text to the Request a provider answers.
 
+import io
 import llm
 import os
 import strconv
@@ -44,7 +45,7 @@ func bench(kind string, n int) int {
 	t
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -54,6 +55,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "toolbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

@@ -12,6 +12,7 @@
 // against Go's filepath.WalkDir and os.RemoveAll.
 
 import fs
+import io
 import os
 import strconv
 
@@ -29,7 +30,7 @@ func bench(n int) int fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files |
 	walked.Len()
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 2 || args[0] != "bench" {
@@ -43,6 +44,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return os.Exit{Code: 1, Message: "fsbench: the tree failed"}
 		}
-		Console.Println("\(walked)")
+		io.Console.Println("\(walked)")
 	}
 }

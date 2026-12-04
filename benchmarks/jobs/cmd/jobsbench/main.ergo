@@ -10,6 +10,7 @@
 // before any reserve; then each enqueue is followed by a reserve and an
 // ack at the same time. It prints the sum of the jobs it acked.
 
+import io
 import jobs
 import jobs/memory
 import os
@@ -38,7 +39,7 @@ func bench(n int) int fails jobs.Failed | jobs.BadPolicy | jobs.Unknown {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -52,6 +53,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case jobs.Failed, jobs.BadPolicy, jobs.Unknown:
 			return os.Exit{Code: 1, Message: "jobsbench: the queue failed"}
 		}
-		Console.Println("\(sum)")
+		io.Console.Println("\(sum)")
 	}
 }

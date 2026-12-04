@@ -40,7 +40,7 @@ func run(args []string) fails os.Exit needs fs.Files | exec.Runner | io.Stdout {
 	io.Stdout.Println("snippets: ok: \(r.Checked) checked packages, \(r.Planned) planned snippets on credit, \(r.Marks) marks files, \(r.Tokens) tokens files, \(r.Shown) shown numbers")
 }
 
-func main() fails os.Exit needs Ambient {
+func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), exec.Runner: exec.NewHost().InheritEnv(os.NewHost().Environ()), io.Stdout: io.NewHost() } {
 		try run(os.Process.Args())
 	}

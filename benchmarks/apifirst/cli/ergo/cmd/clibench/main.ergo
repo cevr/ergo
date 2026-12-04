@@ -7,6 +7,7 @@
 
 import clibench/counter
 import clibench/counter/countercli
+import io
 import os
 import strconv
 
@@ -42,7 +43,7 @@ func Bench(n int) int {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() != 2 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: clibench bench N"}
@@ -51,5 +52,5 @@ func main() fails os.Exit needs Console | Ambient {
 	case _:
 		return os.Exit{Code: 2, Message: "clibench: N is not a number"}
 	}
-	Console.Println("\(n) runs, sum \(Bench(n))")
+	io.Console.Println("\(n) runs, sum \(Bench(n))")
 }

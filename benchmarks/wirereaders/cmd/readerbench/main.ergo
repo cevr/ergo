@@ -32,7 +32,7 @@ type crate { Count int, Extra json.Optional[int] }
 
 type parcel[T] { Count int, Extra T }
 
-func takeParcel[T wire](r Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
+func takeParcel[T wire](r codec.Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
 	codec.Decode[parcel[T]](r)
 }
 
@@ -79,7 +79,7 @@ type BadMode { Value string }
 type Limit int where 0 <= it && it <= 99
 type Parsed { Mode Mode, Limit Limit }
 
-func takeDuo(r Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
+func takeDuo(r codec.Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
 	codec.Decode[(json.Nullable[int], int)](r)
 }
 
@@ -125,7 +125,7 @@ func Wire(m Mode) string {
 	}
 }
 
-func takeParsed(r Reader) Parsed fails wired[Parsed] {
+func takeParsed(r codec.Reader) Parsed fails wired[Parsed] {
 	codec.Decode[Parsed](r)
 }
 
@@ -151,7 +151,7 @@ func parsedSum(n int) int {
 	sum
 }
 
-func takeEntry(r Reader) Entry fails wired[Entry] {
+func takeEntry(r codec.Reader) Entry fails wired[Entry] {
 	codec.Decode[Entry](r)
 }
 
@@ -212,7 +212,7 @@ func rowSum(n int) int {
 	sum
 }
 
-func takeCrate(r Reader) crate fails wired[crate] {
+func takeCrate(r codec.Reader) crate fails wired[crate] {
 	codec.Decode[crate](r)
 }
 
@@ -250,11 +250,11 @@ let one = "{\"label\":\"crate\",\"count\":12,\"tags\":[\"wood\",\"heavy\"],\"wei
 
 let four = "[" + one + "," + one + "," + one + "," + one + "]"
 
-func takeBox(r Reader) box fails wired[box] {
+func takeBox(r codec.Reader) box fails wired[box] {
 	codec.Decode[box](r)
 }
 
-func takeList(r Reader) []box fails wired[[]box] {
+func takeList(r codec.Reader) []box fails wired[[]box] {
 	codec.Decode[[]box](r)
 }
 
@@ -262,7 +262,7 @@ func takeList(r Reader) []box fails wired[[]box] {
 // each is a copy (stdlib.md json 2).
 let counts = "{\"crate\":12,\"barrel\":3,\"sack\":40,\"chest\":1}"
 
-func takeMap(r Reader) Map[string, int] fails wired[Map[string, int]] {
+func takeMap(r codec.Reader) Map[string, int] fails wired[Map[string, int]] {
 	codec.Decode[Map[string, int]](r)
 }
 
@@ -380,7 +380,7 @@ func bench(kind string, n int) int {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -390,6 +390,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "readerbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

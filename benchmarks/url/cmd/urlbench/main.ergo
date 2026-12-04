@@ -8,6 +8,7 @@
 // One unit is one URL parsed: the parts' lengths are summed, so a parse
 // whose result went unread cannot be dropped.
 
+import io
 import os
 import strconv
 import url
@@ -42,7 +43,7 @@ func bench(n int) int {
 	t
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -52,6 +53,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "urlbench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

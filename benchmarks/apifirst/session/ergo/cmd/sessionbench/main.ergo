@@ -48,7 +48,7 @@ func Sum(steps []api.Step) int {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() == 2 && args[0] == "gen" {
 		let n = strconv.Atoi(args[1]) catch {
@@ -57,7 +57,7 @@ func main() fails os.Exit needs Console | Ambient {
 		}
 		let c = cycle()
 		for i in 0..n {
-			Console.Println(c[i%c.Len()])
+			io.Console.Println(c[i%c.Len()])
 		}
 		return
 	}
@@ -72,5 +72,5 @@ func main() fails os.Exit needs Console | Ambient {
 	}
 	let p = policy()
 	let steps = with context { counter.Counter: counter.Tally } { api.Session(lines, func(a []string) api.Output needs counter.Counter { countercli.Run(a, p) }) }
-	Console.Println("\(steps.Len()) steps, sum \(Sum(steps))")
+	io.Console.Println("\(steps.Len()) steps, sum \(Sum(steps))")
 }

@@ -16,6 +16,7 @@ import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/memory
 import github.com/cevr/ergo/modules/aws/s3
 import http
+import io
 import os
 import strconv
 import strings
@@ -57,7 +58,7 @@ func bench(n int) int {
 	t + size.Get()
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 || args[0] != "bench" || args[1] != "calls" {
@@ -67,6 +68,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "awss3bench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

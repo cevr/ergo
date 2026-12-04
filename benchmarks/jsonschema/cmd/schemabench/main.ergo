@@ -10,6 +10,7 @@
 // jsonschema.Conforms against the schema ergo gen schema writes for its
 // type. One unit is one check.
 
+import io
 import json
 import jsonschema
 import os
@@ -46,7 +47,7 @@ func bench(kind string, n int) int {
 	fit
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -56,6 +57,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "schemabench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

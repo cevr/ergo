@@ -12,6 +12,7 @@
 // json.DecodeLoose and by json.Decode; the two counts give the cost of
 // the loose reader on a strict text over the strict decoder's.
 
+import io
 import json
 import os
 import strconv
@@ -46,7 +47,7 @@ func bench(kind string, n int) int {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() != 3 {
@@ -56,6 +57,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "loosebench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }
