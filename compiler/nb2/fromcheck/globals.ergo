@@ -113,11 +113,7 @@ func importedFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ref store.XRef)
 		return option.None
 	}
 	let fi = fnNamed(pb, at, ifc.Decls[di].Name) catch { case Refused: return option.None }
-	let t = try typeOf(pb, fb, n)
-	let r = try funcRef(pb, at, fi, []int{})
-	let d = newLocal(fb, t)
-	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
-	option.Some{Value: d}
+	option.Some{try funcValue(pb, fb, n, at, fi, try typeOf(pb, fb, n))}
 }
 
 // globalOf is the value of the package let g where fb reads it: a literal

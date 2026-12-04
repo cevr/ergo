@@ -100,3 +100,14 @@ let namedFnMain = "import m/lib\n\ntype Step func(x int) int\n\nfunc double(x in
 test NamedFunctionTypeIsItsSignature {
 	assert packagesRunTo([]string{".", "./lib"}, []string{namedFnMain, namedFnLib}, 37)
 }
+
+let mutParamSrc = "type B { n int }\n\ntype E { N int }\n\nfunc push(b mut B) { b.n = b.n*10 + 7 }\n\nfunc Main(argc int) int {\n\tlet mut b = B{0}\n\tlet f = func(x mut B, k int) fails E {\n\t\tx.n = x.n*10 + k\n\t\tif k > 1 {\n\t\t\treturn E{k}\n\t\t}\n\t}\n\tf(&b, 1) catch { case E: }\n\tf(&b, 2) catch { case E: }\n\tlet g = push\n\tg(&b)\n\tb.n\n}\n"
+
+// MutParameterOfAFunctionValueIsThePlace: 2026-12-04, a function value
+// with a mut parameter (func(x mut B), a literal or a named function) was
+// refused ("type: a function value with a mut parameter"; Go 1;
+// refusals_s/mut_param_fn). It takes a ref to the caller's place, Go's
+// pointer, and a write before a failure stays in the place, as Go's does.
+test MutParameterOfAFunctionValueIsThePlace {
+	assert mainRunsTo(mutParamSrc, 127)
+}

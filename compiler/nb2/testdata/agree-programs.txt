@@ -230,3 +230,6 @@ stmt_catch=compiler/nb2/testdata/refusals_s/stmt_catch.ergo
 lit_try_fails=compiler/nb2/testdata/refusals_s/lit_try_fails.ergo
 pkg_fn_val=compiler/nb2/testdata/refusals_s/pkg_fn_val.ergo
 kind10_fn=compiler/nb2/testdata/refusals_s/kind10_fn.ergo
+mut_param_fn=compiler/nb2/testdata/refusals_s/mut_param_fn.ergo
+mutparamarg=compiler/nb2/testdata/mutparamarg.ergo
+mutparamnamed=compiler/nb2/testdata/mutparamnamed.ergo

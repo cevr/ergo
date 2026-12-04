@@ -292,11 +292,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 		}
 		let fi = expr.FnAt(typedOf(fb).K, dc.At)
 		if fi >= 0 {
-			let t = try typeOf(pb, fb, n)
-			let r = try funcRef(pb, fb.pkg, fi, []int{})
-			let d = newLocal(fb, t)
-			emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
-			return d
+			return try funcValue(pb, fb, n, fb.pkg, fi, try typeOf(pb, fb, n))
 		}
 	case _:
 	}

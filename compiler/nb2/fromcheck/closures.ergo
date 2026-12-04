@@ -283,7 +283,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	}
 	let mut ps = []int{}
 	for i in 0..np {
-		ps = ps.Append(try typeIn(pb, fb.pkg, ops[i], sub))
+		ps = ps.Append(try sigParam(pb, fb.pkg, s, ops[i], sub))
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
@@ -311,6 +311,11 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
 			cfb.vars = cfb.vars.Put(pnodeIx(fb, nm), l)
+			// A mut parameter is its caller's place, read and written
+			// through its ref (sigParam).
+			if store.KindOfType(s, ops[j]) == store.KPointer {
+				cfb.refs = cfb.refs.Put(pnodeIx(fb, nm), pb.tab.Types[ps[j]].Elem)
+			}
 		}
 		try closureCaps(pb, &cfb, ops[np+2], sub)
 		try lowerBody(pb, &cfb, body)
@@ -795,8 +800,16 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	if np != argNodes.Len() {
 		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
 	}
+	let mark = fb.backs.Len()
+	let mut byRef = false
 	let mut args = []int{}
 	for i, an in argNodes {
+		if op == "" && store.KindOfType(s, ops[i]) == store.KPointer {
+			let pt = try sigParam(pb, at, s, ops[i], sub)
+			args = args.Append(try refArg(pb, fb, an, pb.tab.Types[pt].Elem))
+			byRef = true
+			continue
+		}
 		let pt = try typeIn(pb, at, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
 	}
@@ -808,8 +821,92 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 		try callOp(pb, pb.tab.Types[fb.locals[f]].Key+"\t"+op)
 	}
 	let i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
-	try fallibleCall(pb, fb, n, i, failset, fb.backs.Len())
+	try fallibleCall(pb, fb, n, i, failset, if byRef { mark } else { fb.backs.Len() })
 	d
+}
+
+// funcValue is the function fi of package pkg as a value of type t: a
+// reference to it (OFuncRef); when t takes a mut parameter as a ref
+// (sigParam), a reference to an adapter that reads each such ref into a
+// local, calls fi with the local as its mut argument, and stores the
+// local back through the ref at both exits of the call.
+func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t int) int fails Refused {
+	let r = try funcRef(pb, pkg, fi, []int{})
+	let ft = pb.tab.Types[t]
+	let d = newLocal(fb, t)
+	if ft.Kind != mir.KFunc || !takesRef(pb, ft) {
+		emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+		return d
+	}
+	let key = "nb2.mutval[" + pb.keys[r] + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let cd = try typedAt(pb, pkg)
+		let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+		if !emptyRow(cd.S, ops[ops.Len()-1]) {
+			return refuse("closure: a function with a mut parameter that needs capabilities, as a value")
+		}
+		let np = ft.Params.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		let mut xs = []int{}
+		for p in ft.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut args = []int{}
+		for j, p in ft.Params {
+			if pb.tab.Types[p].Kind != mir.KRef {
+				args = args.Append(xs[j])
+				continue
+			}
+			let v = newLocal(&af, pb.tab.Types[p].Elem)
+			emit(&af, ins(mir.ORefLoad, v, xs[j], -1, -1))
+			af.backs = af.backs.Append(back{into: xs[j], from: v, field: -1, index: refBack})
+			args = args.Append(v)
+		}
+		af.result = ft.Elem
+		af.failset = ft.Variants
+		let v = newLocal(&af, ft.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: args}, ft.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ft.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ft.Elem, ft.Variants, af.code, af.labels), MutArgs: muts})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
+	d
+}
+
+// takesRef is whether the function type ft takes a parameter by ref (a
+// mut parameter, sigParam).
+func takesRef(pb mut Pb, ft mir.Type) bool {
+	for p in ft.Params {
+		if pb.tab.Types[p].Kind == mir.KRef {
+			return true
+		}
+	}
+	false
+}
+
+// refArg is the ref a call through a function value passes for the mut
+// argument an (a place of type t): the place's value in a slot of its
+// own, which the callee reads and writes through, read back into the place
+// at both exits of the call (a loadBack, then the place's own backs).
+// The place is the callee's alone while the call runs (types.md, Borrows
+// 2), so the slot is the place, as Go's pointer is.
+func refArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], t int) int fails Refused {
+	let v = try mutPlace(pb, fb, an)
+	let r = pinnedSlot(pb, fb, t)
+	emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+	fb.backs = fb.backs.Append(back{into: v, from: r, field: -1, index: loadBack})
+	r
 }
 
 // valueCall is the call n of a value: its callee expression lowered, then

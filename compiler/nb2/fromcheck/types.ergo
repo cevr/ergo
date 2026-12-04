@@ -43,6 +43,17 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	refuse("type: basic \(n)")
 }
 
+// sigParam is the mir type of the parameter p of a function value's
+// signature (in package at's pool s): a mut parameter is a ref to the
+// caller's place, which the callee reads and writes through, as Go's
+// pointer is; any other, its type.
+func sigParam(pb mut Pb, at int, s store.Store, p dense.ID[store.TKey], subst []int) int fails Refused {
+	if store.KindOfType(s, p) == store.KPointer {
+		return mir.RefOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, p)[0], subst))
+	}
+	try typeIn(pb, at, p, subst)
+}
+
 // typeIn is the mir type of the checker's type t of the package at, whose
 // type parameters stand for subst.
 func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
@@ -92,10 +103,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let n = ops.Len() - 3
 		let mut ps = []int{}
 		for i in 0..n {
-			if store.KindOfType(s, ops[i]) == store.KPointer {
-				return refuse("type: a function value with a mut parameter")
-			}
-			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
+			ps = ps.Append(try sigParam(pb, at, s, ops[i], subst))
 		}
 		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
 		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)

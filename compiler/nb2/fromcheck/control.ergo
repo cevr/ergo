@@ -777,10 +777,13 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 
 // back stores a place's local into its container after the local
 // changed: into.field := from, or into[index] := from when field < 0, or
-// through the ref into when index is refBack.
+// through the ref into when index is refBack; when index is loadBack, it
+// reads the ref from back into the local into (refArg).
 type back { into int, from int, field int, index int }
 
 let refBack = -2
+
+let loadBack = -3
 
 // isRef is whether the name n is bound in a slot (fb.refs).
 func isRef(fb mut Fb, n dense.ID[syntax.Node]) bool {
@@ -860,6 +863,8 @@ func emitBacks(fb mut Fb, bs []back) {
 			emit(fb, ins(mir.OSetField, b.into, b.from, b.field, -1))
 		} else if b.index == refBack {
 			emit(fb, ins(mir.ORefStore, -1, b.into, b.from, -1))
+		} else if b.index == loadBack {
+			emit(fb, ins(mir.ORefLoad, b.into, b.from, -1, -1))
 		} else {
 			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
 		}
@@ -875,7 +880,7 @@ func afterCall(fb mut Fb, mark int) {
 	}
 	let at = fb.code.Len() - 1
 	let c = fb.code[at]
-	if c.Op != mir.OCall || c.B < 0 {
+	if c.Op != mir.OCall && c.Op != mir.OCallClo || c.B < 0 {
 		storeBacks(fb, mark)
 		return
 	}
