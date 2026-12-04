@@ -17,36 +17,26 @@ test InitFollowsAFuncLiteralsBody {
 
 // mainRunsTo is whether the package src lowers and its Main(1) gives the
 // int want on the interpreter.
-func mainRunsTo(src string, want int) bool {
+func mainRunsTo(src string, want int) bool { packagesRunTo([]string{"."}, []string{src}, want) }
+
+// packagesRunTo is mainRunsTo for the packages of module m at dirs
+// ("." holding Main first, then "./NAME"), each of one file, srcs[i].
+func packagesRunTo(dirs []string, srcs []string, want int) bool {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch {
-	case fs.Denied, fs.Failed:
-		return false
-	}
-	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	mem.WriteFile("/m/p.ergo", src) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	for i, d in dirs {
+		let at = "/m" + d[1:d.Len()]
+		mem.MkdirAll(at) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(at+"/p.ergo", srcs[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch {
-		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
-			return false
-		}
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
-		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
-			return false
-		}
+		let st = driver.Discover("/m", dirs) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
 		if !r.Checked {
 			return false
 		}
-		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
-		case Refused:
-			return false
-		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
 		let mut m = interp.New(prog, 100000)
 		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
 		res.Kind == interp.RValue && res.V.N == want
