@@ -549,7 +549,7 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	}
 	let o = work.RiftOptions{Registry: option.Some[string]{Value: riftFile}}
 	let got = w.tool.AdoptRift(o) catch {
-	case _:
+	case work.Unkept, work.VcsFailed, work.NoBase, work.Locked, work.RiftUnread:
 		return false
 	}
 	let mut want = []string{}
@@ -578,7 +578,7 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 			return false
 		}
 		let names = w.disk.ReadDir(c.Path) catch {
-		case _:
+		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
 		if names != []string{work.RiftMarker} {
@@ -586,11 +586,11 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 		}
 	}
 	let again = w.tool.AdoptRift(o) catch {
-	case _:
+	case work.Unkept, work.VcsFailed, work.NoBase, work.Locked, work.RiftUnread:
 		return false
 	}
 	let report = w.tool.Doctor(work.DoctorOptions{Rift: true, Registry: option.Some[string]{Value: riftFile}, Unguard: false, Fix: false, Here: false, Repair: false}) catch {
-	case _:
+	case work.Unkept, work.VcsFailed, work.BadConfig, work.NoBase, work.Locked, work.RiftUnread:
 		return false
 	}
 	slices.Sort(paths) == slices.Sort(want) && again.Adopted.Len() == 0 && slices.Sort(report.Rift) == slices.Sort(left)
@@ -656,7 +656,7 @@ law CloneCarriesEverything(tree Map[string, string], sharing bool) {
 	let w = try worldWith(sharing, tree, "", "")
 	let before = Files(w.trees, theBase)
 	let made = w.tool.New("a", fresh(true)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	outside(Files(w.trees, made.Path)) == outside(before) && Files(w.trees, theBase) == before
@@ -674,7 +674,7 @@ law LeaveOutLeavesOnlyThose(tree Map[string, string], modules bool, dist bool) {
 	}
 	let w = try worldWith(true, tree, "[work]\nleave_out = [\(strings.Join(out, ", "))]\n", "")
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let mut want = Map[string, string]{}
@@ -723,7 +723,7 @@ law CloneIsTheSource(tree Map[string, string], leave bool, noParent bool) {
 	let got = w.tool.Clone(theBase, dst, o) catch {
 	case work.Missing as m:
 		return noParent && m.Path == "/w/nowhere" && Roots(w.trees) == roots && Files(w.trees, theBase) == before
-	case _:
+	case work.Unsupported, work.Exists, work.NoSpace, work.CloneFailed, work.BadConfig:
 		return false
 	}
 	if noParent {
@@ -769,7 +769,7 @@ law CopyIsAnAnswer(tree Map[string, string], across bool, room int) {
 	let got = w.tool.Clone(theBase, dst, work.CloneOptions{LeaveOut: []string{}}) catch {
 	case work.NoSpace as e:
 		return need > free && e.Path == dst && e.Need == need && e.Free == free && Roots(w.trees) == roots
-	case _:
+	case work.Unsupported, work.Exists, work.Missing, work.CloneFailed, work.BadConfig:
 		return false
 	}
 	need <= free && got.Cloner == "memory-copy" && !got.Shared && got.BytesCopied == need && Files(w.trees, dst) == before && Files(w.trees, theBase) == before
