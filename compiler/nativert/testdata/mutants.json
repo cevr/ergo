@@ -1,20 +1,10 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
   "commands": {
-    "nb2agree-prebuilt": [
+    "freestanding-c": [
       "sh",
       "-c",
-      "cd {root} && go run ./scripts/nativert-prebuilt && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
-    ],
-    "nb2agree": [
-      "sh",
-      "-c",
-      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
-    ],
-    "nb2asserts": [
-      "sh",
-      "-c",
-      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2asserts.sh /tmp/nb2asserts-mutant"
+      "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
     ]
   },
   "mutants": [
@@ -26,7 +16,7 @@
       "to": "    RootParts parts",
       "rule": "A read of a root its release closed fails \"file already closed\" (Go's closed os.Root: ErrClosed), never a read of the closed descriptor. nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -37,7 +27,7 @@
       "to": "            if (count > i + 1) {\n                err = ROOT_ESCAPES;",
       "rule": "A \"..\" that would remove more components than precede it escapes the root (Go's doInRoot: count > i). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -48,7 +38,7 @@
       "to": "",
       "rule": "A path or a link target starting \"/\" escapes the root (Go's splitPathInRoot: errPathEscapes). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -59,7 +49,7 @@
       "to": "            if (false && endsInSlash) {\n                HostKStat st;",
       "rule": "A path ending in \"/\" names a folder: a file there is ENOTDIR, a link is followed first (Go's doInRoot terminal slash). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -69,7 +59,9 @@
       "from": "    if (turn_held(p, n)) {",
       "to": "    if (false && turn_held(p, n)) {",
       "rule": "A path whose turn this process holds is never taken again before UnlockFile, and is no kernel contender: none after the wait, no gate file made (Go's takeTurn). nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-gate-name",
@@ -78,7 +70,9 @@
       "from": "__builtin_memcpy(g + n, \".gate\", 6);",
       "to": "__builtin_memcpy(g + n, \".gats\", 6);",
       "rule": "The gate is path + \".gate\", the file Go's flockFile makes and another process's LockFile takes. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-unlock-keeps-descriptor",
@@ -87,7 +81,9 @@
       "from": "            (void)ergo_sys_close((int32_t)l->fd);\n            (void)ergo_sys_unmap",
       "to": "            (void)ergo_sys_unmap",
       "rule": "UnlockFile closes the lock's descriptor, which releases the kernel lock: another open takes it after. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-dir-not-reopened",
@@ -96,7 +92,9 @@
       "from": "    if (fd == -H_EISDIR) {",
       "to": "    if (fd == -H_EISDIR && false) {",
       "rule": "A folder's lock opens it read-only after EISDIR, as Go's openLockFile: a folder is lockable. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-gate-failure-at-path",
@@ -105,7 +103,9 @@
       "from": "            r.err = -gfd;\n            r.gate = true;",
       "to": "            r.err = -gfd;\n            r.gate = false;",
       "rule": "A failure to open the gate is at path + \".gate\", as Go's fsErr(gate) names it. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-entry-link-kind-other",
@@ -114,7 +114,9 @@
       "from": "(t == H_S_IFLNK ? 2 : 3)",
       "to": "(t == H_S_IFLNK ? 3 : 3)",
       "rule": "An entry's Kind is 2 for a symbolic link (FSEntry: 0 file, 1 folder, 2 link, 3 other), as Go's lstat mode gives it. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-dir-page-keeps-dots",
@@ -123,7 +125,9 @@
       "from": "            if ((nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {\n                continue;\n            }\n            if (pg.names.len == limit) {",
       "to": "            if (pg.names.len == limit) {",
       "rule": "A page never lists . or .., as Go's readDirPagePlatform skips them. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-resolve-notdir-einval",
@@ -132,7 +136,9 @@
       "from": "end < path.n) {\n                err = H_ENOTDIR;",
       "to": "end < path.n) {\n                err = H_EINVAL;",
       "rule": "Resolve through a file with more path after it fails \"not a directory\" (ENOTDIR), as Go's walkSymlinks gives syscall.ENOTDIR. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-symlink-args-swapped",
@@ -141,7 +147,9 @@
       "from": "e = ergo_sys_symlinkat(t, H_AT_FDCWD, c);",
       "to": "e = ergo_sys_symlinkat(c, H_AT_FDCWD, t);",
       "rule": "symlinkat takes the target first and the link's path last, as os.Symlink(target, path). nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-scope-words-short",
@@ -175,7 +183,9 @@
       "from": "    if (n <= (uint64_t)ERGO_RC_WIDE_SIZE) {\n",
       "to": "    if (n < (uint64_t)ERGO_RC_WIDE_SIZE) {\n",
       "rule": "A payload of exactly 2^32-1 bytes keeps the small form with a shifted capacity; only a larger one is wide (ergo_rt.h, the RC block's wide form).",
-      "killers": ["make:compiler/nativert:test-hosted"]
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     },
     {
       "name": "rc-alloc-big-no-overflow-check",
@@ -184,7 +194,9 @@
       "from": "    if (n > (uint64_t)INT64_MAX - 2u * sizeof(ErgoRCHeader) - RC_PREFIX) {\n        return NULL;\n    }\n",
       "to": "",
       "rule": "A payload the address space cannot hold is NULL (the caller's out-of-memory defect), never a size that wrapped to a small block.",
-      "killers": ["make:compiler/nativert:test-hosted"]
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     },
     {
       "name": "rc-wide-size-reader-ignores-sentinel",
@@ -193,7 +205,9 @@
       "from": "        return rc_wide_words(hdr)[1];\n",
       "to": "        return hdr->payload_size;\n",
       "rule": "A wide block's payload_size field holds the sentinel ERGO_RC_WIDE_SIZE; its size is the 64-bit word before the header.",
-      "killers": ["make:compiler/nativert:test-hosted"]
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     },
     {
       "name": "rc-reuse-slow-skips-wide",
@@ -202,7 +216,9 @@
       "from": "    if (!is_static && (hdr->flags & ERGO_RC_FLAG_WIDE) != 0 && ergo_rc_count(old_ptr) == 1u &&",
       "to": "    if (false && !is_static && (hdr->flags & ERGO_RC_FLAG_WIDE) != 0 && ergo_rc_count(old_ptr) == 1u &&",
       "rule": "A unique wide block whose capacity word holds the new size is reused in place, never dropped for a fresh multi-GiB block.",
-      "killers": ["make:compiler/nativert:test-hosted"]
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     },
     {
       "name": "rc-alloc-small-threshold",
@@ -211,7 +227,9 @@
       "from": "    if (payload_size > ERGO_RC_CAP_MAX_EXACT) {\n",
       "to": "    if (payload_size > ERGO_RC_WIDE_SIZE) {\n",
       "rule": "A payload above ERGO_RC_CAP_MAX_EXACT takes the big path's shifted capacity: the exact capacity bits cannot hold it, and capacity would read them wrong.",
-      "killers": ["make:compiler/nativert:test-hosted"]
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     },
     {
       "name": "rc-check-owner-never-runs",
@@ -220,7 +238,9 @@
       "from": "    return o->sched == me->sched && owner->id == o->id &&\n",
       "to": "    return false && o->sched == me->sched && owner->id == o->id &&\n",
       "rule": "The checked build (ERGO_RC_CHECK) traps a non-shared cell touched by a second fiber while its owner runs, naming the cell.",
-      "killers": ["make:compiler/nativert:test-heap-check"]
+      "killers": [
+        "make:compiler/nativert:test-heap-check"
+      ]
     },
     {
       "name": "rc-check-no-adoption",
@@ -229,7 +249,9 @@
       "from": "owner->id == o->id &&\n           atomic_load_explicit(&owner->state, memory_order_acquire) != ERGO_FIBER_ENDED;",
       "to": "owner->id == o->id;",
       "rule": "After its owner ended, the fiber that touches a cell takes it (a task's result read by its joiner is a move): only a running owner's cell traps.",
-      "killers": ["make:compiler/nativert:test-host"]
+      "killers": [
+        "make:compiler/nativert:test-host"
+      ]
     },
     {
       "name": "host-env-last-wins",
@@ -238,7 +260,9 @@
       "from": "    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            return a + n + 1;\n        }\n    }\n    return NULL;\n",
       "to": "    const char *last = NULL;\n    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            last = a + n + 1;\n        }\n    }\n    return last;\n",
       "rule": "A name set twice in the environment reads its first entry, as Go's syscall copyenv and Getenv.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"
+      ]
     },
     {
       "name": "host-read-dir-not-directory",
@@ -247,7 +271,9 @@
       "from": "    int64_t fd = host_open(c, H_O_DIRECTORY);\n",
       "to": "    int64_t fd = host_open(c, 0);\n",
       "rule": "ReadDir opens with O_DIRECTORY, as Go's os.openDir: a path that is no directory fails at the open with ENOTDIR.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"
+      ]
     },
     {
       "name": "host-confine-prefix-no-slash",
@@ -256,7 +282,9 @@
       "from": "    return p[k] == '/';\n",
       "to": "    return true;\n",
       "rule": "A path is in the root's folder only when the root is followed by a separator: /root-other is not in /root.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"
+      ]
     },
     {
       "name": "nativert-stdout-unbuffered",
@@ -265,7 +293,9 @@
       "from": "    if (out.direct) {\n",
       "to": "    if (true) {\n",
       "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-str-sub-from-start",
@@ -274,7 +304,9 @@
       "from": "    __builtin_memcpy(q, p + i, (size_t)(j - i));",
       "to": "    __builtin_memcpy(q, p, (size_t)(j - i));",
       "rule": "s[i:j] of a string copies the bytes from i (ergo_str_sub): from 0, the tuple programs' text parts differ. Killed by hand: 9 of 16 outputs differ (2026-11-30).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-strs-drop-half-the-elements",
@@ -283,7 +315,9 @@
       "from": "    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr);",
       "to": "    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr) / 2u;",
       "rule": "ergo_strs_drop drops the data word of every 16-byte slot of the block (payload_size / 16): half of them leaves the later elements live.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-os-args-counted",
@@ -292,7 +326,9 @@
       "from": "    uint8_t *m = ergo_sys_mmap(total == 0 ? 16u : total);\n",
       "to": "    uint8_t *m = ergo_alloc(total == 0 ? 16u : total);\n",
       "rule": "The process's arguments and environment are static storage, never a block the leak check counts (host_test.c, StaticArgsAreNoLeak).",
-      "killers": ["make:compiler/nativert:test-host"]
+      "killers": [
+        "make:compiler/nativert:test-host"
+      ]
     },
     {
       "name": "nativert-io-read-chunk-unbounded",
@@ -301,7 +337,9 @@
       "from": "            int64_t n = held < max ? held : max;\n",
       "to": "            int64_t n = held;\n",
       "rule": "Read gives at most max bytes of what the buffer holds, as Go's IORead (stdin-read's bound).",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"
+      ]
     },
     {
       "name": "map-put-existing-appends",
@@ -310,7 +348,9 @@
       "from": "    if (i >= 0) {\n        ergo_desc_drop(m->key, (void *)(uintptr_t)key);",
       "to": "    if (false && i >= 0) {\n        ergo_desc_drop(m->key, (void *)(uintptr_t)key);",
       "rule": "Putting a key already present replaces its value in place: one entry per key, at its first place in the order.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "map-delete-without-copy",
@@ -319,7 +359,9 @@
       "from": "    m = map_unique(m);\n    int64_t i = map_lookup(m, key, h);",
       "to": "    int64_t i = map_lookup(m, key, h);",
       "rule": "A delete on a map another reference holds copies it first: the other reference still sees the key.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "map-copy-shares-arrays",
@@ -328,7 +370,9 @@
       "from": "map_rebuild(c, map_need(m->len), true);",
       "to": "map_rebuild(c, map_need(m->len), false);",
       "rule": "A copy for writing owns new arrays and a reference to each key and value; the original keeps its own.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "slice-append-in-place-when-shared",
@@ -337,7 +381,9 @@
       "from": "bool unique = s.ptr != NULL && ergo_rc_is_unique(s.ptr);",
       "to": "bool unique = s.ptr != NULL;",
       "rule": "Append writes a block in place only when the slice holds its only reference; another view keeps its values.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "slice-sub-cap-not-gos",
@@ -346,7 +392,9 @@
       "from": "    r.len = j - i;\n    r.cap = s.cap - i;",
       "to": "    r.len = j - i;\n    r.cap = j - i;",
       "rule": "cap(s[i:j]) is cap(s) - i, as in Go.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "slice-append-overwrites-without-drop",
@@ -355,7 +403,9 @@
       "from": "            ergo_desc_drop(elem, at + (uint64_t)k * size);",
       "to": "            (void)at;",
       "rule": "A slot past the length that a longer, dropped view left a value in is dropped before append writes it.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "desc-drop-skips-box",
@@ -364,7 +414,9 @@
       "from": "                ergo_rc_drop_elems(desc_word(v, ref->offset + 8u), (const ErgoTypeDesc *)w);",
       "to": "                (void)w;",
       "rule": "Dropping a value drops its interface's box through the descriptor in the box's word 0, and what the box holds.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "desc-share-skips-elements",
@@ -373,7 +425,9 @@
       "from": "    if (elem != NULL && elem->nrefs != 0u) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
       "to": "    if (false) {\n        uint64_t n = ergo_rc_payload_size(p) / elem->size;\n        for (uint64_t i = 0; i < n; i++) {\n            (void)ergo_desc_share",
       "rule": "Sharing a cell walks the counted values it holds: a box's string is marked shared with the box.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "desc-format-redacted-flag-ignored",
@@ -382,7 +436,9 @@
       "from": "    if ((d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {\n        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);\n    }",
       "to": "    if (false && (d->flags & ERGO_DESC_FLAG_REDACTED) != 0u) {\n        return desc_fmt_bytes((const uint8_t *)ERGO_REDACTED_TEXT, 10, buf, cap);\n    }",
       "rule": "ergo_desc_format must check ERGO_DESC_FLAG_REDACTED and render ERGO_REDACTED_TEXT (\"<redacted>\") without reading the payload.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "slice-append-shared-grows-early",
@@ -391,7 +447,9 @@
       "from": "        int64_t c = (n <= s.cap - s.len) ? s.cap : ergo_std_grown(s.cap, need);",
       "to": "        int64_t c = ergo_std_grown(s.cap, need);",
       "rule": "Appending to a non-unique slice with room (n <= cap - len) copies into a fresh block of the same capacity rather than growing early.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "desc-drop-closure-plain-bytes",
@@ -400,7 +458,9 @@
       "from": "        case ERGO_REF_CLOSURE:\n            ergo_closure_drop(w);\n            break;",
       "to": "        case ERGO_REF_CLOSURE:\n            ergo_rc_drop(w, NULL);\n            break;",
       "rule": "ERGO_REF_CLOSURE in a descriptor must drop the closure via ergo_closure_drop so its counted captures do not leak.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "desc-share-closure-skips-captures",
@@ -409,7 +469,9 @@
       "from": "        case ERGO_REF_CLOSURE:\n            any |= ergo_closure_share(w);\n            break;",
       "to": "        case ERGO_REF_CLOSURE:\n            any |= desc_share_cell(w, NULL);\n            break;",
       "rule": "ERGO_REF_CLOSURE in a descriptor must share the closure via ergo_closure_share so nested captures are marked shared.",
-      "killers": ["make:compiler/nativert:test-map-asan"]
+      "killers": [
+        "make:compiler/nativert:test-map-asan"
+      ]
     },
     {
       "name": "nativert-set-stop-admits",
@@ -419,7 +481,7 @@
       "to": "void ergo_set_stop(void *h) { (void)h; }",
       "rule": "Stop closes admission: a later Go on the Set is Closed and runs nothing.",
       "killers": [
-        "compiler/nb2/emit:TasksAtTheirEdgesRunAsGo"
+        "command:freestanding-c"
       ]
     },
     {
@@ -430,7 +492,7 @@
       "to": "",
       "rule": "A negative limit is written with its sign, as the Go route's panic text (strconv.Itoa) does.",
       "killers": [
-        "compiler/nb2/emit:TransformLimitBelowOneIsGosDefect"
+        "command:freestanding-c"
       ]
     },
     {
@@ -441,7 +503,7 @@
       "to": "",
       "rule": "A Transform that fails drops the values it made before the failure (counted: no live block at exit).",
       "killers": [
-        "compiler/nb2/emit:TaskProgramsLeakNothingCounted"
+        "command:freestanding-c"
       ]
     },
     {
@@ -452,7 +514,7 @@
       "to": "",
       "rule": "A path of PATH_MAX bytes or more is ENAMETOOLONG before any copy, as the kernel and Go give it, never a write past the name buffer.",
       "killers": [
-        "compiler/nb2/emit:HostWritesRefuseOverlongPaths"
+        "command:freestanding-c"
       ]
     },
     {
@@ -463,7 +525,7 @@
       "to": "    if (1) {\n        exit_unwinding = 1;\n        exit_first = text;",
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
       "killers": [
-        "command:nb2agree"
+        "command:freestanding-c"
       ]
     },
     {
@@ -474,7 +536,7 @@
       "to": "        exit_first_in_action = 0;",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
-        "command:nb2agree"
+        "command:freestanding-c"
       ]
     },
     {
@@ -485,7 +547,7 @@
       "to": "    ergo_stdout_flush();\n    if (exit_first_in_action",
       "rule": "A panic runs every pending exit action before its report.",
       "killers": [
-        "command:nb2agree"
+        "command:freestanding-c"
       ]
     },
     {
@@ -496,7 +558,7 @@
       "to": "void ergo_on_exit(void *body) { exit_push(body); }",
       "rule": "The exit stack holds a reference of its own to each action: OExt borrows its argument.",
       "killers": [
-        "compiler/nb2/emit:ExitActionsOfAFailingFrameLeakNothing"
+        "command:freestanding-c"
       ]
     },
     {
@@ -507,7 +569,7 @@
       "to": "    exit_in_action--;",
       "rule": "An action's reference is dropped after it runs.",
       "killers": [
-        "compiler/nb2/emit:ExitActionsOfAFailingFrameLeakNothing"
+        "command:freestanding-c"
       ]
     },
     {
@@ -518,7 +580,7 @@
       "to": "    static const char head[] = \"\";",
       "rule": "A failed assert ends as the Go route's panic of its assertion: \"panic: \" and the report on standard error, exit status 2.",
       "killers": [
-        "command:nb2asserts"
+        "command:freestanding-c"
       ]
     },
     {
@@ -529,7 +591,7 @@
       "to": "",
       "rule": "A task that ended with no failure leaves its exit pair's failure words zero, so the counted pass's drop of the pair on the success edge drops nothing.",
       "killers": [
-        "command:nb2agree"
+        "command:freestanding-c"
       ]
     },
     {
