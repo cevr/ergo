@@ -204,6 +204,138 @@
       "killers": [
         "compiler/cachekey:law:ListingIgnoresOrder"
       ]
+    },
+    {
+      "name": "cachekey-buildid-accepts-short-key",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "BuildID",
+      "from": "\tif raw.Len() < 15 {",
+      "to": "\tif raw.Len() < 0 {",
+      "rule": "BuildID returns \"\" when the decoded hex key has fewer than 15 bytes rather than slicing out of bounds.",
+      "killers": [
+        "compiler/cachekey:law:BuildIDRejectsShortAndUsesSlash"
+      ]
+    },
+    {
+      "name": "cachekey-buildid-drops-slash-separator",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "BuildID",
+      "from": "\tstrings.Join(ids, \"/\")",
+      "to": "\tstrings.Join(ids, \"\")",
+      "rule": "BuildID joins repeated 20-character segments with \"/\".",
+      "killers": [
+        "compiler/cachekey:law:BuildIDRejectsShortAndUsesSlash"
+      ]
+    },
+    {
+      "name": "cachekey-environ-keeps-skip",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\t\tif strings.HasPrefix(kv, skip+\"=\") {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "",
+      "rule": "Environ drops entries matching skip= even when they share a GO, CGO_, or ERGO_ prefix.",
+      "killers": [
+        "compiler/cachekey:law:EnvironKeepsBuildVariables"
+      ]
+    },
+    {
+      "name": "cachekey-environ-drops-cgo-prefix",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"CGO_\") || strings.HasPrefix(kv, \"ERGO_\") {",
+      "to": "\t\tif strings.HasPrefix(kv, \"GO\") || strings.HasPrefix(kv, \"ERGO_\") {",
+      "rule": "Environ keeps CGO_* build variables in the filtered environment.",
+      "killers": [
+        "compiler/cachekey:law:EnvironKeepsBuildVariables"
+      ]
+    },
+    {
+      "name": "cachekey-environ-unsorted",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "Environ",
+      "from": "\tslices.Sort(env)",
+      "to": "\tlet _ = slices.Sort([]string{})\n\tenv",
+      "rule": "Environ sorts the kept entries so input order does not change the key.",
+      "killers": [
+        "compiler/cachekey:law:EnvironKeepsBuildVariables"
+      ]
+    },
+    {
+      "name": "cachekey-testresult-drops-limit",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/cachekey.ergo",
+      "decl": "TestResult",
+      "from": "\tlet mut parts = []string{\"ergo-test-result-1\", id, ledger, \"\\(limit)\", \"\\(args.Len())\"}",
+      "to": "\tlet mut parts = []string{\"ergo-test-result-1\", id, ledger, \"\\(args.Len())\"}",
+      "rule": "TestResult includes the case limit in the hashed parts so higher-limit runs do not replay lower-limit passes.",
+      "killers": [
+        "compiler/cachekey:law:TestResultCoversInputs"
+      ]
+    },
+    {
+      "name": "warm-key-drops-process-guard",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tif compiler == \"\" || strings.HasPrefix(compiler, \"process:\") {",
+      "to": "\tif compiler == \"\" {",
+      "rule": "WarmKey returns \"\" for process-scoped compiler identities so no cross-process warm hit is trusted.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-key-omits-parts",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tfor p in parts {\n\t\tall = all.Append(p)\n\t}\n",
+      "to": "\tlet _ = parts\n",
+      "rule": "WarmKey includes each caller part in the hashed key.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-key-omits-env-values",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tfor kv in env {\n\t\tall = all.Append(kv)\n\t}\n",
+      "to": "",
+      "rule": "WarmKey hashes each filtered environment entry rather than only the entry count.",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
+    },
+    {
+      "name": "warm-listingdigest-drops-type",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "ListingDigest",
+      "from": "\t\tnames = names.Append(\"\\(e.Name.Len()):\" + e.Name + \"\\(e.Type)\")",
+      "to": "\t\tlet _ = e.Type\n\t\tnames = names.Append(\"\\(e.Name.Len()):\" + e.Name)",
+      "rule": "ListingDigest includes each entry's type bits so retyping an entry changes the digest.",
+      "killers": [
+        "compiler/cachekey:law:ListingIgnoresOrder"
+      ]
+    },
+    {
+      "name": "warm-listingdigest-drops-nul-separator",
+      "origin": "wf10 N-CACHEKEY-LAWS",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "ListingDigest",
+      "from": "\thex.Encode(sha256.Sum(strings.Join(slices.Sort(names), \"\\x00\")))",
+      "to": "\thex.Encode(sha256.Sum(strings.Join(slices.Sort(names), \"\")))",
+      "rule": "ListingDigest separates sorted formatted entries with NUL so unframed type digits cannot merge into the next entry length.",
+      "killers": [
+        "compiler/cachekey:law:ListingIgnoresOrder"
+      ]
     }
   ]
 }
