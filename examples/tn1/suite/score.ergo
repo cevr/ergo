@@ -85,10 +85,7 @@ law ParseExpectedReadsRowsAndRejectsBadLine(lines []int, withSuffix bool) {
 		}
 	}
 	let validText = b.String()
-	let got = ParseExpected(validText) catch {
-	case BadLabel:
-		return false
-	}
+	let got = ParseExpected(validText) catch { case BadLabel: return false }
 	if got.Len() != count {
 		return false
 	}
@@ -98,10 +95,7 @@ law ParseExpectedReadsRowsAndRejectsBadLine(lines []int, withSuffix bool) {
 		}
 	}
 	let badText = validText + "fbad\tnotnum\tnarr\n"
-	let _ = ParseExpected(badText) catch {
-	case BadLabel as e:
-		return e.Line == physLines+1
-	}
+	let _ = ParseExpected(badText) catch { case BadLabel as e: return e.Line == physLines+1 }
 	false
 }
 
@@ -201,10 +195,7 @@ func scoreTestNetText() string {
 // with no findings), emits one note per false finding or miss, and reports
 // malformed records as tn1.BadFile.
 law ScoreCountsFlagsMissesAndCodeLines(kinds []int, wantBits []bool) {
-	let n = tn1.ParseNet(scoreTestNetText()) catch {
-	case tn1.Malformed:
-		return false
-	}
+	let n = tn1.ParseNet(scoreTestNetText()) catch { case tn1.Malformed: return false }
 	let kindWords = []string{"blank", "code", "comment", "doc", "directive"}
 	let count = if kinds.Len() > 10 { 10 } else { kinds.Len() }
 	let mut recBuf = strings.NewBuilder()
@@ -352,11 +343,11 @@ law ReportMatchesVerdictAndThousandths(flagged int, missed int, onCode int, reca
 		return false
 	}
 	let whole = strconv.Atoi(parts[0]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return false
 	}
 	let frac = strconv.Atoi(parts[1]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return false
 	}
 	whole*1000+frac == rec
