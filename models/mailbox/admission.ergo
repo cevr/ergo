@@ -99,7 +99,7 @@ func admSend(barging bool, w Adm, i int) Option[Adm] {
 	let pc = w.Pc[i]
 	if pc == ALook {
 		let w1 = Adm{..w, LookAt: setI(w.LookAt, i, w.Clock), Clock: w.Clock + 1}
-		if barging || len(w.Queue) == 0 {
+		if barging || w.Queue.Len() == 0 {
 			return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ACas)}}
 		}
 		return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ALock)}}
@@ -111,7 +111,7 @@ func admSend(barging bool, w Adm, i int) Option[Adm] {
 		return Some[Adm]{Value: Adm{..w, Pc: setI(w.Pc, i, ALock)}}
 	}
 	if pc == ALock {
-		if len(w.Queue) == 0 && w.Count < AdmCap {
+		if w.Queue.Len() == 0 && w.Count < AdmCap {
 			return Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
 		}
 		return Some[Adm]{Value: Adm{..w, Queue: w.Queue.Append(i), EnqAt: setI(w.EnqAt, i, w.Clock), Clock: w.Clock + 1, Pc: setI(w.Pc, i, AWait)}}
@@ -136,7 +136,7 @@ func admRun(w Adm) Option[Adm] {
 		return Some[Adm]{Value: Adm{..w, Queued: w.Queued - 1, Taken: w.Taken + 1, Rpc: RLookWaiters}}
 	}
 	if w.Rpc == RLookWaiters {
-		if len(w.Queue) == 0 {
+		if w.Queue.Len() == 0 {
 			return Some[Adm]{Value: Adm{..w, Rpc: RDec}}
 		}
 		return Some[Adm]{Value: Adm{..w, Rpc: RHand}}
@@ -146,7 +146,7 @@ func admRun(w Adm) Option[Adm] {
 		return Some[Adm]{Value: Adm{..w, Count: w.Count - 1, Rpc: RRecheck}}
 	}
 	if w.Rpc == RRecheck {
-		if len(w.Queue) > 0 && w.Count < AdmCap {
+		if w.Queue.Len() > 0 && w.Count < AdmCap {
 			return Some[Adm]{Value: Adm{..grant(Adm{..w, Count: w.Count + 1}), Rpc: RTake}}
 		}
 		return Some[Adm]{Value: Adm{..w, Rpc: RTake}}

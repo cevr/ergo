@@ -205,14 +205,14 @@ func next(m int, w World, a Act) Option[World] {
 		Some[World]{Value: World{..w, Queue: w.Queue.Append(ad.Ask), NextId: w.NextId + 1, Asked: w.Asked || ad.Ask}}
 	case StepOk:
 		// The runner steps the head: it commits and answers its ask.
-		if !w.Running || w.Restarting || w.StopReq || len(w.Queue) == 0 {
+		if !w.Running || w.Restarting || w.StopReq || w.Queue.Len() == 0 {
 			return None
 		}
 		Some[World]{Value: World{..w, Queue: slices.Drop(w.Queue, 1), St: w.St + 1, Commits: w.Commits + 1}}
 	case StepDone:
 		// The head's step decides Done: answered, then the actor ends; the
 		// queued asks are answered Stopped (rule 8).
-		if !w.Running || w.Restarting || w.StopReq || len(w.Queue) == 0 {
+		if !w.Running || w.Restarting || w.StopReq || w.Queue.Len() == 0 {
 			return None
 		}
 		Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitDone, EverEnded: true, IncAtEnd: w.Inc, Closed: true}}
@@ -221,7 +221,7 @@ func next(m int, w World, a Act) Option[World] {
 		// steps. The ask in the step and the queued asks are answered
 		// Stopped; then a restart, or the end with the defect.
 		// AskUnanswered: the queued asks are dropped unanswered.
-		if !w.Running || w.Restarting || w.StopReq || (c.InStep && len(w.Queue) == 0) {
+		if !w.Running || w.Restarting || w.StopReq || (c.InStep && w.Queue.Len() == 0) {
 			return None
 		}
 		let rest = if c.InStep { slices.Drop(w.Queue, 1) } else { w.Queue }
@@ -256,7 +256,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some[World]{Value: World{..w, Closed: true}}
 	case Drained:
-		if !w.Running || w.Restarting || !w.Closed || w.StopReq || len(w.Queue) != 0 {
+		if !w.Running || w.Restarting || !w.Closed || w.StopReq || w.Queue.Len() != 0 {
 			return None
 		}
 		Some[World]{Value: World{..w, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}

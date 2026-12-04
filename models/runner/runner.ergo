@@ -534,7 +534,7 @@ func holds(c Cfg, w World, name string) bool {
 	if name == "ExitOncePerEntry" {
 		// The runner owes one action for each ended entry whose action has
 		// not run: none skipped, none run twice.
-		return len(w.ExitArg) == len(w.ExitDue)
+		return w.ExitArg.Len() == w.ExitDue.Len()
 	}
 	if name == "ExitSeesLast" {
 		return !w.SeesBad
@@ -623,10 +623,10 @@ func exitOwed(c Cfg, w World, atEnd bool) World {
 // whether the entry's timer child or work still ran (ExitTwice: the action
 // stays owed).
 func exitRun(c Cfg, w World) World {
-	if len(w.ExitArg) == 0 {
+	if w.ExitArg.Len() == 0 {
 		return w
 	}
-	let due = if len(w.ExitDue) > 0 { w.ExitDue[0] } else { -1 }
+	let due = if w.ExitDue.Len() > 0 { w.ExitDue[0] } else { -1 }
 	World{..w,
 		ExitArg:   if c.M == ExitTwiceMutant { w.ExitArg } else { slices.Drop(w.ExitArg, 1) },
 		ExitDue:   slices.Drop(w.ExitDue, 1),
@@ -726,7 +726,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		if !w.Open {
 			return Some[World]{Value: w2}
 		}
-		if len(w.Inbox) >= Cap {
+		if w.Inbox.Len() >= Cap {
 			return None
 		}
 		let admitted = if c.Ghost == DrainEndWitness && w.Admitted < 2 { w.Admitted + 1 } else { w.Admitted }
@@ -734,7 +734,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 	case Fire:
 		// The timer child wakes and pushes its tick, with its entry's
 		// epoch; a child asked to stop may still push (a stale tick).
-		if (w.Timer != Sleeping && w.Timer != Stopping) || !w.Open || len(w.Inbox) >= Cap {
+		if (w.Timer != Sleeping && w.Timer != Stopping) || !w.Open || w.Inbox.Len() >= Cap {
 			return None
 		}
 		Some[World]{Value: World{..w, Inbox: w.Inbox.Append(Env{Kind: Tick, Sender: -1, Seq: 0, Epoch: w.TimerEpoch}), Timer: NoChild}}
@@ -748,7 +748,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// A running work pushes a result with its entry's epoch (the last,
 		// or one of a listener's), or a defect, and ends. An interrupted
 		// work pushes nothing (FailOnInterrupt: it pushes its failure).
-		if !(w.Work == Running || (c.M == FailOnInterruptMutant && w.Work == Stopping)) || !w.Open || len(w.Inbox) >= Cap {
+		if !(w.Work == Running || (c.M == FailOnInterruptMutant && w.Work == Stopping)) || !w.Open || w.Inbox.Len() >= Cap {
 			return None
 		}
 		let k = if p.Defect { Defect } else { Result }
@@ -768,10 +768,10 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// The runner takes the front envelope (AnyOrder: any one;
 		// TwoAtOnce: also while one is in a step).
 		let k = atIx(t.At)
-		if !(w.Runner == Idle || (c.M == TwoAtOnceMutant && w.Runner == Busy)) || w.Pending || w.StopReq || len(w.Inbox) == 0 {
+		if !(w.Runner == Idle || (c.M == TwoAtOnceMutant && w.Runner == Busy)) || w.Pending || w.StopReq || w.Inbox.Len() == 0 {
 			return None
 		}
-		if k >= len(w.Inbox) || (k > 0 && c.M != AnyOrderMutant) {
+		if k >= w.Inbox.Len() || (k > 0 && c.M != AnyOrderMutant) {
 			return None
 		}
 		let e = w.Inbox[k]
@@ -825,7 +825,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		Some[World]{Value: showWritten(World{..x,
 			ArmEarly:   x.ArmEarly || x.Timer != NoChild,
 			WorkEarly:  x.WorkEarly || (r.Work && x.Work != NoChild),
-			EntryEarly: x.EntryEarly || len(x.ExitArg) > 0,
+			EntryEarly: x.EntryEarly || x.ExitArg.Len() > 0,
 			Timer:      if r.Timer { Sleeping } else { x.Timer },
 			TimerEpoch: if r.Timer { 0 } else { x.TimerEpoch },
 			ArmsNow:    if arms > 2 { 2 } else { arms },
@@ -870,7 +870,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// kept).
 		let i = obIx(s.O)
 		let o = w.Obs[i]
-		if !o.Sub || o.Done || len(o.Buf) == 0 {
+		if !o.Sub || o.Done || o.Buf.Len() == 0 {
 			return None
 		}
 		let v = o.Buf[0]
@@ -892,7 +892,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// unread), after the end's exit actions ran.
 		let i = obIx(s.O)
 		let o = w.Obs[i]
-		if !o.Sub || o.Done || w.Runner != Ended || len(w.ExitArg) != 0 || (c.M != SkipBeforeStopMutant && len(o.Buf) != 0) {
+		if !o.Sub || o.Done || w.Runner != Ended || w.ExitArg.Len() != 0 || (c.M != SkipBeforeStopMutant && o.Buf.Len() != 0) {
 			return None
 		}
 		Some[World]{Value: World{..w, Obs: setObs(w.Obs, i, Obs{..o, Done: true})}}
@@ -902,25 +902,25 @@ func next(c Cfg, w World, a Act) Option[World] {
 		if w.DrainReq || w.StopReq {
 			return None
 		}
-		let drop = c.M == DrainDropsMutant && len(w.Inbox) > 0
-		let last = if drop { w.Inbox[len(w.Inbox)-1] } else { noEnv() }
+		let drop = c.M == DrainDropsMutant && w.Inbox.Len() > 0
+		let last = if drop { w.Inbox[w.Inbox.Len()-1] } else { noEnv() }
 		Some[World]{Value: World{..w,
 			DrainReq: true,
 			Open:     false,
-			Inbox:    if drop { removeAt(w.Inbox, len(w.Inbox)-1) } else { w.Inbox },
+			Inbox:    if drop { removeAt(w.Inbox, w.Inbox.Len()-1) } else { w.Inbox },
 			Dropped:  w.Dropped || isSignal(last),
 			Lost:     w.Lost || last.Kind == Ask,
 		}}
 	case DrainEnds:
 		// A drained runner ends when nothing is queued and no step or entry
 		// is open.
-		if !w.DrainReq || w.StopReq || w.Runner != Idle || w.Pending || len(w.Inbox) != 0 {
+		if !w.DrainReq || w.StopReq || w.Runner != Idle || w.Pending || w.Inbox.Len() != 0 {
 			return None
 		}
 		Some[World]{Value: stopChildren(World{..exitOwed(c, w, true), Runner: Ended, EndBy: ByDrain})}
 	case GiveOut:
 		// OutputLate: the sink gets the owed outputs once the entry opened.
-		if len(w.Owed) == 0 || w.Pending || w.Runner == Ended {
+		if w.Owed.Len() == 0 || w.Pending || w.Runner == Ended {
 			return None
 		}
 		Some[World]{Value: World{..w, Owed: []int{}}}
@@ -929,7 +929,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// at a time in entry order, once the entry's timer child and work
 		// ended (an Enter's or an Emit's runs in Arm). ExitEarly: at the
 		// end or before an Arm, whatever still runs.
-		if len(w.ExitArg) == 0 {
+		if w.ExitArg.Len() == 0 {
 			return None
 		}
 		if c.M == ExitEarlyMutant {
@@ -1336,17 +1336,17 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 		return v.Runner == Ended && sendersDone(c, v) && v.Asked >= 2
 	}
 	if k == FullInboxWitness {
-		return len(v.Inbox) == Cap
+		return v.Inbox.Len() == Cap
 	}
 	if k == TwoSendersQueuedWitness {
-		return len(v.Inbox) == Cap && v.Inbox[0].Sender != v.Inbox[1].Sender && v.Inbox[0].Sender >= 0 && v.Inbox[1].Sender >= 0
+		return v.Inbox.Len() == Cap && v.Inbox[0].Sender != v.Inbox[1].Sender && v.Inbox[0].Sender >= 0 && v.Inbox[1].Sender >= 0
 	}
 	if k == StopOvertakesWitness {
 		if v.Runner != Ended || v.EndBy != ByStop {
 			return false
 		}
 		for o in v.Obs {
-			if o.Sub && !o.Done && len(o.Buf) > 0 {
+			if o.Sub && !o.Done && o.Buf.Len() > 0 {
 				return true
 			}
 		}
@@ -1357,7 +1357,7 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 	}
 	if k == ExitAfterStayWitness {
 		// An exit action runs and gets a state a Stay wrote.
-		return len(v.ExitDue) < len(w.ExitDue) && w.Stays[w.ExitDue[0]]
+		return v.ExitDue.Len() < w.ExitDue.Len() && w.Stays[w.ExitDue[0]]
 	}
 	match a {
 	case ObserverEnds as e:

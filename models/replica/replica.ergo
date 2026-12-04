@@ -336,7 +336,7 @@ func lastID(log []Entry, upto int, c Who) int {
 
 // push is the authority's step for the mutation mu.
 func push(m int, w World, mu Mutation) World {
-	let last = lastID(w.Log, len(w.Log), mu.By)
+	let last = lastID(w.Log, w.Log.Len(), mu.By)
 	if m != ApplyResend && mu.ID <= last {
 		return w
 	}
@@ -365,7 +365,7 @@ func commit(c Client) Client {
 	let all = c.Posts.Append(Post{Epoch: c.Epoch, View: v})
 	let mut kept = []Post{}
 	for i, p in all {
-		if len(all)-i <= QueueCap {
+		if all.Len()-i <= QueueCap {
 			kept = kept.Append(p)
 		}
 	}
@@ -438,7 +438,7 @@ func next(m int, w World, a Act) Option[World] {
 		// A press: the mutation joins the queue and the journal, and the
 		// view shows it at once.
 		let me = get(w, x.C)
-		if len(me.Issued) >= maxMuts(x.C) {
+		if me.Issued.Len() >= maxMuts(x.C) {
 			return None
 		}
 		let mu = Mutation{By: x.C, ID: me.NextID, Cmd: x.Cmd}
@@ -451,7 +451,7 @@ func next(m int, w World, a Act) Option[World] {
 		// The network gives the authority a pending mutation of C.
 		let me = get(w, x.C)
 		let i = slot(x.I)
-		if !me.Linked || i >= len(me.Pending) {
+		if !me.Linked || i >= me.Pending.Len() {
 			return None
 		}
 		let w2 = push(m, w, me.Pending[i])
@@ -465,7 +465,7 @@ func next(m int, w World, a Act) Option[World] {
 		let me = get(w, x.C)
 		let from = pos(x.From)
 		let to = pos(x.To)
-		if !me.Linked || from > to || to > len(w.Log) || to <= me.Cursor {
+		if !me.Linked || from > to || to > w.Log.Len() || to <= me.Cursor {
 			return None
 		}
 		if from > me.Cursor && m != AcceptGap {
@@ -478,7 +478,7 @@ func next(m int, w World, a Act) Option[World] {
 		// it is past the cursor.
 		let me = get(w, x.C)
 		let at = pos(x.At)
-		if !me.Linked || at > len(w.Log) {
+		if !me.Linked || at > w.Log.Len() {
 			return None
 		}
 		if at <= me.Cursor && (m != AcceptOldSnapshot || at == me.Cursor) {
@@ -488,7 +488,7 @@ func next(m int, w World, a Act) Option[World] {
 	case Link as x:
 		// A partition starts or ends. The queue stays.
 		let me = get(w, x.C)
-		if m == DropOnUnlink && me.Linked && len(me.Pending) > 0 {
+		if m == DropOnUnlink && me.Linked && me.Pending.Len() > 0 {
 			return Some[World]{Value: set(w, x.C, commit(Client{..me, Linked: false, Pending: []Mutation{}}))}
 		}
 		Some[World]{Value: set(w, x.C, Client{..me, Linked: !me.Linked})}
@@ -514,7 +514,7 @@ func next(m int, w World, a Act) Option[World] {
 		// The main thread takes one post from the host queue.
 		let me = get(w, x.C)
 		let i = slot(x.I)
-		if i >= len(me.Posts) {
+		if i >= me.Posts.Len() {
 			return None
 		}
 		let p = me.Posts[i]
@@ -555,7 +555,7 @@ func receiptsContiguous(w World, c Who) bool {
 
 func noLostMutation(w World, c Who) bool {
 	let me = get(w, c)
-	let last = lastID(w.Log, len(w.Log), c)
+	let last = lastID(w.Log, w.Log.Len(), c)
 	let waiting = above(me.Pending, last)
 	let mut mine = 0
 	for e in w.Log {
@@ -563,7 +563,7 @@ func noLostMutation(w World, c Who) bool {
 			mine = mine + 1
 		}
 	}
-	if len(me.Issued) != mine+len(waiting) {
+	if me.Issued.Len() != mine+waiting.Len() {
 		return false
 	}
 	for mu in me.Issued {
@@ -596,10 +596,10 @@ func committedPlusPending(w World, c Who, v View) bool {
 }
 
 func quiescent(w World) bool {
-	len(w.A.Pending) == 0 && len(w.B.Pending) == 0 && w.A.Cursor == len(w.Log) && w.B.Cursor == len(w.Log)
+	w.A.Pending.Len() == 0 && w.B.Pending.Len() == 0 && w.A.Cursor == w.Log.Len() && w.B.Cursor == w.Log.Len()
 }
 
-func settled(w World) bool { len(w.A.Posts) == 0 && len(w.B.Posts) == 0 }
+func settled(w World) bool { w.A.Posts.Len() == 0 && w.B.Posts.Len() == 0 }
 
 func showsFree(w World, v View) bool { v.Ready && v.Value == w.Free }
 
@@ -628,7 +628,7 @@ func holdsFor(name string, w World, c Who) bool {
 		return !me.WasReady || viewOf(me).Ready
 	}
 	if name == "SettledShowsLatest" {
-		return len(me.Posts) != 0 || me.Shown == viewOf(me)
+		return me.Posts.Len() != 0 || me.Shown == viewOf(me)
 	}
 	if name == "QuiescentConvergence" {
 		return !quiescent(w) || showsFree(w, viewOf(me))
@@ -648,7 +648,7 @@ func holds(name string, w World) bool {
 		return w.Free >= 0 && w.Free <= Seats
 	}
 	if name == "StateIsLogReplay" {
-		return replay(w.Log, 0, len(w.Log), Seats) == w.Free
+		return replay(w.Log, 0, w.Log.Len(), Seats) == w.Free
 	}
 	holdsFor(name, w, A) && holdsFor(name, w, B)
 }
@@ -741,7 +741,7 @@ func convergedAfterRefusal(s St) bool {
 func convergedOverFullLog(s St) bool {
 	match s {
 	case Live as l:
-		quiescent(l.W) && settled(l.W) && len(l.W.Log) == MaxMutsA+MaxMutsB
+		quiescent(l.W) && settled(l.W) && l.W.Log.Len() == MaxMutsA+MaxMutsB
 	case _:
 		false
 	}
@@ -750,7 +750,7 @@ func convergedOverFullLog(s St) bool {
 func restartedReadyWithPending(s St) bool {
 	match s {
 	case Live as l:
-		l.W.A.WasLoading && viewOf(l.W.A).Ready && len(l.W.A.Pending) > 0
+		l.W.A.WasLoading && viewOf(l.W.A).Ready && l.W.A.Pending.Len() > 0
 	case _:
 		false
 	}
@@ -768,7 +768,7 @@ func convergedAfterRefusalAndRestart(s St) bool {
 func heldWhileUnlinked(s St) bool {
 	match s {
 	case Live as l:
-		!l.W.A.Linked && len(l.W.A.Pending) == MaxMutsA && len(l.W.Log) > 0
+		!l.W.A.Linked && l.W.A.Pending.Len() == MaxMutsA && l.W.Log.Len() > 0
 	case _:
 		false
 	}

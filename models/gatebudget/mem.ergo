@@ -327,7 +327,7 @@ func memNext(m int, c0 Mems, a MemAct) Option[Mems] {
 	match a {
 	case MJoin as x:
 		let r = mrn(x.R)
-		if c.Pc[r] != Idle || c.Done[r] == len(peaks(r)) {
+		if c.Pc[r] != Idle || c.Done[r] == peaks(r).Len() {
 			return None
 		}
 		c.Pc[r] = Waiting

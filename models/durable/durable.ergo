@@ -196,7 +196,7 @@ func first() St {
 func journal(m int, w World, e int, after int) World {
 	let t = w.Rest.Append(e)
 	let w2 = World{..w, Fold: nextOf(w.Fold, e)}
-	if len(t) >= Every {
+	if t.Len() >= Every {
 		// StaleSnapshot: the first snapshot's state stays.
 		let snap = if m == StaleSnapshotMutant && w.HasSnap { w.Snap } else { after }
 		return World{..w2, Snap: snap, HasSnap: true, Rest: []int{}}
@@ -222,7 +222,7 @@ func next(m int, w World, a Act) Option[World] {
 	match a {
 	case Send as s:
 		// An outside Send or Ask is admitted.
-		if !w.Up || len(w.Inbox) >= MaxInbox || w.Sent >= MaxIds {
+		if !w.Up || w.Inbox.Len() >= MaxInbox || w.Sent >= MaxIds {
 			return None
 		}
 		let e = sigOf(s.E)
@@ -231,7 +231,7 @@ func next(m int, w World, a Act) Option[World] {
 	case WorkSend:
 		// The current entry's work sends signal 4, tagged with the entry.
 		// SaveAtSend journals it here.
-		if !w.Up || len(w.Inbox) >= MaxInbox || w.Sent >= MaxIds {
+		if !w.Up || w.Inbox.Len() >= MaxInbox || w.Sent >= MaxIds {
 			return None
 		}
 		let env = Env{Sig: 4, Internal: true, Ask: false, Stale: false}
@@ -244,7 +244,7 @@ func next(m int, w World, a Act) Option[World] {
 		// The runner takes the oldest envelope and steps it. A work's
 		// signal of an ended entry is dropped; Ignore and Reject commit
 		// nothing and are answered at once.
-		if !w.Up || w.Phase != Idle || len(w.Inbox) == 0 {
+		if !w.Up || w.Phase != Idle || w.Inbox.Len() == 0 {
 			return None
 		}
 		let env = w.Inbox[0]

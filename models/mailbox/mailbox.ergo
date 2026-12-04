@@ -230,7 +230,7 @@ func run(fault int, w World, r int) Option[World] {
 		if w.Stop || w.Recv >= K {
 			return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Close)}}
 		}
-		if len(w.Mail) > 0 {
+		if w.Mail.Len() > 0 {
 			return Some[World]{Value: World{..w, Cur: setI(w.Cur, r, w.Mail[0]), RPc: setI(w.RPc, r, Got)}}
 		}
 		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, SetIdle)}}
@@ -244,11 +244,11 @@ func run(fault int, w World, r int) Option[World] {
 	}
 	if pc == Got {
 		let c = w.Cur[r]
-		let m = if len(w.Mail) > 0 && w.Mail[0] == c { rest(w.Mail) } else { w.Mail }
+		let m = if w.Mail.Len() > 0 && w.Mail[0] == c { rest(w.Mail) } else { w.Mail }
 		return Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: setI(w.RPc, r, Loop)}}
 	}
 	if pc == Recheck {
-		if (len(w.Mail) > 0 || w.Stop) && w.Status == Idle {
+		if (w.Mail.Len() > 0 || w.Stop) && w.Status == Idle {
 			return Some[World]{Value: World{..w, Status: Scheduled, RPc: setI(w.RPc, r, Loop)}}
 		}
 		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Off)}}

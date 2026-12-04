@@ -398,7 +398,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 				return Some[World]{Value: w}
 			}
 		}
-		if len(w.Views) >= MaxViews {
+		if w.Views.Len() >= MaxViews {
 			return None
 		}
 		Some[World]{Value: World{..w, Views: insertView(w.Views, v)}}
@@ -406,7 +406,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		// A reader's Get returns: Stopped on a closed host, the child on a
 		// filled one; on an empty open host it waits (not enabled).
 		let i = slotIx(r.I)
-		if i >= len(w.Views) {
+		if i >= w.Views.Len() {
 			return None
 		}
 		let v = w.Views[i]

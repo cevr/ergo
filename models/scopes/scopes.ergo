@@ -164,7 +164,7 @@ func setL(ls [][]int, i int, l []int) [][]int {
 func dropLast(xs []int) []int {
 	let mut out = []int{}
 	for j, x in xs {
-		if j < len(xs)-1 {
+		if j < xs.Len()-1 {
 			out = out.Append(x)
 		}
 	}
@@ -222,11 +222,11 @@ func release(fault int, w World, t int) Option[World] {
 		return Some[World]{Value: World{..w, Rel: setI(w.Rel, t, -1)}}
 	}
 	let es = w.Ent[t]
-	if len(es) == 0 {
+	if es.Len() == 0 {
 		let o = if w.Stop[t] && w.Pend[t] == Done { Stopped } else { w.Pend[t] }
 		return Some[World]{Value: World{..w, Closed: setB(w.Closed, t, true), St: setI(w.St, t, Ended), Out: setI(w.Out, t, o), Order: w.Order.Append(t)}}
 	}
-	let e = es[len(es)-1]
+	let e = es[es.Len()-1]
 	let keep = fault == FinalizerTwiceFault && e == ExitAction
 	let w1 = if keep { w } else { World{..w, Ent: setL(w.Ent, t, dropLast(es))} }
 	if e == ExitAction {

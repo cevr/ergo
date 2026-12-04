@@ -367,7 +367,7 @@ func next(f int, w World, a Act) Option[World] {
 			return Some[World]{Value: setNode(w, x.N, Node{..n, Seen: NoRead})}
 		}
 		let e = n.Seen + 1
-		let eps = if len(w.Eps) < e { w.Eps.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}}) } else { w.Eps }
+		let eps = if w.Eps.Len() < e { w.Eps.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}}) } else { w.Eps }
 		let w2 = World{..w, Rec: Rec{Owner: x.N, Inc: n.Inc, Epoch: e}, Eps: eps}
 		Some[World]{Value: setNode(w2, x.N, Node{..n, Holds: true, Epoch: e, Restored: false, Seen: NoRead})}
 	case Restore as x:
@@ -575,7 +575,7 @@ func staleWriteFenced(w World) bool {
 		return false
 	}
 	for i, ep in w.Eps {
-		if i+1 < w.Rec.Epoch && len(ep.Segs) > 0 {
+		if i+1 < w.Rec.Epoch && ep.Segs.Len() > 0 {
 			return true
 		}
 	}
