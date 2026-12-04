@@ -118,7 +118,7 @@ Neon's summary: a hundred times faster than Go is not possible on steady-state c
 - **Flag on a counted cell.** `ergo_rc_alloc` charges a budgeted cell 16 bytes plus its payload rounded up to 16, records the budget in a 16-byte prefix and sets a header flag; `ergo_rc_free` credits the cell when the flag is set. A `Map`'s arrays, a `Queue`'s ring and an `Arena`'s chunks charge through the same entry.
 - **Nested Run.** A nested budget's parent is the enclosing one, and a charge is checked on every budget of the chain before the allocation, so the tightest bound wins. Over it, the charge is rolled back, the latch is set and the fiber unwinds as on a step overrun; masked cleanup may pass the bound by a 64 KiB reserve.
 - **Excluded.** Call-stack frames (the fiber stack reserve bounds them), static read-only data, kernel tables beyond a handle's cell, and `sendable` captures until a copy-on-write mutation allocates.
-- **Conditions.** The cost on an allocation with no budget is shown by a counted guard: the allocation benchmark's instructions with no budget agree at the base and the head within noise, or a budgeted task takes a separate entry. No allocation that can fail is made while a lock is held: a `Queue` grows its ring outside its lock.
+- **Conditions.** On an allocation with no budget, the head executes no more instructions and maps no more blocks and bytes than the base, shown by a counted guard (counters, never a wall clock, no tolerance); else a budgeted task takes a separate entry, so the unbudgeted path is byte for byte the base's. No allocation that can fail is made while a lock is held: a `Queue` grows its ring outside its lock.
 
 ## Differs from Go on purpose
 
