@@ -77,6 +77,11 @@ func callHandler(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) (
 // itself passes them on right after (after, run between the call and the
 // pass-on, writes the call's mut arguments back).
 func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, failset []int, mark int) fails Refused {
+	// A mut argument read out of a field is the field's to the call alone
+	// (releaseFields), unless another argument is the record it is in.
+	if i.Op == mir.OCall || i.Op == mir.OCallClo {
+		releaseFields(fb, mark, if i.Op == mir.OCallClo { i.Xs.Append(i.A) } else { i.Xs })
+	}
 	if failset.Len() == 0 {
 		emit(fb, i)
 		afterCall(fb, mark)

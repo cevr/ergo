@@ -1,0 +1,15 @@
+type S { xs []int }
+
+func set(s mut S, i int, v int) { s.xs[i] = v }
+
+func Main(argc int) int {
+	let mut xs = []int{}
+	for _ in 0..8000 {
+		xs = xs.Append(0)
+	}
+	let mut s = S{xs}
+	for i in 0..8000 {
+		set(&s, i, i)
+	}
+	s.xs[7] + argc
+}

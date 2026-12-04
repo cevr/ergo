@@ -1,0 +1,11 @@
+type S { xs []int }
+
+func add(s mut S, v int) { s.xs = s.xs.Append(v) }
+
+func Main(argc int) int {
+	let mut s = S{[]int{}}
+	for i in 0..2000 {
+		add(&s, i)
+	}
+	s.xs[7] + argc
+}

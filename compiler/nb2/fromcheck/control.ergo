@@ -5,6 +5,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // lowerBody lowers a function's body: its statements, and its tail as the
@@ -706,7 +707,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		if bt.Kind == mir.KMap && syntax.Len(ie.Indices) == 1 {
 			// The Map's place may be a field (st.m[k] = v): its write-back
 			// stores the new Map into st, as a slice element's does.
-			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op)
+			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op, mark)
 			storeBacks(fb, mark)
 			return
 		}
@@ -722,6 +723,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			emit(fb, ins(mir.OBin, d, cur, v, op))
 			v = d
 		}
+		releaseFields(fb, mark, []int{v})
 		emit(fb, ins(mir.OSetIndex, base, v, i, -1))
 		storeBacks(fb, mark)
 	case _:
@@ -846,6 +848,48 @@ func indexTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	let d = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OConv, d, i, -1, -1))
 	d
+}
+
+// releasable is whether the place whose backs were pushed since mark is
+// a chain of fields from a local or a slot, with no element between
+// (releaseFields).
+func releasable(fb mut Fb, mark int) bool {
+	if fb.backs.Len() == mark {
+		return false
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		if b.field < 0 && b.index != refBack {
+			return false
+		}
+	}
+	true
+}
+
+// releaseFields empties, once every operand of a write is evaluated, each
+// field and slot the place whose backs were pushed since mark was read out
+// of (a chain of fields from a local or a slot, releasable): the place's
+// local then holds the value's only count, so the write that follows, an
+// index write or a mut call, updates it in place where a shared value is
+// copied whole each time; the backs store it back at each exit. A place
+// one of keep (the write's other operands) is or holds is left as it is.
+func releaseFields(fb mut Fb, mark int, keep []int) {
+	if !releasable(fb, mark) {
+		return
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		if slices.Contains(keep, b.into) {
+			return
+		}
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		let z = newLocal(fb, fb.locals[b.from])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		if b.field >= 0 {
+			emit(fb, ins(mir.OSetField, b.into, z, b.field, -1))
+		} else {
+			emit(fb, ins(mir.ORefStore, -1, b.into, z, -1))
+		}
+	}
 }
 
 // storeBacks emits the backs pushed since mark, innermost first, and

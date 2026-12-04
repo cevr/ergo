@@ -1,0 +1,1 @@
+idx8000 the plain native tier (no counts) copies the slice into a fresh block on every index write and frees none (emit/seq.ergo emitSetIndex, pre-RC value semantics): 8000 writes of an 8000-int slice pass the 1 GiB bound, at c450 as at this head; the counted tier writes in place (T-OPUS-NATIVE-APPEND-COST); owner: the native emit lane

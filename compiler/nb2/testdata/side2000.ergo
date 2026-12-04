@@ -1,0 +1,20 @@
+// package prog
+
+// side2000: dense.SideSet through a field of a local, as
+// compiler/check/bind.Join sets its Uses: each write is in place, so 2000
+// writes cost work linear in 2000 (T-OPUS-NATIVE-APPEND-COST).
+import dense
+
+type Row {}
+
+type Uses { at dense.Side[Row, int], n int }
+
+func Main(argc int) int {
+	let mut u = Uses{at: dense.NewSide[Row, int](0), n: 0}
+	let mut c = dense.NewCount[Row]()
+	for i in 0..2000 {
+		let id = dense.Next(&c)
+		dense.SideSet(&u.at, id, i)
+	}
+	dense.SideOf(u.at, dense.IDAt(c, 7)) + argc
+}
