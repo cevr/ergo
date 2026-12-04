@@ -1,0 +1,118 @@
+import os
+import strings
+
+// The native rows of fs's LockFile and SameFile (native.externs: FSLockFile,
+// FSSameFile; FSUnlockFile is a c row): Ergo bodies over the host
+// primitives, each answering what its Go binding answers.
+
+// lockFileHost is hostLockFile: the number of an exclusive lock on the
+// file at path, -1 when another holder kept it for all of wait.
+func lockFileHost(path string, wait duration) int fails NotFound | Denied | Failed needs os.Ambient {
+	let (n, e, gate, reason) = rawLockFile(path, int64(wait))
+	try lockOf(path, n, e, gate, reason)
+}
+
+// lockOf is the lock rawLockFile(path, …) gives as n, e, gate and reason:
+// a failure at the gate is at path + ".gate".
+func lockOf(path string, n int, e int, gate bool, reason string) int fails NotFound | Denied | Failed {
+	try rawFails(if gate { path + ".gate" } else { path }, e, reason)
+	n
+}
+
+// sameFileHost is hostSameFile: whether a and b, links followed, are one
+// file (one device and inode).
+func sameFileHost(a string, b string) bool fails NotFound | Denied | Failed needs os.Ambient {
+	let (_, _, adev, aino, ae) = rawStat(a)
+	let (_, _, bdev, bino, be) = rawStat(b)
+	try sameFileOf(a, adev, aino, ae, b, bdev, bino, be)
+}
+
+// sameFileOf is sameFileHost over rawStat's answers for a and b: a's
+// failure first, as Go stats a first.
+func sameFileOf(a string, adev int, aino int, ae int, b string, bdev int, bino int, be int) bool fails NotFound | Denied | Failed {
+	try errnoFails(a, ae)
+	try errnoFails(b, be)
+	adev == bdev && aino == bino
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostLockFile func rawLockFile(path string, wait int64) (int, int, bool, string)
+
+// LocksAgreeWithGo: LockFile's and SameFile's bodies answer what their Go
+// bindings answer, over a folder of a fresh name in /tmp: a file, a
+// folder, a link to the file, a path under nothing, under a file, and a
+// lock already held by the same path (its turn: none after wait) or by
+// another spelling of it (the kernel's lock, through the gate: none, and
+// the gate file made), and a gate that is a link to nowhere (NotFound at
+// the gate). Seed k picks the wait (0 or 1 ms) and the order.
+// Each lock is given back by UnlockFile, so the twins leave no lock held.
+law LocksAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-locks-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let _ = rawMkdir(base+"/d", 448)
+		let _ = rawWriteFile(base+"/f", "f", 420, 0)
+		let _ = rawWriteFile(base+"/f2", "f", 420, 0)
+		for link in [][]string{[]string{"f", "/l"}, []string{"nope/z", "/f2.gate"}} {
+			hostSymlink(link[0], base+link[1]) catch {
+			case NotFound, Denied, Failed:
+			}
+		}
+		let wait = if ((k%2)+2)%2 == 0 { int64(0) } else { int64(1000000) }
+		let paths = []string{base + "/f", base + "/d", base + "/l", base + "/nope/x", base + "/f/x", base + "/g", "", base + "/./f", base + "/f2"}
+		let unlock = func(n int) { hostUnlockFile(n) }
+		let gated = func() bool {
+			let (_, _, _, _, ge) = rawLstat(base + "/f.gate")
+			ge == 0
+		}
+		let mut viaGo = ""
+		let mut viaBody = ""
+		for i, p in paths {
+			let q = paths[(i+((k%3)+3)%3)%paths.Len()]
+			viaGo = viaGo + "\n" + outcome(func() string fails NotFound | Denied | Failed { "\(try hostSameFile(p, q))" })
+			viaBody = viaBody + "\n" + outcome(func() string fails NotFound | Denied | Failed {
+				let (_, _, adev, aino, ae) = rawStat(p)
+				let (_, _, bdev, bino, be) = rawStat(q)
+				"\(try sameFileOf(p, adev, aino, ae, q, bdev, bino, be))"
+			})
+		}
+		for p in paths {
+			viaGo = viaGo + "\n" + lockText(func(path string) int fails NotFound | Denied | Failed { try hostLockFile(path, duration(wait)) }, unlock, gated, p, base)
+			viaBody = viaBody + "\n" + lockText(func(path string) int fails NotFound | Denied | Failed {
+				let (n, le, gate, reason) = rawLockFile(path, wait)
+				try lockOf(path, n, le, gate, reason)
+			}, unlock, gated, p, base)
+		}
+		for n in []string{"l", "f.gate", "f2.gate", "f2", "g", "d", "f"} {
+			let _ = rawRemove(base + "/" + n)
+		}
+		let _ = rawRemove(base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// lockText locks path, then path again and base + "/./f" while it is
+// held, and gives each back by unlock: whether each was taken, or its failure, and
+// whether the gate file is there after (gated).
+func lockText(lock func(string) int fails NotFound | Denied | Failed, unlock func(int), gated func() bool, path string, base string) string {
+	let mut out = ""
+	let first = lock(path) catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	out = out + "\(first >= 0)"
+	for again in []string{path, base + "/./f"} {
+		out = out + " " + outcome(func() string fails NotFound | Denied | Failed {
+			let n = try lock(again)
+			unlock(n)
+			"\(n >= 0)"
+		})
+	}
+	unlock(first)
+	out + " gate \(gated())"
+}

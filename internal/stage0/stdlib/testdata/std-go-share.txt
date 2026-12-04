@@ -186,12 +186,26 @@ fs	goStat	oracle
 fs	rawConfine	host
 fs	rawConfineLast	host
 fs	rawLstat	host
+fs	rawMappedID	provider
+fs	rawMappedOf	provider
+fs	rawOpenBounded	host
 fs	rawReadDir	host
 fs	rawReadFile	host
 fs	rawRemove	host
 fs	rawRename	host
 fs	rawStat	host
 fs	rawWriteFile	host
+fs	rawLstatEntry	host
+fs	rawPageOf	host
+fs	rawReadlink	host
+fs	rawResolve	host
+fs	rawSymlink	host
+fs	rawLockFile	host
+fs	rawOpenRoot	host
+fs	rawRootOpenRoot	host
+fs	rawRootReadFile	host
+fs	rawRootReadDir	host
+fs	rawRootStat	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type
@@ -238,10 +252,13 @@ io	ReadFailed	type
 io	hostEprint	host
 io	hostIsTerminal	host
 io	hostLines	host
+io	hostLinesFailed	provider
 io	hostPrint	host
 io	hostRead	host
 io	hostStderrIsTerminal	host
 io	hostStdinIsTerminal	host
+io	rawLine	host
+io	rawRead	host
 io	rawReadAll	host
 json	Cursor	type
 json	Malformed	type
@@ -306,6 +323,7 @@ os	goEnviron	oracle
 os	goErrnoText	oracle
 os	goGetwd	oracle
 os	hostEnvEntries	host
+os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
 prelude	AlarmClock	type

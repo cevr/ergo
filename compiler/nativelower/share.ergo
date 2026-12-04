@@ -28,7 +28,7 @@ let IfaceShareSym = "ergo.iface.share"
 
 // handOvers are the scope ABI's calls that give a value to code another
 // worker may run, and the index of that value's argument (its env).
-let handOverSyms = []string{"ergo_task_go", "ergo_scope_on_exit", "ergo_tasks_all", "ergo_tasks_race"}
+let handOverSyms = []string{"ergo_sched_go", "ergo_scope_on_exit", "ergo_tasks_all", "ergo_tasks_race"}
 
 let handOverEnv = []int{3, 2, 4, 4}
 

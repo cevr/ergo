@@ -22,6 +22,7 @@
 
 import fs
 import option
+import os
 import slices
 import sync
 
@@ -168,3 +169,19 @@ law ChunksJoinToInput(text string, cuts []int, size int) {
 // hostRead is the next chunk of standard input, at most max bytes, or ""
 // at its end (stdlib.md, io 6).
 extern go github.com/cevr/ergo/runtime/v1.IORead func hostRead(max int) string fails ReadFailed
+
+// readBody is hostRead's body on the native route (std/native.externs):
+// Go's IORead over its raw twin, IOHostRead.
+func readBody(max int) string fails ReadFailed needs Ambient { try readWith(func(m int) (string, int) { rawRead(m) }, max) }
+
+// readWith is readBody over raw, a read of at most max bytes and its
+// errno: the chunk, or ReadFailed with the errno's text.
+func readWith(raw func(int) (string, int), max int) string fails ReadFailed {
+	let (chunk, e) = raw(max)
+	if e != 0 {
+		fail ReadFailed{Reason: os.ErrnoText(e)}
+	}
+	chunk
+}
+
+extern go github.com/cevr/ergo/runtime/v1.IOHostRead func rawRead(max int) (string, int)

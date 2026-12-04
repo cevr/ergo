@@ -1,8 +1,11 @@
 package v1
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // The bodies of std os's Self on the host (os/self.ergo) and of
@@ -80,4 +83,24 @@ func OSExecutable() (string, error) {
 		}
 	}
 	return exe, nil
+}
+
+// OSHostExecutable is os.Executable's raw answer, for std os's
+// executableBody, the native route's Executable: the path, or a failure
+// as the operation and path its error names ("readlink /proc/self/exe")
+// with the errno, or, for an error with no errno, its whole text and -1.
+//
+//ergo:host
+//ergo:wait none
+func OSHostExecutable() (string, int) {
+	exe, err := os.Executable()
+	if err == nil {
+		return exe, 0
+	}
+	var pe *fs.PathError
+	var e syscall.Errno
+	if errors.As(err, &pe) && errors.As(pe.Err, &e) && e != 0 {
+		return pe.Op + " " + pe.Path, int(e)
+	}
+	return err.Error(), -1
 }

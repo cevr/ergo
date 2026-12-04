@@ -41,10 +41,6 @@ type OverSteps { Limit int }
 // defect's text, as the runtime's report writes it after "panic: ".
 type Crashed { Reason string }
 
-// ScriptedFault is the deliberate defect payload raised by a Runner script's
-// Panics case.
-type ScriptedFault { Text string }
-
 // Exit is how a process ended other than by its block's value or typed
 // failure: a limit or a crash.
 type Exit = OverTime | OverSteps | Crashed
@@ -128,7 +124,7 @@ type Runner {
 			}
 			match task.ExitOf(t) {
 			case task.Defected as d:
-				task.ReasonAs[ScriptedFault](d) == option.Some[ScriptedFault]{Value: ScriptedFault{Text: text}}
+				task.ReasonAs[string](d) == option.Some[string]{Value: text}
 			case _:
 				false
 			}
@@ -281,7 +277,7 @@ func played(s Script, marks queue.Queue[int]) int fails Fails needs time.Schedul
 	case Fails as f:
 		return f
 	case Panics as p:
-		die ScriptedFault{Text: p.Text}
+		die p.Text
 	}
 }
 
@@ -349,21 +345,6 @@ func expected(l Limits, s Script) Report {
 	}
 }
 
-func isHexDigits(s string) bool {
-	if s.Len() == 0 {
-		return false
-	}
-	for i in 0..s.Len() {
-		let b = s[i]
-		let digit = b >= '0' && b <= '9'
-		let lower = b >= 'a' && b <= 'f'
-		if !digit && !lower {
-			return false
-		}
-	}
-	true
-}
-
 func agrees(r Report, m Report) bool {
 	if r.Cleaned != m.Cleaned {
 		return false
@@ -372,18 +353,7 @@ func agrees(r Report, m Report) bool {
 	case Crashed as want:
 		match r.Ended {
 		case Crashed as c:
-			if !strings.HasPrefix(c.Reason, "die at ") {
-				return false
-			}
-			if strings.HasSuffix(c.Reason, ": {"+want.Reason+"}") || strings.HasSuffix(c.Reason, "["+want.Reason+"]}") {
-				return true
-			}
-			let tag = "ScriptedFault) 0x"
-			let idx = strings.Index(c.Reason, tag)
-			if idx < 0 {
-				return false
-			}
-			isHexDigits(c.Reason[idx+tag.Len() : c.Reason.Len()])
+			strings.HasPrefix(c.Reason, "die at ") && strings.HasSuffix(c.Reason, ": "+want.Reason)
 		case _:
 			false
 		}
