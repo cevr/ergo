@@ -9,4 +9,4 @@ func Get(m Mem) string { return m.V }
 
 func Size(m Mem) int { m.V.Len() }
 
-let W = context { Store, Load: Mem{V: "x"} }
+let W = context { Store, Load: Mem{"x"} }

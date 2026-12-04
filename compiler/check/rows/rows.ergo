@@ -783,7 +783,7 @@ func errorTypes(s store.Store, k expr.Pkg, lits []expr.LitRows) ([]dense.ID[stor
 	for l in lits {
 		steps = addSat(steps, uint32(1))
 		match l.Errs {
-		case option.Some{Value: row}:
+		case option.Some{row}:
 			rows = rows.Append(store.OperandsOf(s, row))
 		case option.None:
 		}

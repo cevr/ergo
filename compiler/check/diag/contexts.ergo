@@ -131,7 +131,7 @@ func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool], own
 				}
 				if !isSome(own.Get(name)) {
 					match hostOnly(name) {
-					case option.Some{Value: msg}:
+					case option.Some{msg}:
 						let vat = syntax.NodePos(p, v)
 						out = out.Append(Diag{File: f, Offset: vat, Length: syntax.NodeEnd(p, v) - vat, Code: "S106", Message: msg})
 					case option.None:

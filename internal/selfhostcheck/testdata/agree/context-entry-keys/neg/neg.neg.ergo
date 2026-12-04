@@ -6,4 +6,4 @@ type Mem { V string } implements Store
 
 func Get(m Mem) string { return m.V }
 
-let W = context { Store, Store: Mem{V: "x"} }
+let W = context { Store, Store: Mem{"x"} }
