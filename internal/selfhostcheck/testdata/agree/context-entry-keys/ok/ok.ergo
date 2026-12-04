@@ -1,0 +1,12 @@
+// The neighbour of neg: one entry binds two capabilities by one provider.
+type Store { Get() string }
+
+type Load { Size() int }
+
+type Mem { V string } implements Store, Load
+
+func Get(m Mem) string { return m.V }
+
+func Size(m Mem) int { m.V.Len() }
+
+let W = context { Store, Load: Mem{V: "x"} }

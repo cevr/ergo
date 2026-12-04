@@ -1,0 +1,9 @@
+// One entry that lists a capability twice binds it twice, and a context
+// binds a capability once (rows.md, Context 1).
+type Store { Get() string }
+
+type Mem { V string } implements Store
+
+func Get(m Mem) string { return m.V }
+
+let W = context { Store, Store: Mem{V: "x"} }
