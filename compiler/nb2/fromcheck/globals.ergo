@@ -63,7 +63,7 @@ func letOf(p syntax.Parsed, dn dense.ID[syntax.Node]) option.Option[letDecl] {
 func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) option.Option[letDecl] fails Refused {
 	match (try lets(pb, fb.pkg)).Get(name) {
 	case option.Some as g:
-		if bind.PNodeOf(typedOf(fb).K.Ps, g.Value.file, g.Value.name) == at {
+		if bind.PNodeOf((try typedOf(pb, fb)).K.Ps, g.Value.file, g.Value.name) == at {
 			return option.Some[letDecl]{Value: g.Value}
 		}
 		option.None
@@ -76,10 +76,10 @@ func localLet(pb mut Pb, fb mut Fb, at dense.ID[store.PNode], name string) optio
 // names no let of a loaded package.
 func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fails Refused {
 	let imp = int(ref.Import)
-	if imp < 1 || imp > typedOf(fb).K.Ifaces.Len() {
+	if imp < 1 || imp > (try typedOf(pb, fb)).K.Ifaces.Len() {
 		return option.None
 	}
-	let ifc = typedOf(fb).K.Ifaces[imp-1]
+	let ifc = (try typedOf(pb, fb)).K.Ifaces[imp-1]
 	let di = int(ref.Decl)
 	if di < 0 || di >= ifc.Decls.Len() || ifc.Decls[di].Type {
 		return option.None
@@ -132,7 +132,7 @@ func letFb(pb mut Pb, g letDecl) Fb fails Refused {
 // letType is the type of the let g: its name's checked type, else its
 // value's.
 func letType(pb mut Pb, gfb mut Fb, g letDecl) int fails Refused {
-	match checkedType(gfb, g.name) {
+	match try checkedType(pb, gfb, g.name) {
 	case option.Some as t:
 		return try typeIn(pb, gfb.pkg, t.Value, gfb.subst)
 	case option.None:
@@ -157,7 +157,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		gfb.result = pb.gtypes[s]
 		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
 		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
-		let key = pb.paths[g.pkg] + "." + nameText(parsedOf(&gfb), g.name) + "$init"
+		let key = pb.paths[g.pkg] + "." + nameText(try parsedOf(pb, &gfb), g.name) + "$init"
 		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels))
 		pb.keys = pb.keys.Append(key)
 		inits = inits.Append(pb.funcs.Len() - 1)
