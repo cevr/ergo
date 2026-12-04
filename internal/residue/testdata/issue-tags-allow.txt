@@ -19,7 +19,7 @@ docs/decisions.md	9	PRINCIPLES
 docs/spec/README.md	9	SPEC-GRAMMAR-DIAG
 docs/spec/diagnostics.md	17	SPEC-GRAMMAR-DIAG
 docs/spec/grammar.md	24	SPEC-GRAMMAR-DIAG
-docs/spec/interop.md	2	SPEC-INTEROP-SMALL
+docs/spec/interop.md	1	SPEC-INTEROP-SMALL
 docs/spec/runtime.md	5	SPEC-RUNTIME
 docs/spec/status.json	8	SPEC rewrites (status paragraphs, by spec file)
 docs/spec/stdlib.md	1	SPEC-STDLIB

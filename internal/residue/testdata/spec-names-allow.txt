@@ -4,7 +4,6 @@
 README.md	SPEC1e
 diagnostics.md	SPEC1b
 grammar.md	SPEC1b
-interop.md	SPEC1e
 resources.md	SPEC1d
 runtime.md	SPEC1d
 stdlib.md	SPEC1e
