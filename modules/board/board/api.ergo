@@ -699,7 +699,7 @@ type Api {
 			After:    option.None,
 			Limit:    option.None,
 		}) catch {
-		case _:
+		case Unauthenticated, Gone, BoardNotFound, StoreFailed, Invalid, NotFound:
 			return false
 		}
 		let hits = Search(SearchInput{
@@ -708,7 +708,7 @@ type Api {
 			Channel: option.Some[string]{Value: "dev"},
 			Limit:   option.Some[int]{Value: 10},
 		}) catch {
-		case _:
+		case Unauthenticated, Gone, BoardNotFound, StoreFailed, Invalid:
 			return false
 		}
 		let msgOk = match thread.Message {
@@ -763,7 +763,7 @@ type Api {
 		}) catch {
 		case ClaimLost:
 			return claimed.Task.Trusted && claimed.Token >= 1
-		case _:
+		case Unauthenticated, Gone, BoardNotFound, StoreFailed, Forbidden, Invalid, BoardArchived, NotFound, TooLarge, SecretDetected:
 			return false
 		}) {
 		case _:
@@ -1212,7 +1212,7 @@ func ChannelCreate(s Handler, input ChannelCreateInput) ChannelCreatedReply fail
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "path", Why: "channel creation refused"}
 	}
 	ChannelCreatedReply{Board: bName, Path: input.Path, Private: input.Private}
@@ -1480,7 +1480,7 @@ func Post(s Handler, input PostInput) PostReply fails Unauthenticated | Forbidde
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "text", Why: "post refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -1529,7 +1529,7 @@ func ThreadReply(s Handler, input ReplyInput) PostReply fails Unauthenticated | 
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "text", Why: "reply refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -1570,7 +1570,7 @@ func Edit(s Handler, input EditInput) RevisionReply fails Unauthenticated | Forb
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, ReservedLabel, NewerMessage, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "text", Why: "edit refused"}
 	}
 	for e in evts {
@@ -1612,7 +1612,7 @@ func Delete(s Handler, input DeleteInput) RevisionReply fails Unauthenticated | 
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "id", Why: "delete refused"}
 	}
 	for e in evts {
@@ -1651,7 +1651,7 @@ func React(s Handler, input ReactInput) ReactReply fails Unauthenticated | Forbi
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "emoji", Why: "react refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -1702,7 +1702,7 @@ func Label(s Handler, input LabelInput) LabelReply fails Unauthenticated | Forbi
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, NewerMessage, NotAuthor, RevisionConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "set", Why: "label update refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -1755,7 +1755,7 @@ func Ask(s Handler, input AskInput) AskReply fails Unauthenticated | Forbidden |
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "text", Why: "ask refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -1800,7 +1800,7 @@ func AskWithdraw(s Handler, input AskWithdrawInput) AskStateReply fails Unauthen
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "id", Why: "ask withdraw refused"}
 	}
 	AskStateReply{ID: input.ID, State: "withdrawn"}
@@ -1926,7 +1926,7 @@ func TasksCreate(s Handler, input TasksCreateInput) TaskCreateReply fails Unauth
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "text", Why: "task create refused"}
 	}
 	let mut tid = option.GetOr(input.ID, "")
@@ -1993,7 +1993,7 @@ func TasksPlan(s Handler, input TasksPlanInput) TasksPlanReply fails Unauthentic
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, TaskOwnerUntrusted, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "tasks", Why: "plan creation refused"}
 	}
 	let mut created = []TaskRecord{}
@@ -2118,7 +2118,7 @@ func TasksClaim(s Handler, input TasksClaimInput) TaskClaimReply fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, PlanTooLarge, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "id", Why: "claim refused"}
 	}
 	let after = try s.store.Snapshot()
@@ -2162,7 +2162,7 @@ func TasksRenew(s Handler, input TasksRenewInput) TaskRenewReply fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "token", Why: "renew refused"}
 	}
 	for e in evts {
@@ -2197,7 +2197,7 @@ func TasksRelease(s Handler, input TasksReleaseInput) TaskStateReply fails Unaut
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "token", Why: "release refused"}
 	}
 	for e in evts {
@@ -2242,7 +2242,7 @@ func TasksComplete(s Handler, input TasksCompleteInput) TaskCompleteReply fails 
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "token", Why: "complete refused"}
 	}
 	let mut readied = []MessageID{}
@@ -2288,7 +2288,7 @@ func TasksFail(s Handler, input TasksFailInput) TaskStateReply fails Unauthentic
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "reason", Why: "fail refused"}
 	}
 	TaskStateReply{ID: input.ID, State: "failed"}
@@ -2331,7 +2331,7 @@ func TasksBlock(s Handler, input TasksBlockInput) TaskStateReply fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, NothingReady, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "reason", Why: "block refused"}
 	}
 	TaskStateReply{ID: input.ID, State: "blocked"}
@@ -2361,7 +2361,7 @@ func TasksUnblock(s Handler, input TasksUnblockInput) TaskStateReply fails Unaut
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, NotFailed, BoardNameTaken:
 		return Invalid{Field: "id", Why: "unblock refused"}
 	}
 	for e in evts {
@@ -2398,7 +2398,7 @@ func TasksReopen(s Handler, input TasksReopenInput) TaskStateReply fails Unauthe
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, NotBlocked, BoardNameTaken:
 		return Invalid{Field: "id", Why: "reopen refused"}
 	}
 	for e in evts {
@@ -2436,7 +2436,7 @@ func TasksAssign(s Handler, input TasksAssignInput) TaskAssignReply fails Unauth
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, NothingReady, ClaimLost, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "for", Why: "assign refused"}
 	}
 	TaskAssignReply{ID: input.ID, For: targetFor}
@@ -2470,7 +2470,7 @@ func TasksNeeds(s Handler, input TasksNeedsInput) TaskNeedsReply fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, TaskOwnerUntrusted, PlanTooLarge, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, NothingReady, ClaimLost, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "needs", Why: "needs update refused"}
 	}
 	for e in evts {
@@ -2511,7 +2511,7 @@ func TasksCancel(s Handler, input TasksCancelInput) TaskStateReply fails Unauthe
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, NothingReady, ClaimLost, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "reason", Why: "cancel refused"}
 	}
 	TaskStateReply{ID: input.ID, State: "canceled"}
@@ -2625,7 +2625,7 @@ func GrantCreate(s Handler, input GrantCreateInput) Grant fails Unauthenticated 
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "rules", Why: "grant create refused"}
 	}
 	for e in evts {
@@ -2658,7 +2658,7 @@ func GrantRevoke(s Handler, input GrantRevokeInput) GrantRevokedReply fails Unau
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "id", Why: "grant revoke refused"}
 	}
 	GrantRevokedReply{Board: bName, ID: input.ID, Revoked: true}
@@ -2679,7 +2679,7 @@ func BoardCreate(s Handler, input BoardCreateInput) BoardSummary fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case BoardNotFound, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed:
 		return Invalid{Field: "name", Why: "board create refused"}
 	}
 	for e in evts {
@@ -2711,7 +2711,7 @@ func BoardRename(s Handler, input BoardRenameInput) BoardSummary fails Unauthent
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed:
 		return Invalid{Field: "newName", Why: "board rename refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -2740,7 +2740,7 @@ func BoardArchive(s Handler, input BoardArchiveInput) BoardSummary fails Unauthe
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case ChannelExists, ChannelGranted, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "board", Why: "board archive refused"}
 	}
 	let snap = try s.store.Snapshot()
@@ -2765,7 +2765,7 @@ func TrustUpdate(s Handler, input TrustUpdateInput) TrustSet fails Unauthenticat
 		return e
 	case StoreFailed as e:
 		return e
-	case _:
+	case BoardNotFound, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return Invalid{Field: "subject", Why: "trust update refused"}
 	}
 	TrustSet{Subject: input.Subject, TakesFrom: input.TakesFrom}
