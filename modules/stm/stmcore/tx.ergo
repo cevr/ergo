@@ -338,7 +338,7 @@ law DefectUndoes() {
 	let defected = match task.ExitOf(t) {
 	case task.Defected:
 		true
-	case _:
+	case task.Done[int] | task.Failed | task.Stopped:
 		false
 	}
 	defected && Atomically(func() int fails Retrying needs Tx { r.Load() }) == 11
