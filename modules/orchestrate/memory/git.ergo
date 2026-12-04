@@ -96,11 +96,11 @@ law ReconcileObservesForeignLands(codes []int) {
 		let a = ((c % 1000) + 1000) % 1000
 		let id = "u-\(i)"
 		let open = svc.UnitOpen(orchestrate.UnitOpenInput{CommandID: orchestrate.CommandID("open-\(i)"), Actor: "root", Repo: "repo", Run: "rc", ID: id, Title: id, Requires: []string{"acceptance"}, Lane: json.Absent, Branch: json.Absent}) catch {
-		case _:
+		case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject:
 			return false
 		}
 		let edge = svc.EdgeAdd(orchestrate.EdgeAddInput{CommandID: orchestrate.CommandID("edge-\(i)"), Actor: "root", Repo: "repo", Run: "rc", Subject: "next-\(i)", On: "unit", Ref: id, Until: json.Absent, Why: "after \(id)", Next: "start"}) catch {
-		case _:
+		case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject:
 			return false
 		}
 		let head = "h-\(i)"
@@ -121,7 +121,7 @@ law ReconcileObservesForeignLands(codes []int) {
 		}
 		if a%4 != 3 {
 			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present{"repo"}, Run: json.Present{"rc"}, Unit: json.Present[string]{id}, Role: json.Present{"implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present{"t"}, Outcome: json.Absent, Verdict: json.Present{"ready"}, File: json.Absent, Head: json.Present[string]{head}, Harness: json.Absent}) catch {
-			case _:
+			case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject:
 				return false
 			}
 		}
@@ -132,16 +132,16 @@ law ReconcileObservesForeignLands(codes []int) {
 	g = Point(g, "main", tip)
 	let live = orchestrate.WithGit(svc, Origin(g, "/work/repo", "git@example.com:repo.git"))
 	let input = orchestrate.ReconcileInput{Actor: "reconcile", Repo: "repo", Run: "rc", Checkout: json.Absent, Branch: json.Absent}
-	let _ = live.Reconcile(input) catch { case _: return false }
-	let seq = (store.Events(0) catch { case _: return false }).Len()
+	let _ = live.Reconcile(input) catch { case orchestrate.GitFailed, orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: return false }
+	let seq = (store.Events(0) catch { case orchestrate.StoreFailed: return false }).Len()
 	for i, _ in codes {
 		let id = "u-\(i)"
 		let u = live.UnitState(orchestrate.UnitStateInput{Repo: "repo", Run: "rc", ID: id}) catch {
-		case _:
+		case orchestrate.NotFound, orchestrate.InvalidInput, orchestrate.StoreFailed:
 			return false
 		}
 		let edges = live.EdgeList(orchestrate.EdgeListInput{Repo: "repo", Run: "rc", Subject: json.Present[string]{"next-\(i)"}, Open: json.Absent}) catch {
-		case _:
+		case orchestrate.InvalidInput, orchestrate.StoreFailed:
 			return false
 		}
 		let met = edges.Len() == 1 && edges[0].MetAt != option.None
@@ -157,8 +157,8 @@ law ReconcileObservesForeignLands(codes []int) {
 			}
 		}
 	}
-	let again = live.Reconcile(input) catch { case _: return false }
-	let seq2 = (store.Events(0) catch { case _: return false }).Len()
+	let again = live.Reconcile(input) catch { case orchestrate.GitFailed, orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: return false }
+	let seq2 = (store.Events(0) catch { case orchestrate.StoreFailed: return false }).Len()
 	seq2 == seq && again.Landed.Len() == 0
 }
 
@@ -178,7 +178,7 @@ func Projected(s orchestrate.Service, g Git, key string) orchestrate.Service {
 	let remote = "git@example.com:" + key + ".git"
 	let svc = orchestrate.WithCaller(orchestrate.WithGit(s, Origin(g, dir, remote)), dir, false)
 	let _ = svc.ProjectSet(orchestrate.ProjectSetInput{CommandID: orchestrate.CommandID("project-" + key), Actor: "root", Key: key, Remote: json.Present[string]{remote}, Host: json.Absent, Path: json.Absent}) catch {
-	case _:
+	case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject:
 		orchestrate.Project{Key: key, Remote: "", Paths: []orchestrate.ProjectPath{}}
 	}
 	svc
