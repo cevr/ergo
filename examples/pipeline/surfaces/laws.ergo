@@ -122,7 +122,7 @@ func asked[D, F](h mut ui.TestHost[screen.Screen, screen.Signal, D, F], r Reques
 		typing("", x.Id, "", "").Append(ui.TapOn{Label: "show"})
 	}
 	ui.Play(h, acts.Append(ui.SettleAll)) catch {
-	case _:
+	case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
 		return "the screen failed"
 	}
 	let sh = screen.ShownOf(ui.StateOf(h))
