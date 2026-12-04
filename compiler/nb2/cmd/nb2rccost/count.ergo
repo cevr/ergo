@@ -1,0 +1,205 @@
+import compiler/nb2/mir
+import compiler/nb2/rc
+
+// Counts is one function's or one package's static RC cost: the functions
+// counted, the reference operations rc.Insert wrote into them, and the
+// variable and field touches those operations stand against.
+type Counts { Funcs int, RcOps int, Dups int, Drops int, RefDrops int, Touches int }
+
+// Zero is the empty count.
+func Zero() Counts { Counts{Funcs: 0, RcOps: 0, Dups: 0, Drops: 0, RefDrops: 0, Touches: 0} }
+
+// AddCounts is a plus b, field by field: a package's counts are its
+// functions' counts added.
+func AddCounts(a Counts, b Counts) Counts {
+	Counts{Funcs: a.Funcs + b.Funcs, RcOps: a.RcOps + b.RcOps, Dups: a.Dups + b.Dups, Drops: a.Drops + b.Drops, RefDrops: a.RefDrops + b.RefDrops, Touches: a.Touches + b.Touches}
+}
+
+// Line is c as nb2rccost's one report line for the package at path.
+func Line(path string, c Counts) string {
+	"pkg=" + path + " funcs=\(c.Funcs) rc_ops=\(c.RcOps) dups=\(c.Dups) drops=\(c.Drops) refdrops=\(c.RefDrops) touches=\(c.Touches)"
+}
+
+func countedLocal(t mir.Table, f mir.Func, l int) bool {
+	if l < 0 || l >= f.Locals.Len() {
+		return false
+	}
+	let ty = f.Locals[l]
+	ty >= 0 && ty < t.Types.Len() && t.Types[ty].Desc.Drop
+}
+
+func refLocal(t mir.Table, f mir.Func, l int) bool {
+	if l < 0 || l >= f.Locals.Len() {
+		return false
+	}
+	let ty = f.Locals[l]
+	ty >= 0 && ty < t.Types.Len() && t.Types[ty].Kind == mir.KRef
+}
+
+func touch(t mir.Table, f mir.Func, ins mir.Ins) int {
+	let op = ins.Op
+	if op == mir.OMove {
+		if countedLocal(t, f, ins.A) { return 1 }
+		return 0
+	}
+	if op == mir.OGlobal || op == mir.OField || op == mir.OIndex || op == mir.OPayload || op == mir.ORefLoad {
+		if countedLocal(t, f, ins.D) { return 1 }
+		return 0
+	}
+	if op == mir.OSetGlobal || op == mir.ORefStore || op == mir.OSetIndex {
+		if countedLocal(t, f, ins.B) { return 1 }
+		return 0
+	}
+	if op == mir.OSetField {
+		if countedLocal(t, f, ins.A) { return 1 }
+		return 0
+	}
+	0
+}
+
+// Touches is the counted variable and field reads and writes of f before
+// rc.Insert: one for a counted copy into a variable (OMove), a counted
+// read of a global, field, element, variant payload or reference slot
+// (OGlobal, OField, OIndex, OPayload, ORefLoad), a counted write of a
+// global, reference slot, element or field (OSetGlobal, ORefStore,
+// OSetIndex, OSetField). An op on a value of an uncounted type is no
+// touch: no reference operation stands against it.
+func Touches(t mir.Table, f mir.Func) int {
+	let mut n = 0
+	for ins in f.Code {
+		n = n + touch(t, f, ins)
+	}
+	n
+}
+
+// CountInserted is one function's counts: funcs is 1, touches come from
+// before, and the reference operations come from inserted, f's rc.Insert
+// form. dups counts ODup; drops counts ODrop of a value; refdrops counts
+// ODrop of a reference local (a captured frame slot, whose value emit
+// drops without an op today, so it is 0); rc_ops is their sum, never a
+// touch.
+func CountInserted(t mir.Table, before mir.Func, inserted mir.Func) Counts {
+	let mut c = Zero()
+	c.Funcs = 1
+	c.Touches = Touches(t, before)
+	for ins in inserted.Code {
+		if ins.Op == mir.ODup {
+			c.Dups = c.Dups + 1
+		} else if ins.Op == mir.ODrop {
+			if refLocal(t, inserted, ins.A) {
+				c.RefDrops = c.RefDrops + 1
+			} else {
+				c.Drops = c.Drops + 1
+			}
+		}
+	}
+	c.RcOps = c.Dups + c.Drops + c.RefDrops
+	c
+}
+
+// CountProgram counts every function of before against the function at
+// the same index of inserted (before's rc.Insert form).
+func CountProgram(t mir.Table, before mir.Program, inserted mir.Program) Counts {
+	let mut c = Zero()
+	for i in 0..before.Funcs.Len() {
+		if i < inserted.Funcs.Len() {
+			c = AddCounts(c, CountInserted(t, before.Funcs[i], inserted.Funcs[i]))
+		}
+	}
+	c
+}
+
+func sameCounts(a Counts, b Counts) bool {
+	a.Funcs == b.Funcs && a.RcOps == b.RcOps && a.Dups == b.Dups && a.Drops == b.Drops && a.RefDrops == b.RefDrops && a.Touches == b.Touches
+}
+
+func ins(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: s}
+}
+
+func programOf(funcs []mir.Func) mir.Program {
+	mir.Program{Types: mir.NewTable(), Funcs: funcs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// scalarFunction is a function whose locals are all ints: no heap value.
+func scalarFunction() mir.Func {
+	mir.NewFunc("scalar", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OMove, 1, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""),
+	}, 0)
+}
+
+// copyTwice is a function that copies one string parameter twice and
+// returns the first copy: rc.Insert counts both copies and the dropped
+// second one.
+func copyTwice() mir.Func {
+	mir.NewFunc("copy", 1, []int{mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+		ins(mir.OMove, 1, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.OMove, 2, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""),
+	}, 0)
+}
+
+// blockCopy is a function whose only counted touch sits after a label, in
+// its second block.
+func blockCopy() mir.Func {
+	mir.NewFunc("blocks", 0, []int{mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+		ins(mir.OStr, 0, -1, -1, -1, 0, []int{}, "s"),
+		ins(mir.OJump, -1, 1, -1, -1, 0, []int{}, ""),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}, ""),
+		ins(mir.OMove, 1, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""),
+	}, 2)
+}
+
+// ScalarFunctionsCountNothing: a function of heap-free locals has no
+// reference operation and no touch.
+law ScalarFunctionsCountNothing() {
+	let p = programOf([]mir.Func{scalarFunction()})
+	let c = CountProgram(p.Types, p, rc.Insert(p))
+	c.Funcs == 1 && c.RcOps == 0 && c.Dups == 0 && c.Drops == 0 && c.RefDrops == 0 && c.Touches == 0
+}
+
+// RCOpsAreDupDropAndRefDrop: every reference operation is counted, and
+// touches are not operations: on a function whose inserted form has a dup
+// and a drop and whose code touches one counted variable twice, rc_ops is
+// dups plus drops plus refdrops, and that sum is not the touches.
+law RCOpsAreDupDropAndRefDrop() {
+	let p = programOf([]mir.Func{copyTwice()})
+	let c = CountProgram(p.Types, p, rc.Insert(p))
+	c.Dups+c.Drops > 0 && c.Touches == 2 && c.RcOps == c.Dups+c.Drops+c.RefDrops && c.RcOps < c.RcOps+c.Touches
+}
+
+// DropsAreNotRefDrops: a value's drop is counted in drops, not in
+// refdrops (a reference local's drop, which rc.Insert writes none of
+// today).
+law DropsAreNotRefDrops() {
+	let p = programOf([]mir.Func{copyTwice()})
+	let c = CountProgram(p.Types, p, rc.Insert(p))
+	c.Drops > 0 && c.RefDrops == 0
+}
+
+// CountsAddOverFunctions: a program's counts are its functions' counts
+// added, with the same table and same insertion.
+law CountsAddOverFunctions() {
+	let p = programOf([]mir.Func{scalarFunction(), copyTwice(), blockCopy()})
+	let all = CountProgram(p.Types, p, rc.Insert(p))
+	let mut sum = Zero()
+	for i in 0..p.Funcs.Len() {
+		let one = mir.Program{..p, Funcs: []mir.Func{p.Funcs[i]}}
+		sum = AddCounts(sum, CountProgram(one.Types, one, rc.Insert(one)))
+	}
+	sameCounts(all, sum)
+}
+
+// CountingTwiceIsTheSame: counting one program twice gives one result.
+law CountingTwiceIsTheSame() {
+	let p = programOf([]mir.Func{copyTwice(), blockCopy()})
+	sameCounts(CountProgram(p.Types, p, rc.Insert(p)), CountProgram(p.Types, p, rc.Insert(p)))
+}
+
+// TouchesFollowEveryBlock: a counted copy after a label is a touch, so
+// counting visits every block of the function, not its first one only.
+law TouchesFollowEveryBlock() {
+	Touches(mir.NewTable(), blockCopy()) == 1
+}

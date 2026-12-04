@@ -1,0 +1,207 @@
+// nb2rccost is the native backend's static RC cost receipt (NB-4E), the
+// counterpart of compiler/cmd/rccost for the direct backend.
+//
+//	nb2rccost PKG...
+//
+// For each package directory PKG it checks the package as nb2 build and nb2
+// gap do (compiler/nb2: the checker's result lowered to mir by
+// compiler/nb2/fromcheck, each function of the package lowered alone, its
+// callees named), inserts the reference counts with compiler/nb2/rc, and
+// prints one line per package:
+//
+//	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n>
+//
+// funcs is the functions that lowered from the package's production files
+// (*_test.ergo left out, as compiler/cmd/rccost does); a function fromcheck
+// or rc refuses is named on standard error, never dropped silently. dups is ODup, drops
+// is ODrop of a value, refdrops is ODrop of a reference local (0 today:
+// emit drops a captured frame's slots without an op), and rc_ops is their
+// sum. touches is the counted variable and field reads and writes the
+// reference operations stand against, counted on the code before rc.Insert;
+// count.ergo names exactly which ops those are. std is the folder "std" in
+// the package's module or a folder above it, else above the working folder.
+// Exit status: 0 done, 1 a package could not be read, checked or counted,
+// 2 usage.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nativert
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import filepath
+import fs
+import io
+import option
+import os
+import strings
+
+func usage() os.Exit {
+	os.Exit{Code: 2, Message: "usage: nb2rccost PKG..."}
+}
+
+func dirExists(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	st.Dir
+}
+
+func stdAbove(from string) string needs fs.Files {
+	let mut cur = filepath.Clean(from)
+	for true {
+		let cand = filepath.Join([]string{cur, "std"})
+		if dirExists(cand) {
+			return cand
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+	""
+}
+
+func countPackage(pkgPath string, prog load.Program, at int, std string) Counts needs fs.Files | io.Stderr {
+	let rows = if std == "" {
+		[]nativert.Row{}
+	} else {
+		let text = fs.Files.ReadFile(std + "/native.externs") catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+		fromcheck.Rows(text) catch {
+		case fromcheck.Refused as r:
+			io.Stderr.Eprint("nb2rccost: " + std + "/native.externs: " + r.Why + "\n")
+			[]nativert.Row{}
+		}
+	}
+	let mut pb = fromcheck.NewPb(prog, true)
+	fromcheck.SetRows(&pb, rows)
+	let dep = prog.Loaded[at]
+	let mut bodies = []mir.Func{}
+	let mut frees = []int{}
+	for fi, fnDecl in dep.K.Fns {
+		if fnDecl.Params.Len() > 0 || strings.HasSuffix(dep.K.Files[fnDecl.File].Name, "_test.ergo") {
+			continue
+		}
+		let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
+		case fromcheck.Refused as r:
+			io.Stderr.Eprint("nb2rccost: " + pkgPath + ": refused: " + r.Why + "\n")
+			continue
+		}
+		bodies = bodies.Append(f)
+		frees = frees.Append(fi)
+	}
+	let mut slots = Map[int, mir.Func]{}
+	let mut claimed = Map[int, bool]{}
+	let mut slotAt = []int{}
+	for true {
+		let pend = fromcheck.DrainPending(&pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			if w.Pkg != at {
+				continue
+			}
+			if w.Targs.Len() == 0 {
+				claimed = claimed.Put(w.Fn, true)
+			}
+			let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+			case fromcheck.Refused as r:
+				io.Stderr.Eprint("nb2rccost: " + pkgPath + ": refused: " + r.Why + "\n")
+				continue
+			}
+			match slots.Get(w.At) {
+			case option.Some:
+			case option.None:
+				slotAt = slotAt.Append(w.At)
+			}
+			slots = slots.Put(w.At, f)
+		}
+	}
+	let snap = fromcheck.Snapshot(&pb)
+	let mut funcs = snap.Funcs
+	for atIdx in slotAt {
+		match slots.Get(atIdx) {
+		case option.Some as f:
+			funcs[atIdx] = f.Value
+		case option.None:
+		}
+	}
+	let mut counted = slotAt
+	for i in 0..bodies.Len() {
+		if claimed.Get(frees[i]) == option.None {
+			funcs = funcs.Append(bodies[i])
+			counted = counted.Append(funcs.Len() - 1)
+		}
+	}
+	let before = mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: 0, Globals: snap.Globals, Inits: []int{}}
+	let inserted = rc.Insert(before)
+	let mut c = Zero()
+	for i in counted {
+		c = AddCounts(c, CountInserted(snap.Types, before.Funcs[i], inserted.Funcs[i]))
+	}
+	c
+}
+
+func report(arg string, m load.Module, rel string, std string) bool needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+	let target = if rel == "." { "." } else { "./" + rel }
+	let pkgPath = if rel == "." { m.Path } else { m.Path + "/" + rel }
+	let prog = nb2.Check(m.Dir, std, []string{target}) catch {
+	case fromcheck.Refused as r:
+		io.Stderr.Eprint("nb2rccost: " + arg + ": refused: " + r.Why + "\n")
+		return false
+	}
+	let mut at = -1
+	for i, dep in prog.Loaded {
+		if dep.Path == pkgPath {
+			at = i
+		}
+	}
+	if at < 0 {
+		io.Stderr.Eprint("nb2rccost: " + arg + ": not loaded as " + pkgPath + "\n")
+		return false
+	}
+	io.Stdout.Println(Line(pkgPath, countPackage(pkgPath, prog, at, std)))
+	true
+}
+
+func one(wd string, arg string) bool needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+	let abs = filepath.Clean(filepath.AbsFrom(wd, arg))
+	let m = match load.ModuleOf(abs) {
+	case option.Some as mod:
+		mod.Value
+	case option.None:
+		io.Stderr.Eprint("nb2rccost: " + arg + ": no ergo.mod above it\n")
+		return false
+	}
+	let rel = filepath.Rel(m.Dir, abs) catch {
+	case filepath.NotRelative:
+		io.Stderr.Eprint("nb2rccost: " + arg + ": outside the module " + m.Dir + "\n")
+		return false
+	}
+	let mut std = stdAbove(m.Dir)
+	if std == "" {
+		std = stdAbove(wd)
+	}
+	report(arg, m, rel, std)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
+		let args = os.Process.Args()
+		if args.Len() == 0 {
+			return usage()
+		}
+		let wd = os.Process.Getwd() catch { case os.NoWorkdir: "." }
+		let mut failed = false
+		for arg in args {
+			if !one(wd, arg) {
+				failed = true
+			}
+		}
+		if failed {
+			fail os.Exit{Code: 1, Message: ""}
+		}
+	}
+}
