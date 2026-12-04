@@ -218,7 +218,7 @@ func Read(v Vcs, root string, tree string) Map[string, string] fails work.VcsFai
 			return work.VcsFailed{Reason: "git cat-file --batch in \(root): \(out[at : at+end]) for \(path)"}
 		}
 		let size = strconv.Atoi(words[2]) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return work.VcsFailed{Reason: "git cat-file --batch in \(root): a size \(words[2])"}
 		}
 		let start = at + end + 1
@@ -521,7 +521,7 @@ func TipOf(v Vcs, root string) work.Tip fails work.VcsFailed {
 		return work.VcsFailed{Reason: "git log in \(root): \(r.Stdout)"}
 	}
 	let time = strconv.Atoi(parts[1]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return work.VcsFailed{Reason: "git log in \(root): a time \(parts[1])"}
 	}
 	work.Tip{Commit: parts[0], Branch: headBranch(parts[2]), Time: int64(time)}
@@ -579,11 +579,11 @@ func Counts(v Vcs, root string, objects string, base string, head string) work.A
 		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
 	}
 	let behind = strconv.Atoi(f[0]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
 	}
 	let ahead = strconv.Atoi(f[1]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
 	}
 	work.Apart{Ahead: ahead, Behind: behind}
@@ -594,7 +594,7 @@ func Counts(v Vcs, root string, objects string, base string, head string) work.A
 func Unpicked(v Vcs, root string, objects string, base string, head string) int fails work.VcsFailed {
 	let out = try counted(v, root, objects, []string{"rev-list", "--no-merges", "--cherry-pick", "--right-only", "--count", base + "..." + head})
 	strconv.Atoi(out) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return work.VcsFailed{Reason: "git rev-list --cherry-pick in \(root): \(out)"}
 	}
 }
