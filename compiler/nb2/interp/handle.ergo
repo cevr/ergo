@@ -35,7 +35,7 @@ func refCell(m Machine, h V, op string) int fails Defect {
 // callIn runs the closure f on the value in cell c: a defect poisons the
 // cell and is raised.
 func callIn(m mut Machine, c int, f V) V fails Defect {
-	let r = Call(m, f.N, f.Xs.Append(m.cells[c]))
+	let r = call(m, f.N, xsOf(f).Append(m.cells[c]))
 	if r.Kind == RDefect {
 		m.poisoned[c] = true
 		return Defect{Msg: r.Msg}
@@ -64,8 +64,8 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_ref_modify" {
 		let rt = try callIn(m, c, args[1])
-		m.cells[c] = rt.Xs[1]
-		return rt.Xs[0]
+		m.cells[c] = xsOf(rt)[1]
+		return xsOf(rt)[0]
 	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
@@ -160,7 +160,8 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = try refCell(*m, args[0], name)
 	let q = m.cells[c]
-	let n = q.Xs.Len()
+	let qs = xsOf(q)
+	let n = qs.Len()
 	let ended = q.F != 0.0
 	let full = n >= q.N
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
@@ -175,13 +176,13 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		if full {
 			return Defect{Msg: wouldPark("Push on a full queue")}
 		}
-		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
 		return IntV(0)
 	}
 	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
 		if n > 0 {
-			m.cells[c] = V{..q, Xs: q.Xs[1:n]}
-			return pair(0, q.Xs[0])
+			m.cells[c] = withXs(q, qs[1:n])
+			return pair(0, qs[0])
 		}
 		if ended || name == "ergo_queue_poll" {
 			return pair(1, none)
@@ -196,10 +197,10 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
 		}
 		if full {
-			m.cells[c] = V{..q, Xs: q.Xs[1:n].Append(args[1])}
-			return pair(1, q.Xs[0])
+			m.cells[c] = withXs(q, qs[1:n].Append(args[1]))
+			return pair(1, qs[0])
 		}
-		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
 		return pair(0, none)
 	}
 	if name == "ergo_queue_end" {
@@ -213,8 +214,8 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		return IntV(n)
 	}
 	if name == "ergo_queue_drain" {
-		m.cells[c] = V{..q, F: 1.0, Xs: []V{}}
-		return V{..unit(), Xs: q.Xs}
+		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
+		return V{..unit(), Xs: qs}
 	}
 	Defect{Msg: "nb2 interp: no queue operation " + name}
 }

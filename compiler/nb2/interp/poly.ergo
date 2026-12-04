@@ -32,7 +32,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	}
 	if ins.Op == mir.OCallClo {
 		let c = (*ls)[ins.A]
-		return callInto(m, f, ins, ls, c.N, c.Xs)
+		return callInto(m, f, ins, ls, c.N, xsOf(c))
 	}
 	if ins.Op == mir.OIfaceMake {
 		let mut xs = []V{(*ls)[ins.A]}
@@ -47,7 +47,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 		return goOn()
 	}
 	if ins.Op == mir.OIfaceData {
-		(*ls)[ins.D] = (*ls)[ins.A].Xs[0]
+		(*ls)[ins.D] = xsOf((*ls)[ins.A])[0]
 		return goOn()
 	}
 	if ins.Op == mir.OIfaceCall {
@@ -55,7 +55,7 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 		let ops = m.P.Types.Types[f.Locals[ins.A]].Fields
 		for k, op in ops {
 			if op.Name == ins.S {
-				return callInto(m, f, ins, ls, v.Xs[k+1].N, []V{v.Xs[0]})
+				return callInto(m, f, ins, ls, xsOf(v)[k+1].N, []V{xsOf(v)[0]})
 			}
 		}
 		return stop(defect("nb2 interp: no operation \(ins.S)"))
@@ -105,7 +105,7 @@ func callInto(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, lead [
 	for x in ins.Xs {
 		vs = vs.Append((*ls)[x])
 	}
-	let r = Call(m, fn, vs)
+	let r = call(m, fn, vs)
 	if r.Kind == RDefect {
 		return stop(r)
 	}
@@ -173,7 +173,7 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		for s in a.Names {
 			ns = ns.Append(V{..unit(), S: s})
 		}
-		V{..unit(), Xs: []V{V{..unit(), Xs: ns}, IntV(a.Errno)}}
+		V{..unit(), Xs: []V{sharedV(ns, 0), IntV(a.Errno)}}
 	case "ergo_std_find_substring":
 		IntV(strings.Index(args[0].S, args[1].S))
 	case "ergo_std_count_substring":
@@ -192,19 +192,19 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		for i in 0..s.Len() {
 			xs = xs.Append(IntV(int(s[i])))
 		}
-		V{..unit(), Xs: xs}
+		sharedV(xs, 0)
 	case "ergo_std_append_str":
 		let s = args[1].S
-		let mut xs = args[0].Xs
+		let mut xs = xsOf(args[0])
 		for i in 0..s.Len() {
 			xs = xs.Append(IntV(int(s[i])))
 		}
-		V{..unit(), Xs: xs}
+		sharedV(xs, 0)
 	case "ergo_std_append_bytes":
-		V{..unit(), Xs: args[0].Xs.Concat(args[1].Xs)}
+		sharedV(xsOf(args[0]).Concat(xsOf(args[1])), 0)
 	case "ergo_std_bytes_text":
 		let mut b = strings.NewBuilder()
-		for x in args[0].Xs {
+		for x in xsOf(args[0]) {
 			b.WriteByte(byte(x.N))
 		}
 		V{..unit(), S: b.String()}

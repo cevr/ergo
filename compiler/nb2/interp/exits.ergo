@@ -36,7 +36,7 @@ func leaveExits(m mut Machine) string {
 	for m.exits.Len() > mark {
 		let a = m.exits[m.exits.Len()-1]
 		m.exits = m.exits[0 : m.exits.Len()-1]
-		let r = Call(m, a.N, a.Xs)
+		let r = call(m, a.N, xsOf(a))
 		if r.Kind == RDefect && msg == "" {
 			msg = r.Msg + inAction
 		}

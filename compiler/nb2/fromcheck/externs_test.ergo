@@ -1,0 +1,10 @@
+let appendStrSrc = "extern go append func appendElem[T](xs []T, x T) []T\n\nextern go len func sliceLen[T](xs []T) int\n\nfunc Main(argc int) int {\n\tlet xs = appendElem(appendElem([]string{}, \"a\"), \"bb\")\n\tif xs[1] == \"bb\" { sliceLen(xs) * 10 } else { sliceLen(xs) }\n}\n"
+
+// AppendOfAStringElementIsAnElement: 2026-12-04, builtinFunc lowered
+// Go's append of a string onto any slice as append([]byte, s...), so
+// appendElem[string] (collections.Map over a string result) added the
+// string's bytes to a []string: the interpreter read empty strings and the
+// counted native tier crashed (NB2-LINK F3; N-DS-STDCORPUS-J 1).
+test AppendOfAStringElementIsAnElement {
+	assert mainRunsTo(appendStrSrc, 20)
+}

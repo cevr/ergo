@@ -3,7 +3,8 @@
 // code exists. A value is a V: an integer or a tag in N, a float in F, a
 // text in S, and a record's fields, a tuple's parts, a slice's elements or
 // a union's payload in Xs. Values are copied as Ergo's are (value
-// semantics), so no aliasing is modelled.
+// semantics), so no aliasing is modelled. A slice's elements are held
+// shared (xsOf, sharedV): a copy of the value copies one link.
 
 import bits
 import compiler/nb2/mir
@@ -22,8 +23,60 @@ type V { N int, F float64, S string, Xs []V, Cap int, Box Map[int, V] }
 // type whose zero holds itself, which the source refuses).
 func boxV(v V) V { V{..unit(), Box: Map[int, V]{}.Put(0, v)} }
 
+// A slice's elements are held shared: in its Box at key sharedKey, as
+// V{Xs: the elements}, its own Xs empty. A Map has no write path, so a
+// copy of the value shares them: passing it to a call or to a block,
+// moving it or reading it copies one link, never the elements (the Go
+// route's copy of a V copies its Xs and each Map's links, not their
+// entries). A write of an element copies them once into a new value
+// (OSetIndex: copy on write, the counted interpreter's and the native
+// route's rule for a block not held alone; this interpreter counts no
+// references, so it takes every slice as shared). A record's, a tuple's,
+// a union's and a closure's parts stay in Xs. Values leave the machine
+// flat (Call, Run: flatV), with every slice's elements in Xs.
+let sharedKey = 1
+
+// xsOf is v's parts: a slice's shared elements, else its Xs.
+func xsOf(v V) []V {
+	match v.Box.Get(sharedKey) {
+	case option.Some as s:
+		s.Value.Xs
+	case option.None:
+		v.Xs
+	}
+}
+
+// sharedV is the slice of elements xs, with capacity field c.
+func sharedV(xs []V, c int) V { V{..unit(), Cap: c, Box: Map[int, V]{}.Put(sharedKey, V{..unit(), Xs: xs})} }
+
+// withXs is v with parts xs, held in Xs.
+func withXs(v V, xs []V) V { V{..v, Xs: xs, Box: v.Box.Delete(sharedKey)} }
+
+// flatV is v with every slice's elements in Xs, its parts and boxes too.
+func flatV(v V) V {
+	let mut xs = []V{}
+	for x in xsOf(v) {
+		xs = xs.Append(flatV(x))
+	}
+	let b = match v.Box.Get(0) {
+	case option.Some as x:
+		Map[int, V]{}.Put(0, flatV(x.Value))
+	case option.None:
+		Map[int, V]{}
+	}
+	V{..v, Xs: xs, Box: b}
+}
+
+func flatResult(r Result) Result {
+	let mut ms = []V{}
+	for x in r.Muts {
+		ms = ms.Append(flatV(x))
+	}
+	Result{..r, V: flatV(r.V), Muts: ms}
+}
+
 // CopySize is how many value nodes a copy of v copies: v and its parts,
-// down to a box, whose Map a copy shares.
+// down to a box or a slice's shared elements, whose Map a copy shares.
 func CopySize(v V) int {
 	let mut n = 1
 	for x in v.Xs {
@@ -62,7 +115,10 @@ let RDefect = 2
 // written): building a value of n links makes n, reading it makes none.
 // exits and exitFrames (touched for MIR, CALL) are the exit stack and
 // its frames' segments (exits.ergo).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, depth int }
+// Copied counts the value nodes the machine copies: a call's arguments
+// and a block's (CopySize each), and the elements a write or an append
+// copies.
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, depth int, Copied int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -84,7 +140,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, depth: 0}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, depth: 0, Copied: 0}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -151,8 +207,11 @@ func isUnsigned64(t mir.Table, ty int) bool { t.Types[ty].Kind == mir.KUint && t
 
 func boolV(b bool) V { IntV(if b { 1 } else { 0 }) }
 
-// Call runs function fi on args.
-func Call(m mut Machine, fi int, args []V) Result {
+// Call runs function fi on args; its result leaves flat (flatV).
+func Call(m mut Machine, fi int, args []V) Result { flatResult(call(m, fi, args)) }
+
+// call runs function fi on args.
+func call(m mut Machine, fi int, args []V) Result {
 	// touched for MIR (POLY, captured frame slots): the frame's pinned
 	// slots end with it.
 	if m.depth >= DepthBound {
@@ -176,9 +235,13 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 	let mut pins = Map[int, int]{}
 	let mut ls = []V{}
 	for i in 0..f.Locals.Len() {
-		ls = ls.Append(if i < args.Len() { args[i] } else { unit() })
+		if i < args.Len() {
+			m.Copied = m.Copied + CopySize(args[i])
+			ls = ls.Append(args[i])
+		} else {
+			ls = ls.Append(unit())
+		}
 	}
-	let tab = m.P.Types
 	let mut pc = 0
 	for pc < f.Code.Len() {
 		m.Steps = m.Steps - 1
@@ -195,43 +258,43 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		if op == mir.OZero {
 			ls[ins.D] = unit()
 		} else if op == mir.OConst {
-			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { narrow(tab, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
+			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
 		} else if op == mir.OStr {
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
 		} else if op == mir.OBin {
-			let r = binary(tab, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
+			let r = binary(m.P.Types, f.Locals[ins.A], ins.C, ls[ins.A], ls[ins.B]) catch {
 			case Defect as d:
 				return defect(d.Msg)
 			}
-			ls[ins.D] = if r.S == "" && r.Xs.Len() == 0 && tab.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(tab, f.Locals[ins.D], r.N)) } else { narrow(tab, f.Locals[ins.D], r) }
+			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
 			let x = ls[ins.A]
 			let ty = f.Locals[ins.D]
 			ls[ins.D] = if ins.C == mir.UNot {
 				boolV(x.N == 0)
-			} else if tab.Types[ty].Kind == mir.KFloat {
+			} else if m.P.Types.Types[ty].Kind == mir.KFloat {
 				V{..unit(), F: -x.F}
 			} else if ins.C == mir.UNeg {
-				IntV(wrap(tab, ty, 0-x.N))
+				IntV(wrap(m.P.Types, ty, 0-x.N))
 			} else {
-				IntV(wrap(tab, ty, x.N^-1))
+				IntV(wrap(m.P.Types, ty, x.N^-1))
 			}
 		} else if op == mir.OConv {
-			match convDefect(tab, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
+			match convDefect(m.P.Types, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
 			case option.Some as msg:
 				return defect(msg.Value)
 			case option.None:
 			}
-			ls[ins.D] = convert(tab, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+			ls[ins.D] = convert(m.P.Types, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
 		} else if op == mir.OCall {
 			let mut vs = []V{}
 			for x in ins.Xs {
 				vs = vs.Append(ls[x])
 			}
-			let r = Call(m, ins.A, vs)
+			let r = call(m, ins.A, vs)
 			if r.Kind == RDefect {
 				return r
 			}
@@ -242,7 +305,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 				}
 				ls[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
 				if f.SSA {
-					enter(&ls, f.LabelParams[ins.B], f.EdgeB[at])
+					enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeB[at])
 				}
 				pc = m.labels[fi][ins.B]
 				continue
@@ -251,7 +314,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 				ls[ins.D] = r.V
 			}
 			if f.SSA && ins.B >= 0 {
-				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}
 		} else if op == mir.OTypeDesc {
@@ -272,7 +335,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.ORec {
 			let mut xs = []V{}
 			for j, x in ins.Xs {
-				if mir.Boxed(tab, f.Locals[ins.D], j) {
+				if mir.Boxed(m.P.Types, f.Locals[ins.D], j) {
 					m.Boxes = m.Boxes + 1
 					xs = xs.Append(boxV(ls[x]))
 				} else {
@@ -281,11 +344,11 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = V{..unit(), Xs: xs}
 		} else if op == mir.OField {
-			let fv = ls[ins.A].Xs[ins.B]
-			ls[ins.D] = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { unboxV(tab, f.Locals[ins.D], fv) } else { fv }
+			let fv = xsOf(ls[ins.A])[ins.B]
+			ls[ins.D] = if mir.Boxed(m.P.Types, f.Locals[ins.A], ins.B) { unboxV(m.P.Types, f.Locals[ins.D], fv) } else { fv }
 		} else if op == mir.OSetField {
 			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
-			if mir.Boxed(tab, f.Locals[ins.D], ins.B) {
+			if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
 				m.Boxes = m.Boxes + 1
 				r.Xs[ins.B] = boxV(ls[ins.A])
 			} else {
@@ -293,7 +356,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			ls[ins.D] = r
 		} else if op == mir.OVariant {
-			let boxed = mir.VariantBoxed(tab, f.Locals[ins.D], ins.B)
+			let boxed = mir.VariantBoxed(m.P.Types, f.Locals[ins.D], ins.B)
 			if boxed {
 				m.Boxes = m.Boxes + 1
 			}
@@ -301,59 +364,66 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 		} else if op == mir.OTag {
 			ls[ins.D] = IntV(ls[ins.A].N)
 		} else if op == mir.OPayload {
-			let pv = ls[ins.A].Xs[0]
-			ls[ins.D] = if mir.VariantBoxed(tab, f.Locals[ins.A], ls[ins.A].N) { unboxV(tab, f.Locals[ins.D], pv) } else { pv }
+			let pv = xsOf(ls[ins.A])[0]
+			ls[ins.D] = if mir.VariantBoxed(m.P.Types, f.Locals[ins.A], ls[ins.A].N) { unboxV(m.P.Types, f.Locals[ins.D], pv) } else { pv }
 		} else if op == mir.OSlice {
 			let mut xs = []V{}
 			for x in ins.Xs {
 				xs = xs.Append(ls[x])
 			}
-			ls[ins.D] = V{..unit(), Xs: xs}
+			ls[ins.D] = sharedV(xs, 0)
 		} else if op == mir.OIndex {
 			let x = ls[ins.A]
 			let i = ls[ins.B].N
-			let n = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() }
+			let n = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() }
 			if i < 0 || i >= n {
 				return defect(indexDefect(i, n))
 			}
-			ls[ins.D] = if tab.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { x.Xs[i] }
+			ls[ins.D] = if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { IntV(int(x.S[i])) } else { xsOf(x)[i] }
 		} else if op == mir.OSetIndex {
-			let mut x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
+			let x = ls[if ins.C >= 0 { ins.C } else { ins.D }]
 			let i = ls[ins.B].N
-			if i < 0 || i >= x.Xs.Len() {
-				return defect(indexDefect(i, x.Xs.Len()))
+			let n = xsOf(x).Len()
+			if i < 0 || i >= n {
+				return defect(indexDefect(i, n))
 			}
-			x.Xs[i] = ls[ins.A]
-			ls[ins.D] = x
+			// Copy on write: the elements are copied once, into a new value;
+			// every other holder keeps its own.
+			let mut es = xsOf(x)
+			m.Copied = m.Copied + n
+			es[i] = ls[ins.A]
+			ls[ins.D] = sharedV(es, x.Cap)
 		} else if op == mir.OLen {
 			let x = ls[ins.A]
-			ls[ins.D] = IntV(if tab.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { x.Xs.Len() })
+			ls[ins.D] = IntV(if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { xsOf(x).Len() })
 		} else if op == mir.OAppend {
-			ls[ins.D] = V{..unit(), Xs: ls[ins.A].Xs.Append(ls[ins.B]), Cap: grownCap(ls[ins.A].Cap, ls[ins.A].Xs.Len())}
+			let xs = xsOf(ls[ins.A])
+			m.Copied = m.Copied + xs.Len()
+			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len()))
 		} else if op == mir.OCap {
-			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, ls[ins.A].Xs.Len()))
+			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, xsOf(ls[ins.A]).Len()))
 		} else if op == mir.OSub {
 			let x = ls[ins.A]
-			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
-			let n = if isStr { x.S.Len() } else { x.Xs.Len() }
+			let isStr = m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString
+			let n = if isStr { x.S.Len() } else { xsOf(x).Len() }
 			let lo = if ins.B >= 0 { ls[ins.B].N } else { 0 }
 			let hi = if ins.C >= 0 { ls[ins.C].N } else { n }
 			if lo < 0 || hi > n || lo > hi {
 				return defect(boundsText(lo, hi, n, isStr))
 			}
-			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { V{..unit(), Xs: x.Xs[lo:hi], Cap: capOf(x.Cap, n) - lo} }
+			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { sharedV(xsOf(x)[lo:hi], capOf(x.Cap, n)-lo) }
 		} else if op == mir.OJump {
 			if f.SSA {
-				enter(&ls, f.LabelParams[ins.A], f.EdgeA[at])
+				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
 		} else if op == mir.OBranch {
 			let yes = ls[ins.A].N != 0
 			if f.SSA {
 				if yes {
-					enter(&ls, f.LabelParams[ins.B], f.EdgeA[at])
+					enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeA[at])
 				} else {
-					enter(&ls, f.LabelParams[ins.C], f.EdgeB[at])
+					enter(&ls, &m.Copied, f.LabelParams[ins.C], f.EdgeB[at])
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
@@ -370,7 +440,7 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			for x in ins.Xs {
 				vs = vs.Append(ls[x])
 			}
-			let r = Call(m, ls[ins.A].N, vs)
+			let r = call(m, ls[ins.A].N, vs)
 			if r.Kind != RValue {
 				return r
 			}
@@ -384,8 +454,15 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 		} else if isCoreOp(op) {
 			stepCore(m, &ls, ins)
+		} else if op == mir.OMapGet {
+			match mapFind(ls[ins.A], ls[ins.B]) {
+			case option.Some as v:
+				ls[ins.D] = v.Value
+			case option.None:
+				ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
+			}
 		} else if isSeqOp(op) {
-			let r = stepSeq(tab, f, ls, ins) catch {
+			let r = stepSeq(f, ls, ins) catch {
 			case Defect as d:
 				return defect(d.Msg)
 			}
@@ -399,11 +476,11 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			}
 			if s.Jump >= 0 {
 				if f.SSA {
-					enter(&ls, f.LabelParams[s.Jump], f.EdgeB[at])
+					enter(&ls, &m.Copied, f.LabelParams[s.Jump], f.EdgeB[at])
 				}
 				pc = m.labels[fi][s.Jump]
 			} else if f.SSA && (op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
-				enter(&ls, f.LabelParams[ins.K], f.EdgeA[at])
+				enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
 				pc = m.labels[fi][ins.K]
 			}
 		} else {
@@ -538,11 +615,13 @@ func intOp(op int, x int, y int) V {
 }
 
 func deepEq(a V, b V) bool {
-	if a.N != b.N || a.F != b.F || a.S != b.S || a.Xs.Len() != b.Xs.Len() {
+	let ax = xsOf(a)
+	let bx = xsOf(b)
+	if a.N != b.N || a.F != b.F || a.S != b.S || ax.Len() != bx.Len() {
 		return false
 	}
-	for i, x in a.Xs {
-		if !deepEq(x, b.Xs[i]) {
+	for i, x in ax {
+		if !deepEq(x, bx[i]) {
 			return false
 		}
 	}
@@ -698,7 +777,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 		return V{..unit(), S: if args[0].N != 0 { "true" } else { "false" }}
 	}
 	if name == "concat" {
-		return V{..unit(), Xs: args[0].Xs.Concat(args[1].Xs)}
+		return sharedV(xsOf(args[0]).Concat(xsOf(args[1])), 0)
 	}
 	Defect{Msg: "nb2 interp: no extern " + name}
 }
@@ -714,14 +793,128 @@ func indexDefect(i int, n int) string {
 
 // enter passes a block's arguments: its parameters ps take the values of
 // the locals args, all read before any is written (a parallel copy).
-func enter(ls mut []V, ps []int, args []int) {
+// copied counts the nodes the copies copy (CopySize: one link for a
+// slice, whose elements the copy shares).
+func enter(ls mut []V, copied mut int, ps []int, args []int) {
 	let mut vs = []V{}
 	for a in args {
-		vs = vs.Append((*ls)[a])
+		let v = (*ls)[a]
+		*copied = *copied + CopySize(v)
+		vs = vs.Append(v)
 	}
 	for j, p in ps {
 		(*ls)[p] = vs[j]
 	}
+}
+
+// sharedProgram is Main(argc) = down(s, k), s a slice of n fives, in SSA:
+// down(s, d) passes s around a loop (a block argument, enter) and to
+// itself d times (a call's argument), then reads len(s) + s[0].
+func sharedProgram(n int, k int) mir.Program {
+	let ins = func(op uint8, d int, a int, b int, c int, x int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: x, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let sl = mir.SliceOf(&tab, mir.TInt)
+	let i = mir.TInt
+	let down = mir.NewFunc("down", 2, []int{sl, i, i, mir.TBool, i, i, i, i, i, i, i, mir.TBool}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 10, -1, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 11, 10, 4, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 11, 1, 2, 0, []int{}),
+		ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OMove, 0, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 10, 10, 4, mir.BAdd, 0, []int{}),
+		ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 3, 1, 2, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 3, 3, 4, 0, []int{}),
+		ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}),
+		ins(mir.OBin, 5, 1, 4, mir.BSub, 0, []int{}),
+		ins(mir.OCall, 6, 0, -1, -1, 0, []int{0, 5}),
+		ins(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+		ins(mir.OLen, 7, 0, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 8, 0, 2, -1, 0, []int{}),
+		ins(mir.OBin, 9, 7, 8, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+	}, 5)
+	let mut fives = []int{}
+	for _ in 0..n {
+		fives = fives.Append(1)
+	}
+	let main = mir.NewFunc("Main", 1, []int{i, i, sl, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 5, []int{}),
+		ins(mir.OSlice, 2, -1, -1, -1, 0, fives),
+		ins(mir.OConst, 3, -1, -1, -1, k, []int{}),
+		ins(mir.OCall, 4, 0, -1, -1, 0, []int{2, 3}),
+		ins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	mir.ProgramToSSA(mir.Program{Types: tab, Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}})
+}
+
+// copiedBy is what a run of sharedProgram(n, k) returns and the nodes its
+// machine copied.
+func copiedBy(n int, k int) (int, int) {
+	let mut m = New(sharedProgram(n, k), 100000000)
+	let r = Call(&m, 1, []V{IntV(1)})
+	(r.V.N, m.Copied)
+}
+
+// PassingASliceCopiesOneLink: passing an n-element slice down d calls
+// (1 to 4),
+// through a block argument in each, copies the same number of nodes for
+// n = 8, 64 and 512: a call or a block takes the slice by one link, never
+// its elements (N-INTERP-CLONE-LINEAR), and every call still reads it.
+law PassingASliceCopiesOneLink(deep bool, deeper bool) {
+	let d = 1 + (if deep { 1 } else { 0 }) + (if deeper { 2 } else { 0 })
+	let mut per = []int{}
+	let mut read = true
+	for n in []int{8, 64, 512} {
+		let (r0, c0) = copiedBy(n, 0)
+		let (rk, ck) = copiedBy(n, d)
+		read = read && r0 == n+5 && rk == n+5
+		per = per.Append(ck - c0)
+	}
+	read && per[0] > 0 && per[0] == per[1] && per[1] == per[2]
+}
+
+// AWriteOfAParameterStaysInTheCallee: write(s) writes 99 at s[0] into t
+// and returns s[0]*1000 + t[0]; Main then reads its own s[0]. The callee's
+// s and the caller's s keep v: the write copied the elements, once.
+law AWriteOfAParameterStaysInTheCallee(v int) {
+	let x = if v < 0 { 0 - (v % 50) } else { v % 50 }
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+	let mut tab = mir.NewTable()
+	let sl = mir.SliceOf(&tab, mir.TInt)
+	let i = mir.TInt
+	let write = mir.NewFunc("write", 1, []int{sl, i, i, sl, i, i, i, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 99, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		ins(mir.OSetIndex, 3, 1, 2, 0, 0, []int{}),
+		ins(mir.OIndex, 4, 0, 2, -1, 0, []int{}),
+		ins(mir.OIndex, 5, 3, 2, -1, 0, []int{}),
+		ins(mir.OConst, 6, -1, -1, -1, 1000, []int{}),
+		ins(mir.OBin, 7, 4, 6, mir.BMul, 0, []int{}),
+		ins(mir.OBin, 8, 7, 5, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 8, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 1, []int{i, i, sl, i, i, i, i, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, x, []int{}),
+		ins(mir.OSlice, 2, -1, -1, -1, 0, []int{1, 1, 1}),
+		ins(mir.OCall, 3, 0, -1, -1, 0, []int{2}),
+		ins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 5, 2, 4, -1, 0, []int{}),
+		ins(mir.OConst, 6, -1, -1, -1, 1000, []int{}),
+		ins(mir.OBin, 7, 3, 6, mir.BMul, 0, []int{}),
+		ins(mir.OBin, 7, 7, 5, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{write, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut plain = New(p, 1000000)
+	let mut ssa = New(mir.ProgramToSSA(p), 1000000)
+	let want = (x*1000+99)*1000 + x
+	Call(&plain, 1, []V{IntV(1)}).V.N == want && Call(&ssa, 1, []V{IntV(1)}).V.N == want
 }
 
 // FloatsConvertToIntegersAsErgoDoes: a float converts to an integer type

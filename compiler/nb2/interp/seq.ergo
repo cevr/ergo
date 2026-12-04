@@ -53,26 +53,37 @@ func boxZero(t mir.Table, ty int, stack []int) V {
 
 func mapPutV(m V, k V, v V) V {
 	let entry = V{..unit(), Xs: []V{k, v}}
-	for i, e in m.Xs {
-		if deepEq(e.Xs[0], k) {
-			let mut out = slices.Clone(m.Xs)
+	for i, e in xsOf(m) {
+		if deepEq(xsOf(e)[0], k) {
+			let mut out = slices.Clone(xsOf(m))
 			out[i] = entry
 			return V{..unit(), Xs: out}
 		}
 	}
-	V{..unit(), Xs: m.Xs.Append(entry)}
+	V{..unit(), Xs: xsOf(m).Append(entry)}
 }
 
 func mapDeleteV(m V, k V) V {
-	for i, e in m.Xs {
-		if deepEq(e.Xs[0], k) {
-			return V{..unit(), Xs: m.Xs[0:i].Concat(m.Xs[i+1 : m.Xs.Len()])}
+	for i, e in xsOf(m) {
+		if deepEq(xsOf(e)[0], k) {
+			return V{..unit(), Xs: xsOf(m)[0:i].Concat(xsOf(m)[i+1 : xsOf(m).Len()])}
 		}
 	}
 	m
 }
 
-func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
+// mapFind is the value at key k of map value mp, if it holds k (an
+// OMapGet; a miss reads the value type's zero).
+func mapFind(mp V, k V) option.Option[V] {
+	for e in xsOf(mp) {
+		if deepEq(xsOf(e)[0], k) {
+			return option.Some{xsOf(e)[1]}
+		}
+	}
+	option.None
+}
+
+func stepSeq(f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	let op = ins.Op
 	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
 		return unit()
@@ -92,22 +103,12 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	if op == mir.OMapHas {
 		let m = ls[ins.A]
 		let k = ls[ins.B]
-		for e in m.Xs {
-			if deepEq(e.Xs[0], k) {
+		for e in xsOf(m) {
+			if deepEq(xsOf(e)[0], k) {
 				return boolV(true)
 			}
 		}
 		return boolV(false)
-	}
-	if op == mir.OMapGet {
-		let m = ls[ins.A]
-		let k = ls[ins.B]
-		for e in m.Xs {
-			if deepEq(e.Xs[0], k) {
-				return e.Xs[1]
-			}
-		}
-		return zeroVal(tab, f.Locals[ins.D])
 	}
 	if op == mir.OMapPut {
 		return mapPutV(ls[ins.A], ls[ins.B], ls[ins.C])
@@ -119,7 +120,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let m = ls[ins.A]
 		let i = ls[ins.B].N
 		let start = if i < 0 { 0 } else { i }
-		if start >= m.Xs.Len() {
+		if start >= xsOf(m).Len() {
 			return IntV(-1)
 		}
 		return IntV(start)
@@ -127,21 +128,21 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 	if op == mir.OMapKeyAt {
 		let m = ls[ins.A]
 		let i = ls[ins.B].N
-		if i < 0 || i >= m.Xs.Len() {
-			return Defect{Msg: indexDefect(i, m.Xs.Len())}
+		if i < 0 || i >= xsOf(m).Len() {
+			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
 		}
-		return m.Xs[i].Xs[0]
+		return xsOf(xsOf(m)[i])[0]
 	}
 	if op == mir.OMapValAt {
 		let m = ls[ins.A]
 		let i = ls[ins.B].N
-		if i < 0 || i >= m.Xs.Len() {
-			return Defect{Msg: indexDefect(i, m.Xs.Len())}
+		if i < 0 || i >= xsOf(m).Len() {
+			return Defect{Msg: indexDefect(i, xsOf(m).Len())}
 		}
-		return m.Xs[i].Xs[1]
+		return xsOf(xsOf(m)[i])[1]
 	}
 	if op == mir.OSliceRepeat {
-		let xs = ls[ins.A].Xs
+		let xs = xsOf(ls[ins.A])
 		let n = ls[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
@@ -150,10 +151,10 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		for _ in 0..n {
 			out = out.Concat(xs)
 		}
-		return V{..unit(), Xs: out}
+		return sharedV(out, 0)
 	}
 	if op == mir.OSliceClone {
-		return V{..unit(), Xs: slices.Clone(ls[ins.A].Xs)}
+		return sharedV(slices.Clone(xsOf(ls[ins.A])), 0)
 	}
 	if op == mir.OSliceMake {
 		let n = ls[ins.A].N
@@ -163,13 +164,13 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return V{..unit(), Xs: []V{}, Cap: n}
 	}
 	if op == mir.OSliceTakeAt {
-		let xs = ls[ins.A].Xs
+		let xs = xsOf(ls[ins.A])
 		let i = ls[ins.B].N
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
 		}
 		let rest = xs[0:i].Concat(xs[i+1 : xs.Len()])
-		return V{..unit(), Xs: []V{xs[i], V{..unit(), Xs: rest}}}
+		return V{..unit(), Xs: []V{xs[i], sharedV(rest, 0)}}
 	}
 	if op == mir.OStringBytes {
 		let s = ls[ins.A].S
@@ -177,10 +178,10 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		for i in 0..s.Len() {
 			out = out.Append(IntV(int(s[i])))
 		}
-		return V{..unit(), Xs: out}
+		return sharedV(out, 0)
 	}
 	if op == mir.OBytesText {
-		let bs = ls[ins.A].Xs
+		let bs = xsOf(ls[ins.A])
 		let mut raw = []uint8{}
 		for b in bs {
 			raw = raw.Append(uint8(b.N))
@@ -188,15 +189,15 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return V{..unit(), S: raw.Text()}
 	}
 	if op == mir.OBytesAppendStr {
-		let mut out = slices.Clone(ls[ins.A].Xs)
+		let mut out = slices.Clone(xsOf(ls[ins.A]))
 		let s = ls[ins.B].S
 		for i in 0..s.Len() {
 			out = out.Append(IntV(int(s[i])))
 		}
-		return V{..unit(), Xs: out}
+		return sharedV(out, 0)
 	}
 	if op == mir.OBytesAppendFrom {
-		let bs = ls[ins.A].Xs
+		let bs = xsOf(ls[ins.A])
 		let start = ls[ins.B].N
 		let n = ls[ins.C].N
 		if n < 0 || start < 0 || start > bs.Len() || (start == bs.Len() && n > 0) {
@@ -204,7 +205,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		}
 		let mut out = slices.Clone(bs)
 		if start+n <= out.Len() {
-			return V{..unit(), Xs: out.Concat(out[start : start+n])}
+			return sharedV(out.Concat(out[start:start+n]), 0)
 		}
 		let mut rem = n
 		for rem > 0 && start < out.Len() {
@@ -213,7 +214,7 @@ func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 			out = out.Concat(out[start : start+k])
 			rem = rem - k
 		}
-		return V{..unit(), Xs: out}
+		return sharedV(out, 0)
 	}
 	if op == mir.OSliceGrow {
 		let n = ls[ins.B].N
@@ -237,7 +238,10 @@ type RCStats {
 	InPlace     int,
 	// Boxes counts the boxes made (a boxed part built, or written through
 	// a shared box): building a value of n links makes n, reading none.
-	Boxes  int,
+	Boxes int,
+	// Copied counts the type-table entries a step took by value: one for
+	// an entry it read, the table's length for the whole table.
+	Copied int,
 	Errors []string,
 }
 
@@ -361,6 +365,8 @@ type rcHeap {
 	exitFrames []int,
 	// touched for SPIKE: the calls nested now (DepthBound).
 	depth int,
+	// copied is RCStats.Copied.
+	copied int,
 }
 
 type rcResult {
@@ -396,7 +402,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, depth: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, depth: 0, copied: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -774,18 +780,18 @@ func toRV(h mut rcHeap, ty int, v V) rv {
 	}
 	if k == mir.KSlice {
 		let mut elems = []rv{}
-		for x in v.Xs {
+		for x in xsOf(v) {
 			elems = elems.Append(toRV(h, tt.Elem, x))
 		}
 		return allocSlice(h, tt.Elem, elems, false)
 	}
 	if k == mir.KMap {
-		if v.Xs.Len() == 0 {
+		if xsOf(v).Len() == 0 {
 			return rvZero()
 		}
 		let mut es = []rcMapEntry{}
-		for e in v.Xs {
-			es = es.Append(rcMapEntry{k: toRV(h, tt.Elem, e.Xs[0]), v: toRV(h, tt.Value, e.Xs[1]), live: true})
+		for e in xsOf(v) {
+			es = es.Append(rcMapEntry{k: toRV(h, tt.Elem, xsOf(e)[0]), v: toRV(h, tt.Value, xsOf(e)[1]), live: true})
 		}
 		return allocMap(h, tt.Elem, tt.Value, es)
 	}
@@ -793,14 +799,14 @@ func toRV(h mut rcHeap, ty int, v V) rv {
 		let mut xs = []rv{}
 		for i, fld in tt.Fields {
 			let bx = mir.Boxed(h.p.Types, ty, i)
-			let part = if i < v.Xs.Len() { toRV(h, fld.T, if bx { unboxV(h.p.Types, fld.T, v.Xs[i]) } else { v.Xs[i] }) } else { zeroRV(h.p.Types, fld.T) }
+			let part = if i < xsOf(v).Len() { toRV(h, fld.T, if bx { unboxV(h.p.Types, fld.T, xsOf(v)[i]) } else { xsOf(v)[i] }) } else { zeroRV(h.p.Types, fld.T) }
 			xs = xs.Append(if bx { allocBox(h, fld.T, part) } else { part })
 		}
 		return rv{..rvZero(), xs: xs}
 	}
 	if k == mir.KUnion {
 		let vb = v.N >= 0 && v.N < tt.Variants.Len() && mir.VariantBoxed(h.p.Types, ty, v.N)
-		let pay = if v.Xs.Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, vb, tt.Variants[v.N], toRV(h, tt.Variants[v.N], if vb { unboxV(h.p.Types, tt.Variants[v.N], v.Xs[0]) } else { v.Xs[0] })) } else { rvZero() }
+		let pay = if xsOf(v).Len() > 0 && v.N >= 0 && v.N < tt.Variants.Len() { boxIf(h, vb, tt.Variants[v.N], toRV(h, tt.Variants[v.N], if vb { unboxV(h.p.Types, tt.Variants[v.N], xsOf(v)[0]) } else { xsOf(v)[0] })) } else { rvZero() }
 		return rv{..rvZero(), n: v.N, xs: []rv{pay}}
 	}
 	rvInt(v.N)
@@ -1026,9 +1032,60 @@ func sliceSetIndexRC(h mut rcHeap, s rv, elemTy int, idx int, val rv, ctx string
 	allocSlice(h, elemTy, next, false)
 }
 
+// typeAt is entry ty of the program's type table, read through the heap:
+// a step takes the entry it needs, never the table. copied counts it.
+func typeAt(h mut rcHeap, ty int) mir.Type {
+	h.copied = h.copied + 1
+	h.p.Types.Types[ty]
+}
+
+// tableProgram is Main(argc) = len(append([]int{}, argc+1)), with
+// int8(argc+1) beside it: one binary operation, one conversion and one
+// slice append. Its type table holds n slice types more, which no step
+// reads.
+func tableProgram(n int) mir.Program {
+	let ins = func(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let mut tab = mir.NewTable()
+	let sl = mir.SliceOf(&tab, mir.TInt)
+	let i8 = mir.Int(&tab, 1, true)
+	let mut unused = sl
+	for _ in 0..n {
+		unused = mir.SliceOf(&tab, unused)
+	}
+	let i = mir.TInt
+	let main = mir.NewFunc("Main", 1, []int{i, i, i, i8, sl, sl, i}, i, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 1),
+		ins(mir.OBin, 2, 0, 1, mir.BAdd, 0),
+		ins(mir.OConv, 3, 2, -1, -1, 0),
+		ins(mir.OSlice, 4, -1, -1, -1, 0),
+		ins(mir.OAppend, 5, 4, 2, -1, 0),
+		ins(mir.OLen, 6, 5, -1, -1, 0),
+		ins(mir.ORet, -1, 6, -1, -1, 0),
+	}, 0)
+	mir.Program{Types: tab, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// tableCopiedAt is what the counted run of tableProgram(n) returns and
+// the type-table entries it copied.
+func tableCopiedAt(n int) (int, int) {
+	let (r, _, st) = CallCheckedHost(tableProgram(n), 0, []V{IntV(4)}, 100000, []HostFile{})
+	(r.V.N, st.Copied)
+}
+
+// AStepCopiesNoTypeTable: a binary operation, a conversion and a slice
+// append on the counted route copy the same type-table entries whether
+// the program's table holds 8, 64 or 512 types more: a step reads the
+// entry it needs through the heap, never the table
+// (N-INTERP-RC-TYPES-NOCOPY).
+law AStepCopiesNoTypeTable() {
+	let (r8, c8) = tableCopiedAt(8)
+	let (r64, c64) = tableCopiedAt(64)
+	let (r512, c512) = tableCopiedAt(512)
+	r8 == 1 && r64 == 1 && r512 == 1 && c8 > 0 && c8 == c64 && c64 == c512
+}
+
 func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
-	let t = h.p.Types
-	let k = t.Types[ty].Kind
+	let k = typeAt(h, ty).Kind
 	if k == mir.KString {
 		let sa = strOfRC(h, a, "bin")
 		let sb = strOfRC(h, b, "bin")
@@ -1077,7 +1134,7 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 	}
 	let x = a.n
 	let y = b.n
-	if isUnsigned64(t, ty) {
+	if isUnsigned64(h.p.Types, ty) {
 		let ux = bits.Unsigned64(int64(x))
 		let uy = bits.Unsigned64(int64(y))
 		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
@@ -1111,26 +1168,25 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 }
 
 func convertRC(h mut rcHeap, from int, to int, v rv) rv {
-	let t = h.p.Types
-	let fk = t.Types[from].Kind
-	let tk = t.Types[to].Kind
+	let fk = typeAt(h, from).Kind
+	let tk = typeAt(h, to).Kind
 	if tk == mir.KFloat {
 		if fk == mir.KFloat {
 			return v
 		}
-		if isUnsigned64(t, from) {
+		if isUnsigned64(h.p.Types, from) {
 			return rv{..rvZero(), f: float64(bits.Unsigned64(int64(v.n)))}
 		}
 		return rv{..rvZero(), f: float64(v.n)}
 	}
 	if fk == mir.KFloat && (tk == mir.KInt || tk == mir.KUint) {
-		return rvInt(floatToInt(t, to, v.f))
+		return rvInt(floatToInt(h.p.Types, to, v.f))
 	}
 	if tk == mir.KString && (fk == mir.KInt || fk == mir.KUint) {
 		return allocStr(h, utf8.RuneText(rune(v.n)))
 	}
 	if tk == mir.KInt || tk == mir.KUint {
-		return rvInt(wrap(t, to, v.n))
+		return rvInt(wrap(h.p.Types, to, v.n))
 	}
 	v
 }
@@ -1416,20 +1472,19 @@ func callRC(h mut rcHeap, fi int, args []rv) rcResult {
 func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 	let f = h.p.Funcs[fi]
 	let mut pins = Map[int, int]{}
-	let tab = h.p.Types
 	let nl = f.Locals.Len()
 	let mut counted = []bool{}
 	let mut ls = []rv{}
 	let mut lrefs = []int{}
 	for i in 0..nl {
 		let ty = f.Locals[i]
-		let c = ty >= 0 && ty < tab.Types.Len() && tab.Types[ty].Desc.Drop
+		let c = ty >= 0 && ty < h.p.Types.Types.Len() && h.p.Types.Types[ty].Desc.Drop
 		counted = counted.Append(c)
 		if i < args.Len() {
 			ls = ls.Append(args[i])
 			lrefs = lrefs.Append(if c { 1 } else { 0 })
 		} else {
-			ls = ls.Append(zeroRV(tab, ty))
+			ls = ls.Append(zeroRV(h.p.Types, ty))
 			lrefs = lrefs.Append(0)
 		}
 	}
@@ -1453,7 +1508,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = zeroRV(tab, f.Locals[ins.D])
+			ls[ins.D] = zeroRV(h.p.Types, f.Locals[ins.D])
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -1507,8 +1562,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 		}
 
 		if op == mir.OConst {
-			let k = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if k == mir.KFloat { narrowRC(tab, f.Locals[ins.D], rv{..rvZero(), f: ins.F}) } else { rvInt(ins.K) }
+			let k = h.p.Types.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if k == mir.KFloat { narrowRC(h.p.Types, f.Locals[ins.D], rv{..rvZero(), f: ins.F}) } else { rvInt(ins.K) }
 			continue
 		}
 		if op == mir.OStr {
@@ -1528,7 +1583,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			case option.None:
 				let s = h.slots.Len()
 				h.gen = h.gen + 1
-				h.slots = h.slots.Append(zeroRV(tab, f.Locals[ins.A]))
+				h.slots = h.slots.Append(zeroRV(h.p.Types, f.Locals[ins.A]))
 				h.slotTys = h.slotTys.Append(f.Locals[ins.A])
 				h.slotGens = h.slotGens.Append(h.gen)
 				pins = pins.Put(ins.A, s)
@@ -1629,8 +1684,8 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			let dk = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(tab, f.Locals[ins.D], r.n)) } else { narrowRC(tab, f.Locals[ins.D], r) }
+			let dk = h.p.Types.Types[f.Locals[ins.D]].Kind
+			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(h.p.Types, f.Locals[ins.D], r.n)) } else { narrowRC(h.p.Types, f.Locals[ins.D], r) }
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -1641,12 +1696,12 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			let ty = f.Locals[ins.D]
 			ls[ins.D] = if ins.C == mir.UNot {
 				rvBool(x.n == 0)
-			} else if tab.Types[ty].Kind == mir.KFloat {
+			} else if h.p.Types.Types[ty].Kind == mir.KFloat {
 				rv{..rvZero(), f: -x.f}
 			} else if ins.C == mir.UNeg {
-				rvInt(wrap(tab, ty, 0-x.n))
+				rvInt(wrap(h.p.Types, ty, 0-x.n))
 			} else {
-				rvInt(wrap(tab, ty, x.n^-1))
+				rvInt(wrap(h.p.Types, ty, x.n^-1))
 			}
 			continue
 		}
@@ -1654,12 +1709,13 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "use-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			match convDefect(tab, h.p.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].n) {
+			match convDefect(h.p.Types, h.p.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].n) {
 			case option.Some as msg:
 				return rcDefect(msg.Value)
 			case option.None:
 			}
-			let res = narrowRC(tab, f.Locals[ins.D], convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A]))
+			let cv = convertRC(h, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A])
+			let res = narrowRC(h.p.Types, f.Locals[ins.D], cv)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1766,7 +1822,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 						}
 					}
 				}
-				xs = xs.Append(boxIf(h, mir.Boxed(tab, f.Locals[ins.D], xs.Len()), f.Locals[x], ls[x]))
+				xs = xs.Append(boxIf(h, mir.Boxed(h.p.Types, f.Locals[ins.D], xs.Len()), f.Locals[x], ls[x]))
 			}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1781,7 +1837,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "field-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			let held = if mir.Boxed(tab, f.Locals[ins.A], ins.B) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx) } else { ls[ins.A].xs[ins.B] }
+			let held = if mir.Boxed(h.p.Types, f.Locals[ins.A], ins.B) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx) } else { ls[ins.A].xs[ins.B] }
 			let fv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1816,13 +1872,13 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 						}
 					}
 				}
-				let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
+				let fty = h.p.Types.Types[f.Locals[ins.D]].Fields[ins.B].T
 				let mut r = ls[ins.C]
 				if r.xs.Len() == 0 {
-					r = zeroRV(tab, f.Locals[ins.C])
+					r = zeroRV(h.p.Types, f.Locals[ins.C])
 				}
 				let mut fxs = slices.Clone(r.xs)
-				fxs[ins.B] = setPart(h, mir.Boxed(tab, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
+				fxs[ins.B] = setPart(h, mir.Boxed(h.p.Types, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -1846,10 +1902,10 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 				}
 			}
-			let fty = tab.Types[f.Locals[ins.D]].Fields[ins.B].T
+			let fty = h.p.Types.Types[f.Locals[ins.D]].Fields[ins.B].T
 			let r = ls[ins.D]
 			let mut fxs = slices.Clone(r.xs)
-			fxs[ins.B] = setPart(h, mir.Boxed(tab, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
+			fxs[ins.B] = setPart(h, mir.Boxed(h.p.Types, f.Locals[ins.D], ins.B), fty, r.xs[ins.B], ls[ins.A], ctx)
 			ls[ins.D] = rv{..r, xs: fxs}
 			continue
 		}
@@ -1865,7 +1921,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 				}
 			}
-			let pay = boxIf(h, mir.VariantBoxed(tab, f.Locals[ins.D], ins.B), f.Locals[ins.A], ls[ins.A])
+			let pay = boxIf(h, mir.VariantBoxed(h.p.Types, f.Locals[ins.D], ins.B), f.Locals[ins.A], ls[ins.A])
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -1886,7 +1942,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "payload-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
-			let held = if mir.VariantBoxed(tab, f.Locals[ins.A], ls[ins.A].n) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx) } else { ls[ins.A].xs[0] }
+			let held = if mir.VariantBoxed(h.p.Types, f.Locals[ins.A], ls[ins.A].n) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx) } else { ls[ins.A].xs[0] }
 			let pv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -1898,7 +1954,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			continue
 		}
 		if op == mir.OSlice {
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut xs = []rv{}
 			for x in ins.Xs {
 				if counted[x] {
@@ -1929,7 +1985,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let x = ls[ins.A]
 			let i = ls[ins.B].n
-			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			let isStr = h.p.Types.Types[f.Locals[ins.A]].Kind == mir.KString
 			if isStr {
 				let s = strOfRC(h, x, ctx)
 				if i < 0 || i >= s.Len() {
@@ -1975,7 +2031,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 						}
 					}
 				}
-				let elemTy = tab.Types[f.Locals[ins.D]].Elem
+				let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 				let ns = sliceSetIndexRC(h, ls[ins.C], elemTy, ls[ins.B].n, ls[ins.A], ctx) catch {
 				case Defect as d:
 					return rcDefect(d.Msg)
@@ -2003,7 +2059,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 				}
 			}
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let ns = sliceSetIndexRC(h, ls[ins.D], elemTy, ls[ins.B].n, ls[ins.A], ctx) catch {
 			case Defect as d:
 				return rcDefect(d.Msg)
@@ -2023,7 +2079,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "len-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let x = ls[ins.A]
-			let ak = tab.Types[f.Locals[ins.A]].Kind
+			let ak = h.p.Types.Types[f.Locals[ins.A]].Kind
 			if ak == mir.KString {
 				ls[ins.D] = rvInt(strOfRC(h, x, ctx).Len())
 			} else if ak == mir.KMap {
@@ -2064,7 +2120,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					}
 				}
 			}
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = typeAt(h, f.Locals[ins.D]).Elem
 			let res = rv{..sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx), n: grownCap(ls[ins.A].n, ls[ins.A].slen)}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2080,7 +2136,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "sub-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let x = ls[ins.A]
-			let isStr = tab.Types[f.Locals[ins.A]].Kind == mir.KString
+			let isStr = h.p.Types.Types[f.Locals[ins.A]].Kind == mir.KString
 			if isStr {
 				let s = strOfRC(h, x, ctx)
 				let n = s.Len()
@@ -2110,7 +2166,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					dupCell(h, x.cell, ctx)
 					res = rv{..rvZero(), cell: x.cell, slen: hi}
 				} else {
-					let elemTy = tab.Types[f.Locals[ins.D]].Elem
+					let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 					let mut elems = []rv{}
 					for i in lo..hi {
 						elems = elems.Append(dupVal(h, elemTy, h.cells[x.cell].elems[i], ctx))
@@ -2243,7 +2299,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 
 		// --- SEQ / Map ops ---
 		if op == mir.OMapLit {
-			let mt = tab.Types[f.Locals[ins.D]]
+			let mt = h.p.Types.Types[f.Locals[ins.D]]
 			let mut m = rvZero()
 			let mut i = 0
 			for i+1 < ins.Xs.Len() {
@@ -2286,7 +2342,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.B] {
 				if lrefs[ins.B] < 0 { rcErr(h, "maphas-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
 			}
-			let mt = tab.Types[f.Locals[ins.A]]
+			let mt = h.p.Types.Types[f.Locals[ins.A]]
 			let m = ls[ins.A]
 			let mut has = false
 			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
@@ -2307,9 +2363,9 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.B] {
 				if lrefs[ins.B] < 0 { rcErr(h, "mapget-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
 			}
-			let mt = tab.Types[f.Locals[ins.A]]
+			let mt = h.p.Types.Types[f.Locals[ins.A]]
 			let m = ls[ins.A]
-			let mut got = zeroRV(tab, f.Locals[ins.D])
+			let mut got = zeroRV(h.p.Types, f.Locals[ins.D])
 			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
 				for e in h.cells[m.cell].entries {
 					if e.live && deepEqRC(h, mt.Elem, e.k, ls[ins.B]) {
@@ -2355,7 +2411,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 					if lrefs[ins.C] == 0 { lrefs[ins.C] = -1 }
 				}
 			}
-			let mt = tab.Types[f.Locals[ins.D]]
+			let mt = h.p.Types.Types[f.Locals[ins.D]]
 			let res = mapPutRC(h, ls[ins.A], mt.Elem, mt.Value, ls[ins.B], ls[ins.C], ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2379,7 +2435,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.B] {
 				if lrefs[ins.B] < 0 { rcErr(h, "mapdel-key-after-drop local \(ins.B) in \(ctx)") } else { checkValLive(h, f.Locals[ins.B], ls[ins.B], ctx) }
 			}
-			let mt = tab.Types[f.Locals[ins.D]]
+			let mt = h.p.Types.Types[f.Locals[ins.D]]
 			let res = mapDeleteRC(h, ls[ins.A], mt.Elem, mt.Value, ls[ins.B], ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2452,7 +2508,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if n < 0 {
 				return rcDefect("panic: slices.Repeat: count cannot be negative")
 			}
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut out = []rv{}
 			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
 				for _ in 0..n {
@@ -2475,7 +2531,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let s = ls[ins.A]
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut out = []rv{}
 			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
 				for i in 0..s.slen {
@@ -2496,7 +2552,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if n < 0 {
 				return rcDefect("panic: runtime error: makeslice: cap out of range")
 			}
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
@@ -2521,7 +2577,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if i < 0 || i >= s.slen {
 				return rcDefect(indexDefect(i, s.slen))
 			}
-			let elemTy = tab.Types[f.Locals[ins.A]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.A]].Elem
 			let mut elem = rvZero()
 			let mut restElems = []rv{}
 			if isUniqueCell(*h, s.cell) {
@@ -2563,7 +2619,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "strbytes-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let s = strOfRC(h, ls[ins.A], ctx)
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut out = []rv{}
 			for i in 0..s.Len() {
 				out = out.Append(rvInt(int(s[i])))
@@ -2612,7 +2668,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let a = ls[ins.A]
 			let s = strOfRC(h, ls[ins.B], ctx)
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut res = a
 			if s.Len() > 0 {
 				if a.cell != 0 && isUniqueCell(*h, a.cell) {
@@ -2665,7 +2721,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if n < 0 || start < 0 || start > a.slen || (start == a.slen && n > 0) {
 				return rcDefect("panic: runtime error: slice bounds out of range")
 			}
-			let elemTy = tab.Types[f.Locals[ins.D]].Elem
+			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
 			let mut out = []rv{}
 			if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
 				for i in 0..a.slen {
@@ -2872,7 +2928,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "ifacedata-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let v = ls[ins.A]
-			let mut dv = zeroRV(tab, f.Locals[ins.D])
+			let mut dv = zeroRV(h.p.Types, f.Locals[ins.D])
 			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
 				dv = dupVal(h, f.Locals[ins.D], h.cells[v.cell].elems[0], ctx)
 			}
@@ -2890,7 +2946,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				if lrefs[ins.A] < 0 { rcErr(h, "ifacecall-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let v = ls[ins.A]
-			let ops = tab.Types[f.Locals[ins.A]].Fields
+			let ops = h.p.Types.Types[f.Locals[ins.A]].Fields
 			let mut methodIdx = -1
 			for k, mOp in ops {
 				if mOp.Name == ins.S {
@@ -3043,6 +3099,7 @@ func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFil
 		TotalDrops:  h.drops,
 		InPlace:     h.inPlace,
 		Boxes:       h.boxes,
+		Copied:      h.copied,
 		Errors:      h.errors,
 	}
 	(res, h.out.String(), stats)

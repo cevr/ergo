@@ -105,7 +105,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	let vrow = vops[vops.Len()-1]
 	let mut vmembers = []dense.ID[store.TKey]{}
 	if store.KindOfType(s, vrow) == store.KRow {
-		for t in store.OperandsOf(s, vrow) {
+		for t in rowMembers(pb, fb.pkg, s, vrow) {
 			if bundleType(pb, s, t, fb.subst) >= 0 {
 				return v
 			}
@@ -115,7 +115,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		}
 	}
 	let mut pmembers = []dense.ID[store.TKey]{}
-	for t in store.OperandsOf(s, prow) {
+	for t in rowMembers(pb, fb.pkg, s, prow) {
 		if !wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
 			pmembers = pmembers.Append(t)
 		}
