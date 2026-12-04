@@ -71,7 +71,7 @@ func Main(argc int) string {
 	growStyle.Grow = 1
 	let d = layout.Add(&t, growStyle)
 	let mut pctStyle = layout.Default()
-	pctStyle.Width = layout.Percent{Value: 50}
+	pctStyle.Width = layout.Percent{50}
 	pctStyle.Height = layout.Px{10}
 	let e = layout.Add(&t, pctStyle)
 	let mut absStyle = fixed(12, 8)

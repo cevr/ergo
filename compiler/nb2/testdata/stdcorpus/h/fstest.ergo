@@ -178,7 +178,7 @@ func Main(argc int) string {
 	out = out + "\nrm:" + removeText(m, "a/x2.txt") + ":" + removeText(m, "a/x2.txt") + ":" + removeText(m, "a") + ":" + removeText(m, "a/b")
 	let v = fstest.NewVolumes([]string{"/one", "/two"})
 	out = out + "\nvol:" + writeText(v, "/one/x.txt", "1") + ":" + renameText(v, "/one/x.txt", "/two/y.txt") + ":" + readText(v, "/one/x.txt") + ":" + readText(v, "/two/y.txt")
-	let tree = fstest.NewTree([]fstest.Node{fstest.File{Path: "x.txt", Text: "hi"}, fstest.Dir{Path: "sub"}, fstest.Link{Path: "link.txt", Target: "x.txt"}})
+	let tree = fstest.NewTree([]fstest.Node{fstest.File{Path: "x.txt", Text: "hi"}, fstest.Dir{"sub"}, fstest.Link{Path: "link.txt", Target: "x.txt"}})
 	out = out + "\ntree:" + tree.Name() + ":" + treeRead(tree, "x.txt") + ":" + treeRead(tree, "link.txt") + ":" + treeRead(tree, "sub") + ":" + treeRead(tree, "../out") + ":" + treeRead(tree, "no")
 	let rec = fstest.NewRecorder(tree)
 	out = out + "\nrec:" + recRead(rec, "x.txt") + ":" + recRead(rec, "sub") + ":" + strings.Join(fstest.Paths(rec), ",")

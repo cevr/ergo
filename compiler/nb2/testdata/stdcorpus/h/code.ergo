@@ -27,7 +27,7 @@ func symbolText(x code.Index, addr string) string {
 }
 
 func apiText(x code.Index, pkg string) string {
-	let v = x.Api(code.ApiQuery{Package: option.Some{pkg}}) catch {
+	let v = x.Api(code.ApiQuery{option.Some{pkg}}) catch {
 	case code.NoPackage as e:
 		return "nopkg:" + e.Package
 	}
