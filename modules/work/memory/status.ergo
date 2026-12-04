@@ -32,11 +32,11 @@ law StatusIsTheReference(shape int) {
 	let noDefault = (f/16)%2 == 1
 	let w = try world(true)
 	let made = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let kept = records(w.tool) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let start = if kept.Len() == 1 { kept[0].Base } else { "" }
@@ -56,7 +56,7 @@ law StatusIsTheReference(shape int) {
 	}
 	if merged {
 		let _ = Merge(w.vcs, made.Path, theBase, "main") catch {
-		case _:
+		case work.VcsFailed, work.Conflicted:
 			return false
 		}
 	}
@@ -75,7 +75,7 @@ law StatusIsTheReference(shape int) {
 	}
 	let head = maps.GetOr(Files(w.trees, made.Path), ".git/HEAD", "")
 	let got = work.ListWithin(w.tool, work.ListOptions{Status: true}, b) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let s = match got[0].Status {
@@ -110,18 +110,18 @@ law PlainListIsUnchanged(count int) {
 	let w = try world(true)
 	for i in 0..(count%3+3)%3+1 {
 		let _ = w.tool.New("p\(i)", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 	}
 	let before = Calls(w.vcs)
 	let got = w.tool.List(work.ListOptions{Status: false}) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let calls = Calls(w.vcs) - before
 	let kept = w.registry.All() catch {
-	case _:
+	case work.Unkept:
 		return false
 	}
 	let absent = slices.IndexFunc(got, func(l work.Listed) bool { l.Status != json.Absent }) < 0
@@ -136,7 +136,7 @@ law ListStatusCostsAtMost(count int, removed int) {
 	let n = (count%3+3)%3 + 1
 	for i in 0..n {
 		let made = w.tool.New("c\(i)", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 		let _ = Write(w.trees, made.Path, "f.txt", "f\(i)\n") && Commit(w.vcs, made.Path, "cost\(i)")
@@ -144,13 +144,13 @@ law ListStatusCostsAtMost(count int, removed int) {
 	let gone = (removed%(n+1) + n + 1) % (n + 1)
 	for i in 0..gone {
 		let _ = w.tool.Rm("c\(i)", expecting(option.None)) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			return false
 		}
 	}
 	let before = Calls(w.vcs)
 	let got = w.tool.List(work.ListOptions{Status: true}) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let calls = Calls(w.vcs) - before
@@ -167,7 +167,7 @@ law ListStatusWritesNothing(count int, dirty bool) {
 	let mut paths = []string{theBase}
 	for i in 0..(count%3+3)%3+1 {
 		let made = w.tool.New("w\(i)", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 		let _ = Write(w.trees, made.Path, "f.txt", "f\(i)\n") && Commit(w.vcs, made.Path, "wrote\(i)") && (!dirty || Write(w.trees, made.Path, "new.txt", "n\n"))
@@ -183,7 +183,7 @@ law ListStatusWritesNothing(count int, dirty bool) {
 	let before = files()
 	let writes = IndexWrites(w.vcs)
 	let _ = w.tool.List(work.ListOptions{Status: true}) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	files() == before && IndexWrites(w.vcs) == writes

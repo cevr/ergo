@@ -148,7 +148,7 @@ law LockIsTheManifests(base Map[int, int], ours Map[int, int], theirs Map[int, i
 		return false
 	}
 	let merged = work.MergeTree(tool, c, "/m", tree(b), tree(o), tree(t)) catch {
-	case _:
+	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
 		return false
 	}
 	let mut clash = false
