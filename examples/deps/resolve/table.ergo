@@ -68,7 +68,7 @@ law ResolutionIsSound(entries []Entry, root []Need) {
 	let r = RootOf(root)
 	with context { Index: t } {
 		let p = Resolve(r) catch {
-		case UnknownPackage, UnknownVersion, NoVersion, NoPlan, TooHard, Circular:
+		case UnknownPackage | UnknownVersion | NoVersion | NoPlan | TooHard | Circular:
 			return true
 		}
 		Sound(t, r, p)
@@ -106,7 +106,7 @@ func Sound(t Table, root []Requirement, p Plan) bool {
 	}
 	for i, pin in p.Pins {
 		let wanted = t.Needs(pin.Name, pin.V) catch {
-		case UnknownPackage, UnknownVersion:
+		case UnknownPackage | UnknownVersion:
 			return false
 		}
 		for r in wanted {
