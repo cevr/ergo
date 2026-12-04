@@ -244,7 +244,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Notation exception**: A syntax form admitted without an unrepresentability argument because it desugars one-to-one, at parse time, into ordinary calls and adds no checking, typing, evaluation order or runtime behavior.
 
-**Compiler-known construct**: A form whose meaning the compiler must know for checking, inference, plan facts, inspection or special lowering. By owner direction (2026-10-09) it is spelled as syntax or a predeclared language identifier. In the Go-shaped language: `try`, `catch`, `needs`, `provides`, `context`, `machine`, `go` and `with`. A dot form is never one: `timeout.After` is an ordinary library function over the kernel primitives `go`, `Task.Stop` and `Scheduler`, and the prototype's name-keyed handling of it is a recorded exception ([spec README, Gap 31](docs/spec/README.md#gaps)).
+**Compiler-known construct**: A form whose meaning the compiler must know for checking, inference, plan facts, inspection or special lowering. By owner direction (2026-10-09) it is spelled as syntax or a predeclared language identifier. In the Go-shaped language: `try`, `catch`, `needs`, `context`, `machine`, `go` and `with`. A dot form is never one: `timeout.After` is an ordinary library function over the kernel primitives `go`, `Task.Stop` and `Scheduler`, and the prototype's name-keyed handling of it is a recorded exception ([spec README, Gap 31](docs/spec/README.md#gaps)).
 
 **Predeclared language identifier**: A name the language specification defines in every package without an import or library declaration, following Go's predeclared `len` and `error`, such as `with`, `duration` and the prelude types. Capability services are not predeclared language identifiers, even when the compiler declares them.
 
@@ -670,7 +670,7 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Fact table**: What the checker knows about one package, as rows that tools read instead of walking typed trees: its symbols, its sites, their positions, and relations (union to variant, caller to callee, operation to its provider, machines). A table names a symbol of another package by its handle, never by a pointer. Std `code` answers from them, and `ergo code` is its command line ([code](docs/spec/code.md)).
 
-**Site**: One place in source that names a symbol, with a kind: `def`, `read`, `write`, `call`, `typeuse`, `construct`, `match`, `import`, `needs`, `fails`, `provides`, `binds` or `handles`. References, type uses and the uses in a signature are one question with a kind filter.
+**Site**: One place in source that names a symbol, with a kind: `def`, `read`, `write`, `call`, `typeuse`, `construct`, `match`, `import`, `needs`, `fails`, `binds` or `handles`. References, type uses and the uses in a signature are one question with a kind filter.
 
 **Handle**: The printable, stable name of a declaration: its package's import path, a dot and its name (`calc/ast.Parse`), with a member after its type (`calc/ast.Token.Kind`) and a parameter after its function (`calc/ast.Parse.src`). One declaration has one handle, and the declaration at a handle prints that handle back. A local that its declaration binds more than once has none and is named by its position.
 
