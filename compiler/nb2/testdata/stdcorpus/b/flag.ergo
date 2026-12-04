@@ -1,0 +1,120 @@
+// flag: std/flag's Go-shaped command lines: String, Int, Bool, Duration,
+// Choice, required, optional, repeated and aliased flags with Arg,
+// OptionalArg and Remaining; Parse and its six failures; Get on every kind;
+// Text, Rest, Declared, GivenFlags, Render, Equal, UsageText, Defaults, Describe.
+import flag
+import option
+import strings
+import time
+
+type kit { text flag.StringFlag, number flag.IntFlag, on flag.BoolFlag, wait flag.DurationFlag, mode flag.ChoiceFlag, who flag.StringFlag, port flag.IntFlag, tag flag.OptionalStringFlag, count flag.OptionalIntFlag, items flag.RepeatedStringFlag, nums flag.RepeatedIntFlag, loud flag.RepeatedBoolFlag, first flag.ArgSpec, second flag.ArgSpec, rest flag.ArgSpec, set flag.Set }
+
+func newKit() kit {
+	let text = flag.String("text", "d", "a text").WithAlias("t")
+	let number = flag.Int("number", 0, "a number")
+	let on = flag.Bool("on", false, "a switch").WithAlias("s")
+	let wait = flag.Duration("wait", 2s, "a wait")
+	let mode = flag.Choice("mode", "fast", []string{"fast", "slow", "auto"}, "a `word` mode")
+	let who = flag.RequiredString("who", "who to greet")
+	let port = flag.RequiredInt("port", "a port")
+	let tag = flag.OptionalString("tag", "an optional tag")
+	let count = flag.OptionalInt("count", "a count")
+	let items = flag.String("item", "", "an item").Repeated()
+	let nums = flag.Int("num", 1, "a number").Repeated()
+	let loud = flag.Bool("loud", false, "loud").Repeated()
+	let first = flag.Arg("first", "the first")
+	let second = flag.OptionalArg("second", "the second")
+	let rest = flag.Remaining("rest", "the rest")
+	let set = flag.Set{Name: "prog", Usage: "prog does things", Flags: []flag.Flag{text, number, on, wait, mode, who, port, tag, count, items, nums, loud}, Args: []flag.ArgSpec{first, second, rest}}
+	kit{text: text, number: number, on: on, wait: wait, mode: mode, who: who, port: port, tag: tag, count: count, items: items, nums: nums, loud: loud, first: first, second: second, rest: rest, set: set}
+}
+
+func optText(o option.Option[string]) string {
+	match o {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		"-"
+	}
+}
+
+func optInt(o option.Option[int]) string {
+	match o {
+	case option.Some as n:
+		"\(n.Value)"
+	case option.None:
+		"-"
+	}
+}
+
+func ints(xs []int) string {
+	let mut out = ""
+	for x in xs {
+		out = out + "/" + "\(x)"
+	}
+	out
+}
+
+func reads(k kit, v flag.Values) string {
+	let mut out = "\(k.text.Get(v))|\(k.number.Get(v))|\(k.on.Get(v))|\(time.DurationText(k.wait.Get(v)))"
+	out = out + "|\(k.mode.Get(v))|\(k.who.Get(v))|\(optText(k.tag.Get(v)))|\(optInt(k.count.Get(v)))|\(k.loud.Get(v).Len())"
+	out = out + "|" + strings.Join(k.items.Get(v), ",") + "|" + ints(k.nums.Get(v))
+	out = out + "|" + k.first.Text(v) + "|" + optText(k.second.Get(v)) + "|" + strings.Join(flag.Rest(v), "/")
+	let mut named = ""
+	for g in flag.GivenFlags(v) {
+		named = named + g.Name + "=" + strings.Join(g.Texts, ",") + ";"
+	}
+	out = out + "|" + strings.Join(flag.Declared(v), ",") + "|" + named
+	out = out + "|" + strings.Join(flag.Render(v), " ") + "|\(flag.Equal(v, v))"
+	out
+}
+
+func run(k kit, args []string) string {
+	let v = flag.Parse(k.set, args) catch {
+	case flag.Help as h:
+		return "help:" + h.Text
+	case flag.Unknown as u:
+		return "unknown:" + u.Name
+	case flag.NeedsValue as n:
+		return "needs:" + n.Name
+	case flag.Invalid as i:
+		return "invalid:" + i.Name + ":" + i.Text + ":" + i.Reason
+	case flag.Missing as m:
+		return "missing:" + m.Name
+	case flag.Extra as e:
+		return "extra:" + e.Text
+	}
+	reads(k, v)
+}
+
+func extra() string {
+	let one = flag.Arg("one", "one")
+	let set = flag.Set{Name: "simple", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{one}}
+	let v = flag.Parse(set, []string{"a", "b"}) catch {
+	case flag.Extra as e:
+		return e.Text
+	case _:
+		return "no-extra"
+	}
+	one.Text(v)
+}
+
+func Main(argc int) string {
+	let k = newKit()
+	let full = []string{"-t=tv", "-number=42", "-s", "-wait=1h30m", "-mode=slow", "-who=w", "-port=0x10", "-tag", "", "-count=-3", "-item=a", "-item=b", "-num=2", "-num", "3", "-loud", "-loud=false", "p1", "p2", "p3", "p4"}
+	let mixed = []string{"p1", "-who=w", "p2", "-port=2", "--", "-not-a-flag", "x"}
+	let mut out = "F:" + run(k, full) + "\n"
+	out = out + "M:" + run(k, mixed) + "\n"
+	out = out + "D:" + run(k, []string{"-who=w", "-port=1", "p"}) + "\n"
+	out = out + "H:" + run(k, []string{"-who=w", "-help"}) + "\n"
+	out = out + "U:" + run(k, []string{"-nope"}) + "\n"
+	out = out + "N:" + run(k, []string{"-who"}) + "\n"
+	out = out + "I:" + run(k, []string{"-port=0x1g", "-who=w"}) + "\n"
+	out = out + "B:" + run(k, []string{"-on=maybe", "-who=w", "-port=1"}) + "\n"
+	out = out + "S:" + run(k, []string{"-=x"}) + "\n"
+	out = out + "R:" + run(k, []string{"-who=w", "-port=1"}) + "\n"
+	out = out + "C:" + run(k, []string{"-mode=bogus", "-who=w", "-port=1", "p"}) + "\n"
+	out = out + "E:" + extra() + "\n"
+	let described = flag.Describe(flag.Help{"h"}) + "|" + flag.Describe(flag.Unknown{"u"}) + "|" + flag.Describe(flag.NeedsValue{"n"}) + "|" + flag.Describe(flag.Invalid{Name: "i", Text: "t", Reason: "r"}) + "|" + flag.Describe(flag.Missing{"m"}) + "|" + flag.Describe(flag.Extra{"e"}) + "|" + flag.Describe(flag.UnknownCommand{Name: "z", Known: []string{"a", "b"}, Group: []string{"g"}})
+	"\(argc):" + out + "X:" + described + "\nG:" + flag.UsageText(k.set) + "\n" + flag.Defaults(k.set.Flags)
+}
