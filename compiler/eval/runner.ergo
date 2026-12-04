@@ -1,3 +1,4 @@
+import bits
 import compiler/check/load
 import compiler/syntax
 import option
@@ -29,7 +30,7 @@ func genRefinedSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, parse
 	let seeds = []int64{1, 2, 0, -1, 5, 10, 42, 100, 1000}
 	for attempt in 0..32 {
 		let cand = if baseK == KindInt && attempt < seeds.Len() {
-			MakeIntVal(prog.Types, baseT, uint64(seeds[attempt]))
+			MakeIntVal(prog.Types, baseT, bits.Unsigned64(seeds[attempt]))
 		} else {
 			genSampleVal(prog, rng, baseT, depth)
 		}
@@ -65,7 +66,7 @@ func genSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, depth int) V
 		} else if pick == 2 {
 			u64AllOnes
 		} else if pick == 3 {
-			uint64(int64(int(r%uint64(25)) - 12))
+			bits.Unsigned64(int64(int(r%uint64(25)) - 12))
 		} else {
 			r
 		}

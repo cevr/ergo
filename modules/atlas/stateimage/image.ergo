@@ -11,6 +11,7 @@
 // Prior art: the BEAM's crash dump is a full but unchecked text dump read back by crashdump_viewer; Cap'n Proto and
 // FlatBuffers read a message in place through offsets; SQLite's WAL frames carry checksums and a salt.
 
+import bits
 import github.com/cevr/ergo/modules/atlas/turn
 import strings
 
@@ -38,10 +39,10 @@ type Fields {
 func PutWord(f mut Fields, v uint64) { f.words = f.words.Append(v) }
 
 // PutInt writes an int as one word, in two's complement.
-func PutInt(f mut Fields, v int) { f.words = f.words.Append(uint64(v)) }
+func PutInt(f mut Fields, v int) { f.words = f.words.Append(bits.Unsigned64(int64(v))) }
 
 // PutInt64 writes an int64 as one word, in two's complement.
-func PutInt64(f mut Fields, v int64) { f.words = f.words.Append(uint64(v)) }
+func PutInt64(f mut Fields, v int64) { f.words = f.words.Append(bits.Unsigned64(v)) }
 
 // PutBool writes a bool as one word, 1 or 0.
 func PutBool(f mut Fields, b bool) { f.words = f.words.Append(if b { 1 } else { 0 }) }
@@ -187,5 +188,5 @@ func encode(img Image, version uint64) string {
 }
 
 func putWord(b []byte, w uint64) []byte {
-	b.Append(byte(w)).Append(byte(w >> 8)).Append(byte(w >> 16)).Append(byte(w >> 24)).Append(byte(w >> 32)).Append(byte(w >> 40)).Append(byte(w >> 48)).Append(byte(w >> 56))
+	b.Append(byte(w & 0xff)).Append(byte(w >> 8 & 0xff)).Append(byte(w >> 16 & 0xff)).Append(byte(w >> 24 & 0xff)).Append(byte(w >> 32 & 0xff)).Append(byte(w >> 40 & 0xff)).Append(byte(w >> 48 & 0xff)).Append(byte(w >> 56 & 0xff))
 }
