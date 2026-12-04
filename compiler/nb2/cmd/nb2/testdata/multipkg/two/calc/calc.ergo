@@ -1,0 +1,18 @@
+// Package calc is the imported side of the -pkg-dir corpus program: a
+// record and a failure cross the package line.
+
+type Pair { A int, B int }
+
+func Make(n int) Pair {
+	Pair{A: n, B: n * 2}
+}
+
+type TooBig { N int }
+
+func Check(p Pair) int fails TooBig {
+	let n = p.A + p.B
+	if n < 40 {
+		fail TooBig{n}
+	}
+	n
+}
