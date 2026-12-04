@@ -1,7 +1,9 @@
+import core
 import filepath
 import go os
 import go syscall
 import option
+import strconv
 import strings
 
 // HostLockOps implements LockOps on real POSIX filesystems using
@@ -10,7 +12,7 @@ import strings
 // root (or verified inside root when absolute).
 type HostLockOps {
 	root string,
-} implements LockOps
+} implements LockOps, HostLockRoot, core.Closer
 
 // OpenHostLockOps returns a HostLockOps confined to absolute rootDir.
 func OpenHostLockOps(rootDir string) HostLockOps fails PathInvalid {
@@ -21,13 +23,100 @@ func OpenHostLockOps(rootDir string) HostLockOps fails PathInvalid {
 }
 
 // NewHostLockOps returns a HostLockOps confined to a fresh temporary directory
-// for native law verification on a real POSIX filesystem.
+// for native law verification on a real POSIX filesystem. The case that builds
+// it releases it with Close when the case ends, so no law run leaves its
+// directory behind.
 func NewHostLockOps() HostLockOps needs go.Foreign {
 	let dir = os.MkdirTemp("", "ergo-git-locks-law-") catch {
 	case go.Error:
 		os.TempDir()
 	}
 	HostLockOps{root: filepath.Clean(dir)}
+}
+
+// HostLockRoot is the temporary root a HostLockOps owns, as an operation type:
+// the law that quantifies over it runs against HostLockOps, whose case builds
+// it with go.Foreign and then releases it.
+type HostLockRoot {
+	// Probe makes a lock file inside the root with the lock operations and is
+	// the root's path and whether they held.
+	Probe(seed int) (string, bool),
+	// Release removes the root, with everything the lock operations put in it.
+	Release(),
+	// Present reports whether the absolute path path exists on disk.
+	Present(path string) bool,
+}
+
+// Probe is HostLockRoot.Probe.
+func Probe(h HostLockOps, seed int) (string, bool) needs go.Foreign {
+	let name = "law-clean-" + strconv.Itoa((seed%97+97)%97) + ".lock"
+	h.CreateExclusive(name) catch {
+	case LockHeld | PathInvalid:
+		return (h.root, false)
+	}
+	(h.root, h.LockExists(name))
+}
+
+// Release is HostLockRoot.Release. It removes only a root this package made:
+// a root it did not make stays, as the whole directory would otherwise go.
+func Release(h HostLockOps) needs go.Foreign {
+	if !strings.HasPrefix(filepath.Base(h.root), "ergo-git-locks-law-") {
+		return
+	}
+	removeLockTree(h.root)
+}
+
+// Present is HostLockRoot.Present.
+func Present(_ HostLockOps, path string) bool needs go.Foreign {
+	exists(path)
+}
+
+// Close is the release the law case runs when it ends: the temporary root and
+// the lock files in it go with it.
+func Close(h HostLockOps) needs go.Foreign {
+	Release(h)
+}
+
+func removeLockTree(dir string) needs go.Foreign {
+	let parent = filepath.Dir(dir)
+	let r = os.OpenRoot(parent) catch {
+	case go.Error:
+		return
+	}
+	r.RemoveAll(filepath.Base(dir)) catch {
+	case go.Error:
+	}
+	r.Close() catch {
+	case go.Error:
+	}
+}
+
+func exists(path string) bool needs go.Foreign {
+	let parent = filepath.Dir(path)
+	let r = os.OpenRoot(parent) catch {
+	case go.Error:
+		return false
+	}
+	let _ = r.Lstat(filepath.Base(path)) catch {
+	case go.Error as e:
+		r.Close() catch {
+		case go.Error:
+		}
+		return !os.IsNotExist(e)
+	}
+	r.Close() catch {
+	case go.Error:
+	}
+	true
+}
+
+// HostLockOpsCleansTempDir: the temporary root of a HostLockOps, and the lock
+// file the lock operations made in it, are gone after the root is released.
+law HostLockOpsCleansTempDir(seed int, probe HostLockRoot) {
+	let (dir, held) = probe.Probe(seed)
+	let there = probe.Present(dir)
+	probe.Release()
+	dir != "" && held && there && !probe.Present(dir)
 }
 
 func resolveHostPath(h HostLockOps, p string) string fails PathInvalid {
