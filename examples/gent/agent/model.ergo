@@ -84,7 +84,7 @@ func joins(p Prompt) bool needs Model {
 		return completeFails(p, failure)
 	}
 	let whole = Model.Complete(p) catch {
-	case _:
+	case RateLimited, Overloaded, Unauthorized, Refused, Truncated, Transport, Malformed:
 		return false
 	}
 	streamed == whole && whole.Text == got.Get()
@@ -97,11 +97,11 @@ func truncated(p Prompt) bool needs Model {
 		let _ = Model.Complete(p) catch {
 		case Truncated:
 			return true
-		case _:
+		case RateLimited, Overloaded, Unauthorized, Refused, Transport, Malformed:
 			return false
 		}
 		return false
-	case _:
+	case RateLimited, Overloaded, Unauthorized, Refused, Transport, Malformed, SinkFailed:
 		return true
 	}
 	true

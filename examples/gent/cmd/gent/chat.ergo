@@ -202,7 +202,7 @@ func painted(a []string, rows int, p string) []string {
 			return []string{"not a write: " + strconv.Quote(part)}
 		}
 		let row = strconv.Atoi(strings.Slice(part, 2, at)) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return []string{"not a row: " + strconv.Quote(part)}
 		}
 		ws = ws.Append(screen.Write{Row: row - 1, Text: strings.Slice(part, at+3, part.Len())})
