@@ -151,6 +151,66 @@
       "rule": "A fallible function of no parameter splits as Go splits it (gFlat(out) bool): its out pointer takes slot 0.",
       "killers": ["compiler/ir:law:FlatSplitTakesNoParameters"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "ir-json-int-word-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-FROZEN",
+      "file": "compiler/ir/json.ergo",
+      "decl": "value",
+      "from": "writeInt64(b, int64(stdbits.Signed32(v)))",
+      "to": "writeInt64(b, int64(int32(v)))",
+      "rule": "An int slot's word holds an int32's bits: a negative value (a word at or above 2^31) is written as itself, never a conversion fault.",
+      "killers": [
+        "compiler/ir:law:ReadUndoesWriteBinary"
+      ]
+    },
+    {
+      "name": "ir-build-local-word-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-FROZEN",
+      "file": "compiler/ir/build.ergo",
+      "decl": "build",
+      "from": "[]uint32{stdbits.Unsigned32(local), x}",
+      "to": "[]uint32{uint32(stdbits.Signed32(stdbits.Unsigned32(local))), x}",
+      "rule": "A negative local is written into its slot word as its two's-complement bits, never a conversion fault.",
+      "killers": [
+        "compiler/ir:law:BuiltRowsAreWritten"
+      ]
+    },
+    {
+      "name": "ir-json-list-word-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-FROZEN",
+      "file": "compiler/ir/json.ergo",
+      "decl": "list",
+      "from": "writeInt64(b, int64(stdbits.Signed32(e)))",
+      "to": "writeInt64(b, int64(int32(e)))",
+      "rule": "A list's int word holds an int32's bits: a negative element is written as itself.",
+      "killers": [
+        "compiler/ir:law:ReadUndoesWriteBinary"
+      ]
+    },
+    {
+      "name": "ir-binary-version-read-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-FROZEN",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "readBlock",
+      "from": "let v = stdbits.Signed64(uint64(val(t, d[cMeta], 0)) | uint64(val(t, d[cMeta], 1))<<32)",
+      "to": "let v = int64(uint64(val(t, d[cMeta], 0)) | uint64(val(t, d[cMeta], 1))<<32)",
+      "rule": "The file's int64 V reads back from its two words as its bits.",
+      "killers": [
+        "compiler/ir:law:AnyVersionReadsBack"
+      ]
+    },
+    {
+      "name": "ir-binary-version-write-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-FROZEN",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "blockColumns",
+      "from": "\tlet v = stdbits.Unsigned64(f.V)\n",
+      "to": "\tlet v = uint64(f.V)\n",
+      "rule": "The file's int64 V is written as its bits in two words.",
+      "killers": [
+        "compiler/ir:law:AnyVersionReadsBack"
+      ]
     }
   ]
 }
