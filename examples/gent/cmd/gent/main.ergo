@@ -69,7 +69,7 @@ func run(args []string) fails os.Exit needs os.Ambient | io.Stdout | io.Stdin | 
 	let disk = fs.NewHost()
 	if hereFlag.Get(v) {
 		let root = fs.OpenRoot(".") catch {
-		case _:
+		case fs.NotFound, fs.Denied, fs.Failed:
 			return os.Exit{Code: 1, Message: "gent: cannot open the working directory"}
 		}
 		with context { agent.Model: model, agent.Tools: host.Workdir{Root: root}, exec.Runner: exec.NewHost().InheritEnv(os.NewHost().Environ()) } {
@@ -92,7 +92,7 @@ func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs 
 		let path = recordFlag.Get(v)
 		if path != "" {
 			fs.Writes.WriteFile(path, json.Encode(json.Codec[agent.Recorded]{MaxBytes: 0, MaxDepth: 0}, record)+"\n") catch {
-			case _:
+			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "gent: cannot write " + path}
 			}
 		}
@@ -116,7 +116,7 @@ func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs 
 // readText is the text of the file at path.
 func readText(path string) string fails os.Exit needs fs.Files {
 	fs.Files.ReadFile(path) catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "gent: cannot read " + path}
 	}
 }
