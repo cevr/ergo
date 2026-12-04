@@ -1,0 +1,105 @@
+// cron: std/cron's parser, formatter and wall-time walk. Valid expressions
+// are parsed, printed back, matched at chosen minutes and walked to their
+// next and previous firings, at two instants of one day; each refused text
+// folds its failure's fields; the horizon is read. No clock is read: the
+// instants are arguments. The Go route is the oracle.
+
+import civil
+import cron
+import option
+import time
+
+// count is how many values of lo..hi f holds.
+func count(f cron.Field, lo int, hi int) int {
+	let mut n = 0
+	for v in lo..hi+1 {
+		if cron.Has(f, v) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// marks folds an expression's five fields: the count of values each holds,
+// whether it holds its first value, and whether it was written as a star.
+func marks(e cron.Expr) string {
+	let fs = []cron.Field{e.Minute, e.Hour, e.Dom, e.Month, e.Dow}
+	let mut out = ""
+	for f in fs {
+		out = out + "\(count(f, 0, 63))/\(cron.Has(f, 0))/\(cron.IsStar(f));"
+	}
+	out
+}
+
+// at is the civil reading of Unix seconds sec.
+func at(sec int64) civil.DateTime { civil.DateTimeOf(time.Unix(sec, 0)) }
+
+// show is dt's calendar fields, written out without a formatter.
+func show(dt civil.DateTime) string {
+	let d = dt.Date
+	let t = dt.Time
+	"\(civil.Year(d))-\(time.MonthNumber(civil.Month(d)))-\(civil.Day(d))" + "T\(civil.Hour(t)):\(civil.Minute(t)):\(civil.Second(t))"
+}
+
+// next is e's first firing after dt, or "none" when it fires none within
+// the horizon.
+func next(e cron.Expr, dt civil.DateTime) string {
+	match cron.NextWall(e, dt) {
+	case option.Some[civil.DateTime] as n:
+		show(n.Value)
+	case option.None:
+		"none"
+	}
+}
+
+// previous is e's last firing before dt.
+func previous(e cron.Expr, dt civil.DateTime) string {
+	match cron.PreviousWall(e, dt) {
+	case option.Some[civil.DateTime] as p:
+		show(p.Value)
+	case option.None:
+		"none"
+	}
+}
+
+// parsed is text's expression printed back, or its failure's fields.
+func parsed(text string) string {
+	let e = cron.Parse(text) catch {
+	case cron.FieldCount as f:
+		return "count \(f.Got)"
+	case cron.BadValue as b:
+		return "value \(b.Field)=\(b.Text)"
+	case cron.OutOfRange as o:
+		return "range \(o.Field)=\(o.Value)/\(o.Min)..\(o.Max)"
+	case cron.BadStep as s:
+		return "step \(s.Field)=\(s.Text)"
+	case cron.BadRange as r:
+		return "span \(r.Field)=\(r.From)..\(r.To)"
+	}
+	"ok \(cron.Format(e)) \(marks(e))"
+}
+
+// walk is whether text matches dt, then its next and previous firing.
+func walk(text string, dt civil.DateTime) string {
+	let e = cron.Parse(text) catch { case _: return "parse" }
+	"\(cron.Matches(e, dt))|\(next(e, dt))|\(previous(e, dt))"
+}
+
+func Main(argc int) string {
+	let texts = []string{"0 0 * * *", "*/15 9-17 * * mon-fri", "0,30 1,13 1,15 jan,jul *", "5/10 0 31 12 6", "59 23 29 2 *", "3-59/15 0-6/2 1-15 1-6/2 0-3", "0 0 * * 7", "@yearly", "@ANNUALLY", "@monthly", "@weekly", "@daily", "@midnight", "@hourly"}
+	let bad = []string{"1 2 3 4", "60 * * * *", "0 24 * * *", "0 0 0 * *", "0 0 * 13 *", "0 0 * * 8", "a * * * *", "0 0 * * mon-zzz", "*/0 * * * *", "5-1 * * * *", "1,,2 * * * *", "@yearly 0 0 1 1 *"}
+	let mut out = ""
+	for text in texts {
+		out = out + text + " => " + parsed(text) + "\n"
+	}
+	for text in bad {
+		out = out + text + " => " + parsed(text) + "\n"
+	}
+	let dt = at(1717407000)
+	let later = at(1717407030)
+	let walks = []string{"0 0 * * *", "*/15 9-17 * * mon-fri", "0 9 * * mon-fri", "0 0 29 2 *", "0 0 30 2 *", "30 9 1 * *", "0 0 1 1 *", "@hourly"}
+	for text in walks {
+		out = out + text + " @ " + walk(text, dt) + " + " + walk(text, later) + "\n"
+	}
+	out + "horizon \(cron.Horizon())\n"
+}
