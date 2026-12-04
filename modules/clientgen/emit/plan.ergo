@@ -115,7 +115,7 @@ func PlanOf(m smithy.Model, p Provider) Plan fails Refused {
 		match s.Kind {
 		case smithy.Service:
 			doc = docOf(s.Traits)
-		case smithy.Simple, smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Structure, smithy.Union, smithy.Operation, smithy.Resource, smithy.Unsupported:
+		case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Operation | smithy.Resource | smithy.Unsupported:
 		}
 	}
 	Plan{Service: p.Service, Doc: doc, Ops: ops, Structs: ss, Enums: es, Failures: failures}
@@ -131,7 +131,7 @@ func named(xs []string, t Ty, enum bool) []string {
 		if enum { xs } else { slices.AppendUnique(xs, name) }
 	case TList as l:
 		named(xs, l.Of, enum)
-	case TString, TInt, TBool, TTime, TMap, TBlob:
+	case TString | TInt | TBool | TTime | TMap | TBlob:
 		xs
 	}
 }
@@ -152,7 +152,7 @@ func structOf(index Map[string, smithy.Shape], name string) Struct fails Refused
 					fs = fs.Append(Field{Name: m.Name, Ty: try tyOf(index, m, s.Id, where), Where: where, Required: false})
 				}
 				return Struct{Name: name, Doc: docOf(s.Traits), Fields: fs}
-			case smithy.Simple, smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
+			case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 			}
 		}
 	}
@@ -228,7 +228,7 @@ func textOf(v json.Value) string {
 		s
 	case json.Num as n:
 		n.Wire()
-	case json.Null, json.Boolean, json.Array, json.Object:
+	case json.Null | json.Boolean | json.Array | json.Object:
 		""
 	}
 }
@@ -241,7 +241,7 @@ func member(o json.Value, key string) json.Value {
 				return m.Value
 			}
 		}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 	}
 	json.Null
 }
@@ -286,7 +286,7 @@ func opOf(index Map[string, smithy.Shape], id string) Op fails Refused {
 	let o = match s.Kind {
 	case smithy.Operation as o:
 		o
-	case smithy.Simple, smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Structure, smithy.Union, smithy.Service, smithy.Resource, smithy.Unsupported:
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Service | smithy.Resource | smithy.Unsupported:
 		return Refused{Operation: id, Reason: "not an operation"}
 	}
 	let http = match traitOf(s.Traits, "smithy.api#http") {
@@ -316,7 +316,7 @@ func opOf(index Map[string, smithy.Shape], id string) Op fails Refused {
 		match f.Where {
 		case AtBody:
 			root = xmlName((try shapeAt(index, output, id)).Traits, local(output))
-		case AtLabel, AtQuery, AtHeader, AtPrefix, AtPayload:
+		case AtLabel | AtQuery | AtHeader | AtPrefix | AtPayload:
 		}
 	}
 	Op{Name: local(id), Doc: docOf(s.Traits), Method: textOf(member(http, "method")), Path: path, Query: query, Input: local(input), Output: local(output), Root: root, In: ins, Out: outs, Errors: o.Errors}
@@ -361,7 +361,7 @@ func fieldsOf(index Map[string, smithy.Shape], id string, op string, input bool)
 	let members = match s.Kind {
 	case smithy.Structure{ms}:
 		ms
-	case smithy.Simple, smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 		return Refused{Operation: op, Reason: "\(id) is not a structure"}
 	}
 	let mut out = []Field{}
@@ -412,7 +412,7 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 			}
 		}
 		true
-	case AtLabel, AtQuery, AtHeader, AtPrefix, AtPayload:
+	case AtLabel | AtQuery | AtHeader | AtPrefix | AtPayload:
 		false
 	}
 	let format = match traitOf(m.Traits, "smithy.api#timestampFormat") {
@@ -431,7 +431,7 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 		match sc {
 		case smithy.StringType:
 			TString
-		case smithy.IntegerType, smithy.LongType, smithy.ShortType, smithy.ByteType:
+		case smithy.IntegerType | smithy.LongType | smithy.ShortType | smithy.ByteType:
 			TInt
 		case smithy.BooleanType:
 			TBool
@@ -442,7 +442,7 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 				return Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a blob in the XML body, which the emitter does not read yet"}
 			}
 			TBlob{Streaming: has(target.Traits, "smithy.api#streaming")}
-		case smithy.FloatType, smithy.DoubleType, smithy.BigIntegerType, smithy.BigDecimalType, smithy.DocumentType:
+		case smithy.FloatType | smithy.DoubleType | smithy.BigIntegerType | smithy.BigDecimalType | smithy.DocumentType:
 			Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) has a type the emitter does not write yet"}
 		}
 	case smithy.Enum:
@@ -459,25 +459,25 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 		case AtBody:
 			let of = try tyOf(index, item, op, AtBody{Name: xmlName(l.Member.Traits, "member")})
 			match of {
-			case TList, TMap, TBlob:
+			case TList | TMap | TBlob:
 				Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list of lists, which the emitter does not write yet"}
-			case TString, TInt, TBool, TTime, TEnum, TStruct:
+			case TString | TInt | TBool | TTime | TEnum | TStruct:
 				TList{Of: of, Flat: has(m.Traits, "smithy.api#xmlFlattened"), Member: xmlName(l.Member.Traits, "member")}
 			}
 		case AtHeader as h:
 			let of = try tyOf(index, item, op, h)
 			match of {
-			case TString, TInt, TBool, TTime, TEnum:
+			case TString | TInt | TBool | TTime | TEnum:
 				TList{Of: of, Flat: false, Member: ""}
-			case TList, TMap, TBlob, TStruct:
+			case TList | TMap | TBlob | TStruct:
 				Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a header list of other than scalars"}
 			}
-		case AtLabel, AtQuery, AtPrefix, AtPayload:
+		case AtLabel | AtQuery | AtPrefix | AtPayload:
 			Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list outside a header or the XML body, which the emitter does not write yet"}
 		}
 	case smithy.Structure:
 		if body { TStruct{Name: local(m.Target)} } else { Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a structure outside the XML body"} }
-	case smithy.IntEnum, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
+	case smithy.IntEnum | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 		Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a shape the emitter does not write yet"}
 	}
 }
@@ -490,10 +490,10 @@ func isString(index Map[string, smithy.Shape], id string) bool {
 			match sc {
 			case smithy.StringType:
 				true
-			case smithy.BlobType, smithy.BooleanType, smithy.ByteType, smithy.ShortType, smithy.IntegerType, smithy.LongType, smithy.FloatType, smithy.DoubleType, smithy.BigIntegerType, smithy.BigDecimalType, smithy.TimestampType, smithy.DocumentType:
+			case smithy.BlobType | smithy.BooleanType | smithy.ByteType | smithy.ShortType | smithy.IntegerType | smithy.LongType | smithy.FloatType | smithy.DoubleType | smithy.BigIntegerType | smithy.BigDecimalType | smithy.TimestampType | smithy.DocumentType:
 				false
 			}
-		case smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Structure, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
+		case smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 			false
 		}
 	case option.None:
@@ -517,7 +517,7 @@ func enumOf(index Map[string, smithy.Shape], name string) Enum fails Refused {
 					vs = vs.Append(Value{Variant: name + pascal(m.Name), Wire: wireText})
 				}
 				return Enum{Name: name, Doc: docOf(s.Traits), Values: vs}
-			case smithy.Simple, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Structure, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
+			case smithy.Simple | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 			}
 		}
 	}
@@ -541,7 +541,7 @@ func failureOf(index Map[string, smithy.Shape], id string) Failure fails Refused
 	let status = match traitOf(s.Traits, "smithy.api#httpError") {
 	case option.Some{v}:
 		let n = strconv.Atoi(textOf(v)) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return Refused{Operation: id, Reason: "an httpError that is not a number"}
 		}
 		option.Some[int]{n}
@@ -551,8 +551,8 @@ func failureOf(index Map[string, smithy.Shape], id string) Failure fails Refused
 	let fields = try fieldsOf(index, id, id, false)
 	for f in fields {
 		match f.Ty {
-		case TString, TEnum:
-		case TInt, TBool, TTime, TMap, TBlob, TList, TStruct:
+		case TString | TEnum:
+		case TInt | TBool | TTime | TMap | TBlob | TList | TStruct:
 			return Refused{Operation: id, Reason: "error member \(f.Name) is not text: the error body reader gives text"}
 		}
 	}
@@ -575,7 +575,7 @@ func greedyOf(fs []Field, path []Seg) []Field {
 				case SegText:
 				}
 			}
-		case AtQuery, AtHeader, AtPrefix, AtPayload, AtBody:
+		case AtQuery | AtHeader | AtPrefix | AtPayload | AtBody:
 		}
 		out = out.Append(g)
 	}

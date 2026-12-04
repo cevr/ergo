@@ -23,7 +23,7 @@ law PruneIdempotentAndProvenanceRoundTrip() {
 				if gen.Bool() {
 					keep = keep.Append(sh.Id)
 				}
-			case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Service, Resource, Unsupported:
+			case Simple | Enum | IntEnum | List | Mapping | Structure | Union | Service | Resource | Unsupported:
 			}
 		}
 		let drop = if gen.Bool() { []string{"smithy.api#documentation"} } else { []string{} }
@@ -40,7 +40,7 @@ law PruneIdempotentAndProvenanceRoundTrip() {
 		}
 		let stamped = WithProvenance(once, Provenance{Source: "test@v1", Sha256: "abc", Kept: keep, Dropped: drop, Note: "ok"})
 		let back = Read(Write(stamped)) catch {
-		case json.Malformed, NotSmithy:
+		case json.Malformed | NotSmithy:
 			return false
 		}
 		back == stamped
@@ -48,7 +48,7 @@ law PruneIdempotentAndProvenanceRoundTrip() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
