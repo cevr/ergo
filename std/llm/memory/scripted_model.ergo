@@ -186,11 +186,11 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 	let req = scriptedReq("sys", "hello")
 
 	let g0 = m1.Generate(req) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let s0 = m2.StreamEach(req, func(d llm.Delta) {}) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let ok0 = g0.Text == first && g0 == s0
@@ -202,7 +202,7 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		case llm.RateLimited as rl:
 			gFault = rl.After == option.Some[int]{Value: 250}
 			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
-		case _:
+		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		let mut sFault = false
@@ -210,28 +210,28 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		case llm.RateLimited as rl:
 			sFault = rl.After == option.Some[int]{Value: 250}
 			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
-		case _:
+		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		ok1 = gFault && sFault
 	} else {
 		let g1 = m1.Generate(req) catch {
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		let s1 = m2.StreamEach(req, func(d llm.Delta) {}) catch {
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		ok1 = g1.Text == second && g1.Calls.Len() == 1 && g1.Calls[0].Name == "lookup" && g1 == s1
 	}
 
 	let g2 = m1.Generate(req) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let s2 = m2.StreamEach(req, func(d llm.Delta) {}) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let ok2 = g2.Text == "final" && g2 == s2 && CallCount(m1) == 3 && Remaining(m1) == 0 && CallCount(m2) == 3 && Remaining(m2) == 0
@@ -253,11 +253,11 @@ law ScriptedModelRecordsEveryRequest(sysA string, msgA string, msgB string) {
 	let reqA = scriptedReq(sysA, msgA)
 	let reqB = scriptedReq(sysA, msgB)
 	let _ = m.Generate(reqA) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let _ = m.Generate(reqB) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let rec = RecordedRequests(m)
@@ -282,11 +282,11 @@ law ScriptedModelExhaustedFailsClosed(countRaw int) {
 	let req = scriptedReq("sys", "ping")
 	for i in 0..n {
 		let _ = m.Generate(req) catch {
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		let _ = m.StreamEach(req, func(d llm.Delta) {}) catch {
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
 		if Remaining(m) != n-1-i {
@@ -298,7 +298,7 @@ law ScriptedModelExhaustedFailsClosed(countRaw int) {
 	case llm.InvalidResponse:
 		genFailed = true
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.UnsupportedSchema:
 		return false
 	}
 	let mut streamFailed = false
@@ -306,7 +306,7 @@ law ScriptedModelExhaustedFailsClosed(countRaw int) {
 	case llm.InvalidResponse:
 		streamFailed = true
 		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.UnsupportedSchema:
 		return false
 	}
 	let ok = genFailed && streamFailed && Remaining(m) == 0

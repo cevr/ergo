@@ -118,14 +118,14 @@ law ObservedModelAccumulatesCallsTokensAndErrors(inRaw int, outRaw int, failCall
 	let callModel = Observed(observedStubModel{clk: clk, usage: usage, failCall: failCall}, clk)
 	let req = Request{System: "sys", Messages: []Message{User{Text: "hi"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
 	let outTurn = okModel.Generate(req) catch {
-	case _:
+	case RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema:
 		return false
 	}
 	always outTurn.Text == "answer" && outTurn.Usage == usage
 	let (_, events) = trace.CaptureWithClock(clk, func() bool needs trace.Sink | time.Clock {
 		trace.WithSpan("llm.work", func() bool needs trace.Sink | time.Clock {
 			let t1 = okModel.Generate(req) catch {
-			case _:
+			case RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema:
 				return false
 			}
 			if t1.Usage != usage {
@@ -136,7 +136,7 @@ law ObservedModelAccumulatesCallsTokensAndErrors(inRaw int, outRaw int, failCall
 			case RateLimited:
 				sawRateLimited = true
 				Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
-			case _:
+			case Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema:
 				return false
 			}
 			if failCall { sawRateLimited } else { !sawRateLimited }
