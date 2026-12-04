@@ -10,6 +10,17 @@
 # native.externs to exactly one row here.
 strconv.FormatInt	strconv.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSMapFile	fs.MapFileAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSMapBounded	fs.MapBoundedAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSSameAs	fs.MapBoundedAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSLstatEntry	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSScanDir	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadDirPage	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSIsLink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadlink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSSymlink	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSResolve	fs.EntriesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs.LocksAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs.LocksAgreeWithGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -236,6 +247,11 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Len	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_queue_cap
 github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
+github.com/cevr/ergo/runtime/v1.Timeline.Alarms	time.ManualAlarmsArmNothing	ergo_timeline_alarms
+# HostAlarms needs a LiveScheduler, which needs Ambient: no law can make
+# one, so the nb2agree program hostalarms holds it.
+github.com/cevr/ergo/runtime/v1.HostAlarms	agree:hostalarms	ergo_alarms_host
+github.com/cevr/ergo/runtime/v1.TestDirectory.Name	fstest.EachCaseStartsEmpty	ergo_testdir_name
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	time.SleepOfNoTimeReturns	ergo_timeline_wait
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	time.AdvanceSumsItsSteps	ergo_timeline_advance
 github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	time.SleepOfNoTimeReturns	ergo_timeline_sleepers
@@ -245,3 +261,23 @@ github.com/cevr/ergo/runtime/v1.Mapped.Size	fs.MapTextSizesItsText	ergo_mapped_s
 github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	fs.MapTextSizesItsText	ergo_mapped_physical_path
 github.com/cevr/ergo/runtime/v1.Mapped.Close	fs.MapTextSizesItsText	ergo_mapped_close
 github.com/cevr/ergo/runtime/v1.FSClone	fs.MapTextIsText	ergo_mapped_clone
+github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	fs.MapBoundedAgreesWithGo	ergo_fs_open_bounded
+github.com/cevr/ergo/runtime/v1.FSHostMappedOf	fs.MapBoundedAgreesWithGo	ergo_mapped_of
+github.com/cevr/ergo/runtime/v1.FSHostMappedID	fs.MapBoundedAgreesWithGo	ergo_mapped_id
+github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	fs.EntriesAgreeWithGo	ergo_fs_lstat_entry
+github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_page
+github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
+github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
+github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.LocksAgreeWithGo	ergo_fs_lock
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.LocksAgreeWithGo	ergo_fs_unlock
+github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	fs.RootAgreesWithGo	ergo_root_open
+github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root_read_file
+github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
+github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
+github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root

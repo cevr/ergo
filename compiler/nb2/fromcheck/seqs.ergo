@@ -8,7 +8,7 @@ import option
 // byte/string builtins). Owned by the sequences/maps/RC lane.
 
 func sliceLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let mut xs = []int{}
 	for i in 0..syntax.Len(cl.Elts) {
 		let e = syntax.Item(tr, cl.Elts, i)
@@ -45,7 +45,7 @@ func isByteSlice(tab mir.Table, t int) bool {
 }
 
 func seqMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let nargs = syntax.Len(ce.Args)
 	let k = pb.tab.Types[rt].Kind
 	if k == mir.KMap {
@@ -160,7 +160,7 @@ func seqMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 }
 
 func makeSliceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, ix syntax.IndexExpr) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, ix.X) {
 	case syntax.Name:
 		if text(fb, ix.X) == "MakeSlice" && syntax.Len(ce.Args) == 1 {
@@ -269,7 +269,7 @@ func seqExtern(pb mut Pb, fb mut Fb, pkgPath string, name string, args []int, rt
 // funcInstValue is F[T…] as a value (cmp.Compare[string] passed to
 // SortFunc): the function value of the instance the checker recorded at n.
 func funcInstValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ii int) int fails Refused {
-	let inst = fb.d.T.Insts[ii-1]
+	let inst = typedOf(fb).T.Insts[ii-1]
 	let (pkg, fi) = try calleeOf(pb, fb, inst.Callee)
 	let mut targs = []int{}
 	for a in inst.Args {
@@ -283,8 +283,8 @@ func funcInstValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ii int) int fa
 }
 
 func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) int fails Refused {
-	let tr = fb.p.Tree
-	let ii = dense.SideOf(fb.instAt, pnode(fb, n))
+	let tr = parsedOf(fb).Tree
+	let ii = dense.SideOf(sidesFb(fb).instAt, pnode(fb, n))
 	if ii > 0 {
 		return try funcInstValue(pb, fb, n, ii)
 	}
@@ -298,10 +298,10 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 			return d
 		}
 		if nt >= 0 && pb.tab.Types[nt].Kind == mir.KFunc {
-			return refuse("generic: a function value \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] whose instance the checker does not record (checker ask 21)")
+			return refuse("generic: a function value \(syntax.SourceOf(parsedOf(fb))[syntax.NodePos(parsedOf(fb), ie.X):syntax.NodeEnd(parsedOf(fb), ie.X)])[…] whose instance the checker does not record (checker ask 21)")
 		}
 		if nt < 0 {
-			return refuse("untyped: the checker left the instance \(syntax.SourceOf(fb.p)[syntax.NodePos(fb.p, ie.X):syntax.NodeEnd(fb.p, ie.X)])[…] untyped (checker ask 21)")
+			return refuse("untyped: the checker left the instance \(syntax.SourceOf(parsedOf(fb))[syntax.NodePos(parsedOf(fb), ie.X):syntax.NodeEnd(parsedOf(fb), ie.X)])[…] untyped (checker ask 21)")
 		}
 	}
 	if syntax.Len(ie.Indices) != 1 {
@@ -380,7 +380,7 @@ let useBound = 2
 // assignment to the name, or &name, which a mut parameter may rebind).
 // Ergo has no shadowing, so the name in the body is the variable.
 func varUse(fb mut Fb, rs syntax.RangeStmt) (int, int) {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	if syntax.KindOf(tr, rs.X) != syntax.KIdent || isRef(fb, rs.X) {
 		return (-1, useNone)
 	}
@@ -413,7 +413,7 @@ func varUse(fb mut Fb, rs syntax.RangeStmt) (int, int) {
 }
 
 func isName(fb mut Fb, n dense.ID[syntax.Node], name string) bool {
-	syntax.KindOf(fb.p.Tree, n) == syntax.KIdent && text(fb, n) == name
+	syntax.KindOf(parsedOf(fb).Tree, n) == syntax.KIdent && text(fb, n) == name
 }
 
 // stringRange lowers a for over a string as the Go route ranges one: the

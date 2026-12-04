@@ -91,7 +91,7 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 }
 
 func unparen(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	match syntax.ViewOf(fb.p.Tree, n) {
+	match syntax.ViewOf(parsedOf(fb).Tree, n) {
 	case syntax.ParenExpr as pe:
 		unparen(fb, pe.X)
 	case _:
@@ -103,7 +103,7 @@ func unparen(fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 // handler as the call left it.
 func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, handler) fails Refused {
 	let c = unparen(fb, x)
-	match syntax.ViewOf(fb.p.Tree, c) {
+	match syntax.ViewOf(parsedOf(fb).Tree, c) {
 	case syntax.CallExpr:
 	case _:
 		return refuse("try: of no call")
@@ -118,7 +118,7 @@ func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, hand
 // tryExpr is try f(…): f's failure is the function's own, each widened to
 // the member of its fails row it is.
 func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, want int) int fails Refused {
-	match syntax.ViewOf(fb.p.Tree, unparen(fb, te.X)) {
+	match syntax.ViewOf(parsedOf(fb).Tree, unparen(fb, te.X)) {
 	case syntax.CallExpr:
 	case _:
 		// try over an expression that is no call (try f(x) << 5): each
@@ -143,35 +143,43 @@ func passOn(pb mut Pb, fb mut Fb, h handler) fails Refused {
 	label(fb, h.label)
 	let tag = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
-	for i, ft in h.failset {
-		let mut j = -1
-		for k, own in fb.failset {
-			if own == ft || variantIndexOf(pb, own, ft) >= 0 {
-				j = k
-			}
-		}
-		if j < 0 && fb.open {
-			fb.failset = fb.failset.Append(ft)
-			j = fb.failset.Len() - 1
-		}
-		if j < 0 {
-			return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
-		}
-		let iv = constInt(fb, mir.TInt, i)
-		let c = newLocal(fb, mir.TBool)
-		emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
-		let hit = newLabel(fb)
-		let miss = newLabel(fb)
-		emit(fb, ins(mir.OBranch, -1, c, hit, miss))
-		label(fb, hit)
-		let p = newLocal(fb, ft)
-		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
-		let w = try coerce(pb, fb, p, fb.failset[j])
-		emit(fb, ins(mir.OFail, -1, w, j, -1))
-		label(fb, miss)
+	for i in 0..h.failset.Len() {
+		try raise(pb, fb, h, tag, i)
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: try: no failure matched"), -1, -1))
 	label(fb, end)
+}
+
+// raise passes on failure i of handler h when the failure's tag is i:
+// widened to the member of the function's fails row it is, returned;
+// else it falls through.
+func raise(pb mut Pb, fb mut Fb, h handler, tag int, i int) fails Refused {
+	let ft = h.failset[i]
+	let mut j = -1
+	for k, own in fb.failset {
+		if own == ft || variantIndexOf(pb, own, ft) >= 0 {
+			j = k
+		}
+	}
+	if j < 0 && fb.open {
+		fb.failset = fb.failset.Append(ft)
+		j = fb.failset.Len() - 1
+	}
+	if j < 0 {
+		return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
+	}
+	let iv = constInt(fb, mir.TInt, i)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+	let hit = newLabel(fb)
+	let miss = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, miss))
+	label(fb, hit)
+	let p = newLocal(fb, ft)
+	emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+	let w = try coerce(pb, fb, p, fb.failset[j])
+	emit(fb, ins(mir.OFail, -1, w, j, -1))
+	label(fb, miss)
 }
 
 func variantIndexOf(pb mut Pb, u int, v int) int {
@@ -189,7 +197,7 @@ func variantIndexOf(pb mut Pb, u int, v int) int {
 // catchExpr is f(…) catch { case T as e: … }: the call's value, or the
 // arm of its failure's type; the arms' values join the call's.
 func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExpr, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = parsedOf(fb).Tree
 	let d = joinLocal(pb, fb, n, want)
 	let (v, h) = try guarded(pb, fb, ce.X, fb.locals[d])
 	if fb.locals[d] < 0 {
@@ -208,6 +216,11 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	label(fb, h.label)
 	let tag = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	// caught[i]: an arm takes failure i of the call.
+	let mut caught = []bool{}
+	for _ in h.failset {
+		caught = caught.Append(false)
+	}
 	for a in 0..syntax.Len(ce.Arms) {
 		let arm = match syntax.ViewOf(tr, syntax.Item(tr, ce.Arms, a)) {
 		case syntax.CatchArm as ca:
@@ -222,6 +235,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			// err are the failure they are.
 			let at = pnodeIx(fb, syntax.Item(tr, arm.Types, 0))
 			for i, ft in h.failset {
+				caught[i] = true
 				let miss = newLabel(fb)
 				try tagIs(fb, tag, i, miss)
 				let b = newLocal(fb, ft)
@@ -239,7 +253,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		for j in 0..k {
 			let p = syntax.Item(tr, arm.Types, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
-			try failTest(pb, fb, p, h, tag, miss)
+			try failTest(pb, fb, p, h, tag, miss, &caught)
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)
@@ -249,6 +263,14 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		try armList(pb, fb, d, arm.Body)
 		jump(fb, end)
 		label(fb, next)
+	}
+	// A failure no arm takes is the enclosing function's own (try f()
+	// catch { case A: … } over f failing A | B), passed on as try does;
+	// a catch whose arms take every failure passes nothing on.
+	for i, c in caught {
+		if !c {
+			try raise(pb, fb, h, tag, i)
+		}
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
 	label(fb, end)
@@ -262,11 +284,11 @@ func catchRest(fb mut Fb, arm syntax.CatchArm) bool {
 	if syntax.Len(arm.Types) != 1 {
 		return false
 	}
-	let p = syntax.Item(fb.p.Tree, arm.Types, 0)
-	if syntax.KindOf(fb.p.Tree, p) != syntax.KIdent || text(fb, p) == "_" {
+	let p = syntax.Item(parsedOf(fb).Tree, arm.Types, 0)
+	if syntax.KindOf(parsedOf(fb).Tree, p) != syntax.KIdent || text(fb, p) == "_" {
 		return false
 	}
-	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, p)) {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, p)) {
 	case bind.NotUse:
 		true
 	case _:
@@ -275,12 +297,14 @@ func catchRest(fb mut Fb, arm syntax.CatchArm) bool {
 }
 
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
-// the caught failure: falls through on a match, else jumps to no.
-func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int) fails Refused {
-	let tr = fb.p.Tree
+// the caught failure: falls through on a match, else jumps to no; it
+// marks in caught each failure the pattern takes.
+func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool) fails Refused {
+	let tr = parsedOf(fb).Tree
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
 		let i = try failIndex(pb, fb, h, patName(fb, ap.X))
+		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
 		if text(fb, ap.Name) != "_" {
 			let b = newLocal(fb, h.failset[i])
@@ -292,7 +316,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		let k = syntax.Len(op.Alts)
 		for j in 0..k {
 			let miss = if j == k-1 { no } else { newLabel(fb) }
-			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss)
+			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught)
 			jump(fb, hit)
 			if j < k-1 {
 				label(fb, miss)
@@ -304,9 +328,13 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		if name == "_" || (goError(fb, p) && !holdsFailure(pb, h, name)) {
 			// go.Error over a call bound to Go whose native row fails
 			// with its own failures: each of them is the Go error.
+			for i in 0..(*caught).Len() {
+				(*caught)[i] = true
+			}
 			return
 		}
 		let i = try failIndex(pb, fb, h, name)
+		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
 	}
 }
@@ -314,7 +342,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 // goError is whether the pattern p is go.Error, the error of a call
 // bound to Go.
 func goError(fb mut Fb, p dense.ID[syntax.Node]) bool {
-	match syntax.ViewOf(fb.p.Tree, p) {
+	match syntax.ViewOf(parsedOf(fb).Tree, p) {
 	case syntax.SelectorExpr as se:
 		text(fb, se.X) == "go" && text(fb, se.Sel) == "Error"
 	case _:
@@ -372,7 +400,7 @@ func wiredFails(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) [
 // P: the recorded row less the row's other members. wiredFails reads it
 // for the call and for the instance's body.
 func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
-	let s = fb.d.S
+	let s = typedOf(fb).S
 	let mut wired = []dense.ID[store.TKey]{}
 	let mut others = []int{}
 	for m in store.OperandsOf(s, row) {
@@ -397,7 +425,7 @@ func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[sto
 		return
 	}
 	let at = pnode(fb, n)
-	for w in fb.d.T.Wired {
+	for w in typedOf(fb).T.Wired {
 		if w.Call != at {
 			continue
 		}

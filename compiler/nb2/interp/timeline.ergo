@@ -5,11 +5,12 @@ import compiler/nb2/mir
 // does. The runtime operations are the native.externs c rows' symbols:
 //   ergo_timeline_new(sec, nsec) handle   ergo_timeline_read(h) Reading
 // Read gives the record {Sec, Nsec, Mono}: now split by floor division,
-// and the time passed since the start. Wait, Advance and Sleepers run on
-// the single-task runtime (touched for POLY): no task is ever asleep on a
-// timeline, so a Wait that would park is the interim defect (wouldPark),
-// Advance moves the time with no sleeper to wake, and Sleepers is 0.
-// Alarms has no row yet.
+// and the time passed since the start. Alarms (ergo_timeline_alarms)
+// gives the timeline's AlarmClock (tokens.ergo). Wait, Advance and
+// Sleepers run on the single-task runtime (touched for POLY): no task is
+// ever asleep on a timeline, so a Wait that would park is the interim
+// defect (wouldPark), Advance moves the time with no sleeper to wake, and
+// Sleepers is 0.
 //   ergo_timeline_wait(h, d)   ergo_timeline_advance(h, d)   ergo_timeline_sleepers(h) int
 
 // timelineStart is time.Unix(sec, nsec)'s UnixNano, wrapping as Go's int64
@@ -37,6 +38,9 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	if c < 0 || c >= m.cells.Len() {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
 	}
+	if name == "ergo_timeline_alarms" {
+		return newCell(m, mir.TUnit, IntV(alarmsTimeline))
+	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(m.cells[c].Xs[0].N, m.cells[c].Xs[1].N)
 		return V{..unit(), Xs: []V{IntV(r[0]), IntV(r[1]), IntV(r[2])}}
@@ -62,6 +66,9 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTimeline {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+	}
+	if name == "ergo_timeline_alarms" {
+		return alarmsCellRC(h, alarmsTimeline)
 	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(h.cells[id].capTys[0], h.cells[id].capTys[1])
