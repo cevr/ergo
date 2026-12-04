@@ -1,0 +1,22 @@
+type Tr { kind []uint8, n int }
+
+type Pa { t Tr, i int }
+
+func setKind(p mut Pa, x uint32) uint32 {
+	if p.t.kind[int(x)] == uint8(1) {
+		p.t.kind[int(x)] = uint8(9)
+	}
+	x
+}
+
+func viaCall(p mut Pa) {
+	let _ = setKind(p, uint32(1))
+}
+
+test NestedStoreThroughBorrow {
+	let mut p = Pa{t: Tr{kind: []uint8{0, 1, 2}, n: 3}, i: 0}
+	let _ = setKind(&p, uint32(1))
+	let mut q = Pa{t: Tr{kind: []uint8{0, 1, 2}, n: 3}, i: 0}
+	viaCall(&q)
+	assert "\(p.t.kind[1]) \(q.t.kind[1])" == "9 9"
+}
