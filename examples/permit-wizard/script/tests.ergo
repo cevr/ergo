@@ -38,7 +38,7 @@ test TourWorkIsBounded {
 		}
 		for x in script {
 			let _ = step(&h, x) catch {
-			case actor.Stopped, ui.BadPatch:
+			case actor.Stopped | ui.BadPatch:
 				assert false
 				return
 			}

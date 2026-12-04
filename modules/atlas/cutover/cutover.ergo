@@ -156,7 +156,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 		match s.Phase {
 		case CutoverOld:
 			CutoverState{..s, Phase: CutoverQuiesce, AbortedBeforeCommit: false}
-		case CutoverQuiesce, CutoverTransfer, CutoverCommitted, CutoverDone:
+		case CutoverQuiesce | CutoverTransfer | CutoverCommitted | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "begin_quiesce"}
 		}
 
@@ -167,7 +167,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 		case option.None:
 		}
 		match s.Phase {
-		case CutoverOld, CutoverQuiesce:
+		case CutoverOld | CutoverQuiesce:
 			let ch = CutoverHandle{
 				ID:                 op.ID,
 				Kind:               op.Kind,
@@ -181,7 +181,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 				HandleOrder: s.HandleOrder.Append(op.ID),
 				Handles:     s.Handles.Put(op.ID, ch),
 			}
-		case CutoverTransfer, CutoverCommitted, CutoverDone:
+		case CutoverTransfer | CutoverCommitted | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "open_handle_during_cutover"}
 		}
 
@@ -189,7 +189,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 		match s.Phase {
 		case CutoverQuiesce:
 			CutoverState{..s, Phase: CutoverTransfer}
-		case CutoverOld, CutoverTransfer, CutoverCommitted, CutoverDone:
+		case CutoverOld | CutoverTransfer | CutoverCommitted | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "stage_transfer"}
 		}
 
@@ -209,7 +209,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 				CommitPersisted: true,
 				NewLeaseToken:   s.NewLeaseToken + 1,
 			}
-		case CutoverOld, CutoverQuiesce, CutoverCommitted, CutoverDone:
+		case CutoverOld | CutoverQuiesce | CutoverCommitted | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "commit_persisted"}
 		}
 
@@ -218,14 +218,14 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 			return AbortBlockedAfterCommit
 		}
 		match s.Phase {
-		case CutoverQuiesce, CutoverTransfer:
+		case CutoverQuiesce | CutoverTransfer:
 			CutoverState{
 				..s,
 				Phase:               CutoverOld,
 				ActiveOwner:         OwnerOld,
 				AbortedBeforeCommit: true,
 			}
-		case CutoverOld, CutoverCommitted, CutoverDone:
+		case CutoverOld | CutoverCommitted | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "abort_before_commit"}
 		}
 
@@ -234,9 +234,9 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 			return SplitBrainRejected{Reason: "old_fenced_after_commit"}
 		}
 		match s.Phase {
-		case CutoverOld, CutoverQuiesce:
+		case CutoverOld | CutoverQuiesce:
 			s
-		case CutoverTransfer, CutoverCommitted, CutoverDone:
+		case CutoverTransfer | CutoverCommitted | CutoverDone:
 			SplitBrainRejected{Reason: "old_fenced_in_transfer"}
 		}
 
@@ -251,7 +251,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 				Phase:            CutoverDone,
 				OldDrainFinished: true,
 			}
-		case CutoverOld, CutoverQuiesce, CutoverTransfer, CutoverDone:
+		case CutoverOld | CutoverQuiesce | CutoverTransfer | CutoverDone:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "finish_old_drain"}
 		}
 
@@ -269,7 +269,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 			}
 		case CutoverDone:
 			CutoverState{..s, CrashRecovered: true}
-		case CutoverOld, CutoverQuiesce, CutoverTransfer:
+		case CutoverOld | CutoverQuiesce | CutoverTransfer:
 			InvalidCutoverTransition{Phase: s.Phase, Action: "crash_recover_new"}
 		}
 
@@ -290,7 +290,7 @@ func ApplyCutover(s CutoverState, act CutoverAction) CutoverState fails CutoverR
 		match s.Phase {
 		case CutoverTransfer:
 			return InvalidCutoverTransition{Phase: s.Phase, Action: "deliver_during_transfer"}
-		case CutoverOld, CutoverQuiesce, CutoverCommitted, CutoverDone:
+		case CutoverOld | CutoverQuiesce | CutoverCommitted | CutoverDone:
 		}
 		let ch = match s.Handles.Get(dl.ID) {
 		case option.None:
@@ -377,20 +377,20 @@ func atMostOneWakeAcrossCutover(s CutoverState) bool {
 law AbortForbiddenOnceCommitPersisted(idSeed string) {
 	let s0 = NewCutoverState()
 	let s1 = ApplyCutover(s0, ActBeginQuiesce) catch {
-	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | AbortBlockedAfterCommit | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		return false
 	}
 	let h = handle.HandleID("h-" + idSeed)
 	let s2 = ApplyCutover(s1, ActOpenCutoverHandle{ID: h, Kind: handle.KindJob}) catch {
-	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | AbortBlockedAfterCommit | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		return false
 	}
 	let s3 = ApplyCutover(s2, ActStageTransfer) catch {
-	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | AbortBlockedAfterCommit | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		return false
 	}
 	let s4 = ApplyCutover(s3, ActCommitPersisted) catch {
-	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | AbortBlockedAfterCommit | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		return false
 	}
 	let mut abortBlocked = false
@@ -398,7 +398,7 @@ law AbortForbiddenOnceCommitPersisted(idSeed string) {
 	case AbortBlockedAfterCommit:
 		abortBlocked = true
 		s4
-	case SplitBrainRejected, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		s4
 	}
 	let mut oldBlocked = false
@@ -406,7 +406,7 @@ law AbortForbiddenOnceCommitPersisted(idSeed string) {
 	case SplitBrainRejected:
 		oldBlocked = true
 		s4
-	case AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case AbortBlockedAfterCommit | OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		s4
 	}
 	abortBlocked && oldBlocked && singleOwnerInvariant(s4) && zeroSilentDrops(s4)
@@ -490,16 +490,16 @@ func stepCutoverWorld(w CutoverWorld, a CutoverAct) machines.Decision[CutoverWor
 				return machines.Enter[CutoverWorld]{Next: CutoverWorld{..w, PostCommitAborted: true}}
 			}
 			return machines.Ignore
-		case OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+		case OldDrainedPrematurely | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 			return machines.Ignore
 		}
 	}
 	match a {
 	case ActCutOldTryAct:
 		let inRestrictedPhase = match w.State.Phase {
-		case CutoverTransfer, CutoverCommitted, CutoverDone:
+		case CutoverTransfer | CutoverCommitted | CutoverDone:
 			true
-		case CutoverOld, CutoverQuiesce:
+		case CutoverOld | CutoverQuiesce:
 			false
 		}
 		if w.State.CommitPersisted || w.State.ActiveOwner != OwnerOld || inRestrictedPhase {
@@ -508,7 +508,7 @@ func stepCutoverWorld(w CutoverWorld, a CutoverAct) machines.Decision[CutoverWor
 			}
 		}
 		return machines.Ignore
-	case ActCutQuiesce, ActCutOpenH1, ActCutStageTransfer, ActCutCommit, ActCutAbort, ActCutFinishDrain, ActCutCrashRecover, ActCutTriggerH1, ActCutDeliverH1:
+	case ActCutQuiesce | ActCutOpenH1 | ActCutStageTransfer | ActCutCommit | ActCutAbort | ActCutFinishDrain | ActCutCrashRecover | ActCutTriggerH1 | ActCutDeliverH1:
 	}
 	machines.Enter[CutoverWorld]{Next: CutoverWorld{..w, State: next}}
 }
@@ -589,7 +589,7 @@ test CutoverPreservesH1AcrossRollbackAndFencesOldAfterCommit {
 	case OldDrainedPrematurely:
 		prematureDrain = true
 		r2
-	case SplitBrainRejected, AbortBlockedAfterCommit, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
+	case SplitBrainRejected | AbortBlockedAfterCommit | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
 		r2
 	}
 	assert prematureDrain

@@ -36,7 +36,7 @@ func FailureResetAtMs(fc FailureClass) option.Option[int64] {
 			return option.Some[int64]{Value: u.ResetAtMs}
 		}
 		option.None
-	case FailureProvider, FailureTransport, FailurePermission, FailureValidation, FailureUnknown:
+	case FailureProvider | FailureTransport | FailurePermission | FailureValidation | FailureUnknown:
 		option.None
 	}
 }
@@ -44,9 +44,9 @@ func FailureResetAtMs(fc FailureClass) option.Option[int64] {
 // IsRetryableFailure reports whether a pre-delta failure class may be retried once.
 func IsRetryableFailure(fc FailureClass) bool {
 	match fc {
-	case FailureTransport, FailureProvider:
+	case FailureTransport | FailureProvider:
 		true
-	case FailureUsageLimit, FailurePermission, FailureValidation, FailureUnknown:
+	case FailureUsageLimit | FailurePermission | FailureValidation | FailureUnknown:
 		false
 	}
 }
@@ -230,9 +230,9 @@ func NewTurn(id TurnID, driver adapter.DriverKind, caps adapter.Capabilities, re
 // IsTurnActive reports whether the turn is currently in flight on a driver, ignoring post-turn bookkeeping.
 func IsTurnActive(t TurnState) bool {
 	match t.Phase {
-	case PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+	case PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 		true
-	case PhaseQueued, PhaseEnded:
+	case PhaseQueued | PhaseEnded:
 		false
 	}
 }
@@ -242,7 +242,7 @@ func IsTurnOpen(t TurnState) bool {
 	match t.Phase {
 	case PhaseEnded:
 		false
-	case PhaseQueued, PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+	case PhaseQueued | PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 		true
 	}
 }
@@ -254,7 +254,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 		match t.Phase {
 		case PhaseEnded:
 			return TurnState{..t, BookkeepingPending: true}
-		case PhaseQueued, PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+		case PhaseQueued | PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 			return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "start_bookkeeping"}
 		}
 	case ActionFinishBookkeeping:
@@ -262,7 +262,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 			return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "finish_bookkeeping"}
 		}
 		return TurnState{..t, BookkeepingPending: false}
-	case ActionDispatch, ActionDispatchLost, ActionResolveSent, ActionResolveUnsent, ActionReceiveDelta, ActionRequestWriteApproval, ActionGrantWriteApproval, ActionExecuteWrite, ActionSendSteer, ActionRetryTransient, ActionRequestStop, ActionSendCancel, ActionFinishTurn, ActionFailBeforeDispatch:
+	case ActionDispatch | ActionDispatchLost | ActionResolveSent | ActionResolveUnsent | ActionReceiveDelta | ActionRequestWriteApproval | ActionGrantWriteApproval | ActionExecuteWrite | ActionSendSteer | ActionRetryTransient | ActionRequestStop | ActionSendCancel | ActionFinishTurn | ActionFailBeforeDispatch:
 	}
 
 	if !IsTurnOpen(t) {
@@ -277,7 +277,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "dispatch"}
 			}
 			TurnState{..t, Phase: PhaseDispatched, SentCount: t.SentCount + 1}
-		case PhaseUnsure, PhaseDispatched, PhaseConfirmed, PhaseEnded:
+		case PhaseUnsure | PhaseDispatched | PhaseConfirmed | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "dispatch"}
 		}
 
@@ -285,7 +285,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 		match t.Phase {
 		case PhaseQueued:
 			TurnState{..t, Phase: PhaseUnsure}
-		case PhaseUnsure, PhaseDispatched, PhaseConfirmed, PhaseEnded:
+		case PhaseUnsure | PhaseDispatched | PhaseConfirmed | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "dispatch_lost"}
 		}
 
@@ -296,7 +296,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "resolve_sent"}
 			}
 			TurnState{..t, Phase: PhaseDispatched, SentCount: t.SentCount + 1}
-		case PhaseQueued, PhaseDispatched, PhaseConfirmed, PhaseEnded:
+		case PhaseQueued | PhaseDispatched | PhaseConfirmed | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "resolve_sent"}
 		}
 
@@ -304,23 +304,23 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 		match t.Phase {
 		case PhaseUnsure:
 			TurnState{..t, Phase: PhaseQueued}
-		case PhaseQueued, PhaseDispatched, PhaseConfirmed, PhaseEnded:
+		case PhaseQueued | PhaseDispatched | PhaseConfirmed | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "resolve_unsent"}
 		}
 
 	case ActionReceiveDelta:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			TurnState{..t, Phase: PhaseConfirmed, HasDelta: true}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "receive_delta"}
 		}
 
 	case ActionRequestWriteApproval:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			TurnState{..t, PendingApproval: true, ApprovalGranted: false}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "request_write_approval"}
 		}
 
@@ -332,7 +332,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 
 	case ActionExecuteWrite:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			if t.PendingApproval {
 				return AdapterPolicyRefusal{Cause: adapter.WriteApprovalRequired}
 			}
@@ -341,7 +341,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				return AdapterPolicyRefusal{Cause: e}
 			}
 			TurnState{..t, ApprovalGranted: false, WritesExecuted: t.WritesExecuted + 1}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "execute_write"}
 		}
 
@@ -354,7 +354,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 
 	case ActionRetryTransient as rt:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			if t.HasDelta {
 				return RetryAfterFirstDeltaDenied{ID: t.ID}
 			}
@@ -362,7 +362,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "retry_transient"}
 			}
 			TurnState{..t, Retried: true, RetriedAfterDelta: t.HasDelta}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "retry_transient"}
 		}
 
@@ -371,18 +371,18 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 
 	case ActionSendCancel:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			if !t.StopWanted {
 				return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "send_cancel"}
 			}
 			TurnState{..t, Cancels: t.Cancels + 1, PendingApproval: false}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "send_cancel"}
 		}
 
 	case ActionFinishTurn as fin:
 		match t.Phase {
-		case PhaseDispatched, PhaseConfirmed:
+		case PhaseDispatched | PhaseConfirmed:
 			if t.StopWanted && t.Cancels == 0 {
 				return InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "finish_turn_without_cancel"}
 			}
@@ -393,7 +393,7 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				Outcome:         option.Some[TurnOutcome]{Value: fin.Outcome},
 				Reported:        true,
 			}
-		case PhaseQueued, PhaseUnsure, PhaseEnded:
+		case PhaseQueued | PhaseUnsure | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "finish_turn"}
 		}
 
@@ -407,11 +407,11 @@ func StepTurn(t TurnState, act TurnAction) TurnState fails TurnRefusal {
 				Outcome:    option.Some[TurnOutcome]{Value: OutcomeFailed{Class: fb.Class, Detail: fb.Detail}},
 				Reported:   true,
 			}
-		case PhaseUnsure, PhaseDispatched, PhaseConfirmed, PhaseEnded:
+		case PhaseUnsure | PhaseDispatched | PhaseConfirmed | PhaseEnded:
 			InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "fail_before_dispatch"}
 		}
 
-	case ActionStartBookkeeping, ActionFinishBookkeeping:
+	case ActionStartBookkeeping | ActionFinishBookkeeping:
 		InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: "bookkeeping"}
 	}
 }
@@ -429,7 +429,7 @@ func terminalSettles(t TurnState) bool {
 		case option.None:
 			false
 		}
-	case PhaseQueued, PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+	case PhaseQueued | PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 		!t.BookkeepingPending
 	}
 }
@@ -438,7 +438,7 @@ func noStrandedStop(t TurnState) bool {
 	match t.Phase {
 	case PhaseEnded:
 		!(t.StopWanted && t.Cancels == 0)
-	case PhaseQueued, PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+	case PhaseQueued | PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 		true
 	}
 }
@@ -449,9 +449,9 @@ func noRetryAfterFirstDelta(t TurnState) bool {
 
 func noWriteWithoutApproval(t TurnState) bool {
 	match t.PermissionMode {
-	case adapter.ModeAsk, adapter.ModeSupervised:
+	case adapter.ModeAsk | adapter.ModeSupervised:
 		t.WritesExecuted <= t.ApprovalGrants
-	case adapter.ModeAutoEdit, adapter.ModeYolo:
+	case adapter.ModeAutoEdit | adapter.ModeYolo:
 		true
 	}
 }
@@ -465,7 +465,7 @@ func neverEmulateMissingCapability(t TurnState) bool {
 		t.Capabilities.SupportsAutoEdit
 	case adapter.ModeYolo:
 		t.Capabilities.SupportsYolo
-	case adapter.ModeAsk, adapter.ModeSupervised:
+	case adapter.ModeAsk | adapter.ModeSupervised:
 		true
 	}
 }
@@ -487,7 +487,7 @@ func acceptedIsSentOrReported(t TurnState) bool {
 			false
 		}
 		t.Reported && (t.SentCount > 0 || hasOutcome)
-	case PhaseQueued, PhaseUnsure, PhaseDispatched, PhaseConfirmed:
+	case PhaseQueued | PhaseUnsure | PhaseDispatched | PhaseConfirmed:
 		true
 	}
 }
@@ -505,9 +505,9 @@ law UsageLimitCarriesResetAtOnly(reset int64) {
 
 law RetryableClassesAreTransportAndProvider(fc FailureClass) {
 	match fc {
-	case FailureTransport, FailureProvider:
+	case FailureTransport | FailureProvider:
 		IsRetryableFailure(fc)
-	case FailureUsageLimit, FailurePermission, FailureValidation, FailureUnknown:
+	case FailureUsageLimit | FailurePermission | FailureValidation | FailureUnknown:
 		!IsRetryableFailure(fc)
 	}
 }
@@ -515,7 +515,7 @@ law RetryableClassesAreTransportAndProvider(fc FailureClass) {
 law NewTurnNeverEmulatesUnsupportedPermission(d adapter.DriverKind, agy bool, mode adapter.PermissionMode) {
 	let caps = adapter.CapabilitiesFor(d, agy)
 	let t = NewTurn(TurnID("t-law"), d, caps, mode) catch {
-	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+	case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 		return adapter.IsAntigravityDirect(d) && !agy
 	}
 	noDirectAgyUnlessSupported(t) && neverEmulateMissingCapability(t)
@@ -524,19 +524,19 @@ law NewTurnNeverEmulatesUnsupportedPermission(d adapter.DriverKind, agy bool, mo
 law BookkeepingPendingNeverMarksTurnActive(d adapter.DriverKind, mode adapter.PermissionMode) {
 	let caps = adapter.CapabilitiesFor(d, false)
 	let t0 = NewTurn(TurnID("t-book"), d, caps, mode) catch {
-	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+	case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 		return adapter.IsAntigravityDirect(d)
 	}
 	let t1 = StepTurn(t0, ActionDispatch) catch {
-	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+	case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 		return false
 	}
 	let t2 = StepTurn(t1, ActionFinishTurn{Outcome: OutcomeCompleted}) catch {
-	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+	case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 		return false
 	}
 	let t3 = StepTurn(t2, ActionStartBookkeeping) catch {
-	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+	case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 		return false
 	}
 	t3.BookkeepingPending && !IsTurnActive(t3) && !IsTurnOpen(t3)
@@ -631,7 +631,7 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 		}
 		let caps = adapter.CapabilitiesFor(adapter.CodexDirect, false)
 		let t = NewTurn(TurnID("t-codex"), adapter.CodexDirect, caps, adapter.ModeAsk) catch {
-		case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+		case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 			return machines.Ignore
 		}
 		return machines.Enter[TurnWorld]{Next: TurnWorld{..w, Initialized: true, State: t}}
@@ -641,11 +641,11 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 		}
 		let caps = adapter.CapabilitiesFor(adapter.ClaudeMeta, false)
 		let t = NewTurn(TurnID("t-claude"), adapter.ClaudeMeta, caps, adapter.ModeAutoEdit) catch {
-		case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
+		case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal | RetryAfterFirstDeltaDenied:
 			return machines.Ignore
 		}
 		return machines.Enter[TurnWorld]{Next: TurnWorld{..w, Initialized: true, State: t}}
-	case ActDispatch, ActDispatchLost, ActResolveSent, ActResolveUnsent, ActReceiveDelta, ActRequestWrite, ActGrantWrite, ActExecuteWrite, ActSendSteer, ActRetryTransport, ActRequestStop, ActSendCancel, ActFinishCompleted, ActFinishCancelled, ActFailQueued, ActStartBookkeeping, ActFinishBookkeeping:
+	case ActDispatch | ActDispatchLost | ActResolveSent | ActResolveUnsent | ActReceiveDelta | ActRequestWrite | ActGrantWrite | ActExecuteWrite | ActSendSteer | ActRetryTransport | ActRequestStop | ActSendCancel | ActFinishCompleted | ActFinishCancelled | ActFailQueued | ActStartBookkeeping | ActFinishBookkeeping:
 	}
 
 	if !w.Initialized {
@@ -706,7 +706,7 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 		ActionStartBookkeeping
 	case ActFinishBookkeeping:
 		ActionFinishBookkeeping
-	case ActInitCodexAsk, ActInitClaudeAutoEdit, ActDispatch:
+	case ActInitCodexAsk | ActInitClaudeAutoEdit | ActDispatch:
 		ActionDispatch
 	}
 
@@ -730,10 +730,10 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 					return machines.Ignore
 				}
 				return machines.Enter[TurnWorld]{Next: TurnWorld{..w, RetryDenied: true}}
-			case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal:
+			case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal:
 				return machines.Ignore
 			}
-		case ActInitCodexAsk, ActInitClaudeAutoEdit, ActDispatch, ActDispatchLost, ActResolveSent, ActResolveUnsent, ActReceiveDelta, ActRequestWrite, ActGrantWrite, ActRequestStop, ActSendCancel, ActFinishCompleted, ActFinishCancelled, ActFailQueued, ActStartBookkeeping, ActFinishBookkeeping:
+		case ActInitCodexAsk | ActInitClaudeAutoEdit | ActDispatch | ActDispatchLost | ActResolveSent | ActResolveUnsent | ActReceiveDelta | ActRequestWrite | ActGrantWrite | ActRequestStop | ActSendCancel | ActFinishCompleted | ActFinishCancelled | ActFailQueued | ActStartBookkeeping | ActFinishBookkeeping:
 			return machines.Ignore
 		}
 	}
@@ -806,7 +806,7 @@ test TurnRefusesPostDeltaRetryAndUnapprovedWrites {
 		case AdapterPolicyRefusal:
 			writeBlocked = true
 			t1
-		case TurnAlreadyEnded, InvalidTurnTransition, RetryAfterFirstDeltaDenied:
+		case TurnAlreadyEnded | InvalidTurnTransition | RetryAfterFirstDeltaDenied:
 			t1
 		}
 	}
@@ -824,7 +824,7 @@ test TurnRefusesPostDeltaRetryAndUnapprovedWrites {
 		case RetryAfterFirstDeltaDenied:
 			retryBlocked = true
 			t6
-		case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal:
+		case TurnAlreadyEnded | InvalidTurnTransition | AdapterPolicyRefusal:
 			t6
 		}
 	}
@@ -840,7 +840,7 @@ test DirectAntigravityTurnRejectedUntilOfficiallySupported {
 		case AdapterPolicyRefusal:
 			disabledBlocked = true
 			firstTurnWorld().State
-		case TurnAlreadyEnded, InvalidTurnTransition, RetryAfterFirstDeltaDenied:
+		case TurnAlreadyEnded | InvalidTurnTransition | RetryAfterFirstDeltaDenied:
 			firstTurnWorld().State
 		}
 	}

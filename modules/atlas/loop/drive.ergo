@@ -40,7 +40,7 @@ func record(r Rig, plan string, index int, step memory.PlanStep) fails LoopFaile
 		return failed("the ledger refused step \(index) of \(plan): \(t.From)")
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
-	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return failed("the ledger refused step \(index) of \(plan)")
 	}
 }
@@ -51,7 +51,7 @@ func lease(r Rig, cmd memory.Command, id string) bool fails LoopFailed {
 		return false
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
-	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return false
 	}
 	true
@@ -145,11 +145,11 @@ func SpillOf(r Rig, unit string, round int, name string) string {
 
 func spill(path string, text string) fails LoopFailed needs fs.Writes {
 	fs.Writes.MkdirAll(unitrun.DirOf(path)) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return failed("cannot make \(unitrun.DirOf(path))")
 	}
 	fs.Writes.WriteFile(path, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return failed("cannot keep \(path)")
 	}
 }
@@ -222,7 +222,7 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 			return Left{State: LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}}
 		case unitrun.RunWaiting as w:
 			return Left{State: LoopWaiting{Why: "\(s.Unit) round \(s.Round): \(w.Why)", UntilMs: int64(0)}}
-		case unitrun.RunEnded, unitrun.RunStopped:
+		case unitrun.RunEnded | unitrun.RunStopped:
 		}
 	case DoEnd as s:
 		try record(r, plan.Plan, at, memory.UnitEnded{Unit: s.Unit, Round: s.Round, Outcome: s.Outcome})
@@ -384,7 +384,7 @@ func Ask(r Rig, plan Plan, planPath string, caller string) LoopState fails LoopF
 		match try Drive(r, plan, planPath, caller, unitrun.AskBound()) {
 		case LoopHeld as h:
 			return h
-		case PlanDone, LoopWaiting, LoopStopped:
+		case PlanDone | LoopWaiting | LoopStopped:
 		}
 	}
 	try Drive(r, plan, planPath, caller, 0)
@@ -429,11 +429,11 @@ func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails 
 	wait()
 	w.inflight.Update(func(m Map[string, int]) Map[string, int] { m.Put(a.Unit, maps.GetOr(m, a.Unit, 1)-1) })
 	fs.Writes.MkdirAll(a.Workspace + "/src/" + a.Unit) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return unitrun.UnitFailed{Reason: "mkdir"}
 	}
 	fs.Writes.WriteFile(a.Workspace+"/src/"+a.Unit+"/f.txt", "\(a.Unit) round \(a.Round)\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return unitrun.UnitFailed{Reason: "write"}
 	}
 	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false, Asked: questions.NewBook()}
@@ -546,7 +546,7 @@ func endsAs(state LoopState, expected memory.PlanEnded) bool {
 	match state {
 	case PlanDone as d:
 		landedSet(d.End) == landedSet(expected) && d.End.Stuck == expected.Stuck && d.End.Waiting == expected.Waiting
-	case LoopHeld, LoopWaiting, LoopStopped:
+	case LoopHeld | LoopWaiting | LoopStopped:
 		false
 	}
 }
@@ -617,7 +617,7 @@ func mostAtOnce(steps []memory.PlanStep) int {
 
 func lawAccount(w lawWorld, id string, limitedUntil int64) bool {
 	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("pool-" + id), Actor: "law", AtMs: int64(1), LeaseFence: option.None, Command: memory.CmdUpsertPoolAccount{Pool: memory.PoolAccount{ID: session.AccountID(id), Provider: "anthropic", Priority: 1, Healthy: true, Window5hUsedPct: 0, Window5hResetMs: int64(0), Window7dUsedPct: 0, Window7dResetMs: int64(0), ModelWindows: []memory.ModelWindowUsage{}, InflightStarts: 0, LimitedUntilMs: limitedUntil, UpdatedAtMs: int64(1)}}}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		return false
 	}
 	true
@@ -650,7 +650,7 @@ law AtMostTheCapsRunAtOnce(seed int) {
 		waits && wt.UntilMs == int64(1000000000)
 	case PlanDone:
 		!waits
-	case LoopHeld, LoopStopped:
+	case LoopHeld | LoopStopped:
 		false
 	}
 	if waits {
@@ -669,7 +669,7 @@ law AtMostTheCapsRunAtOnce(seed int) {
 	let done = match state {
 	case PlanDone:
 		true
-	case LoopHeld, LoopWaiting, LoopStopped:
+	case LoopHeld | LoopWaiting | LoopStopped:
 		false
 	}
 	woke && done && mostAtOnce(steps) == cap
@@ -727,7 +727,7 @@ func boundEndsCleanly(seed int, parallel bool) bool {
 	let done = match state {
 	case PlanDone:
 		true
-	case LoopHeld, LoopWaiting, LoopStopped:
+	case LoopHeld | LoopWaiting | LoopStopped:
 		false
 	}
 	done && !startedAfter && !afterHandBack && Running(lawPlan("p", bound), steps).Len() == 0 && ((at >= 0) == (spent.Input >= bound))
@@ -776,7 +776,7 @@ law ALanderThatDiedIsReplacedAfterItsLease(seed int) {
 	let heldOff = match early {
 	case LoopWaiting as wt:
 		wt.UntilMs == until && until > w.clock.Get()
-	case PlanDone, LoopHeld, LoopStopped:
+	case PlanDone | LoopHeld | LoopStopped:
 		false
 	}
 	w.clock.Update(func(t int64) int64 { t + 1000 + int64(posMod(seed, 50)) })
@@ -826,11 +826,11 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 		Turn: func(a unitrun.TurnAsk) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 			let path = if a.Unit == "clash" { "/src/clean/f.txt" } else { "/src/\(a.Unit)/f.txt" }
 			fs.Writes.MkdirAll(unitrun.DirOf(a.Workspace + path)) catch {
-			case fs.Denied, fs.Failed:
+			case fs.Denied | fs.Failed:
 				return unitrun.UnitFailed{Reason: "mkdir"}
 			}
 			fs.Writes.WriteFile(a.Workspace+path, "\(a.Unit)\n") catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return unitrun.UnitFailed{Reason: "write"}
 			}
 			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false, Asked: questions.NewBook()}
@@ -841,7 +841,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 			}
 			let red = with context { fs.Files: w.mem } {
 				let _ = fs.Files.ReadFile(dir + "/src/red/f.txt") catch {
-				case fs.NotFound, fs.Denied, fs.Failed:
+				case fs.NotFound | fs.Denied | fs.Failed:
 					return unitrun.CheckExit{Exit: 0, Output: ""}
 				}
 				true
@@ -872,13 +872,13 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	let wasWaiting = match waited {
 	case LoopWaiting as wt:
 		wt.UntilMs == int64(6000)
-	case PlanDone, LoopHeld, LoopStopped:
+	case PlanDone | LoopHeld | LoopStopped:
 		false
 	}
 	let landed = wasWaiting && countWith(lines, " closed: tier gate failed") == 1 && match state {
 	case PlanDone as d:
 		d.End.Landed == []string{"clean"} && slices.Sort(d.End.Stuck) == []string{"clash", "red"}
-	case LoopHeld, LoopWaiting, LoopStopped:
+	case LoopHeld | LoopWaiting | LoopStopped:
 		false
 	}
 	let headNow = w.lander.Head() catch {
@@ -895,7 +895,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 // lawLease has holder take the land lease for ttl milliseconds at the world's time.
 func lawLease(w lawWorld, holder string, ttl int64) bool {
 	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("lease-" + holder), Actor: "law", AtMs: w.clock.Get(), LeaseFence: option.None, Command: memory.CmdTakeLandLease{Holder: holder, TtlMs: ttl}}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		return false
 	}
 	true

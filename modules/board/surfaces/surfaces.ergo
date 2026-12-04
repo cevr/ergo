@@ -200,19 +200,19 @@ law SurfacesAgree(acts []int) {
 		script = script.Append(generatedSurfaceStep(acts[i], i))
 	}
 	let (dOut, dSnap) = playScriptOn(DirectSurface, script) catch {
-	case rpc.Transport, board.StoreFailed:
+	case rpc.Transport | board.StoreFailed:
 		return false
 	}
 	let (cOut, cSnap) = playScriptOn(CliSurface, script) catch {
-	case rpc.Transport, board.StoreFailed:
+	case rpc.Transport | board.StoreFailed:
 		return false
 	}
 	let (mOut, mSnap) = playScriptOn(McpSurface, script) catch {
-	case rpc.Transport, board.StoreFailed:
+	case rpc.Transport | board.StoreFailed:
 		return false
 	}
 	let (rOut, rSnap) = playScriptOn(RpcSurface, script) catch {
-	case rpc.Transport, board.StoreFailed:
+	case rpc.Transport | board.StoreFailed:
 		return false
 	}
 	dOut == cOut && dOut == mOut && dOut == rOut && dSnap == cSnap && dSnap == mSnap && dSnap == rSnap
@@ -330,7 +330,7 @@ law SurfacesExploreMatchesFold(seed int) {
 			},
 		}
 		testing.ExploreTransports(model, runners, 5) catch {
-		case testing.TransportDiverged[boardExploreAct, string], testing.Refused:
+		case testing.TransportDiverged[boardExploreAct, string] | testing.Refused:
 			return false
 		}
 		let refSnap = refStore.Snapshot() catch {
@@ -354,7 +354,7 @@ law SurfacesExploreMatchesFold(seed int) {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -424,7 +424,7 @@ test TestClaimResultTrustedBoundary {
 		NoSync:         false,
 		IdempotencyKey: option.None,
 	}) catch {
-	case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.ReservedLabel, board.BoardNotFound, board.BoardArchived, board.AlreadyTask, board.TaskOwnerUntrusted, board.InvalidNeeds:
+	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.ReservedLabel | board.BoardNotFound | board.BoardArchived | board.AlreadyTask | board.TaskOwnerUntrusted | board.InvalidNeeds:
 		assert false
 		board.TaskCreateReply{ID: "", State: "", Token: 0, LeaseUntil: 0}
 	}
@@ -437,7 +437,7 @@ test TestClaimResultTrustedBoundary {
 		For:     option.None,
 		Limit:   option.None,
 	}) catch {
-	case board.StoreFailed, board.Unauthenticated, board.Invalid, board.Gone, board.BoardNotFound:
+	case board.StoreFailed | board.Unauthenticated | board.Invalid | board.Gone | board.BoardNotFound:
 		assert false
 		board.TasksListReply{Board: "", Cursor: 0, Tasks: []board.TaskView{}}
 	}
@@ -450,7 +450,7 @@ test TestClaimResultTrustedBoundary {
 		Label:   []string{},
 		LeaseMs: option.Some[int]{Value: 60000},
 	}) catch {
-	case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.TaskOwnerUntrusted, board.NothingReady:
+	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.TaskOwnerUntrusted | board.NothingReady:
 		assert false
 		board.TaskClaimReply{
 			Task: board.TaskView{
@@ -468,12 +468,12 @@ test TestReadRefusesPrivateChannel {
 	let clock = time.NewManual(1000)
 	let admin = board.NewHandler(store, surfaceAdminCaller(), clock)
 	let _ = board.ChannelCreate(admin, board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}) catch {
-	case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.Invalid, board.Gone, board.ChannelExists, board.ChannelGranted, board.BoardNotFound, board.BoardArchived:
+	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.ChannelExists | board.ChannelGranted | board.BoardNotFound | board.BoardArchived:
 		assert false
 		board.ChannelCreatedReply{Board: "", Path: "", Private: false}
 	}
 	let _ = board.Post(admin, board.PostInput{Board: option.None, Channel: "priv", Text: "classified", Labels: []string{}, NoSync: false, IdempotencyKey: option.None}) catch {
-	case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.ReservedLabel, board.BoardNotFound, board.BoardArchived:
+	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.ReservedLabel | board.BoardNotFound | board.BoardArchived:
 		assert false
 		board.PostReply{ID: "", Board: "", Cursor: 0, Mentioned: []board.ActorID{}, Unresolved: []string{}}
 	}
@@ -483,7 +483,7 @@ test TestReadRefusesPrivateChannel {
 	case board.NotFound:
 		denied = true
 		board.ReadReply{Kind: "", Board: "", Cursor: 0, Threads: []board.ThreadSummary{}, Message: option.None, Replies: []board.MessageView{}, Task: option.None, Ask: option.None}
-	case board.StoreFailed, board.Unauthenticated, board.Invalid, board.Gone, board.BoardNotFound:
+	case board.StoreFailed | board.Unauthenticated | board.Invalid | board.Gone | board.BoardNotFound:
 		board.ReadReply{Kind: "", Board: "", Cursor: 0, Threads: []board.ThreadSummary{}, Message: option.None, Replies: []board.MessageView{}, Task: option.None, Ask: option.None}
 	}
 	assert denied

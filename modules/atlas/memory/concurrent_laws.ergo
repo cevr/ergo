@@ -201,7 +201,7 @@ func runConcAct(s MemStore, a concAct) concReply {
 		return concRefused{Kind: "NotFound"}
 	case LeaseFenced:
 		return concRefused{Kind: "LeaseFenced"}
-	case InvalidTransition, InvalidInput, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case InvalidTransition | InvalidInput | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		return concRefused{Kind: "Other"}
 	}
 	if res.Duplicate { concDuplicate } else { concOK }

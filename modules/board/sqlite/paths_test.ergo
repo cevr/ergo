@@ -44,7 +44,7 @@ func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 			From:           "",
 			IdempotencyKey: "",
 		}
-	case bsStaleCommit, bsReopen:
+	case bsStaleCommit | bsReopen:
 		board.PostMessage{
 			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
@@ -72,11 +72,11 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 		(st, head, bsStale{Expected: head + 3, Actual: head})
 	case bsReopen:
 		(st, head, bsReopened{Head: head})
-	case bsPostAlpha, bsDeleteFirst:
+	case bsPostAlpha | bsDeleteFirst:
 		let evts = board.Decide(st, bsCmdToBoard(cmd, step), now) catch {
 		case board.NotFound:
 			return (st, head, bsRefused{Kind: "not_found"})
-		case board.Unauthenticated, board.Forbidden, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			return (st, head, bsRefused{Kind: "refused"})
 		}
 		let mut nextSt = st
@@ -121,13 +121,13 @@ func bsModel() explore.PathModel[bsState, bsCmd, bsObs, bsReply, core.Never] {
 				let nextOps = match reply {
 				case bsCommitted:
 					s.Ops.Append(cmd)
-				case bsStale, bsRefused, bsReopened:
+				case bsStale | bsRefused | bsReopened:
 					s.Ops
 				}
 				let kind = match reply {
-				case bsCommitted, bsReopened:
+				case bsCommitted | bsReopened:
 					explore.DisEmit
-				case bsStale, bsRefused:
+				case bsStale | bsRefused:
 					explore.DisReject
 				}
 				explore.Continue[bsState, explore.StepObs[bsObs, bsReply, core.Never]]{
@@ -239,7 +239,7 @@ type BoardSQLitePaths {
 		match res.Verdict {
 		case explore.CampaignPassed:
 			true
-		case explore.CampaignRefuted, explore.CampaignIncomplete:
+		case explore.CampaignRefuted | explore.CampaignIncomplete:
 			false
 		}
 	},
@@ -315,7 +315,7 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 			return BoardSqlDriveErr{Why: e.Reason}
 		}
 		let planned = board.Decide(snap, bsCmdToBoard(cmd, n), now) catch {
-		case board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			return BoardSqlDriveErr{Why: "decide for stale commit failed"}
 		}
 		let mut reply bsReply = bsRefused{Kind: "unexpected"}
@@ -339,7 +339,7 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 			Error:    option.None,
 			Terminal: false,
 		}}
-	case bsPostAlpha, bsDeleteFirst:
+	case bsPostAlpha | bsDeleteFirst:
 		let st = slot.store.Get()
 		let snap = Snapshot(st) catch {
 		case board.StoreFailed as e:
@@ -359,7 +359,7 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 				Error:    option.None,
 				Terminal: false,
 			}}
-		case board.Unauthenticated, board.Forbidden, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			let obs = try bsObserveLive(st)
 			return explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
 				Kind:     explore.DisReject,

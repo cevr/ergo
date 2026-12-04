@@ -11,7 +11,7 @@ func observeS3Key[S s3.S3](store S, key string) string fails awsPathDriveErr {
 	let head = store.HeadObject(s3.NewHeadObjectRequest("bk", key)) catch {
 	case s3.NotFound:
 		return "none"
-	case aws.Failed, aws.Malformed, http.RequestFailed:
+	case aws.Failed | aws.Malformed | http.RequestFailed:
 		return awsPathDriveErr{Message: "head failed"}
 	}
 	let n = match head.ContentLength {
@@ -41,13 +41,13 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 	match act {
 	case AwsActPutStd as a:
 		let _ = store.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return awsPathDriveErr{Message: "put std failed"}
 		}
 		AwsOutPutOk
 	case AwsActPutGlacier as a:
 		let _ = store.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body, StorageClass: option.Some[s3.StorageClass]{s3.StorageClassGlacier}}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return awsPathDriveErr{Message: "put glacier failed"}
 		}
 		AwsOutPutOk
@@ -55,7 +55,7 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 		let out = store.HeadObject(s3.NewHeadObjectRequest("bk", a.Key)) catch {
 		case s3.NotFound:
 			return AwsOutNotFound
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return awsPathDriveErr{Message: "head failed"}
 		}
 		let n = match out.ContentLength {
@@ -80,13 +80,13 @@ func applyS3StoreAct[S s3.S3](store S, act awsPathAct) awsPathOut fails awsPathD
 			return AwsOutNoSuchKey
 		case s3.InvalidObjectState:
 			return AwsOutInvalidState
-		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed:
 			return awsPathDriveErr{Message: "get failed"}
 		}
 		AwsOutGet{Body: got.Get()}
 	case AwsActDel as a:
 		let _ = store.DeleteObject(s3.NewDeleteObjectRequest("bk", a.Key)) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return awsPathDriveErr{Message: "delete failed"}
 		}
 		AwsOutDelOk
@@ -132,7 +132,7 @@ func drawAwsModelAct(st awsPathState) awsPathAct needs gen.Draws {
 
 func tryS3Put(r s3.PutObjectRequest) bool needs s3.S3 {
 	let _ = s3.S3.PutObject(r) catch {
-	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+	case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 		return false
 	}
 	true
@@ -140,7 +140,7 @@ func tryS3Put(r s3.PutObjectRequest) bool needs s3.S3 {
 
 func tryS3Head(r s3.HeadObjectRequest) bool needs s3.S3 {
 	let _ = s3.S3.HeadObject(r) catch {
-	case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
+	case s3.NotFound | aws.Failed | aws.Malformed | http.RequestFailed:
 		return false
 	}
 	true
@@ -151,7 +151,7 @@ func tryS3Get(r s3.GetObjectRequest, want string) bool needs s3.S3 {
 	let _ = s3.S3.GetObject(r, func(part string) fails http.SinkFailed {
 		bodyRef.Update(func(acc string) string { acc + part })
 	}) catch {
-	case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
+	case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed | s3.InvalidObjectState | s3.NoSuchKey:
 		return false
 	}
 	bodyRef.Get() == want
@@ -159,7 +159,7 @@ func tryS3Get(r s3.GetObjectRequest, want string) bool needs s3.S3 {
 
 func tryS3Del(r s3.DeleteObjectRequest) bool needs s3.S3 {
 	let _ = s3.S3.DeleteObject(r) catch {
-	case aws.Failed, aws.Malformed, http.RequestFailed:
+	case aws.Failed | aws.Malformed | http.RequestFailed:
 		return false
 	}
 	true
@@ -173,7 +173,7 @@ law AwsS3FaultsFailClosed() {
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let inner = NewMemory()
 		let _ = inner.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", "existing"), Body: "v1"}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return false
 		}
 		let faulty = testing.Faulty[s3.S3](inner)
@@ -192,7 +192,7 @@ law AwsS3FaultsFailClosed() {
 			case s3.NotFound:
 				absent = true
 				s3.NewHeadObjectOutput()
-			case aws.Failed, aws.Malformed, http.RequestFailed:
+			case aws.Failed | aws.Malformed | http.RequestFailed:
 				return false
 			}
 			if !absent {
@@ -242,7 +242,7 @@ law AwsS3FaultsFailClosed() {
 				return false
 			}
 			let still = inner.HeadObject(s3.NewHeadObjectRequest("bk", "existing")) catch {
-			case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
+			case s3.NotFound | aws.Failed | aws.Malformed | http.RequestFailed:
 				return false
 			}
 			return still.ContentLength == option.Some[int]{Value: 2}
@@ -254,7 +254,7 @@ law AwsS3FaultsFailClosed() {
 		let _ = inner.HeadObject(s3.NewHeadObjectRequest("bk", "existing")) catch {
 		case s3.NotFound:
 			return true
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return false
 		}
 		false
@@ -262,7 +262,7 @@ law AwsS3FaultsFailClosed() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -289,7 +289,7 @@ law AwsS3ModelTemporal() {
 			})),
 		}
 		testing.AgreesAnd(m, awsModelStage{api: client}, 10, formulas) catch {
-		case testing.Diverged[awsPathAct, awsPathObs], testing.TemporalBreach[awsPathAct, awsPathObs], testing.Refused:
+		case testing.Diverged[awsPathAct, awsPathObs] | testing.TemporalBreach[awsPathAct, awsPathObs] | testing.Refused:
 			return false
 		}
 		true
@@ -297,7 +297,7 @@ law AwsS3ModelTemporal() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -347,7 +347,7 @@ law AwsS3ExploreTransports() {
 			},
 		}
 		testing.ExploreTransports(model, runners, 8) catch {
-		case testing.TransportDiverged[awsPathAct, awsPathObs], testing.Refused:
+		case testing.TransportDiverged[awsPathAct, awsPathObs] | testing.Refused:
 			return false
 		}
 		true
@@ -355,7 +355,7 @@ law AwsS3ExploreTransports() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -397,7 +397,7 @@ law AwsS3ConcurrentLinearizable() {
 			match act {
 			case ConcPut as a:
 				let _ = mem.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body}) catch {
-				case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+				case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 					return -99
 				}
 				0
@@ -405,7 +405,7 @@ law AwsS3ConcurrentLinearizable() {
 				let out = mem.HeadObject(s3.NewHeadObjectRequest("bk", a.Key)) catch {
 				case s3.NotFound:
 					return -1
-				case aws.Failed, aws.Malformed, http.RequestFailed:
+				case aws.Failed | aws.Malformed | http.RequestFailed:
 					return -99
 				}
 				match out.ContentLength {
@@ -416,7 +416,7 @@ law AwsS3ConcurrentLinearizable() {
 				}
 			case ConcDel as a:
 				let _ = mem.DeleteObject(s3.NewDeleteObjectRequest("bk", a.Key)) catch {
-				case aws.Failed, aws.Malformed, http.RequestFailed:
+				case aws.Failed | aws.Malformed | http.RequestFailed:
 					return -99
 				}
 				0
@@ -430,7 +430,7 @@ law AwsS3ConcurrentLinearizable() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }

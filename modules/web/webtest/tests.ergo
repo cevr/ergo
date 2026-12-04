@@ -58,7 +58,7 @@ func load(r route) string fails missing needs fs.Files {
 		"home"
 	case note as n:
 		fs.Files.ReadFile("note-" + strings.ReplaceAll(n.Slug, "/", ":")) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return missing{Slug: n.Slug}
 		}
 	case about:

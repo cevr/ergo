@@ -86,7 +86,7 @@ func runExecSummary(store board.Store, cmd board.Command, now board.Timestamp) (
 		return (0, 0, "stale")
 	case board.StoreFailed as e:
 		return (0, 0, "store_failed:\(e.Reason)")
-	case board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+	case board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 		return (0, 0, "refused")
 	}
 	(evts.Len(), head, "ok")
@@ -163,7 +163,7 @@ func writeWithRetry(st Store, caller board.Caller, text string, now board.Timest
 		}, now) catch {
 		case board.StalePosition:
 			continue
-		case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			return false
 		}
 		if evts.Len() > 0 {
@@ -336,7 +336,7 @@ type SqliteSuite {
 			From:           "",
 			IdempotencyKey: "",
 		}, 1000) catch {
-		case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.StoreFailed | board.StalePosition | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			CleanUp()
 			return false
 		}
@@ -377,7 +377,7 @@ type SqliteSuite {
 		case board.StoreFailed:
 			failed = true
 			([]board.Event{}, 0)
-		case board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.StalePosition | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			([]board.Event{}, 0)
 		}
 		CloseHandles()
@@ -489,7 +489,7 @@ type SqliteSuite {
 			From:           "",
 			IdempotencyKey: "bk-1",
 		}, 6000) catch {
-		case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
+		case board.StoreFailed | board.StalePosition | board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			CleanUp()
 			return false
 		}
@@ -609,7 +609,7 @@ func OpenAt(s FileSuite, name string, admins []board.Principal, now board.Timest
 // OpenFaultingAt opens name's SQLite file wrapped in a fault-injecting sql.DB.
 func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) Store fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return board.StoreFailed{Reason: "faulting open failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
@@ -625,12 +625,12 @@ func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) S
 // SetSchemaVersion updates schema_meta.schema_version directly on name's DB.
 func SetSchemaVersion(s FileSuite, name string, ver string) fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return board.StoreFailed{Reason: "open for schema version update failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
 	let _ = raw.Exec("UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", []sql.Value{sql.Text{S: ver}}) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return board.StoreFailed{Reason: "update schema_version failed"}
 	}
 }
@@ -641,7 +641,7 @@ func CloseHandles(s FileSuite) needs go.Foreign {
 	s.handles.Set([]sqlite.DB{})
 	for db in hs {
 		sqlite.Close(db) catch {
-		case sql.Closed, sql.Other:
+		case sql.Closed | sql.Other:
 		}
 	}
 }

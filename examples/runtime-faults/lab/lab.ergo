@@ -58,7 +58,7 @@ func Step(s Lab, e Signal) machines.Decision[Lab, core.Never] {
 		match r.Phase {
 		case PatchPhase:
 			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}, PatchRows: PatchRowCount, PatchRun: s.PatchRun + 1}}
-		case UpdatePhase, ViewPhase, DependencyPhase:
+		case UpdatePhase | ViewPhase | DependencyPhase:
 			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}}}
 		}
 	case Clear:
@@ -71,7 +71,7 @@ func Step(s Lab, e Signal) machines.Decision[Lab, core.Never] {
 		case option.None:
 			machines.Ignore
 		}
-	case Burn, Derived:
+	case Burn | Derived:
 		machines.Ignore
 	}
 }
@@ -196,7 +196,7 @@ func PhaseOf(counter ui.Counter) option.Option[Phase] {
 		option.Some{PatchPhase}
 	case ui.FetchesCounter:
 		option.Some{DependencyPhase}
-	case ui.CommittedCounter, ui.PaintedCounter:
+	case ui.CommittedCounter | ui.PaintedCounter:
 		option.None
 	}
 }
@@ -322,7 +322,7 @@ func hostFollows(a actor.Actor[Lab, Signal, machines.Decision[Lab, core.Never]],
 			mounted = mounted || p == PatchPhase
 		}
 		ui.Play(&h, script) catch {
-		case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
+		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
 		let shown = ui.StateOf(&h).Warnings

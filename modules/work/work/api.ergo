@@ -335,16 +335,16 @@ type Api {
 	// folder new printed; a second new of the name is NameTaken.
 	law NewIsListedOnce(name string) {
 		let _ = Init() catch {
-		case BadConfig, Unkept, fs.Denied, fs.Failed:
+		case BadConfig | Unkept | fs.Denied | fs.Failed:
 			return false
 		}
 		let made = New(name, NewOptions{Copy: true, From: option.None, Branch: option.None, On: option.None, Token: option.None}) catch {
-		case NoBase, BadConfig, BadName, NameTaken, NoWorkspace, NoRevision, Diverged, CopyRefused, NotSameVolume, Unsupported, Exists, Missing, NoSpace, CloneFailed, Unkept, VcsFailed, HookFailed, Locked, Busy:
+		case NoBase | BadConfig | BadName | NameTaken | NoWorkspace | NoRevision | Diverged | CopyRefused | NotSameVolume | Unsupported | Exists | Missing | NoSpace | CloneFailed | Unkept | VcsFailed | HookFailed | Locked | Busy:
 			return true
 		}
 		let path = made.Path
 		let all = List(ListOptions{Status: false}) catch {
-		case NoBase, Unkept:
+		case NoBase | Unkept:
 			return false
 		}
 		let mine = named(Records(all), name)
@@ -352,7 +352,7 @@ type Api {
 		New(name, NewOptions{Copy: true, From: option.None, Branch: option.None, On: option.None, Token: option.None}) catch {
 		case NameTaken:
 			return listed
-		case NoBase, BadConfig, BadName, NoWorkspace, NoRevision, Diverged, CopyRefused, NotSameVolume, Unsupported, Exists, Missing, NoSpace, CloneFailed, Unkept, VcsFailed, HookFailed, Locked, Busy:
+		case NoBase | BadConfig | BadName | NoWorkspace | NoRevision | Diverged | CopyRefused | NotSameVolume | Unsupported | Exists | Missing | NoSpace | CloneFailed | Unkept | VcsFailed | HookFailed | Locked | Busy:
 			return false
 		}
 		false
@@ -427,7 +427,7 @@ func Home(base string, storage string) string {
 // and reports the config's fault itself).
 func StorageOf(files fs.Files, base string) string {
 	let text = files.ReadFile(filepath.Join([]string{base, ConfigFile})) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return ""
 	}
 	let c = ParseConfig(text) catch {
@@ -496,7 +496,7 @@ func now(t Tool) int64 { t.clock.Now().UnixSeconds() }
 // initialized fails NoBase when the base has no registry.
 func initialized(t Tool) fails NoBase {
 	let _ = t.files.Stat(RegistryFile(t.home)) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return NoBase{Path: t.base}
 	}
 }
@@ -534,7 +534,7 @@ func live(t Tool, name string) option.Option[Workspace] fails Unkept {
 			match w.State {
 			case Trashed:
 				return option.None
-			case Creating, Active, Landing, Landed, Abandoned:
+			case Creating | Active | Landing | Landed | Abandoned:
 				return option.Some[Workspace]{Value: w}
 			}
 		}
@@ -567,7 +567,7 @@ func freeName(t Tool, name string) fails Unkept {
 			case Trashed:
 				try t.registry.Put(Workspace{..w, Name: TrashedName(w.Name, w.Id)})
 				try t.registry.Drop(name)
-			case Creating, Active, Landing, Landed, Abandoned:
+			case Creating | Active | Landing | Landed | Abandoned:
 			}
 		}
 	}
@@ -583,7 +583,7 @@ func moved(w Workspace, e Signal, at int64) Workspace fails Busy {
 	match Step(w.State, e) {
 	case machines.Enter[State] as n:
 		Workspace{..w, State: n.Next, Since: at}
-	case machines.Stay[State], machines.Emit[State, State], machines.Tell[State, State], machines.Done[State], machines.Ignore, machines.Reject:
+	case machines.Stay[State] | machines.Emit[State, State] | machines.Tell[State, State] | machines.Done[State] | machines.Ignore | machines.Reject:
 		Busy{Name: w.Name, State: StateName(w.State)}
 	}
 }
@@ -791,7 +791,7 @@ func cloned(t Tool, from string, path string, copyAllowed bool, acrossVolumes bo
 		return (c, 0)
 	}
 	let need = (t.copier.Usage(from) catch {
-	case Unsupported, Missing, CloneFailed:
+	case Unsupported | Missing | CloneFailed:
 		Usage{Total: -1, Exclusive: -1, Shared: 0}
 	}).Total
 	if !copyAllowed {
@@ -799,7 +799,7 @@ func cloned(t Tool, from string, path string, copyAllowed bool, acrossVolumes bo
 	}
 	if need >= 0 {
 		let free = t.copier.Free(filepath.Dir(path)) catch {
-		case Unsupported, Missing, CloneFailed:
+		case Unsupported | Missing | CloneFailed:
 			-1
 		}
 		if free >= 0 && need > free {
@@ -853,7 +853,7 @@ func Clone(t Tool, src string, dst string, o CloneOptions) TreeCloned fails BadC
 			case Missing:
 			case CloneFailed as e:
 				by.Discard(to) catch {
-				case Missing, CloneFailed:
+				case Missing | CloneFailed:
 				}
 				return e
 			}
@@ -945,7 +945,7 @@ func Du(t Tool) []Space fails NoBase | Unsupported | Missing | CloneFailed | Unk
 		match w.State {
 		case Trashed:
 			continue
-		case Creating, Active, Landing, Landed, Abandoned:
+		case Creating | Active | Landing | Landed | Abandoned:
 		}
 		out = out.Append(Space{Name: w.Name, Path: w.Path, Usage: try usage(t, w)})
 	}
@@ -968,7 +968,7 @@ func chosen(t Tool, name option.Option[string]) Workspace fails NoWorkspace | No
 			match w.State {
 			case Trashed:
 				continue
-			case Creating, Active, Landing, Landed, Abandoned:
+			case Creating | Active | Landing | Landed | Abandoned:
 			}
 			if t.here == w.Path || strings.HasPrefix(t.here, w.Path+"/") {
 				return w
@@ -983,7 +983,7 @@ func active(w Workspace) Workspace fails Busy {
 	match w.State {
 	case Active:
 		w
-	case Creating, Landing, Landed, Abandoned, Trashed:
+	case Creating | Landing | Landed | Abandoned | Trashed:
 		Busy{Name: w.Name, State: StateName(w.State)}
 	}
 }

@@ -28,7 +28,7 @@ func drawWorkRequest() workapi.Request needs gen.Draws {
 
 func workListSnap(tool work.Tool) string {
 	let xs = tool.List(work.ListOptions{Status: false}) catch {
-	case work.Unkept, work.NoBase:
+	case work.Unkept | work.NoBase:
 		return "err"
 	}
 	let mut parts = []string{}
@@ -76,7 +76,7 @@ law ExploreWorkTransports(seed int) {
 			},
 		}
 		testing.ExploreTransports(model, runners, 5) catch {
-		case testing.TransportDiverged[workapi.Request, string], testing.Refused:
+		case testing.TransportDiverged[workapi.Request, string] | testing.Refused:
 			return false
 		}
 		true
@@ -84,7 +84,7 @@ law ExploreWorkTransports(seed int) {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -110,7 +110,7 @@ law WorkWireLaws(seed int) {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }

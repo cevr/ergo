@@ -117,7 +117,7 @@ func nextTag(s Store) objstore.Tag fails objstore.Unavailable {
 		return ioFailed(s, "count", e)
 	}
 	let n = strconv.Atoi(strings.TrimSpace(text)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return unavailable(s, "count", "\(count) holds \(text)")
 	}
 	let tag = "\(n + 1)"
@@ -171,7 +171,7 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 		s.host.Link(tmp, file) catch {
 		case fs.Failed:
 			s.host.Remove(tmp) catch {
-			case fs.Failed, fs.NotFound, fs.Denied:
+			case fs.Failed | fs.NotFound | fs.Denied:
 			}
 			return objstore.Exists{Key: key}
 		case fs.NotFound as e:
@@ -182,7 +182,7 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 			return unavailable(s, "link", ".tmp and o are on two file systems")
 		}
 		s.host.Remove(tmp) catch {
-		case fs.Failed, fs.NotFound, fs.Denied:
+		case fs.Failed | fs.NotFound | fs.Denied:
 		}
 		tag
 	})

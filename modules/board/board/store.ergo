@@ -174,7 +174,7 @@ func samplePostOn(s State, caller Caller, boardName string, text string, now Tim
 		From:           "",
 		IdempotencyKey: "",
 	}, now) catch {
-	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+	case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 		[]Event{}
 	}
 	evts
@@ -186,7 +186,7 @@ func samplePostEvents(s State, text string, now Timestamp) []Event {
 
 func createBoardEvents(s State, name string, now Timestamp) []Event {
 	let evts = Decide(s, CreateBoard{Caller: SampleAdminCaller(), Name: name}, now) catch {
-	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+	case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 		[]Event{}
 	}
 	evts
@@ -266,7 +266,7 @@ type Store {
 			return false
 		}
 		let stamped = Commit(snap.Version, evts) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let after = ReadEvents(DefaultBoard, before) catch {
@@ -286,7 +286,7 @@ type Store {
 			return false
 		}
 		Commit(snap0.Version, createBoardEvents(snap0, side, 900)) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		for i in 0..count {
@@ -296,7 +296,7 @@ type Store {
 			}
 			let target = if i%2 == 0 { DefaultBoard } else { side }
 			Commit(snap.Version, samplePostOn(snap, SampleAdminCaller(), target, "dense-\(i)", 1000+i)) catch {
-			case StalePosition, StoreFailed:
+			case StalePosition | StoreFailed:
 				return false
 			}
 		}
@@ -320,7 +320,7 @@ type Store {
 				return false
 			}
 			Commit(snap.Version, samplePostEvents(snap, "suffix-\(i)", 2000+i)) catch {
-			case StalePosition, StoreFailed:
+			case StalePosition | StoreFailed:
 				return false
 			}
 		}
@@ -351,7 +351,7 @@ type Store {
 			return false
 		}
 		Commit(snap0.Version, samplePostEvents(snap0, "seed", 3000)) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let snapBefore = Snapshot() catch {
@@ -397,7 +397,7 @@ type Store {
 		let count = ((n%3)+3)%3 + 1
 		let mut committed = []Event{}
 		let created = Commit(snapStart.Version, createBoardEvents(snapStart, side, 3900)) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		committed = slices.Concat(committed, created)
@@ -410,7 +410,7 @@ type Store {
 			let agent = Caller{..SampleAdminCaller(), Profile: "fx", Origin: SessionOrigin{Host: "host-\(n)", Harness: "harness", Session: "session-\(i)"}}
 			let writer = if i%2 == 0 { agent } else { SampleAdminCaller() }
 			let stamped = Commit(snap.Version, samplePostOn(snap, writer, target, "fold-\(i)", 4000+i)) catch {
-			case StalePosition, StoreFailed:
+			case StalePosition | StoreFailed:
 				return false
 			}
 			committed = slices.Concat(committed, stamped)
@@ -442,11 +442,11 @@ type Store {
 			return false
 		}
 		let chEvts = Decide(snap0, CreateChannel{Caller: admin, Board: DefaultBoard, Path: chName, Private: true}, 5000) catch {
-		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+		case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 			return false
 		}
 		Commit(snap0.Version, chEvts) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let snap1 = Snapshot() catch {
@@ -454,11 +454,11 @@ type Store {
 			return false
 		}
 		let privEvts = Decide(snap1, PostMessage{Caller: admin, Board: DefaultBoard, Channel: chName, Text: "needle-private-\(tag)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 5001) catch {
-		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+		case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 			return false
 		}
 		Commit(snap1.Version, privEvts) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let snap2 = Snapshot() catch {
@@ -466,11 +466,11 @@ type Store {
 			return false
 		}
 		let pubEvts = Decide(snap2, PostMessage{Caller: admin, Board: DefaultBoard, Channel: "dev", Text: "needle-public-\(tag)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 5002) catch {
-		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+		case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 			return false
 		}
 		Commit(snap2.Version, pubEvts) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let memberHits = Search(SearchQuery{Board: DefaultBoard, Channel: "", Query: "needle-private-\(tag)", Caller: member, Limit: 20}) catch {
@@ -503,7 +503,7 @@ type Store {
 			return false
 		}
 		Commit(snap0.Version, createBoardEvents(snap0, side, 6000)) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let snap1 = Snapshot() catch {
@@ -511,11 +511,11 @@ type Store {
 			return false
 		}
 		let registered = Decide(snap1, RegisterPrincipal{Caller: admin, Principal: lawMemberPrincipal()}, 6001) catch {
-		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+		case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 			return false
 		}
 		Commit(snap1.Version, registered) catch {
-		case StalePosition, StoreFailed:
+		case StalePosition | StoreFailed:
 			return false
 		}
 		let snap = Snapshot() catch {
@@ -527,7 +527,7 @@ type Store {
 			samplePostEvents(snap, "general-\(tag)", 6002)
 		} else if kind == 1 {
 			let gone = Decide(snap, MarkPrincipalGone{Caller: admin, Principal: member.Principal}, 6002) catch {
-			case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+			case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 				return false
 			}
 			gone

@@ -117,8 +117,8 @@
       "name": "fk13-other-counter-logged",
       "origin": "wf10/fk13a",
       "file": "examples/runtime-faults/lab/lab.ergo",
-      "from": "\tcase ui.CommittedCounter, ui.PaintedCounter:\n\t\toption.None\n",
-      "to": "\tcase ui.CommittedCounter, ui.PaintedCounter:\n\t\toption.Some{UpdatePhase}\n",
+      "from": "\tcase ui.CommittedCounter | ui.PaintedCounter:\n\t\toption.None\n",
+      "to": "\tcase ui.CommittedCounter | ui.PaintedCounter:\n\t\toption.Some{UpdatePhase}\n",
       "rule": "A warning of a counter the lab bounds for no phase changes nothing (law StepFollowsTheModel).",
       "anchor": {
         "tests": [

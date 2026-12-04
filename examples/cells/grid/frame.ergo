@@ -146,7 +146,7 @@ func numbers(params string) []int {
 	let mut out = []int{}
 	for p in strings.Split(strings.TrimPrefix(params, "?"), ";") {
 		let n = strconv.Atoi(p) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			0
 		}
 		out = out.Append(n)

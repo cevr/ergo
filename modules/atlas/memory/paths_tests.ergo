@@ -38,7 +38,7 @@ func pmProjectStore(s MemStore) PmState {
 			1
 		case cutover.CutoverTransfer:
 			2
-		case cutover.CutoverCommitted, cutover.CutoverDone:
+		case cutover.CutoverCommitted | cutover.CutoverDone:
 			3
 		}
 	}
@@ -146,7 +146,7 @@ func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, PmReply, core.Ne
 	sess.step.Set(n)
 	let env = pmEnvelope(n, cmd)
 	let _ = Execute(sess.store, env) catch {
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		return PmReject(pmProjectStore(sess.store))
 	}
 	let after = pmProjectStore(sess.store)
@@ -176,7 +176,7 @@ test MemStoreMatchesPathModel {
 	)
 	match res.Verdict {
 	case explore.CampaignPassed:
-	case explore.CampaignRefuted, explore.CampaignIncomplete:
+	case explore.CampaignRefuted | explore.CampaignIncomplete:
 		assert false
 	}
 }

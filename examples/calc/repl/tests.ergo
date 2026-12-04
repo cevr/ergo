@@ -10,7 +10,7 @@ import io
 // answer is Answer(src) with the Optimizer o, or "failed".
 func answer(src string) string needs opt.Optimizer {
 	Answer(src) catch {
-	case syntax.BadChar, syntax.Unexpected, syntax.TooBig, typing.Mismatch, typing.Unbound, eval.DivByZero, eval.Stuck, eval.Unset:
+	case syntax.BadChar | syntax.Unexpected | syntax.TooBig | typing.Mismatch | typing.Unbound | eval.DivByZero | eval.Stuck | eval.Unset:
 		"failed"
 	}
 }

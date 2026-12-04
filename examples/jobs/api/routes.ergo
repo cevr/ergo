@@ -151,7 +151,7 @@ func AskOf(model Model, m int) Ask {
 		Send{Request: request("POST", "/jobs/\(id)/cancel", "")}
 	case 6:
 		Send{Request: request("DELETE", "/jobs/\(id)", "")}
-	case 7, 8:
+	case 7 | 8:
 		Wait{Ms: int64(arg%4+1) * 700}
 	case _:
 		let odd = []http.Request{request("PUT", "/jobs", ""), request("GET", "/nope", ""), request("GET", "/jobs/x", ""), request("POST", "/jobs/1", ""), request("HEAD", "/jobs", "")}
@@ -164,7 +164,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 	let parts = strings.Split(r.Path, "/")
 	if r.Path == "/jobs" {
 		match r.Method {
-		case "GET", "HEAD":
+		case "GET" | "HEAD":
 			let mut views = []View{}
 			for id in 1..model.Last+1 {
 				match model.Entries.Get(id) {
@@ -178,7 +178,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 			let text = match r.Body {
 			case http.Buffered as b:
 				b.Text
-			case http.BodyTooLarge, http.BodyReadFailed:
+			case http.BodyTooLarge | http.BodyReadFailed:
 				return (refusal(413, "the body is over \(MaxBody) bytes"), model)
 			}
 			for i, b in bad {
@@ -187,7 +187,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 				}
 			}
 			let d = DraftOf(text) catch {
-			case BadBody, json.Malformed:
+			case BadBody | json.Malformed:
 				return (plain(0, "the model sends no other body"), model)
 			}
 			// The model's own rule for a missing priority, not PriorityOf.
@@ -218,7 +218,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 	}
 	let text = parts[2]
 	let id = strconv.Atoi(text) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return (refusal(404, "no job "+text), model)
 	}
 	if id < 1 || "\(id)" != text {

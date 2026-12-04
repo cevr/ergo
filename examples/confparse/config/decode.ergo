@@ -109,7 +109,7 @@ func text(src Source, key string, def option.Option[string]) string fails Missin
 		match f.Value {
 		case toml.Str as s:
 			s.S
-		case toml.Int, toml.Bool, toml.Arr:
+		case toml.Int | toml.Bool | toml.Arr:
 			WrongType{From: InFile{At: f.At}, Key: key, Want: "a string", Got: toml.Kind(f.Value)}
 		}
 	case Absent:
@@ -128,7 +128,7 @@ func whole(src Source, key string) option.Option[(int, Origin)] fails WrongType 
 	match find(src, key) {
 	case FromEnv as e:
 		let n = strconv.Atoi(e.Text) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return WrongType{From: InEnv{Name: e.Name}, Key: key, Want: "an integer", Got: strconv.Quote(e.Text)}
 		}
 		option.Some{Value: (n, InEnv{Name: e.Name})}
@@ -136,7 +136,7 @@ func whole(src Source, key string) option.Option[(int, Origin)] fails WrongType 
 		match f.Value {
 		case toml.Int as i:
 			option.Some{Value: (i.N, InFile{At: f.At})}
-		case toml.Str, toml.Bool, toml.Arr:
+		case toml.Str | toml.Bool | toml.Arr:
 			WrongType{From: InFile{At: f.At}, Key: key, Want: "an integer", Got: toml.Kind(f.Value)}
 		}
 	case Absent:
@@ -185,7 +185,7 @@ func truth(src Source, key string, def bool) bool fails WrongType {
 		match f.Value {
 		case toml.Bool as b:
 			b.B
-		case toml.Str, toml.Int, toml.Arr:
+		case toml.Str | toml.Int | toml.Arr:
 			WrongType{From: InFile{At: f.At}, Key: key, Want: "a boolean", Got: toml.Kind(f.Value)}
 		}
 	case Absent:
@@ -240,7 +240,7 @@ func Decode(d toml.Doc, env Map[string, string]) Config fails Problem {
 	for t in d.Tables {
 		let header = if t.Many { "[[" + t.Name + "]]" } else { "[" + t.Name + "]" }
 		let many = match t.Name {
-		case "listen", "log":
+		case "listen" | "log":
 			false
 		case "upstream":
 			true
@@ -296,11 +296,11 @@ law DecodeInvertsEncode(c Config, seed int) {
 			continue
 		}
 		let d = toml.Parse(toml.Print(Encode(x))) catch {
-		case toml.Unexpected, toml.Unterminated, toml.BadEscape, toml.TooBig, toml.Duplicate:
+		case toml.Unexpected | toml.Unterminated | toml.BadEscape | toml.TooBig | toml.Duplicate:
 			return false
 		}
 		let back = Decode(d, Map[string, string]{}) catch {
-		case MissingKey, WrongType, OutOfRange, BadChoice, UnknownKey, UnknownTable, Clash:
+		case MissingKey | WrongType | OutOfRange | BadChoice | UnknownKey | UnknownTable | Clash:
 			return false
 		}
 		if back != x {
