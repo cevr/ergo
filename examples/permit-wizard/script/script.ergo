@@ -170,7 +170,7 @@ law ScreenOffersOnlyTransitions(picks []int) {
 	with context { time.Scheduler: clock } {
 		let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 		let ok = walk(clerk, clock, picks) catch {
-		case _:
+		case actor.Stopped, ui.BadPatch:
 			false
 		}
 		clerk.Stop()

@@ -32,13 +32,13 @@ test TourWorkIsBounded {
 		}
 		let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 		let mut h = ui.NewTestHost(clerk, screen.Screen, clock, 16) catch {
-		case _:
+		case ui.BadPatch:
 			assert false
 			return
 		}
 		for x in script {
 			let _ = step(&h, x) catch {
-			case _:
+			case actor.Stopped, ui.BadPatch:
 				assert false
 				return
 			}
