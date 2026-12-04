@@ -92,7 +92,7 @@ func verifyChainAgainstParsedCommits(c Chain, fmt oid.Format) fails oracle.Misma
 				return oracle.Mismatch{Reason: "parent \(pi) OID mismatch for " + oid.Hex(info.OID)}
 			}
 		}
-		if info.CommitTime != uint64(parsed.Committer.Epoch) {
+		if info.CommitTime != bits.Unsigned64(parsed.Committer.Epoch) {
 			return oracle.Mismatch{Reason: "commitTime mismatch for " + oid.Hex(info.OID)}
 		}
 		if info.Generation == uint32(0) {
