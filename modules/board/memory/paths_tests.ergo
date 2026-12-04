@@ -90,7 +90,7 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 		let evts = board.Decide(st, bmCmdToBoard(cmd, step), now) catch {
 		case board.NotFound:
 			return (st, head, bmRefused{Kind: "not_found"})
-		case _:
+		case board.Unauthenticated, board.Forbidden, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			return (st, head, bmRefused{Kind: "refused"})
 		}
 		let mut nextSt = st
@@ -237,7 +237,7 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 			return BoardMemDriveErr{Why: e.Reason}
 		}
 		let planned = board.Decide(snap, bmCmdToBoard(cmd, n), now) catch {
-		case _:
+		case board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			return BoardMemDriveErr{Why: "decide for stale commit failed"}
 		}
 		let mut reply bmReply = bmRefused{Kind: "unexpected"}
@@ -280,7 +280,7 @@ func Apply(s bmSess, cmd bmCmd) explore.Observed[bmObs, bmReply, core.Never] fai
 				Error:    option.None,
 				Terminal: false,
 			}}
-		case _:
+		case board.Unauthenticated, board.Forbidden, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			let obs = try bmObserveLive(s.store)
 			return explore.StepResult[bmObs, bmReply, core.Never]{Step: explore.StepObs[bmObs, bmReply, core.Never]{
 				Kind:     explore.DisReject,
