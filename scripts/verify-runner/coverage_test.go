@@ -135,6 +135,29 @@ func TestStepsParsing(t *testing.T) {
 	if _, err := parseSteps("dup 10 8G true\ndup 10 8G true\n", nil, nil, nil); err == nil {
 		t.Error("duplicate step name was accepted")
 	}
+
+	partialSteps := strings.Join([]string{
+		"s1 10 8G go test -count=1 -short ./pkg/a",
+		"s2 10 8G go test -count=1 -run '^TestOne$' ./pkg/a",
+		"s3 10 8G make -C cmd/ergo race-fresh-stores",
+		"s4 10 8G go test -count=1 ./pkg/a",
+	}, "\n") + "\n"
+	parsed, err := parseSteps(partialSteps, []string{"pkg/a", "cmd/ergo"}, nil, nil)
+	if err != nil {
+		t.Fatalf("parseSteps failed: %v", err)
+	}
+	if len(parsed[0].targets) != 0 {
+		t.Errorf("-short go test claimed whole-package coverage: %v", parsed[0].targets)
+	}
+	if len(parsed[1].targets) != 0 {
+		t.Errorf("-run go test claimed whole-package coverage: %v", parsed[1].targets)
+	}
+	if len(parsed[2].targets) != 0 {
+		t.Errorf("make -C cmd/ergo race-fresh-stores claimed whole-package coverage: %v", parsed[2].targets)
+	}
+	if !slices.Equal(parsed[3].targets, []string{"pkg/a"}) {
+		t.Errorf("whole-package go test got %v, want [pkg/a]", parsed[3].targets)
+	}
 }
 
 func collectCoverageInput(root string) (coverageInput, error) {
@@ -426,20 +449,18 @@ func stepTargets(cmd string, goPkgs []string, makeRules map[string][]string, exa
 	// make -C <dir> <target>...
 	if len(fields) >= 4 && fields[0] == "make" && fields[1] == "-C" {
 		dir := cleanRel(fields[2])
-		for _, tok := range fields[3:] {
-			if strings.Contains(tok, "=") || strings.HasPrefix(tok, "-") {
-				continue
+		if dir == "compiler/nativert" {
+			for _, tok := range fields[3:] {
+				if strings.Contains(tok, "=") || strings.HasPrefix(tok, "-") {
+					continue
+				}
+				targets = append(targets, expandMakeTargets(dir, tok, makeRules)...)
 			}
-			if dir == "cmd/ergo" {
-				targets = append(targets, "cmd/ergo")
-				continue
-			}
-			targets = append(targets, expandMakeTargets(dir, tok, makeRules)...)
 		}
 	}
 
-	// go test ... <pkg-or-pattern>
-	if len(fields) >= 3 && fields[0] == "go" && fields[1] == "test" {
+	// go test ... <pkg-or-pattern> (whole-package runs only; -short/-run/-skip are partial)
+	if len(fields) >= 3 && fields[0] == "go" && fields[1] == "test" && !isPartialGoTest(fields[2:]) {
 		for _, tok := range fields[2:] {
 			if strings.HasPrefix(tok, "-") {
 				continue
@@ -528,7 +549,7 @@ func discoverGoTestPackages(root string) (all []string, rootMod map[string]bool,
 		rel = filepath.ToSlash(rel)
 		if !slices.Contains(all, rel) {
 			all = append(all, rel)
-			if nearestGoMod(root, dir) == root {
+			if nearestGoMod(root, dir) == root && !hasIgnoredGoPathComponent(rel) {
 				rootMod[rel] = true
 			}
 		}
@@ -536,6 +557,27 @@ func discoverGoTestPackages(root string) (all []string, rootMod map[string]bool,
 	})
 	slices.Sort(all)
 	return all, rootMod, err
+}
+
+func isPartialGoTest(args []string) bool {
+	for _, tok := range args {
+		if tok == "-short" || tok == "-run" || strings.HasPrefix(tok, "-run=") || tok == "-skip" || strings.HasPrefix(tok, "-skip=") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasIgnoredGoPathComponent(rel string) bool {
+	if rel == "." {
+		return false
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.HasPrefix(seg, "_") || strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 func nearestGoMod(root, dir string) string {

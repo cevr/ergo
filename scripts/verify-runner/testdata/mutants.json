@@ -69,6 +69,29 @@
       "killers": [
         "scripts/verify-runner:TestExclusionsFormatAndConflicts"
       ]
+    },
+    {
+      "name": "vr-partial-go-test-counts-as-full",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "stepTargets",
+      "from": "if len(fields) >= 3 && fields[0] == \"go\" && fields[1] == \"test\" && !isPartialGoTest(fields[2:]) {",
+      "to": "if len(fields) >= 3 && fields[0] == \"go\" && fields[1] == \"test\" {",
+      "rule": "A partial go test step (-short, -run, or -skip) must not claim whole-package coverage.",
+      "killers": [
+        "scripts/verify-runner:TestStepsParsing"
+      ]
+    },
+    {
+      "name": "vr-underscore-go-dir-exclusion-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/exclusions.txt",
+      "from": "toolchain/ir/_go/src/cmd/compile/internal/ergoir\tfrozen: stage 0 Go compiler fork patch under toolchain/ir/_go\n",
+      "to": "",
+      "rule": "A Go test package under an underscore-prefixed directory ignored by go list ./... must be accounted for in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
     }
   ]
 }
