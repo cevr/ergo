@@ -169,7 +169,7 @@ func Doc(op Op) string {
 	case RmOp:
 		"Rm moves a workspace to the trash."
 	case GcOp:
-		"Gc deletes the trash of this base (never another's) and the workspaces whose clone never ended, and names each; -idle removes the idle workspaces whose work is held first, and reports the rest. -dry lists eligible paths without deleting them (not with -idle or -archive)."
+		"Gc deletes the trash of this base (never another's) and the workspaces whose clone never ended, and names each; a creating workspace with a folder at its path it keeps, and names with the command that decides it. -idle removes the idle workspaces whose work is held first, and reports the rest. -dry lists eligible paths without deleting them (not with -idle or -archive)."
 	case PinOp:
 		"Pin keeps a workspace from gc -idle: a pinned one is never removed as idle. It is the workspace pinned."
 	case UnpinOp:

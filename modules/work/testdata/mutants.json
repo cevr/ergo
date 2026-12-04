@@ -1,6 +1,12 @@
 {
   "about": "module work's mutants (SEMWS WS0, WS1, WS5a-early, WG0, WS9a, WG2, WG6a); each is judged by the module's tests and laws (scripts/examples -modules work) or by the cases of the binary that binds it (scripts/examples work), not by a compiler test. The law, test or case that kills each is named in its rule.",
-  "commands": {"residue": ["go", "run", "./scripts/residue"]},
+  "commands": {
+    "residue": [
+      "go",
+      "run",
+      "./scripts/residue"
+    ]
+  },
   "mutants": [
     {
       "name": "settle-marker-alone",
@@ -4022,16 +4028,65 @@
       "name": "wcg-gc-deletes-a-creating-checkout",
       "origin": "wf10/semws WORK-CREATING-GUARD",
       "file": "modules/work/work/remove.ergo",
-      "from": "strings.HasPrefix(w.Path, t.home+\"/\") && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf",
-      "to": "strings.HasPrefix(w.Path, t.home+\"/\") && !t.copier.Has(TombOf",
-      "rule": "gc (bare, -idle, -id) never deletes a Creating record whose folder holds a checkout: its maker may have died after the clone, and an agent may work there (memory's ToolAgreesWithTheReference, CrashOp Cloned).",
+      "from": "\tmatch w.State {\n\tcase Creating:\n\t\treturn\n\tcase Active, Landing, Landed, Abandoned, Trashed:\n\t}",
+      "to": "\tmatch w.State {\n\tcase Creating:\n\tcase Active, Landing, Landed, Abandoned, Trashed:\n\t}",
+      "rule": "gc discards an unmarked creating folder: gc (bare, -older, -idle, -archive, -id) never deletes the folder at a Creating record's path, a checkout or not, whatever stopped its maker: an agent may work there (memory's GcKeepsCreatingFolders, an older work's in-place new cut before or after its .git; ToolAgreesWithTheReference, CrashOp then GcOp).",
       "anchor": {
         "tests": [
-          "modules/work/memory:law:ToolAgreesWithTheReference"
+          "modules/work/memory:law:GcKeepsCreatingFolders"
         ]
       },
       "killers": [
+        "modules/work/memory:law:GcKeepsCreatingFolders",
         "modules/work/memory:law:ToolAgreesWithTheReference"
+      ]
+    },
+    {
+      "name": "wgc-gc-drops-a-reservation-over-its-folder",
+      "origin": "wf10 WORK-GC-CREATING",
+      "file": "modules/work/work/remove.ergo",
+      "from": "\t\t\tif same && !t.copier.Has(w.Path) {",
+      "to": "\t\t\tif same {",
+      "rule": "gc drops the reservation over a whole folder: Purge forgets a reservation only when no folder is at its path, so no folder is left that no record names (memory's GcKeepsCreatingFolders).",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:law:GcKeepsCreatingFolders"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:law:GcKeepsCreatingFolders"
+      ]
+    },
+    {
+      "name": "wgc-gc-reports-no-kept-creating",
+      "origin": "wf10 WORK-GC-CREATING",
+      "file": "modules/work/work/remove.ergo",
+      "from": "\tlet kept = try keptCreating(t)\n",
+      "to": "\tlet kept = []KeptCreating{}\n",
+      "rule": "gc reports nothing for a kept creating folder: gc's answer names each creating workspace it kept, with why and the rm command that decides it (memory's GcKeepsCreatingFolders; ToolAgreesWithTheReference, GcOp and GcIdOp).",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:law:GcKeepsCreatingFolders"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:law:GcKeepsCreatingFolders"
+      ]
+    },
+    {
+      "name": "wgc-dry-reports-no-kept-creating",
+      "origin": "wf10 WORK-GC-CREATING",
+      "file": "modules/work/work/remove.ergo",
+      "from": "\t\t\tkept = slices.Concat(kept, keptOf(t, w, taken))\n",
+      "to": "\t\t\tkept = slices.Concat(kept, []KeptCreating{})\n",
+      "rule": "gc -dry lists the creating workspaces gc would keep, as gc names them (memory's GcKeepsCreatingFolders, -dry forms).",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:law:GcKeepsCreatingFolders"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:law:GcKeepsCreatingFolders"
       ]
     },
     {
@@ -4438,16 +4493,16 @@
       "name": "rb-gc-purges-tomb",
       "origin": "wf10/semws WORK-ROLLBACK-OUTSIDE-LOCK",
       "file": "modules/work/work/remove.ergo",
-      "from": " && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf(t.home, w.Id)) {",
-      "to": " && !t.copier.Has(w.Path+\"/.git\") {",
-      "rule": "gc leaves a reservation with a tomb to buried, which drops it only once the tomb is gone.",
+      "from": "\t\t\tif taken && !t.copier.Has(TombOf(t.home, w.Id)) {",
+      "to": "\t\t\tif taken {",
+      "rule": "gc leaves a reservation with a tomb to buried, which drops it only once the tomb is gone (memory's NoDeleteUnderTheLock).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {

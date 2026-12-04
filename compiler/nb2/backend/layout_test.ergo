@@ -10,7 +10,8 @@ import strings
 // (1) a recursive source type sealed by mir.Seal (boxed edge) builds and
 //     scores emitted cleanly with no "box" refusal; and
 // (2) hand-built unsealed MIR with a self-holding type is still refused by
-//     probeEmitOne as "layout" via mir.ProgramLayoutErrs.
+//     probeEmitOne as "layout" via mir.ProgramLayoutErrs, and by
+//     Direct.Build's check before emit (layoutRefusal).
 test DirectBuildAndProbeRefuseSelfHoldingLayout {
 	let src = strings.Join([]string{
 		"type parts = NoParts{} | Part{Text string, Before parts}",
@@ -67,6 +68,13 @@ test DirectBuildAndProbeRefuseSelfHoldingLayout {
 		assert r.Value.Node == "layout"
 		assert r.Value.Lane == "MIR"
 		assert strings.Contains(r.Value.Why, "holds itself by value")
+	case option.None:
+		assert false
+	}
+	// Direct.Build refuses the same program before emit, with its text.
+	match layoutRefusal(snap, "p.bad") {
+	case option.Some as why:
+		assert strings.Contains(why.Value, "holds itself by value") && strings.HasSuffix(why.Value, "nb2 refused 1 construct(s)")
 	case option.None:
 		assert false
 	}

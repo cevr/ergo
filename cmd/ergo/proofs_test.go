@@ -135,6 +135,8 @@ func proofRun(t *testing.T, dir string, fresh bool) (verdicts map[string]string,
 // nothing kept read them again, as the next process would.
 func endFresh() {
 	freshRun = false
+	freshStoresMu.Lock()
+	defer freshStoresMu.Unlock()
 	for _, s := range freshStores {
 		s.Unfresh()
 	}

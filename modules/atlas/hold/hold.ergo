@@ -62,7 +62,7 @@ func execHold(store memory.Store, id string, atMs int64, cmd memory.Command) fai
 		return i
 	case memory.StoreFailed as f:
 		return f
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
 	}
 }

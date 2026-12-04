@@ -209,7 +209,7 @@ func ExecuteThroughStoreOwner(ag actor.Agent[StoreOwnerState], req FencedWriteRe
 func sweepAndScheduleHolds(store memory.Store, state HoldSchedState, nowMs int64, emitSink bool) machines.Decision[HoldSchedState, HoldSweepEmitted] {
 	let sweepIdx = state.SweepsRun + 1
 	let rep = RunHoldSweep(store, "pool-hold-sched", "sched-\(sweepIdx)", nowMs) catch {
-	case _:
+	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
 		pool.StoreReconcileReport{
 			DueSeen:              0,
 			WakesDispatched:      0,

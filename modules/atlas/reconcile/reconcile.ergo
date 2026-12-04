@@ -106,7 +106,7 @@ func settleTurnAsLost(ts turn.TurnState) turn.TurnState {
 	let dis = match ts.Phase {
 	case turn.PhaseUnsure:
 		turn.StepTurn(ts, turn.ActionResolveSent) catch {
-		case _:
+		case turn.TurnAlreadyEnded, turn.InvalidTurnTransition, turn.AdapterPolicyRefusal, turn.RetryAfterFirstDeltaDenied:
 			ts
 		}
 	case turn.PhaseQueued, turn.PhaseDispatched, turn.PhaseConfirmed, turn.PhaseEnded:
@@ -114,14 +114,14 @@ func settleTurnAsLost(ts turn.TurnState) turn.TurnState {
 	}
 	let cancelledReady = if dis.StopWanted && dis.Cancels == 0 {
 		turn.StepTurn(dis, turn.ActionSendCancel) catch {
-		case _:
+		case turn.TurnAlreadyEnded, turn.InvalidTurnTransition, turn.AdapterPolicyRefusal, turn.RetryAfterFirstDeltaDenied:
 			dis
 		}
 	} else {
 		dis
 	}
 	turn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeLost}) catch {
-	case _:
+	case turn.TurnAlreadyEnded, turn.InvalidTurnTransition, turn.AdapterPolicyRefusal, turn.RetryAfterFirstDeltaDenied:
 		cancelledReady
 	}
 }
@@ -133,7 +133,7 @@ func settleLostHandlesOnTree(tree subagent.Tree, lost []handle.HandleID) subagen
 			match cur.Nodes.Get(nodeID) {
 			case option.Some[subagent.SubagentNode]:
 				let next = subagent.SettleHandleOnNode(cur, nodeID, hid) catch {
-				case _:
+				case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 					cur
 				}
 				cur = next
@@ -175,7 +175,7 @@ func reconcileHandlePass(snap BootSnapshot) (handle.RegistryState, []HandleActio
 			continue
 		}
 		let (settledReg, _) = handle.SettleHandle(reg, h.ID, handle.DispLost) catch {
-		case _:
+		case handle.DelivererCollision, handle.HandleNotFound, handle.HandleAlreadyTerminal, handle.InvalidHandleTransition:
 			(reg, false)
 		}
 		reg = settledReg
@@ -239,7 +239,7 @@ func BootReconcile(snap BootSnapshot) ReconcilePlan {
 		case turn.RequestApproval, turn.RequestAuth:
 		}
 		let nextReq = turn.StepRequest(req, turn.ReqReboot{Survives: snap.PendingRequestsSurviveBoot}) catch {
-		case _:
+		case turn.RequestRequiresLiveSession, turn.RequestAlreadyAnswered, turn.RequestAlreadyDelivered, turn.InvalidRequestTransition:
 			req
 		}
 		reconciledReqs = reconciledReqs.Append(nextReq)
@@ -366,7 +366,7 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			return machines.Ignore
 		}
 		let nextTree = subagent.SpawnChild(w.Tree, idRoot(), idChild(), subagent.RoleImplementor) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Tree: nextTree}}
@@ -376,7 +376,7 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			return machines.Ignore
 		}
 		let nextTree = subagent.SpawnChild(w.Tree, idChild(), idLeaf(), subagent.RoleWorker) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Tree: nextTree}}
@@ -391,11 +391,11 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 		case option.Some[subagent.SubagentNode]:
 		}
 		let nextReg = handle.OpenHostHandle(w.Registry, handle.OpenHandleSpec{ID: jobID, Kind: handle.KindJob, Owner: ownerA(), Session: handle.SessionID("s-child"), Summary: "durable job"}) catch {
-		case _:
+		case handle.DelivererCollision, handle.HandleNotFound, handle.HandleAlreadyTerminal, handle.InvalidHandleTransition:
 			return machines.Ignore
 		}
 		let nextTree = subagent.OpenHandleOnNode(w.Tree, idChild(), jobID) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		let nextWakes = if hasPendingWakeFor(w.PendingWakes, "wake-job-1") {
@@ -415,11 +415,11 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 		case option.Some[subagent.SubagentNode]:
 		}
 		let nextReg = handle.OpenRegistryHandle(w.Registry, handle.OpenHandleSpec{ID: callAID, Kind: handle.KindCall, Owner: ownerA(), Session: handle.SessionID("s-child"), Summary: "call a"}) catch {
-		case _:
+		case handle.DelivererCollision, handle.HandleNotFound, handle.HandleAlreadyTerminal, handle.InvalidHandleTransition:
 			return machines.Ignore
 		}
 		let nextTree = subagent.OpenHandleOnNode(w.Tree, idChild(), callAID) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Registry: nextReg, Tree: nextTree}}
@@ -429,14 +429,14 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			return machines.Ignore
 		}
 		let nextReg = handle.OpenRegistryHandle(w.Registry, handle.OpenHandleSpec{ID: callBID, Kind: handle.KindCall, Owner: ownerB(), Session: handle.SessionID("s-foreign"), Summary: "foreign call b"}) catch {
-		case _:
+		case handle.DelivererCollision, handle.HandleNotFound, handle.HandleAlreadyTerminal, handle.InvalidHandleTransition:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Registry: nextReg}}
 
 	case ActBootFinishLeaf:
 		let nextTree = subagent.FinalizeHandBack(w.Tree, idLeaf()) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Tree: nextTree}}
@@ -490,11 +490,11 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			return machines.Ignore
 		}
 		let (nextReg, _) = handle.SettleHandle(w.Registry, jobID, handle.DispSucceeded) catch {
-		case _:
+		case handle.DelivererCollision, handle.HandleNotFound, handle.HandleAlreadyTerminal, handle.InvalidHandleTransition:
 			return machines.Ignore
 		}
 		let nextTree = subagent.SettleHandleOnNode(w.Tree, idChild(), jobID) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Registry: nextReg, Tree: nextTree}}
@@ -504,7 +504,7 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			return machines.Ignore
 		}
 		let nextTree = subagent.FinalizeHandBack(w.Tree, idChild()) catch {
-		case _:
+		case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.OpenHandlesBlockHandBack, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[BootWorld]{Next: BootWorld{..w, Tree: nextTree}}

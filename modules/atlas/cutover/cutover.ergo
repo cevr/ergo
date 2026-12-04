@@ -377,20 +377,20 @@ func atMostOneWakeAcrossCutover(s CutoverState) bool {
 law AbortForbiddenOnceCommitPersisted(idSeed string) {
 	let s0 = NewCutoverState()
 	let s1 = ApplyCutover(s0, ActBeginQuiesce) catch {
-	case _:
+	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
 		return false
 	}
 	let h = handle.HandleID("h-" + idSeed)
 	let s2 = ApplyCutover(s1, ActOpenCutoverHandle{ID: h, Kind: handle.KindJob}) catch {
-	case _:
+	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
 		return false
 	}
 	let s3 = ApplyCutover(s2, ActStageTransfer) catch {
-	case _:
+	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
 		return false
 	}
 	let s4 = ApplyCutover(s3, ActCommitPersisted) catch {
-	case _:
+	case SplitBrainRejected, AbortBlockedAfterCommit, OldDrainedPrematurely, InvalidCutoverTransition, CutoverHandleMissing, DuplicateCutoverWake:
 		return false
 	}
 	let mut abortBlocked = false

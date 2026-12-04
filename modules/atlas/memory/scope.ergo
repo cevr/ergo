@@ -369,7 +369,7 @@ func decideOutcomeEqual(a State, b State, env Envelope) bool {
 		return false
 	}
 	let scoped = Decide(b, env) catch {
-	case _:
+	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
 		return false
 	}
 	full == scoped

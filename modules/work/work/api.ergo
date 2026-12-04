@@ -165,7 +165,16 @@ type GcOptions { Older option.Option[string], Id option.Option[string], Idle opt
 
 // Collected is what gc did: the names it purged, and each idle workspace
 // -idle found, removed or not. Preview is present only for -dry.
-type Collected { Purged []string, Idle []Idle, Preview json.Optional[[]PurgeCandidate] }
+// Creating is present when gc kept a creating workspace: each one with a
+// folder at its path, which gc never deletes (-dry lists the same).
+type Collected { Purged []string, Idle []Idle, Preview json.Optional[[]PurgeCandidate], Creating json.Optional[[]KeptCreating] }
+
+// KeptCreating is a creating workspace gc kept, with a folder at its
+// path. Why is Making (its new still runs), Unsettled (its maker is gone
+// and its checkout is not as its record says) or Unmarked (its maker is
+// gone and work did not place the folder: an older work cloned in
+// place); Detail says more, and Decide is the command that decides it.
+type KeptCreating { Name string, Id string, Path string, Why string, Detail string, Decide string }
 
 type PurgeCandidate { Name string, Path string }
 
@@ -231,9 +240,11 @@ type Api {
 	// Rm moves a workspace to the trash.
 	Rm(name string, o RmOptions) []Removed fails NoBase | BadConfig | NoWorkspace | NotHeld | Busy | Exists | Missing | CloneFailed | Unkept | VcsFailed | HookFailed | Locked | IdMismatch | HasDescendants,
 	// Gc deletes the trash of this base (never another's) and the
-	// workspaces whose clone never ended, and names each; -idle removes
-	// the idle workspaces whose work is held first, and reports the rest.
-	// -dry lists eligible paths without deleting them (not with -idle or -archive).
+	// workspaces whose clone never ended, and names each; a creating
+	// workspace with a folder at its path it keeps, and names with the
+	// command that decides it. -idle removes the idle workspaces whose
+	// work is held first, and reports the rest. -dry lists eligible paths
+	// without deleting them (not with -idle or -archive).
 	Gc(o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRequest | NoWorkspace | Exists | Missing | CloneFailed | GcFailed | Unkept | VcsFailed | HookFailed | Locked,
 	// Pin keeps a workspace from gc -idle: a pinned one is never removed
 	// as idle. It is the workspace pinned.

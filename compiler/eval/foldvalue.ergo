@@ -1,3 +1,4 @@
+import bits
 import slices
 import strings
 
@@ -197,7 +198,7 @@ func FoldValueFn(prog mut Program, fnIdx uint32, args []Val, budget Budget) Fold
 law FoldConstScalarRoundtrips(n int64, b bool, s string) {
 	let mut prog = NewProgram()
 	let mut cp = NewConstPool()
-	let iv = MakeIntVal(prog.Types, TypeInt64, uint64(n))
+	let iv = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(n))
 	let bv = BoolVal(TypeBool, b)
 	let sv = AllocStrVal(&prog.Arena, TypeString, s)
 	let tup = MakeTupleVal(&prog.Arena, TypeVoid, []Val{iv, bv, sv})

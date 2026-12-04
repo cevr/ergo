@@ -51,7 +51,7 @@ func execute(store memory.Store, id string, atMs int64, cmd memory.Command) fail
 	let _ = store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "worker", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 	case memory.StoreFailed as f:
 		return unitrun.UnitFailed{Reason: f.Reason}
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return
 	}
 }

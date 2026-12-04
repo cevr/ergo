@@ -418,7 +418,7 @@ func OldWriteFenced(store memory.Store, old LeaseState, nowMs int64) bool {
 	let _ = store.Execute(env) catch {
 	case memory.LeaseFenced:
 		return true
-	case _:
+	case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return false
 	}
 	false

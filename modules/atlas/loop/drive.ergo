@@ -40,7 +40,7 @@ func record(r Rig, plan string, index int, step memory.PlanStep) fails LoopFaile
 		return failed("the ledger refused step \(index) of \(plan): \(t.From)")
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return failed("the ledger refused step \(index) of \(plan)")
 	}
 }
@@ -51,7 +51,7 @@ func lease(r Rig, cmd memory.Command, id string) bool fails LoopFailed {
 		return false
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return false
 	}
 	true
@@ -617,7 +617,7 @@ func mostAtOnce(steps []memory.PlanStep) int {
 
 func lawAccount(w lawWorld, id string, limitedUntil int64) bool {
 	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("pool-" + id), Actor: "law", AtMs: int64(1), LeaseFence: option.None, Command: memory.CmdUpsertPoolAccount{Pool: memory.PoolAccount{ID: session.AccountID(id), Provider: "anthropic", Priority: 1, Healthy: true, Window5hUsedPct: 0, Window5hResetMs: int64(0), Window7dUsedPct: 0, Window7dResetMs: int64(0), ModelWindows: []memory.ModelWindowUsage{}, InflightStarts: 0, LimitedUntilMs: limitedUntil, UpdatedAtMs: int64(1)}}}) catch {
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 		return false
 	}
 	true
@@ -895,7 +895,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 // lawLease has holder take the land lease for ttl milliseconds at the world's time.
 func lawLease(w lawWorld, holder string, ttl int64) bool {
 	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("lease-" + holder), Actor: "law", AtMs: w.clock.Get(), LeaseFence: option.None, Command: memory.CmdTakeLandLease{Holder: holder, TtlMs: ttl}}) catch {
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 		return false
 	}
 	true

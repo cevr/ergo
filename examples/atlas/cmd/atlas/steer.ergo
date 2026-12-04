@@ -23,7 +23,7 @@ func runSteerDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	let out = io.NewHost()
 	let now = e.Now()
 	let _ = api.ThreadCreate(e.Srv.Service, api.ThreadCreateInput{CommandID: "steer-drill-unit", Actor: "root-1", AtMs: now, ThreadID: "impl-1", Driver: "claude-meta", PermissionMode: "auto_edit", Instance: "inst-1", ConfigDir: "/tmp/atlas-steer-drill", Model: "claude-opus-4-1", AgyDirectSupported: false, ParentThreadID: json.Absent, EdgeLabel: json.Absent, SharedHome: json.Absent, LinkOriginKind: json.Absent, LinkOriginTarget: json.Absent}) catch {
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
 		return failExit(1, "atlas steer-drill: cannot create unit impl-1")
 	}
 	let desk = refusal.OpenDesk(e.Store, now) catch {

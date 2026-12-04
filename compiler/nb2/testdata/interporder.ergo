@@ -1,0 +1,22 @@
+// interporder: operands, arguments, literal elements and interpolation parts are evaluated
+// strictly left to right, a read at its place: \(n) reads n before add(-3) and scale(2) run.
+func Main(argc int) string {
+	let mut n = argc + 3
+	let add = func(d int) int {
+		n = n + d
+		n
+	}
+	let scale = func(k int) int {
+		n = n * k
+		n
+	}
+	let a = add(4)
+	let b = scale(10)
+	let c = n
+	for i in 0..3 {
+		add(i * 2)
+	}
+	let d = n
+	n = n + 1
+	"\(a) \(b) \(c) \(d) \(n) \(add(-3)) \(scale(2))\n"
+}

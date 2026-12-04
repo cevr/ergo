@@ -18,7 +18,7 @@ func drillOtherKey() string { "sk-ant-drill-not-imported" }
 
 func makeOpenCodeFixture(path string) fails os.Exit needs go.Foreign {
 	let db = sqlite.Open(path) catch {
-	case _:
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 		return failExit(1, "atlas login-drill: cannot make OpenCode's fixture database")
 	}
 	let stmts = []string{
@@ -28,12 +28,12 @@ func makeOpenCodeFixture(path string) fails os.Exit needs go.Foreign {
 	}
 	for _, s in stmts {
 		let _ = db.Exec(s, []sql.Value{}) catch {
-		case _:
+		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 			return failExit(1, "atlas login-drill: cannot fill OpenCode's fixture database")
 		}
 	}
 	db.Close() catch {
-	case _:
+	case sql.Closed, sql.Other:
 	}
 }
 

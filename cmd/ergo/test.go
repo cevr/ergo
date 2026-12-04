@@ -760,13 +760,20 @@ func lawStoreOf(compiler string) *lawcache.Store {
 	store := lawcache.Open(root, compiler)
 	if freshRun {
 		store.Fresh()
+		freshStoresMu.Lock()
 		freshStores = append(freshStores, store)
+		freshStoresMu.Unlock()
 	}
 	return store
 }
 
 // freshStores are the stores --fresh made read nothing kept (endFresh).
-var freshStores []*lawcache.Store
+// ergo test DIR/... opens them from parallel targets (runTargetsParallel),
+// so freshStoresMu guards the list.
+var (
+	freshStoresMu sync.Mutex
+	freshStores   []*lawcache.Store
+)
 
 // freshRun is --fresh (useFresh): every store this process opens reads
 // nothing another run kept.

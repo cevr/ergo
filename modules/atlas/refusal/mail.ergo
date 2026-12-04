@@ -76,7 +76,7 @@ func putEntry(d Desk, e memory.RefusalEntry, id string) bool {
 	match d.ledger {
 	case option.Some[memory.Store] as st:
 		let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(0), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
-		case _:
+		case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 			return false
 		}
 		true

@@ -88,11 +88,11 @@ func AskedRangeOf(name string, rawJSON string) AskedRange {
 		return NoLinesAsked{Why: "not a read"}
 	}
 	let m = decodeJSONObject(name, rawJSON) catch {
-	case _:
+	case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 		return NoLinesAsked{Why: "the read's arguments do not parse"}
 	}
 	match parseReadArgs(m) catch {
-	case _:
+	case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 		return NoLinesAsked{Why: "the read's arguments do not parse"}
 	} {
 	case ParsedRead as r:
@@ -115,11 +115,11 @@ func KindOf(name string, rawJSON string) ResultKind {
 		return KindOther
 	}
 	let m = decodeJSONObject(name, rawJSON) catch {
-	case _:
+	case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 		return KindOther
 	}
 	match parseShellArgs(m) catch {
-	case _:
+	case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 		return KindOther
 	} {
 	case ParsedShell as s:

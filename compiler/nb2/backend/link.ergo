@@ -30,11 +30,14 @@ func emptyLinkSummary() LinkSummary {
 	LinkSummary{Checked: false, Links: false, Undefined: []UndefSymbol{}, LinkError: "", Missing: []UndefSymbol{}}
 }
 
-// BuildLinkLine is the whole-program link headline printed beside
-// BuildSummaryLine; the executable it links is the counted native one.
+// BuildLinkLine is the probe link's headline printed beside
+// BuildSummaryLine: the link walk over every declaration the closure
+// lists, a callee with no body standing as its undefined symbol; the
+// executable it links is the counted native one. It is not the headline's
+// U, which counts the whole counted program reached from its entry.
 func BuildLinkLine(s Scoreboard) string {
 	let yesno = if s.Link.Links { "yes" } else { "no" }
-	"self build: links \(yesno), undefined symbols \(s.Link.Undefined.Len()) (counted native)"
+	"self build: probe link of every declaration the closure lists: links \(yesno), undefined symbols \(s.Link.Undefined.Len()) (counted native)"
 }
 
 // FormatLinkUndefined renders undefined closure link symbols (one per line,

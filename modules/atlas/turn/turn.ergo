@@ -515,7 +515,7 @@ law RetryableClassesAreTransportAndProvider(fc FailureClass) {
 law NewTurnNeverEmulatesUnsupportedPermission(d adapter.DriverKind, agy bool, mode adapter.PermissionMode) {
 	let caps = adapter.CapabilitiesFor(d, agy)
 	let t = NewTurn(TurnID("t-law"), d, caps, mode) catch {
-	case _:
+	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 		return adapter.IsAntigravityDirect(d) && !agy
 	}
 	noDirectAgyUnlessSupported(t) && neverEmulateMissingCapability(t)
@@ -524,19 +524,19 @@ law NewTurnNeverEmulatesUnsupportedPermission(d adapter.DriverKind, agy bool, mo
 law BookkeepingPendingNeverMarksTurnActive(d adapter.DriverKind, mode adapter.PermissionMode) {
 	let caps = adapter.CapabilitiesFor(d, false)
 	let t0 = NewTurn(TurnID("t-book"), d, caps, mode) catch {
-	case _:
+	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 		return adapter.IsAntigravityDirect(d)
 	}
 	let t1 = StepTurn(t0, ActionDispatch) catch {
-	case _:
+	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 		return false
 	}
 	let t2 = StepTurn(t1, ActionFinishTurn{Outcome: OutcomeCompleted}) catch {
-	case _:
+	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 		return false
 	}
 	let t3 = StepTurn(t2, ActionStartBookkeeping) catch {
-	case _:
+	case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 		return false
 	}
 	t3.BookkeepingPending && !IsTurnActive(t3) && !IsTurnOpen(t3)
@@ -631,7 +631,7 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 		}
 		let caps = adapter.CapabilitiesFor(adapter.CodexDirect, false)
 		let t = NewTurn(TurnID("t-codex"), adapter.CodexDirect, caps, adapter.ModeAsk) catch {
-		case _:
+		case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 			return machines.Ignore
 		}
 		return machines.Enter[TurnWorld]{Next: TurnWorld{..w, Initialized: true, State: t}}
@@ -641,7 +641,7 @@ func stepTurnWorld(w TurnWorld, a TurnAct) machines.Decision[TurnWorld, string] 
 		}
 		let caps = adapter.CapabilitiesFor(adapter.ClaudeMeta, false)
 		let t = NewTurn(TurnID("t-claude"), adapter.ClaudeMeta, caps, adapter.ModeAutoEdit) catch {
-		case _:
+		case TurnAlreadyEnded, InvalidTurnTransition, AdapterPolicyRefusal, RetryAfterFirstDeltaDenied:
 			return machines.Ignore
 		}
 		return machines.Enter[TurnWorld]{Next: TurnWorld{..w, Initialized: true, State: t}}

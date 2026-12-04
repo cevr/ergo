@@ -93,9 +93,9 @@
     {
       "name": "xpkg-note-kept",
       "origin": "wf10 fu-mutants-xpkg",
-      "file": "scripts/mutants/runner.go",
-      "from": "\tname, _, _ = strings.Cut(name, \" \")\n",
-      "to": "\t_ = \" \"\n",
+      "file": "scripts/mutants/suitename/suitename.go",
+      "from": "\ttest, _, _ = strings.Cut(test, \" \")\n",
+      "to": "\t_ = test\n",
       "rule": "A note after a killer's test name (past a space) is the reader's: the runner runs the test it names.",
       "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun", "scripts/mutants:TestRunnerMatchesModel"]
     },

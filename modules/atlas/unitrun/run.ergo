@@ -317,7 +317,7 @@ func RecordStep(store memory.Store, run string, index int, step memory.UnitStep,
 		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return UnitFailed{Reason: "the ledger refused step \(index) of \(run)"}
 	}
 }

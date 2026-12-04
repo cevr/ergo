@@ -936,7 +936,7 @@ func ParseSignedIntBase(s string, base int, bitSize int) (int64, uint8) {
 		if acc == (uint64(1) << uint64(63)) {
 			return (Int64FromBits(acc), uint8(0))
 		}
-		return (-int64(acc), uint8(0))
+		return (bits.Signed64(uint64(0) - acc), uint8(0))
 	}
 	(int64(acc), uint8(0))
 }
@@ -1199,7 +1199,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		return (ReserveSliceVal(&prog.Arena, xs, uint32(extra)), UnitVal(), "", uint64(1))
 	}
 	if id == NatRuneText {
-		let r = rune(Int64FromBits(args[0].Data))
+		let r = bits.Signed32(uint32(args[0].Data & 0xffffffff))
 		return (AllocStrVal(&prog.Arena, TypeString, utf8.RuneText(r)), UnitVal(), "", uint64(1))
 	}
 	if id == NatGet {
@@ -1306,7 +1306,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatCmpCompare {
 		let (c, _) = CompareVals(prog.Types, prog.Arena, args[0], args[1])
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(c))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(c))), UnitVal(), "", uint64(1))
 	}
 	if id == NatCmpLess {
 		let (c, _) = CompareVals(prog.Types, prog.Arena, args[0], args[1])
@@ -1330,7 +1330,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let n = int(ReadSliceLen(prog.Arena, xs))
 		for i in 0..n {
 			if EqualVals(prog.Types, prog.Arena, ReadSliceElem(prog.Arena, xs, uint32(i)), args[1]) {
-				return (MakeIntVal(prog.Types, TypeInt, uint64(int64(i))), UnitVal(), "", uint64(i + 1))
+				return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(i))), UnitVal(), "", uint64(i + 1))
 			}
 		}
 		let negOne uint64 = 0xffffffffffffffff
@@ -1502,25 +1502,25 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		return (AllocStrVal(&prog.Arena, TypeString, strings.ToUpper(ReadStr(prog.Arena, args[0]))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrIndex {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(strings.Index(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(strings.Index(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrIndexByte {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(strings.IndexByte(ReadStr(prog.Arena, args[0]), byte(args[1].Data&uint64(0xff)))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(strings.IndexByte(ReadStr(prog.Arena, args[0]), byte(args[1].Data&uint64(0xff)))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrIndexAny {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(strings.IndexAny(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(strings.IndexAny(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrLastIndex {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(strings.LastIndex(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(strings.LastIndex(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrLastIndexAny {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(strings.LastIndexAny(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(strings.LastIndexAny(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrContains {
 		return (BoolVal(TypeBool, strings.Contains(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrContainsRune {
-		return (BoolVal(TypeBool, strings.ContainsRune(ReadStr(prog.Arena, args[0]), rune(Int64FromBits(args[1].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, strings.ContainsRune(ReadStr(prog.Arena, args[0]), bits.Signed32(uint32(args[1].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrReplaceAll {
 		return (AllocStrVal(&prog.Arena, TypeString, strings.ReplaceAll(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1]), ReadStr(prog.Arena, args[2]))), UnitVal(), "", uint64(1))
@@ -1569,7 +1569,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatBuilderWriteRune {
 		let bVal = args[0]
-		prog.Arena.Builders[int(bVal.Aux)] = prog.Arena.Builders[int(bVal.Aux)] + utf8.RuneText(rune(Int64FromBits(args[1].Data)))
+		prog.Arena.Builders[int(bVal.Aux)] = prog.Arena.Builders[int(bVal.Aux)] + utf8.RuneText(bits.Signed32(uint32(args[1].Data&0xffffffff)))
 		return (UnitVal(), UnitVal(), "", uint64(1))
 	}
 	if id == NatBuilderString {
@@ -1594,12 +1594,12 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		if int(dt) < prog.Types.Count.Len() && prog.Types.Count[int(dt)] == uint32(0) {
 			SetRecordFields(&prog.Types, dt, []string{"Rune", "Size"}, []uint32{TypeInt32, TypeInt})
 		}
-		let rec = MakeRecordVal(&prog.Arena, dt, []Val{MakeIntVal(prog.Types, TypeInt32, uint64(int64(d.Rune))), MakeIntVal(prog.Types, TypeInt, uint64(int64(d.Size)))})
+		let rec = MakeRecordVal(&prog.Arena, dt, []Val{MakeIntVal(prog.Types, TypeInt32, bits.Unsigned64(int64(d.Rune))), MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(d.Size)))})
 		return (rec, UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8AppendRune {
 		let cur = readValBytes(prog.Arena, args[0])
-		let next = utf8.AppendRune(cur, rune(Int64FromBits(args[1].Data)))
+		let next = utf8.AppendRune(cur, bits.Signed32(uint32(args[1].Data&0xffffffff)))
 		return (makeBytesSliceVal(prog, next), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8String {
@@ -1610,22 +1610,22 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		return (BoolVal(TypeBool, utf8.ValidString(ReadStr(prog.Arena, args[0]))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8ValidRune {
-		return (BoolVal(TypeBool, utf8.ValidRune(rune(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.ValidRune(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8RuneLen {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(utf8.RuneLen(rune(Int64FromBits(args[0].Data)))))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(utf8.RuneLen(bits.Signed32(uint32(args[0].Data&0xffffffff)))))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8IsDigit {
-		return (BoolVal(TypeBool, utf8.IsDigit(rune(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8IsLetter {
-		return (BoolVal(TypeBool, utf8.IsLetter(rune(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8IsUpper {
-		return (BoolVal(TypeBool, utf8.IsUpper(rune(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUtf8IsSpace {
-		return (BoolVal(TypeBool, utf8.IsSpace(rune(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvItoa {
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.Itoa(int(Int64FromBits(args[0].Data)))), UnitVal(), "", uint64(1))
@@ -1647,7 +1647,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, o.Text)})
 			return (UnitVal(), e, "", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(n))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(n))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvParseInt {
 		let s = ReadStr(prog.Arena, args[0])
@@ -1662,7 +1662,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, s)})
 			return (UnitVal(), e, "", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeInt64, uint64(n)), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(n)), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvParseFloat {
 		let s = ReadStr(prog.Arena, args[0])
@@ -1742,7 +1742,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let s = ReadStr(prog.Arena, args[0])
 		let decoded = hex.Decode(s) catch {
 		case hex.Malformed as m:
-			let e = makeStdErr(prog, "hex", "Malformed", []string{"Offset"}, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(int64(m.Offset)))})
+			let e = makeStdErr(prog, "hex", "Malformed", []string{"Offset"}, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(m.Offset)))})
 			return (UnitVal(), e, "", uint64(1))
 		}
 		return (AllocStrVal(&prog.Arena, TypeString, decoded), UnitVal(), "", uint64(1))
@@ -1761,13 +1761,13 @@ func invokeMathNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 		return (MakeIntVal(prog.Types, TypeInt, uint64(math.MaxInt())), UnitVal(), "", uint64(1))
 	}
 	if id == NatMathMinInt {
-		return (MakeIntVal(prog.Types, TypeInt, uint64(math.MinInt())), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(math.MinInt()))), UnitVal(), "", uint64(1))
 	}
 	if id == NatMathMaxInt64 {
 		return (MakeIntVal(prog.Types, TypeInt64, uint64(math.MaxInt64())), UnitVal(), "", uint64(1))
 	}
 	if id == NatMathMinInt64 {
-		return (MakeIntVal(prog.Types, TypeInt64, uint64(math.MinInt64())), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(math.MinInt64())), UnitVal(), "", uint64(1))
 	}
 	let x = Float64FromBits(args[0].Data)
 	if id == NatMathIsNaN {
@@ -1782,7 +1782,7 @@ func invokeMathNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 			let e = makeStdErr(prog, "math", "OutOfRange", []string{"Value"}, []uint32{TypeFloat64}, []Val{MakeFloatVal(prog.Types, TypeFloat64, o.Value)})
 			return (UnitVal(), e, "", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(n))), UnitVal(), "", uint64(1))
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(n))), UnitVal(), "", uint64(1))
 	}
 	let res = if id == NatMathAbs { math.Abs(x) } else if id == NatMathCeil { math.Ceil(x) } else if id == NatMathFloor { math.Floor(x) } else if id == NatMathTrunc { math.Trunc(x) } else if id == NatMathRound { math.Round(x) } else if id == NatMathSqrt { math.Sqrt(x) } else if id == NatMathPow { math.Pow(x, Float64FromBits(args[1].Data)) } else if id == NatMathFMA { math.FMA(x, Float64FromBits(args[1].Data), Float64FromBits(args[2].Data)) } else if id == NatMathMod { math.Mod(x, Float64FromBits(args[1].Data)) } else if id == NatMathLog { math.Log(x) } else if id == NatMathExp { math.Exp(x) } else if id == NatMathSin { math.Sin(x) } else if id == NatMathCos { math.Cos(x) } else if id == NatMathTan { math.Tan(x) } else if id == NatMathAsin { math.Asin(x) } else if id == NatMathAcos { math.Acos(x) } else if id == NatMathAtan { math.Atan(x) } else if id == NatMathAtan2 { math.Atan2(x, Float64FromBits(args[1].Data)) } else if id == NatMathHypot { math.Hypot(x, Float64FromBits(args[1].Data)) } else if id == NatMathCbrt { math.Cbrt(x) } else if id == NatMathLog2 { math.Log2(x) } else { math.Log10(x) }
 	(MakeFloatVal(prog.Types, TypeFloat64, res), UnitVal(), "", uint64(1))

@@ -413,7 +413,7 @@ type Adapter {
 		let res = CheckSteer(turnActive, pendingPerm) catch {
 		case CapabilityUnsupported:
 			return !caps.Steer || !turnActive || pendingPerm
-		case _:
+		case DirectDriverDisabled, WriteApprovalRequired:
 			return false
 		}
 		res && caps.Steer && turnActive && !pendingPerm
@@ -438,7 +438,7 @@ type Adapter {
 		let started = CanStart() catch {
 		case DirectDriverDisabled:
 			return !caps.OfficiallySupported
-		case _:
+		case CapabilityUnsupported, WriteApprovalRequired:
 			return false
 		}
 		if IsAntigravityDirect(d) && !caps.OfficiallySupported {
@@ -456,7 +456,7 @@ law DirectAntigravityDefaultDisabled() {
 	case DirectDriverDisabled:
 		disabled = true
 		false
-	case _:
+	case CapabilityUnsupported, WriteApprovalRequired:
 		false
 	}
 	disabled && !caps.OfficiallySupported && !caps.Steer && !caps.Fork
@@ -479,7 +479,7 @@ law WriteApprovalGateEnforced(mode PermissionMode, approved bool) {
 	let ok = RequireWriteApproval(mode, approved) catch {
 	case WriteApprovalRequired:
 		return !approved && mode != ModeYolo
-	case _:
+	case CapabilityUnsupported, DirectDriverDisabled:
 		return false
 	}
 	ok && (approved || mode == ModeYolo)
@@ -493,7 +493,7 @@ law ForkRefusesUnsupportedDrivers(fromTurn bool) {
 	case CapabilityUnsupported:
 		refused = true
 		false
-	case _:
+	case DirectDriverDisabled, WriteApprovalRequired:
 		false
 	}
 	refused
