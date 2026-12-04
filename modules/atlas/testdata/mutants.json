@@ -373,8 +373,8 @@
       "name": "atlas-core-cutover-allows-old-act-in-transfer",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/cutover/cutover.ergo",
-      "from": "\t\tcase CutoverTransfer, CutoverCommitted, CutoverDone:\n\t\t\tSplitBrainRejected{Reason: \"old_fenced_in_transfer\"}\n",
-      "to": "\t\tcase CutoverTransfer, CutoverCommitted, CutoverDone:\n\t\t\ts\n",
+      "from": "\t\tcase CutoverTransfer | CutoverCommitted | CutoverDone:\n\t\t\tSplitBrainRejected{Reason: \"old_fenced_in_transfer\"}\n",
+      "to": "\t\tcase CutoverTransfer | CutoverCommitted | CutoverDone:\n\t\t\ts\n",
       "rule": "Cutover must fence Old from mutating state in transfer and after commit.",
       "anchor": {
         "tests": [
@@ -2877,8 +2877,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/runs.ergo",
       "decl": "FinishRunRemovals",
-      "from": "\t\tcase memory.RunRemoving:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept, RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRetained, memory.RunRemoved:",
-      "to": "\t\tcase memory.RunRetained:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept, RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRemoving, memory.RunRemoved:",
+      "from": "\t\tcase memory.RunRemoving:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept | RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRetained | memory.RunRemoved:",
+      "to": "\t\tcase memory.RunRetained:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept | RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRemoving | memory.RunRemoved:",
       "rule": "A boot finishes exactly the runs whose removal was started and not recorded done; a retained run keeps its spills.",
       "killers": [
         "modules/atlas/providers/direct:law:ARunsSpillsGoOnceAcrossARestart"
@@ -3636,8 +3636,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
       "decl": "BootReconcile",
-      "from": "\t\tcase turn.RequestQuestion:\n\t\t\treconciledReqs = reconciledReqs.Append(req)\n\t\t\tcontinue\n\t\tcase turn.RequestApproval, turn.RequestAuth:",
-      "to": "\t\tcase turn.RequestQuestion, turn.RequestApproval, turn.RequestAuth:",
+      "from": "\t\tcase turn.RequestQuestion:\n\t\t\treconciledReqs = reconciledReqs.Append(req)\n\t\t\tcontinue\n\t\tcase turn.RequestApproval | turn.RequestAuth:",
+      "to": "\t\tcase turn.RequestQuestion | turn.RequestApproval | turn.RequestAuth:",
       "rule": "A boot keeps an open question open, so its answer still lands after a restart or a cutover.",
       "killers": [
         "modules/atlas/reconcile:law:ABootKeepsAQuestionOpen"
