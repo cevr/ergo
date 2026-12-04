@@ -403,13 +403,20 @@ func writeAlpha(w io.Writer, rows []alphaRow) error {
 // alphaJobs adds to jobs, for each ledger of the checkout outside them,
 // the rows that name a test of the targets: their kills count too.
 func alphaJobs(root string, jobs []Job, targetDirs []string, notes io.Writer) ([]Job, error) {
-	names, err := listFiles(root, "-c", "--", "*testdata/mutants.json")
+	names, err := listFiles(root, "-c", "--", "*testdata/mutants.json", "*testdata/mutants/*.json")
 	if err != nil {
 		return nil, err
 	}
+	var canonicalPaths []string
 	for _, name := range names {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if slices.ContainsFunc(jobs, func(j Job) bool { return filepath.Clean(j.Path) == filepath.Clean(path) }) {
+		path := filepath.Clean(canonicalLedgerPath(filepath.Join(root, filepath.FromSlash(name))))
+		if !slices.Contains(canonicalPaths, path) {
+			canonicalPaths = append(canonicalPaths, path)
+		}
+	}
+	slices.Sort(canonicalPaths)
+	for _, path := range canonicalPaths {
+		if slices.ContainsFunc(jobs, func(j Job) bool { return filepath.Clean(canonicalLedgerPath(j.Path)) == path }) {
 			continue
 		}
 		l, err := readLedger(root, path, notes)
@@ -437,7 +444,7 @@ func alphaJobs(root string, jobs []Job, targetDirs []string, notes io.Writer) ([
 func targetDirsOf(root string, jobs []Job) []string {
 	var out []string
 	for _, j := range jobs {
-		rel, err := filepath.Rel(root, filepath.Dir(filepath.Dir(j.Path)))
+		rel, err := filepath.Rel(root, ledgerPkgDir(j.Path))
 		if err == nil && !slices.Contains(out, filepath.ToSlash(rel)) {
 			out = append(out, filepath.ToSlash(rel))
 		}

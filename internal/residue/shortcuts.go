@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -254,22 +255,39 @@ func ShortcutsAreRegistered(t TB) {
 // ledger, by name.
 func lowerLedger(t TB, repo string) map[string][]string {
 	t.Helper()
-	data, err := readFile(filepath.Join(repo, "internal", "stage0", "lower", "testdata", "mutants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ledger struct {
-		Mutants []struct {
-			Name    string   `json:"name"`
-			Killers []string `json:"killers"`
-		} `json:"mutants"`
-	}
-	if err := json.Unmarshal(data, &ledger); err != nil {
-		t.Fatal(err)
+	testdataDir := filepath.Join(repo, "internal", "stage0", "lower", "testdata")
+	var paths []string
+	_ = walkTree(testdataDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if isLedgerFile(path) {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	sortLedgerGroupFiles(paths)
+	if len(paths) == 0 {
+		t.Fatalf("no mutant ledger under %s", testdataDir)
 	}
 	out := map[string][]string{}
-	for _, m := range ledger.Mutants {
-		out[m.Name] = m.Killers
+	for _, path := range paths {
+		data, err := readFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ledger struct {
+			Mutants []struct {
+				Name    string   `json:"name"`
+				Killers []string `json:"killers"`
+			} `json:"mutants"`
+		}
+		if err := json.Unmarshal(data, &ledger); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, m := range ledger.Mutants {
+			out[m.Name] = m.Killers
+		}
 	}
 	return out
 }

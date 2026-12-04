@@ -34,7 +34,7 @@ func migrateKillerIDs(root string, write bool, stdout, stderr io.Writer) int {
 			}
 			return nil
 		}
-		if d.Name() != "mutants.json" || filepath.Base(filepath.Dir(path)) != "testdata" {
+		if !isAnyLedgerFile(path) {
 			return nil
 		}
 		data, err := os.ReadFile(path)

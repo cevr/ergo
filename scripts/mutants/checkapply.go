@@ -19,18 +19,18 @@ import (
 // in its file (git log -S), which is the commit that rewrote the code and
 // owes the row. It exits 1 when a row does not apply.
 func checkApply(root string, ledgers []string, sel func(string) bool, stdout, stderr io.Writer) int {
-	bad := 0
+	checked, bad := 0, 0
 	for _, path := range ledgers {
 		l, err := readLedger(root, path, stderr)
 		if err != nil {
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
-		rel, _ := filepath.Rel(root, path)
 		for _, m := range l.Mutants {
 			if !sel(m.Name) {
 				continue
 			}
+			checked++
 			src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(m.File)))
 			if err == nil {
 				_, err = anchor.Locate(m.File, src, m.Decl, m.From)
@@ -39,10 +39,15 @@ func checkApply(root string, ledgers []string, sel func(string) bool, stdout, st
 				continue
 			}
 			bad++
+			originPath := m.source
+			if originPath == "" {
+				originPath = path
+			}
+			rel, _ := filepath.Rel(root, originPath)
 			fmt.Fprintf(stdout, "%s\t%s\towner %s\t%v\tlast changed by %s\n", rel, m.Name, m.Origin, err, lastChange(root, m.File, m.From))
 		}
 	}
-	fmt.Fprintf(stdout, "check-apply: %d rows do not apply\n", bad)
+	fmt.Fprintf(stdout, "check-apply: %d rows checked, %d rows do not apply\n", checked, bad)
 	if bad > 0 {
 		return 1
 	}

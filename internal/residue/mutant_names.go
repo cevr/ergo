@@ -45,7 +45,7 @@ func TestCommentsNameLedgerRows(t TB) {
 			return nil
 		}
 		switch {
-		case d.Name() == "mutants.json" && filepath.Base(filepath.Dir(path)) == "testdata":
+		case isLedgerFile(path):
 			data, err := readFile(path)
 			if err != nil {
 				return err

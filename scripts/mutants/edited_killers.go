@@ -280,8 +280,8 @@ func discoverLedgers(root string, scopeArgs []string) ([]string, error) {
 				}
 				return nil
 			}
-			if d.Name() == "mutants.json" && filepath.Base(filepath.Dir(p)) == "testdata" {
-				add(p)
+			if isAnyLedgerFile(p) {
+				add(canonicalLedgerPath(p))
 				found++
 			}
 			return nil

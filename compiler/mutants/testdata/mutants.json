@@ -189,6 +189,26 @@
       "to": "\tif false {\n\t\tt.Key(\"hangs\")\n",
       "rule": "A row's hangs (scripts/mutants Mutant.Hangs) survives a round trip of the ledger.",
       "killers": ["compiler/mutants:law:LedgerRoundTripPreservesRows"]
+    },
+    {
+      "name": "selfhost-mutants-merge-first-file-only",
+      "origin": "wf10 MUTANT-FILES r1",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "MergeLedgers",
+      "from": "\tfor part in sorted {\n\t\tif about == \"\" && part.Data.About != \"\" {",
+      "to": "\tfor part in sorted {\n\t\tif rows.Len() > 0 {\n\t\t\tbreak\n\t\t}\n\t\tif about == \"\" && part.Data.About != \"\" {",
+      "rule": "MergeLedgers unions every ledger file in filename order, not only the first file.",
+      "killers": ["compiler/mutants:law:SplitLedgerPartitionMatchesSinglePlan"]
+    },
+    {
+      "name": "selfhost-mutants-merge-dup-across-files",
+      "origin": "wf10 MUTANT-FILES r1",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "MergeLedgers",
+      "from": "\t\t\t\treturn DuplicateRowAcrossFiles{Name: r.Name, FirstFile: prevFile, SecondFile: part.Path}",
+      "to": "\t\t\t\trows = rows.Append(r)",
+      "rule": "MergeLedgers refuses a duplicate mutant row ID across files, naming both files.",
+      "killers": ["compiler/mutants:law:SplitLedgerRefusesDuplicateIDAcrossFiles"]
     }
   ]
 }

@@ -205,7 +205,7 @@ func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool,
 		if err != nil {
 			return nil, nil, err
 		}
-		ledgerDir := filepath.Dir(filepath.Dir(absLedger))
+		ledgerDir := ledgerPkgDir(absLedger)
 
 		args := []string{"test", "--mutants", "--json", "--run", pattern}
 		if fresh {

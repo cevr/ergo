@@ -38,7 +38,7 @@ func migrateDecls(root string, sel *regexp.Regexp, write bool, stdout, stderr io
 			}
 			return nil
 		}
-		if d.Name() != "mutants.json" || filepath.Base(filepath.Dir(p)) != "testdata" {
+		if !isAnyLedgerFile(p) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)

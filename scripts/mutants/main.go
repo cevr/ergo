@@ -96,6 +96,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&jsonOut, "json", "", "write one JSON result per mutant to `FILE`")
 	var checkApplyFlag bool
 	flags.BoolVar(&checkApplyFlag, "check-apply", false, "judge nothing: print each selected row whose edit does not apply (ledger, row, owner, why, the commit that last changed its from in its file) and exit 1 if any")
+	var splitFlag bool
+	var splitGroups string
+	var splitRemoveBase bool
+	flags.BoolVar(&splitFlag, "split", false, "split each target package ledger into testdata/mutants/<group>.json files (by -groups or source file basename)")
+	flags.StringVar(&splitGroups, "groups", "", "with -split, colon-separated group=file1,file2,... mapping (file basename or repo-relative path)")
+	flags.BoolVar(&splitRemoveBase, "remove-base", false, "with -split, remove testdata/mutants.json instead of leaving an empty mutants list")
 	var checkEditedKillers bool
 	var baseRev string
 	var dryRun bool
@@ -141,6 +147,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if dryRun {
 		fmt.Fprintln(stderr, "mutants: -dry-run requires -check-edited-killers")
 		return 2
+	}
+	if splitFlag {
+		if flags.NArg() == 0 {
+			flags.Usage()
+			return 2
+		}
+		for _, arg := range flags.Args() {
+			if err := splitLedger(cfg.Root, ledgerPath(cfg.Root, arg), splitGroups, splitRemoveBase, stdout, stderr); err != nil {
+				fmt.Fprintf(stderr, "mutants: -split: %v\n", err)
+				return 2
+			}
+		}
+		return 0
 	}
 	if checkApplyFlag {
 		sel, err := regexp.Compile(selectRE)
@@ -392,7 +411,7 @@ type scope struct {
 // (M1: 21 minutes for runtime/v1's client mutants).
 func scopeOf(root, path string) scope {
 	absRoot, err1 := filepath.Abs(root)
-	dir, err2 := filepath.Abs(filepath.Dir(filepath.Dir(path)))
+	dir, err2 := filepath.Abs(ledgerPkgDir(path))
 	rel, err := filepath.Rel(absRoot, dir)
 	err = errors.Join(err1, err2, err)
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
@@ -497,7 +516,7 @@ func suitesFor(root string, jobs []Job) ([]string, []Tool, []Suite, error) {
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		rel, err := filepath.Rel(absRoot, filepath.Dir(filepath.Dir(abs)))
+		rel, err := filepath.Rel(absRoot, ledgerPkgDir(abs))
 		if err != nil || strings.HasPrefix(rel, "..") {
 			return nil, nil, nil, fmt.Errorf("ledger %s is outside the checkout %s", j.Path, root)
 		}

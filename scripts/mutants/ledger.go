@@ -7,16 +7,17 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
-// Ledger is a package's mutant ledger, testdata/mutants.json: the mutants
-// that the package's tests, the laws and the examples must kill. A test
-// may be deleted only when every mutant of the ledger is still killed
-// without it (docs/tooling.md, "Mutant ledger").
+// Ledger is a package's mutant ledger, testdata/mutants.json and/or
+// testdata/mutants/*.json: the mutants that the package's tests, the laws
+// and the examples must kill. A test may be deleted only when every mutant
+// of the ledger is still killed without it (docs/tooling.md, "Mutant ledger").
 type Ledger struct {
 	// About says what the file is, for a reader who opens it cold.
 	About string `json:"about"`
@@ -34,6 +35,15 @@ type Ledger struct {
 	// the rows that name it, in phase A, never in the coverage pass.
 	Commands map[string][]string `json:"commands,omitempty"`
 	Mutants  []*Mutant           `json:"mutants"`
+
+	// parts holds the underlying files when readLedger loaded a split
+	// ledger, so writeLedger preserves the file partition.
+	parts []*ledgerPart
+}
+
+type ledgerPart struct {
+	path   string
+	ledger *Ledger
 }
 
 // Mutant is one edit of the package's source that some test must notice.
@@ -83,6 +93,9 @@ type Mutant struct {
 	// (MUT-REGEN: H3f-consts-dropped survived, its killers reading the
 	// unmutated output).
 	Regenerate *Regenerate `json:"regenerate,omitempty"`
+
+	// source is the file path this row was loaded from (unexported, not serialized).
+	source string
 }
 
 // Regenerate is a command run in Dir (relative to the module root, the
@@ -102,65 +115,189 @@ type Anchor struct {
 	Tests []string `json:"tests,omitempty"`
 }
 
-func readLedger(root, path string, notes io.Writer) (*Ledger, error) {
-	data, err := os.ReadFile(path)
+// isPackageLedgerPath reports whether path is PKG/testdata/mutants.json.
+func isPackageLedgerPath(path string) bool {
+	return filepath.Base(path) == "mutants.json" && filepath.Base(filepath.Dir(path)) == "testdata"
+}
+
+// isSplitLedgerFile reports whether path is PKG/testdata/mutants/<name>.json.
+func isSplitLedgerFile(path string) bool {
+	return strings.HasSuffix(filepath.Base(path), ".json") &&
+		filepath.Base(filepath.Dir(path)) == "mutants" &&
+		filepath.Base(filepath.Dir(filepath.Dir(path))) == "testdata"
+}
+
+// isAnyLedgerFile reports whether path is a package ledger file
+// (testdata/mutants.json or testdata/mutants/*.json).
+func isAnyLedgerFile(path string) bool {
+	return isPackageLedgerPath(path) || isSplitLedgerFile(path)
+}
+
+// canonicalLedgerPath returns PKG/testdata/mutants.json for a split file
+// under PKG/testdata/mutants/*.json, and path unchanged otherwise.
+func canonicalLedgerPath(path string) string {
+	if isSplitLedgerFile(path) {
+		return filepath.Join(filepath.Dir(filepath.Dir(path)), "mutants.json")
+	}
+	return path
+}
+
+// ledgerPkgDir returns the package directory owning a ledger file path.
+func ledgerPkgDir(path string) string {
+	return filepath.Dir(filepath.Dir(canonicalLedgerPath(path)))
+}
+
+// splitDirFiles returns the sorted *.json files in testdata/mutants/
+// beside path (PKG/testdata/mutants.json), or nil when the directory does
+// not exist.
+func splitDirFiles(path string) ([]string, error) {
+	dir := filepath.Join(filepath.Dir(path), "mutants")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		out = append(out, filepath.Join(dir, name))
+	}
+	return out, nil
+}
+
+// ledgerSourceFiles returns the ordered JSON files that make up the ledger
+// at path: for PKG/testdata/mutants.json, path itself (if present) followed
+// by PKG/testdata/mutants/*.json in filename order; for any other explicit
+// .json path, just that file.
+func ledgerSourceFiles(path string) ([]string, error) {
+	if !isPackageLedgerPath(path) {
+		return []string{path}, nil
+	}
+	var files []string
+	info, err := os.Stat(path)
+	if err == nil && !info.IsDir() {
+		files = append(files, path)
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	splitFiles, err := splitDirFiles(path)
 	if err != nil {
 		return nil, err
 	}
-	var l Ledger
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&l); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	files = append(files, splitFiles...)
+	if len(files) == 0 {
+		return nil, &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
 	}
-	for _, kv := range l.Env {
-		if name, _, ok := strings.Cut(kv, "="); !ok || name == "" {
-			return nil, fmt.Errorf("%s: env entry %q is not NAME=VALUE", path, kv)
-		}
-	}
-	for name, words := range l.Commands {
-		if name == "" || strings.ContainsAny(name, ": ") || len(words) == 0 {
-			return nil, fmt.Errorf("%s: command %q needs a name without a colon or a space, and words", path, name)
-		}
+	return files, nil
+}
+
+func readLedger(root, path string, notes io.Writer) (*Ledger, error) {
+	files, err := ledgerSourceFiles(path)
+	if err != nil {
+		return nil, err
 	}
 	names := suitename.At(root)
-	legacy := map[string]string{}
-	seen := map[string]bool{}
-	for i, m := range l.Mutants {
-		switch {
-		case m.Name == "":
-			return nil, fmt.Errorf("%s: mutant %d has no name", path, i)
-		case seen[m.Name]:
-			return nil, fmt.Errorf("%s: two mutants are named %q", path, m.Name)
-		case m.File == "" || m.From == "":
-			return nil, fmt.Errorf("%s: mutant %q needs a file and a from", path, m.Name)
-		case m.From == m.To:
-			return nil, fmt.Errorf("%s: mutant %q changes nothing", path, m.Name)
+	combined := &Ledger{}
+	seen := map[string]string{}
+	envByKey := map[string]struct{ val, src string }{}
+	cmdSrc := map[string]string{}
+
+	for _, src := range files {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return nil, err
 		}
-		for _, ids := range [][]string{m.Killers, anchorTests(m)} {
-			for i, id := range ids {
-				canonical, err := names.Resolve(id)
-				if err != nil {
-					return nil, fmt.Errorf("%s: mutant %q: %w", path, m.Name, err)
+		var l Ledger
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&l); err != nil {
+			return nil, fmt.Errorf("%s: %w", src, err)
+		}
+		if combined.About == "" && l.About != "" {
+			combined.About = l.About
+		}
+		for _, kv := range l.Env {
+			name, val, ok := strings.Cut(kv, "=")
+			if !ok || name == "" {
+				return nil, fmt.Errorf("%s: env entry %q is not NAME=VALUE", src, kv)
+			}
+			if prev, exists := envByKey[name]; exists {
+				if prev.val != val {
+					return nil, fmt.Errorf("%s and %s: conflicting env %q", prev.src, src, name)
 				}
-				if canonical != id {
-					old, _ := splitID(id)
-					dir, _ := splitID(canonical)
-					legacy[old] = dir
-					ids[i] = canonical
+				continue
+			}
+			envByKey[name] = struct{ val, src string }{val, src}
+			combined.Env = append(combined.Env, kv)
+		}
+		for name, words := range l.Commands {
+			if name == "" || strings.ContainsAny(name, ": ") || len(words) == 0 {
+				return nil, fmt.Errorf("%s: command %q needs a name without a colon or a space, and words", src, name)
+			}
+			if combined.Commands == nil {
+				combined.Commands = map[string][]string{}
+			}
+			if prevWords, exists := combined.Commands[name]; exists {
+				if !slices.Equal(prevWords, words) {
+					return nil, fmt.Errorf("%s and %s: conflicting command %q", cmdSrc[name], src, name)
+				}
+				continue
+			}
+			combined.Commands[name] = words
+			cmdSrc[name] = src
+		}
+		legacy := map[string]string{}
+		for i, m := range l.Mutants {
+			switch {
+			case m.Name == "":
+				return nil, fmt.Errorf("%s: mutant %d has no name", src, i)
+			case m.File == "" || m.From == "":
+				return nil, fmt.Errorf("%s: mutant %q needs a file and a from", src, m.Name)
+			case m.From == m.To:
+				return nil, fmt.Errorf("%s: mutant %q changes nothing", src, m.Name)
+			}
+			if prev, dup := seen[m.Name]; dup {
+				if prev == src {
+					return nil, fmt.Errorf("%s: two mutants are named %q", src, m.Name)
+				}
+				return nil, fmt.Errorf("%s and %s: duplicate mutant %q", prev, src, m.Name)
+			}
+			for _, ids := range [][]string{m.Killers, anchorTests(m)} {
+				for i, id := range ids {
+					canonical, err := names.Resolve(id)
+					if err != nil {
+						return nil, fmt.Errorf("%s: mutant %q: %w", src, m.Name, err)
+					}
+					if canonical != id {
+						old, _ := splitID(id)
+						dir, _ := splitID(canonical)
+						legacy[old] = dir
+						ids[i] = canonical
+					}
 				}
 			}
+			seen[m.Name] = src
+			m.source = src
+			combined.Mutants = append(combined.Mutants, m)
 		}
-		seen[m.Name] = true
-	}
-	if notes != nil && len(legacy) > 0 {
-		changes := make([]string, 0, len(legacy))
-		for _, old := range slices.Sorted(maps.Keys(legacy)) {
-			changes = append(changes, old+" → "+legacy[old])
+		if notes != nil && len(legacy) > 0 {
+			changes := make([]string, 0, len(legacy))
+			for _, old := range slices.Sorted(maps.Keys(legacy)) {
+				changes = append(changes, old+" → "+legacy[old])
+			}
+			fmt.Fprintf(notes, "mutants: %s: legacy suite names (%s); run -canonical-killers -write\n", src, strings.Join(changes, ", "))
 		}
-		fmt.Fprintf(notes, "mutants: %s: legacy suite names (%s); run -canonical-killers -write\n", path, strings.Join(changes, ", "))
+		combined.parts = append(combined.parts, &ledgerPart{path: src, ledger: &l})
 	}
-	return &l, nil
+	return combined, nil
 }
 
 func anchorTests(m *Mutant) []string {
@@ -170,7 +307,7 @@ func anchorTests(m *Mutant) []string {
 	return m.Anchor.Tests
 }
 
-func writeLedger(path string, l *Ledger) error {
+func writeSingleLedger(path string, l *Ledger) error {
 	var b bytes.Buffer
 	encoder := json.NewEncoder(&b)
 	encoder.SetEscapeHTML(false)
@@ -179,4 +316,16 @@ func writeLedger(path string, l *Ledger) error {
 		return err
 	}
 	return os.WriteFile(path, b.Bytes(), 0o644)
+}
+
+func writeLedger(path string, l *Ledger) error {
+	if len(l.parts) > 0 {
+		for _, part := range l.parts {
+			if err := writeSingleLedger(part.path, part.ledger); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return writeSingleLedger(path, l)
 }

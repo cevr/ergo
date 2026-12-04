@@ -11,6 +11,7 @@ import fstest
 import io
 import json
 import option
+import slices
 import strconv
 import strings
 
@@ -286,34 +287,7 @@ func prepareMutantInputs(
 			})
 		}
 
-		let ledgerPath = filepath.Join([]string{pkgDir, "testdata", "mutants.json"})
-		let mut hasLedger = false
-		let mut ledger = emptyLedger
-		if mutantRegularFile(ledgerPath) {
-			let lTxt = fs.Files.ReadFile(ledgerPath) catch {
-			case fs.NotFound:
-				""
-			case fs.Denied:
-				return mutantsFail{Code: 2, Message: ledgerPath + ": permission denied"}
-			case fs.Failed as ff:
-				return mutantsFail{Code: 2, Message: ledgerPath + ": " + ff.Reason}
-			}
-			if lTxt != "" {
-				ledger = mutants.ParseLedger(lTxt) catch {
-				case mutants.MalformedJSON as mj:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
-				case mutants.UnknownField as uf:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
-				case mutants.WrongFieldType as wt:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
-				case mutants.DuplicateRow as dr:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
-				case mutants.InvalidField as iv:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
-				}
-				hasLedger = true
-			}
-		}
+		let (hasLedger, ledger) = try loadPackageLedger(pkgDir, emptyLedger)
 
 		let derived = if includeDerived && srcFiles.Len() > 0 {
 			mutants.DeriveFiles(srcFiles, mutants.EmptyCheckInputs())
@@ -677,6 +651,82 @@ func mutantsFileRel(root string, workDir string, fp string) string {
 	toSlashPath(modcheck.DisplayPath(workDir, cleanFP))
 }
 
+func loadPackageLedger(pkgDir string, emptyLedger mutants.LedgerData) (bool, mutants.LedgerData) fails mutantsFail needs fs.Files {
+	let mut paths = []string{}
+	let basePath = filepath.Join([]string{pkgDir, "testdata", "mutants.json"})
+	if mutantRegularFile(basePath) {
+		paths = paths.Append(basePath)
+	}
+	let splitDir = filepath.Join([]string{pkgDir, "testdata", "mutants"})
+	let splitEntries = fs.Files.ReadDir(splitDir) catch {
+	case fs.NotFound:
+		[]string{}
+	case fs.Denied:
+		return mutantsFail{Code: 2, Message: splitDir + ": permission denied"}
+	case fs.Failed as ff:
+		return mutantsFail{Code: 2, Message: splitDir + ": " + ff.Reason}
+	}
+	for name in slices.Sort(splitEntries) {
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		let p = filepath.Join([]string{splitDir, name})
+		if mutantRegularFile(p) {
+			paths = paths.Append(p)
+		}
+	}
+	if paths.Len() == 0 {
+		return (false, emptyLedger)
+	}
+	let mut namedParts = []mutants.NamedLedger{}
+	for p in paths {
+		let txt = fs.Files.ReadFile(p) catch {
+		case fs.NotFound:
+			""
+		case fs.Denied:
+			return mutantsFail{Code: 2, Message: p + ": permission denied"}
+		case fs.Failed as ff:
+			return mutantsFail{Code: 2, Message: p + ": " + ff.Reason}
+		}
+		if txt == "" {
+			continue
+		}
+		let parsed = mutants.ParseLedger(txt) catch {
+		case mutants.MalformedJSON as mj:
+			return mutantsFail{Code: 2, Message: p + ": " + mj.Reason}
+		case mutants.UnknownField as uf:
+			return mutantsFail{Code: 2, Message: p + ": unknown field " + uf.Field}
+		case mutants.WrongFieldType as wt:
+			return mutantsFail{Code: 2, Message: p + ": wrong type for " + wt.Path + ": want " + wt.Want}
+		case mutants.DuplicateRow as dr:
+			return mutantsFail{Code: 2, Message: p + ": duplicate row " + dr.Name}
+		case mutants.DuplicateRowAcrossFiles as draf:
+			return mutantsFail{Code: 2, Message: draf.FirstFile + " and " + draf.SecondFile + ": duplicate row " + draf.Name}
+		case mutants.InvalidField as iv:
+			return mutantsFail{Code: 2, Message: p + ": " + iv.Field + ": " + iv.Reason}
+		}
+		namedParts = namedParts.Append(mutants.NamedLedger{Path: p, Data: parsed})
+	}
+	if namedParts.Len() == 0 {
+		return (false, emptyLedger)
+	}
+	let merged = mutants.MergeLedgers(namedParts) catch {
+	case mutants.MalformedJSON as mj:
+		return mutantsFail{Code: 2, Message: basePath + ": " + mj.Reason}
+	case mutants.UnknownField as uf:
+		return mutantsFail{Code: 2, Message: basePath + ": unknown field " + uf.Field}
+	case mutants.WrongFieldType as wt:
+		return mutantsFail{Code: 2, Message: basePath + ": wrong type for " + wt.Path + ": want " + wt.Want}
+	case mutants.DuplicateRow as dr:
+		return mutantsFail{Code: 2, Message: basePath + ": duplicate row " + dr.Name}
+	case mutants.DuplicateRowAcrossFiles as draf:
+		return mutantsFail{Code: 2, Message: draf.FirstFile + " and " + draf.SecondFile + ": duplicate row " + draf.Name}
+	case mutants.InvalidField as iv:
+		return mutantsFail{Code: 2, Message: basePath + ": " + iv.Field + ": " + iv.Reason}
+	}
+	(true, merged)
+}
+
 func mutantRegularFile(path string) bool needs fs.Files {
 	let info = fs.Files.Stat(path) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -859,4 +909,60 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	}
 	assert codeDerived == 0
 	assert strings.Contains(recDerived.Text(), `"origin":"derived"`)
+}
+
+test MutantsCmdReadsSplitLedgerDirAndRejectsDup {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg/testdata/mutants") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/calc.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n\nfunc Negative(n int) bool {\n\tn < 0\n}\n\ntest CheckSign {\n\tassert Positive(1)\n\tassert Negative(-1)\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/testdata/mutants/a.json", `{"about":"a","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"r1","killers":["pkg:CheckSign"]}]}`) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/testdata/mutants/b.json", `{"about":"b","mutants":[{"name":"flip-lt","file":"pkg/calc.ergo","decl":"Negative","from":"n < 0","to":"n <= 0","rule":"r2","killers":["pkg:CheckSign"]}]}`) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+	} {
+		RunMutants([]string{"--list", "--json", "./pkg"}, "/ws", []string{})
+	}
+	assert code == 0
+	assert strings.Contains(rec.Text(), `"totalMutants":2`)
+	assert strings.Contains(rec.Text(), `"id":"flip-gt"`)
+	assert strings.Contains(rec.Text(), `"id":"flip-lt"`)
+
+	mem.WriteFile("/ws/pkg/testdata/mutants/b.json", `{"about":"b","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Negative","from":"n < 0","to":"n <= 0","rule":"r2","killers":["pkg:CheckSign"]}]}`) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let recDup = io.NewRecorder()
+	let codeDup = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recDup,
+		io.Stderr: recDup,
+	} {
+		RunMutants([]string{"--list", "--json", "./pkg"}, "/ws", []string{})
+	}
+	assert codeDup == 2
+	assert strings.Contains(recDup.Text(), "a.json")
+	assert strings.Contains(recDup.Text(), "b.json")
+	assert strings.Contains(recDup.Text(), "flip-gt")
 }

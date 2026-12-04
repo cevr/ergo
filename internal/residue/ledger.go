@@ -22,9 +22,51 @@ import (
 // runner does not know is an error there, so it is one here.
 // ledgerNamed is the files the tree's ledgers name in their rows' file
 // fields, as paths from root: LedgerEditsApplyOnce reads them.
+// isPackageLedgerFile reports whether path is PKG/testdata/mutants.json.
+func isPackageLedgerFile(path string) bool {
+	return filepath.Base(path) == "mutants.json" && filepath.Base(filepath.Dir(path)) == "testdata"
+}
+
+// isSplitLedgerFile reports whether path is PKG/testdata/mutants/<name>.json.
+func isSplitLedgerFile(path string) bool {
+	return strings.HasSuffix(filepath.Base(path), ".json") &&
+		filepath.Base(filepath.Dir(path)) == "mutants" &&
+		filepath.Base(filepath.Dir(filepath.Dir(path))) == "testdata"
+}
+
+// isLedgerFile reports whether path is a package mutant ledger file
+// (testdata/mutants.json or testdata/mutants/*.json).
+func isLedgerFile(path string) bool {
+	return isPackageLedgerFile(path) || isSplitLedgerFile(path)
+}
+
+// ledgerPackageDir returns the package directory owning a ledger file path.
+func ledgerPackageDir(path string) string {
+	if isSplitLedgerFile(path) {
+		return filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	}
+	return filepath.Dir(filepath.Dir(path))
+}
+
+// sortLedgerGroupFiles orders a package's ledger files with testdata/mutants.json
+// first (if present) followed by testdata/mutants/*.json in filename order.
+func sortLedgerGroupFiles(paths []string) {
+	slices.SortFunc(paths, func(a, b string) int {
+		aBase := isPackageLedgerFile(a)
+		bBase := isPackageLedgerFile(b)
+		if aBase != bBase {
+			if aBase {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(filepath.Base(a), filepath.Base(b))
+	})
+}
+
 func ledgerNamed(root string) []string {
 	var out []string
-	for _, p := range inputsOf([]string{"*testdata/mutants.json"}) {
+	for _, p := range inputsOf([]string{"*testdata/mutants.json", "*testdata/mutants/*.json"}) {
 		data, err := readFile(filepath.Join(root, p))
 		if err != nil {
 			continue
@@ -104,14 +146,14 @@ func LedgerEditsApplyOnce(t TB) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		t.Fatalf("no module root at %s: %v", root, err)
 	}
-	ledgers := 0
 	var faults []ledgerFault
 	fault := func(path, name, class, file, msg string) {
-		rel, _ := filepath.Rel(root, filepath.Dir(filepath.Dir(path)))
+		rel, _ := filepath.Rel(root, ledgerPackageDir(path))
 		faults = append(faults, ledgerFault{key: filepath.ToSlash(rel) + "\t" + name + "\t" + class, file: file, msg: msg})
 	}
 	testFiles := map[string][]testFile{}
 	names := suitename.At(root)
+	byPkg := map[string][]string{}
 	err = walkTree(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -122,26 +164,96 @@ func LedgerEditsApplyOnce(t TB) {
 			}
 			return nil
 		}
-		if d.Name() != "mutants.json" || filepath.Base(filepath.Dir(path)) != "testdata" {
+		if !isLedgerFile(path) {
 			return nil
 		}
-		ledgers++
+		pkgDir := ledgerPackageDir(path)
+		byPkg[pkgDir] = append(byPkg[pkgDir], path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byPkg) == 0 {
+		t.Fatal("no testdata/mutants.json or testdata/mutants/*.json below the module root")
+	}
+	pkgDirs := make([]string, 0, len(byPkg))
+	for pkgDir := range byPkg {
+		pkgDirs = append(pkgDirs, pkgDir)
+	}
+	slices.Sort(pkgDirs)
+	for _, pkgDir := range pkgDirs {
+		paths := byPkg[pkgDir]
+		sortLedgerGroupFiles(paths)
+		checkLedgerPackage(t, root, paths, names, testFiles, fault)
+	}
+	holdLedgerDrift(t, root, faults)
+}
+
+type parsedLedgerPart struct {
+	path   string
+	rel    string
+	ledger ledgerFile
+}
+
+// checkLedgerPackage validates all files of one package's mutant ledger
+// (testdata/mutants.json and testdata/mutants/*.json): strict schema,
+// package-wide unique mutant names (naming both files on cross-file
+// duplicates), merged commands for killer resolution, and single-match
+// anchor edits.
+func checkLedgerPackage(
+	t TB,
+	root string,
+	paths []string,
+	names *suitename.Resolver,
+	testFiles map[string][]testFile,
+	fault func(path, name, class, file, msg string),
+) {
+	var parts []parsedLedgerPart
+	var pkgRels []string
+	mergedCmds := map[string][]string{}
+	cmdSrc := map[string]string{}
+	for _, path := range paths {
 		data, err := readFile(path)
 		if err != nil {
-			return err
+			t.Errorf("%s: %v", path, err)
+			continue
 		}
 		var ledger ledgerFile
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&ledger); err != nil {
 			t.Errorf("%s: %v", path, err)
-			return nil
+			continue
+		}
+		for cmdName, words := range ledger.Commands {
+			if prev, exists := mergedCmds[cmdName]; exists {
+				if !slices.Equal(prev, words) {
+					t.Errorf("%s and %s: conflicting command %q", cmdSrc[cmdName], path, cmdName)
+				}
+				continue
+			}
+			mergedCmds[cmdName] = words
+			cmdSrc[cmdName] = path
+		}
+		rel, _ := filepath.Rel(root, path)
+		relSlash := filepath.ToSlash(rel)
+		pkgRels = append(pkgRels, relSlash)
+		parts = append(parts, parsedLedgerPart{path: path, rel: relSlash, ledger: ledger})
+	}
+
+	seen := map[string]string{}
+	for _, part := range parts {
+		path := part.path
+		ledger := part.ledger
+		withPkgCmds := ledger
+		if len(mergedCmds) > 0 {
+			withPkgCmds.Commands = mergedCmds
 		}
 		// The rows' killers are judged by the test files, kept by them
 		// and the ledger's bytes; the anchors below by the named files.
-		rel, _ := filepath.Rel(root, path)
-		verdicts := memoGlobs("ledger-killers", []string{filepath.ToSlash(rel)}, killerInputs, func() []killerVerdict {
-			return judgeKillers(root, path, &ledger, names, testFiles)
+		verdicts := memoGlobs("ledger-killers\x00"+part.rel, pkgRels, killerInputs, func() []killerVerdict {
+			return judgeKillers(root, path, &withPkgCmds, names, testFiles)
 		})
 		for _, v := range verdicts {
 			if v.Fault {
@@ -150,19 +262,26 @@ func LedgerEditsApplyOnce(t TB) {
 				t.Error(v.Msg)
 			}
 		}
-		seen := map[string]bool{}
 		for i, m := range ledger.Mutants {
 			switch {
 			case m.Name == "":
 				t.Errorf("%s: mutant %d has no name", path, i)
-			case seen[m.Name]:
-				t.Errorf("%s: two mutants are named %q", path, m.Name)
 			case m.File == "" || m.From == "":
 				t.Errorf("%s: mutant %q needs a file and a from", path, m.Name)
 			case m.From == m.To:
 				t.Errorf("%s: mutant %q changes nothing", path, m.Name)
 			}
-			seen[m.Name] = true
+			if m.Name != "" {
+				if prev, dup := seen[m.Name]; dup {
+					if prev == path {
+						t.Errorf("%s: two mutants are named %q", path, m.Name)
+					} else {
+						t.Errorf("%s and %s: duplicate mutant %q", prev, path, m.Name)
+					}
+				} else {
+					seen[m.Name] = path
+				}
+			}
 			if m.File == "" || m.From == "" {
 				continue
 			}
@@ -184,15 +303,7 @@ func LedgerEditsApplyOnce(t TB) {
 				fault(path, m.Name, "from", m.File, fmt.Sprintf("%s: %s: %s, want exactly once", path, m.Name, located[1]))
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	if ledgers == 0 {
-		t.Fatal("no testdata/mutants.json below the module root")
-	}
-	holdLedgerDrift(t, root, faults)
 }
 
 type ledgerFault struct{ key, file, msg string }

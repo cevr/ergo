@@ -61,11 +61,30 @@ type WrongFieldType { Path string, Want string, Got string }
 // DuplicateRow reports two ledger entries sharing the same mutant name.
 type DuplicateRow { Name string }
 
+// DuplicateRowAcrossFiles reports two ledger files sharing the same mutant name.
+type DuplicateRowAcrossFiles {
+	Name       string,
+	FirstFile  string,
+	SecondFile string,
+}
+
+// LedgerPart pairs a ledger file path with its raw JSON text.
+type LedgerPart {
+	Path string,
+	Text string,
+}
+
+// NamedLedger pairs a ledger file path with its parsed LedgerData.
+type NamedLedger {
+	Path string,
+	Data LedgerData,
+}
+
 // InvalidField reports a semantically invalid ledger field value.
 type InvalidField { Field string, Reason string }
 
 // LedgerError enumerates strict ledger parsing and validation failures.
-type LedgerError = MalformedJSON | UnknownField | WrongFieldType | DuplicateRow | InvalidField
+type LedgerError = MalformedJSON | UnknownField | WrongFieldType | DuplicateRow | DuplicateRowAcrossFiles | InvalidField
 
 // ParseLedger parses and strictly validates raw mutants.json text without
 // permitting unknown fields, duplicate row names, no-op edits, malformed env
@@ -759,4 +778,278 @@ test TestParseAndValidateMutantsJSON {
 		emptyLedger()
 	}
 	assert badEnvHit == true
+}
+
+// MergeLedgers unions one package's parsed ledger files (testdata/mutants.json
+// and testdata/mutants/*.json) in file-name order then row order, refusing
+// duplicate row IDs across files while naming both files.
+func MergeLedgers(parts []NamedLedger) LedgerData fails LedgerError {
+	let sorted = slices.SortFunc(parts, func(a NamedLedger, b NamedLedger) int {
+		let aBase = isBaseMutantsFile(a.Path)
+		let bBase = isBaseMutantsFile(b.Path)
+		if aBase != bBase {
+			return if aBase { -1 } else { 1 }
+		}
+		let bn = compareStrings(ledgerBaseName(a.Path), ledgerBaseName(b.Path))
+		if bn != 0 {
+			return bn
+		}
+		compareStrings(a.Path, b.Path)
+	})
+	let mut about = ""
+	let mut env = []string{}
+	let mut envVal = Map[string, string]{}
+	let mut envSrc = Map[string, string]{}
+	let mut cmds = []NamedCommand{}
+	let mut cmdIdx = Map[string, int]{}
+	let mut cmdSrc = Map[string, string]{}
+	let mut rows = []MutantRow{}
+	let mut seenRowFile = Map[string, string]{}
+	for part in sorted {
+		if about == "" && part.Data.About != "" {
+			about = part.Data.About
+		}
+		for entry in part.Data.Env {
+			let eq = strings.IndexByte(entry, '=')
+			if eq <= 0 {
+				return InvalidField{Field: "env", Reason: "entry \(entry) must be NAME=VALUE"}
+			}
+			let key = entry[0:eq]
+			let val = entry[eq+1 : entry.Len()]
+			match envVal.Get(key) {
+			case option.Some{Value: prev}:
+				if prev != val {
+					let prevFile = match envSrc.Get(key) {
+					case option.Some{Value: pf}:
+						pf
+					case option.None:
+						""
+					}
+					return InvalidField{Field: "env", Reason: "\(prevFile) and \(part.Path): conflicting env \(key)"}
+				}
+			case option.None:
+				envVal = envVal.Put(key, val)
+				envSrc = envSrc.Put(key, part.Path)
+				env = env.Append(entry)
+			}
+		}
+		for c in part.Data.Commands {
+			match cmdIdx.Get(c.Name) {
+			case option.Some{Value: idx}:
+				if !sameStringSlice(cmds[idx].Words, c.Words) {
+					let prevFile = match cmdSrc.Get(c.Name) {
+					case option.Some{Value: pf}:
+						pf
+					case option.None:
+						""
+					}
+					return InvalidField{Field: "commands", Reason: "\(prevFile) and \(part.Path): conflicting command \(c.Name)"}
+				}
+			case option.None:
+				cmdIdx = cmdIdx.Put(c.Name, cmds.Len())
+				cmdSrc = cmdSrc.Put(c.Name, part.Path)
+				cmds = cmds.Append(c)
+			}
+		}
+		for r in part.Data.Rows {
+			match seenRowFile.Get(r.Name) {
+			case option.Some{Value: prevFile}:
+				if prevFile == part.Path {
+					return DuplicateRow{Name: r.Name}
+				}
+				return DuplicateRowAcrossFiles{Name: r.Name, FirstFile: prevFile, SecondFile: part.Path}
+			case option.None:
+				seenRowFile = seenRowFile.Put(r.Name, part.Path)
+				rows = rows.Append(r)
+			}
+		}
+	}
+	LedgerData{About: about, Env: env, Commands: cmds, Rows: rows}
+}
+
+// ParseLedgerParts parses and merges a package's ledger files in file-name
+// order then row order.
+func ParseLedgerParts(parts []LedgerPart) LedgerData fails LedgerError {
+	let mut named = slices.WithCapacity[NamedLedger](parts.Len())
+	for p in parts {
+		let data = try ParseLedger(p.Text)
+		named = named.Append(NamedLedger{Path: p.Path, Data: data})
+	}
+	try MergeLedgers(named)
+}
+
+func isBaseMutantsFile(p string) bool {
+	p == "mutants.json" || p == "testdata/mutants.json" || strings.HasSuffix(p, "/testdata/mutants.json")
+}
+
+func ledgerBaseName(p string) string {
+	let mut slash = -1
+	for i in 0..p.Len() {
+		if p[i] == '/' {
+			slash = i
+		}
+	}
+	if slash < 0 {
+		return p
+	}
+	p[slash+1 : p.Len()]
+}
+
+func compareStrings(a string, b string) int {
+	if a < b {
+		-1
+	} else if a > b {
+		1
+	} else {
+		0
+	}
+}
+
+func sameStringSlice(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// SplitLedgerPartitionMatchesSinglePlan checks that partitioning a ledger's rows
+// across k files under testdata/mutants/*.json yields the same row set and
+// execution plan as a single-file ledger with those rows in file-name-then-row order.
+law SplitLedgerPartitionMatchesSinglePlan(n uint8, k uint8, mask uint32) {
+	let rowCount = 2 + int(n%uint8(5))
+	let fileCount = 2 + int(k%uint8(3))
+	let mut buckets = slices.WithCapacity[[]MutantRow](fileCount)
+	for _ in 0..fileCount {
+		buckets = buckets.Append([]MutantRow{})
+	}
+	for i in 0..rowCount {
+		let name = "m-" + smallDigit(i)
+		let row = MutantRow{
+			Name:       name,
+			Origin:     "law",
+			File:       "pkg/a.ergo",
+			Decl:       "Fn",
+			From:       "from_" + smallDigit(i),
+			To:         "to_" + smallDigit(i),
+			Rule:       "rule",
+			Killers:    []string{"pkg:TestA"},
+			Gap:        "",
+			Hangs:      "",
+			Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
+			Refused:    false,
+			Regenerate: option.None,
+		}
+		let b = if i == 0 {
+			0
+		} else if i == 1 {
+			1
+		} else {
+			int((mask >> uint32((i-2)*2)) % uint32(fileCount))
+		}
+		buckets[b] = buckets[b].Append(row)
+	}
+	let mut wantRows = []MutantRow{}
+	let mut parts = []LedgerPart{}
+	for b in 0..fileCount {
+		let p = "pkg/testdata/mutants/part-" + smallDigit(b) + ".json"
+		let partLedger = LedgerData{About: "pkg", Env: []string{}, Commands: []NamedCommand{}, Rows: buckets[b]}
+		parts = parts.Append(LedgerPart{Path: p, Text: EncodeLedger(partLedger)})
+		for r in buckets[b] {
+			wantRows = wantRows.Append(r)
+		}
+	}
+	let single = LedgerData{About: "pkg", Env: []string{}, Commands: []NamedCommand{}, Rows: wantRows}
+	let merged = ParseLedgerParts(parts) catch {
+	case LedgerError:
+		return false
+	}
+	if merged.Rows.Len() != single.Rows.Len() {
+		return false
+	}
+	for i in 0..single.Rows.Len() {
+		if merged.Rows[i].Name != single.Rows[i].Name {
+			return false
+		}
+	}
+	let obls = []ObligationSpec{ObligationSpec{Pkg: "pkg", Name: "TestA", Kind: OblKindTest, Covered: []CoveredLineRange{}}}
+	let pSingle = BuildExecutionPlan([]PackageInput{PackageInput{Pkg: "pkg", SourceTreeHash: "th", RunnerDigest: "rd", HasLedger: true, Ledger: single, Derived: []DerivedMutant{}}}, obls, false)
+	let pMerged = BuildExecutionPlan([]PackageInput{PackageInput{Pkg: "pkg", SourceTreeHash: "th", RunnerDigest: "rd", HasLedger: true, Ledger: merged, Derived: []DerivedMutant{}}}, obls, false)
+	if pSingle.TotalMutants != pMerged.TotalMutants || pSingle.SkippedGap != pMerged.SkippedGap || pSingle.Groups.Len() != pMerged.Groups.Len() {
+		return false
+	}
+	if pSingle.Groups.Len() == 0 {
+		return true
+	}
+	let sItems = pSingle.Groups[0].Items
+	let mItems = pMerged.Groups[0].Items
+	if sItems.Len() != mItems.Len() {
+		return false
+	}
+	for i in 0..sItems.Len() {
+		if sItems[i].ID != mItems[i].ID || sItems[i].CacheKey != mItems[i].CacheKey {
+			return false
+		}
+	}
+	true
+}
+
+// SplitLedgerRefusesDuplicateIDAcrossFiles checks that a mutant row ID appearing
+// in two files of a package ledger fails with DuplicateRowAcrossFiles naming both files.
+law SplitLedgerRefusesDuplicateIDAcrossFiles(rowName string) {
+	if rowName == "" {
+		return true
+	}
+	let r = MutantRow{
+		Name:       rowName,
+		Origin:     "law",
+		File:       "pkg/a.ergo",
+		Decl:       "Fn",
+		From:       "a",
+		To:         "b",
+		Rule:       "r",
+		Killers:    []string{"pkg:TestA"},
+		Gap:        "",
+		Hangs:      "",
+		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
+		Refused:    false,
+		Regenerate: option.None,
+	}
+	let p1 = "pkg/testdata/mutants/a.json"
+	let p2 = "pkg/testdata/mutants/b.json"
+	let txt = EncodeLedger(LedgerData{About: "pkg", Env: []string{}, Commands: []NamedCommand{}, Rows: []MutantRow{r}})
+	let _ = ParseLedgerParts([]LedgerPart{LedgerPart{Path: p2, Text: txt}, LedgerPart{Path: p1, Text: txt}}) catch {
+	case LedgerError as e:
+		match e {
+		case DuplicateRowAcrossFiles as d:
+			return d.Name == rowName && d.FirstFile == p1 && d.SecondFile == p2
+		case _:
+			return false
+		}
+	}
+	false
+}
+
+func smallDigit(n int) string {
+	if n == 0 {
+		"0"
+	} else if n == 1 {
+		"1"
+	} else if n == 2 {
+		"2"
+	} else if n == 3 {
+		"3"
+	} else if n == 4 {
+		"4"
+	} else if n == 5 {
+		"5"
+	} else if n == 6 {
+		"6"
+	} else {
+		"7"
+	}
 }

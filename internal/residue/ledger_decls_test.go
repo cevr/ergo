@@ -38,7 +38,7 @@ func TestErgoDeclSpansMatchTheParser(t *testing.T) {
 			}
 			return nil
 		}
-		if d.Name() != "mutants.json" || filepath.Base(filepath.Dir(path)) != "testdata" {
+		if !isLedgerFile(path) {
 			return nil
 		}
 		data, err := os.ReadFile(path)
