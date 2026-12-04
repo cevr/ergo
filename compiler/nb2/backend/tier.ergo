@@ -1208,7 +1208,7 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			out = joinKeys(out, lookupKeys(byName, path + "." + declName(pf, cur)))
+			out = joinKeys(out, lookupKeys(byName, path+"."+declName(pf, cur)))
 			continue
 		}
 		if ck == syntax.KSelectorExpr {
@@ -1217,7 +1217,7 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
 					match imps.Get(declName(pf, se.X)) {
 					case option.Some as ip:
-						out = joinKeys(out, lookupKeys(byName, ip.Value + "." + declName(pf, se.Sel)))
+						out = joinKeys(out, lookupKeys(byName, ip.Value+"."+declName(pf, se.Sel)))
 					case option.None:
 					}
 				}

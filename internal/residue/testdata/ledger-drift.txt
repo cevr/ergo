@@ -55,9 +55,6 @@ row	compiler/check/types	foreign-union-not-expanded	from	9b11d68728
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
 row	compiler/check/types	union-member-type-dropped	from	9b11d68728
 row	compiler/check/types	wired-param-ignored	from	9b11d68728
-row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
-row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
-row	compiler/objfmt	objfmt-link-section-copied-twice	killer	-
 row	internal/experimental/irspike	adapted-seq-refused	from	39a63d295c
 row	internal/experimental/irspike	f7b-witness-order-reversed	from	16a1ba9f0f
 row	internal/experimental/irspike	f7cs-tree-shared-binding-unset	from	97fb317d4f
