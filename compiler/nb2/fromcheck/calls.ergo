@@ -349,6 +349,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return try unreachable(pb, fb, n, syntax.Item(tr, ce.Args, 0), want)
 			}
 		}
+		match try namedConv(pb, fb, n, ce) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
 		let name = text(fb, se.Sel)
@@ -379,6 +384,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try seqMethod(pb, fb, n, ce, se, name, rt)
 		}
 		match try goCall(pb, fb, n, ce, se) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
+		match try namedConv(pb, fb, n, ce) {
 		case option.Some as d:
 			return d.Value
 		case option.None:
@@ -443,6 +453,27 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	case _:
 		try valueCall(pb, fb, n, ce)
 	}
+}
+
+// namedConv is the call n when it converts to a named type (Id("w"),
+// flag.ShortName("v"), a refined type's constant): the checker records
+// the target type at the type name as at the call, as the Go checker
+// records a type expression. A named type lowers as the type it is
+// defined over, so the operand is the value; none when n is no
+// conversion. (A refined type converts a constant only: types.md,
+// Refinements 6.)
+func namedConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	if syntax.Len(ce.Args) != 1 || checkedType(fb, ce.Fun) == option.None || checkedType(fb, ce.Fun) != checkedType(fb, n) {
+		return option.None
+	}
+	let to = try typeOf(pb, fb, n)
+	let arg = syntax.Item(parsedOf(fb).Tree, ce.Args, 0)
+	let at = optType(pb, fb, arg)
+	let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
+	if fb.locals[x] != to {
+		return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
+	}
+	option.Some{x}
 }
 
 // funcField is whether the record type t has a field name of a function

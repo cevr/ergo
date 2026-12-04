@@ -234,3 +234,4 @@ mut_param_fn=compiler/nb2/testdata/refusals_s/mut_param_fn.ergo
 mutparamarg=compiler/nb2/testdata/mutparamarg.ergo
 mutparamnamed=compiler/nb2/testdata/mutparamnamed.ergo
 seq_mut_capture=compiler/nb2/testdata/refusals_s/seq_mut_capture.ergo
+refined_conv=compiler/nb2/testdata/refusals_s/refined_conv.ergo
