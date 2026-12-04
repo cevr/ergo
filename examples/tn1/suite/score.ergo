@@ -63,6 +63,48 @@ func ParseExpected(text string) []Labelled fails BadLabel {
 	out
 }
 
+func modPos(n int, m int) int { ((n % m) + m) % m }
+
+// ParseExpectedReadsRowsAndRejectsBadLine: ParseExpected keeps every 3-field
+// row in order, strips the .ergo suffix, skips shorter lines, and reports the
+// 1-based line number of a malformed line number.
+law ParseExpectedReadsRowsAndRejectsBadLine(lines []int, withSuffix bool) {
+	let count = if lines.Len() > 12 { 12 } else { lines.Len() }
+	let mut b = strings.NewBuilder()
+	let mut wantLines = []int{}
+	let mut physLines = 0
+	for i in 0..count {
+		let ln = modPos(lines[i], 200) + 1
+		wantLines = wantLines.Append(ln)
+		let rec = if withSuffix { "f\(i).ergo" } else { "f\(i)" }
+		b.WriteString("\(rec)\t\(ln)\tnarr\n")
+		physLines += 1
+		if i%2 == 0 {
+			b.WriteString("short\t0\n")
+			physLines += 1
+		}
+	}
+	let validText = b.String()
+	let got = ParseExpected(validText) catch {
+	case BadLabel:
+		return false
+	}
+	if got.Len() != count {
+		return false
+	}
+	for i in 0..count {
+		if got[i].Record != "f\(i)" || got[i].Line != wantLines[i] {
+			return false
+		}
+	}
+	let badText = validText + "fbad\tnotnum\tnarr\n"
+	let _ = ParseExpected(badText) catch {
+	case BadLabel as e:
+		return e.Line == physLines+1
+	}
+	false
+}
+
 func labelled(want []Labelled, record string, line int) bool {
 	for l in want {
 		if l.Record == record && l.Line == line {
@@ -134,11 +176,126 @@ func Score(n tn1.Net, records []tn1.Named, want []Labelled) Result fails tn1.Bad
 	r
 }
 
+func scoreTestNetText() string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("tn1 2 1 0 1 1\nembed\n")
+	for _ in 0..256 {
+		b.WriteString("0\n")
+	}
+	let z = strings.Repeat("0", tn1.Planes)
+	b.WriteString("hidden 0\n")
+	for _ in 0..4 {
+		b.WriteString(z + "\n")
+	}
+	b.WriteString("out 0 0\n0\nskip 1\n")
+	// Planes 0..4 are blank, code, comment, doc, directive.
+	// Flag blank, code, comment, doc (not directive) so Score exercises
+	// Flagged, False, Missed, and OnCode (on blank/code vs comment/doc).
+	b.WriteString("++++0" + strings.Repeat("0", tn1.Planes-5) + "\n")
+	b.String()
+}
+
+// ScoreCountsFlagsMissesAndCodeLines: Score accounts for every line, splits
+// findings into Flagged and False, counts non-comment false findings in OnCode,
+// computes Recall and Precision in thousandths (defaulting Precision to 1000
+// with no findings), emits one note per false finding or miss, and reports
+// malformed records as tn1.BadFile.
+law ScoreCountsFlagsMissesAndCodeLines(kinds []int, wantBits []bool) {
+	let n = tn1.ParseNet(scoreTestNetText()) catch {
+	case tn1.Malformed:
+		return false
+	}
+	let kindWords = []string{"blank", "code", "comment", "doc", "directive"}
+	let count = if kinds.Len() > 10 { 10 } else { kinds.Len() }
+	let mut recBuf = strings.NewBuilder()
+	recBuf.WriteString("tn1-record 2 ergo\n")
+	let mut want = []Labelled{}
+	let mut expFlagged = 0
+	let mut expFalse = 0
+	let mut expMissed = 0
+	let mut expOnCode = 0
+	for i in 0..count {
+		let k = modPos(kinds[i], 5)
+		recBuf.WriteString("L \(kindWords[k]) 0 0 0 0 line\(i)\n")
+		let wanted = i < wantBits.Len() && wantBits[i]
+		if wanted {
+			want = want.Append(Labelled{Record: "a", Line: i + 1})
+		}
+		let flagged = k < 4
+		if flagged && wanted {
+			expFlagged += 1
+		} else if flagged && !wanted {
+			expFalse += 1
+			if k == 0 || k == 1 {
+				expOnCode += 1
+			}
+		} else if !flagged && wanted {
+			expMissed += 1
+		}
+	}
+	let r = Score(n, []tn1.Named{tn1.Named{Name: "a.record", Text: recBuf.String()}}, want) catch {
+	case tn1.BadFile:
+		return false
+	}
+	let expRecall = if expFlagged+expMissed > 0 { expFlagged * 1000 / (expFlagged + expMissed) } else { 0 }
+	let expPrecision = if expFlagged+expFalse > 0 { expFlagged * 1000 / (expFlagged + expFalse) } else { 1000 }
+	if r.Files != 1 || r.Lines != count || r.Flagged != expFlagged || r.False != expFalse || r.Missed != expMissed || r.OnCode != expOnCode {
+		return false
+	}
+	if r.Notes.Len() != expFalse+expMissed || r.Recall != expRecall || r.Precision != expPrecision {
+		return false
+	}
+	let _ = Score(n, []tn1.Named{tn1.Named{Name: "bad.record", Text: "not a record"}}, []Labelled{}) catch {
+	case tn1.BadFile as b:
+		return b.Name == "bad.record" && b.Line == 1
+	}
+	false
+}
+
 // Passes reports whether a result meets the bar: at least the bar's
 // recall and precision, and no false finding on a code line. A suite
 // with no labelled line passes nothing.
 func Passes(r Result, b Bar) bool {
 	r.Flagged+r.Missed > 0 && r.Recall >= Least(b) && r.Precision >= Least(b) && r.OnCode == 0
+}
+
+// PassesHonorsBarAndCodeGate: Train is at least as strict as Holdout,
+// an empty suite or any false finding on code never passes, raising
+// recall or precision preserves a pass, and the boundary is Least(b).
+law PassesHonorsBarAndCodeGate(flagged int, missed int, onCode int, recall int, precision int) {
+	let f = modPos(flagged, 10)
+	let m = modPos(missed, 10)
+	let oc = modPos(onCode, 4)
+	let rec = modPos(recall, 1001)
+	let prec = modPos(precision, 1001)
+	let r = Result{Files: 1, Lines: 10, Flagged: f, Missed: m, False: oc, OnCode: oc, Recall: rec, Precision: prec, Notes: []string{}}
+	if Passes(r, Train) && !Passes(r, Holdout) {
+		return false
+	}
+	if f+m == 0 && (Passes(r, Train) || Passes(r, Holdout)) {
+		return false
+	}
+	if oc > 0 && (Passes(r, Train) || Passes(r, Holdout)) {
+		return false
+	}
+	for b in []Bar{Train, Holdout} {
+		if Passes(r, b) {
+			if !Passes(Result{..r, Recall: rec + 1}, b) || !Passes(Result{..r, Precision: prec + 1}, b) {
+				return false
+			}
+		}
+		let atBar = Result{..r, Flagged: f + 1, OnCode: 0, Recall: Least(b), Precision: Least(b)}
+		if !Passes(atBar, b) {
+			return false
+		}
+		if Passes(Result{..atBar, Recall: Least(b) - 1}, b) || Passes(Result{..atBar, Precision: Least(b) - 1}, b) {
+			return false
+		}
+		if Passes(Result{..atBar, OnCode: 1}, b) || Passes(Result{..atBar, Flagged: 0, Missed: 0}, b) {
+			return false
+		}
+	}
+	true
 }
 
 // thousandths writes n/1000 with three decimals.
@@ -163,4 +320,44 @@ func Report(r Result, b Bar) string {
 		out.WriteString("FAIL\n")
 	}
 	out.String()
+}
+
+// ReportMatchesVerdictAndThousandths: Report ends with PASS iff Passes holds
+// (else FAIL), prints three header lines plus each note and the verdict, and
+// thousandths formats values in 0..1000 with three fractional digits that
+// round-trip to the input.
+law ReportMatchesVerdictAndThousandths(flagged int, missed int, onCode int, recall int, precision int, noteCount int, train bool) {
+	let f = modPos(flagged, 10)
+	let m = modPos(missed, 10)
+	let oc = modPos(onCode, 3)
+	let rec = modPos(recall, 1001)
+	let prec = modPos(precision, 1001)
+	let nc = modPos(noteCount, 6)
+	let mut notes = []string{}
+	for i in 0..nc {
+		notes = notes.Append("  note \(i)")
+	}
+	let r = Result{Files: 1, Lines: 10, Flagged: f, Missed: m, False: oc, OnCode: oc, Recall: rec, Precision: prec, Notes: notes}
+	let b Bar = if train { Train } else { Holdout }
+	let text = Report(r, b)
+	let pass = Passes(r, b)
+	if strings.HasSuffix(text, "PASS\n") != pass || strings.HasSuffix(text, "FAIL\n") == pass {
+		return false
+	}
+	if strings.Split(text, "\n").Len() != 5+nc {
+		return false
+	}
+	let parts = strings.Split(thousandths(rec), ".")
+	if parts.Len() != 2 || parts[1].Len() != 3 {
+		return false
+	}
+	let whole = strconv.Atoi(parts[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	let frac = strconv.Atoi(parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	whole*1000+frac == rec
 }
