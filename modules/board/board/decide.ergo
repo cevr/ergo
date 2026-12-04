@@ -1151,7 +1151,7 @@ law MessageRecordsItsOrigin(agent bool, host string, session string, from string
 	let want Origin = if agent { origin } else { NoOrigin }
 	let s0 = InitialState([]Principal{SampleAdmin()}, 0)
 	let seed = Decide(s0, PostMessage{Caller: SampleAdminCaller(), Board: DefaultBoard, Channel: "dev", Text: "root", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 1) catch {
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return false
 	}
 	let s = Fold(s0, Stamp(s0, seed))
@@ -1160,7 +1160,7 @@ law MessageRecordsItsOrigin(agent bool, host string, session string, from string
 		let evts = Decide(s, cmd, 10) catch {
 		case SecretDetected, TooLarge:
 			continue
-		case _:
+		case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 			return false
 		}
 		for e in evts {
