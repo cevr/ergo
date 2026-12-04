@@ -157,7 +157,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 	let n = raster.Size(width, height, l, d)
 	let mut pix = MakeSlice[byte](n)
 	for i in 0..n {
-		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i*7) })
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
 	}
 	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
 }
@@ -241,7 +241,7 @@ func rechecked(data []byte, at int, by byte) []byte {
 		if at >= c+8 && at < c+8+n && end <= data.Len() {
 			let sum = int(crc32.UpdateBytes(0, out[c+4:c+8+n]))
 			for j in 0..4 {
-				out[c+8+n+j] = byte(sum >> (24 - 8*j))
+				out[c+8+n+j] = byte(sum >> (24 - 8*j) & 0xff)
 			}
 			done = true
 		}
