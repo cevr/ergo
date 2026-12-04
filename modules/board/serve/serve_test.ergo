@@ -304,7 +304,7 @@ test TestWaitHubScanRegisterRace {
 					From:           "",
 					IdempotencyKey: "",
 				}, 500) catch {
-				case _:
+				case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 					([]board.Event{}, 0)
 				}
 				let evs = st.ReadEvents(board.DefaultBoard, 0) catch {
@@ -447,7 +447,7 @@ law WriterDieAndRestForOneRecovery() {
 	with context { time.Scheduler: clock, time.Clock: clock } {
 		let st = task.Go() {
 			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
-			case _:
+			case ServeBindRefused, ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
 			}
 			0
 		}
@@ -463,7 +463,7 @@ law WriterDieAndRestForOneRecovery() {
 
 		let body1 = mcpPostBody("p1", "dev", "durable before crash")
 		let (code1, resp1) = sendPipeHTTP(pipe, addr1, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body1) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		if code1 != 200 || !strings.Contains(resp1, "msg_1") {
@@ -521,7 +521,7 @@ law WriterDieAndRestForOneRecovery() {
 		let addr2 = ServerBoundAddr(srv)
 		let body2 = mcpPostBody("p2", "dev", "after restart")
 		let (code2, resp2) = sendPipeHTTP(pipe, addr2, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body2) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		st.Stop()
@@ -558,7 +558,7 @@ test TestWorkerCrashKeepsWaitsAndWriter {
 	with context { time.Scheduler: clock, time.Clock: clock } {
 		let st = task.Go() {
 			Serve(srv, pipe, ready, []func() needs time.Scheduler{flakyWorker}) catch {
-			case _:
+			case ServeBindRefused, ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
 			}
 			0
 		}
@@ -663,7 +663,7 @@ law HttpMcpAndRpcOverPipe() {
 		Serve(badSrv, pipe, badReady, []func() needs time.Scheduler{}) catch {
 		case ServeBindRefused:
 			wasRefused = true
-		case _:
+		case ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
 		}
 	}
 	if !wasRefused {
@@ -676,7 +676,7 @@ law HttpMcpAndRpcOverPipe() {
 	with context { time.Scheduler: clock, time.Clock: clock } {
 		let st = task.Go() {
 			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
-			case _:
+			case ServeBindRefused, ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
 			}
 			0
 		}
@@ -687,39 +687,39 @@ law HttpMcpAndRpcOverPipe() {
 		let addr = ServerBoundAddr(srv)
 
 		let (hc, hb) = sendPipeHTTP(pipe, addr, "GET", "/healthz", "", "") catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
 		let initBody = "{\"jsonrpc\":\"2.0\",\"id\":\"i1\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}"
 		let (ic, ib) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, initBody) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let listBody = "{\"jsonrpc\":\"2.0\",\"id\":\"l1\",\"method\":\"tools/list\"}"
 		let (lc, lb) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, listBody) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let postMcp = mcpPostBody("m1", "dev", "hello via mcp")
 		let (pc, pb) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, postMcp) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
 		let readRpc = rpcReadBody("r1", "dev")
 		let (rc, rb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, readRpc) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let postRpc = rpcPostBody("r2", "dev", "hello via rpc")
 		let (pc2, pb2) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, postRpc) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		let readMcp = mcpReadBody("m2", "dev")
 		let (rc2, rb2) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, readMcp) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		st.Stop()
@@ -767,7 +767,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 	let ok = with context { time.Scheduler: sched, time.Clock: boardClock } {
 		let st = task.Go() {
 			Serve(srv, pipe, ready, []func() needs time.Scheduler{extra}) catch {
-			case _:
+			case ServeBindRefused, ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
 			}
 			0
 		}
@@ -973,7 +973,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		let addr3 = ServerBoundAddr(srv)
 		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
-		case _:
+		case net.DialFailed, net.Failed:
 			(0, "")
 		}
 		if rc != 200 || !strings.Contains(rb, "Ship release?") {
