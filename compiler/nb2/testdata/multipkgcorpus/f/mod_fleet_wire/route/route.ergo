@@ -1,0 +1,20 @@
+// Package route is modules/fleet's ingress decision: the node that serves
+// a cell, a live node to forward to, or no owner at all.
+type Node { Name string, Cell string, Live bool }
+type Decision = Local{By Node} | Via{By Node, Hops int} | NoOwner{Cell string}
+
+func Choose(nodes []Node, cell string) Decision {
+	for node in nodes {
+		if node.Live && node.Cell == cell {
+			return Local{node}
+		}
+	}
+	let mut hops = 0
+	for node in nodes {
+		if node.Live {
+			return Via{By: node, Hops: hops + 1}
+		}
+		hops = hops + 1
+	}
+	NoOwner{cell}
+}

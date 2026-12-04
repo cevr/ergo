@@ -1,0 +1,39 @@
+// Package obj is the object-store contract of modules/objstore: a key
+// with a bound, a byte range, the tag of a version, and the four failures
+// a conditional store reports.
+type Whole {}
+type Span { From int, Count int }
+type Range = Whole | Span
+type Object { Bytes string, Tag string }
+type NotFound { Key string }
+type Exists { Key string }
+type Stale { Key string }
+type Unavailable { Store string, Reason string }
+let MaxKey = 1024
+
+func Cut(bytes string, r Range) string {
+	match r {
+	case Whole:
+		bytes
+	case Span as s:
+		CutSpan(bytes, s.From, s.Count)
+	}
+}
+
+func CutSpan(bytes string, from int, count int) string {
+	if count < 1 || from >= bytes.Len() {
+		return ""
+	}
+	let start = if from < 0 { 0 } else { from }
+	let left = bytes.Len() - start
+	let n = if count > left { left } else { count }
+	bytes[start : start+n]
+}
+
+func Sum[T](xs []T, f func(T) int) int {
+	let mut acc = 0
+	for x in xs {
+		acc = acc + f(x)
+	}
+	acc
+}

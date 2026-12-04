@@ -1,0 +1,60 @@
+// Package mod_clientgen ports modules/clientgen's model and prune: a
+// small typed Smithy model is pruned to one operation and the shapes it
+// reaches, and the kept shapes are folded.
+import prog/prune
+import prog/smithy
+
+func model() smithy.Model {
+	smithy.Model{Version: "2.0", Shapes: []smithy.Shape{
+		smithy.Shape{Id: "ns#GetThing", Kind: smithy.Operation{Input: "ns#GetInput", Output: "ns#GetOutput", Errors: []string{"ns#NotFound"}}},
+		smithy.Shape{Id: "ns#GetInput", Kind: smithy.Structure{[]smithy.Member{smithy.Member{Name: "id", Target: "ns#Id"}}}},
+		smithy.Shape{Id: "ns#GetOutput", Kind: smithy.Structure{[]smithy.Member{smithy.Member{Name: "thing", Target: "ns#Thing"}, smithy.Member{Name: "reason", Target: "ns#Text"}}}},
+		smithy.Shape{Id: "ns#NotFound", Kind: smithy.Structure{[]smithy.Member{smithy.Member{Name: "reason", Target: "ns#Text"}}}},
+		smithy.Shape{Id: "ns#Id", Kind: smithy.Simple{"string"}},
+		smithy.Shape{Id: "ns#Text", Kind: smithy.Simple{"string"}},
+		smithy.Shape{Id: "ns#Unused", Kind: smithy.Structure{[]smithy.Member{smithy.Member{Name: "x", Target: "ns#Text"}}}},
+	}}
+}
+
+func shapeCode(s smithy.Shape) int {
+	match s.Kind {
+	case smithy.Simple as k:
+		k.Scalar.Len()
+	case smithy.Structure as k:
+		k.Members.Len() * 3
+	case smithy.Operation as k:
+		k.Input.Len() + k.Output.Len() + k.Errors.Len()
+	case smithy.Service as k:
+		k.Operations.Len()
+	}
+}
+
+func Main(argc int) int {
+	let m = model()
+	let kept = prune.Prune(m, []string{"ns#GetThing", "ns#Missing"}) catch {
+	case smithy.Unknown:
+		smithy.Model{Version: "2.0", Shapes: []smithy.Shape{}}
+	}
+	let mut acc = argc
+	acc = acc*31 + kept.Shapes.Len()
+	acc = acc*31 + smithy.MemberCount(m, "ns#GetOutput")
+	acc = acc*31 + smithy.MemberCount(m, "ns#Id")
+	let ok = prune.Prune(m, []string{"ns#GetThing"}) catch {
+	case smithy.Unknown:
+		return 9301
+	}
+	for s in ok.Shapes {
+		acc = acc*31 + shapeCode(s)
+	}
+	let mut names = 0
+	for s in ok.Shapes {
+		match s.Kind {
+		case smithy.Structure as st:
+			for mem in st.Members {
+				names = names + mem.Name.Len() + mem.Target.Len()
+			}
+		case smithy.Simple | smithy.Operation | smithy.Service:
+		}
+	}
+	acc*31 + names
+}

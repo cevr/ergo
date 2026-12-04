@@ -1,0 +1,51 @@
+// Package smithy is the typed Smithy model core of modules/clientgen: a
+// shape's id and kind, the members of a structure, and the operation's
+// input, output and errors.
+type Simple { Scalar string }
+type Structure { Members []Member }
+type Operation { Input string, Output string, Errors []string }
+type Service { Operations []string }
+type Kind = Simple | Structure | Operation | Service
+type Member { Name string, Target string }
+type Shape { Id string, Kind Kind }
+type Model { Version string, Shapes []Shape }
+type Unknown { Id string }
+
+func Find(m Model, id string) Shape fails Unknown {
+	for s in m.Shapes {
+		if s.Id == id {
+			return s
+		}
+	}
+	fail Unknown{id}
+}
+
+func Targets(k Kind) []string {
+	match k {
+	case Simple:
+		[]string{}
+	case Structure as st:
+		let mut out = []string{}
+		for m in st.Members {
+			out = out.Append(m.Target)
+		}
+		out
+	case Operation as op:
+		[]string{op.Input, op.Output}.Concat(op.Errors)
+	case Service as sv:
+		sv.Operations
+	}
+}
+
+func MemberCount(m Model, id string) int {
+	let s = Find(m, id) catch {
+	case Unknown:
+		return -1
+	}
+	match s.Kind {
+	case Structure as st:
+		st.Members.Len()
+	case Simple | Operation | Service:
+		0
+	}
+}

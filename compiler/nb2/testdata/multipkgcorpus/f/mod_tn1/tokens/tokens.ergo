@@ -1,0 +1,90 @@
+// Package tokens ports modules/tn1/ts's scanner shape: identifiers,
+// literals, punctuation and line comments, each with its byte span and
+// whether a line break came before it.
+type Ident {}
+type Literal {}
+type Punct {}
+type LineComment {}
+type Kind = Ident | Literal | Punct | LineComment
+type Token { Kind Kind, Text string, From int, To int, NewLine bool }
+
+func isWord(b byte) bool {
+	(b >= byte('a') && b <= byte('z')) || (b >= byte('A') && b <= byte('Z')) || b == byte('_')
+}
+
+func Lex(src string) []Token {
+	let mut out = []Token{}
+	let mut i = 0
+	let mut newline = false
+	for {
+		if i >= src.Len() {
+			break
+		}
+		let c = src[i]
+		if c == byte('\n') {
+			newline = true
+			i = i + 1
+			continue
+		}
+		if c == byte(' ') || c == byte('\t') || c == byte('\r') {
+			i = i + 1
+			continue
+		}
+		let start = i
+		if isWord(c) {
+			for {
+				if i >= src.Len() || !isWord(src[i]) {
+					break
+				}
+				i = i + 1
+			}
+			out = out.Append(Token{Kind: Ident, Text: src[start:i], From: start, To: i, NewLine: newline})
+			newline = false
+			continue
+		}
+		if c >= byte('0') && c <= byte('9') {
+			for {
+				if i >= src.Len() || src[i] < byte('0') || src[i] > byte('9') {
+					break
+				}
+				i = i + 1
+			}
+			out = out.Append(Token{Kind: Literal, Text: src[start:i], From: start, To: i, NewLine: newline})
+			newline = false
+			continue
+		}
+		if c == byte('/') && i+1 < src.Len() && src[i+1] == byte('/') {
+			for {
+				if i >= src.Len() || src[i] == byte('\n') {
+					break
+				}
+				i = i + 1
+			}
+			out = out.Append(Token{Kind: LineComment, Text: src[start:i], From: start, To: i, NewLine: newline})
+			newline = false
+			continue
+		}
+		i = i + 1
+		out = out.Append(Token{Kind: Punct, Text: src[start:i], From: start, To: i, NewLine: newline})
+		newline = false
+	}
+	out
+}
+
+func Code(ts []Token) []Token {
+	let mut out = []Token{}
+	for t in ts {
+		if t.Kind != LineComment {
+			out = out.Append(t)
+		}
+	}
+	out
+}
+
+func Sum(ts []Token, f func(Token) int) int {
+	let mut acc = 0
+	for t in ts {
+		acc = acc + f(t)
+	}
+	acc
+}

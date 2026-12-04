@@ -1,0 +1,59 @@
+// Package mod_git_oid_pack ports the object-name and delta core of
+// modules/git: an OID crosses from oid into delta's base, and the delta
+// stream is applied and folded into the answer.
+import prog/delta
+import prog/oid
+
+func mix(acc int, v int) int { (acc*31 + v) % 1000003 }
+
+func offset(s string) int {
+	oid.ParseHex(oid.Sha1, s) catch {
+	case oid.BadHex as e:
+		return e.Offset + 1
+	case oid.WrongLength as e:
+		return e.Got + 2
+	}
+	-1
+}
+
+func Main(argc int) int {
+	let text = "0123456789abcdef0123456789abcdef01234567"
+	let id = oid.ParseHex(oid.Sha1, text) catch {
+	case oid.BadHex as e:
+		return 3001 + e.Offset
+	case oid.WrongLength as e:
+		return 3002 + e.Got
+	}
+	let mut acc = argc
+	acc = mix(acc, id.Raw.Len())
+	acc = mix(acc, oid.Sha1HexLen)
+	acc = mix(acc, oid.HexLen(oid.Sha1))
+	acc = mix(acc, if oid.Hex(id) == text { 1 } else { 0 })
+	acc = mix(acc, offset("0123456789ABCDEF0123456789abcdef01234567"))
+	let base = []byte{byte(10), byte(20), byte(30), byte(40)}
+	let stream = []byte{byte(4), byte(6), byte(0x91), byte(2), byte(2), byte(4), byte('A'), byte('B'), byte('C'), byte('D')}
+	let out = delta.Apply(base, stream, delta.MaxTarget) catch {
+	case delta.Truncated as e:
+		return 4001 + e.Offset
+	case delta.CorruptDelta as e:
+		return 4002 + e.Offset
+	case delta.BaseSizeMismatch as e:
+		return 4003 + e.Got
+	case delta.TargetSizeMismatch as e:
+		return 4004 + e.Got
+	case delta.LimitExceeded as e:
+		return 4005 + e.Needed
+	}
+	acc = mix(acc, out.Len())
+	acc = mix(acc, delta.Each(out, func(b byte) int { int(b) % 9 }))
+	let mut row = []byte{byte(0), byte(0), byte(0)}
+	delta.Fill(&row, 1, byte(argc))
+	delta.Fill(&row, 2, byte(7))
+	acc = mix(acc, row.Len()*10+int(row[1])+int(row[2]))
+	let refused = delta.Apply(base, []byte{byte(4), byte(6), byte(0)}, delta.MaxTarget) catch {
+	case delta.Truncated | delta.CorruptDelta | delta.BaseSizeMismatch | delta.TargetSizeMismatch | delta.LimitExceeded:
+		[]byte{}
+	}
+	acc = mix(acc, refused.Len())
+	acc
+}

@@ -1,0 +1,39 @@
+// Package mod_tn1 ports modules/tn1's TypeScript scanning: a fixed
+// snippet is lexed, comments are dropped, and its top-level statement
+// spans are counted and folded.
+import prog/chunks
+import prog/tokens
+
+func Main(argc int) int {
+	let src = "export function add(a: number, b: number) {\n  return a + b\n}\n// sum\nconst total = add(1, 2)\nlet x = total\nx\n"
+	let all = tokens.Lex(src)
+	let code = tokens.Code(all)
+	let spans = chunks.Statements(code)
+	let mut acc = argc
+	acc = acc*31 + all.Len()
+	acc = acc*31 + code.Len()
+	acc = acc*31 + all.Len() - code.Len()
+	acc = acc*31 + spans.Len()
+	acc = acc*31 + tokens.Sum(code, func(t tokens.Token) int {
+		match t.Kind {
+		case tokens.Ident:
+			t.Text.Len()
+		case tokens.Literal:
+			2 * t.Text.Len()
+		case tokens.Punct:
+			1
+		case tokens.LineComment:
+			0
+		}
+	})
+	acc = acc*31 + chunks.Sum(spans, func(s chunks.Span) int { s.To - s.From })
+	let mut idents = 0
+	for t in code {
+		match t.Kind {
+		case tokens.Ident:
+			idents = idents + 1
+		case tokens.Literal | tokens.Punct | tokens.LineComment:
+		}
+	}
+	acc*31 + idents
+}

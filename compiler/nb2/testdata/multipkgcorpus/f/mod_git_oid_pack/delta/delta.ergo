@@ -1,0 +1,120 @@
+// Package delta ports the Git delta core of modules/git/delta: the size
+// varints, the base/target header, and the copy/insert instruction stream
+// that materializes an object from a base.
+type Truncated { Offset int }
+type CorruptDelta { Offset int, Reason string }
+type BaseSizeMismatch { Expected int, Got int }
+type TargetSizeMismatch { Expected int, Got int }
+type LimitExceeded { Limit int, Needed int }
+type Error = Truncated | CorruptDelta | BaseSizeMismatch | TargetSizeMismatch | LimitExceeded
+let MaxTarget = 4096
+let CopyToEnd = 65536
+
+func DecodeVarint(src []byte, start int) (int, int) fails Truncated | CorruptDelta {
+	if start < 0 || start >= src.Len() {
+		fail Truncated{src.Len()}
+	}
+	let mut pos = start
+	let mut val = 0
+	let mut shift = 0
+	for {
+		if pos >= src.Len() {
+			fail Truncated{src.Len()}
+		}
+		let b = src[pos]
+		pos = pos + 1
+		val = val | (int(b&byte(0x7f)) << shift)
+		if (b & byte(0x80)) == byte(0) {
+			break
+		}
+		shift = shift + 7
+		if shift > 56 {
+			fail CorruptDelta{Offset: pos - 1, Reason: "varint too long"}
+		}
+	}
+	(val, pos)
+}
+
+func ParseHeader(d []byte) (int, int, int) fails Truncated | CorruptDelta {
+	let (baseSize, p) = try DecodeVarint(d, 0)
+	let (targetSize, q) = try DecodeVarint(d, p)
+	(baseSize, targetSize, q)
+}
+
+func Apply(base []byte, d []byte, max int) []byte fails Error {
+	if max < 0 {
+		fail LimitExceeded{Limit: max, Needed: 0}
+	}
+	let (baseSize, targetSize, start) = try ParseHeader(d)
+	if baseSize != base.Len() {
+		fail BaseSizeMismatch{Expected: baseSize, Got: base.Len()}
+	}
+	if targetSize > max {
+		fail LimitExceeded{Limit: max, Needed: targetSize}
+	}
+	let mut out = []byte{}
+	let mut pos = start
+	for pos < d.Len() {
+		let cmdPos = pos
+		let cmd = d[pos]
+		pos = pos + 1
+		if (cmd & byte(0x80)) != byte(0) {
+			let mut off = 0
+			let mut size = 0
+			for i in 0..4 {
+				if (cmd & byte(1<<i)) != byte(0) {
+					if pos >= d.Len() {
+						fail Truncated{pos}
+					}
+					off = off | (int(d[pos]) << (8 * i))
+					pos = pos + 1
+				}
+			}
+			for i in 0..3 {
+				if (cmd & byte(16<<i)) != byte(0) {
+					if pos >= d.Len() {
+						fail Truncated{pos}
+					}
+					size = size | (int(d[pos]) << (8 * i))
+					pos = pos + 1
+				}
+			}
+			if size == 0 {
+				size = CopyToEnd
+			}
+			if off+size > base.Len() {
+				fail CorruptDelta{Offset: cmdPos, Reason: "copy reads past the base"}
+			}
+			for i in 0..size {
+				out = out.Append(base[off+i])
+			}
+		} else if cmd == byte(0) {
+			fail CorruptDelta{Offset: cmdPos, Reason: "reserved opcode 0"}
+		} else {
+			let size = int(cmd)
+			if pos+size > d.Len() {
+				fail Truncated{d.Len()}
+			}
+			for i in 0..size {
+				out = out.Append(d[pos+i])
+			}
+			pos = pos + size
+		}
+	}
+	if out.Len() != targetSize {
+		fail TargetSizeMismatch{Expected: targetSize, Got: out.Len()}
+	}
+	out
+}
+
+func Each[T](xs []T, f func(T) int) int {
+	let mut acc = 0
+	for x in xs {
+		acc = acc + f(x)
+	}
+	acc
+}
+
+func Fill(row mut []byte, at int, v byte) {
+	(*row)[at] = v
+}

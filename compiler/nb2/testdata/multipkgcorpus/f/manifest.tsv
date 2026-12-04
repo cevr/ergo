@@ -1,0 +1,6 @@
+mod_clientgen	agree	typed Smithy Model/Shape/Kind variants pruned to one operation's reachable shapes; Unknown raised in smithy/prune and caught in root
+mod_tn1	agree	tokens (Kind variants, Token records) lexed in tokens, statement spans and ASI computed in chunks, comments dropped; generic Sum closures cross the line
+mod_git_oid_pack	agree	OID hex parse/format in oid, delta varints and copy/insert Apply in delta; failures caught in root, generic Each and a mut fill cross the line
+mod_image_qoi	agree	raster Layout/Depth variants and Image records cropped, turned and flipped in geometry; BadBuffer and OutOfBounds caught in root
+mod_fleet_wire	agree	call and reply frames encoded/decoded in wire, Reply variants matched exhaustively, route.Choose decisions matched in root; Malformed caught
+mod_objstore_mem	agree	in-memory objstore with sorted List; NotFound/Exists/Stale/Unavailable cross into root, mut Memory lent across, generic Sum closure

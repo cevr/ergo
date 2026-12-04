@@ -1,0 +1,48 @@
+// Package mod_image_qoi ports modules/image's raster geometry: a fixed
+// RGBA image is cropped, turned, flipped and folded byte by byte.
+import prog/geometry
+import prog/raster
+
+func sum(img raster.Image) int {
+	let mut acc = 0
+	for b in img.Pix {
+		acc = (acc*31 + int(b)) % 100003
+	}
+	acc
+}
+
+func cropCode(img raster.Image, r geometry.Rect) int {
+	let c = geometry.Crop(img, r) catch {
+	case geometry.OutOfBounds as e:
+		return e.Width*10 + e.Height
+	}
+	sum(c)
+}
+
+func Main(argc int) int {
+	let mut pix = []byte{}
+	for i in 0..48 {
+		pix = pix.Append(byte((i*37 + argc) % 251))
+	}
+	let img = raster.Make(3, 4, raster.RGBA, raster.Bits8, pix) catch {
+	case raster.BadBuffer as e:
+		return 8001 + e.Got
+	}
+	let mut acc = argc
+	acc = acc*31 + raster.Channels(raster.RGBA)
+	acc = acc*31 + raster.PixelBytes(raster.RGBA, raster.Bits8)
+	acc = acc*31 + raster.At(img, 1, 2)
+	acc = acc*31 + sum(geometry.Rotate(img, geometry.Right))
+	acc = acc*31 + sum(geometry.Rotate(img, geometry.Half))
+	acc = acc*31 + sum(geometry.Rotate(img, geometry.Left))
+	acc = acc*31 + sum(geometry.Flip(img))
+	acc = acc*31 + cropCode(img, geometry.Rect{X: 1, Y: 1, Width: 2, Height: 2})
+	acc = acc*31 + cropCode(img, geometry.Rect{X: 2, Y: 2, Width: 2, Height: 2})
+	let blank = raster.Blank(2, 2, raster.Gray, raster.Bits16) catch {
+	case raster.BadBuffer as e:
+		return 8002 + e.Want
+	}
+	acc = acc*31 + blank.Pix.Len()
+	acc = acc*31 + sum(img)
+	acc
+}

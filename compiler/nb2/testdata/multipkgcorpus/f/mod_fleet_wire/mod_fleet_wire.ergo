@@ -1,0 +1,63 @@
+// Package mod_fleet_wire ports modules/fleet's call frames and ingress
+// route decision: a call is framed and read back, replies keep their three
+// kinds, and a route names a local node, a forward or no owner.
+import prog/route
+import prog/wire
+
+func replyCode(b string) int {
+	let r = wire.ReadReply(b) catch {
+	case wire.Malformed as e:
+		return 9001 + e.Reason.Len()
+	}
+	match r {
+	case wire.Served as s:
+		s.Text.Len()
+	case wire.NotHeld:
+		2
+	case wire.Unreadable:
+		3
+	}
+}
+
+func routeCode(nodes []route.Node, cell string) int {
+	match route.Choose(nodes, cell) {
+	case route.Local as d:
+		d.By.Name.Len() + 10
+	case route.Via as d:
+		d.By.Name.Len() + d.Hops*2 + 20
+	case route.NoOwner as d:
+		d.Cell.Len() + 30
+	}
+}
+
+func Main(argc int) int {
+	let call = wire.Call{Id: argc + 7, Cell: "cell-a", Text: "ping (argc)"}
+	let frame = wire.EncodeCall(call)
+	let back = wire.DecodeCall(frame) catch {
+	case wire.Malformed as e:
+		return 9101 + e.Reason.Len()
+	}
+	let mut acc = argc
+	acc = acc*31 + wire.Version
+	acc = acc*31 + frame.Len()
+	acc = acc*31 + back.Id
+	acc = acc*31 + back.Cell.Len()
+	acc = acc*31 + back.Text.Len()
+	acc = acc*31 + replyCode(wire.EncodeReply(back.Id, wire.Served{"pong (back.Text)"}))
+	acc = acc*31 + replyCode(wire.EncodeReply(back.Id, wire.NotHeld))
+	acc = acc*31 + replyCode(wire.EncodeReply(back.Id, wire.Unreadable))
+	let nodes = []route.Node{
+		route.Node{Name: "n1", Cell: "cell-b", Live: true},
+		route.Node{Name: "n2", Cell: "cell-a", Live: true},
+	}
+	acc = acc*31 + routeCode(nodes, "cell-a")
+	acc = acc*31 + routeCode(nodes, "cell-z")
+	let dead = []route.Node{route.Node{Name: "n3", Cell: "cell-a", Live: false}}
+	acc = acc*31 + routeCode(dead, "cell-a")
+	let cut = wire.DecodeCall("short") catch {
+	case wire.Malformed as e:
+		wire.Call{Id: e.Reason.Len(), Cell: "", Text: ""}
+	}
+	acc = acc*31 + cut.Id
+	acc
+}

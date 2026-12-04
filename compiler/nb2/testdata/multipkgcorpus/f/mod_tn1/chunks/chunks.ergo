@@ -1,0 +1,56 @@
+// Package chunks ports modules/tn1/ts/chunks: the top-level statements of a
+// file, each from its first token to its last, ended at a line break where
+// automatic semicolon insertion ends one.
+import prog/tokens
+
+type Span { From int, To int }
+
+func binary(s string) bool {
+	match s {
+	case "=" | "=>" | "+" | "-" | "*" | "/" | "&&" | "||" | "." | "," | "(" | "[" | "{" | ":":
+		true
+	case _:
+		false
+	}
+}
+
+func continues(s string) bool {
+	binary(s) || s == ")" || s == "]" || s == "}" || s == "else" || s == "catch"
+}
+
+func Statements(code []tokens.Token) []Span {
+	let mut out = []Span{}
+	let mut start = -1
+	let mut nest = 0
+	for i, t in code {
+		if start < 0 {
+			start = i
+		}
+		match t.Kind {
+		case tokens.Punct:
+			if t.Text == "(" || t.Text == "{" || t.Text == "[" {
+				nest = nest + 1
+			}
+			if t.Text == ")" || t.Text == "}" || t.Text == "]" {
+				nest = nest - 1
+			}
+		case tokens.Ident | tokens.Literal | tokens.LineComment:
+		}
+		if nest == 0 && i+1 < code.Len() && code[i+1].NewLine && !binary(t.Text) && !continues(code[i+1].Text) {
+			out = out.Append(Span{From: code[start].From, To: t.To})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		out = out.Append(Span{From: code[start].From, To: code[code.Len()-1].To})
+	}
+	out
+}
+
+func Sum(spans []Span, f func(Span) int) int {
+	let mut acc = 0
+	for s in spans {
+		acc = acc + f(s)
+	}
+	acc
+}

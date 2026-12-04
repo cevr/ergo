@@ -1,0 +1,71 @@
+// Package mod_objstore_mem ports modules/objstore's memory store: objects
+// are created if absent, read by range, swapped on a tag, listed and
+// deleted, and every answer folds into the checksum.
+import prog/mem
+import prog/obj
+
+func failGet(m mut mem.Memory, key string) int {
+	mem.Get(m, key, obj.Whole) catch {
+	case obj.NotFound:
+		return 1
+	case obj.Unavailable as e:
+		return 2 + e.Reason.Len()
+	}
+	0
+}
+
+func failCas(m mut mem.Memory, key string, tag string) int {
+	mem.PutIfMatch(m, key, "gamma", tag) catch {
+	case obj.Stale as e:
+		return 3 + e.Key.Len()
+	case obj.Unavailable as e:
+		return 4 + e.Reason.Len()
+	}
+	0
+}
+
+func Main(argc int) int {
+	let mut m = mem.New()
+	let key = string("cells/(argc)")
+	let tag = mem.CreateIfAbsent(&m, key, "alpha") catch {
+	case obj.Exists as e:
+		return 7001 + e.Key.Len()
+	case obj.Unavailable as e:
+		return 7002 + e.Reason.Len()
+	}
+	let whole = mem.Get(&m, key, obj.Whole) catch {
+	case obj.NotFound:
+		return 7003
+	case obj.Unavailable as e:
+		return 7004 + e.Reason.Len()
+	}
+	let part = mem.Get(&m, key, obj.Span{From: 1, Count: 3}) catch {
+	case obj.NotFound:
+		return 7005
+	case obj.Unavailable as e:
+		return 7006 + e.Reason.Len()
+	}
+	let next = mem.PutIfMatch(&m, key, "beta", tag) catch {
+	case obj.Stale as e:
+		return 7007 + e.Key.Len()
+	case obj.Unavailable as e:
+		return 7008 + e.Reason.Len()
+	}
+	let mut acc = argc
+	acc = acc*31 + whole.Bytes.Len()
+	acc = acc*31 + part.Bytes.Len()
+	acc = acc*31 + next.Len()
+	acc = acc*31 + failCas(&m, key, tag)
+	let keys = mem.List(&m, "cells/") catch {
+	case obj.Unavailable as e:
+		return 7009 + e.Reason.Len()
+	}
+	acc = acc*31 + obj.Sum(keys, func(k string) int { k.Len() })
+	mem.Delete(&m, key) catch {
+	case obj.Unavailable as e:
+		return 7010 + e.Reason.Len()
+	}
+	acc = acc*31 + failGet(&m, key)
+	acc = acc*31 + obj.MaxKey
+	acc
+}

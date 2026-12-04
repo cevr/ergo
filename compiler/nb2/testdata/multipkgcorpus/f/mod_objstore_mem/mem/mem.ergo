@@ -1,0 +1,62 @@
+// Package mem is an objstore.Store in memory: a map of keys to entries and
+// a write count that gives every version a new tag.
+import option
+import prog/obj
+import slices
+import strings
+
+type entry { Bytes string, Tag string }
+type Memory { objects Map[string, entry], writes int }
+
+func New() Memory { Memory{objects: Map[string, entry]{}, writes: 0} }
+
+func Get(m mut Memory, key string, r obj.Range) obj.Object fails obj.NotFound | obj.Unavailable {
+	match m.objects.Get(key) {
+	case option.Some{e}:
+		obj.Object{Bytes: obj.Cut(e.Bytes, r), Tag: e.Tag}
+	case option.None:
+		fail obj.NotFound{key}
+	}
+}
+
+func CreateIfAbsent(m mut Memory, key string, bytes string) string fails obj.Exists | obj.Unavailable {
+	match m.objects.Get(key) {
+	case option.Some:
+		fail obj.Exists{key}
+	case option.None:
+		Put(m, key, bytes)
+	}
+}
+
+func Put(m mut Memory, key string, bytes string) string {
+	m.writes = m.writes + 1
+	let t = string("t(m.writes)")
+	m.objects = m.objects.Put(key, entry{Bytes: bytes, Tag: t})
+	t
+}
+
+func PutIfMatch(m mut Memory, key string, bytes string, tag string) string fails obj.Stale | obj.Unavailable {
+	match m.objects.Get(key) {
+	case option.Some{e}:
+		if e.Tag != tag {
+			fail obj.Stale{key}
+		}
+		Put(m, key, bytes)
+	case option.None:
+		fail obj.Stale{key}
+	}
+}
+
+func Delete(m mut Memory, key string) fails obj.Unavailable {
+	m.objects = m.objects.Delete(key)
+}
+
+func List(m mut Memory, prefix string) []string fails obj.Unavailable {
+	let mut keys = []string{}
+	for k, _ in m.objects {
+		if strings.HasPrefix(k, prefix) {
+			keys = keys.Append(k)
+		}
+	}
+	slices.SortFunc(keys, func(a string, b string) int { strings.Compare(a, b) })
+}

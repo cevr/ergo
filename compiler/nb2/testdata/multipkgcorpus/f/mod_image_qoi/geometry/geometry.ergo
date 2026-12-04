@@ -1,0 +1,66 @@
+// Package geometry is modules/image/raster's geometry: crop, rotate, flip
+// and flop move whole pixels and change no sample.
+import prog/raster
+
+type Rect { X int, Y int, Width int, Height int }
+type Right {}
+type Half {}
+type Left {}
+type Turn = Right | Half | Left
+type OutOfBounds { Rect Rect, Width int, Height int }
+
+func Crop(img raster.Image, r Rect) raster.Image fails OutOfBounds {
+	if r.X < 0 || r.Y < 0 || r.Width < 0 || r.Height < 0 || r.X+r.Width > img.Width || r.Y+r.Height > img.Height {
+		fail OutOfBounds{Rect: r, Width: img.Width, Height: img.Height}
+	}
+	let bpp = raster.PixelBytes(img.Layout, img.Depth)
+	let mut pix = []byte{}
+	for y in 0..r.Height {
+		for x in 0..r.Width {
+			let at = ((r.Y+y)*img.Width + r.X + x) * bpp
+			for k in 0..bpp {
+				pix = pix.Append(img.Pix[at+k])
+			}
+		}
+	}
+	raster.Image{Width: r.Width, Height: r.Height, Layout: img.Layout, Depth: img.Depth, Pix: pix}
+}
+
+func TurnRight(img raster.Image) raster.Image {
+	let bpp = raster.PixelBytes(img.Layout, img.Depth)
+	let mut pix = []byte{}
+	for y in 0..img.Width {
+		for x in 0..img.Height {
+			let at = ((img.Height-1-x)*img.Width + y) * bpp
+			for k in 0..bpp {
+				pix = pix.Append(img.Pix[at+k])
+			}
+		}
+	}
+	raster.Image{Width: img.Height, Height: img.Width, Layout: img.Layout, Depth: img.Depth, Pix: pix}
+}
+
+func Rotate(img raster.Image, t Turn) raster.Image {
+	match t {
+	case Right:
+		TurnRight(img)
+	case Half:
+		TurnRight(TurnRight(img))
+	case Left:
+		TurnRight(TurnRight(TurnRight(img)))
+	}
+}
+
+func Flip(img raster.Image) raster.Image {
+	let bpp = raster.PixelBytes(img.Layout, img.Depth)
+	let mut pix = []byte{}
+	for y in 0..img.Height {
+		for x in 0..img.Width {
+			let at = ((img.Height-1-y)*img.Width + x) * bpp
+			for k in 0..bpp {
+				pix = pix.Append(img.Pix[at+k])
+			}
+		}
+	}
+	raster.Image{Width: img.Width, Height: img.Height, Layout: img.Layout, Depth: img.Depth, Pix: pix}
+}

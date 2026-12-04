@@ -1,0 +1,46 @@
+// Package prune ports modules/clientgen/smithy's prune: the operation
+// named and every shape it reaches, in the model's order; a name that is no
+// operation fails Unknown.
+import option
+import prog/smithy
+
+func reach(m smithy.Model, roots []string) Map[string, bool] {
+	let mut seen = Map[string, bool]{}
+	let mut todo = roots
+	for {
+		if todo.Len() == 0 {
+			break
+		}
+		let id = todo[0]
+		todo = todo[1:todo.Len()]
+		if seen.Get(id) != option.None {
+			continue
+		}
+		seen = seen.Put(id, true)
+		let s = smithy.Find(m, id) catch {
+		case smithy.Unknown:
+			continue
+		}
+		for t in smithy.Targets(s.Kind) {
+			todo = todo.Append(t)
+		}
+	}
+	seen
+}
+
+func Prune(m smithy.Model, keep []string) smithy.Model fails smithy.Unknown {
+	for id in keep {
+		smithy.Find(m, id) catch {
+		case smithy.Unknown:
+			fail smithy.Unknown{id}
+		}
+	}
+	let reached = reach(m, keep)
+	let mut shapes = []smithy.Shape{}
+	for s in m.Shapes {
+		if reached.Get(s.Id) != option.None {
+			shapes = shapes.Append(s)
+		}
+	}
+	smithy.Model{Version: m.Version, Shapes: shapes}
+}

@@ -1,0 +1,89 @@
+// Package wire ports modules/fleet's framed call and reply: a four-byte
+// big-endian length, then a four-byte id, a cell length, the cell and the
+// call's text; a reply is its tag and, for an answer, its text.
+import strings
+
+let Version = 1
+let TagAnswered = 97
+let TagDeclined = 100
+let TagUnreadable = 117
+
+type Malformed { Reason string }
+type Call { Id int, Cell string, Text string }
+type Reply = Served{Text string} | NotHeld{} | Unreadable{}
+
+func word(s string, at int) int {
+	int(s[at])<<24 | int(s[at+1])<<16 | int(s[at+2])<<8 | int(s[at+3])
+}
+
+func putWord(b mut strings.Builder, n int) {
+	b.WriteByte(byte(n >> 24 & 255))
+	b.WriteByte(byte(n >> 16 & 255))
+	b.WriteByte(byte(n >> 8 & 255))
+	b.WriteByte(byte(n & 255))
+}
+
+func EncodeCall(c Call) string {
+	let mut b = strings.NewBuilder()
+	putWord(&b, 5+c.Cell.Len()+c.Text.Len())
+	putWord(&b, c.Id)
+	b.WriteByte(byte(c.Cell.Len()))
+	b.WriteString(c.Cell)
+	b.WriteString(c.Text)
+	b.String()
+}
+
+func DecodeCall(s string) Call fails Malformed {
+	if s.Len() < 9 {
+		fail Malformed{"a call frame too short"}
+	}
+	let end = 4 + word(s, 0)
+	if end > s.Len() || end < 9 {
+		fail Malformed{"the frame is cut short"}
+	}
+	let n = int(s[8])
+	if 9+n > end {
+		fail Malformed{"the cell is past the frame"}
+	}
+	Call{Id: word(s, 4), Cell: s[9 : 9+n], Text: s[9+n : end]}
+}
+
+func EncodeReply(id int, r Reply) string {
+	let text = match r {
+	case Served as s:
+		s.Text
+	case NotHeld | Unreadable:
+		""
+	}
+	let tag = match r {
+	case Served:
+		TagAnswered
+	case NotHeld:
+		TagDeclined
+	case Unreadable:
+		TagUnreadable
+	}
+	let mut b = strings.NewBuilder()
+	putWord(&b, 5+text.Len())
+	putWord(&b, id)
+	b.WriteByte(byte(tag))
+	b.WriteString(text)
+	b.String()
+}
+
+func ReadReply(s string) Reply fails Malformed {
+	if s.Len() < 9 {
+		fail Malformed{"a reply frame too short"}
+	}
+	let tag = int(s[8])
+	if tag == TagAnswered {
+		return Served{s[9:s.Len()]}
+	}
+	if tag == TagDeclined {
+		return NotHeld
+	}
+	if tag == TagUnreadable {
+		return Unreadable
+	}
+	fail Malformed{"no reply tag of a call"}
+}

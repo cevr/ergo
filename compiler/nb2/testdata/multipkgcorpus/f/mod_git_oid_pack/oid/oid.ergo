@@ -1,0 +1,60 @@
+// Package oid is the object-name core of the Git port: Git's two digest
+// formats and a strict lowercase hex parse of a canonical object name.
+type Sha1 {}
+type Sha256 {}
+type Format = Sha1 | Sha256
+type OID { Format Format, Raw []byte }
+type BadHex { Input string, Offset int }
+type WrongLength { Expected int, Got int }
+let Sha1HexLen = 40
+
+func ByteLen(f Format) int {
+	match f {
+	case Sha1:
+		20
+	case Sha256:
+		32
+	}
+}
+
+func HexLen(f Format) int { ByteLen(f) * 2 }
+
+func digit(b byte) int {
+	if b >= byte('0') && b <= byte('9') {
+		return int(b - byte('0'))
+	}
+	if b >= byte('a') && b <= byte('f') {
+		return 10 + int(b-byte('a'))
+	}
+	-1
+}
+
+func ParseHex(f Format, s string) OID fails BadHex | WrongLength {
+	let bs = s.Bytes()
+	if bs.Len() != HexLen(f) {
+		fail WrongLength{Expected: HexLen(f), Got: bs.Len()}
+	}
+	let mut raw = []byte{}
+	for i in 0..ByteLen(f) {
+		let hi = digit(bs[i*2])
+		let lo = digit(bs[i*2+1])
+		if hi < 0 {
+			fail BadHex{Input: s, Offset: i * 2}
+		}
+		if lo < 0 {
+			fail BadHex{Input: s, Offset: i*2 + 1}
+		}
+		raw = raw.Append(byte(hi*16 + lo))
+	}
+	OID{Format: f, Raw: raw}
+}
+
+func Hex(o OID) string {
+	let digits = "0123456789abcdef"
+	let mut out = []byte{}
+	for b in o.Raw {
+		out = out.Append(digits[int(b>>4)])
+		out = out.Append(digits[int(b&15)])
+	}
+	out.Text()
+}

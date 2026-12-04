@@ -1,0 +1,62 @@
+// Package raster is the pixel-buffer core of modules/image/raster: one
+// flat byte slice, a declared layout and sample depth, and the bounds a
+// decoder checks before it allocates.
+type Gray {}
+type GrayAlpha {}
+type RGB {}
+type RGBA {}
+type Layout = Gray | GrayAlpha | RGB | RGBA
+type Bits8 {}
+type Bits16 {}
+type Depth = Bits8 | Bits16
+type Image { Width int, Height int, Layout Layout, Depth Depth, Pix []byte }
+type BadBuffer { Width int, Height int, Want int, Got int }
+
+func Channels(l Layout) int {
+	match l {
+	case Gray:
+		1
+	case GrayAlpha:
+		2
+	case RGB:
+		3
+	case RGBA:
+		4
+	}
+}
+
+func SampleBytes(d Depth) int {
+	match d {
+	case Bits8:
+		1
+	case Bits16:
+		2
+	}
+}
+
+func PixelBytes(l Layout, d Depth) int { Channels(l) * SampleBytes(d) }
+
+func Size(w int, h int, l Layout, d Depth) int { w * h * PixelBytes(l, d) }
+
+func Make(w int, h int, l Layout, d Depth, pix []byte) Image fails BadBuffer {
+	if w < 0 || h < 0 || pix.Len() != Size(w, h, l, d) {
+		fail BadBuffer{Width: w, Height: h, Want: Size(w, h, l, d), Got: pix.Len()}
+	}
+	Image{Width: w, Height: h, Layout: l, Depth: d, Pix: pix}
+}
+
+func At(img Image, x int, y int) int {
+	if x < 0 || y < 0 || x >= img.Width || y >= img.Height {
+		return -1
+	}
+	let bpp = PixelBytes(img.Layout, img.Depth)
+	int(img.Pix[(y*img.Width+x)*bpp])
+}
+
+func Blank(w int, h int, l Layout, d Depth) Image fails BadBuffer {
+	let mut pix = []byte{}
+	for _ in 0..Size(w, h, l, d) {
+		pix = pix.Append(byte(0))
+	}
+	Make(w, h, l, d, pix)
+}
