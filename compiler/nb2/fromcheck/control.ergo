@@ -8,12 +8,15 @@ import option
 import strings
 
 // lowerBody lowers a function's body: its statements, and its tail as the
-// result unless the result is unit.
+// result unless the result is unit. A unit body of a function that fails
+// takes its tail as a value too: a tail of a failure type, through a
+// final if or match, is the function's failure (rows.md, Totality 3;
+// coerce fails with it), which a statement would drop.
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	// touched for POLY: the capture guard and the slots it pins
 	// (closures.ergo).
 	try captureGuard(pb, fb, body)
-	if fb.result == mir.TUnit {
+	if fb.result == mir.TUnit && fb.failset.Len() == 0 {
 		try stmt(pb, fb, body)
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
 		return

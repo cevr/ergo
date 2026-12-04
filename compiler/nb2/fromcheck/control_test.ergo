@@ -1,0 +1,9 @@
+let tailFailureSrc = "type E { N int }\n\nfunc f(n int) fails E { E{N: n} }\n\nfunc Main(argc int) int {\n\tlet mut out = 0\n\tf(argc + 6) catch { case E as e: out = e.N }\n\tout\n}\n"
+
+// TailFailureOfAUnitBodyFails: 2026-12-04, the tail E{N: n} of a function
+// with no result that fails E was lowered as a statement and dropped, so
+// the call returned (nb2 0, Go 7; NB2-LINK F1: ergo-nb2's main ends in
+// os.Exit{…}, and every non-zero status became 0).
+test TailFailureOfAUnitBodyFails {
+	assert mainRunsTo(tailFailureSrc, 7)
+}
