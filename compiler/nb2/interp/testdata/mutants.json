@@ -66,7 +66,7 @@
       "origin": "wf10 NB2-EXTERN r1",
       "file": "compiler/nb2/interp/handle.ergo",
       "decl": "refExtern",
-      "from": "\t\tm.cells[c] = rt.Xs[1]\n",
+      "from": "\t\tm.cells[c] = xsOf(rt)[1]\n",
       "to": "",
       "rule": "Modify stores the second element of f's tuple in the cell and gives the first.",
       "killers": [
@@ -114,8 +114,8 @@
       "origin": "wf10 NB2-EXTERN r1",
       "file": "compiler/nb2/interp/handle.ergo",
       "decl": "queueExtern",
-      "from": "\t\t\treturn pair(0, q.Xs[0])\n",
-      "to": "\t\t\treturn pair(0, q.Xs[n-1])\n",
+      "from": "\t\t\treturn pair(0, qs[0])\n",
+      "to": "\t\t\treturn pair(0, qs[n-1])\n",
       "rule": "A queue gives its values first in, first out.",
       "killers": [
         "compiler/nb2/interp:law:QueuesAreFirstInFirstOut"
@@ -234,8 +234,8 @@
       "origin": "wf10 NB2-SPIKE r11 (OCap)",
       "file": "compiler/nb2/interp/interp.ergo",
       "decl": "callFrame",
-      "from": "Cap: capOf(x.Cap, n) - lo}",
-      "to": "Cap: capOf(x.Cap, n)}",
+      "from": "capOf(x.Cap, n)-lo)",
+      "to": "capOf(x.Cap, n))",
       "rule": "s[lo:hi] has capacity cap - lo.",
       "killers": [
         "compiler/nb2/rc:law:CapacityIsOnePolicy"
@@ -326,7 +326,7 @@
       ]
     },
     {"name":"interp-timeline-read-truncates","origin":"wf10 NB2-FRONT-CORE r6 (Timeline)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineReading","from":"\tif nsec < 0 {\n","to":"\tif false {\n","rule":"A timeline's Read splits the time by floor division, as runtime/v1's Timeline.Read: a time before the epoch has Nsec in 0..999999999.","killers":["compiler/nb2/interp:law:TimelineReadsItsStart"]},
-    {"name":"interp-exit-defect-runs-no-actions","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/interp.ergo","decl":"Call","from":"\tif r.Kind == RDefect {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","to":"\tif false {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","rule":"A frame that ends by a defect runs its pending exit actions, innermost first, before its slots end (Go's panic runs deferred calls).","killers":["command:nb2agree"]},
+    {"name":"interp-exit-defect-runs-no-actions","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/interp.ergo","decl":"call","from":"\tif r.Kind == RDefect {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","to":"\tif false {\n\t\tr = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end\n\t}","rule":"A frame that ends by a defect runs its pending exit actions, innermost first, before its slots end (Go's panic runs deferred calls).","killers":["command:nb2agree"]},
     {"name":"interp-exit-last-defect-reported","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/exits.ergo","decl":"leaveExits","from":"\t\tif r.Kind == RDefect && msg == \"\" {","to":"\t\tif r.Kind == RDefect {","rule":"Among the defects of one frame's exit actions, the first is reported.","killers":["command:nb2agree"]},
     {"name":"interp-exit-defect-no-in-action","origin":"wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)","file":"compiler/nb2/interp/exits.ergo","decl":"leaveExits","from":"\t\t\tmsg = r.Msg + inAction","to":"\t\t\tmsg = r.Msg","rule":"The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.","killers":["command:nb2agree"]},
     {
@@ -358,7 +358,7 @@
       "name": "interp-depth-bound-unchecked",
       "origin": "wf10 NB2-MAIN-STACK r15 (ruling 8a)",
       "file": "compiler/nb2/interp/interp.ergo",
-      "decl": "Call",
+      "decl": "call",
       "from": "\tif m.depth >= DepthBound {\n",
       "to": "\tif false {\n",
       "rule": "The interpreter refuses a run past DepthBound calls deep, before the host's stack ends the process.",
@@ -382,6 +382,8 @@
     {"name":"interp-timeline-advance-still","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tnow + d\n","to":"\tnow\n","rule":"Advance(d) moves a Manual's time by d: nb2agree's manualadvance prints the elapsed sums.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},
     {"name":"interp-timeline-advance-backwards","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineAdvance","from":"\tif d < 0 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","to":"\tif d < -1 {\n\t\tfail Defect{Msg: \"panic: time.Manual: Advance by a negative duration\"}\n","rule":"A negative Advance is the Go route's defect: nb2agree's manualbackwards advances by -argc (-1) and gives a value under this mutant.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},
     {"name":"interp-timeline-sleepers-counts-returned-wait","origin":"wf10 NB2-FRONT-POLY r4 (Manual's Wait, Advance, Sleepers)","file":"compiler/nb2/interp/timeline.ergo","decl":"timelineIdle","from":"\tif name == \"ergo_timeline_sleepers\" {\n\t\treturn 0\n","to":"\tif name == \"ergo_timeline_sleepers\" {\n\t\treturn 2\n","rule":"Sleepers counts armed deadlines; a Wait of zero or less that returned arms none: nb2agree's manualadvance prints Sleepers after two such Waits.","killers":["compiler/nb2/interp:law:ManualOnOneTask"]},
-    {"name":"interp-cap-reserved-is-len","origin":"wf10 NB2-FRONT-POLY r4 (extern go cap)","file":"compiler/nb2/interp/cap.ergo","decl":"capOf","from":"func capOf(c int, n int) int { if c > n { c } else { n } }","to":"func capOf(c int, n int) int { n }","rule":"A slice MakeSlice(n) reserved has cap >= n while it is empty: nb2agree's capreserve prints false under this mutant (cap of a reserved empty slice is 0).","killers":[],"gap":"not-run-crunch"}
+    {"name":"interp-cap-reserved-is-len","origin":"wf10 NB2-FRONT-POLY r4 (extern go cap)","file":"compiler/nb2/interp/cap.ergo","decl":"capOf","from":"func capOf(c int, n int) int { if c > n { c } else { n } }","to":"func capOf(c int, n int) int { n }","rule":"A slice MakeSlice(n) reserved has cap >= n while it is empty: nb2agree's capreserve prints false under this mutant (cap of a reserved empty slice is 0).","killers":[],"gap":"not-run-crunch"},
+    {"name":"interp-enter-clones-whole-value","origin":"wf10 N-INTERP-CLONE-LINEAR r1","file":"compiler/nb2/interp/interp.ergo","decl":"enter","from":"\t\tlet v = (*ls)[a]\n","to":"\t\tlet v = flatV((*ls)[a])\n","rule":"A block argument takes a slice by one link: enter copies no element, so a call's work does not grow with the size of what it passes (the eager clone back makes every jump copy the whole value).","killers":["compiler/nb2/interp:law:PassingASliceCopiesOneLink"]},
+    {"name":"interp-enter-shares-without-copy-on-write","origin":"wf10 N-INTERP-CLONE-LINEAR r1","file":"compiler/nb2/interp/interp.ergo","decl":"callFrame","from":"\t\t\tls[ins.D] = sharedV(es, x.Cap)\n","to":"\t\t\tls[ins.D] = sharedV(es, x.Cap)\n\t\t\tls[if ins.C >= 0 { ins.C } else { ins.D }] = ls[ins.D]\n","rule":"A write of an element goes to a copy of the elements: the value it read, which shares them, keeps its own (the written elements reaching it is what sharing without the copy on write shows).","killers":["compiler/nb2/interp:law:AWriteOfAParameterStaysInTheCallee"]}
   ]
 }

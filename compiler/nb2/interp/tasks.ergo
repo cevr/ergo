@@ -29,7 +29,7 @@ func transformLimit(limit int) string { "panic: tasks.Transform: limit " + strco
 // runBody runs the closure f on args inline: its value or failure, as a
 // Result; a defect is raised.
 func runBody(m mut Machine, f V, args []V) Result fails Defect {
-	let r = Call(m, f.N, f.Xs.Concat(args))
+	let r = call(m, f.N, xsOf(f).Concat(args))
 	if r.Kind == RDefect {
 		fail Defect{Msg: r.Msg}
 	}
@@ -53,7 +53,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 			fail Defect{Msg: transformLimit(args[3].N)}
 		}
 		let mut out = []V{}
-		for x in args[2].Xs {
+		for x in xsOf(args[2]) {
 			let r = try runBody(m, args[4], []V{x})
 			if r.Kind == RFail {
 				return V{..unit(), Xs: []V{IntV(r.Fail + 1), V{..unit(), Xs: []V{}}, r.V}}
@@ -70,12 +70,12 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		let r = try runBody(m, args[1], []V{})
 		if r.Kind == RFail {
-			m.cells[c] = V{..m.cells[c], N: 1, Xs: if m.cells[c].Xs.Len() == 0 { []V{r.V} } else { m.cells[c].Xs }}
+			m.cells[c] = withXs(V{..m.cells[c], N: 1}, if xsOf(m.cells[c]).Len() == 0 { []V{r.V} } else { xsOf(m.cells[c]) })
 		}
 		return IntV(0)
 	}
 	if name == "ergo_set_wait" {
-		return if k.Xs.Len() == 0 { pair(0, unit()) } else { pair(1, k.Xs[0]) }
+		return if xsOf(k).Len() == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
 	}
 	if name == "ergo_set_stop" {
 		m.cells[c] = V{..k, N: 1}
@@ -85,14 +85,14 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		return IntV(0)
 	}
 	if name == "ergo_task_exit" {
-		return if k.N == 0 { pair(0, unit()) } else { pair(1, k.Xs[0]) }
+		return if k.N == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
 	}
 	if name == "ergo_task_value" {
 		if k.N != 0 || k.F != 0.0 {
 			fail Defect{Msg: taskValueDefect}
 		}
 		m.cells[c] = V{..k, F: 1.0}
-		return k.Xs[0]
+		return xsOf(k)[0]
 	}
 	fail Defect{Msg: "nb2 interp: no task operation " + name}
 }
