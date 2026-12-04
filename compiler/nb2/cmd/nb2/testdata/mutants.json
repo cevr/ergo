@@ -1,0 +1,15 @@
+{
+  "about": "Mutants of compiler/nb2/cmd/nb2, the nb2 corpus harness. Its flag parsing is pure and carries a law (PkgDirSpecSplitsOrNamesTheFlag); the corpus routes judge each entry's program.",
+  "mutants": [
+    {
+      "name": "nb2-corpus-pkgdir-split",
+      "origin": "wf10 S-DS-CORPUS-MULTIPKG",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "parsePkgDir",
+      "from": "\tif eq <= 0 || eq == spec.Len()-1 {\n",
+      "to": "\tif eq < 0 || eq == spec.Len()-1 {\n",
+      "rule": "A -pkg-dir spec with an empty name (\"=dir\") is refused with a message naming the flag.",
+      "killers": ["compiler/nb2/cmd/nb2:law:PkgDirSpecSplitsOrNamesTheFlag"]
+    }
+  ]
+}

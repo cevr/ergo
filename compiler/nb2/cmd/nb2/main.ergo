@@ -2,7 +2,7 @@
 // lowered to mir (compiler/nb2/fromcheck) and run by mir's interpreter
 // (compiler/nb2/interp).
 //
-//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
+//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]...
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
@@ -56,7 +56,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -353,6 +353,86 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/main.ergo", main)
 }
 
+// pkgDirRefused is a -pkg-dir spec that is not NAME=DIR.
+type pkgDirRefused { Why string }
+
+// parsePkgDir splits a -pkg-dir NAME=DIR spec at its first "="; a spec
+// with no "=" or an empty side is refused, naming the flag.
+func parsePkgDir(spec string) (string, string) fails pkgDirRefused {
+	let eq = strings.Index(spec, "=")
+	if eq <= 0 || eq == spec.Len()-1 {
+		return pkgDirRefused{"-pkg-dir wants NAME=DIR, not \"" + spec + "\""}
+	}
+	(spec[0:eq], spec[eq+1 : spec.Len()])
+}
+
+// pkgDirText is parsePkgDir's outcome as one line: "ok NAME=DIR" or
+// "refused WHY".
+func pkgDirText(spec string) string {
+	let (name, dir) = parsePkgDir(spec) catch {
+	case pkgDirRefused as r:
+		return "refused " + r.Why
+	}
+	"ok " + name + "=" + dir
+}
+
+// PkgDirSpecSplitsOrNamesTheFlag: a -pkg-dir spec splits at its first "="
+// into both sides, and one with a missing "=" or an empty side is
+// refused with a message naming the flag.
+law PkgDirSpecSplitsOrNamesTheFlag() {
+	let (name, dir) = parsePkgDir("two=compiler/nb2/cmd/nb2/testdata/multipkg/two") catch {
+	case pkgDirRefused:
+		return false
+	}
+	let unnamed = pkgDirText("=two")
+	let undirected = pkgDirText("two=")
+	let nosplit = pkgDirText("two")
+	let firstSplit = pkgDirText("a=b=c")
+	name == "two" && dir == "compiler/nb2/cmd/nb2/testdata/multipkg/two" && strings.HasPrefix(unnamed, "refused ") && strings.Contains(unnamed, "-pkg-dir") && strings.HasPrefix(undirected, "refused ") && strings.Contains(undirected, "-pkg-dir") && strings.HasPrefix(nosplit, "refused ") && strings.Contains(nosplit, "-pkg-dir") && firstSplit == "ok a=b=c"
+}
+
+// pkgDirEntry reads the module directory DIR of a -pkg-dir NAME=DIR spec
+// as one corpus entry: its root package is "prog", each package below it
+// "prog/<folder>", and each package is one .ergo file.
+func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
+	let clean = filepath.Clean(dir)
+	let st = fs.Files.Stat(clean) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): cannot read \(dir)"}
+	}
+	if !st.Dir {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) is not a directory"}
+	}
+	let rootFiles = driver.SourcesOf(clean)
+	if rootFiles.Len() != 1 {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) has \(rootFiles.Len()) root .ergo files; a package is one file"}
+	}
+	let root = fs.Files.ReadFile(rootFiles[0]) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(rootFiles[0])"}
+	}
+	let mut pkgs = []Source{Source{Path: "prog", Text: root}}
+	for folder in driver.Folders(clean) {
+		if folder == clean {
+			continue
+		}
+		let files = driver.SourcesOf(folder)
+		if files.Len() == 0 {
+			continue
+		}
+		if files.Len() > 1 {
+			return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): the package in \(folder) has \(files.Len()) .ergo files; a package is one file"}
+		}
+		let text = fs.Files.ReadFile(files[0]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return os.Exit{Code: 1, Message: "nb2: cannot read \(files[0])"}
+		}
+		pkgs = pkgs.Append(Source{Path: "prog/" + folder[clean.Len()+1:folder.Len()], Text: text})
+	}
+	let result = if strings.Contains(root, "func main()") { "main" } else { agree.ResultOf(root) }
+	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
+}
+
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut dir = ""
 	let mut extra = []entry{}
@@ -394,6 +474,12 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			// touched for CALL: a program with func main() runs as build's does.
 			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
+		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
+			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
+			case pkgDirRefused as r:
+				return os.Exit{Code: 2, Message: "nb2: " + r.Why}
+			}
+			extra = extra.Append(try pkgDirEntry(pkgName, pkgDir))
 		} else {
 			return usage()
 		}
