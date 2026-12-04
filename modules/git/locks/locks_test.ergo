@@ -486,7 +486,7 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 
 	let step1Ok = with context { LockOps: host } {
 		let mut held = Acquire(refPath, Durable) catch {
-		case _:
+		case LockHeld, PathInvalid:
 			return false
 		}
 		if !host.LockExists(refLockPath) {
@@ -508,11 +508,11 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 			return false
 		}
 		held.Write(oid2 + "\n") catch {
-		case _:
+		case PathInvalid, NotHeld, AlreadyPublished:
 			return false
 		}
 		held.Commit() catch {
-		case _:
+		case NotHeld, SyncFailed, PublishFailed, DirSyncUncertain, AlreadyPublished:
 			return false
 		}
 		!host.LockExists(refLockPath)
@@ -530,11 +530,11 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 
 	let step2Ok = with context { LockOps: host } {
 		let mut doomed = Acquire(refPath, Durable) catch {
-		case _:
+		case LockHeld, PathInvalid:
 			return false
 		}
 		doomed.Write("not-a-valid-oid-garbage\n") catch {
-		case _:
+		case PathInvalid, NotHeld, AlreadyPublished:
 			return false
 		}
 		doomed.Abort()
