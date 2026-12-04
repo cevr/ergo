@@ -1,0 +1,113 @@
+{
+  "about": "compiler/foldfacts mutants covering Encode and Decode round-trip serialization for Kept, Int, Bool, Str entries and blank-line handling.",
+  "mutants": [
+    {
+      "name": "foldfacts-encode-kept-tag-corrupted",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Encode",
+      "from": "\t\t\tb.WriteString(\"\\tK\")\n",
+      "to": "\t\t\tb.WriteString(\"\\tX\")\n",
+      "rule": "Encode must tag Kept entries with K so Decode reconstructs them as Kept rather than Malformed.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-encode-int-wrong-base",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Encode",
+      "from": "\t\t\t\tb.WriteString(\"\\tI\\t\" + strconv.FormatInt(n.I, 10))\n",
+      "to": "\t\t\t\tb.WriteString(\"\\tI\\t\" + strconv.FormatInt(n.I, 16))\n",
+      "rule": "Encode must format folded Int values in base 10 so Decode parses back the same integer.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-encode-bool-inverted",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Encode",
+      "from": "\t\t\t\tb.WriteString(if v.B { \"\\tB\\ttrue\" } else { \"\\tB\\tfalse\" })\n",
+      "to": "\t\t\t\tb.WriteString(if v.B { \"\\tB\\tfalse\" } else { \"\\tB\\ttrue\" })\n",
+      "rule": "Encode must write true for Bool(true) and false for Bool(false) so Bool values round-trip.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-encode-str-unhexed",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Encode",
+      "from": "\t\t\t\tb.WriteString(\"\\tS\\t\" + hex.Encode(s.S))\n",
+      "to": "\t\t\t\tb.WriteString(\"\\tS\\t\" + s.S)\n",
+      "rule": "Encode must hex-encode folded Str values so arbitrary string contents round-trip through Decode.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-decode-drop-kept-entry",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Decode",
+      "from": "\t\tif g.Len() == 2 && g[1] == \"K\" {\n\t\t\tAdd(&t, g[0], Kept)\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif g.Len() == 2 && g[1] == \"K\" {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Decode must record K lines as Kept entries in the decoded table instead of dropping them.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-decode-reject-empty-line",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Decode",
+      "from": "\t\tif line == \"\" {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Decode must skip empty lines such as the trailing newline emitted by Encode.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-decode-int-wrong-base",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Decode",
+      "from": "\t\t\tlet i = strconv.ParseInt(g[2], 10, 64) catch {\n",
+      "to": "\t\t\tlet i = strconv.ParseInt(g[2], 16, 64) catch {\n",
+      "rule": "Decode must parse folded Int payloads in base 10 to invert Encode's decimal formatting.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-decode-bool-inverted",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Decode",
+      "from": "\t\t\tBool{B: g[2] == \"true\"}\n",
+      "to": "\t\t\tBool{B: g[2] == \"false\"}\n",
+      "rule": "Decode must decode the B payload true as Bool(true) and false as Bool(false).",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "foldfacts-decode-str-unhexed",
+      "origin": "wf10 H-LEDGER-COMPILER-FOLDFACTS",
+      "file": "compiler/foldfacts/foldfacts.ergo",
+      "decl": "Decode",
+      "from": "\t\t} else if g[1] == \"S\" {\n\t\t\tlet s = hex.Decode(g[2]) catch {\n\t\t\tcase _:\n\t\t\t\treturn Malformed{Line: n + 1}\n\t\t\t}\n\t\t\tStr{S: s}\n",
+      "to": "\t\t} else if g[1] == \"S\" {\n\t\t\tStr{S: g[2]}\n",
+      "rule": "Decode must hex-decode S payloads so folded Str values recover their original text.",
+      "killers": [
+        "compiler/foldfacts:law:DecodeInvertsEncode"
+      ]
+    }
+  ]
+}
