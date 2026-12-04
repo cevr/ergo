@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -96,6 +97,58 @@ func FSSameAs(path string, m *Mapped) (bool, error) {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && m.known && uint64(st.Dev) == m.dev && uint64(st.Ino) == m.ino, nil
+}
+
+// FSHostOpenBounded is the primitive std fs's mapBoundedHost is written
+// over on a backend with no mapping of its own (native.externs): it opens
+// the file at path once, non-blocking, and describes the open descriptor:
+// its text (read whole, and only for a regular file of at most limit
+// bytes), size, mode, device, inode and physical path, and the errno of
+// the open, the describe or the read (0 on success). The file read is the
+// file described, as FSMapBounded's is: no stat by path comes between.
+//
+//ergo:host
+//ergo:wait none
+func FSHostOpenBounded(path string, limit int) (string, int, int, int, int, string, int) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", 0, 0, 0, 0, "", hostErrno(err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", 0, 0, 0, 0, "", hostErrno(err)
+	}
+	st := info.Sys().(*syscall.Stat_t)
+	size, mode, dev, ino := int(st.Size), int(st.Mode), int(st.Dev), int(st.Ino)
+	if !info.Mode().IsRegular() || size > limit {
+		return "", size, mode, dev, ino, "", 0
+	}
+	// A file cut short since it was described gives the bytes it still
+	// holds (Go's mapping faults on the missing pages instead).
+	buf := make([]byte, size)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return "", size, mode, dev, ino, "", hostErrno(err)
+	}
+	return string(buf[:n]), size, mode, dev, ino, physicalPath(f, path), 0
+}
+
+// FSHostMappedOf is a Mapped of text, held in memory, that keeps the
+// identity dev, ino and the physical path phys of the file it was read
+// from: MapBounded's on a backend that reads the file (mapBoundedHost).
+//
+//ergo:wait none
+func FSHostMappedOf(text string, dev int, ino int, phys string) *Mapped {
+	return &Mapped{text: text, phys: phys, dev: uint64(dev), ino: uint64(ino), known: true}
+}
+
+// FSHostMappedID is the identity m keeps: whether it keeps one (a Mapped
+// of MapBounded), and the file's device and inode.
+//
+//ergo:wait none
+func FSHostMappedID(m *Mapped) (bool, int, int) {
+	return m.known, int(m.dev), int(m.ino)
 }
 
 // Size is the length of the mapped text in bytes: the file's size when it

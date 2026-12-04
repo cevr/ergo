@@ -1,0 +1,201 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import os
+import strings
+
+// genStackCalls is a program that makes a call of every kind, each in
+// its own function, with a record of n ints (8n bytes) by value and as
+// the result: an internal call (with mutArg, the record passed mut and
+// written back), an interface call, a closure call through its thunk, and
+// a C call of the runtime; the interface and closure values make the
+// emitter's own routines (the method thunk, the closure thunk, the
+// closure's drop). The record is made by OZero, so in each caller the
+// call's area is the largest an instruction takes.
+func genStackCalls(n int, mutArg bool) mir.Program {
+	let mut t = mir.NewTable()
+	let mut fs = []mir.Field{}
+	for i in 0..n {
+		fs = fs.Append(mir.Field{Name: "f\(i)", T: mir.TInt, Off: 0})
+	}
+	let big = mkRecType(&t, "Big", fs)
+	let one = mkRecType(&t, "One", []mir.Field{mir.Field{Name: "x", T: mir.TInt, Off: 0}})
+	let takeSig = mir.FuncOf(&t, []int{big}, big, false)
+	let takeFn = mir.FuncOf(&t, []int{one, big}, big, false)
+	let taker = mkIfaceType(&t, "Taker", []mir.Field{mir.Field{Name: "take", T: takeSig, Off: 0}})
+	let take = feFunc("take", 2, []int{big, mir.TInt}, big, []int{}, 0, []bool{mutArg, false}, []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)})
+	let impl = feFunc("implTake", 2, []int{one, big}, big, []int{}, 0, []bool{false, false}, []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)})
+	let lam = feFunc("lam", 2, []int{mir.TInt, big}, big, []int{}, 0, []bool{false, false}, []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)})
+	let viaCall = feFunc("viaCall", 1, []int{mir.TInt, big, big, mir.TInt}, mir.TInt, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OZero, 1, -1, -1, -1),
+		xsIns(mir.OCall, 2, 0, []int{1, 0}),
+		mkIns(mir.OField, 3, 2, 0, -1),
+		mkIns(mir.ORet, -1, 3, -1, -1),
+	})
+	let viaIface = feFunc("viaIface", 1, []int{mir.TInt, big, one, takeFn, taker, big, mir.TInt}, mir.TInt, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OZero, 1, -1, -1, -1),
+		xsIns(mir.ORec, 2, -1, []int{0}),
+		mkIns(mir.OFuncRef, 3, 1, -1, -1),
+		mir.Ins{Op: mir.OIfaceMake, D: 4, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3}, S: ""},
+		mir.Ins{Op: mir.OIfaceCall, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "take"},
+		mkIns(mir.OField, 6, 5, 0, -1),
+		mkIns(mir.ORet, -1, 6, -1, -1),
+	})
+	let viaClo = feFunc("viaClo", 1, []int{mir.TInt, big, takeSig, big, mir.TInt}, mir.TInt, []int{}, 0, []bool{false}, []mir.Ins{
+		mkIns(mir.OZero, 1, -1, -1, -1),
+		xsIns(mir.OClosure, 2, 2, []int{0}),
+		xsIns(mir.OCallClo, 3, 2, []int{1}),
+		mkIns(mir.OField, 4, 3, 0, -1),
+		mkIns(mir.ORet, -1, 4, -1, -1),
+	})
+	// leaf: a call of nothing whose frame (n+127 integers, each written
+	// once by an addition) is over leafLimit: it compares all the same.
+	let mut leafCode = []mir.Ins{}
+	for i in 1..n+128 {
+		leafCode = leafCode.Append(mkIns(mir.OBin, i, i-1, 0, mir.BAdd))
+	}
+	leafCode = leafCode.Append(mkIns(mir.ORet, -1, n+127, -1, -1))
+	let leaf = feFunc("leaf", 1, ints(n+128), mir.TInt, []int{}, 0, []bool{false}, leafCode)
+	let main = feFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt}, mir.TInt, []int{}, 0, []bool{false}, []mir.Ins{
+		xsIns(mir.OCall, 5, 7, []int{0}),
+		xsIns(mir.OCall, 1, 3, []int{0}),
+		xsIns(mir.OCall, 2, 4, []int{0}),
+		xsIns(mir.OCall, 3, 5, []int{0}),
+		feExt(4, []int{0}, "itoa"),
+		mkIns(mir.OBin, 1, 1, 2, mir.BAdd),
+		mkIns(mir.OBin, 1, 1, 3, mir.BAdd),
+		mkIns(mir.ORet, -1, 1, -1, -1),
+	})
+	mir.Program{Types: t, Funcs: []mir.Func{take, impl, lam, viaCall, viaIface, viaClo, main, leaf}, Strs: []string{}, Entry: 6, Globals: []int{}, Inits: []int{}}
+}
+
+// stackFault is "" when every routine of obj, an x86-64 object linked
+// with the runtime, either compares at its head a use at least the most
+// its code moves sp below the sp it was called with (spDepth), or makes
+// no call of any kind (no relocation in its code) and takes at most
+// leafLimit. main is the C entry that maps the stack (it runs before
+// any limit) and nb2.defect a tail into C, inside the margin as C's own
+// routines are.
+func stackFault(obj []byte) string {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return "undecodable"
+	}
+	let mut text = -1
+	for i, name in d.SecNames {
+		if name == ".text" {
+			text = i
+		}
+	}
+	if text < 0 {
+		return "no .text"
+	}
+	let at = int(d.SecOffsets[text])
+	let mut routines = 0
+	for i, name in d.SymNames {
+		if d.SymKinds[i] != uint8(2) || int(d.SymShndx[i]) != text || d.SymSizes[i] == uint64(0) || name == "main" || name == "nb2.defect" || name == "nb2.defect.flush" {
+			continue
+		}
+		routines = routines + 1
+		let lo = int(d.SymValues[i])
+		let hi = lo + int(d.SymSizes[i])
+		let mut code = []byte{}
+		for k in at+lo..at+hi {
+			code = code.Append(obj[k])
+		}
+		let use = guardUse(code)
+		if use < 0 {
+			for j, off in d.RelocOffs {
+				if int(d.RelocSecIdx[j]) == text && int(off) >= lo && int(off) < hi {
+					return "\(name) calls without a compare"
+				}
+			}
+			if spDepth(code) > leafLimit {
+				return "\(name) takes \(spDepth(code)) without a compare"
+			}
+		} else if spDepth(code) > use {
+			return "\(name) moves sp \(spDepth(code)) below its entry, compares \(use)"
+		}
+	}
+	if routines == 0 { "no routine" } else { "" }
+}
+
+// StackCompareCoversEveryMove: for a program making calls of every kind
+// (internal, mut, interface, closure, C) with a record of 1 to 400 ints
+// by value and as the result, every routine nb2 emits compares at its
+// head at least the bytes its code moves sp below the sp it was called
+// with, or calls nothing and fits leafLimit (NB2-MAIN-STACK ruling 2).
+law StackCompareCoversEveryMove(size int, mutArg bool) {
+	let n = 1 + (size%400+400)%400
+	let obj = objectWith(genStackCalls(n, mutArg), true, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	stackFault(obj) == ""
+}
+// genDown is down(n), a recursion whose frame holds a record of ints
+// integers, from Main(argc): down(argc), which never ends, or with depth
+// > 0 down(depth), which ends at 0 and gives depth.
+func genDown(ints int, depth int) mir.Program {
+	let mut t = mir.NewTable()
+	let mut fs = []mir.Field{}
+	for i in 0..ints {
+		fs = fs.Append(mir.Field{Name: "f\(i)", T: mir.TInt, Off: 0})
+	}
+	let big = mkRecType(&t, "Frame", fs)
+	let step = if depth > 0 { mir.BSub } else { mir.BAdd }
+	let down = feFunc("down", 1, []int{mir.TInt, big, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt}, mir.TInt, []int{}, 2, []bool{false}, []mir.Ins{
+		kIns(7, 0),
+		mkIns(mir.OBin, 6, 0, 7, mir.BEq),
+		mkIns(mir.OBranch, -1, 6, 0, 1),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mkIns(mir.ORet, -1, 7, -1, -1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OZero, 1, -1, -1, -1),
+		kIns(2, 1),
+		mkIns(mir.OBin, 3, 0, 2, step),
+		xsIns(mir.OCall, 4, 0, []int{3}),
+		mkIns(mir.OField, 5, 1, 0, -1),
+		mkIns(mir.OBin, 4, 4, 5, mir.BAdd),
+		mkIns(mir.OBin, 4, 4, 2, mir.BAdd),
+		mkIns(mir.ORet, -1, 4, -1, -1),
+	})
+	let main = feFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []bool{false}, if depth > 0 { []mir.Ins{kIns(1, depth), xsIns(mir.OCall, 2, 0, []int{1}), mkIns(mir.ORet, -1, 2, -1, -1)} } else { []mir.Ins{xsIns(mir.OCall, 2, 0, []int{0}), mkIns(mir.ORet, -1, 2, -1, -1)} })
+	mir.Program{Types: t, Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// runUnderAS runs p linked with the runtime under prlimit --as=limit (the
+// kernel's bound on the run's address space): its status, standard
+// output and standard error.
+func runUnderAS(name string, p mir.Program, rt [][]byte, limit int) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try executableWithRuntime(p, rt)
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=\(limit)", dir + "/" + name}))
+	(r.Status, r.Stdout, r.Stderr)
+}
+
+// MainStackReservesAndOverflows runs recursions natively under an
+// address-space limit of 64 MiB (Main's stack a quarter of it, 16 MiB)
+// and of 1 GiB (256 MiB): 200 levels of a 1 KiB frame run to their
+// result, and an unbounded recursion, of a small frame and of a frame
+// larger than the margin below the limit, ends with Go's stack-overflow
+// report and status 2, never a signal (NB2-MAIN-STACK rulings 1 to 3).
+test MainStackReservesAndOverflows {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let rt = try compileFreestandingRuntime()
+		for limit in []int{64 << 20, 1 << 30} {
+			let (st, out, err) = try runUnderAS("stack_200_\(limit)", genDown(128, 200), rt, limit)
+			assert st == 0 && out == "200\n" && err == ""
+			for ints in []int{1, 9000} {
+				let (ost, _, oerr) = try runUnderAS("stack_down_\(ints)_\(limit)", genDown(ints, 0), rt, limit)
+				assert ost == 2 && strings.Contains(oerr, "\nfatal error: stack overflow\n")
+			}
+		}
+	}
+}

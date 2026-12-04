@@ -93,6 +93,12 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Reserves len bytes as ergo_sys_mmap does, with no commit charge
+   (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
+void *ergo_sys_mmap_reserve(size_t len);
+/* The soft limit of resource (RLIMIT_STACK 3, RLIMIT_AS 9); all ones
+   when unlimited or unreadable. */
+uint64_t ergo_sys_rlimit(int32_t resource);
 _Noreturn void ergo_sys_exit(int32_t code);
 /* Whether fd is a terminal (TCGETS succeeds). */
 bool ergo_sys_is_terminal(int32_t fd);
@@ -344,9 +350,13 @@ int64_t ergo_queue_cap(void *h);
 
 /* ergo_timeline.c: time.Manual's Timeline (touched for CORE: handles from
    rows). new gives the handle; read writes the Reading {Sec, Nsec, Mono}
-   at out, three int64s. */
+   at out, three int64s; wait, advance and sleepers are Wait, Advance and
+   Sleepers on the single-task runtime (touched for CALL). */
 void *ergo_timeline_new(int64_t sec, int64_t nsec);
 void ergo_timeline_read(int64_t *out, void *h);
+void ergo_timeline_wait(void *h, int64_t d);
+void ergo_timeline_advance(void *h, int64_t d);
+int64_t ergo_timeline_sleepers(void *h);
 
 /* ergo_mapped.c: std/fs's Mapped (touched for CORE: handles from rows). */
 void *ergo_mapped_new(const uint8_t *p, int64_t n);
@@ -356,6 +366,15 @@ ErgoStr ergo_mapped_physical_path(void *h);
 void ergo_mapped_close(void *h);
 ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
 void ergo_mapped_drop_payload(void *h);
+void *ergo_mapped_of(const uint8_t *p, int64_t n, int64_t dev, int64_t ino, const uint8_t *pp, int64_t pn);
+
+/* ergo_tokens.c: the prelude's AlarmClock and TestDirectory (touched for
+   CORE: handles from rows). */
+void ergo_alarms_drop_payload(void *h);
+void *ergo_alarms_host(void);
+void *ergo_timeline_alarms(void *tl);
+void ergo_testdir_drop_payload(void *h);
+ErgoStr ergo_testdir_name(void *h);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
@@ -420,7 +439,9 @@ void ergo_task_drop_payload(void *h);
    defect inside an action while they run is not reported, as Go reports
    the panic that began the unwinding first; one an exit action raised
    ends " (in an exit action)", as the Go route's), and exit status 2.
-   ergo_exit_unwinding is whether a defect is unwinding. */
+   ergo_exit_unwinding is whether a defect is unwinding.
+   The message outlives the dying frame: text is static or task-owned,
+   never a buffer an exit action can free (it is read after they run). */
 void ergo_exit_enter(void);
 void ergo_on_exit(void *body);
 void ergo_exit_leave(void);
@@ -433,6 +454,15 @@ int ergo_exit_unwinding(void);
    ": left L, right R" for a shown comparison) on standard error after the
    pending exit actions and held output, exit status 2 (ergo_exit_defect). */
 _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
+/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). ergo_stack_limit is the
+   lowest stack address an Ergo frame may reach: every comparing
+   function's prologue compares sp minus its use against it and below it
+   calls ergo_stack_overflow. ergo_stack_start maps Main's stack and sets
+   the limit; it answers the stack's top, or NULL when Main stays on the
+   kernel's stack (the limit then from RLIMIT_STACK). */
+extern uint64_t ergo_stack_limit;
+void *ergo_stack_start(void);
+_Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
@@ -665,6 +695,7 @@ int64_t ergo_io_stdin_is_terminal(void);
 /* std io's Errors: Eprint (runtime/v1 IOEprint) writes text on standard
    error after flushing standard output; IsTerminal (IOStderrIsTerminal). */
 void ergo_io_eprint(const uint8_t *p, int64_t n);
+_Noreturn void ergo_io_lines_failed(const uint8_t *p, int64_t n);
 int64_t ergo_io_stderr_is_terminal(void);
 
 /* std exec's Run on the host (runtime/v1/exec ExecHostRun): the program's

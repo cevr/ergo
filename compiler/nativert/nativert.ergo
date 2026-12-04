@@ -42,7 +42,9 @@ let refC = embed.File[[]byte]("ergo_ref.c")
 let queueC = embed.File[[]byte]("ergo_queue.c")
 let timelineC = embed.File[[]byte]("ergo_timeline.c")
 let mappedC = embed.File[[]byte]("ergo_mapped.c")
+let tokensC = embed.File[[]byte]("ergo_tokens.c")
 let taskC = embed.File[[]byte]("ergo_task.c")
+let stackC = embed.File[[]byte]("ergo_stack.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
@@ -72,7 +74,7 @@ func Headers() []Source {
 // thread), the memory routines a C compiler may call, reference counting,
 // arenas, output and the defect report's frame walk, type descriptors,
 // maps and slices of any element type (ergo_desc.c, ergo_map.c), sync.Ref's
-// and std/queue's cells and the closure call (ergo_ref.c, ergo_queue.c), time.Manual's timeline (ergo_timeline.c), std/fs's Mapped (ergo_mapped.c), std/tasks' Set inline (ergo_task.c), and std profile's
+// and std/queue's cells and the closure call (ergo_ref.c, ergo_queue.c), time.Manual's timeline (ergo_timeline.c), std/fs's Mapped (ergo_mapped.c), the prelude's AlarmClock and TestDirectory (ergo_tokens.c), std/tasks' Set inline (ergo_task.c), and std profile's
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
@@ -97,7 +99,9 @@ func Freestanding() []Source {
 		Source{Name: "ergo_queue.c", Bytes: queueC},
 		Source{Name: "ergo_timeline.c", Bytes: timelineC},
 		Source{Name: "ergo_mapped.c", Bytes: mappedC},
+		Source{Name: "ergo_tokens.c", Bytes: tokensC},
 		Source{Name: "ergo_task.c", Bytes: taskC},
+		Source{Name: "ergo_stack.c", Bytes: stackC},
 		Source{Name: "ergo_profile.c", Bytes: profileC},
 		Source{Name: "ergo_sys_fs.c", Bytes: sysFsC},
 		Source{Name: "ergo_fs.c", Bytes: fsC},
@@ -208,7 +212,13 @@ let ExternsFile = "native.externs"
 // secret, queue, openqueue: a handle holding its first type argument;
 // exit: the failure that ends the program with its Code and Message).
 // Its Extern names the type and has no symbol.
-type Row { Extern Extern, Package string, Function string, Kind string }
+//
+// An Ergo row may carry a fourth column "acquire SYMBOL" (Acquire): the
+// extern acquires a runtime handle its caller's exit releases, as Go's
+// binding registers it on its caller's frame (rt.AcquireInto); on success
+// the native route registers the call of SYMBOL on the handle with the
+// caller's exit actions, as scope.OnExit does.
+type Row { Extern Extern, Package string, Function string, Kind string, Acquire string }
 
 // MalformedRow is a row of an ExternsFile that is not one of its shapes.
 type MalformedRow { Line int, Why string }
@@ -235,17 +245,20 @@ func ParseRows(text string) []Row fails MalformedRow {
 			if cols.Len() != 5 || !strings.HasPrefix(cols[2], SymbolPrefix) {
 				return MalformedRow{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
 			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: "", Kind: ""})
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: "", Kind: "", Acquire: ""})
 		} else if cols[1] == "t" {
 			if cols.Len() != 3 {
 				return MalformedRow{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
 			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: cols[2]})
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: "", Function: "", Kind: cols[2], Acquire: ""})
 		} else {
-			if cols.Len() != 3 {
-				return MalformedRow{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function"}
+			let mut acquire = ""
+			if cols.Len() == 4 && strings.HasPrefix(cols[3], "acquire "+SymbolPrefix) {
+				acquire = cols[3][8:cols[3].Len()]
+			} else if cols.Len() != 3 {
+				return MalformedRow{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function and an optional \"acquire SYMBOL\""}
 			}
-			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2], Kind: ""})
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2], Kind: "", Acquire: acquire})
 		}
 	}
 	out

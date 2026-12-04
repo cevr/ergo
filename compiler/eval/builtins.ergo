@@ -1761,7 +1761,8 @@ func invokeMathNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 		return (MakeIntVal(prog.Types, TypeInt, uint64(math.MaxInt())), UnitVal(), "", uint64(1))
 	}
 	if id == NatMathMinInt {
-		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(math.MinInt()))), UnitVal(), "", uint64(1))
+		let minInt = int64(math.MinInt())
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(minInt)), UnitVal(), "", uint64(1))
 	}
 	if id == NatMathMaxInt64 {
 		return (MakeIntVal(prog.Types, TypeInt64, uint64(math.MaxInt64())), UnitVal(), "", uint64(1))

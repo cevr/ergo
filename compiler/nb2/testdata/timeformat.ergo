@@ -1,0 +1,22 @@
+// timeformat: std time's Format and Wire on the native route (wf10
+// NB2-FRONT-POLY r4: their Ergo bodies of Go's AppendFormat): instants on
+// both sides of 1970, at the ends of the years 0 to 9999 and outside them
+// (the expanded year), by Go's named layouts and layouts of every chunk.
+import strings
+import time
+import utf8
+
+func Main(argc int) string {
+	let a = int64(argc)
+	let ts = []time.Time{time.Unix(1700000000*a, 123456789), time.Unix(-a, 999999999), time.Unix(0, 0), time.Unix(-62135596800, 500000000), time.Unix(253402300799, 750000000*a), time.Unix(253402300800*a, 1), time.Unix(-62167219201*a, 0), time.Unix(9000000000000000000, 1), time.Unix(-9000000000000000000, 1), time.Unix(951782400*a, 40)}
+	let ls = []time.Layout{time.RFC3339, time.RFC3339Nano, time.DateTime, time.DateOnly, time.TimeOnly, time.Custom{Text: "Mon Jan _2 15:04:05 MST 2006"}, time.Custom{Text: "Monday, 02-January-06 3:4:5 PM pm"}, time.Custom{Text: "__2 002 .000 ,999 Z07 Z0700 -07:00:00 -0700 _2006"}, time.Custom{Text: "Janx Mond 1 2 05.9 05,000000000"}}
+	let mut out = []string{}
+	for t in ts {
+		let mut row = []string{utf8.String(time.Wire(t, "<".Bytes()))}
+		for l in ls {
+			row = row.Append(time.Format(t, l))
+		}
+		out = out.Append(strings.Join(row, " | "))
+	}
+	strings.Join(out, "\n") + "\n"
+}

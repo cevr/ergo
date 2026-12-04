@@ -72,6 +72,7 @@ func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
 func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
 	let mut c = newCtx(p)
 	c.rcMode = rcMode
+	c.guard = withRt
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	if withRt {
@@ -115,7 +116,15 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 	let mut a = objfmt.NewAmd64Asm()
 	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	try place(&c, &a, mainAt)
+	if withRt {
+		let bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		try place(&c, &a, bodyAt)
+		let mut m = objfmt.NewAmd64Asm()
+		mainOnStack(&c, &m, bodyAt)
+		try place(&c, &m, mainAt)
+	} else {
+		try place(&c, &a, mainAt)
+	}
 	objfmt.WriteELF64(c.Obj) catch {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
@@ -220,6 +229,34 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 	}
 }
 
+// mainOnStack is the C-ABI main(argc, argv, envp) of a program linked
+// with the runtime: ergo_stack_start maps Main's stack and sets the
+// limit every comparing routine reads (ergo_stack.c), then body (the
+// entry: inits, Main, its result) runs on that stack's top with argc as
+// it arrived, or on the kernel's stack when the runtime answers NULL; sp
+// comes back from rbx after it (rbx and r12 are callee-saved in C, and
+// nb2's code writes neither). NB2-MAIN-STACK.
+func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
+	let here = a.Label()
+	a.PushReg(objfmt.X64Rbx)
+	a.PushReg(objfmt.X64R12)
+	a.SubImm32(objfmt.X64Rsp, 8)
+	a.MovRR(objfmt.X64R12, objfmt.X64Rdi)
+	a.MovRR(objfmt.X64Rbx, objfmt.X64Rsp)
+	a.Call(rtSym(c, "ergo_stack_start"))
+	a.CompareImm(objfmt.X64Rax, 0)
+	a.JumpIf(objfmt.CondEq, here)
+	a.MovRR(objfmt.X64Rsp, objfmt.X64Rax)
+	a.Place(here)
+	a.MovRR(objfmt.X64Rdi, objfmt.X64R12)
+	a.Call(body)
+	a.MovRR(objfmt.X64Rsp, objfmt.X64Rbx)
+	a.AddImm32(objfmt.X64Rsp, 8)
+	a.PopReg(objfmt.X64R12)
+	a.PopReg(objfmt.X64Rbx)
+	a.Ret()
+}
+
 // defectCode is nb2.defect(msg, len) on x86-64 Linux: write(2, msg, len),
 // then exit_group(2).
 let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0xe7, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xf4}
@@ -249,6 +286,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	}
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
 	let frame = if checkLeak { uint32(96) } else { uint32(48) }
+	stackGuard(c, e, 16+int(frame)+bufBytes(s)+helperArea)
 	e.Enter(frame)
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
