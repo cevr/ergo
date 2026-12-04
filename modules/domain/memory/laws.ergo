@@ -296,7 +296,7 @@ func Replays(ops []int) bool needs time.Scheduler {
 		return false
 	}
 	let l = store.Recover() catch {
-	case _:
+	case domain.Unkept, domain.Conflict, domain.Reused:
 		return false
 	}
 	match l {
