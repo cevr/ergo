@@ -308,3 +308,32 @@ func TestLedgerEnvReachesItsOwnSuite(t *testing.T) {
 		t.Errorf("a test of the checkout's module: ERGO_CACHE %q; want none (testinputs sets it)", got)
 	}
 }
+
+// TestExampleCaseKillerResolves: a killer examples/PROGRAM:case:CASE (the
+// modules' ledgers name examples/qualify:case:infra-memory) is one case of
+// one example program, run by the examples tool as PROGRAM:case:CASE; a
+// case the program does not hold names no test.
+//
+// Mutants (testdata/mutants.json): case-killer-not-an-examples-suite,
+// case-killer-any-case-found.
+func TestExampleCaseKillerResolves(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "examples", "qualify", "cases", "infra-memory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, need, ok := namedSuite(root, "examples/qualify")
+	if !ok {
+		t.Fatal("examples/qualify names no suite")
+	}
+	if want := "qualify:{test}"; len(s.Command) == 0 || s.Command[len(s.Command)-1] != want || s.Command[0] != "{bin:examples}" {
+		t.Errorf("suite command %q; want the examples tool running %q", s.Command, want)
+	}
+	if !slices.ContainsFunc(need, func(tl Tool) bool { return tl.Name == "examples" }) {
+		t.Errorf("tools %v lack examples", need)
+	}
+	for test, want := range map[string]bool{"case:infra-memory": true, "case:nope": false, "infra-memory": false, "case:": false} {
+		if found, _ := hasTest(root, &s, test); found != want {
+			t.Errorf("hasTest(%q) = %v, want %v", test, found, want)
+		}
+	}
+}

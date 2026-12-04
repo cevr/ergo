@@ -40,7 +40,7 @@ import (
 func main() {
 	run := flag.String("run", "", "run only the obligations whose name matches this regular expression")
 	killer := flag.String("killer", "", "run one test, or law:L for a law, as the mutant runner names a killer; it must pass")
-	ergo := flag.String("ergo", "", "the ergo binary that decides a -killer law check time leaves undecided (ergo test --law)")
+	ergo := flag.String("ergo", "", "the ergo binary that decides a -killer law or test check time leaves undecided (ergo test --law, ergo test -k)")
 	std := flag.Bool("std", false, "run every std package's laws and tests on its own source and hold that each law with no Go runner passed (the gate's step \"std laws in place\")")
 	flag.Parse()
 	if *std {
@@ -88,21 +88,22 @@ func runAll(w io.Writer, patterns []string, sel *regexp.Regexp) int {
 // or incomplete at check time kills nothing, so it is no killer
 // (LAW-KILLER).
 //
-// A law check time leaves undecided (skipped at a host call, or out of
-// steps) is decided by `ergo test . --law L` in its package's directory
-// when ergo names the binary: the build that decides laws, so a host
+// A law or test check time leaves undecided (skipped at a host call, or
+// out of steps) is decided by `ergo test . --law L` (a test NAME:
+// `ergo test . -k ^NAME$`) in its package's directory when ergo names
+// the binary: the build that decides laws, so a host
 // module's law (hosts/mygo/desktop's FitIsBroken) kills from the
 // repository root (LAW-KILLER). Its emission cache is a directory of the
 // run's own unless ERGO_CACHE is set. A std package's law runs in-package
 // (evaluate) and is decided at check time or not at all (STD-LAW-RUN).
 func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 	law, isLaw := strings.CutPrefix(name, "law:")
-	if !isLaw {
-		return runPicked(w, patterns, func(r string) bool { return r == name && !strings.HasPrefix(r, "law ") }, true, "-killer "+name)
-	}
 	// A member law runs once per provider (for P) or context (under C),
 	// in the declaring package or a provider's (pkg.T.L).
 	match := func(r string) bool { l, ok := lawOf(r); return ok && l == law }
+	if !isLaw {
+		match = func(r string) bool { return r == name && !strings.HasPrefix(r, "law ") }
+	}
 	if ergo == "" {
 		return runPicked(w, patterns, match, true, "-killer "+name)
 	}
@@ -119,23 +120,35 @@ func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 		return r.Status == eval.Passed
 	}, "-killer "+name)
 	for _, dir := range undecided {
-		if !ergoTestLaw(w, ergo, dir, law) {
+		if !ergoTestKiller(w, ergo, dir, name) {
 			code = 1
 		}
 	}
 	return code
 }
 
-// ergoTestLaw runs `ergo test . --law law` in dir and reports whether it
-// passed with no skip.
-func ergoTestLaw(w io.Writer, ergo, dir, law string) bool {
-	cmd := exec.Command(ergo, "test", ".", "--law", law)
+// ergoTestKiller runs the killer name in dir with ergo test and reports
+// whether it passed with no skip: `ergo test . --law L` for law:L, else
+// `ergo test . -k ^NAME$`, the test NAME alone.
+func ergoTestKiller(w io.Writer, ergo, dir, name string) bool {
+	args := []string{"test", ".", "-k", "^" + regexp.QuoteMeta(name) + "$"}
+	if law, isLaw := strings.CutPrefix(name, "law:"); isLaw {
+		args = []string{"test", ".", "--law", law}
+	}
+	// ergo test runs in dir: a relative path to ergo (./bin/ergo) is
+	// made absolute first, so it names the same binary there.
+	if strings.ContainsRune(ergo, filepath.Separator) && !filepath.IsAbs(ergo) {
+		if abs, err := filepath.Abs(ergo); err == nil {
+			ergo = abs
+		}
+	}
+	cmd := exec.Command(ergo, args...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
 	if os.Getenv("ERGO_CACHE") == "" {
 		cache, err := os.MkdirTemp("", "ergotests-cache-")
 		if err != nil {
-			fmt.Fprintf(w, "FAIL %s: law %s: %v\n", dir, law, err)
+			fmt.Fprintf(w, "FAIL %s: %s: %v\n", dir, name, err)
 			return false
 		}
 		defer os.RemoveAll(cache)
@@ -144,11 +157,11 @@ func ergoTestLaw(w io.Writer, ergo, dir, law string) bool {
 	out, err := cmd.CombinedOutput()
 	w.Write(out)
 	if err != nil {
-		fmt.Fprintf(w, "FAIL %s: ergo test --law %s: %v\n", dir, law, err)
+		fmt.Fprintf(w, "FAIL %s: ergo %s: %v\n", dir, strings.Join(args, " "), err)
 		return false
 	}
 	if regexp.MustCompile(`(?m)^\s*skip`).Match(out) {
-		fmt.Fprintf(w, "FAIL %s: ergo test --law %s skipped it: a skip kills nothing\n", dir, law)
+		fmt.Fprintf(w, "FAIL %s: ergo %s skipped it: a skip kills nothing\n", dir, strings.Join(args, " "))
 		return false
 	}
 	return true

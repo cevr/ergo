@@ -443,10 +443,7 @@ var ergoSources = []SourceCheck{{
 // default example programs, the end-to-end layer.
 func ergoSuites() ([]string, []Tool, []Suite) {
 	cover := []string{"./internal/stage0/check", "./internal/stage0/lower", "./internal/stage0/api", "./cmd/ergo"}
-	tools := []Tool{
-		{Name: "ergo", Package: "./cmd/ergo", Flags: ergobuild.Flags, Env: []string{ergobuild.Cgo}},
-		{Name: "examples", Package: "./scripts/examples", Flags: []string{"-buildvcs=false"}},
-	}
+	tools := []Tool{ergoTool, examplesTool}
 	suites := []Suite{
 		{Name: suitename.Check, Package: "./" + suitename.Check},
 		// The lowering's tests run the CLI the runner built (main_test.go,
@@ -670,6 +667,24 @@ var ergoTestsTool = Tool{Name: "ergotests", Package: "./scripts/ergotests", Flag
 // ergoTool is the ergo CLI, as ergoSuites builds it.
 var ergoTool = Tool{Name: "ergo", Package: "./cmd/ergo", Flags: ergobuild.Flags, Env: []string{ergobuild.Cgo}}
 
+// examplesTool runs the example programs (scripts/examples).
+var examplesTool = Tool{Name: "examples", Package: "./scripts/examples", Flags: []string{"-buildvcs=false"}}
+
+// caseTest is the prefix of a test of an example program's suite
+// (examples/PROGRAM): case:CASE, one case of the program.
+const caseTest = "case:"
+
+// exampleProgram is PROGRAM when dir is examples/PROGRAM, a program
+// folder with cases.
+func exampleProgram(root, dir string) (string, bool) {
+	prog, ok := strings.CutPrefix(dir, "examples/")
+	if !ok || prog == "" || strings.Contains(prog, "/") {
+		return "", false
+	}
+	info, err := os.Stat(filepath.Join(root, "examples", prog, "cases"))
+	return prog, err == nil && info.IsDir()
+}
+
 // ergoPackage says whether dir is an Ergo package with no Go test of its
 // own (compiler/syntax): a killer DIR:Name there is the Ergo test Name,
 // run by ergotests (ST-0). A directory with Go tests stays a Go suite.
@@ -733,6 +748,10 @@ func namedSuite(root, name string) (Suite, []Tool, bool) {
 	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir))); err != nil || !info.IsDir() {
 		return Suite{}, nil, false
 	}
+	if prog, ok := exampleProgram(root, dir); ok && !tagged {
+		// A test case:CASE builds the program and runs that case alone.
+		return Suite{Name: name, Command: []string{"{bin:examples}", "-root", "{root}", "-ergo", "{bin:ergo}", "-budget", "1h", prog + ":{test}"}}, []Tool{examplesTool, ergoTool}, true
+	}
 	if !tagged && ergoPackage(root, dir) {
 		// ergo decides a law check time leaves undecided (LAW-KILLER).
 		return Suite{Name: name, Command: []string{"{bin:ergotests}", "-ergo", "{bin:ergo}", "-killer", "{test}", "{root}/" + dir}}, []Tool{ergoTestsTool, ergoTool}, true
@@ -758,7 +777,8 @@ func nestedModule(root, dir string) string {
 
 // hasTest reports whether test is a test of suite s in the checkout at
 // root: a top-level func of a _test.go file in a Go suite's directory, or
-// an example program of the examples suite. A Go suite's runner lists its
+// an example program of the examples suite, or a case folder, case:CASE,
+// of an example program's suite examples/PROGRAM. A Go suite's runner lists its
 // binary's tests and keeps only those Only names, so a name that matches
 // none ran nothing. family is set when test is no func but the family of
 // its parts, TestPart0 … (Suite.Families).
@@ -785,6 +805,11 @@ func hasTest(root string, s *Suite, test string) (found, family bool) {
 		return false, false
 	case len(s.Command) > 0 && s.Command[0] == "{bin:ergotests}":
 		return ergoTest(root, s.Name, test), false
+	case len(s.Command) > 0 && s.Command[0] == "{bin:examples}" && s.Name != "examples":
+		// examples/PROGRAM: a test case:CASE is a case folder of it.
+		one, ok := strings.CutPrefix(test, caseTest)
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(s.Name), "cases", one))
+		return ok && one != "" && !strings.ContainsAny(one, `/\`) && err == nil && info.IsDir(), false
 	case s.Name == "examples":
 		dir := filepath.Join(root, "examples", test)
 		if mod, ok := strings.CutPrefix(test, "modules/"); ok {

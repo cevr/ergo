@@ -2,6 +2,7 @@ package lawledger
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -81,5 +82,32 @@ func TestCaseStoreRejectsMalformedLines(t *testing.T) {
 		if _, err := ParseCases(bad); err == nil {
 			t.Errorf("ParseCases(%q): expected error, got nil", bad)
 		}
+	}
+}
+
+// TestLawDeclaredThroughModuleRoot: a killer law:pkg.T.L of a package that
+// imports its module's root package (modules/infra/memory imports
+// github.com/cevr/ergo/modules/infra) names a law the root declares.
+//
+// Mutant (testdata/mutants.json): lawdeclared-module-root-unresolved.
+func TestLawDeclaredThroughModuleRoot(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("m/ergo.mod", "module example.com/m\n")
+	write("m/driver.ergo", "law AttrsIsApply(n int) { n == n }\n")
+	write("m/memory/memory.ergo", "import example.com/m\n")
+	if !LawDeclared(root, "m/memory", "m.Driver.AttrsIsApply") {
+		t.Error("law m.Driver.AttrsIsApply of the module root is not found from m/memory")
+	}
+	if LawDeclared(root, "m/memory", "m.Driver.Missing") {
+		t.Error("a law the module root does not declare is found")
 	}
 }

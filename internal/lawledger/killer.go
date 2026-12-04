@@ -44,7 +44,8 @@ func LawDeclared(root, dir, name string) bool {
 // importedDirs are the folders of the packages the .ergo files in dir
 // import under the name pkg (the last element of the path): a std package
 // under stdDir, or a package of dir's own module, found by ergo.mod's
-// module line.
+// module line: its root package (the import path is the module name) or
+// one below it.
 func importedDirs(root, dir, pkg string) []string {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.ergo"))
 	var out []string
@@ -64,7 +65,9 @@ func importedDirs(root, dir, pkg string) []string {
 			}
 			if std := filepath.Join(root, stdDir, filepath.FromSlash(p)); isDir(std) {
 				out = append(out, std)
-			} else if mod, name := moduleOf(dir); mod != "" && strings.HasPrefix(p, name+"/") {
+			} else if mod, name := moduleOf(dir); mod != "" && p == name {
+				out = append(out, mod) // the module's root package
+			} else if mod != "" && strings.HasPrefix(p, name+"/") {
 				out = append(out, filepath.Join(mod, filepath.FromSlash(strings.TrimPrefix(p, name+"/"))))
 			}
 		}
