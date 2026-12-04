@@ -224,3 +224,4 @@ stackbigframe=compiler/nb2/testdata/stackbigframe.ergo
 stackbigarea=compiler/nb2/testdata/stackbigarea.ergo
 tailexit=compiler/nb2/testdata/tailexit.ergo
 tailfail=compiler/nb2/testdata/tailfail.ergo
+mapfield=compiler/nb2/testdata/mapfield.ergo
