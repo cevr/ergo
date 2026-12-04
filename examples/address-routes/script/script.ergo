@@ -147,7 +147,7 @@ law BackRestoresRoute(picks []int) {
 			}
 		})
 		let ok = backs(p, gone, clock, picks) catch {
-		case actor.Stopped, ui.BadPatch:
+		case actor.Stopped | ui.BadPatch:
 			false
 		}
 		p.Stop()
@@ -175,7 +175,7 @@ func backs(p Program, gone queue.Queue[app.Go], clock time.Manual, picks []int) 
 			seen = seen.Append(navRoute(label))
 		}
 		ui.Play(&h, []ui.Act{a, ui.SettleAll}) catch {
-		case ui.NoNode, ui.Ambiguous, ui.Mismatch:
+		case ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		case actor.Stopped as s:
 			return s
@@ -226,7 +226,7 @@ func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui
 		ui.GoBack
 	case "wait":
 		let ms = strconv.Atoi(rest) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return Bad{Why: "wait takes a number of milliseconds"}
 		}
 		ui.AdvanceBy{By: time.Times(1ms, ms)}
