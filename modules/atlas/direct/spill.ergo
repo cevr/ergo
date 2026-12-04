@@ -174,7 +174,7 @@ func shellOf(out string) (tools.ToolResult, int) {
 		let (_, res) = tools.RunShell(tools.ShellArgs{Command: "produce", Cwd: "", Background: false}, tools.NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), ctx) catch {
 		case tools.ResultOverCeiling as o:
 			return (tools.ToolResult{Text: "", Failed: true}, o.Bytes)
-		case _:
+		case tools.UnknownToolError, tools.BadToolArgs, tools.BlockingQuestionError, tools.GuardBlockedError, tools.ApprovalDeniedError, tools.ToolIoError, tools.ToolKernelError, tools.ToolSubagentError, tools.ToolHandleError, tools.ToolQuestionError:
 			return (tools.ToolResult{Text: "", Failed: true}, -1)
 		}
 		(res, 0)

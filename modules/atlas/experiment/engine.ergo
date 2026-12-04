@@ -128,7 +128,7 @@ func appendRecord(e Engine, r memory.ExpRecord, atMs int64) fails LedgerFailed {
 		return failed("\(i.Field): \(i.Reason)")
 	case memory.InvalidTransition as t:
 		return failed("\(t.From): \(t.Action)")
-	case _:
+	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
 		return failed("the ledger refused record \(n) of \(e.Unit)")
 	}
 }
@@ -635,7 +635,7 @@ law TheEngineWritesTheVerdict(seed int) {
 		seg == 1 && o1.State == Kept{1} && o2.State == Kept{2} && o3.State == Discarded{Run: 3, Reason: memory.ExpNoise} && o3.Record.Confirmed && restored && o4.State == ChecksFailed{4} && o5.State == Crashed{5} && strings.Contains(o5.Record.Learned, "exited 2") && o3.Record.Learned != "" && each && other && noMetric && busy
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
@@ -668,7 +668,7 @@ law ASpentBudgetRefusesTheRun(seed int) {
 		}
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
@@ -702,7 +702,7 @@ law ARestartMidRunIsSettled(seed int) {
 		mid && settled && o.Run == 3 && o.State == Discarded{Run: 3, Reason: memory.ExpNotBetter} && rigHead(r) == kept
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
@@ -736,7 +736,7 @@ law TheMeasureIsPinned(seed int) {
 		first == 1 && refused && second == 2 && o.State == Kept{2}
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
@@ -771,7 +771,7 @@ law EachRecordSplitsItsTime(seed int) {
 		split && lostSlot
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
@@ -795,7 +795,7 @@ law HookOutputIsData(seed int) {
 		o.State == Discarded{Run: 2, Reason: memory.ExpNotBetter} && o.Record.Hooks.Len() == 1 && strings.Contains(o.Record.Hooks[0].Text, "verdict: keep \(k)")
 	}
 	ok() catch {
-	case _:
+	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
 		false
 	}
 }
