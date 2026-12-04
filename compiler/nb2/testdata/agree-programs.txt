@@ -222,3 +222,4 @@ stackclosure=compiler/nb2/testdata/stackclosure.ergo
 stackiface=compiler/nb2/testdata/stackiface.ergo
 stackbigframe=compiler/nb2/testdata/stackbigframe.ergo
 stackbigarea=compiler/nb2/testdata/stackbigarea.ergo
+layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo
