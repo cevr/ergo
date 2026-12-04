@@ -63,7 +63,7 @@ func answer(f Fake, r http.Request) http.Response {
 		let want = match http.Header(r.Header, "x-goog-if-generation-match") {
 		case option.Some{v}:
 			let n = strconv.Atoi(v) catch {
-			case _:
+			case strconv.Malformed, strconv.OutOfRange:
 				return failure(r.Method, 400, "InvalidArgument")
 			}
 			option.Some[int]{n}
@@ -140,11 +140,11 @@ func span(spec string) option.Option[(int, int)] {
 		return option.None
 	}
 	let first = strconv.Atoi(parts[0]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
 	let last = strconv.Atoi(parts[1]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
 	if first < 0 || last < first { option.None } else { option.Some[(int, int)]{(first, last)} }
@@ -168,7 +168,7 @@ func list(f Fake, r http.Request) http.Response {
 	}
 	let prefix = option.GetOr(http.Query(r.Query, "prefix"), "")
 	let from = strconv.Atoi(option.GetOr(http.Query(r.Query, "pageToken"), "0")) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return failure(r.Method, 400, "InvalidArgument")
 	}
 	let head = "\(bucket.Len()):\(bucket)/"
