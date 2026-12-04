@@ -155,7 +155,7 @@ func failureRecord(pb mut Pb, at int, name string) int fails Refused {
 // rt: the runtime operation its c row names, refused by name when no row
 // holds it.
 func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
 	// A task set and a task are the generics worker's handles (tasks.ergo).
@@ -215,7 +215,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 // type rt whose operation has an Ergo row: the row's function, taking x
 // and then the arguments, failing as it does.
 func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, row nativert.Row) int fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
 	let (ps, result, failset) = try signatureOf(pb, at, fi, []int{})
@@ -237,7 +237,7 @@ func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.C
 // checker gave the call n (Timeline.Alarms gives an AlarmClock), refused
 // by name when it is untyped or no handle.
 func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, name string) int fails Refused {
-	match checkedType(fb, n) {
+	match try checkedType(pb, fb, n) {
 	case option.Some as t:
 		let r = try typeIn(pb, fb.pkg, t.Value, fb.subst)
 		if pb.tab.Types[r].Kind != mir.KHandle {
@@ -434,7 +434,7 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 // checker owes, fromcheck.ergo): the result its operation declares, read
 // at the handle's held type. -1 when n is no call on a handle.
 func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let ce = match syntax.ViewOf(tr, n) {
 	case syntax.CallExpr as c:
 		c
@@ -447,11 +447,11 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 	case _:
 		return -1
 	}
-	let rt = optType(pb, fb, se.X)
+	let rt = try optType(pb, fb, se.X)
 	if rt < 0 || pb.tab.Types[rt].Kind != mir.KHandle {
 		return -1
 	}
-	let name = text(fb, se.Sel)
+	let name = try text(pb, fb, se.Sel)
 	let (hd, row) = handleRow(pb, rt, name) catch {
 	case Refused:
 		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
