@@ -30,6 +30,7 @@
 // its source or a header changed.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
 
+import bits
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/contentmap
@@ -788,7 +789,7 @@ func runLaws(args []string) fails os.Exit needs os.Process | fs.Files | fs.Write
 			case strconv.Malformed | strconv.OutOfRange:
 				return usage()
 			}
-			seed = uint64(s)
+			seed = bits.Unsigned64(int64(s))
 			i = i + 2
 		} else if args[i] == "-cases" && i+1 < args.Len() {
 			let c = strconv.Atoi(args[i+1]) catch {

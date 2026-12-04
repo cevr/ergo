@@ -133,7 +133,7 @@ static void seed_main(void *arg) {
     ergo_scope_open(&s, false);
     for (uint32_t t = 0; t < TASKS; t++) {
         envs[t] = (TaskEnv){p, t};
-        (void)ergo_task_go(&s, "heap", worker_task, &envs[t]);
+        (void)ergo_sched_go(&s, "heap", worker_task, &envs[t]);
     }
     uint64_t f = 0;
     if (ergo_scope_end(&s, ERGO_OK, &f) != ERGO_OK) {

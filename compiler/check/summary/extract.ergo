@@ -1,3 +1,4 @@
+import bits
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/facts
@@ -584,7 +585,7 @@ func appendExportedFunc(st mut extractState, it declItem) uint32 {
 			NoIdx
 		}
 		st.sec.FnSelfBoundOps = st.sec.FnSelfBoundOps.Append(opT)
-		st.sec.FnSelfBoundArity = st.sec.FnSelfBoundArity.Append(uint32(sb.Arity))
+		st.sec.FnSelfBoundArity = st.sec.FnSelfBoundArity.Append(uint32(bits.Unsigned64(int64(sb.Arity)) & 0xffffffff))
 	}
 	st.sec.FnSelfBoundStarts = st.sec.FnSelfBoundStarts.Append(uint32(st.sec.FnSelfBoundOps.Len()))
 	st.sec.FnSelfArity = st.sec.FnSelfArity.Append(uint32(f.SelfArity))
@@ -1731,7 +1732,7 @@ func makePairProgram(depSrc string, appSrc string) []Summary {
 }
 
 func seedMod(seed int, bound int) int {
-	int((uint64(seed) & uint64(0x7fffffffffffffff)) % uint64(bound))
+	int((bits.Unsigned64(int64(seed)) & uint64(0x7fffffffffffffff)) % uint64(bound))
 }
 
 law PrivateBodyEditKeepsCheckDigest(seed int) {
