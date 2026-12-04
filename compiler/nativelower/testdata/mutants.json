@@ -1116,8 +1116,8 @@
       "decl": "floatApply",
       "from": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)",
       "to": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))>>uint64(1)), d)",
-      "rule": "A constant operand is read from the .rodata word holding its own bits. Unjudged (crunch).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "rule": "A constant operand is read from the .rodata word holding its own bits.",
+      "killers": ["compiler/nativelower:law:ConstantOperandIsItsOwnWord"]
     },
     {
       "name": "nativelower-float-jump-complement",

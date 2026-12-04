@@ -1069,7 +1069,7 @@ func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 }
 
 // writeIRModule writes e's program into dir for singleIR: its one file as
-// main.ergo, or, for a program of several packages (NAME.pkgs, paths
+// NAME.ergo, or, for a program of several packages (NAME.pkgs, paths
 // under "prog"), the module prog writeSelfModule writes.
 func writeIRModule(t *testing.T, dir, corpus string, e nativeEntry) {
 	t.Helper()
