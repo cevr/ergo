@@ -18,7 +18,7 @@ func drillOtherKey() string { "sk-ant-drill-not-imported" }
 
 func makeOpenCodeFixture(path string) fails os.Exit needs go.Foreign {
 	let db = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		return failExit(1, "atlas login-drill: cannot make OpenCode's fixture database")
 	}
 	let stmts = []string{
@@ -28,12 +28,12 @@ func makeOpenCodeFixture(path string) fails os.Exit needs go.Foreign {
 	}
 	for _, s in stmts {
 		let _ = db.Exec(s, []sql.Value{}) catch {
-		case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return failExit(1, "atlas login-drill: cannot fill OpenCode's fixture database")
 		}
 	}
 	db.Close() catch {
-	case sql.Closed, sql.Other:
+	case sql.Closed | sql.Other:
 	}
 }
 
@@ -47,7 +47,7 @@ func there(host fs.Host, path string) bool {
 	let _ = host.Stat(path) catch {
 	case fs.NotFound:
 		return false
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return true
 	}
 	true
@@ -70,21 +70,21 @@ func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	let host = fs.NewHost()
 	let out = io.NewHost()
 	host.MkdirAll(dir + "/oc") catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return failExit(1, "atlas login-drill: cannot make \(dir)")
 	}
 	host.WriteFile(dir+"/key.txt", drillFileKey()+"\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return failExit(1, "atlas login-drill: cannot write the key file")
 	}
 	try makeOpenCodeFixture(dir + "/oc/opencode.db")
 	let fixtureBefore = host.ReadFile(dir + "/oc/opencode.db") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
 	let store = dir + "/state.db"
 	host.WriteFile(store+".keys.import", "a copy of OpenCode's database would need this path as its folder\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return failExit(1, "atlas login-drill: cannot plant the copy's path")
 	}
 	let run = exec.NewHost()
@@ -99,7 +99,7 @@ func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	for _, s in steps {
 		let what = s.What
 		let r = run.Run(exec.Command{..exec.New(exe, s.Args), Env: base, Stdin: s.Stdin}) catch {
-		case exec.NotFound, exec.Denied:
+		case exec.NotFound | exec.Denied:
 			return failExit(1, "atlas login-drill: cannot run atlas")
 		case exec.Failed as f:
 			return failExit(1, "atlas login-drill: \(f.Reason)")
@@ -109,19 +109,19 @@ func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 		out.Println("login \(what): exit \(r.Status): \(said)")
 	}
 	let info = host.Stat(store + ".keys") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return failExit(1, "atlas login-drill: no credential store")
 	}
 	let kept = host.ReadFile(store + ".keys") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
 	let fixtureAfter = host.ReadFile(dir + "/oc/opencode.db") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
 	let planted = host.ReadFile(store + ".keys.import") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
 	let inPlace = strings.HasPrefix(planted, "a copy of OpenCode's database")
