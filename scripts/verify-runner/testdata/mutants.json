@@ -1,0 +1,74 @@
+{
+  "about": "Package-accounting guard mutants for scripts/verify-runner: verifies that dropped steps, dropped exclusions, empty exclusion reasons, duplicate placements, and uncovered packages all fail.",
+  "mutants": [
+    {
+      "name": "vr-step-line-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding\n",
+      "to": "",
+      "rule": "Every green compiler/nativert test target is covered by a step in steps.txt unless listed in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-irspike-step-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "@when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike\n",
+      "to": "",
+      "rule": "A package omitted from gate-full by ERGO_GATE_OMIT is covered by its own step in steps.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-exclusion-line-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/exclusions.txt",
+      "from": "hosts/mygo\tseparate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh\n",
+      "to": "",
+      "rule": "Every Go test package outside the gates and steps.txt is accounted for in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-exclusion-no-reason-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "parseExclusions",
+      "from": "\t\tif reason == \"\" {\n\t\t\treturn nil, fmt.Errorf(\"exclusions.txt:%d: %s has empty reason\", lineNo, pkg)\n\t\t}\n",
+      "to": "",
+      "rule": "Every line of exclusions.txt must carry a non-empty verifiable reason after its tab separator.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    },
+    {
+      "name": "vr-double-counted-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "auditCoverage",
+      "from": "\t\t} else if len(places) > 1 {\n",
+      "to": "\t\t} else if false {\n",
+      "rule": "A package accounted for in more than one place fails the coverage guard.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    },
+    {
+      "name": "vr-uncovered-package-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "auditCoverage",
+      "from": "\t\tif len(places) == 0 {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"%s: accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt}\", pkg))\n",
+      "to": "\t\tif false {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"%s: accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt}\", pkg))\n",
+      "rule": "A package accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt} fails the coverage guard.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    }
+  ]
+}

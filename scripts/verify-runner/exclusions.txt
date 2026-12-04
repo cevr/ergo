@@ -1,0 +1,49 @@
+# Packages and test targets excluded from runner coverage: "<package>\t<reason>".
+# Every excluded item carries a verifiable fact (e.g. known-reds.md row, frozen stage 0,
+# non-default tag, separate Go module, or missing cross-toolchain).
+internal/stage0/stdlib/pkgs	red at main: known-reds.md internal/stage0/stdlib/pkgs AT MAIN ed5544e37 (TestStdTraceSamplingAndLogCorrelation, TestStdTraceWideEventsEndToEnd, TestStdStrengthsTable)
+docs/research/union-repr-bench	separate Go module (docs/research/union-repr-bench/go.mod); benchmark package not in gate
+hosts/mygo	separate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh
+hosts/mygo/drawing	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
+hosts/mygo/drawing/internal/drawgen	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
+hosts/mygo/screen	separate Go module (hosts/mygo/go.mod); tested via hosts/mygo/check.sh
+hosts/opentui	separate Go module (hosts/opentui/go.mod); TUI host tested via hosts/opentui/check.sh
+hosts/opentui/ot	separate Go module (hosts/opentui/go.mod); tested via hosts/opentui/check.sh
+hosts/opentui/screen	separate Go module (hosts/opentui/go.mod); tested via hosts/opentui/check.sh
+toolchain/ir/_go/src/cmd/compile/internal/ergoir	frozen: stage 0 Go compiler fork patch under toolchain/ir/_go
+examples/jobs-web/job	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/jobs-web/jobs	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/jobs-web/jobs/jobsapi	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/jobs-web/jobs/jobsrpc	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/jobs-web/loopback	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/jobs-web/memory	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
+examples/limiter/bucket	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/limiter/limits	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/limiter/limits/limitsapi	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/limiter/limits/limitsrpc	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/limiter/loopback	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/limiter/memory	tagged ts in examples/limiter/tags; not in default or full-tier gate
+examples/model-paths/actor	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/durable	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/probe/evidence	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/probe/ownedreturn	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/probe/replay	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/probe/session	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/model-paths/probe/userland	nonPrograms fixture module in scripts/examples/main.go; run via ergo test --native
+examples/native-hello/hello	tagged cc in examples/native-hello/tags; not in default or full-tier gate
+examples/native-hot/hot	tagged cc in examples/native-hot/tags; not in default or full-tier gate
+examples/native-rtlink/tally	red at main: known-reds.md examples/native-rtlink: no tags
+site/examples/checked/lookup	checked and formatted by site/cmd/snippets (ergo check + fmt --check); laws not run by ergo test
+site/examples/checked/readme/counter	checked and formatted by site/cmd/snippets (ergo check + fmt --check); law not run by ergo test
+site/examples/refuted/dec-below-zero	intentional refutation snippet under site/examples/refuted; not run by ergo test
+compiler/nativert:test-scope	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-scope-free	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-scope-asan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-scope-tsan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-heap-free	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-heap-tsan	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-heap-check	red at main: scope.h:107:11 conflicting types for ergo_task_go against ergo_rt.h:409:7
+compiler/nativert:test-actor-asan	timeout/slow >144s under ASan; non-sanitizer test-actor and test-actor-free run in steps.txt
+compiler/nativert:test-actor-tsan	timeout/slow >144s under TSan; non-sanitizer test-actor and test-actor-free run in steps.txt
+compiler/nativert:test-free-arm64	needs aarch64-linux-gnu-gcc and qemu-aarch64-static cross-toolchain
+compiler/nb2/nb2laws.sh	red at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees; >300s at base)
