@@ -62,7 +62,7 @@ func OpenWithAdmins(path string, admins []board.Principal, now board.Timestamp) 
 	let st = OpenDB(raw, admins, now) catch {
 	case board.StoreFailed as e:
 		sqlite.Close(raw) catch {
-		case sql.Closed, sql.Other:
+		case sql.Closed | sql.Other:
 		}
 		return e
 	}

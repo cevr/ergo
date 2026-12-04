@@ -198,7 +198,7 @@ test TestTailnetIdentityServesOnlyOnLoopback {
 			Serve(srv, pipe, sync.NewLatch(), []func() needs time.Scheduler{}) catch {
 			case ServeBindRefused as e:
 				refused = strings.Contains(e.Err.Reason, "loopback")
-			case ServeListenFailed, ServeInvalidLimits, ServeGaveUp:
+			case ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
 			}
 		}
 		assert refused

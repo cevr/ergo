@@ -84,7 +84,7 @@ func taskWorkerCaller(w TaskWorker) Caller {
 
 func taskApplyDecide(s State, cmd Command, now Timestamp) (State, []Event, bool) {
 	let evts = Decide(s, cmd, now) catch {
-	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
+	case Unauthenticated | Gone | BoardNotFound | Forbidden | Invalid | ChannelExists | ChannelGranted | BoardArchived | NotFound | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | NewerMessage | NotAuthor | RevisionConflict | LabelConflict | NotAsker | AskClosed | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | PlanTooLarge | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | NothingReady | ClaimLost | TaskNotOwned | NotBlocked | NotFailed | BoardNameTaken:
 		return (s, []Event{}, false)
 	}
 	let mut cur = s
