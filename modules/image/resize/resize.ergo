@@ -338,9 +338,9 @@ func convolved(src raster.Image, from raster.Rect, width int, height int, suppor
 					rounded(px[c]*vy.inv[y], top)
 				}
 				if wide {
-					out = out.Append(byte(v >> 8))
+					out = out.Append(byte(v >> 8 & 0xff))
 				}
-				out = out.Append(byte(v))
+				out = out.Append(byte(v & 0xff))
 			}
 		}
 	}
@@ -369,7 +369,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 	let n = raster.Size(width, height, l, d)
 	let mut pix = MakeSlice[byte](n)
 	for i in 0..n {
-		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i*7) })
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
 	}
 	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
 }
@@ -382,7 +382,7 @@ func flat(w int, h int, k int, px []byte) raster.Image {
 	let bpp = raster.PixelBytes(l, d)
 	let mut one = MakeSlice[byte](bpp)
 	for i in 0..bpp {
-		one = one.Append(if px.Len() == 0 { byte(i*53 + 9) } else { px[i%px.Len()] })
+		one = one.Append(if px.Len() == 0 { byte((i*53 + 9) & 0xff) } else { px[i%px.Len()] })
 	}
 	if raster.HasAlpha(l) {
 		one[bpp-1] = one[bpp-1] | 1
