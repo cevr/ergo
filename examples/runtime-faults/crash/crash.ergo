@@ -80,7 +80,7 @@ func crashCycles(n int, m time.Manual) bool needs time.Scheduler {
 	let first = ui.Screenshot(&h)
 	for i in 0..n {
 		ui.Play(&h, []ui.Act{ui.TapOn{Label: "Crash"}}) catch {
-		case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
+		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
 		let shot = ui.Screenshot(&h)
@@ -90,7 +90,7 @@ func crashCycles(n int, m time.Manual) bool needs time.Scheduler {
 			return false
 		}
 		ui.Play(&h, []ui.Act{ui.TapOn{Label: "Reload"}}) catch {
-		case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
+		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
 		if State(ui.CrashOf(&h)) != "running" || ui.Screenshot(&h) != first {
