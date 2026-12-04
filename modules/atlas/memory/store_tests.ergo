@@ -96,7 +96,7 @@ test TestMemStoreThreadsEdgesQueueAndRefusals {
 	case ThreadDomainErr:
 		gotThreadErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -120,7 +120,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case SubagentDomainErr:
 		gotSubErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -131,7 +131,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case HandleDomainErr:
 		gotHandleErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -157,7 +157,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case InvalidTransition:
 		gotReqErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -177,7 +177,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case LimitDomainErr:
 		gotLimitErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -201,7 +201,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case CutoverDomainErr:
 		gotCutErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -212,7 +212,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 	case InvalidInput:
 		gotInputErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -250,7 +250,7 @@ test TestMemStoreBoundsAndNegativeGuards {
 	case InvalidTransition:
 		gotInflightErr = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -268,7 +268,7 @@ test TestMemStoreBoundsAndNegativeGuards {
 	case InvalidTransition:
 		gotEarlyHold = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -285,7 +285,7 @@ test TestMemStoreBoundsAndNegativeGuards {
 	case InvalidInput:
 		gotSnapCap = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}
@@ -315,7 +315,7 @@ test TestMemStoreBoundsAndNegativeGuards {
 	case LeaseFenced:
 		gotTransferFence = true
 		emptyExecRes()
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr, StoreFailed:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
 		assert false
 		emptyExecRes()
 	}

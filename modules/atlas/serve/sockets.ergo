@@ -239,11 +239,11 @@ func terminalOf(line string) exec.Detached fails ServeError {
 		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal line: \(line)"}
 	}
 	let pid = strconv.Atoi(parts[1]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal pid: \(parts[1])"}
 	}
 	let start = strconv.ParseInt(parts[2], 10, 64) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal start: \(parts[2])"}
 	}
 	exec.AdoptDetached(pid, start, parts[3]) catch {
@@ -418,7 +418,7 @@ func OldWriteFenced(store memory.Store, old LeaseState, nowMs int64) bool {
 	let _ = store.Execute(env) catch {
 	case memory.LeaseFenced:
 		return true
-	case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.StoreFailed | memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return false
 	}
 	false
@@ -444,7 +444,7 @@ func AskTerminal(t exec.PTY, command string, want string) bool fails ServeError 
 	let mut seen = ""
 	for {
 		let chunk = t.Read() catch {
-		case exec.Failed, exec.Unsupported:
+		case exec.Failed | exec.Unsupported:
 			return false
 		}
 		if chunk == "" {

@@ -324,13 +324,13 @@ func scopeKernelLeaseBootCmd(dst State, src State, cmd Command) State {
 			RequestOrder: src.RequestOrder,
 		}
 		scopeWithTree(d1, src, c.RootID)
-	case CmdEndRun, CmdRemoveRun, CmdRunRemoved:
+	case CmdEndRun | CmdRemoveRun | CmdRunRemoved:
 		scopeWithRun(dst, src, RunCommandSession(cmd))
-	case CmdHoldDown, CmdReleaseHold, CmdRecordUnitStep:
+	case CmdHoldDown | CmdReleaseHold | CmdRecordUnitStep:
 		scopeWithUnit(dst, src, cmd)
-	case CmdRecordPlanStep, CmdTakeLandLease, CmdReleaseLandLease:
+	case CmdRecordPlanStep | CmdTakeLandLease | CmdReleaseLandLease:
 		scopeWithPlan(dst, src, cmd)
-	case CmdRecordExperiment, CmdTakeMeasureSlot, CmdGiveMeasureSlot:
+	case CmdRecordExperiment | CmdTakeMeasureSlot | CmdGiveMeasureSlot:
 		scopeWithExperiment(dst, src, cmd)
 	case _:
 		dst
@@ -369,7 +369,7 @@ func decideOutcomeEqual(a State, b State, env Envelope) bool {
 		return false
 	}
 	let scoped = Decide(b, env) catch {
-	case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 		return false
 	}
 	full == scoped

@@ -113,7 +113,7 @@ func runSixOpensUnderSeven(tag int) bool fails memory.StoreFailed needs go.Forei
 	for i < 6+x%7 {
 		let env = memory.ScriptedEnvelope(i, (x*7+i*5)%33, "v6")
 		let _ = s0.Execute(env) catch {
-		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 			memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
 		}
 		i = i + 1
@@ -122,7 +122,7 @@ func runSixOpensUnderSeven(tag int) bool fails memory.StoreFailed needs go.Forei
 	let beforeEvents = try s0.Events(0)
 	closeSafe(s0)
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -135,7 +135,7 @@ func runSixOpensUnderSeven(tag int) bool fails memory.StoreFailed needs go.Forei
 			true
 		}
 	} catch {
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -146,7 +146,7 @@ func runSixOpensUnderSeven(tag int) bool fails memory.StoreFailed needs go.Forei
 	let afterEvents = try s1.Events(0)
 	let seg = memory.ScriptedEnvelope(100, 33, "v6")
 	let took = s1.Execute(seg) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s1)
 		cleanupVerifyDB(dir, name)
 		return false

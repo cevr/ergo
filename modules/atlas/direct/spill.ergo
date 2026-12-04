@@ -93,11 +93,11 @@ func SpillResult(text string, cap ResultCap, dir string, root string, callID str
 		return SpillDelivery{Text: b.Delivered, FullBytes: text.Len(), SpillPath: "", Outcome: SpillBudgetSpent{Bytes: text.Len(), Used: used, Budget: budget}}
 	}
 	fs.Writes.MkdirAll(dir) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill directory cannot be made"}}
 	}
 	fs.Writes.WriteFile(path, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill file cannot be written"}}
 	}
 	SpillDelivery{Text: c.Delivered, FullBytes: text.Len(), SpillPath: path, Outcome: SpillWritten}
@@ -134,17 +134,17 @@ func spilledOnDisk(text string, capBytes int) bool {
 			return text.Len() <= capBytes && d.Text == text && d.FullBytes == text.Len()
 		}
 		let back = fs.Files.ReadFile(d.SpillPath) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		RemoveSpills("/run/spill") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let _ = fs.Files.ReadDir("/run/spill") catch {
 		case fs.NotFound:
 			return back == text && d.FullBytes == text.Len()
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			return false
 		}
 		false
@@ -174,7 +174,7 @@ func shellOf(out string) (tools.ToolResult, int) {
 		let (_, res) = tools.RunShell(tools.ShellArgs{Command: "produce", Cwd: "", Background: false}, tools.NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), ctx) catch {
 		case tools.ResultOverCeiling as o:
 			return (tools.ToolResult{Text: "", Failed: true}, o.Bytes)
-		case tools.UnknownToolError, tools.BadToolArgs, tools.BlockingQuestionError, tools.GuardBlockedError, tools.ApprovalDeniedError, tools.ToolIoError, tools.ToolKernelError, tools.ToolSubagentError, tools.ToolHandleError, tools.ToolQuestionError:
+		case tools.UnknownToolError | tools.BadToolArgs | tools.BlockingQuestionError | tools.GuardBlockedError | tools.ApprovalDeniedError | tools.ToolIoError | tools.ToolKernelError | tools.ToolSubagentError | tools.ToolHandleError | tools.ToolQuestionError:
 			return (tools.ToolResult{Text: "", Failed: true}, -1)
 		}
 		(res, 0)
@@ -205,7 +205,7 @@ law TheSpillHoldsEveryByteTheToolProduced(seed int) {
 			return n <= 8192 && d.Text == out
 		}
 		let back = fs.Files.ReadFile(d.SpillPath) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let capped = CapResult(out, 8192, "spill/c1.txt")
@@ -232,14 +232,14 @@ law TheSpillBudgetBoundsARun(seed int) {
 			match d.Outcome {
 			case SpillWritten:
 				let back = fs.Files.ReadFile(d.SpillPath) catch {
-				case fs.NotFound, fs.Denied, fs.Failed:
+				case fs.NotFound | fs.Denied | fs.Failed:
 					return false
 				}
 				ok = ok && back == text && used+text.Len() <= budget
 				used = used + text.Len()
 			case SpillBudgetSpent as b:
 				ok = ok && used+text.Len() > budget && b.Used == used && b.Bytes == text.Len() && d.SpillPath == "" && d.Text.Len() <= 256 && strings.Contains(d.Text, "not kept")
-			case SpillNotNeeded, SpillUnwritable:
+			case SpillNotNeeded | SpillUnwritable:
 				ok = false
 			}
 			i = i + 1
@@ -269,7 +269,7 @@ func loopSpillsWithinBudget() bool {
 	let cfg = DirectConfig{..base, ResultCap: CapBytes{N: 1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
 	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model } {
 		fs.Writes.WriteFile("/repo/big.txt", big) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let res = RunDirectLoop(cfg, "read it twice", tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 1000), queue.NewQueue("th-root")) catch {
@@ -283,7 +283,7 @@ func loopSpillsWithinBudget() bool {
 			}
 		}
 		let files = fs.Files.ReadDir("/repo/.spill") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		res.ToolResults.Len() == 2 && spilled.Len() == 1 && spilled[0].CallID == "r1" && files.Len() == 1 && strings.Contains(res.ToolResults[1].Delivered, "not kept") && res.ToolResults[1].Bytes <= 1024

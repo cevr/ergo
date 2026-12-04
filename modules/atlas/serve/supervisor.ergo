@@ -209,7 +209,7 @@ func ExecuteThroughStoreOwner(ag actor.Agent[StoreOwnerState], req FencedWriteRe
 func sweepAndScheduleHolds(store memory.Store, state HoldSchedState, nowMs int64, emitSink bool) machines.Decision[HoldSchedState, HoldSweepEmitted] {
 	let sweepIdx = state.SweepsRun + 1
 	let rep = RunHoldSweep(store, "pool-hold-sched", "sched-\(sweepIdx)", nowMs) catch {
-	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
+	case InvalidServeConfig | BindAddressRefused | StoreOperationFailed | CutoverProtocolFailed | HandoverIOFailed | SupervisionFailed | ReconcileFailed:
 		pool.StoreReconcileReport{
 			DueSeen:              0,
 			WakesDispatched:      0,
@@ -526,7 +526,7 @@ test RestForOneRestartsDownstreamWithoutDroppingStoreOwner {
 			return
 		}
 		let _ = sched.Ask(HoldCrashProbe{Reason: "boom"}) catch {
-		case actor.Stopped, ServeError:
+		case actor.Stopped | ServeError:
 			machines.Ignore
 		}
 		let _ = actor.PeerExit(tsupBefore)
@@ -597,7 +597,7 @@ test HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce {
 		clk.Sleep(6s)
 		assert !sync.IsOpen(wokeLatch)
 		let _ = sched.Ask(HoldCrashProbe{Reason: "mid-wait-crash"}) catch {
-		case actor.Stopped, ServeError:
+		case actor.Stopped | ServeError:
 			machines.Ignore
 		}
 		assert actor.Restarts(sched) == 1

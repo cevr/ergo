@@ -163,13 +163,13 @@ func OfficialOriginForGate(d adapter.DriverKind, gate OfficialSupportGate) strin
 	match d {
 	case adapter.CodexDirect:
 		"https://chatgpt.com"
-	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
+	case adapter.OpenCodeConsoleDirect | adapter.OpenCodeGoDirect:
 		"https://opencode.ai"
 	case adapter.AnthropicDirect:
 		"https://api.anthropic.com"
 	case adapter.AntigravityDirect:
 		"https://generativelanguage.googleapis.com"
-	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
+	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
 		NotDirectDriverError{Driver: d}
 	}
 }
@@ -188,7 +188,7 @@ func OfficialPath(d adapter.DriverKind, gate OfficialSupportGate) string fails D
 		"/v1/messages"
 	case adapter.AntigravityDirect:
 		"/v1beta/models"
-	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
+	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
 		NotDirectDriverError{Driver: d}
 	}
 }
@@ -207,7 +207,7 @@ func OfficialPathPrefix(d adapter.DriverKind, gate OfficialSupportGate) string f
 		"/v1/"
 	case adapter.AntigravityDirect:
 		"/v1beta/"
-	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
+	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
 		NotDirectDriverError{Driver: d}
 	}
 }
@@ -215,7 +215,7 @@ func OfficialPathPrefix(d adapter.DriverKind, gate OfficialSupportGate) string f
 func isForbiddenProxyHeader(name string) bool {
 	let lower = strings.ToLower(strings.TrimSpace(name))
 	match lower {
-	case "host", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-real-ip", "x-original-url", "x-rewrite-url", "via", "proxy-authorization", "proxy-connection", "authorization", "x-api-key":
+	case "host" | "forwarded" | "x-forwarded-for" | "x-forwarded-host" | "x-forwarded-proto" | "x-forwarded-port" | "x-real-ip" | "x-original-url" | "x-rewrite-url" | "via" | "proxy-authorization" | "proxy-connection" | "authorization" | "x-api-key":
 		true
 	case _:
 		strings.HasPrefix(lower, "x-forwarded-") || strings.HasPrefix(lower, "proxy-")
@@ -225,7 +225,7 @@ func isForbiddenProxyHeader(name string) bool {
 func isForbiddenProxyEnv(name string) bool {
 	let upper = strings.ToUpper(strings.TrimSpace(name))
 	match upper {
-	case "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "CODEX_BASE_URL", "OPENCODE_BASE_URL", "OPENCODE_CONSOLE_BASE_URL", "OPENCODE_GO_BASE_URL", "GEMINI_BASE_URL", "GOOGLE_GEMINI_BASE_URL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+	case "ANTHROPIC_BASE_URL" | "OPENAI_BASE_URL" | "OPENAI_API_BASE" | "CODEX_BASE_URL" | "OPENCODE_BASE_URL" | "OPENCODE_CONSOLE_BASE_URL" | "OPENCODE_GO_BASE_URL" | "GEMINI_BASE_URL" | "GOOGLE_GEMINI_BASE_URL" | "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY":
 		true
 	case _:
 		false
@@ -436,7 +436,7 @@ law AntigravityDirectGatedOffByDefault() {
 	case AntigravityDirectGatedError:
 		originGated = true
 		""
-	case NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case NotDirectDriverError | ProxyOrSpoofRefusedError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 	let mut policyGated = false
@@ -452,7 +452,7 @@ law AntigravityDirectGatedOffByDefault() {
 	case AntigravityDirectGatedError:
 		policyGated = true
 		EndpointPolicy{Driver: adapter.AntigravityDirect, Origin: "", Path: "", ChatGPTAccountID: option.None, ExtraHeaders: []http.Field{}}
-	case NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case NotDirectDriverError | ProxyOrSpoofRefusedError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 	let ad = NewDirectAdapter(adapter.AntigravityDirect, gate) catch {
@@ -464,7 +464,7 @@ law AntigravityDirectGatedOffByDefault() {
 	case adapter.DirectDriverDisabled:
 		adapterGated = true
 		false
-	case adapter.CapabilityUnsupported, adapter.WriteApprovalRequired:
+	case adapter.CapabilityUnsupported | adapter.WriteApprovalRequired:
 		return false
 	}
 	originGated && policyGated && adapterGated && !ad.Capabilities().OfficiallySupported
@@ -507,7 +507,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	case ProxyOrSpoofRefusedError:
 		refusedOrigin = true
 		EndpointPolicy{Driver: drv, Origin: "", Path: "", ChatGPTAccountID: option.None, ExtraHeaders: []http.Field{}}
-	case AntigravityDirectGatedError, NotDirectDriverError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AntigravityDirectGatedError | NotDirectDriverError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 
@@ -524,7 +524,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	case ProxyOrSpoofRefusedError:
 		refusedEnv = true
 		EndpointPolicy{Driver: drv, Origin: "", Path: "", ChatGPTAccountID: option.None, ExtraHeaders: []http.Field{}}
-	case AntigravityDirectGatedError, NotDirectDriverError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AntigravityDirectGatedError | NotDirectDriverError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 
@@ -541,7 +541,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	case ProxyOrSpoofRefusedError:
 		refusedHeader = true
 		EndpointPolicy{Driver: drv, Origin: "", Path: "", ChatGPTAccountID: option.None, ExtraHeaders: []http.Field{}}
-	case AntigravityDirectGatedError, NotDirectDriverError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AntigravityDirectGatedError | NotDirectDriverError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 
@@ -558,7 +558,7 @@ law ProxyAndBaseUrlOverridesRefused(hostSuffix string, idx int) {
 	case ProxyOrSpoofRefusedError:
 		refusedPath = true
 		EndpointPolicy{Driver: drv, Origin: "", Path: "", ChatGPTAccountID: option.None, ExtraHeaders: []http.Field{}}
-	case AntigravityDirectGatedError, NotDirectDriverError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AntigravityDirectGatedError | NotDirectDriverError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 
@@ -582,7 +582,7 @@ law PinnedSessionNeverRotatesAccount(a string, b string) {
 	let rot = NewPinnedRotationState(handle.ThreadID("th-pin"), accA, []session.AccountSlot{
 		session.AccountSlot{ID: accB, Priority: 2, Status: session.AccountHealthy},
 	}) catch {
-	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 	let mut rotRefused = false
@@ -590,7 +590,7 @@ law PinnedSessionNeverRotatesAccount(a string, b string) {
 	case session.FixedAccountPolicyRefusal as fp:
 		rotRefused = fp.Pinned == accA
 		rot
-	case session.NoEligibleHealthyAccount, session.RotationBlockedMidTurn, session.TurnRequiresOpenSession, session.DuplicateThreadSessionRefusal:
+	case session.NoEligibleHealthyAccount | session.RotationBlockedMidTurn | session.TurnRequiresOpenSession | session.DuplicateThreadSessionRefusal:
 		return false
 	}
 	same && refused && rotRefused
@@ -616,7 +616,7 @@ law OfficialOriginsAcceptAllFourSupportedProviders() {
 			ChatGPTAccountID: option.None,
 			Gate:             gate,
 		}) catch {
-		case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+		case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 			return false
 		}
 		if !strings.HasPrefix(pol.Origin, "https://") {
@@ -629,7 +629,7 @@ law OfficialOriginsAcceptAllFourSupportedProviders() {
 	case NotDirectDriverError:
 		metaRejected = true
 		""
-	case AntigravityDirectGatedError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+	case AntigravityDirectGatedError | ProxyOrSpoofRefusedError | AccountRotationRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError:
 		return false
 	}
 	metaRejected && paths.Len() == 4 && paths[1] != paths[2]

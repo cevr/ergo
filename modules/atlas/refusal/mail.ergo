@@ -61,7 +61,7 @@ func mailboxOf(entries []memory.RefusalEntry) Mailbox {
 			steers = steers.Append(s)
 		case memory.DeskClockRecord as c:
 			events = c.Events
-		case memory.RefusalHoldRecord, memory.HeldStartRecord:
+		case memory.RefusalHoldRecord | memory.HeldStartRecord:
 		}
 	}
 	Mailbox{Notices: notices, Steers: steers, Events: events}
@@ -76,7 +76,7 @@ func putEntry(d Desk, e memory.RefusalEntry, id string) bool {
 	match d.ledger {
 	case option.Some[memory.Store] as st:
 		let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(0), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
-		case memory.StoreFailed, memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+		case memory.StoreFailed | memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 			return false
 		}
 		true
@@ -318,7 +318,7 @@ law NoNoticeTakenTwice(seed int) {
 	}
 	let early = takeCount(d, Owner())
 	AckNotice(d, lone, "o") catch {
-	case NotTold, Untold:
+	case NotTold | Untold:
 		return false
 	}
 	let mut ids = []string{}
@@ -341,7 +341,7 @@ law NoNoticeTakenTwice(seed int) {
 	for j, id in ids {
 		if (x/5+j)%2 == 0 {
 			AckNotice(restarted, id, "o") catch {
-			case NotTold, Untold:
+			case NotTold | Untold:
 				return false
 			}
 			acked = acked + 1

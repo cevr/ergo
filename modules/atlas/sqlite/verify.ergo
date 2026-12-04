@@ -286,7 +286,7 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 			closeSafe(s1)
 			cleanupVerifyDB(dir, name)
 			return sf
-		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 			closeSafe(s1)
 			cleanupVerifyDB(dir, name)
 			return false
@@ -310,7 +310,7 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 	case memory.LeaseFenced:
 		staleFenced = true
 		memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s2)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -322,13 +322,13 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 		PendingRequestsSurviveBoot: true,
 	}
 	let _ = s2.Execute(memory.Envelope{ID: memory.CommandID("boot1-\(tag)"), Actor: "boot", AtMs: int64(6000), LeaseFence: option.None, Command: bootCmd}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s2)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let _ = s2.Execute(memory.Envelope{ID: memory.CommandID("hold-wake-\(tag)"), Actor: "pool", AtMs: int64(6000), LeaseFence: option.None, Command: memory.CmdTransitionHold{HoldKey: holdKey, Action: memory.HoldActionWake}}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s2)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -341,13 +341,13 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 		return e
 	}
 	let _ = s3.Execute(memory.Envelope{ID: memory.CommandID("boot2-\(tag)"), Actor: "boot", AtMs: int64(6100), LeaseFence: option.None, Command: bootCmd}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s3)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let _ = s3.Execute(memory.Envelope{ID: memory.CommandID("boot3-\(tag)"), Actor: "boot", AtMs: int64(6200), LeaseFence: option.None, Command: bootCmd}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s3)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -367,7 +367,7 @@ func checkOrphanUserVersionFence(tag int) bool fails memory.StoreFailed needs go
 	let (dir, name) = try nextVerifyDBPath("orphan-\(tag)")
 	let path = dir + "/" + name
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -377,7 +377,7 @@ func checkOrphanUserVersionFence(tag int) bool fails memory.StoreFailed needs go
 			true
 		}
 	} catch {
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -402,7 +402,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 		ID:      memory.CommandID("v1-\(tag)"), Actor: "op", AtMs: int64(100), LeaseFence: option.None,
 		Command: memory.CmdCreateThread{Spec: crashThreadSpec(handle.ThreadID("vth-\(tag)"), option.None), EdgeLabel: ""},
 	}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s1)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -410,7 +410,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 	closeSafe(s1)
 
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -425,7 +425,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 			true
 		}
 	} catch {
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -441,7 +441,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 	closeSafe(sBad)
 
 	let raw2 = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -452,7 +452,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 			true
 		}
 	} catch {
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		sqlite.CloseQuietly(raw2)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -476,7 +476,7 @@ func runRollbackAtomicity(tag int) bool fails memory.StoreFailed needs go.Foreig
 		ID:      memory.CommandID("rb1-\(tag)"), Actor: "op", AtMs: int64(100), LeaseFence: option.None,
 		Command: memory.CmdCreateThread{Spec: crashThreadSpec(tid, option.None), EdgeLabel: ""},
 	}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -491,7 +491,7 @@ func runRollbackAtomicity(tag int) bool fails memory.StoreFailed needs go.Foreig
 	case memory.CommandReused:
 		gotReuse = true
 		memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -514,7 +514,7 @@ func runRollbackAtomicity(tag int) bool fails memory.StoreFailed needs go.Foreig
 	case abortProbe:
 		aborted = true
 		true
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		closeSafe(s)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -554,7 +554,7 @@ func runConcurrentMultiWriterWAL() bool fails memory.StoreFailed needs go.Foreig
 			},
 		},
 	}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(w1)
 		closeSafe(w2)
 		cleanupVerifyDB(dir, name)
@@ -565,7 +565,7 @@ func runConcurrentMultiWriterWAL() bool fails memory.StoreFailed needs go.Foreig
 			ID:      memory.CommandID("claim-\(worker)"), Actor: worker, AtMs: int64(200), LeaseFence: option.None,
 			Command: memory.CmdClaimResetDispatch{AccountID: accID, WindowKind: memory.LimitWindow5h, PeriodKey: "reset-1", ClaimedBy: worker},
 		}) catch {
-		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 			return false
 		}
 		true
@@ -577,7 +577,7 @@ func runConcurrentMultiWriterWAL() bool fails memory.StoreFailed needs go.Foreig
 				ID:      memory.CommandID("inc-\(worker)-\(i)"), Actor: worker, AtMs: int64(300 + i), LeaseFence: option.None,
 				Command: memory.CmdAdjustPoolInflight{AccountID: accID, Delta: 1},
 			}) catch {
-			case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+			case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 				return false
 			}
 			i = i + 1
@@ -726,7 +726,7 @@ func CheckOldStoreOpens(_ localChecks, tag int) bool needs go.Foreign {
 
 func CheckMeterSurvivesReopen(_ localChecks, tag int) bool needs go.Foreign {
 	runMeterSurvivesReopen(tag) catch {
-	case memory.StoreFailed, memory.InvalidInput:
+	case memory.StoreFailed | memory.InvalidInput:
 		false
 	}
 }
@@ -839,7 +839,7 @@ func meterWriter(s Store, writer string, n int) bool needs go.Foreign {
 	for i < n {
 		let usage = meter.ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
 		let _ = meter.RecordTurn(s, "\(writer)-\(i)", meter.TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		i = i + 1
@@ -873,7 +873,7 @@ func runMeterTwoWriters(tag int) bool fails memory.StoreFailed needs go.Foreign 
 		match e {
 		case memory.TurnMeterRecord as r:
 			seen = seen.Append(r.Turn)
-		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		case memory.ToolMeterRecord | memory.CompactionMeterRecord:
 		}
 	}
 	let mut ok = ok1 && ok2 && seen.Len() == a+b
@@ -921,7 +921,7 @@ func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
 	let s0 = try Open(path)
 	closeSafe(s0)
 	let raw = sqlite.Open(path) catch {
-	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		cleanupVerifyDB(dir, name)
 		return false
 	}
@@ -933,7 +933,7 @@ func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
 			true
 		}
 	} catch {
-	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
@@ -943,13 +943,13 @@ func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
 	let held memory.RefusalEntry = memory.HeldStartRecord{StartID: "s1", Session: "th", Orchestrator: "root", Login: "L1", Asked: "opus", UntilMs: int64(5000), Ended: false, EndedBy: "", EndNote: ""}
 	let s1 = try Open(path)
 	let wrote = s1.Execute(refusalEnv("rf-hold-\(tag)", hold)) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s1)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
 	let _ = s1.Execute(refusalEnv("rf-start-\(tag)", held)) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		closeSafe(s1)
 		cleanupVerifyDB(dir, name)
 		return false

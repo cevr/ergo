@@ -192,9 +192,9 @@ func NewLimitState(key LimitRecoveryKey) LimitState {
 // IsLimitSettled reports whether the limit recovery lifecycle has reached a final state.
 func IsLimitSettled(s LimitState) bool {
 	match s.Disposition {
-	case LimitResumed, LimitCancelled:
+	case LimitResumed | LimitCancelled:
 		true
-	case LimitPending, LimitArmed:
+	case LimitPending | LimitArmed:
 		false
 	}
 }
@@ -340,7 +340,7 @@ func limitedIsResumedOrReported(s LimitState) bool {
 		s.ResumeCount == 1
 	case LimitCancelled:
 		s.Reported
-	case LimitPending, LimitArmed:
+	case LimitPending | LimitArmed:
 		false
 	}
 }
@@ -365,7 +365,7 @@ law GuardRejectsOverdueAndArchived(nowMs int64) {
 	case ResetOverdueBeyond24h:
 		overdueBlocked = true
 		false
-	case ResetTimestampInvalid, ThreadArchivedRefusal, SessionExpiredRefusal, PendingRequestBlocking, DuplicateLimitKey, ResetNotReachedYet, LimitAlreadySettled:
+	case ResetTimestampInvalid | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | DuplicateLimitKey | ResetNotReachedYet | LimitAlreadySettled:
 		false
 	}
 	let archivedCtx = LimitGuardContext{
@@ -380,7 +380,7 @@ law GuardRejectsOverdueAndArchived(nowMs int64) {
 	case ThreadArchivedRefusal:
 		archivedBlocked = true
 		false
-	case ResetTimestampInvalid, ResetOverdueBeyond24h, SessionExpiredRefusal, PendingRequestBlocking, DuplicateLimitKey, ResetNotReachedYet, LimitAlreadySettled:
+	case ResetTimestampInvalid | ResetOverdueBeyond24h | SessionExpiredRefusal | PendingRequestBlocking | DuplicateLimitKey | ResetNotReachedYet | LimitAlreadySettled:
 		false
 	}
 	overdueBlocked && archivedBlocked
@@ -406,7 +406,7 @@ law FireResumeRefusesExpiredArmed(resetAtMs int64) {
 	case SessionExpiredRefusal:
 		expiredBlocked = true
 		armedExpired
-	case ResetTimestampInvalid, ResetOverdueBeyond24h, ThreadArchivedRefusal, PendingRequestBlocking, DuplicateLimitKey, ResetNotReachedYet, LimitAlreadySettled:
+	case ResetTimestampInvalid | ResetOverdueBeyond24h | ThreadArchivedRefusal | PendingRequestBlocking | DuplicateLimitKey | ResetNotReachedYet | LimitAlreadySettled:
 		armedExpired
 	}
 	expiredBlocked
@@ -450,7 +450,7 @@ func stepLimitState(s LimitState, a LimitAct) machines.Decision[LimitState, stri
 		ActCancelStale{Reason: "manual_cancel"}
 	}
 	let next = StepLimitRecovery(s, act) catch {
-	case ResetTimestampInvalid, ResetOverdueBeyond24h, ThreadArchivedRefusal, SessionExpiredRefusal, PendingRequestBlocking, DuplicateLimitKey, ResetNotReachedYet, LimitAlreadySettled:
+	case ResetTimestampInvalid | ResetOverdueBeyond24h | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | DuplicateLimitKey | ResetNotReachedYet | LimitAlreadySettled:
 		return machines.Ignore
 	}
 	machines.Enter[LimitState]{Next: next}
@@ -460,7 +460,7 @@ func resumedCleanly(s LimitState) bool {
 	match s.Disposition {
 	case LimitResumed:
 		s.ResumeCount == 1 && s.PastReset
-	case LimitPending, LimitArmed, LimitCancelled:
+	case LimitPending | LimitArmed | LimitCancelled:
 		false
 	}
 }
@@ -469,7 +469,7 @@ func expiredNeverResumed(s LimitState) bool {
 	match s.Disposition {
 	case LimitCancelled:
 		s.SessionExpired && s.ResumeCount == 0 && s.Reported
-	case LimitPending, LimitArmed, LimitResumed:
+	case LimitPending | LimitArmed | LimitResumed:
 		false
 	}
 }
@@ -478,7 +478,7 @@ func blockedByPendingRequest(s LimitState) bool {
 	match s.Disposition {
 	case LimitCancelled:
 		s.PendingRequest && s.ResumeCount == 0 && s.Reported
-	case LimitPending, LimitArmed, LimitResumed:
+	case LimitPending | LimitArmed | LimitResumed:
 		false
 	}
 }
@@ -513,7 +513,7 @@ test LimitRecoveryBlocksDuplicateAndBadReset {
 	case DuplicateLimitKey:
 		dupBlocked = true
 		false
-	case ResetTimestampInvalid, ResetOverdueBeyond24h, ThreadArchivedRefusal, SessionExpiredRefusal, PendingRequestBlocking, ResetNotReachedYet, LimitAlreadySettled:
+	case ResetTimestampInvalid | ResetOverdueBeyond24h | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | ResetNotReachedYet | LimitAlreadySettled:
 		false
 	}
 	assert dupBlocked

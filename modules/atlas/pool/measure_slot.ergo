@@ -17,7 +17,7 @@ func TakeMeasuring(store memory.Store, host string, holder string, ref string, a
 		return f
 	case memory.InvalidInput as i:
 		return memory.StoreFailed{"\(i.Field): \(i.Reason)"}
-	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.StoreFailed{"the ledger refused the measuring slot of \(host)"}
 	}
 }
@@ -28,7 +28,7 @@ func GiveMeasuring(store memory.Store, host string, holder string, ref string, a
 	let _ = store.Execute(env) catch {
 	case memory.StoreFailed as f:
 		return f
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.StoreFailed{"the ledger refused to give back the measuring slot of \(host)"}
 	}
 }
@@ -47,7 +47,7 @@ func takes(store memory.Store, host string, holder string, atMs int64, ttlMs int
 
 func takesAs(store memory.Store, host string, holder string, ref string, atMs int64, ttlMs int64) bool {
 	TakeMeasuring(store, host, holder, ref, atMs, ttlMs) catch {
-	case SlotHeld, memory.StoreFailed:
+	case SlotHeld | memory.StoreFailed:
 		return false
 	}
 	true

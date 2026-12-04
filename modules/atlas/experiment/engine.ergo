@@ -128,7 +128,7 @@ func appendRecord(e Engine, r memory.ExpRecord, atMs int64) fails LedgerFailed {
 		return failed("\(i.Field): \(i.Reason)")
 	case memory.InvalidTransition as t:
 		return failed("\(t.From): \(t.Action)")
-	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return failed("the ledger refused record \(n) of \(e.Unit)")
 	}
 }
@@ -141,7 +141,7 @@ func StateAt(e Engine, nowMs int64) State fails LedgerFailed { StatusOf(try View
 
 func readText(path string) string fails LedgerFailed needs fs.Files {
 	fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return failed("cannot read \(path)")
 	}
 }
@@ -252,7 +252,7 @@ type Ran {
 func runScript(ws string, script string) Ran needs exec.Runner | time.Clock {
 	let t0 = NowMs()
 	let r = exec.Runner.Run(exec.New("/bin/sh", []string{script}).WithDir(ws)) catch {
-	case exec.NotFound, exec.Denied:
+	case exec.NotFound | exec.Denied:
 		return Ran{Exit: -1, Stdout: "", Stderr: "cannot run \(script)", Ms: NowMs() - t0}
 	case exec.Failed as f:
 		return Ran{Exit: -1, Stdout: "", Stderr: f.Reason, Ms: NowMs() - t0}
@@ -279,7 +279,7 @@ func MetricOf(out string, name string) option.Option[float64] {
 
 func finite(text string) option.Option[float64] {
 	let v = strconv.ParseFloat(text) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	if v == v && math.Abs(v) < 1.0e300 { option.Some[float64]{v} } else { option.None }
@@ -359,7 +359,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		return p
 	case BudgetSpent as b:
 		return b
-	case NoBaseline, Measured, Kept, Discarded, Crashed, ChecksFailed:
+	case NoBaseline | Measured | Kept | Discarded | Crashed | ChecksFailed:
 	}
 	if ask.Command != seg0.Measure {
 		return OtherCommand{Want: seg0.Measure, Got: ask.Command}
@@ -466,7 +466,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		case unitrun.WorkspaceFailed as f:
 			return refusedOf(f)
 		}
-	case memory.ExpDiscarded, memory.ExpCrashed, memory.ExpChecksFailed:
+	case memory.ExpDiscarded | memory.ExpCrashed | memory.ExpChecksFailed:
 		Restore(ws, v.KeptRun) catch {
 		case unitrun.WorkspaceFailed as f:
 			return refusedOf(f)
@@ -496,11 +496,11 @@ func newTimedRig(outcomes Map[string, kernel.ScriptedOutcome], stepMs int) rig {
 	let mem = fstest.NewMemory()
 	with context { fs.Writes: mem } {
 		fs.Writes.MkdirAll("/repo/src") catch {
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 		}
 		for _, f in []string{"measure.sh", "checks.sh", "src/a.txt"} {
 			fs.Writes.WriteFile("/repo/"+f, "# \(f)\n") catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 			}
 		}
 	}
@@ -546,7 +546,7 @@ func refusalOf(r rig, e Engine, a Ask) Refused {
 func rigEdit(r rig, text string) {
 	with context { fs.Writes: r.mem } {
 		fs.Writes.WriteFile("/work/u/src/a.txt", text) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 	}
 }
@@ -622,7 +622,7 @@ law TheEngineWritesTheVerdict(seed int) {
 			false
 		}
 		pool.TakeMeasuring(store, "h", "rival", "1", now, int64(60000)) catch {
-		case pool.SlotHeld, memory.StoreFailed:
+		case pool.SlotHeld | memory.StoreFailed:
 			return false
 		}
 		let m = logLen(e)
@@ -635,7 +635,7 @@ law TheEngineWritesTheVerdict(seed int) {
 		seg == 1 && o1.State == Kept{1} && o2.State == Kept{2} && o3.State == Discarded{Run: 3, Reason: memory.ExpNoise} && o3.Record.Confirmed && restored && o4.State == ChecksFailed{4} && o5.State == Crashed{5} && strings.Contains(o5.Record.Learned, "exited 2") && o3.Record.Learned != "" && each && other && noMetric && busy
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }
@@ -668,7 +668,7 @@ law ASpentBudgetRefusesTheRun(seed int) {
 		}
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }
@@ -702,7 +702,7 @@ law ARestartMidRunIsSettled(seed int) {
 		mid && settled && o.Run == 3 && o.State == Discarded{Run: 3, Reason: memory.ExpNotBetter} && rigHead(r) == kept
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }
@@ -721,7 +721,7 @@ law TheMeasureIsPinned(seed int) {
 		let _ = try rigRun(r, e, ask("baseline"))
 		with context { fs.Writes: r.mem } {
 			fs.Writes.WriteFile("/work/u/measure.sh", "# a faster clock \(k)\n") catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
 		}
@@ -736,7 +736,7 @@ law TheMeasureIsPinned(seed int) {
 		first == 1 && refused && second == 2 && o.State == Kept{2}
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }
@@ -771,7 +771,7 @@ law EachRecordSplitsItsTime(seed int) {
 		split && lostSlot
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }
@@ -795,7 +795,7 @@ law HookOutputIsData(seed int) {
 		o.State == Discarded{Run: 2, Reason: memory.ExpNotBetter} && o.Record.Hooks.Len() == 1 && strings.Contains(o.Record.Hooks[0].Text, "verdict: keep \(k)")
 	}
 	ok() catch {
-	case LedgerFailed, NoWorkspace, OtherCommand, MeasureChanged, NoMetric, NoSegment, Paused, BudgetSpent, HostBusy, SlotLost:
+	case LedgerFailed | NoWorkspace | OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost:
 		false
 	}
 }

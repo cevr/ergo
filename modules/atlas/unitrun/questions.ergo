@@ -57,7 +57,7 @@ func AskedOf(steps []memory.UnitStep) []memory.UnitQuestion {
 		match s {
 		case memory.UnitTurnDone as t:
 			out = slices.Concat(out, optList(t.Asked))
-		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 	}
 	out
@@ -70,7 +70,7 @@ func DeliveredOf(steps []memory.UnitStep) []string {
 		match s {
 		case memory.UnitTurnDone as t:
 			out = slices.Concat(out, optList(t.Delivered))
-		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 	}
 	out
@@ -114,7 +114,7 @@ func PostQuestions(store memory.Store, run string, steps []memory.UnitStep, atMs
 		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("ask-\(q.Id)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 		case memory.StoreFailed as f:
 			return UnitFailed{Reason: f.Reason}
-		case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 			continue
 		}
 	}
@@ -175,12 +175,12 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 		match h.Outcome {
 		case memory.UnitReady:
 			true
-		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+		case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
 			verifierTurn(steps).Len() > 0
 		}
 	case DoTurn as t:
 		t.Role == "verifier"
-	case DoAsk, DoMakeWorkspace, DoCheck, Finished, DoWait:
+	case DoAsk | DoMakeWorkspace | DoCheck | Finished | DoWait:
 		false
 	}
 	if !gate {
@@ -208,9 +208,9 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 			if q != "" {
 				return DoWait{Why: "the hand-back waits on the owner's answer to \(q)"}
 			}
-		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+		case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
 		}
-	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, Finished, DoWait:
+	case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | Finished | DoWait:
 	}
 	next
 }
@@ -259,7 +259,7 @@ type qRun {
 func qDrive(to string, stops []int, answerer string, answer string) qRun fails UnitFailed {
 	let mem = fstest.NewMemory()
 	qRepo(mem, to) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return UnitFailed{Reason: "the law's repository"}
 	}
 	let store = memory.NewMemStore()
@@ -297,14 +297,14 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 					case memory.InvalidInput:
 						refused = true
 						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
-					case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+					case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
 					}
 				}
 				let _ = store.Execute(memory.Envelope{ID: memory.CommandID("answer-\(id)"), Actor: answerer, AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: answer, By: turn.ResponderPrimary}}) catch {
 				case memory.StoreFailed as f:
 					return UnitFailed{Reason: f.Reason}
-				case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+				case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 					return UnitFailed{Reason: "the answer was refused"}
 				}
 				answered = true
@@ -338,10 +338,10 @@ func endedReady(s RunState) bool {
 		match e.Outcome {
 		case memory.UnitReady:
 			true
-		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+		case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
 			false
 		}
-	case RunHeld, RunStopped, RunWaiting:
+	case RunHeld | RunStopped | RunWaiting:
 		false
 	}
 }
@@ -373,7 +373,7 @@ law AnOwnerQuestionWaitsForTheOwner(seed int) {
 	let waits = match waiting.state {
 	case RunWaiting as w:
 		strings.Contains(w.Why, "owner's answer to unit-greet/implementor/r1/q1")
-	case RunEnded, RunHeld, RunStopped:
+	case RunEnded | RunHeld | RunStopped:
 		false
 	}
 	let k = 1 + ((seed%3)+3)%3

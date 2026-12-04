@@ -79,7 +79,7 @@ func microsOfPrice(v json.Value) int64 {
 	match v {
 	case json.Num:
 		let f = strconv.ParseFloat(EncodeJSONValue(v)) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return int64(0)
 		}
 		int64(f*1000000.0 + 0.5)
@@ -192,27 +192,27 @@ func ParseISOMillis(text string) option.Option[int64] {
 		return option.None
 	}
 	let y = strconv.Atoi(text.Slice(0, 4)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let mo = strconv.Atoi(text.Slice(5, 7)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let d = strconv.Atoi(text.Slice(8, 10)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let h = strconv.Atoi(text.Slice(11, 13)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let mi = strconv.Atoi(text.Slice(14, 16)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let s = strconv.Atoi(text.Slice(17, 19)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return option.None
 	}
 	let yy = if mo <= 2 { y - 1 } else { y }
@@ -380,20 +380,20 @@ law GoUsageIsTheGatewaysTokens(a int, b int, c int) {
 	let cached = posMod(c, 100000)
 	let shape = GoReply{Text: "t", Calls: []llm.Call{}, Input: input, Output: output, CacheRead: cached}
 	let client = goLawClient([]GoShape{shape}) catch {
-	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError, http.InvalidClient:
+	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
 	}
 	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 	let t = client.Generate(r) catch {
-	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let other = goLawClient([]GoShape{shape}) catch {
-	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError, http.InvalidClient:
+	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
 	}
 	let streamed = other.StreamEach(r, func(_ llm.Delta) {}) catch {
-	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let want = llm.Usage{Input: input, Output: output, CacheRead: cached, CacheWrite: 0}
@@ -417,19 +417,19 @@ law GoToolCallsRoundTrip(n int) {
 	let shape = GoReply{Text: "", Calls: calls, Input: 5, Output: 2, CacheRead: 0}
 	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 	let bc = goLawClient([]GoShape{shape}) catch {
-	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError, http.InvalidClient:
+	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
 	}
 	let sc = goLawClient([]GoShape{shape}) catch {
-	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError, http.InvalidClient:
+	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
 	}
 	let b = bc.Generate(r) catch {
-	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	let s = sc.StreamEach(r, func(_ llm.Delta) {}) catch {
-	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	b.Calls == calls && s.Calls == calls && b.Stop == llm.ToolUse && s.Stop == llm.ToolUse
