@@ -28,7 +28,7 @@ func drawWorkRequest() workapi.Request needs gen.Draws {
 
 func workListSnap(tool work.Tool) string {
 	let xs = tool.List(work.ListOptions{Status: false}) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return "err"
 	}
 	let mut parts = []string{}

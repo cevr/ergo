@@ -52,7 +52,7 @@ test UntrustedHookSaysTheDigest {
 test IdMismatchNamesBothIds {
 	let w = try world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		assert false
 		return
 	}
@@ -66,12 +66,12 @@ test IdMismatchNamesBothIds {
 test HasDescendantsNamesThePaths {
 	let w = try world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		assert false
 		return
 	}
 	let _ = w.tool.New("b", on("a")) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		assert false
 		return
 	}
