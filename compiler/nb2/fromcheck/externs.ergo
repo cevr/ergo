@@ -513,7 +513,9 @@ func builtinFunc(pb mut Pb, pkg int, f expr.Fn, target string, ops []dense.ID[st
 		}
 		body = if sameLayout(pb, a, b) {
 			mir.Ins{..ins(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "concat"}
-		} else if b == mir.TString {
+		} else if b == mir.TString && isByteSlice(pb.tab, a) {
+			// append([]byte, string...): a string's bytes. A string onto
+			// a []string (appendElem[string]) is an element.
 			ins(mir.OBytesAppendStr, 2, 0, 1, -1)
 		} else {
 			ins(mir.OAppend, 2, 0, 1, -1)
