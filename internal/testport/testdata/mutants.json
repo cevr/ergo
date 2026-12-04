@@ -1,0 +1,65 @@
+{
+  "about": "Mutant ledger for internal/testport: Linux loopback port reservation semantics.",
+  "mutants": [
+    {
+      "name": "testport-tryreserve-reports-unreserved",
+      "origin": "wf10 H-LEDGER-INTERNAL-TESTPORT",
+      "file": "internal/testport/testport.go",
+      "decl": "TryReserve",
+      "from": "if address, ok := reserve(t); ok {",
+      "to": "if address, ok := reserve(t); !ok {",
+      "rule": "TryReserve returns the reserved address and true when reserve succeeds on Linux.",
+      "killers": [
+        "internal/testport:TestReservedAddressAdmitsOneListenerAtATime"
+      ]
+    },
+    {
+      "name": "testport-tryreserve-drops-reserved-address",
+      "origin": "wf10 H-LEDGER-INTERNAL-TESTPORT",
+      "file": "internal/testport/testport.go",
+      "decl": "TryReserve",
+      "from": "return address, true",
+      "to": "_ = address\n\t\treturn \"127.0.0.1:0\", true",
+      "rule": "TryReserve returns the concrete reserved address rather than wildcard port 0.",
+      "killers": [
+        "internal/testport:TestReservedAddressAdmitsOneListenerAtATime"
+      ]
+    },
+    {
+      "name": "testport-reserve-drops-reuseaddr",
+      "origin": "wf10 H-LEDGER-INTERNAL-TESTPORT",
+      "file": "internal/testport/reserve_linux.go",
+      "decl": "reserve",
+      "from": "syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)",
+      "to": "syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 0)",
+      "rule": "The Linux holding socket sets SO_REUSEADDR so a server can bind and listen on the reserved address while the reservation lives.",
+      "killers": [
+        "internal/testport:TestReservedAddressAdmitsOneListenerAtATime"
+      ]
+    },
+    {
+      "name": "testport-reserve-skips-bind",
+      "origin": "wf10 H-LEDGER-INTERNAL-TESTPORT",
+      "file": "internal/testport/reserve_linux.go",
+      "decl": "reserve",
+      "from": "if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {",
+      "to": "if err := error(nil); err != nil {",
+      "rule": "reserve binds the holding socket to 127.0.0.1:0 before Getsockname so the kernel assigns a concrete non-zero port.",
+      "killers": [
+        "internal/testport:TestReservedAddressAdmitsOneListenerAtATime"
+      ]
+    },
+    {
+      "name": "testport-reserve-listens-on-holder",
+      "origin": "wf10 H-LEDGER-INTERNAL-TESTPORT",
+      "file": "internal/testport/reserve_linux.go",
+      "decl": "reserve",
+      "from": "\tname, err := syscall.Getsockname(fd)",
+      "to": "\tif err := syscall.Listen(fd, 1); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tname, err := syscall.Getsockname(fd)",
+      "rule": "The Linux holding socket stays bound without listening so a test server can listen on the reserved address.",
+      "killers": [
+        "internal/testport:TestReservedAddressAdmitsOneListenerAtATime"
+      ]
+    }
+  ]
+}
