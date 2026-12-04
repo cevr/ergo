@@ -241,8 +241,11 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 	t.Text = text
 	t.Data = data
 	t.Entry = if real && prog.Entry >= 0 && prog.Entry < prog.Funcs.Len() { prog.Funcs[prog.Entry].Name } else { root + "." + entryName }
-	let r = before + t.Counted.Len() + t.Globals.Len() + t.Whole.Len()
-	if real && r == 0 && t.Undefined.Len() == 0 && reach.ExternsTotal == reach.ExternsBound {
+	// The real whole program links on its own evidence: it lowered and
+	// emitted whole (no whole row) and its object names no undefined
+	// symbol. Closure rows outside it (exported declarations main never
+	// reaches) are the by-closure line's, not the link's.
+	if real && t.Whole.Len() == 0 && t.Undefined.Len() == 0 {
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{startObj, obj}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked as nl:
 			t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "link", Lane: "E1", Why: "whole program link: " + nl.Op + ": " + nl.Reason})
