@@ -250,6 +250,16 @@
       "to": "\tif false && mb.bareSelf {\n\t\tmatch mb.ctor {\n",
       "rule": "lowerMemberProgram must lower and wrap a provider's New<P> constructor for bare-op member laws.",
       "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
+    },
+    {
+      "name": "nb2-laws-unlinks-bin",
+      "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "unlinkBin",
+      "from": "\tfs.Writes.Remove(binPath) catch {\n",
+      "to": "\tfs.Writes.Remove(binPath + \".kept\") catch {\n",
+      "rule": "A law's native case removes its compiled executable once prlimit has run it, so a run leaves no ELF binary behind.",
+      "killers": ["compiler/nb2/laws:NativeCaseUnlinksBinary"]
     }
   ]
 }

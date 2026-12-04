@@ -92,6 +92,9 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 		}
 	}
 	let mut targets = []string{}
+	// touched for STORE-NB2-SCRATCH-CAP: a reused OUT never keeps an earlier
+	// run's sources in the folder this one fills.
+	dropCorpusSources(root)
 	fs.Writes.MkdirAll(root) catch {
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}

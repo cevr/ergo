@@ -48,13 +48,13 @@ observation() {
 	first=$(head -n 1 "$4")
 	stdout=$(cat "$3")
 	if [ "$2" = 2 ] && grep -qx 'fatal error: stack overflow' "$4"; then
-		echo "stack overflow|$stdout"
+		printf '%s\n' "stack overflow|$stdout"
 	elif [ "$1" = main ]; then
-		echo "exit $2 $first|$stdout"
+		printf '%s\n' "exit $2 $first|$stdout"
 	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
 		echo "defect"
 	else
-		echo "value $stdout"
+		printf '%s\n' "value $stdout"
 	fi
 }
 # Two lists name programs whose disagreement is known, one line each, "NAME
