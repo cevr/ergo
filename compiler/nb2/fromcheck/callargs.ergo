@@ -14,7 +14,7 @@ import dense
 func callArgs(pb mut Pb, fb mut Fb, argNodes []dense.ID[syntax.Node], ops []dense.ID[store.TKey], sub []int) []int fails Refused {
 	let mut args = []int{}
 	for i, an in argNodes {
-		if store.KindOfType(typedOf(fb).S, ops[i]) == store.KPointer {
+		if store.KindOfType((try typedOf(pb, fb)).S, ops[i]) == store.KPointer {
 			args = args.Append(-1)
 			continue
 		}
