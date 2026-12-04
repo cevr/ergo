@@ -4,6 +4,7 @@
 // its queue's capacity now and then, and nothing at all for stretches of
 // a second and a half, so panels go stale and queues drop.
 
+import bits
 import github.com/cevr/ergo/examples/dashgui/feed
 
 // Bank is the sensors of one seed.
@@ -39,7 +40,7 @@ func Read(b Bank, source int, frame int, k int) int {
 
 // mix is SplitMix64's finalizer over the four numbers.
 func mix(seed int, a int, b int, c int) uint64 {
-	let mut x = uint64(seed)*0x9E3779B97F4A7C15 ^ uint64(a)*0xBF58476D1CE4E5B9 ^ uint64(b)*0x94D049BB133111EB ^ uint64(c)*0xD6E8FEB86659FD93
+	let mut x = bits.Unsigned64(int64(seed))*0x9E3779B97F4A7C15 ^ bits.Unsigned64(int64(a))*0xBF58476D1CE4E5B9 ^ bits.Unsigned64(int64(b))*0x94D049BB133111EB ^ bits.Unsigned64(int64(c))*0xD6E8FEB86659FD93
 	x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9
 	x = (x ^ (x >> 27)) * 0x94D049BB133111EB
 	x ^ (x >> 31)
