@@ -1,0 +1,57 @@
+// Package text merges one text's lines: a line only one side changed
+// takes that side, both changed alike is one, both changed apart is a
+// clash kept as ours and counted, as modules/work's text merge does.
+import strings
+
+type Line = Absent{} | Kept{Text string}
+
+type Hunks { Lines []string, Clashes int }
+
+func Text(h Hunks) string { strings.Join(h.Lines, "\n") }
+
+func At(lines []string, i int) Line {
+	if i < lines.Len() {
+		return Kept{lines[i]}
+	}
+	Absent
+}
+
+func Pick(base Line, ours Line, theirs Line) (Line, bool) {
+	if ours == theirs {
+		return (ours, false)
+	}
+	if ours == base {
+		return (theirs, false)
+	}
+	if theirs == base {
+		return (ours, false)
+	}
+	(ours, true)
+}
+
+// Merge is the per-line 3-way merge of base, ours and theirs.
+func Merge(base []string, ours []string, theirs []string) Hunks {
+	let mut n = base.Len()
+	if ours.Len() > n {
+		n = ours.Len()
+	}
+	if theirs.Len() > n {
+		n = theirs.Len()
+	}
+	let mut out = []string{}
+	let mut clashes = 0
+	let mut i = 0
+	for i < n {
+		let (line, clash) = Pick(At(base, i), At(ours, i), At(theirs, i))
+		if clash {
+			clashes = clashes + 1
+		}
+		match line {
+		case Kept as k:
+			out = out.Append(k.Text)
+		case Absent:
+		}
+		i = i + 1
+	}
+	Hunks{Lines: out, Clashes: clashes}
+}

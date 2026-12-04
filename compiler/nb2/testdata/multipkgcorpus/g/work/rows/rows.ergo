@@ -1,0 +1,74 @@
+// Package rows merges a keyed list of rows member by member: a row only
+// one side changed takes that side, both changed alike is one, both
+// changed apart is ours with the key named, as modules/work's rows merge
+// does. A row is "key=value" text.
+import option
+import strings
+
+type Row { Key string, Raw string }
+
+type Unreadable { Side string }
+
+func Parse(text string, side string) []Row fails Unreadable {
+	if strings.Contains(text, "??") {
+		return Unreadable{side}
+	}
+	let mut out = []Row{}
+	for line in strings.Split(text, "\n") {
+		if line == "" {
+			continue
+		}
+		let at = strings.Index(line, "=")
+		if at <= 0 {
+			return Unreadable{side}
+		}
+		out = out.Append(Row{Key: line[0:at], Raw: line[at+1 : line.Len()]})
+	}
+	out
+}
+
+func Find(rows []Row, key string) option.Option[Row] {
+	for r in rows {
+		if r.Key == key {
+			return option.Some{r}
+		}
+	}
+	option.None
+}
+
+func Choose(base option.Option[Row], ours Row, theirs option.Option[Row]) (Row, bool) {
+	match theirs {
+	case option.None:
+		return (ours, false)
+	case option.Some as t:
+		if t.Value.Raw == ours.Raw {
+			return (ours, false)
+		}
+		match base {
+		case option.Some as b:
+			if ours.Raw == b.Value.Raw {
+				return (t.Value, false)
+			}
+			if t.Value.Raw == b.Value.Raw {
+				return (ours, false)
+			}
+		case option.None:
+		}
+		(ours, true)
+	}
+}
+
+// Merge keeps ours' layout and order, and names every key both sides
+// changed apart.
+func Merge(base []Row, ours []Row, theirs []Row) ([]Row, []string) {
+	let mut out = []Row{}
+	let mut conflicts = []string{}
+	for row in ours {
+		let (took, clash) = Choose(Find(base, row.Key), row, Find(theirs, row.Key))
+		out = out.Append(took)
+		if clash {
+			conflicts = conflicts.Append(row.Key)
+		}
+	}
+	(out, conflicts)
+}

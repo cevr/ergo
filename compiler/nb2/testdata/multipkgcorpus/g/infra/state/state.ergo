@@ -1,0 +1,79 @@
+// Package state is a stack stage's rows: an object is written Creating
+// before the driver's Apply, Live after it, and Deleting before its
+// Delete, and a sweep walks the rows backwards by the sequence of their
+// creation, as modules/infra's state store does.
+import option
+
+type Status = Creating{} | Live{} | Deleting{}
+
+type Row[P comparable] { ID string, Status Status, Props P, Seq int }
+
+type Stuck { ID string, Why string }
+
+func Name(s Status) string {
+	match s {
+	case Creating:
+		"creating"
+	case Live:
+		"live"
+	case Deleting:
+		"deleting"
+	}
+}
+
+func LiveRow(id string, props string, seq int) Row[string] {
+	Row{ID: id, Status: Live, Props: props, Seq: seq}
+}
+
+// Apply moves a row forward as the driver's Apply does: Creating becomes
+// Live, Live stays, and Deleting is stuck.
+func Apply(r Row[string]) Row[string] fails Stuck {
+	match r.Status {
+	case Creating:
+		return Row{ID: r.ID, Status: Live, Props: r.Props, Seq: r.Seq}
+	case Live:
+		return r
+	case Deleting:
+		Stuck{ID: r.ID, Why: "deleting"}
+	}
+}
+
+// SeqOf is a row's creation sequence.
+func SeqOf(r Row[string]) int { r.Seq }
+
+// Sweep is the rows in the reverse of their creation order, which the
+// sweep and a destroy run walk.
+func Sweep(rows []Row[string]) []Row[string] {
+	let mut out = []Row[string]{}
+	let mut left = rows
+	for left.Len() > 0 {
+		let mut best = 0
+		let mut i = 1
+		for i < left.Len() {
+			if left[i].Seq > left[best].Seq {
+				best = i
+			}
+			i = i + 1
+		}
+		out = out.Append(left[best])
+		let mut rest = []Row[string]{}
+		let mut j = 0
+		for j < left.Len() {
+			if j != best {
+				rest = rest.Append(left[j])
+			}
+			j = j + 1
+		}
+		left = rest
+	}
+	out
+}
+
+func Find(rows []Row[string], id string) option.Option[Row[string]] {
+	for r in rows {
+		if r.ID == id {
+			return option.Some{r}
+		}
+	}
+	option.None
+}

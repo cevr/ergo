@@ -1,0 +1,53 @@
+// Package sqlite_mem is the root of the corpus program: the DSNs of four
+// paths and the classification of eight result codes, folded to one int,
+// from modules/sqlite's pure side (dsn.go and dialect.go) with no
+// database opened.
+import prog/classify
+import prog/dsn
+
+func fold(f classify.Failure, weight int) int {
+	foldText(classify.Name(f), weight)*1000 + failureText(f)
+}
+
+func failureText(f classify.Failure) int {
+	match f {
+	case classify.Closed as c:
+		c.Message.Len()
+	case classify.Unique as u:
+		u.Constraint.Len()*10 + u.Constraint.Len()
+	case classify.Timeout as t:
+		t.Message.Len()
+	case classify.Serialization as s:
+		s.Message.Len()*2 + 1
+	case classify.Other as o:
+		o.Code.Len()*10 + o.Message.Len()
+	}
+}
+
+func foldText(text string, weight int) int {
+	text.Len()*weight + (text.Len() % 7)
+}
+
+func Main(argc int) int {
+	let opts = dsn.DefaultOptions()
+	let paths = []string{"/tmp/run.db", "/tmp/a b%?#.db", ":memory:", "file:mem?mode=memory&cache=shared"}
+	let mut acc = 0
+	for p in paths {
+		let text = dsn.BuildDSN(p, opts)
+		let mem = if dsn.IsMemoryPath(p) { 1 } else { 0 }
+		acc = (acc*31 + text.Len() + mem*3 + argc) % 1000000007
+	}
+	let quiet = dsn.Options{BusyTimeoutMs: 0, WAL: false, ForeignKeys: true, Synchronous: ""}
+	acc = (acc*31 + dsn.BuildDSN("/tmp/q.db", quiet).Len()) % 1000000007
+	let codes = []int{0, 5, 261, 6, 9, 2067, 1555, 787, 1}
+	let messages = []string{"database is locked", "constraint failed: UNIQUE constraint failed: runs.id (2067)", "constraint failed: PRIMARY KEY constraint failed: units.name (1555)", "interrupted", "no such table: runs", "file is not a database", "out of memory", "readonly database", "weird"}
+	let mut i = 0
+	for code in codes {
+		let f = classify.ClassifyCode(code, messages[i], i == 8, i == 3)
+		acc = (acc*31 + fold(f, i+1)) % 1000000007
+		i = i + 1
+	}
+	let closed = classify.ClassifyCode(0, "closed", true, false)
+	let timed = classify.ClassifyCode(5, "busy but timed out", false, true)
+	(acc*1009 + failureText(closed) + failureText(timed)) % 1000000007
+}

@@ -1,0 +1,6 @@
+domain	refused	cross-package conversion to a defined string type: prog.id is "call: unresolved selector CommandID"
+infra	refused	statement-position catch on a record-valued call: prog.Main is "coerce: unit to Lock"
+orchestrate	agree	plan ordering and readiness hysteresis across prog/plan and prog/readiness
+sqlite_mem	agree	DSN building and result-code classification across prog/dsn and prog/classify
+web	agree	route hreffing and parsing with the route table and a generic across prog/route and prog/table
+work	refused	statement-position catch on a slice-valued call: prog.Main is "coerce: unit to []Row"

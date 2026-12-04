@@ -1,0 +1,52 @@
+// Package table is the site's routes as data: a row per variant, with a
+// pattern whose :key segments are the row's fields, as modules/web's
+// route table keeps them.
+import option
+import strings
+
+type Row { Variant string, Pattern string }
+
+// Resolve is the pattern of a variant, None when a row names no such
+// variant.
+func Resolve(rows []Row, variant string) option.Option[string] {
+	for r in rows {
+		if r.Variant == variant {
+			return option.Some{r.Pattern}
+		}
+	}
+	option.None
+}
+
+// Match matches one path against a pattern: static segments must agree,
+// and a :key segment stands for one segment, which Match returns.
+func Match(pattern string, path string) option.Option[string] {
+	let ps = strings.Split(strings.TrimPrefix(pattern, "/"), "/")
+	let xs = strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if ps.Len() != xs.Len() {
+		return option.None
+	}
+	let mut i = 0
+	let mut key = ""
+	for i < ps.Len() {
+		if !strings.HasPrefix(ps[i], ":") {
+			if ps[i] != xs[i] {
+				return option.None
+			}
+		} else {
+			if xs[i] == "" {
+				return option.None
+			}
+			key = xs[i]
+		}
+		i = i + 1
+	}
+	option.Some{key}
+}
+
+// First is the first element of xs, None when it is empty.
+func First[T](xs []T) option.Option[T] {
+	if xs.Len() == 0 {
+		return option.None
+	}
+	option.Some{xs[0]}
+}

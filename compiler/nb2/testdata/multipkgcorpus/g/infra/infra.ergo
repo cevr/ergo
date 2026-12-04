@@ -1,0 +1,59 @@
+// Package infra is the root of the corpus program: state rows advance
+// through Creating, Live and Deleting, the sweep walks them backwards by
+// sequence, and a lock excludes, releases and breaks with the holder named.
+import option
+import prog/lock
+import prog/state
+
+func applied(r state.Row[string]) int {
+	let next = state.Apply(r) catch { case state.Stuck as s: return 0 - s.ID.Len() }
+	state.Name(next.Status).Len()*10 + next.Seq
+}
+
+func Main(argc int) int {
+	let rows = []state.Row[string]{state.Row{ID: "a", Status: state.Creating, Props: "alpha", Seq: 3}, state.Row{ID: "b", Status: state.Live, Props: "beta", Seq: 1}, state.Row{ID: "c", Status: state.Deleting, Props: "gamma", Seq: 2}}
+	let swept = state.Sweep(rows)
+	let mut order = 0
+	for r in swept {
+		order = order*10 + state.SeqOf(r) + state.Name(r.Status).Len()
+	}
+	let mut acc = 0
+	for r in rows {
+		acc = (acc*31 + applied(r)) % 1000000007
+	}
+	let live = state.LiveRow("d", "delta", 5)
+	let mut l = lock.Free()
+	l = lock.Acquire(l, "main") catch { case lock.Held as h: return h.Holder.Len() }
+	let mut blocked = 0
+	lock.Acquire(l, "other") catch { case lock.Held as h: blocked = h.Holder.Len() * 100 }
+	let kept = match lock.Holder(l) {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		0
+	}
+	let freed = lock.Release(l, "main")
+	let after = match lock.Holder(freed) {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		-1
+	}
+	let held = lock.Acquire(freed, "ops") catch { case lock.Held as h: return h.Holder.Len() }
+	let mut refused = 0
+	lock.Break(held, "elsewhere") catch { case lock.Held as h: refused = h.Holder.Len() }
+	let stillHeld = match lock.Holder(held) {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		0
+	}
+	let gone = lock.Break(held, "ops") catch { case lock.Held as h: return h.Holder.Len() }
+	let free = match lock.Holder(gone) {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		1
+	}
+	(acc*1000 + order + live.Seq*7 + blocked*3 + kept + after + refused*11 + stillHeld + free + argc) % 1000000007
+}

@@ -1,0 +1,82 @@
+// Package plan orders a plan's units: a unit is ready once every unit it
+// needs is done, a need that names no unit is refused, and a pass that
+// resolves no unit with units left is a cycle, as modules/orchestrate's
+// readiness and plan import read a plan.
+import option
+
+type Unit { Name string, Needs []string }
+
+type Refused { Why string }
+
+func Has(names []string, name string) bool {
+	for n in names {
+		if n == name {
+			return true
+		}
+	}
+	false
+}
+
+// Ready is the units not done whose every need is done.
+func Ready(units []Unit, done []string) []string {
+	let mut out = []string{}
+	for u in units {
+		if Has(done, u.Name) {
+			continue
+		}
+		let mut ok = true
+		for need in u.Needs {
+			if !Has(done, need) {
+				ok = false
+			}
+		}
+		if ok {
+			out = out.Append(u.Name)
+		}
+	}
+	out
+}
+
+func Names(units []Unit) []string {
+	let mut out = []string{}
+	for u in units {
+		out = out.Append(u.Name)
+	}
+	out
+}
+
+// Order resolves the plan a pass at a time.
+func Order(units []Unit) []string fails Refused {
+	let names = Names(units)
+	for u in units {
+		for need in u.Needs {
+			if !Has(names, need) {
+				return Refused{"missing " + need}
+			}
+		}
+	}
+	let mut done = []string{}
+	let mut order = []string{}
+	let mut left = units.Len()
+	for left > 0 {
+		let step = Ready(units, done)
+		if step.Len() == 0 {
+			return Refused{"cycle"}
+		}
+		for name in step {
+			order = order.Append(name)
+			done = done.Append(name)
+			left = left - 1
+		}
+	}
+	order
+}
+
+func Find(units []Unit, name string) option.Option[Unit] {
+	for u in units {
+		if u.Name == name {
+			return option.Some{u}
+		}
+	}
+	option.None
+}

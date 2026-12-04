@@ -1,0 +1,70 @@
+// Package readiness steps a host's readiness through Ready, Backpressure
+// and Unhealthy with the hysteresis modules/orchestrate's policy has: a
+// breach enters Backpressure, a second breach Unhealthy, and a state
+// leaves only once every metric clears by the exit gap.
+type State = Ready{} | Backpressure{} | Unhealthy{}
+
+type Policy { MaxLoadPct int, MinMemPct int, MaxDiskPct int, ExitGapPct int }
+
+type BadPolicy { Why string }
+
+func DefaultPolicy() Policy {
+	Policy{MaxLoadPct: 80, MinMemPct: 20, MaxDiskPct: 90, ExitGapPct: 10}
+}
+
+func Name(s State) string {
+	match s {
+	case Ready:
+		"ready"
+	case Backpressure:
+		"backpressure"
+	case Unhealthy:
+		"unhealthy"
+	}
+}
+
+func IsReady(s State) bool {
+	match s {
+	case Ready:
+		true
+	case _:
+		false
+	}
+}
+
+// Delay is 100 ms doubled per non-ready sample, capped at 5 s.
+func Delay(n int) int {
+	let mut ms = 100
+	let mut i = 0
+	for i < n && ms < 5000 {
+		ms = ms * 2
+		i = i + 1
+	}
+	if ms > 5000 { 5000 } else { ms }
+}
+
+// Step is one sample's transition; without a breach the state returns
+// to Ready only when every metric clears the exit gap.
+func Step(p Policy, s State, load int, mem int, disk int, consecutive int) (State, int) fails BadPolicy {
+	if p.MaxLoadPct <= 0 || p.MinMemPct < 0 || p.MaxDiskPct <= 0 || p.ExitGapPct < 0 || p.ExitGapPct*2 >= p.MaxLoadPct {
+		return BadPolicy{"load bounds"}
+	}
+	let breach = load > p.MaxLoadPct || mem < p.MinMemPct || disk > p.MaxDiskPct
+	if breach {
+		if consecutive <= 1 {
+			return (Backpressure, Delay(consecutive))
+		}
+		return (Unhealthy, Delay(consecutive))
+	}
+	match s {
+	case Ready:
+		(Ready, Delay(0))
+	case _:
+		let clear = load <= p.MaxLoadPct-p.ExitGapPct && mem >= p.MinMemPct+p.ExitGapPct && disk <= p.MaxDiskPct-p.ExitGapPct
+		if clear {
+			(Ready, Delay(0))
+		} else {
+			(s, Delay(consecutive))
+		}
+	}
+}

@@ -1,0 +1,39 @@
+// Package work is the root of the corpus program: a text merged line by
+// line and a keyed list of rows merged member by member, from
+// modules/work's classes merge, with the clashes counted and named.
+import prog/rows
+import prog/text
+
+func Main(argc int) int {
+	let t = text.Merge([]string{"a", "b", "c", "d"}, []string{"a", "B", "c", "D"}, []string{"a", "b", "C", "D"})
+	let textLen = text.Text(t).Len()
+	let lines = t.Lines.Len()
+	let base = rows.Parse("name=a\nunits=2\nready=true", "base") catch {
+	case rows.Unreadable as u:
+		return u.Side.Len()
+	}
+	let ours = rows.Parse("name=a\nunits=3\nready=true\nextra=1", "ours") catch {
+	case rows.Unreadable as u:
+		return u.Side.Len()
+	}
+	let theirs = rows.Parse("name=b\nunits=4\nready=false", "theirs") catch {
+	case rows.Unreadable as u:
+		return u.Side.Len()
+	}
+	let (merged, conflicts) = rows.Merge(base, ours, theirs)
+	let mut names = 0
+	for key in conflicts {
+		names = names*10 + key.Len()
+	}
+	let mut values = 0
+	for r in merged {
+		values = (values*31 + r.Key.Len()*10 + r.Raw.Len()) % 1000000007
+	}
+	let mut bad = 0
+	rows.Parse("name", "base") catch { case rows.Unreadable as u: bad = u.Side.Len() }
+	let gone = text.Merge([]string{"x"}, []string{"x", "y"}, []string{"x", "z"})
+	let clash = text.Text(gone).Len() + gone.Clashes*100
+	let weigh = func(r rows.Row) int { r.Key.Len() + r.Raw.Len() }
+	let sum = weigh(rows.Row{Key: "a", Raw: "bc"})
+	(textLen*100000 + lines*1000 + values*10 + names + bad*7 + clash*3 + sum + argc) % 1000000007
+}

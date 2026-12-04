@@ -1,0 +1,22 @@
+// Package fold weighs a ledger's receipts: a generic fold of a slice with
+// a caller's closure, as modules/domain's recover folds a stream with the
+// aggregate's evolve.
+import prog/log
+
+type Tally { Units int, Events int, Banked int }
+
+func Count(l log.Ledger) Tally {
+	let mut t = Tally{Units: 0, Events: 0, Banked: 0}
+	for r in l.Entries {
+		t = Tally{Units: t.Units + 1, Events: t.Events + r.Events, Banked: t.Banked + r.Position*r.Position}
+	}
+	t
+}
+
+func Weigh[T](xs []T, weight func(T) int) int {
+	let mut n = 0
+	for x in xs {
+		n = n + weight(x)
+	}
+	n
+}

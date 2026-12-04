@@ -1,0 +1,41 @@
+// Package lock is a stage's lock as data: one holder at a time, a release
+// only by its holder, and an operator's break that names the holder, as
+// modules/infra's lock has it.
+import option
+
+type Held { Holder string }
+
+type Lock { Owner string, Busy bool }
+
+func Free() Lock { Lock{Owner: "", Busy: false} }
+
+func Acquire(l Lock, who string) Lock fails Held {
+	if l.Busy && l.Owner != who {
+		return Held{l.Owner}
+	}
+	Lock{Owner: who, Busy: true}
+}
+
+func Release(l Lock, who string) Lock {
+	if l.Busy && l.Owner == who {
+		return Lock{Owner: "", Busy: false}
+	}
+	l
+}
+
+func Break(l Lock, who string) Lock fails Held {
+	if !l.Busy {
+		return l
+	}
+	if l.Owner != who {
+		return Held{l.Owner}
+	}
+	Lock{Owner: "", Busy: false}
+}
+
+func Holder(l Lock) option.Option[string] {
+	if l.Busy {
+		return option.Some{l.Owner}
+	}
+	option.None
+}

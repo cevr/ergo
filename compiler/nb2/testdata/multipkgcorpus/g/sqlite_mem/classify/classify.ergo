@@ -1,0 +1,73 @@
+// Package classify maps SQLite extended result codes and driver error
+// state to a typed failure, as modules/sqlite's dialect does: closed
+// handles, constraints, interrupts and timeouts, BUSY and LOCKED, then
+// the rest with their decimal code.
+import option
+import strconv
+import strings
+
+type Failure = Closed{Message string} | Unique{Constraint string} | Timeout{Message string} | Serialization{Message string} | Other{Code string, Message string}
+
+func CodeText(code int) string {
+	if code == 0 {
+		""
+	} else {
+		strconv.Itoa(code)
+	}
+}
+
+func StripTrailingCode(text string) string {
+	match strings.Cut(text, " (") {
+	case option.Some as h:
+		strings.TrimSpace(h.Value.Before)
+	case option.None:
+		strings.TrimSpace(text)
+	}
+}
+
+func ConstraintOf(message string) string {
+	match strings.Cut(message, "UNIQUE constraint failed: ") {
+	case option.Some as h:
+		StripTrailingCode(h.Value.After)
+	case option.None:
+		match strings.Cut(message, "PRIMARY KEY constraint failed: ") {
+		case option.Some as h:
+			StripTrailingCode(h.Value.After)
+		case option.None:
+			StripTrailingCode(message)
+		}
+	}
+}
+
+func ClassifyCode(code int, message string, closed bool, timeout bool) Failure {
+	if closed {
+		return Closed{message}
+	}
+	if code == 2067 || code == 1555 {
+		return Unique{ConstraintOf(message)}
+	}
+	let primary = code % 256
+	if timeout || primary == 9 {
+		return Timeout{message}
+	}
+	if primary == 5 || primary == 6 {
+		return Serialization{message}
+	}
+	Other{Code: CodeText(code), Message: message}
+}
+
+// Name is a failure's variant name, so a caller folds which kind it is.
+func Name(f Failure) string {
+	match f {
+	case Closed:
+		"closed"
+	case Unique:
+		"unique"
+	case Timeout:
+		"timeout"
+	case Serialization:
+		"serialization"
+	case Other:
+		"other"
+	}
+}

@@ -1,0 +1,87 @@
+// Package route is the site's pages as a union and their places, the
+// hreffing and parsing halves of modules/web's route table: every page
+// hreffed parses back to itself.
+import strconv
+import strings
+
+type Page = Home{} | Post{Slug string} | Search{Query string, Limit int}
+
+type BadPlace { Text string }
+
+type BadLimit { Text string }
+
+// Escape writes a place segment so that "/", "?", "&", "=", "%" and a
+// space stay inside one segment, as ui.Escape does.
+func Escape(s string) string {
+	let a = strings.ReplaceAll(s, "%", "%25")
+	let b = strings.ReplaceAll(a, "/", "%2F")
+	let c = strings.ReplaceAll(b, " ", "%20")
+	let d = strings.ReplaceAll(c, "?", "%3F")
+	let e = strings.ReplaceAll(d, "&", "%26")
+	strings.ReplaceAll(e, "=", "%3D")
+}
+
+// Unescape is Escape's inverse.
+func Unescape(s string) string {
+	let a = strings.ReplaceAll(s, "%20", " ")
+	let b = strings.ReplaceAll(a, "%2F", "/")
+	let c = strings.ReplaceAll(b, "%3F", "?")
+	let d = strings.ReplaceAll(c, "%26", "&")
+	let e = strings.ReplaceAll(d, "%3D", "=")
+	strings.ReplaceAll(e, "%25", "%")
+}
+
+// Href is the page's place on the site.
+func Href(p Page) string {
+	match p {
+	case Home:
+		"/"
+	case Post as x:
+		"/posts/" + Escape(x.Slug)
+	case Search as s:
+		"/search?q=" + Escape(s.Query) + "&limit=" + strconv.Itoa(s.Limit)
+	}
+}
+
+// Limit reads a search limit: a positive decimal, else BadLimit.
+func Limit(text string) int fails BadLimit {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return BadLimit{text}
+	}
+	if n < 1 {
+		return BadLimit{text}
+	}
+	n
+}
+
+// Parse reads a place back as the page it is the place of.
+func Parse(href string) Page fails BadPlace | BadLimit {
+	if href == "/" {
+		return Home
+	}
+	let posts = "/posts/"
+	if strings.HasPrefix(href, posts) {
+		let slug = href[posts.Len():href.Len()]
+		if slug == "" {
+			return BadPlace{href}
+		}
+		return Post{Unescape(slug)}
+	}
+	let search = "/search?"
+	if strings.HasPrefix(href, search) {
+		let rest = href[search.Len():href.Len()]
+		let at = strings.Index(rest, "&limit=")
+		if at < 0 {
+			return BadPlace{href}
+		}
+		let query = rest[0:at]
+		let text = rest[at+7 : rest.Len()]
+		let prefix = "q="
+		if !strings.HasPrefix(query, prefix) || text == "" {
+			return BadPlace{href}
+		}
+		return Search{Query: Unescape(query[prefix.Len():query.Len()]), Limit: try Limit(text)}
+	}
+	BadPlace{href}
+}

@@ -1,0 +1,57 @@
+// Package domain is the root of the corpus program: a ledger keeps two
+// streams' commands once and answers a resend with its first receipt, and
+// a generic fold weighs the receipts across the package line.
+import option
+import prog/fold
+import prog/log
+
+func id(text string) log.CommandID { log.CommandID(text) }
+
+func tell(r log.Receipt) int {
+	r.Position*10 + r.Events
+}
+
+// place appends one command and answers the receipt as tell reads it; a
+// refusal answers a negative code naming it, 0 - (expected*100 +
+// actual*10 + stream length) for a conflict and 0 - events for a reuse.
+func place(l log.Ledger, cmdid log.CommandID, stream string, expected int, events int) (log.Ledger, int) {
+	let (next, r) = log.Append(l, cmdid, stream, expected, events) catch {
+	case log.Conflict as c:
+		return (l, 0 - (c.Expected*100 + c.Actual*10 + c.Stream.Len()))
+	case log.Reused as x:
+		return (l, 0 - (1 + string(x.ID).Len()))
+	}
+	(next, tell(r))
+}
+
+func code(l log.Ledger, cmdid log.CommandID, stream string, expected int, events int) int {
+	let (_, c) = place(l, cmdid, stream, expected, events)
+	c
+}
+
+func Main(argc int) int {
+	let a = log.New()
+	let (b, first) = place(a, id("c1"), "runs", 0, 2)
+	let (c, second) = place(b, id("c2"), "runs", 1, 3+argc)
+	let (d, again) = place(c, id("c1"), "runs", 0, 2)
+	let (e, third) = place(d, id("c3"), "units", 0, 1)
+	let conflicted = 0 - code(e, id("c4"), "runs", 9, 1)
+	let reused = 0 - code(e, id("c1"), "other", 2, 2)
+	let tally = fold.Count(e)
+	let weigh = func(r log.Receipt) int { r.Position*r.Position + tell(r) }
+	let weight = fold.Weigh(e.Entries, weigh)
+	let seen = match log.Seen(e, id("c2")) {
+	case option.Some as s:
+		tell(s.Value)
+	case option.None:
+		0
+	}
+	let missing = match log.Seen(e, id("zz")) {
+	case option.Some as s:
+		tell(s.Value)
+	case option.None:
+		-1
+	}
+	let same = again == first && second == tell(log.Receipt{ID: id("c2"), Stream: "runs", Position: 2, Events: 3 + argc}) && third == 9
+	(first + second*3 + third*5 + conflicted*7 + reused*11 + tally.Events*13 + tally.Banked + weight + seen*17 + missing + (if same { 1 } else { 0 }) + argc) % 1000000007
+}

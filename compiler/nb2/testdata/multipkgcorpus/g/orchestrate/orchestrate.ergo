@@ -1,0 +1,66 @@
+// Package orchestrate is the root of the corpus program: one sample trace
+// through the readiness policy, and a plan's units ordered by their needs,
+// from modules/orchestrate's pure readiness and plan logic.
+import option
+import prog/plan
+import prog/readiness
+
+func sample(acc int, s readiness.State, ms int) int {
+	(acc*31 + ms + readiness.Name(s).Len()*7) % 1000000007
+}
+
+// advanced is Step's transition; an invalid policy answers a negative
+// delay and Unhealthy, so the trace carries it.
+func advanced(p readiness.Policy, s readiness.State, load int, mem int, disk int, consecutive int) (readiness.State, int) {
+	let (next, ms) = readiness.Step(p, s, load, mem, disk, consecutive) catch {
+	case readiness.BadPolicy as b:
+		return (readiness.Unhealthy, 0 - b.Why.Len())
+	}
+	(next, ms)
+}
+
+// refusalLen is the length of Order's refusal text, or 0 when it ordered
+// the plan.
+func refusalLen(units []plan.Unit) int {
+	plan.Order(units) catch { case plan.Refused as r: return r.Why.Len() }
+	0
+}
+
+func Main(argc int) int {
+	let p = readiness.DefaultPolicy()
+	let loads = []int{10, 85, 90, 70, 60, 30}
+	let mems = []int{40, 40, 15, 25, 25, 40}
+	let disks = []int{50, 50, 50, 95, 60, 60}
+	let mut state readiness.State = readiness.Ready
+	let mut acc = 0
+	let mut consecutive = 0
+	let mut i = 0
+	for load in loads {
+		let (next, ms) = advanced(p, state, load, mems[i], disks[i], consecutive)
+		state = next
+		consecutive = if readiness.IsReady(state) { 0 } else { consecutive + 1 }
+		acc = sample(acc, state, ms)
+		i = i + 1
+	}
+	let (strictState, strictMs) = advanced(p, readiness.Ready, 95, 40, 50, 1)
+	let refused = refusalLen([]plan.Unit{plan.Unit{Name: "a", Needs: []string{}}})
+	let strictPolicy = readiness.Policy{MaxLoadPct: 5, MinMemPct: 0, MaxDiskPct: 90, ExitGapPct: 10}
+	let badPolicy = advanced(strictPolicy, readiness.Ready, 1, 1, 1, 0)
+	let units = []plan.Unit{plan.Unit{Name: "schema", Needs: []string{}}, plan.Unit{Name: "store", Needs: []string{"schema"}}, plan.Unit{Name: "api", Needs: []string{"schema"}}, plan.Unit{Name: "cli", Needs: []string{"api"}}, plan.Unit{Name: "docs", Needs: []string{"api", "store"}}}
+	let order = plan.Order(units) catch { case plan.Refused as r: return r.Why.Len() }
+	let mut names = 0
+	for name in order {
+		names = names*10 + name.Len()
+	}
+	let cyclic = refusalLen([]plan.Unit{plan.Unit{Name: "a", Needs: []string{"b"}}, plan.Unit{Name: "b", Needs: []string{"a"}}})
+	let missing = refusalLen([]plan.Unit{plan.Unit{Name: "a", Needs: []string{"zz"}}})
+	let first = plan.Ready(units, []string{"schema", "store", "api"})
+	let found = match plan.Find(units, "cli") {
+	case option.Some as u:
+		u.Value.Name.Len() + u.Value.Needs.Len()*10
+	case option.None:
+		0
+	}
+	let (badState, badMs) = badPolicy
+	(acc*100000 + names + strictMs*7 + readiness.Name(strictState).Len() + refused*11 + badMs*13 + cyclic*3 + missing*5 + first.Len() + found + readiness.Name(badState).Len() + argc) % 1000000007
+}

@@ -1,0 +1,59 @@
+// Package web is the root of the corpus program: the site's pages hreffed
+// and parsed back, the route table matched against them, and a generic
+// and a closure over the package line.
+import option
+import prog/route
+import prog/table
+
+// roundTrip hreffs p and parses the place back: the page's place length
+// when the page comes back, else the refused place's length negated.
+func roundTrip(p route.Page) int {
+	let href = route.Href(p)
+	let back = route.Parse(href) catch {
+	case route.BadPlace as b:
+		return 0 - b.Text.Len()
+	case route.BadLimit as b:
+		return 0 - b.Text.Len()
+	}
+	if back == p {
+		href.Len()
+	} else {
+		0 - href.Len()
+	}
+}
+
+func Main(argc int) int {
+	let rows = []table.Row{table.Row{Variant: "home", Pattern: "/"}, table.Row{Variant: "post", Pattern: "/posts/:slug"}, table.Row{Variant: "search", Pattern: "/search?q&limit"}}
+	let pages = []route.Page{route.Home, route.Post{"a/b"}, route.Post{"go & rust"}, route.Search{Query: "tea? set", Limit: 5 + argc}, route.Search{Query: "", Limit: 1}}
+	let hrefOf = func(p route.Page) string { route.Href(p) }
+	let mut acc = 0
+	for p in pages {
+		acc = acc*31 + roundTrip(p) + hrefOf(p).Len()
+	}
+	let post = route.Href(route.Post{"a/b"})
+	let matched = match table.Match("/posts/:slug", post) {
+	case option.Some as s:
+		s.Value.Len()*10 + route.Unescape(s.Value).Len()
+	case option.None:
+		0
+	}
+	let named = match table.Resolve(rows, "search") {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		0
+	}
+	let absent = match table.Resolve(rows, "missing") {
+	case option.Some as s:
+		s.Value.Len()
+	case option.None:
+		-1
+	}
+	let first = match table.First(pages) {
+	case option.Some as s:
+		route.Href(s.Value).Len()
+	case option.None:
+		0
+	}
+	acc + matched*100 + named*10 + absent + first
+}

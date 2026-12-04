@@ -1,0 +1,58 @@
+// Package log keeps each command once, at the next position of its stream,
+// and answers a resend with the first receipt; a write whose expected
+// position is not the stream's last is a conflict, as modules/domain's
+// Ledger has it.
+import option
+
+type CommandID string
+
+type Receipt { ID CommandID, Stream string, Position int, Events int }
+
+type Conflict { Stream string, Expected int, Actual int }
+
+type Reused { ID CommandID }
+
+type Ledger { Entries []Receipt }
+
+func New() Ledger { Ledger{Entries: []Receipt{}} }
+
+func Seen(l Ledger, id CommandID) option.Option[Receipt] {
+	for r in l.Entries {
+		if r.ID == id {
+			return option.Some{r}
+		}
+	}
+	option.None
+}
+
+// Last is the last position of stream, 0 when the stream has none.
+func Last(l Ledger, stream string) int {
+	let mut last = 0
+	for r in l.Entries {
+		if r.Stream == stream && r.Position > last {
+			last = r.Position
+		}
+	}
+	last
+}
+
+// Append keeps a command: a resend of an id the log kept with the same
+// stream and events answers the first receipt; another id with another
+// stream or events is Reused; an expected position that is not the
+// stream's last is a Conflict.
+func Append(l Ledger, id CommandID, stream string, expected int, events int) (Ledger, Receipt) fails Conflict | Reused {
+	match Seen(l, id) {
+	case option.Some as s:
+		if s.Value.Stream != stream || s.Value.Events != events {
+			return Reused{id}
+		}
+		return (l, s.Value)
+	case option.None:
+	}
+	let actual = Last(l, stream)
+	if expected != actual {
+		return Conflict{Stream: stream, Expected: expected, Actual: actual}
+	}
+	let r = Receipt{ID: id, Stream: stream, Position: actual + 1, Events: events}
+	(Ledger{Entries: l.Entries.Append(r)}, r)
+}
