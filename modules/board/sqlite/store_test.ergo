@@ -86,7 +86,7 @@ func runExecSummary(store board.Store, cmd board.Command, now board.Timestamp) (
 		return (0, 0, "stale")
 	case board.StoreFailed as e:
 		return (0, 0, "store_failed:\(e.Reason)")
-	case _:
+	case board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 		return (0, 0, "refused")
 	}
 	(evts.Len(), head, "ok")
@@ -163,7 +163,7 @@ func writeWithRetry(st Store, caller board.Caller, text string, now board.Timest
 		}, now) catch {
 		case board.StalePosition:
 			continue
-		case _:
+		case board.StoreFailed, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			return false
 		}
 		if evts.Len() > 0 {
@@ -203,7 +203,7 @@ type SqliteSuite {
 		let initial = board.InitialState(admins, 100)
 		let mem = memory.NewWithAdmins(admins, 100)
 		let sq = OpenAt("agree", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -221,22 +221,22 @@ type SqliteSuite {
 				return false
 			}
 			let memSnap = mem.Snapshot() catch {
-			case _:
+			case board.StoreFailed:
 				CleanUp()
 				return false
 			}
 			let sqSnap = sq.Snapshot() catch {
-			case _:
+			case board.StoreFailed:
 				CleanUp()
 				return false
 			}
 			let sqEvts = sq.ReadEvents(board.DefaultBoard, 0) catch {
-			case _:
+			case board.StoreFailed:
 				CleanUp()
 				return false
 			}
 			let memEvts = mem.ReadEvents(board.DefaultBoard, 0) catch {
-			case _:
+			case board.StoreFailed:
 				CleanUp()
 				return false
 			}
@@ -250,32 +250,32 @@ type SqliteSuite {
 		let qPrivAdmin = board.SearchQuery{Board: board.DefaultBoard, Channel: "", Query: "classified", Caller: testAdminCaller(), Limit: 20}
 		let qDeleted = board.SearchQuery{Board: board.DefaultBoard, Channel: "", Query: "looks good beta", Caller: testAdminCaller(), Limit: 20}
 		let sqPub = sq.Search(qPub) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let memPub = mem.Search(qPub) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let sqPrivM = sq.Search(qPrivMember) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let sqPrivA = sq.Search(qPrivAdmin) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let memPrivA = mem.Search(qPrivAdmin) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let sqDel = sq.Search(qDeleted) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -285,27 +285,27 @@ type SqliteSuite {
 		}
 		CloseHandles()
 		let reopened = OpenAt("agree", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let reSnap = reopened.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let reEvts = reopened.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let memFinal = mem.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let memFinalEvts = mem.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -322,7 +322,7 @@ type SqliteSuite {
 		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let st0 = OpenAt("crash", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -336,17 +336,17 @@ type SqliteSuite {
 			From:           "",
 			IdempotencyKey: "",
 		}, 1000) catch {
-		case _:
+		case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			CleanUp()
 			return false
 		}
 		let baselineSnap = st0.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let baselineEvts = st0.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -368,7 +368,7 @@ type SqliteSuite {
 		let failExecAt = if slot == 0 { 0 } else { slot }
 		let failCommit = slot == 0
 		let fst = OpenFaultingAt("crash", failExecAt, failCommit) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -377,7 +377,7 @@ type SqliteSuite {
 		case board.StoreFailed:
 			failed = true
 			([]board.Event{}, 0)
-		case _:
+		case board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			([]board.Event{}, 0)
 		}
 		CloseHandles()
@@ -386,17 +386,17 @@ type SqliteSuite {
 			return false
 		}
 		let reopened = OpenAt("crash", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let afterSnap = reopened.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let afterEvts = reopened.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -412,12 +412,12 @@ type SqliteSuite {
 		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let stA = OpenAt("concurrent", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let stB = OpenAt("concurrent", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -437,28 +437,28 @@ type SqliteSuite {
 			return false
 		}
 		let snapA = stA.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let snapB = stB.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let evtsA = stA.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		CloseHandles()
 		let reopened = OpenAt("concurrent", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let snapRe = reopened.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -475,7 +475,7 @@ type SqliteSuite {
 	law TestSqliteOnlineBackup() {
 		let admins = board.SamplePrincipals()
 		let st = OpenAt("live", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -489,43 +489,43 @@ type SqliteSuite {
 			From:           "",
 			IdempotencyKey: "bk-1",
 		}, 6000) catch {
-		case _:
+		case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			CleanUp()
 			return false
 		}
 		BackupTo(st, PathOf("backup")) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let origSnap = st.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let origEvts = st.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		CloseHandles()
 		let bk = OpenAt("backup", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let bkSnap = bk.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let bkEvts = bk.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		let hits = bk.Search(board.SearchQuery{Board: board.DefaultBoard, Channel: "", Query: "needle", Caller: testBobCaller(), Limit: 10}) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -538,13 +538,13 @@ type SqliteSuite {
 	law TestSqliteSchemaVersionFence() {
 		let admins = board.SamplePrincipals()
 		let _ = OpenAt("fence", admins, 100) catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
 		CloseHandles()
 		SetSchemaVersion("fence", "99") catch {
-		case _:
+		case board.StoreFailed:
 			CleanUp()
 			return false
 		}
@@ -609,7 +609,7 @@ func OpenAt(s FileSuite, name string, admins []board.Principal, now board.Timest
 // OpenFaultingAt opens name's SQLite file wrapped in a fault-injecting sql.DB.
 func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) Store fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
-	case _:
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 		return board.StoreFailed{Reason: "faulting open failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
@@ -625,12 +625,12 @@ func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) S
 // SetSchemaVersion updates schema_meta.schema_version directly on name's DB.
 func SetSchemaVersion(s FileSuite, name string, ver string) fails board.StoreFailed needs go.Foreign {
 	let raw = sqlite.Open(PathOf(s, name)) catch {
-	case _:
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 		return board.StoreFailed{Reason: "open for schema version update failed"}
 	}
 	s.handles.Set(s.handles.Get().Append(raw))
 	let _ = raw.Exec("UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", []sql.Value{sql.Text{S: ver}}) catch {
-	case _:
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
 		return board.StoreFailed{Reason: "update schema_version failed"}
 	}
 }
@@ -641,7 +641,7 @@ func CloseHandles(s FileSuite) needs go.Foreign {
 	s.handles.Set([]sqlite.DB{})
 	for db in hs {
 		sqlite.Close(db) catch {
-		case _:
+		case sql.Closed, sql.Other:
 		}
 	}
 }
