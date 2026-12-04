@@ -76,3 +76,6 @@ work
 stackvm
 tally-board
 gointerop
+objstore
+qualify
+board
