@@ -115,10 +115,13 @@ let RDefect = 2
 // written): building a value of n links makes n, reading it makes none.
 // exits and exitFrames (touched for MIR, CALL) are the exit stack and
 // its frames' segments (exits.ergo).
+// stackSlots counts the value slots of the live frames, slotBound their
+// bound (StackSlotBound); fibers counts the fibers made, queue holds the
+// run queue's, ended those that ended, Ran each turn's fiber (fiber.ergo).
 // Copied counts the value nodes the machine copies: a call's arguments
 // and a block's (CopySize each), and the elements a write or an append
 // copies.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, depth int, Copied int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -140,28 +143,28 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, depth: 0, Copied: 0}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
-// call nesting both interpreters run. They recurse on the host's stack
-// (the Go route's goroutine, limited to 1,000,000,000 bytes), a call
-// taking at most 10,232 bytes of it (measured: the counted interpreter's
-// callRC and callRCFrame, any call kind; the plain one's internal call
-// 5,304, closure and interface calls 8,000), so 24,000 levels stay within
-// a quarter of the limit (245,568,000 bytes). Past it a run is
-// refused, not a defect: the interpreter models no stack bytes, so it
-// cannot say whether Go or a native build would overflow.
+// call nesting the counted interpreter runs; it recurses on the host's
+// stack (the Go route's goroutine, limited to 1,000,000,000 bytes), a call
+// taking at most 10,232 bytes of it, so 24,000 levels stay within a
+// quarter of the limit. The plain interpreter's calls are heap frames
+// (fiber.ergo), bound by StackSlotBound.
 let DepthBound = 24000
 
-// touched for SPIKE: depthRefused is the run refused past DepthBound.
+// depthRefused is the run refused past the call bound: the interpreter
+// models no stack bytes, so it cannot say whether Go or a native build
+// would overflow.
 func depthRefused() string {
-	"interp: call depth \(DepthBound) passes the interpreter's bound (it recurses on the host's stack)"
+	"interp: the call stack passes the interpreter's bound"
 }
 
 // touched for SPIKE: RecursionPastTheBoundIsRefused: down(n) =
-// down(n+1) + 1, which never ends, is refused at DepthBound by the plain
-// and by the counted interpreter alike, never ended by the host's stack.
+// down(n+1) + 1, which never ends, is refused at the plain interpreter's
+// slot bound (here 4,000 slots) and at the counted one's DepthBound, never
+// ended by the host's stack or memory.
 law RecursionPastTheBoundIsRefused() {
 	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
 	let down = mir.NewFunc("down", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
@@ -176,10 +179,11 @@ law RecursionPastTheBoundIsRefused() {
 		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
 	}, 0)
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{down, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
-	let mut m = New(p, 100000000)
+	let mut m = New(p, 100000)
+	m.slotBound = 4000
 	let plain = Call(&m, 1, []V{IntV(1)})
 	let (counted, _, _) = CallCheckedHost(p, 1, []V{IntV(1)}, 100000000, []HostFile{})
-	plain.Kind == RDefect && plain.Msg == depthRefused() && counted.Kind == RDefect && counted.Msg == depthRefused()
+	plain.Kind == RDefect && plain.Msg == depthRefused() && m.stackSlots == 0 && counted.Kind == RDefect && counted.Msg == depthRefused()
 }
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
@@ -210,40 +214,87 @@ func boolV(b bool) V { IntV(if b { 1 } else { 0 }) }
 // Call runs function fi on args; its result leaves flat (flatV).
 func Call(m mut Machine, fi int, args []V) Result { flatResult(call(m, fi, args)) }
 
-// call runs function fi on args.
-func call(m mut Machine, fi int, args []V) Result {
-	// touched for MIR (POLY, captured frame slots): the frame's pinned
-	// slots end with it.
-	if m.depth >= DepthBound {
-		return defect(depthRefused()) // touched for SPIKE
-	}
-	m.depth = m.depth + 1 // touched for SPIKE
-	let mark = m.slots.Len()
-	let em = m.exitFrames.Len()
-	let mut r = callFrame(m, fi, args)
-	m.depth = m.depth - 1 // touched for SPIKE
-	if r.Kind == RDefect {
-		r = unwindExits(m, em, r) // touched for MIR (CALL): exit actions run before the slots end
-	}
-	m.slots = m.slots[0:mark]
-	m.slotGens = m.slotGens[0:mark]
-	r
-}
-
-func callFrame(m mut Machine, fi int, args []V) Result {
+// callFrame runs a frame of fiber fb (function fi, its locals, pinned
+// slots, pc, mark, em and its then, wait, as frame holds them), given the result of the call it
+// waits on (rNone when it starts or resumes past a yield): its end, or
+// rPushed when control left for the trampoline (its frame and the frames
+// above it are on fb's stack, or in fb.spill for a frame an inline call
+// left), or rParked when it yields. A call runs inline, on the host's
+// stack, up to HostDepth levels (invoke); past them it is a heap frame
+// (pushCall).
+func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, int], at0 int, mark int, em int, wait then, given Result) Result {
 	let f = m.P.Funcs[fi]
-	let mut pins = Map[int, int]{}
-	let mut ls = []V{}
-	for i in 0..f.Locals.Len() {
-		if i < args.Len() {
-			m.Copied = m.Copied + CopySize(args[i])
-			ls = ls.Append(args[i])
-		} else {
-			ls = ls.Append(unit())
+	let mut kk = wait.k
+	let mut kfn = wait.fn
+	let mut got = given
+	let mut pc = at0
+	let mut pins = pinned
+	let mut ls = locals
+	if kk != kFresh && kk != kIns && kk != kYield {
+		let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
+		if x.Kind != RValue {
+			return x
 		}
+		got = x
+		kk = kExt
 	}
-	let mut pc = 0
-	for pc < f.Code.Len() {
+	for pc < f.Code.Len() || kk != kFresh {
+		if kk != kFresh {
+			let at = pc - 1
+			let ins = f.Code[at]
+			let k0 = kk
+			kk = kFresh
+			if k0 == kYield || k0 == kExt {
+				if ins.D >= 0 {
+					ls[ins.D] = if k0 == kExt { got.V } else { unit() }
+				}
+			} else if ins.Op == mir.OCall {
+				if got.Kind == RDefect {
+					return got
+				}
+				writeBack(&ls, ins.Xs, mir.OutsAt(f, at), m.P.Funcs[ins.A], got)
+				if got.Kind == RFail {
+					if ins.B < 0 {
+						return defect("nb2 interp: unhandled failure")
+					}
+					ls[ins.C] = V{..unit(), N: got.Fail, Xs: []V{got.V}}
+					if f.SSA {
+						enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeB[at])
+					}
+					pc = m.labels[fi][ins.B]
+				} else {
+					if ins.D >= 0 {
+						ls[ins.D] = got.V
+					}
+					if f.SSA && ins.B >= 0 {
+						enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+						pc = m.labels[fi][ins.K]
+					}
+				}
+			} else if ins.Op == mir.OCallValue {
+				if got.Kind != RValue {
+					return got
+				}
+				if ins.D >= 0 {
+					ls[ins.D] = got.V
+				}
+			} else {
+				let s = callOut(*m, f, ins, &ls, kfn, got)
+				if s.Ret {
+					return s.R
+				}
+				if s.Jump >= 0 {
+					if f.SSA {
+						enter(&ls, &m.Copied, f.LabelParams[s.Jump], f.EdgeB[at])
+					}
+					pc = m.labels[fi][s.Jump]
+				} else if f.SSA && ins.B >= 0 {
+					enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+					pc = m.labels[fi][ins.K]
+				}
+			}
+			continue
+		}
 		m.Steps = m.Steps - 1
 		if m.Steps < 0 {
 			return defect("nb2 interp: step budget spent")
@@ -294,29 +345,16 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			for x in ins.Xs {
 				vs = vs.Append(ls[x])
 			}
-			let r = call(m, ins.A, vs)
-			if r.Kind == RDefect {
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}}, ins.A, vs)
+			}
+			let r = invoke(m, fb, ins.A, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
 				return r
 			}
-			writeBack(&ls, ins.Xs, mir.OutsAt(f, at), m.P.Funcs[ins.A], r)
-			if r.Kind == RFail {
-				if ins.B < 0 {
-					return defect("nb2 interp: unhandled failure")
-				}
-				ls[ins.C] = V{..unit(), N: r.Fail, Xs: []V{r.V}}
-				if f.SSA {
-					enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeB[at])
-				}
-				pc = m.labels[fi][ins.B]
-				continue
-			}
-			if ins.D >= 0 {
-				ls[ins.D] = r.V
-			}
-			if f.SSA && ins.B >= 0 {
-				enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
-				pc = m.labels[fi][ins.K]
-			}
+			got = r
+			kk = kIns
 		} else if op == mir.OTypeDesc {
 			// The interpreter's descriptor of a type is its index.
 			ls[ins.D] = IntV(ins.K)
@@ -325,9 +363,24 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			for x in ins.Xs {
 				vs = vs.Append(ls[x])
 			}
-			let r = external(m, ins.S, vs) catch {
-			case Defect as d:
-				return defect(d.Msg)
+			let kx = extKind(ins.S)
+			if kx == kYield && fb.sched {
+				pushFrame(fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
+				return kindOnly(rParked)
+			}
+			let r = if kx == kYield {
+				unit()
+			} else if kx != kIns {
+				let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kx), args: vs, name: ins.S}}, noResult())
+				if x.Kind != RValue {
+					return x
+				}
+				x.V
+			} else {
+				external(m, ins.S, vs) catch {
+				case Defect as d:
+					return defect(d.Msg)
+				}
 			}
 			if ins.D >= 0 {
 				ls[ins.D] = r
@@ -440,13 +493,17 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			for x in ins.Xs {
 				vs = vs.Append(ls[x])
 			}
-			let r = call(m, ls[ins.A].N, vs)
-			if r.Kind != RValue {
+			let target = ls[ins.A].N
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}}, target, vs)
+			}
+			let r = invoke(m, fb, target, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
 				return r
 			}
-			if ins.D >= 0 {
-				ls[ins.D] = r.V
-			}
+			got = r
+			kk = kIns
 		} else if op == mir.OLocalRef || op == mir.ORefLoad || op == mir.ORefStore {
 			refStep(m, f, ins, &ls, &pins) catch {
 			case Defect as d:
@@ -469,19 +526,30 @@ func callFrame(m mut Machine, fi int, args []V) Result {
 			if ins.D >= 0 {
 				ls[ins.D] = r
 			}
+		} else if op == mir.OCallClo || op == mir.OIfaceCall {
+			let (fn, lead) = callee(*m, f, ins, ls)
+			if fn < 0 {
+				return defect("nb2 interp: no operation \(ins.S)")
+			}
+			let mut vs = lead
+			for x in ins.Xs {
+				vs = vs.Append(ls[x])
+			}
+			if m.hostDepth >= HostDepth {
+				return pushCall(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}}, fn, vs)
+			}
+			let r = invoke(m, fb, fn, vs)
+			if r.Kind == rPushed || r.Kind == rParked {
+				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}})
+				return r
+			}
+			got = r
+			kk = kIns
+			kfn = fn
 		} else if IsPolyOp(op) {
 			let s = polyStep(m, f, ins, &ls)
 			if s.Ret {
 				return s.R
-			}
-			if s.Jump >= 0 {
-				if f.SSA {
-					enter(&ls, &m.Copied, f.LabelParams[s.Jump], f.EdgeB[at])
-				}
-				pc = m.labels[fi][s.Jump]
-			} else if f.SSA && (op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
-				enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
-				pc = m.labels[fi][ins.K]
 			}
 		} else {
 			return defect("nb2 interp: unknown op \(op)")

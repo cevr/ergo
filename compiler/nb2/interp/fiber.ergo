@@ -1,0 +1,452 @@
+// Fibers (touched for U-SCHED-INTERP-FIBERS): every call the plain
+// interpreter makes is a frame on its fiber's heap stack, run by one
+// trampoline (runFiber), never a nested run on the host's stack: direct,
+// value, closure and interface calls, exit actions, a Ref's Update and
+// Modify function and a task's body alike. A call that leaves its caller
+// mid-instruction (an extern that calls a function value) puts on the
+// caller's frame what to do with the callee's result (then). One bound,
+// in value slots of the live frames (slotBound), holds every call kind;
+// past it the run is refused, as the host-stack bound refused it. A fiber
+// parks at ergo_yield when the run queue runs it (spawn, runTurns): the
+// queue is FIFO, a parked fiber going to its tail. Stopping a parked
+// fiber (stopAll) unwinds its frames innermost first: each runs its open
+// exit segments' actions and ends its pinned slots, as a defect's unwind
+// does. The step counter stays where it is (every instruction) until the
+// step model's unit counts back-edges and non-leaf entries.
+
+// frame is a call in flight: its function fi, its locals ls and pinned
+// slots pins, the instruction it resumes at (pc), where the machine's
+// pinned slots and exit segments stood when it began (mark, em), and what
+// it does with the result of the call it waits on (k).
+type frame { fi int, ls []V, pins Map[int, int], pc int, mark int, em int, k then }
+
+// then is what a frame does with the result it is given back: kFresh
+// none (it starts), kIns the call instruction before pc takes it (fn its
+// callee), kYield it resumes past its yield, kUnwind it is a frame that
+// ended by the defect of text msg and runs its open exit actions; the
+// others finish
+// the extern before pc (args its arguments, name its name): c a Ref's or
+// a Set's cell, acc a transform's results so far (its next element is
+// the acc.Len()th), msg the first defect of a leave's actions.
+type then { k int, fn int, c int, acc []V, args []V, name string, msg string }
+
+let kFresh = 0
+let kIns = 1
+let kYield = 2
+let kUnwind = 3
+let kRef = 4
+let kTaskGo = 5
+let kSetGo = 6
+let kTransform = 7
+let kLeave = 8
+
+// kExt is callFrame's own mark of an extern's value to take (got.V).
+let kExt = 9
+
+// HostDepth is how many calls run inline, nested on the host's stack
+// (invoke), before a call becomes a heap frame: a call in reach of it
+// costs what a host call does; past it the frames move to the heap
+// (fb.spill, settle) and the host's stack never grows past HostDepth
+// levels, whatever the program's depth. It is DepthBound, the nesting
+// measured to stay within a quarter of the Go route's goroutine stack,
+// so every run the host-stack interpreter ran costs what it did, and a
+// deeper one, which it refused, runs on heap frames.
+let HostDepth = DepthBound
+
+// rNone, rPushed and rParked are the trampoline's own result kinds: no
+// result to give, a frame was pushed, the fiber parked.
+let rNone = -1
+let rPushed = 3
+let rParked = 4
+
+// StackSlotBound is how many value slots the live frames of a machine
+// may hold: the one depth bound of every call kind. Past it a run is
+// refused (depthRefused), never ended by the host's memory: the
+// interpreter models no stack bytes, so it cannot say whether Go or a
+// native build would overflow.
+let StackSlotBound = 4000000
+
+// stopped is the end of a fiber stopped while parked.
+let stopped = "nb2 interp: fiber stopped"
+
+// fiber is one line of execution: its frames, innermost last; r its end
+// once done, else what it is given when it next runs; sched whether the
+// run queue runs it (a yield parks it); stopAt how many of its frames
+// unwind when they next run (stopAll). Its live frames are frames[0:top]
+// (the slots above top are reused, never resliced away); spill holds the frames inline
+// calls left when control went to the trampoline, innermost first. A scheduled fiber holds its own
+// pinned slots and exit stack (slots, slotGens, exits, exitFrames), the
+// machine's while it runs (swapIn, swapOut).
+type fiber { id int, frames []frame, top int, spill []frame, r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int }
+
+func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: ""} }
+
+func noResult() Result { Result{Kind: rNone, V: unit(), Fail: -1, Msg: "", Muts: []V{}} }
+
+func kindOnly(k int) Result { Result{Kind: k, V: unit(), Fail: -1, Msg: "", Muts: []V{}} }
+
+func valueOf(v V) Result { Result{Kind: RValue, V: v, Fail: -1, Msg: "", Muts: []V{}} }
+
+// newFrame is a fresh frame of function fi on args, its slots counted.
+func newFrame(m mut Machine, fi int, args []V) frame {
+	let ls = newLocals(m, fi, args)
+	frame{fi: fi, ls: ls, pins: Map[int, int]{}, pc: 0, mark: m.slots.Len(), em: m.exitFrames.Len(), k: thenOf(kFresh)}
+}
+
+// newLocals is the locals of a fresh frame of function fi on args, its
+// slots counted.
+func newLocals(m mut Machine, fi int, args []V) []V {
+	let f = m.P.Funcs[fi]
+	let mut ls = []V{}
+	for i in 0..f.Locals.Len() {
+		if i < args.Len() {
+			m.Copied = m.Copied + CopySize(args[i])
+			ls = ls.Append(args[i])
+		} else {
+			ls = ls.Append(unit())
+		}
+	}
+	m.stackSlots = m.stackSlots + f.Locals.Len()
+	ls
+}
+
+// pushCall puts the caller's frame back and the callee's (fn on args)
+// above it: rPushed, or the refusal past the bound, as the call's result.
+func pushCall(m mut Machine, fb mut fiber, caller frame, fn int, args []V) Result {
+	if pastBound(m, fn) {
+		return defect(depthRefused())
+	}
+	pushFrame(fb, caller)
+	pushFrame(fb, newFrame(m, fn, args))
+	kindOnly(rPushed)
+}
+
+// pastBound is whether a frame of fn would pass the slot bound.
+func pastBound(m mut Machine, fn int) bool {
+	m.stackSlots+m.P.Funcs[fn].Locals.Len() > m.slotBound
+}
+
+// pushFrame puts x on fb's stack, in a slot a popped frame left when
+// there is one.
+func pushFrame(fb mut fiber, x frame) {
+	if fb.top < fb.frames.Len() {
+		fb.frames[fb.top] = x
+	} else {
+		fb.frames = fb.frames.Append(x)
+	}
+	fb.top = fb.top + 1
+}
+
+// newFiber is a fiber that calls fi on args.
+func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
+	m.fibers = m.fibers + 1
+	let fb = fiber{id: m.fibers, frames: []frame{}, top: 0, spill: []frame{}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}}
+	if pastBound(m, fi) {
+		return fiber{..fb, r: defect(depthRefused()), done: true}
+	}
+	let c = newFrame(m, fi, args)
+	fiber{..fb, frames: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1}
+}
+
+// swapIn makes fb's pinned slots and exit stack the machine's, keeping
+// the machine's own in the returned fiber.
+func swapIn(m mut Machine, fb fiber) fiber {
+	let held = fiber{..fb, slots: m.slots, slotGens: m.slotGens, exits: m.exits, exitFrames: m.exitFrames}
+	m.slots = fb.slots
+	m.slotGens = fb.slotGens
+	m.exits = fb.exits
+	m.exitFrames = fb.exitFrames
+	held
+}
+
+// runSwapped runs the scheduled fiber fb on its own slots and exit stack.
+func runSwapped(m mut Machine, fb mut fiber) bool {
+	let held = swapIn(m, *fb)
+	let ended = runFiber(m, fb)
+	let back = swapIn(m, held)
+	*fb = fiber{..*fb, slots: back.slots, slotGens: back.slotGens, exits: back.exits, exitFrames: back.exitFrames}
+	ended
+}
+
+// call runs function fi on args on a fiber of its own, to its end.
+func call(m mut Machine, fi int, args []V) Result {
+	let mut fb = newFiber(m, fi, args, false)
+	if !fb.done {
+		let _ = runFiber(m, &fb)
+	}
+	fb.r
+}
+
+// runFiber runs fb until its last frame ends (true, its end in fb.r) or
+// it parks (false).
+func runFiber(m mut Machine, fb mut fiber) bool {
+	let mut r = fb.r
+	for fb.top > 0 {
+		let n = fb.top - 1
+		let c = fb.frames[n]
+		fb.top = n
+		if c.k.k == kUnwind {
+			r = unwindStep(m, fb, c)
+		} else if n < fb.stopAt {
+			fb.stopAt = n
+			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
+		} else {
+			let fi = c.fi
+			let mark = c.mark
+			let em = c.em
+			r = callFrame(m, fb, fi, c.ls, c.pins, c.pc, mark, em, c.k, r)
+			if r.Kind == rPushed || r.Kind == rParked {
+				settle(fb, n)
+			}
+			if r.Kind == rParked {
+				fb.r = noResult()
+				return false
+			}
+			if r.Kind != rPushed {
+				r = endFrame(m, fb, fi, mark, em, r)
+			}
+		}
+		if r.Kind == rPushed {
+			r = noResult()
+		}
+	}
+	fb.r = r
+	fb.done = true
+	true
+}
+
+// settle puts the frames inline calls left (fb.spill, innermost first)
+// at base, below the frames they pushed, outermost first.
+func settle(fb mut fiber, base int) {
+	let k = fb.spill.Len()
+	if k == 0 {
+		return
+	}
+	let above = fb.frames[base:fb.top]
+	fb.top = base
+	for i in 0..k {
+		pushFrame(fb, fb.spill[k-1-i])
+	}
+	for x in above {
+		pushFrame(fb, x)
+	}
+	fb.spill = []frame{}
+}
+
+// invoke runs a call of fn on args inline: its end, or rPushed or
+// rParked when control left for the trampoline.
+func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
+	if pastBound(m, fn) {
+		return defect(depthRefused())
+	}
+	let mark = m.slots.Len()
+	let em = m.exitFrames.Len()
+	let ls = newLocals(m, fn, args)
+	m.hostDepth = m.hostDepth + 1
+	let r = callFrame(m, fb, fn, ls, Map[int, int]{}, 0, mark, em, thenOf(kFresh), noResult())
+	m.hostDepth = m.hostDepth - 1
+	if r.Kind == rPushed || r.Kind == rParked {
+		return r
+	}
+	endFrame(m, fb, fn, mark, em, r)
+}
+
+// endFrame ends the frame of function fi that began at mark and em with
+// r: a defect first runs its open exit segments' actions (unwindStep),
+// then its pinned slots end.
+func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) Result {
+	m.stackSlots = m.stackSlots - m.P.Funcs[fi].Locals.Len()
+	if r.Kind == RDefect && m.exitFrames.Len() > em {
+		return unwindStep(m, fb, frame{fi: fi, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: then{..thenOf(kUnwind), msg: r.Msg}})
+	}
+	m.slots = m.slots[0:mark]
+	m.slotGens = m.slotGens[0:mark]
+	r
+}
+
+// unwindStep runs the next open exit action of frame c, which ended by
+// the defect c.k.msg, innermost first, as at a leave; once none is left its
+// pinned slots end and its defect goes on.
+func unwindStep(m mut Machine, fb mut fiber, c frame) Result {
+	for m.exitFrames.Len() > c.em {
+		let n = m.exitFrames.Len()
+		if m.exits.Len() > m.exitFrames[n-1] {
+			let a = m.exits[m.exits.Len()-1]
+			m.exits = m.exits[0 : m.exits.Len()-1]
+			let p = pushCall(m, fb, c, a.N, xsOf(a))
+			if p.Kind == rPushed {
+				return p
+			}
+		} else {
+			m.exitFrames = m.exitFrames[0 : n-1]
+		}
+	}
+	m.slots = m.slots[0:c.mark]
+	m.slotGens = m.slotGens[0:c.mark]
+	defect(c.k.msg)
+}
+
+// extKind is how the extern name runs: kIns when it calls no function.
+func extKind(name string) int {
+	if name == "ergo_yield" {
+		kYield
+	} else if name == "ergo_ref_update" || name == "ergo_ref_modify" {
+		kRef
+	} else if name == "ergo_task_go" {
+		kTaskGo
+	} else if name == "ergo_set_go" {
+		kSetGo
+	} else if name == "ergo_tasks_transform" {
+		kTransform
+	} else if name == "ergo_exit_leave" {
+		kLeave
+	} else {
+		kIns
+	}
+}
+
+// extStep runs the extern of frame c that calls a function value, given
+// in, its last call's result (rNone when it starts): rPushed when it calls
+// again, else its value or its defect.
+func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
+	let t = c.k
+	let a = t.args
+	if t.k == kRef {
+		if got.Kind == rNone {
+			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
+		}
+		if got.Kind == RDefect {
+			m.poisoned[t.c] = true
+			return defect(got.Msg)
+		}
+		if got.Kind != RValue {
+			return defect("nb2 interp: a Ref function failed")
+		}
+		if t.name == "ergo_ref_update" {
+			m.cells[t.c] = got.V
+			return valueOf(unit())
+		}
+		m.cells[t.c] = xsOf(got.V)[1]
+		return valueOf(xsOf(got.V)[0])
+	}
+	if t.k == kTaskGo {
+		if got.Kind == rNone {
+			return feed(m, fb, c, a[0], []V{})
+		}
+		if got.Kind == RDefect {
+			return defect(got.Msg)
+		}
+		return valueOf(newCell(m, a[1].N, V{..unit(), N: if got.Kind == RFail { 1 } else { 0 }, Xs: []V{got.V}}))
+	}
+	if t.k == kSetGo {
+		if got.Kind == rNone {
+			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			if m.cells[cell].N != 0 {
+				return valueOf(IntV(1))
+			}
+			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{})
+		}
+		if got.Kind == RDefect {
+			return defect(got.Msg)
+		}
+		if got.Kind == RFail {
+			let k = m.cells[t.c]
+			m.cells[t.c] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{got.V} } else { xsOf(k) })
+		}
+		return valueOf(IntV(0))
+	}
+	if t.k == kTransform {
+		if got.Kind == rNone && a[3].N < 1 {
+			return defect(transformLimit(a[3].N))
+		}
+		let mut acc = t.acc
+		if got.Kind == RDefect {
+			return defect(got.Msg)
+		}
+		if got.Kind == RFail {
+			return valueOf(V{..unit(), Xs: []V{IntV(got.Fail + 1), V{..unit(), Xs: []V{}}, got.V}})
+		}
+		if got.Kind == RValue {
+			acc = acc.Append(got.V)
+		}
+		let xs = xsOf(a[2])
+		if acc.Len() < xs.Len() {
+			return feed(m, fb, frame{..c, k: then{..t, acc: acc}}, a[4], []V{xs[acc.Len()]})
+		}
+		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: acc}, unit()}})
+	}
+	// kLeave: the innermost segment's actions, last registered first.
+	let mut msg = t.msg
+	if got.Kind == RDefect && msg == "" {
+		msg = got.Msg + inAction
+	}
+	let n = m.exitFrames.Len()
+	if n == 0 {
+		return valueOf(unit())
+	}
+	if m.exits.Len() > m.exitFrames[n-1] {
+		let x = m.exits[m.exits.Len()-1]
+		m.exits = m.exits[0 : m.exits.Len()-1]
+		return feed(m, fb, frame{..c, k: then{..t, msg: msg}}, x, []V{})
+	}
+	m.exitFrames = m.exitFrames[0 : n-1]
+	if msg != "" {
+		return defect(msg)
+	}
+	valueOf(unit())
+}
+
+// feed calls the closure f on its captures and then args for frame c's
+// extern, or gives the extern the refusal past the bound as that call's
+// result.
+func feed(m mut Machine, fb mut fiber, c frame, f V, args []V) Result {
+	let p = pushCall(m, fb, c, f.N, xsOf(f).Concat(args))
+	if p.Kind == rPushed {
+		return p
+	}
+	extStep(m, fb, c, p)
+}
+
+// spawn puts a fiber that calls fi on args at the tail of the run queue:
+// its id.
+func spawn(m mut Machine, fi int, args []V) int {
+	let fb = newFiber(m, fi, args, true)
+	if fb.done {
+		m.ended = m.ended.Append(fb)
+	} else {
+		m.queue = m.queue.Append(fb)
+	}
+	fb.id
+}
+
+// runTurns runs the queue's head fiber until it ends or parks, n times or
+// until the queue is empty: a parked fiber goes to the tail (FIFO), an
+// ended one to ended. Ran holds each turn's fiber.
+func runTurns(m mut Machine, n int) {
+	for _ in 0..n {
+		if m.queue.Len() == 0 {
+			return
+		}
+		let mut fb = m.queue[0]
+		m.queue = m.queue[1:m.queue.Len()]
+		m.Ran = m.Ran.Append(fb.id)
+		if runSwapped(m, &fb) {
+			m.ended = m.ended.Append(fb)
+		} else {
+			m.queue = m.queue.Append(fb)
+		}
+	}
+}
+
+// stopAll stops every parked fiber, in queue order: its frames unwind
+// innermost first (runFiber, stopAt), each running its open exit
+// actions, which run to their end, and ending its pinned slots.
+func stopAll(m mut Machine) {
+	for fb0 in m.queue {
+		let mut fb = fiber{..fb0, sched: false, stopAt: fb0.top, r: noResult()}
+		let _ = runSwapped(m, &fb)
+		m.ended = m.ended.Append(fb)
+	}
+	m.queue = []fiber{}
+}

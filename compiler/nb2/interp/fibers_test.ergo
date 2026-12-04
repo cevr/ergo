@@ -1,0 +1,112 @@
+import compiler/nb2/mir
+
+func fins(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
+
+func fext(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+
+func fprog(fs []mir.Func) mir.Program { mir.Program{Types: mir.NewTable(), Funcs: fs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}} }
+
+// DeepRecursionPastHostBound: sum(n) = n + sum(n-1), a non-tail call,
+// and sumTo(n, acc) = sumTo(n-1, acc+n), a tail one, each 30,000 calls
+// deep (past the host-stack interpreters' 24,000), end with their exact
+// sum and leave no frame slot live. Mutant interp-fiber-bound-at-host-depth.
+test DeepRecursionPastHostBound {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let sum = mir.NewFunc("sum", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		fins(mir.OBin, 3, 0, 1, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		fins(mir.OBin, 2, 0, 1, mir.BSub, 0, []int{}),
+		fins(mir.OCall, 4, 0, -1, -1, 0, []int{2}),
+		fins(mir.OBin, 4, 4, 0, mir.BAdd, 0, []int{}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 2)
+	let sumTo = mir.NewFunc("sumTo", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fins(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OBin, 4, 1, 0, mir.BAdd, 0, []int{}),
+		fins(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		fins(mir.OBin, 3, 0, 2, mir.BSub, 0, []int{}),
+		fins(mir.OCall, 2, 1, -1, -1, 0, []int{3, 4}),
+		fins(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 2)
+	let mut m = New(fprog([]mir.Func{sum, sumTo}), 10000000)
+	let a = Call(&m, 0, []V{IntV(30000)})
+	let b = Call(&m, 1, []V{IntV(30000), IntV(0)})
+	assert a.Kind == RValue && a.V.N == 450015000
+	assert b.Kind == RValue && b.V.N == 450015000
+	assert m.stackSlots == 0
+}
+
+// FiberFIFOAndDropUnwind: two fibers whose task body calls a closure that
+// prints its number and yields, three times, and a third that opens an
+// exit segment of two actions, pins a slot and yields forever, run in
+// FIFO turns: each turn resumes the queue's head and a parked fiber goes
+// to the tail, so the prints interleave. Stopping the third unwinds its
+// frame: its actions run last registered first, and no pinned slot, exit
+// segment or frame slot stays live. Mutants interp-fiber-lifo-queue,
+// interp-fiber-unwind-skips-drop.
+law FiberFIFOAndDropUnwind() {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	// 0 work(k): Go(body{k}).Value()
+	let work = mir.NewFunc("work", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OClosure, 1, 1, -1, -1, 0, []int{0}),
+		fins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		fext("ergo_task_go", 2, []int{1, 4, 4}),
+		fext("ergo_task_value", 3, []int{2}),
+		fins(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	// 1 body(k): inner{k}()
+	let body = mir.NewFunc("body", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OClosure, 1, 2, -1, -1, 0, []int{0}),
+		fins(mir.OCallClo, 2, 1, -1, -1, 0, []int{}),
+		fins(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	// 2 inner(k): print k, yield, three times
+	let inner = mir.NewFunc("inner", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fext("itoa", 1, []int{0}),
+		fext("println", -1, []int{1}),
+		fext("ergo_yield", -1, []int{}),
+		fext("println", -1, []int{1}),
+		fext("ergo_yield", -1, []int{}),
+		fext("println", -1, []int{1}),
+		fins(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+	}, 0)
+	// 3 say(k): print k
+	let say = mir.NewFunc("say", 1, ints, mir.TUnit, []int{}, []mir.Ins{
+		fext("itoa", 1, []int{0}),
+		fext("println", -1, []int{1}),
+		fins(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	// 4 held(): OnExit(say{7}); OnExit(say{8}); &x; for { yield }
+	let held = mir.NewFunc("held", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		fext("ergo_exit_enter", -1, []int{}),
+		fins(mir.OConst, 0, -1, -1, -1, 7, []int{}),
+		fins(mir.OClosure, 1, 3, -1, -1, 0, []int{0}),
+		fext("ergo_on_exit", -1, []int{1}),
+		fins(mir.OConst, 0, -1, -1, -1, 8, []int{}),
+		fins(mir.OClosure, 2, 3, -1, -1, 0, []int{0}),
+		fext("ergo_on_exit", -1, []int{2}),
+		fins(mir.OLocalRef, 3, 4, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fext("ergo_yield", -1, []int{}),
+		fins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+	}, 1)
+	let mut m = New(fprog([]mir.Func{work, body, inner, say, held}), 1000000)
+	let _ = spawn(&m, 0, []V{IntV(1)})
+	let _ = spawn(&m, 0, []V{IntV(2)})
+	let _ = spawn(&m, 4, []V{})
+	runTurns(&m, 8)
+	let parked = m.queue.Len() == 1 && m.queue[0].slots.Len() == 1 && m.queue[0].exits.Len() == 2
+	stopAll(&m)
+	let ends = m.ended.Len() == 3 && m.ended[0].r.V.N == 1 && m.ended[1].r.V.N == 2 && m.ended[2].r.Msg == stopped
+	parked && ends && m.Ran == []int{1, 2, 3, 1, 2, 3, 1, 2} && m.Out.String() == "1\n2\n1\n2\n1\n2\n8\n7\n" && m.ended[2].slots.Len() == 0 && m.ended[2].exits.Len() == 0 && m.ended[2].exitFrames.Len() == 0 && m.stackSlots == 0
+}

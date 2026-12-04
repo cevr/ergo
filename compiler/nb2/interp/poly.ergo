@@ -30,10 +30,6 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 		(*ls)[ins.D] = V{..unit(), N: ins.A, Xs: xs}
 		return goOn()
 	}
-	if ins.Op == mir.OCallClo {
-		let c = (*ls)[ins.A]
-		return callInto(m, f, ins, ls, c.N, xsOf(c))
-	}
 	if ins.Op == mir.OIfaceMake {
 		let mut xs = []V{(*ls)[ins.A]}
 		for x in ins.Xs {
@@ -49,16 +45,6 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	if ins.Op == mir.OIfaceData {
 		(*ls)[ins.D] = xsOf((*ls)[ins.A])[0]
 		return goOn()
-	}
-	if ins.Op == mir.OIfaceCall {
-		let v = (*ls)[ins.A]
-		let ops = m.P.Types.Types[f.Locals[ins.A]].Fields
-		for k, op in ops {
-			if op.Name == ins.S {
-				return callInto(m, f, ins, ls, xsOf(v)[k+1].N, []V{xsOf(v)[0]})
-			}
-		}
-		return stop(defect("nb2 interp: no operation \(ins.S)"))
 	}
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
 }
@@ -98,14 +84,26 @@ func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[in
 // returned.
 let refOutlived = "nb2: a frame ref outlived its frame"
 
-// callInto calls function fn with lead and then ins's Xs, its result to
-// D, its failure (when ins handles it) to C and on to label B.
-func callInto(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, lead []V) step {
-	let mut vs = lead
-	for x in ins.Xs {
-		vs = vs.Append((*ls)[x])
+// callee is the function an OCallClo or OIfaceCall ins calls in f and
+// the values it passes before ins's Xs: a closure's captures, an
+// interface value's held value; -1 when the interface has no such
+// operation.
+func callee(m Machine, f mir.Func, ins mir.Ins, ls []V) (int, []V) {
+	let v = ls[ins.A]
+	if ins.Op == mir.OCallClo {
+		return (v.N, xsOf(v))
 	}
-	let r = call(m, fn, vs)
+	for k, op in m.P.Types.Types[f.Locals[ins.A]].Fields {
+		if op.Name == ins.S {
+			return (xsOf(v)[k+1].N, []V{xsOf(v)[0]})
+		}
+	}
+	(-1, []V{})
+}
+
+// callOut takes r, the result of ins's call of fn: to D, its failure
+// (when ins handles it) to C and on to label B.
+func callOut(m Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, r Result) step {
 	if r.Kind == RDefect {
 		return stop(r)
 	}

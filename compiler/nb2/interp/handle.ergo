@@ -11,7 +11,8 @@ import compiler/nb2/mir
 //   ergo_ref_new(desc, v) handle   ergo_ref_get(h) T     ergo_ref_set(h, v)
 //   ergo_ref_update(h, f)          ergo_ref_modify(h, f) R
 // f is a closure value (interp: its function in N, its captures in Xs);
-// Update's f takes T and gives T, Modify's gives the tuple (R, T).
+// Update's f takes T and gives T, Modify's gives the tuple (R, T); both
+// call f as a frame of the fiber (fiber.ergo, extStep).
 
 // newCell adds a cell of a T of type ty holding v and gives its handle.
 func newCell(m mut Machine, ty int, v V) V {
@@ -32,20 +33,6 @@ func refCell(m Machine, h V, op string) int fails Defect {
 	c
 }
 
-// callIn runs the closure f on the value in cell c: a defect poisons the
-// cell and is raised.
-func callIn(m mut Machine, c int, f V) V fails Defect {
-	let r = call(m, f.N, xsOf(f).Append(m.cells[c]))
-	if r.Kind == RDefect {
-		m.poisoned[c] = true
-		return Defect{Msg: r.Msg}
-	}
-	if r.Kind != RValue {
-		return Defect{Msg: "nb2 interp: a Ref function failed"}
-	}
-	r.V
-}
-
 func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_new" {
 		return newCell(m, args[0].N, args[1])
@@ -57,15 +44,6 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_set" {
 		m.cells[c] = args[1]
 		return unit()
-	}
-	if name == "ergo_ref_update" {
-		m.cells[c] = try callIn(m, c, args[1])
-		return unit()
-	}
-	if name == "ergo_ref_modify" {
-		let rt = try callIn(m, c, args[1])
-		m.cells[c] = xsOf(rt)[1]
-		return xsOf(rt)[0]
 	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
@@ -368,18 +346,21 @@ law HandleCopiesShareTheCell(a int, b int) {
 	let boom = mir.NewFunc("p.boom", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{..ins(mir.ODefect, -1, []int{}, ""), A: 0}}, 0)
 	let two = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 2}
 	let pair = mir.NewFunc("p.pair", 1, []int{mir.TInt, mir.TInt, mir.TInt, tup}, tup, []int{}, []mir.Ins{two, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BMul}, ins(mir.ORec, 3, []int{0, 2}, ""), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 3}}, 0)
-	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
-	let _ = ref
+	// upd(h, f) { Update(h, f) }; mod(h, f) int { Modify(h, f) }: Update
+	// and Modify call f as a frame of the fiber, so they run from a frame.
+	let upd = mir.NewFunc("upd", 2, []int{ref, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{ins(mir.OExt, -1, []int{0, 1}, "ergo_ref_update"), ins(mir.ORet, -1, []int{}, "")}, 0)
+	let mod = mir.NewFunc("mod", 2, []int{ref, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{ins(mir.OExt, 2, []int{0, 1}, "ergo_ref_modify"), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 2}}, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair, upd, mod}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut m = New(p, 100000)
 	let fn = func(i int) V { V{..unit(), N: i} }
 	let h = refExtern(&m, "ergo_ref_new", []V{IntV(mir.TInt), IntV(a)}) catch { case Defect: return false }
 	let copy = h
 	let _ = refExtern(&m, "ergo_ref_set", []V{copy, IntV(b)}) catch { case Defect: return false }
 	let seen = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N == b
-	let _ = refExtern(&m, "ergo_ref_update", []V{h, fn(0)}) catch { case Defect: return false }
-	let got = (refExtern(&m, "ergo_ref_modify", []V{copy, fn(2)}) catch { case Defect: return false }).N
+	let updated = Call(&m, 3, []V{h, fn(0)}).Kind == RValue
+	let got = Call(&m, 4, []V{copy, fn(2)}).V.N
 	let after = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N
-	let poisonedByF = raises(&m, "ergo_ref_update", []V{h, fn(1)})
+	let poisonedByF = Call(&m, 3, []V{h, fn(1)}).Kind == RDefect
 	let raisesAfter = raises(&m, "ergo_ref_get", []V{copy})
-	seen && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
+	seen && updated && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
 }

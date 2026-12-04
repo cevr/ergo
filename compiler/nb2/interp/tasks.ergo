@@ -3,8 +3,9 @@ import strconv
 
 // touched for MIR (POLY, the task runtime's cells; NB2-TASKS call-abi.md):
 // std/tasks' Set and std/task's Task on the single-task runtime, as
-// compiler/nativert/ergo_task.c runs them: a body runs inline, to
-// completion, where it is started, and a defect in it ends the run at once
+// compiler/nativert/ergo_task.c runs them: a body runs where it is
+// started, as a frame of the starting fiber (fiber.ergo, extStep: Go, a
+// Set's Go and Transform), to completion, and a defect in it ends the run at once
 // with its own text. INTERIM LIMIT until the scheduler after NB-7a.
 //
 // A Set's cell (plain interpreter): N 1 once closed, Xs the first failure
@@ -26,16 +27,6 @@ let taskValueDefect = "fatal error: nb2: task value of a task that did not end w
 // transformLimit is tasks.Transform's defect for a limit below 1.
 func transformLimit(limit int) string { "panic: tasks.Transform: limit " + strconv.Itoa(limit) + " is less than 1" }
 
-// runBody runs the closure f on args inline: its value or failure, as a
-// Result; a defect is raised.
-func runBody(m mut Machine, f V, args []V) Result fails Defect {
-	let r = call(m, f.N, xsOf(f).Concat(args))
-	if r.Kind == RDefect {
-		fail Defect{Msg: r.Msg}
-	}
-	r
-}
-
 func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
 	if name == "ergo_set_new" {
@@ -44,36 +35,8 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		return newCell(m, args[0].N, V{..unit(), N: 0, Xs: []V{}})
 	}
-	if name == "ergo_task_go" {
-		let r = try runBody(m, args[0], []V{})
-		return newCell(m, args[1].N, V{..unit(), N: if r.Kind == RFail { 1 } else { 0 }, Xs: []V{r.V}})
-	}
-	if name == "ergo_tasks_transform" {
-		if args[3].N < 1 {
-			fail Defect{Msg: transformLimit(args[3].N)}
-		}
-		let mut out = []V{}
-		for x in xsOf(args[2]) {
-			let r = try runBody(m, args[4], []V{x})
-			if r.Kind == RFail {
-				return V{..unit(), Xs: []V{IntV(r.Fail + 1), V{..unit(), Xs: []V{}}, r.V}}
-			}
-			out = out.Append(r.V)
-		}
-		return V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: out}, unit()}}
-	}
 	let c = try refCell(*m, args[0], name)
 	let k = m.cells[c]
-	if name == "ergo_set_go" {
-		if k.N != 0 {
-			return IntV(1)
-		}
-		let r = try runBody(m, args[1], []V{})
-		if r.Kind == RFail {
-			m.cells[c] = withXs(V{..m.cells[c], N: 1}, if xsOf(m.cells[c]).Len() == 0 { []V{r.V} } else { xsOf(m.cells[c]) })
-		}
-		return IntV(0)
-	}
 	if name == "ergo_set_wait" {
 		return if xsOf(k).Len() == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
 	}
