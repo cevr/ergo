@@ -1,0 +1,188 @@
+// fstest: the test file systems. Memory is written and read through its
+// directory, file, mode, append, rename, remove and volume operations, its
+// Stat, UsedBytes and fixture; Tree serves files, directories and one
+// link (and an escaping path), a Recorder records what a reader asks, and
+// NewFixture rejects a file under a file.
+
+import fstest
+import fs
+import strconv
+import strings
+
+func readText(m fstest.Memory, path string) string {
+	m.ReadFile(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+}
+
+func writeText(m fstest.Memory, path string, text string) string {
+	m.WriteFile(path, text) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	"ok"
+}
+
+func appendText(m fstest.Memory, path string, text string) string {
+	m.AppendFile(path, text) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	"ok"
+}
+
+func names(m fstest.Memory, path string) string {
+	let ns = m.ReadDir(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	strings.Join(ns, ",")
+}
+
+func statText(m fstest.Memory, path string) string {
+	let i = m.Stat(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	"\(i.Name):\(i.Size):\(i.Dir):\(i.Perm)"
+}
+
+func mkAll(m fstest.Memory, path string) string {
+	m.MkdirAll(path) catch {
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	"ok"
+}
+
+func mkOne(m fstest.Memory, path string) string {
+	m.Mkdir(path, fs.SharedDir()) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed:
+		return "failed"
+	case fs.Exists:
+		return "exists"
+	}
+	"ok"
+}
+
+func chmodText(m fstest.Memory, path string, mode fs.Mode) string {
+	m.Chmod(path, mode) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed:
+		return "failed"
+	}
+	"ok"
+}
+
+func renameText(m fstest.Memory, from string, to string) string {
+	m.Rename(from, to) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	case fs.CrossDevice:
+		return "cross"
+	}
+	"ok"
+}
+
+func removeText(m fstest.Memory, path string) string {
+	m.Remove(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	}
+	"ok"
+}
+
+func treeRead(t fstest.Tree, path string) string {
+	t.ReadFile(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	case fs.Escapes:
+		return "escapes"
+	}
+}
+
+func recRead(r fstest.Recorder, path string) string {
+	r.ReadFile(path) catch {
+	case fs.NotFound:
+		return "missing"
+	case fs.Denied:
+		return "denied"
+	case fs.Failed as e:
+		return "failed:" + e.Reason
+	case fs.Escapes:
+		return "escapes"
+	}
+}
+
+func badFixture(dirs []string, files Map[string, string]) string {
+	let f = fstest.NewFixture(dirs, files) catch {
+	case fstest.BadFixture as e:
+		return "bad:" + e.Path + ":" + e.Reason
+	}
+	let m = fstest.MemoryOf(f)
+	statText(m, "d/f.txt")
+}
+
+func Main(argc int) string {
+	let m = fstest.NewMemory()
+	let mut out = "mem:" + strconv.Itoa(argc) + ":" + names(m, ".") + ":" + names(m, "/") + ":" + names(m, "nope")
+	out = out + "\nsetup:" + mkAll(m, "a/b") + ":" + writeText(m, "a/b/c.txt", "hello") + ":" + mkOne(m, "a/b") + ":" + mkOne(m, "new")
+	out = out + "\nw:" + writeText(m, "x.txt", "one") + ":" + writeText(m, "", "no") + ":" + writeText(m, "nope/f", "no") + ":" + appendText(m, "x.txt", "!")
+	out = out + "\nr:" + readText(m, "a/b/c.txt") + ":" + readText(m, "x.txt") + ":" + readText(m, "a") + ":" + readText(m, "missing")
+	out = out + "\ndir:" + names(m, "a") + ":" + names(m, "a/b") + ":" + statText(m, "a/b/c.txt") + ":" + statText(m, "a/b") + ":" + statText(m, "x.txt")
+	out = out + "\nused:\(m.UsedBytes())"
+	out = out + "\nmode:" + chmodText(m, "x.txt", fs.Private()) + ":" + statText(m, "x.txt") + ":" + chmodText(m, "x.txt", fs.Shared()) + ":" + chmodText(m, "nope", fs.Private())
+	out = out + "\nmv:" + renameText(m, "x.txt", "a/x2.txt") + ":" + readText(m, "x.txt") + ":" + readText(m, "a/x2.txt")
+	out = out + "\nrm:" + removeText(m, "a/x2.txt") + ":" + removeText(m, "a/x2.txt") + ":" + removeText(m, "a") + ":" + removeText(m, "a/b")
+	let v = fstest.NewVolumes([]string{"/one", "/two"})
+	out = out + "\nvol:" + writeText(v, "/one/x.txt", "1") + ":" + renameText(v, "/one/x.txt", "/two/y.txt") + ":" + readText(v, "/one/x.txt") + ":" + readText(v, "/two/y.txt")
+	let tree = fstest.NewTree([]fstest.Node{fstest.File{Path: "x.txt", Text: "hi"}, fstest.Dir{Path: "sub"}, fstest.Link{Path: "link.txt", Target: "x.txt"}})
+	out = out + "\ntree:" + tree.Name() + ":" + treeRead(tree, "x.txt") + ":" + treeRead(tree, "link.txt") + ":" + treeRead(tree, "sub") + ":" + treeRead(tree, "../out") + ":" + treeRead(tree, "no")
+	let rec = fstest.NewRecorder(tree)
+	out = out + "\nrec:" + recRead(rec, "x.txt") + ":" + recRead(rec, "sub") + ":" + strings.Join(fstest.Paths(rec), ",")
+	let files = Map[string, string]{"d/f.txt": "v"}
+	out = out + "\nfixture:" + badFixture([]string{"d"}, files) + ":" + badFixture([]string{}, Map[string, string]{"q": "1", "q/y": "2"})
+	out
+}

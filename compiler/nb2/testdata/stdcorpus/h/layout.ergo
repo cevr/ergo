@@ -1,0 +1,117 @@
+// layout: the flexbox kernel (ui/layout) over one fixed tree: a padded,
+// margined box, a row with a gap, pixel, percent and growing widths, an
+// absolute child and a text leaf, laid out, again (Work counts nothing),
+// restyled (Work counts its path) and halved; StyleOf and a stale Id.
+
+import arena
+import strconv
+import ui/layout
+
+func widthText(l layout.Length) string {
+	match l {
+	case layout.Auto:
+		return "auto"
+	case layout.Px as p:
+		return "px:\(p.Value)"
+	case layout.Percent as p:
+		return "pct:\(p.Value)"
+	}
+}
+
+func fixed(w float32, h float32) layout.Style {
+	let mut s = layout.Default()
+	s.Width = layout.Px{w}
+	s.Height = layout.Px{h}
+	s
+}
+
+func put(t mut layout.Tree, parent layout.Id, child layout.Id) bool {
+	layout.Append(t, parent, child) catch {
+	case arena.Stale:
+		return false
+	}
+	true
+}
+
+func lay(t mut layout.Tree, root layout.Id, w float32, h float32) bool {
+	with context { layout.Measure: layout.Monospace } {
+		layout.Layout(t, root, w, h) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	true
+}
+
+func boxOf(t mut layout.Tree, id layout.Id) string {
+	let b = layout.BoxOf(t, id) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	"\(b.X),\(b.Y),\(b.W),\(b.H)"
+}
+
+func Main(argc int) string {
+	let mut t = layout.New()
+	let root = layout.Add(&t, layout.Default())
+	let mut aStyle = fixed(40, 20)
+	aStyle.Padding = [4]float32{1, 2, 3, 4}
+	aStyle.Margin = [4]float32{5, 6, 7, 8}
+	let a = layout.Add(&t, aStyle)
+	let mut rowStyle = layout.Default()
+	rowStyle.Direction = layout.Row
+	rowStyle.Gap = 4
+	rowStyle.Items = layout.Center
+	rowStyle.Justify = layout.SpaceBetween
+	rowStyle.Height = layout.Px{40}
+	let row = layout.Add(&t, rowStyle)
+	let b = layout.Add(&t, fixed(10, 10))
+	let c = layout.Add(&t, fixed(20, 30))
+	let mut growStyle = fixed(30, 10)
+	growStyle.Grow = 1
+	let d = layout.Add(&t, growStyle)
+	let mut pctStyle = layout.Default()
+	pctStyle.Width = layout.Percent{Value: 50}
+	pctStyle.Height = layout.Px{10}
+	let e = layout.Add(&t, pctStyle)
+	let mut absStyle = fixed(12, 8)
+	absStyle.Position = layout.Absolute{Left: 7, Top: 3}
+	let f = layout.Add(&t, absStyle)
+	let mut leafStyle = layout.Default()
+	leafStyle.Content = layout.Text{Value: "the quick brown fox jumps over the lazy dog", Size: 12}
+	let text = layout.Add(&t, leafStyle)
+	let ok = put(&t, root, a) && put(&t, root, row) && put(&t, row, b) && put(&t, row, c)
+	let ok2 = ok && put(&t, root, d) && put(&t, root, e) && put(&t, root, f) && put(&t, root, text)
+	if !ok2 || !lay(&t, root, 200, 100) { return "refused" }
+	let mut out = "boxes " + strconv.Itoa(argc) + ":\n"
+	for id in []layout.Id{a, row, b, c, d, e, f, text} {
+		out = out + boxOf(&t, id) + "\n"
+	}
+	out = out + "work:\(layout.Work(t)):measured:\(layout.Measured(t))\n"
+	if !lay(&t, root, 200, 100) {
+		return "refused"
+	}
+	out = out + "again:\(layout.Work(t)):\(boxOf(&t, root))\n"
+	layout.SetStyle(&t, d, fixed(60, 10)) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	if !lay(&t, root, 200, 100) || !lay(&t, root, 100, 50) { return "refused" }
+	out = out + "changed:\(layout.Work(t)):\(boxOf(&t, d)):\(boxOf(&t, row))\n"
+	out = out + "half:\(boxOf(&t, root)):\(boxOf(&t, e)):\(boxOf(&t, text))\n"
+	let style = layout.StyleOf(&t, d) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	out = out + "style:\(style.Grow):\(widthText(style.Width)):\(style.Gap):\(style.Items == layout.Center)\n"
+	layout.Remove(&t, e) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	out = out + "stale:\(boxOf(&t, e)):\n"
+	let again = layout.Add(&t, pctStyle)
+	out = out + "reused:\(put(&t, root, again)):\n"
+	if !lay(&t, root, 200, 100) { return "refused" }
+	out = out + "last:\(boxOf(&t, again)):\(layout.Work(t))"
+	out
+}

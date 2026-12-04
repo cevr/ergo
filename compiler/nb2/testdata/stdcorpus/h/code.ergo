@@ -1,0 +1,76 @@
+// code: the fact-table reader (std/code) over one generated workspace: the
+// summary of NewIndex(seed), symbol pages with a name, a match mode and a
+// window, an exact handle and a position, the ambiguous short name, a
+// package's API text, references paged by kind, and the reference Scan
+// answering the same pages as Index.
+
+import code
+import option
+import strconv
+
+func declsText(ds []code.Decl) string {
+	let mut out = "[\(ds.Len())]"
+	for d in ds {
+		out = out + ":" + d.Handle + "/" + d.Kind + "/" + d.Name + "/" + strconv.Itoa(d.Line) + "/" + strconv.Itoa(d.Column)
+	}
+	out
+}
+
+func symbolText(x code.Index, addr string) string {
+	let d = x.Symbol(addr) catch {
+	case code.NoSymbol as e:
+		return "missing:" + e.Address
+	case code.Ambiguous as e:
+		return "ambiguous:" + e.Address + ":" + strconv.Itoa(e.Candidates.Len())
+	}
+	d.Handle + "/" + d.Kind + "/" + strconv.Itoa(d.Line)
+}
+
+func apiText(x code.Index, pkg string) string {
+	let v = x.Api(code.ApiQuery{Package: option.Some{pkg}}) catch {
+	case code.NoPackage as e:
+		return "nopkg:" + e.Package
+	}
+	"\(v.Functions.Len()):\(v.Package):" + code.ApiText(v.Functions)
+}
+
+func refsText(x code.Index, addr string) string {
+	let p = x.References(code.RefQuery{Of: addr, Kinds: []string{"def", "read"}, Offset: option.None, Limit: option.Some{3}}) catch {
+	case code.NoSymbol as e:
+		return "missing:" + e.Address
+	case code.Ambiguous as e:
+		return "ambiguous:" + e.Address
+	}
+	let mut out = "\(p.Total):\(p.Next):\(p.Complete)"
+	for s in p.Sites {
+		out = out + ":" + s.Kind + "/" + strconv.Itoa(s.Line) + "/" + strconv.Itoa(s.Column) + "/" + s.In
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut out = "index:" + strconv.Itoa(argc)
+	let x = code.NewIndex(7)
+	let s = x.Describe()
+	out = out + "\nsummary:\(s.Revision):\(s.Complete):\(s.Diagnostics):\(s.Symbols):\(s.Sites):\(s.Packages.Len())"
+	for p in s.Packages {
+		out = out + ":" + p
+	}
+	let all = code.SymbolQuery{Name: option.None, Match: option.None, Kind: option.None, Package: option.None, Offset: option.None, Limit: option.Some{4}}
+	let page = x.Symbols(all)
+	out = out + "\nall:\(page.Total):\(page.Next):" + declsText(page.Decls)
+	let funcs = code.SymbolQuery{Name: option.None, Match: option.None, Kind: option.Some{"func"}, Package: option.Some{"gen/p0"}, Offset: option.None, Limit: option.None}
+	let part = code.SymbolQuery{Name: option.Some{"a"}, Match: option.Some{"part"}, Kind: option.None, Package: option.None, Offset: option.Some{1}, Limit: option.Some{2}}
+	out = out + "\nfuncs:" + declsText(x.Symbols(funcs).Decls)
+	out = out + "\npart:" + declsText(x.Symbols(part).Decls)
+	out = out + "\nsym:" + symbolText(x, "gen/p0.Token") + ":" + symbolText(x, "NoSuch") + ":" + symbolText(x, "Token")
+	out = out + "\napi:" + apiText(x, "gen/p0") + ":" + apiText(x, "nope")
+	out = out + "\nrefs:" + refsText(x, "gen/p0.Token") + ":" + refsText(x, "NoSuch") + ":" + refsText(x, "Token")
+	let scan = code.NewScan(7)
+	let sn = scan.Describe()
+	out = out + "\nscan:\(sn.Revision):\(sn.Complete):\(sn.Symbols):\(sn.Sites)"
+	let idxPage = x.Symbols(part)
+	let scanPage = scan.Symbols(part)
+	out = out + "\npages:" + declsText(idxPage.Decls) + ":" + declsText(scanPage.Decls) + ":\(idxPage.Decls == scanPage.Decls)"
+	out
+}
