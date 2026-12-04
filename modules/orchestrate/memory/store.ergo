@@ -265,7 +265,7 @@ test ServiceHostTelemetryWiring {
 	case host.Unavailable:
 		bareStatusUnavail = true
 		orchestrate.HostStatusReport{Cores: 0, Load: host.LoadAvg{One: 0.0, Five: 0.0, Fifteen: 0.0, Running: 0, Entities: 0}, Memory: orchestrate.HostMemory{TotalBytes: 0, AvailableBytes: 0, FreeBytes: 0, UsedBytes: 0, TotalGiB: 0.0, AvailableGiB: 0.0, FreeGiB: 0.0, UsedGiB: 0.0}, Volumes: []orchestrate.HostVolume{}}
-	case _:
+	case orchestrate.InvalidInput, host.Malformed:
 		assert false
 		return
 	}
@@ -276,7 +276,7 @@ test ServiceHostTelemetryWiring {
 	case host.Unavailable:
 		bareProcsUnavail = true
 		orchestrate.HostProcessList{Items: []orchestrate.HostProcess{}, Total: 0, Limit: 0, Truncated: false}
-	case _:
+	case orchestrate.InvalidInput, host.Malformed:
 		assert false
 		return
 	}
@@ -289,14 +289,14 @@ test ServiceHostTelemetryWiring {
 	}
 	let svc = orchestrate.NewServiceWithHost(New(), time.NewManual(0), h)
 	let st = svc.HostStatus(orchestrate.HostStatusInput{Volumes: []string{"/", "/workspaces"}}) catch {
-	case _:
+	case orchestrate.InvalidInput, host.Malformed, host.Unavailable:
 		assert false
 		return
 	}
 	assert st.Cores == 8 && st.Memory.TotalGiB == 16.0 && st.Volumes.Len() == 2 && st.Volumes[1].Path == "/workspaces"
 
 	let ps = svc.HostProcesses(orchestrate.HostProcessesInput{Comm: json.Present[string]{Value: "ergo"}, PID: json.Absent, Limit: json.Present[int]{Value: 1}}) catch {
-	case _:
+	case orchestrate.InvalidInput, host.Malformed, host.Unavailable:
 		assert false
 		return
 	}
@@ -335,21 +335,21 @@ law ServiceReadsKeepProjectsApart(codes []int) {
 		let id = orchestrate.CommandID("sep-\(i)")
 		match (a / 6) % 5 {
 		case 0:
-			let _ = svc.QueueUpsert(orchestrate.QueueUpsertInput{CommandID: id, Actor: "a", Key: "q\(n)", Priority: n, Title: "Q", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case _: orchestrate.QueueItem{Key: "", Priority: 0, Title: "", Body: "", Status: "", Tags: []string{}, UpdatedAt: "", Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent} }
+			let _ = svc.QueueUpsert(orchestrate.QueueUpsertInput{CommandID: id, Actor: "a", Key: "q\(n)", Priority: n, Title: "Q", Body: "", Status: "open", Tags: []string{}, Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: orchestrate.QueueItem{Key: "", Priority: 0, Title: "", Body: "", Status: "", Tags: []string{}, UpdatedAt: "", Session: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent} }
 		case 1:
-			let _ = svc.QuestionAsk(orchestrate.QuestionAskInput{CommandID: id, Actor: "a", ID: json.Absent, Prompt: "Which?", Assumption: "this", ConcreteAction: "answer", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case _: return false }
+			let _ = svc.QuestionAsk(orchestrate.QuestionAskInput{CommandID: id, Actor: "a", ID: json.Absent, Prompt: "Which?", Assumption: "this", ConcreteAction: "answer", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Absent}) catch { case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: return false }
 		case 2:
-			let _ = svc.CommitmentAdd(orchestrate.CommitmentAddInput{CommandID: id, Actor: "a", ID: "c\(i)", Title: "C", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch { case _: return false }
+			let _ = svc.CommitmentAdd(orchestrate.CommitmentAddInput{CommandID: id, Actor: "a", ID: "c\(i)", Title: "C", Kind: "follow-up", Repo: json.Absent, Run: json.Absent, Meta: json.Absent, Refs: json.Absent}) catch { case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: return false }
 		case 3:
-			let _ = svc.DocPut(orchestrate.DocPutInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Unit: json.Absent, Name: "d\(n).md", Body: "b\(a)"}) catch { case _: return false }
+			let _ = svc.DocPut(orchestrate.DocPutInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Unit: json.Absent, Name: "d\(n).md", Body: "b\(a)"}) catch { case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: return false }
 		case _:
-			let _ = svc.LandQueueAdd(orchestrate.LandQueueAddInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Branch: "b", Head: "h\(n)", What: "w", Checks: []string{"gate"}}) catch { case _: orchestrate.QueuedHead{Key: orchestrate.QueuedHeadKey{Repo: "", Head: ""}, Run: "", Branch: "", What: "", Checks: []string{}, State: orchestrate.HeadQueued, Landing: option.None, By: "", At: "", Why: option.None} }
+			let _ = svc.LandQueueAdd(orchestrate.LandQueueAddInput{CommandID: id, Actor: "a", Repo: json.Absent, Run: "r", Branch: "b", Head: "h\(n)", What: "w", Checks: []string{"gate"}}) catch { case orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.InvalidInput, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.StoreFailed, orchestrate.NoProject: orchestrate.QueuedHead{Key: orchestrate.QueuedHeadKey{Repo: "", Head: ""}, Run: "", Branch: "", What: "", Checks: []string{}, State: orchestrate.HeadQueued, Landing: option.None, By: "", At: "", Why: option.None} }
 		}
 	}
-	let model = eventModel(store.Events(0) catch { case _: return false })
-	let ra = projectReads(pa) catch { case _: return false }
-	let rb = projectReads(pb) catch { case _: return false }
-	let all = projectReads(orchestrate.WithAllProjects(pa)) catch { case _: return false }
+	let model = eventModel(store.Events(0) catch { case orchestrate.StoreFailed: return false })
+	let ra = projectReads(pa) catch { case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NoProject: return false }
+	let rb = projectReads(pb) catch { case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NoProject: return false }
+	let all = projectReads(orchestrate.WithAllProjects(pa)) catch { case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NoProject: return false }
 	let mut apart = true
 	for row in ra {
 		apart = apart && !slices.Contains(rb, row)
