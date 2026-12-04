@@ -91,11 +91,11 @@ law GcKeepsGoingAfterFailures() {
 	let mut paths = []string{}
 	for name in []string{"a", "b", "c"} {
 		let _ = t.New(name, fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 		let removed = t.Rm(name, expecting(option.None)) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			return false
 		}
 		paths = paths.Append(removed[0].Trash)
@@ -106,11 +106,11 @@ law GcKeepsGoingAfterFailures() {
 	case work.GcFailed as f:
 		failed = f.Result.Purged == []string{"c"} && f.Failures.Len() == 2 && f.Failures[0].Path == paths[0] && f.Failures[1].Path == paths[1]
 		f.Result
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.Locked:
 		return false
 	}
 	let remaining = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	failed && remaining.Len() == 2 && w.trees.Has(paths[0]) && w.trees.Has(paths[1]) && !w.trees.Has(paths[2]) && w.lock.Holds() == 0
@@ -121,30 +121,30 @@ law GcPreviewDoesNotDiscard() {
 	let watch = Watch(w.trees, w.lock)
 	let t = toolOf(w, w.lock, []work.Cloner{watch})
 	let _ = t.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let removed = t.Rm("a", expecting(option.None)) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 		return false
 	}
 	let path = removed[0].Trash
 	let before = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let o = work.GcOptions{Older: option.None, Idle: option.None, Id: some(removed[0].Id), Archive: false, Dry: true}
 	let calls = watch.calls.Get()
 	let out = t.Gc(o) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 		return false
 	}
 	let after = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let real = t.Gc(work.GcOptions{..o, Dry: false}) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 		return false
 	}
 	out.Preview == json.Present[[]work.PurgeCandidate]{Value: []work.PurgeCandidate{work.PurgeCandidate{Name: "a", Path: path}}} && out.Purged.Len() == 0 && before == after && watch.calls.Get() == calls+1 && !w.trees.Has(path) && real.Purged == []string{"a"} && w.lock.Holds() == 0
@@ -191,18 +191,18 @@ law GcKeepsCreatingFolders() {
 // gcKeeps is GcKeepsCreatingFolders in one state.
 func gcKeeps(c int, alive bool, anonymous bool, f int, sharing bool) bool {
 	let w = world(sharing) catch {
-	case _:
+	case work.Unkept, fs.Denied, fs.Failed, fstest.BadFixture, work.BadConfig:
 		return false
 	}
 	let legacy = c >= 5
 	let unnamed = legacy && anonymous
 	let live = alive && !unnamed
 	let _ = w.tool.New("b", fresh(!sharing)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let _ = w.tool.Rm("b", expecting(option.None)) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 		return false
 	}
 	if !creatingAt(w, c, live, unnamed, !sharing) {
@@ -210,7 +210,7 @@ func gcKeeps(c int, alive bool, anonymous bool, f int, sharing bool) bool {
 	}
 	let t = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees})
 	let all = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let i = slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "a" })
@@ -224,11 +224,11 @@ func gcKeeps(c int, alive bool, anonymous bool, f int, sharing bool) bool {
 	let none = work.GcOptions{Older: option.None, Idle: option.None, Id: option.None, Archive: false, Dry: false}
 	let o = []work.GcOptions{none, work.GcOptions{..none, Older: some("3600s")}, work.GcOptions{..none, Idle: some("60s")}, work.GcOptions{..none, Idle: some("60s"), Archive: true}, work.GcOptions{..none, Id: some(id)}, work.GcOptions{..none, Dry: true}, work.GcOptions{..none, Dry: true, Id: some(id)}}[f]
 	let out = t.Gc(o) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 		return false
 	}
 	let after = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let named = slices.IndexFunc(after, func(r work.Workspace) bool { r.Path == a.Path && work.StateName(r.State) != "trashed" }) >= 0
@@ -265,7 +265,7 @@ func gcKeeps(c int, alive bool, anonymous bool, f int, sharing bool) bool {
 		return true
 	}
 	let gone = t.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 		return false
 	}
 	gone.Len() == 1 && !w.trees.Has(a.Path) && Files(w.trees, gone[0].Trash) == before
@@ -283,7 +283,7 @@ func creatingAt(w World, c int, live bool, unnamed bool, copy bool) bool {
 	if c < 5 {
 		let t = toolOf(w, maker, []work.Cloner{w.trees})
 		let m = match (t.Reserve("a", fresh(copy)) catch {
-		case _:
+		case work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.Busy:
 			return false
 		}) {
 		case work.Making as m:
@@ -295,12 +295,12 @@ func creatingAt(w World, c int, live bool, unnamed bool, copy bool) bool {
 			Plant(w.trees, work.StagingOf(home, m.Id), Map[string, string]{"half": "a clone cut short"})
 		} else if c == 2 {
 			let _ = t.Stage(m) catch {
-			case _:
+			case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.VcsFailed, work.Locked, work.CopyRefused:
 				return false
 			}
 		} else if c >= 3 {
 			let _ = t.Fill(m) catch {
-			case _:
+			case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.VcsFailed, work.Locked, work.CopyRefused:
 				return false
 			}
 			if c == 4 && !Write(w.trees, path, ".git/branch", "other") {
@@ -356,12 +356,12 @@ law NoCopyUnderTheLock(stack bool) {
 	let watch = Watch(w.trees, w.lock)
 	let t = toolOf(w, w.lock, []work.Cloner{watch})
 	let _ = t.New("a", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	if stack {
 		let _ = t.New("b", on("a")) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 	}
@@ -443,7 +443,7 @@ func callerOf(w World, c Call, owner int, first string) Caller {
 func scheduled(calls []Call) (World, string, []Caller) fails fstest.BadFixture | work.BadConfig | work.Unkept | fs.Denied | fs.Failed {
 	let w = try world(true)
 	let x = w.tool.New("x", fresh(false)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		nothing()
 	}
 	let mut callers = []Caller{}
@@ -455,7 +455,7 @@ func scheduled(calls []Call) (World, string, []Caller) fails fstest.BadFixture |
 
 func scheduleHolds(mine []Call, seed int, dies bool) bool {
 	let (w, first, callers) = scheduled(mine) catch {
-	case _:
+	case work.Unkept, fs.Denied, fs.Failed, fstest.BadFixture, work.BadConfig:
 		return false
 	}
 	let mut clock = 0
@@ -492,7 +492,7 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 		return false
 	}
 	let all = recovered(w) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 		return false
 	}
 	let mut expected = true
@@ -515,7 +515,7 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 		return held
 	}
 	let serial = serially(mine, callers) catch {
-	case _:
+	case work.Unkept, fs.Denied, fs.Failed, fstest.BadFixture, work.BadConfig:
 		return false
 	}
 	sameRecords(all, serial)
@@ -528,27 +528,27 @@ func nextSettles(w World, k int) bool {
 	let t = toolOf(w, Sharing(w.lock, 98), []work.Cloner{w.trees})
 	if k == 0 {
 		let _ = t.Gc(work.GcOptions{Older: option.Some[string]{Value: "1h"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 			return false
 		}
 	} else if k == 1 {
 		let _ = t.New("w", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{Count: 0}}
 		}
 	} else if k == 2 {
 		let _ = t.Rm("x", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			[]work.Removed{}
 		}
 	} else {
 		let _ = t.Pin("x") catch {
-		case _:
+		case work.Unkept, work.NoBase, work.NoWorkspace, work.Locked:
 			work.Workspace{Name: "", Id: "", Path: "", Parent: "", Branch: "", Cloner: "", State: work.Trashed, Since: 0, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
 		}
 	}
 	let all = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	slices.IndexFunc(all, func(x work.Workspace) bool { x.Moving != "" || work.StateName(x.State) == "creating" }) < 0 && w.lock.Holds() == 0
@@ -619,7 +619,7 @@ func serially(calls []Call, ran []Caller) []work.Workspace fails fstest.BadFixtu
 		}
 	}
 	recovered(w) catch {
-	case _:
+	case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 		[]work.Workspace{}
 	}
 }
@@ -720,7 +720,7 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 	let run = []func() bool{
 		func() bool {
 			match (t.Look(name, o) catch {
-			case _:
+			case work.Unkept, work.BadConfig, work.NoBase, work.NoWorkspace, work.BadName, work.NameTaken, work.Busy:
 				return false
 			}) {
 			case work.Making as m:
@@ -735,14 +735,14 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 			case work.VcsFailed as e:
 				wrong.Set(wrong.Get().Append("Begin: VcsFailed: " + e.Reason))
 				return false
-			case _:
+			case work.Unkept, work.HookFailed, work.NoRevision, work.NoWorkspace, work.Diverged:
 				return false
 			})
 			true
 		},
 		func() bool {
 			match (t.Claim(made.Get(), o.On) catch {
-			case _:
+			case work.Unkept, work.NoWorkspace, work.Locked, work.NameTaken, work.Busy:
 				return false
 			}) {
 			case work.Making as m:
@@ -751,7 +751,7 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 				// that moment, the base or the live workspace Look found.
 				if m.ParentId != "" {
 					let all = records(t) catch {
-					case _:
+					case work.Unkept, work.NoBase:
 						[]work.Workspace{}
 					}
 					if slices.IndexFunc(all, func(x work.Workspace) bool { x.Path == m.Parent && x.Id == m.ParentId && work.StateName(x.State) == "active" }) < 0 {
@@ -765,7 +765,7 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 		},
 		func() bool {
 			made.Set(t.Stage(made.Get()) catch {
-			case _:
+			case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.VcsFailed, work.Locked, work.CopyRefused:
 				wrong.Set(wrong.Get().Append("Stage of " + made.Get().Name + " failed"))
 				return false
 			})
@@ -773,7 +773,7 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 		},
 		func() bool {
 			made.Set(t.Place(made.Get()) catch {
-			case _:
+			case work.NotSameVolume, work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.Locked:
 				wrong.Set(wrong.Get().Append("Place of " + made.Get().Name + " failed"))
 				return false
 			})
@@ -781,7 +781,7 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 		},
 		func() bool {
 			let _ = t.Activate(made.Get()) catch {
-			case _:
+			case work.Unkept, work.Locked:
 				return false
 			}
 			true
@@ -798,14 +798,14 @@ func rmSteps(t work.Tool, name string, expect option.Option[string], answers syn
 	let run = []func() bool{
 		func() bool {
 			let _ = t.Check(work.EmptyConfig(), name, expect, true) catch {
-			case _:
+			case work.Unkept, work.HookFailed, work.VcsFailed, work.Busy, work.NotHeld:
 				return false
 			}
 			true
 		},
 		func() bool {
 			match (t.Intend(name, expect, true, 0) catch {
-			case _:
+			case work.Unkept, work.NoWorkspace, work.Locked, work.Busy, work.IdMismatch, work.HasDescendants:
 				return false
 			}) {
 			case work.Workspace as i:
@@ -818,14 +818,14 @@ func rmSteps(t work.Tool, name string, expect option.Option[string], answers syn
 		},
 		func() bool {
 			t.MoveOut(intent.Get()) catch {
-			case _:
+			case work.Exists, work.Missing, work.CloneFailed:
 				return false
 			}
 			true
 		},
 		func() bool {
 			let r = t.Settle(intent.Get()) catch {
-			case _:
+			case work.Unkept:
 				return false
 			}
 			answers.Set(answers.Get().Append(r))
@@ -852,7 +852,7 @@ func gcSteps(t work.Tool, trees Cloner) Steps {
 	let run = []func() bool{
 		func() bool {
 			due.Set(t.Collect(option.None, 0s) catch {
-			case _:
+			case work.Unkept, work.Locked:
 				return false
 			})
 			true
@@ -860,7 +860,7 @@ func gcSteps(t work.Tool, trees Cloner) Steps {
 		func() bool {
 			for x in due.Get() {
 				t.DiscardOf(x) catch {
-				case _:
+				case work.Missing, work.CloneFailed:
 					return false
 				}
 			}
@@ -868,7 +868,7 @@ func gcSteps(t work.Tool, trees Cloner) Steps {
 		},
 		func() bool {
 			let _ = t.Purge(due.Get()) catch {
-			case _:
+			case work.Unkept, work.Locked:
 				return false
 			}
 			true
@@ -913,22 +913,22 @@ law ListShowsAStrandedReservation(at int) {
 	let w = try world(true)
 	let cut = small(at, 4)
 	let m = stranded(w, "a", 2, cut) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let before = records(w.tool) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let shown = before.Len() == 1 && work.StateName(before[0].State) == "creating"
 	let pinned = w.tool.Pin("none") catch {
 	case work.NoWorkspace:
 		work.Workspace{Name: "", Id: "", Path: "", Parent: "", Branch: "", Cloner: "", State: work.Trashed, Since: 0, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
-	case _:
+	case work.Unkept, work.NoBase, work.Locked:
 		return false
 	}
 	let after = records(w.tool) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let staging = work.StagingOf(work.Home(theBase, ""), m.Id)
@@ -946,7 +946,7 @@ law SettleNeverTakesALiveMaker(next int) {
 	let maker = Sharing(w.lock, 2)
 	let t = toolOf(w, maker, []work.Cloner{w.trees})
 	let m = match (t.Reserve("a", fresh(false)) catch {
-	case _:
+	case work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.Busy:
 		return false
 	}) {
 	case work.Making as m:
@@ -955,7 +955,7 @@ law SettleNeverTakesALiveMaker(next int) {
 		return false
 	}
 	let staged = t.Stage(m) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.VcsFailed, work.Locked, work.CopyRefused:
 		return false
 	}
 	let staging = work.StagingOf(work.Home(theBase, ""), m.Id)
@@ -965,38 +965,38 @@ law SettleNeverTakesALiveMaker(next int) {
 	let k = small(next, 4)
 	if k == 0 {
 		let _ = other.Gc(work.GcOptions{Older: option.Some[string]{Value: "0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 			return false
 		}
 	} else if k == 1 {
 		let _ = other.New("b", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 	} else if k == 2 {
 		let _ = other.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
 		case work.Busy:
 			[]work.Removed{}
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			return false
 		}
 	} else {
 		let _ = other.Gc(work.GcOptions{Older: option.None, Idle: option.None, Id: some(m.Id), Archive: false, Dry: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 			return false
 		}
 	}
 	let mid = records(other) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	let kept = slices.IndexFunc(mid, func(x work.Workspace) bool { x.Name == "a" && work.StateName(x.State) == "creating" }) >= 0 && Files(w.trees, staging) == files
 	let placed = t.Place(staged) catch {
-	case _:
+	case work.NotSameVolume, work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.Locked:
 		return false
 	}
 	let done = t.Activate(placed) catch {
-	case _:
+	case work.Unkept, work.Locked:
 		return false
 	}
 	kept && done.Path == m.Path && w.trees.Has(m.Path) && !w.trees.Has(staging)
@@ -1015,11 +1015,11 @@ law PlaceNeverCopies(copy bool) {
 	case work.NotSameVolume as e:
 		refused = e.From == work.StagingFolder(home) && e.To == home
 		nothing()
-	case _:
+	case work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let all = records(w.tool) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	refused && all.Len() == 0 && slices.Filter(Roots(w.trees), func(r string) bool { strings.HasPrefix(r, home+"/") }) == []string{} && w.lock.Holds() == 0
@@ -1036,14 +1036,14 @@ law NoDeleteUnderTheLock(at int, renamed bool, refused bool, by int) {
 	let w = try world(true)
 	let home = work.Home(theBase, "")
 	let m = stranded(w, "a", 2, 1+small(at, 2)) catch {
-	case _:
+	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 		return false
 	}
 	let staging = work.StagingOf(home, m.Id)
 	let tomb = work.TombOf(home, m.Id)
 	if renamed {
 		w.trees.Move(staging, tomb) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed:
 			return false
 		}
 	}
@@ -1059,7 +1059,7 @@ law NoDeleteUnderTheLock(at int, renamed bool, refused bool, by int) {
 			return false
 		}
 		let mid = records(t) catch {
-		case _:
+		case work.Unkept, work.NoBase:
 			return false
 		}
 		kept = mid.Len() == 1 && work.StateName(mid[0].State) == "creating" && w.trees.Has(tomb)
@@ -1068,7 +1068,7 @@ law NoDeleteUnderTheLock(at int, renamed bool, refused bool, by int) {
 		return false
 	}
 	let after = records(t) catch {
-	case _:
+	case work.Unkept, work.NoBase:
 		return false
 	}
 	kept && after.Len() == 0 && !w.trees.Has(staging) && !w.trees.Has(tomb) && !copier.locked.Get() && !cloner.locked.Get() && w.lock.Holds() == 0
@@ -1083,19 +1083,19 @@ func poked(t work.Tool, k int) bool {
 		let _ = t.Pin("none") catch {
 		case work.NoWorkspace:
 			return true
-		case _:
+		case work.Unkept, work.NoBase, work.Locked:
 			return false
 		}
 	} else if k == 1 {
 		let _ = t.Gc(work.GcOptions{Older: option.None, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.BadAge, work.BadRequest, work.NoWorkspace, work.GcFailed, work.Locked:
 			return false
 		}
 	} else {
 		let _ = t.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
 		case work.Busy, work.NoWorkspace:
 			return true
-		case _:
+		case work.Exists, work.Missing, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.BadConfig, work.NoBase, work.Locked, work.NotHeld, work.IdMismatch, work.HasDescendants:
 			return false
 		}
 	}
@@ -1113,13 +1113,13 @@ law SettleCostsAtMost(actives int, strands int, at int) {
 	let c = small(strands, 4)
 	for i in 0..a {
 		let _ = w.tool.New("a\(i)", fresh(false)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 	}
 	for i in 0..c {
 		let _ = stranded(w, "c\(i)", 10+i, small(at+i, 4)) catch {
-		case _:
+		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
 			return false
 		}
 	}
@@ -1127,7 +1127,7 @@ law SettleCostsAtMost(actives int, strands int, at int) {
 	let p = work.Providers{Cloners: []work.Cloner{w.trees}, Copier: watch, Registry: w.registry, Lock: Sharing(w.lock, 99), Hooks: Recording(w.lock, ""), Vcs: w.vcs, Files: w.disk, Writes: w.disk, Runner: NewRunner(), Clock: w.clock}
 	let t = work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
 	let _ = t.Pin("a0") catch {
-	case _:
+	case work.Unkept, work.NoBase, work.NoWorkspace, work.Locked:
 		return false
 	}
 	watch.calls.Get() <= 4*c
