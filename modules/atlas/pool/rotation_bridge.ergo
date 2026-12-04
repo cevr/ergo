@@ -303,7 +303,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 		SettleHorizonMs:  DefaultSettleMs(),
 	}
 	let res = SelectAccountWithRotation(fixedRot, reg, NewInflightLedger(), []OwnerPushSpec{}, req) catch {
-	case _:
+	case session.NoEligibleHealthyAccount, session.RotationBlockedMidTurn, session.FixedAccountPolicyRefusal, session.TurnRequiresOpenSession, session.DuplicateThreadSessionRefusal:
 		return false
 	}
 	match res {
@@ -320,7 +320,7 @@ law LimitRecoveryRefusesPendingQuestionAndOverdue(nowMs int64 where nowMs >= 100
 	let key = turn.LimitRecoveryKey{ThreadID: "th-lim", Kind: turn.LimitUsage, ResetAtMs: resetAt}
 	let mut lim = turn.NewLimitState(key)
 	lim = turn.StepLimitRecovery(lim, turn.ActArmLimit{NowMs: nowMs, AlreadyHandled: false}) catch {
-	case _:
+	case turn.ResetTimestampInvalid, turn.ResetOverdueBeyond24h, turn.ThreadArchivedRefusal, turn.SessionExpiredRefusal, turn.PendingRequestBlocking, turn.DuplicateLimitKey, turn.ResetNotReachedYet, turn.LimitAlreadySettled:
 		return false
 	}
 	let hold = OpenTurnHold(TurnHoldSpec{
@@ -330,7 +330,7 @@ law LimitRecoveryRefusesPendingQuestionAndOverdue(nowMs int64 where nowMs >= 100
 		AccountID:      session.AccountID("acc-1"),
 		RetryAtMs:      resetAt,
 	}, nowMs) catch {
-	case _:
+	case ErrRetryNotFuture, ErrHoldEmptyThread, ErrHoldEmptyKey:
 		return false
 	}
 	let ctxPending = turn.LimitGuardContext{
@@ -386,7 +386,7 @@ func isMidTurnBlocked(rot session.RotationState, reg Registry, req PlacementRequ
 	let _ = SelectAccountWithRotation(rot, reg, NewInflightLedger(), []OwnerPushSpec{}, req) catch {
 	case session.RotationBlockedMidTurn:
 		return true
-	case _:
+	case session.NoEligibleHealthyAccount, session.FixedAccountPolicyRefusal, session.TurnRequiresOpenSession, session.DuplicateThreadSessionRefusal:
 		return false
 	}
 	false

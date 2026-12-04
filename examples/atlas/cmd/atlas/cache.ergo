@@ -15,6 +15,7 @@ import fs
 import http
 import io
 import json
+import llm
 import option
 import os
 import github.com/cevr/ergo/modules/atlas/session
@@ -78,7 +79,7 @@ func blockOf(prefix string, b json.Value) cacheBlock {
 // requestBlocks is a Messages request in the order Anthropic caches it: tools, system, then each message's blocks.
 func requestBlocks(body string) []cacheBlock {
 	let root = direct.DecodeJSONObject(body) catch {
-	case _:
+	case llm.InvalidResponse:
 		return []cacheBlock{}
 	}
 	let mut out = []cacheBlock{}

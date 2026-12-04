@@ -582,7 +582,7 @@ law PinnedSessionNeverRotatesAccount(a string, b string) {
 	let rot = NewPinnedRotationState(handle.ThreadID("th-pin"), accA, []session.AccountSlot{
 		session.AccountSlot{ID: accB, Priority: 2, Status: session.AccountHealthy},
 	}) catch {
-	case _:
+	case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
 		return false
 	}
 	let mut rotRefused = false
@@ -616,7 +616,7 @@ law OfficialOriginsAcceptAllFourSupportedProviders() {
 			ChatGPTAccountID: option.None,
 			Gate:             gate,
 		}) catch {
-		case _:
+		case AccountRotationRefusedError, AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
 			return false
 		}
 		if !strings.HasPrefix(pol.Origin, "https://") {
