@@ -57,18 +57,18 @@ law S3ClientWireLaws(seed int) {
 		let tier = gen.OneOf([]string{"FUTURE_ARCHIVE", "CUSTOM_TIER_X"})
 		let client = s3.New(http.InMemory(handlerWithExtras(NewMemory(), tier)), aws.Unsigned)
 		let putOut = client.PutObject(req) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return false
 		}
 		let headOut = client.HeadObject(s3.NewHeadObjectRequest(req.Bucket, req.Key)) catch {
-		case _:
+		case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
 			return false
 		}
 		let gotBody = sync.NewRef[string]("")
 		let getOut = client.GetObject(s3.NewGetObjectRequest(req.Bucket, req.Key), func(part string) fails http.SinkFailed {
 			gotBody.Update(func(acc string) string { acc + part })
 		}) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
 			return false
 		}
 		let wantClass = option.Some[s3.StorageClass]{s3.StorageClassOther{Value: tier}}
@@ -88,7 +88,7 @@ law S3ClientWireLaws(seed int) {
 		}) catch {
 		case s3.NoSuchKey:
 			return true
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState:
 			return false
 		}
 		false
@@ -119,7 +119,7 @@ law S3ClientOptionalWireMembers(n int, rawSec int64, flag bool) {
 		StorageClass:              option.Some[s3.StorageClass]{s3.StorageClassStandardIa},
 	}
 	let _ = client.PutObject(putReq) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	let headReq = s3.HeadObjectRequest{
@@ -128,7 +128,7 @@ law S3ClientOptionalWireMembers(n int, rawSec int64, flag bool) {
 		IfModifiedSince: option.Some[time.Time]{ts},
 	}
 	let _ = client.HeadObject(headReq) catch {
-	case _:
+	case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
 		return false
 	}
 	let reqs = seen.Requests()
@@ -138,23 +138,23 @@ law S3ClientOptionalWireMembers(n int, rawSec int64, flag bool) {
 	let p = reqs[0]
 	let h = reqs[1]
 	let gotLen = aws.IntIn(p.Header, "Content-Length") catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 	let gotFlag = aws.BoolIn(p.Header, "x-amz-server-side-encryption-bucket-key-enabled") catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 	let gotDate = aws.TimeIn(p.Header, "x-amz-object-lock-retain-until-date", aws.DateTime) catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 	let gotPart = aws.IntIn(h.Query, "partNumber") catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 	let gotSince = aws.TimeIn(h.Header, "If-Modified-Since", aws.HTTPDate) catch {
-	case _:
+	case aws.Malformed:
 		return false
 	}
 		gotLen == option.Some[int]{3} &&
