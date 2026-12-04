@@ -163,11 +163,6 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 		ran[i] = true
 		run := func() {
 			defer wg.Done()
-			if opt.Law {
-				// The record knows a rule's reads by its thread (reader).
-				runtime.LockOSThread()
-				defer runtime.UnlockOSThread()
-			}
 			start := time.Now()
 			defer func() { took[i] = time.Since(start) }()
 			if r.Inputs == nil {
