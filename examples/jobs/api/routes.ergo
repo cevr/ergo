@@ -187,7 +187,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 				}
 			}
 			let d = DraftOf(text) catch {
-			case _:
+			case BadBody, json.Malformed:
 				return (plain(0, "the model sends no other body"), model)
 			}
 			// The model's own rule for a missing priority, not PriorityOf.
@@ -218,7 +218,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 	}
 	let text = parts[2]
 	let id = strconv.Atoi(text) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return (refusal(404, "no job "+text), model)
 	}
 	if id < 1 || "\(id)" != text {
