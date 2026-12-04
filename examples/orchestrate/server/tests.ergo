@@ -174,7 +174,7 @@ func runFollowTest(svc orchestrate.Service, h steppedHost, policy orchestrate.Re
 		SourceKey: json.Absent,
 		CreatedAt: json.Absent,
 	}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.NoProject:
 		return 0
 	}
 	for _ in 0..8 {
@@ -208,7 +208,7 @@ test EventsFollowStreamsAndDeduplicates {
 		SourceKey: json.Absent,
 		CreatedAt: json.Absent,
 	}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.NoProject:
 		assert false
 		return
 	}
@@ -225,7 +225,7 @@ test EventsFollowStreamsAndDeduplicates {
 		Source: json.Present[string]{Value: "event_log"},
 	}
 	let emitted = runFollowTest(svc, h, policy, req, rec, manual) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed:
 		assert false
 		return
 	}
@@ -278,7 +278,7 @@ func queryToolSchemaOn(st orchestrate.Store) bool {
 	let _ = RunStdioMCP(hub, n, tr)
 	mcp.Close(n)
 	let tables = svc.Query(orchestrate.QueryInput{SQL: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", Limit: json.Absent}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.QueryUnsupported:
 		return false
 	}
 	let sent = tr.Sent()
@@ -359,7 +359,7 @@ func runHTTPMCPStreamExchange(client httpmcp.Client, net http.Handler, sess http
 		client.ReadEvents(func(ev httpmcp.NotificationEvent) fails http.SinkFailed {
 			acc = acc.Append(ev.Notification)
 		}) catch {
-		case _:
+		case http.SinkFailed, http.RequestFailed, httpmcp.UnexpectedStatus, httpmcp.BadResponse, http.Truncated:
 		}
 		acc
 	}
@@ -368,12 +368,12 @@ func runHTTPMCPStreamExchange(client httpmcp.Client, net http.Handler, sess http
 		return []mcp.Notification{}
 	}
 	let _ = client.Call("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"event-record\",\"arguments\":{\"commandID\":\"hsse-1\",\"actor\":\"root\",\"repo\":\"ergo\",\"run\":\"wf10\",\"kind\":\"dispatched\",\"summary\":\"worker start\"}}}") catch {
-	case _:
+	case http.RequestFailed, httpmcp.UnexpectedStatus, httpmcp.BadResponse:
 		httpmcp.CloseStreams(sess, sid)
 		return []mcp.Notification{}
 	}
 	let _ = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
-	case _:
+	case http.RequestFailed:
 		httpmcp.CloseStreams(sess, sid)
 		return []mcp.Notification{}
 	}
@@ -406,14 +406,14 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 	})
 
 	let hz = net.Send(http.Request{Method: "GET", Path: "/healthz", RawPath: "/healthz", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
-	case _:
+	case http.RequestFailed:
 		assert false
 		return
 	}
 	assert hz.Status == 200
 
 	let r1 = net.Send(http.Request{Method: "GET", Path: "/readiness", RawPath: "/readiness", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
-	case _:
+	case http.RequestFailed:
 		assert false
 		return
 	}
@@ -421,7 +421,7 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 
 	let client = httpmcp.NewClient(net, "/mcp")
 	let _ = client.Initialize("test-http", "1.0") catch {
-	case _:
+	case http.RequestFailed, httpmcp.UnexpectedStatus, httpmcp.BadResponse, httpmcp.RPCError:
 		assert false
 		return
 	}
@@ -431,12 +431,12 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 		return
 	}
 	client.Subscribe("orchestrate://run/ergo/wf10/events") catch {
-	case _:
+	case http.RequestFailed, httpmcp.UnexpectedStatus, httpmcp.BadResponse, httpmcp.RPCError:
 		assert false
 		return
 	}
 	client.Subscribe("orchestrate://host/readiness") catch {
-	case _:
+	case http.RequestFailed, httpmcp.UnexpectedStatus, httpmcp.BadResponse, httpmcp.RPCError:
 		assert false
 		return
 	}
@@ -459,7 +459,7 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 	assert sawEventURI && sawReadinessURI
 
 	let evJSON = net.Send(http.Request{Method: "GET", Path: "/events", RawPath: "/events", Query: []http.Field{http.Field{Name: "repo", Value: "ergo"}, http.Field{Name: "run", Value: "wf10"}, http.Field{Name: "limit", Value: "5"}}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
-	case _:
+	case http.RequestFailed:
 		assert false
 		return
 	}
@@ -495,7 +495,7 @@ func recordLoopbackEvent(svc orchestrate.Service) {
 		SourceKey: json.Absent,
 		CreatedAt: json.Absent,
 	}) catch {
-	case _:
+	case orchestrate.InvalidInput, orchestrate.StoreFailed, orchestrate.NotFound, orchestrate.AlreadyExists, orchestrate.InvalidTransition, orchestrate.CommandReused, orchestrate.Unverified, orchestrate.NotAcceptedHead, orchestrate.LaneHeld, orchestrate.NotOwner, orchestrate.LandingBusy, orchestrate.StaleHead, orchestrate.NoLease, orchestrate.NoProject:
 		orchestrate.LedgerEvent{
 			ID:        0,
 			Repo:      "ergo",
@@ -523,7 +523,7 @@ func RunCheck(p loopbackSSEProvider) bool {
 		Sessions:       httpmcp.Stateful{Store: sess},
 	})
 	let listener = p.netHost.Listen("127.0.0.1:0") catch {
-	case _:
+	case net.ListenFailed, net.Denied:
 		return false
 	}
 	let addr = listener.Addr()
@@ -558,7 +558,7 @@ func RunCheck(p loopbackSSEProvider) bool {
 				}
 			},
 		) catch {
-		case _:
+		case http.SinkFailed, http.RequestFailed, http.StatusRefused, http.OriginRefused, http.Denied, http.RedirectLimit:
 			emptyHTTPResponse()
 		}
 		0
