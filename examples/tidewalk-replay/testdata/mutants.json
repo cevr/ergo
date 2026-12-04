@@ -246,6 +246,54 @@
       "killers": [
         "examples:tidewalk-replay"
       ]
+    },
+    {
+      "name": "tidewalk-collect-shell-underwater",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if ShellLeft(w, to) && h >= w.Tide {",
+      "to": "if ShellLeft(w, to) {",
+      "rule": "A shell on a cell under the tide is not collected (law DrownedShellStays).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:DrownedShellStays"
+      ]
+    },
+    {
+      "name": "tidewalk-namedonce-allows-empty",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/replays.ergo",
+      "decl": "NamedOnce",
+      "from": "if a.Name == \"\" {",
+      "to": "if false {",
+      "rule": "A replay with an empty name breaks NamedOnce (law UnnamedBreaksNamedOnce).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:UnnamedBreaksNamedOnce"
+      ]
+    },
+    {
+      "name": "tidewalk-evolve-won-mutates",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "Evolve",
+      "from": "case Won:\n\t\treturn g",
+      "to": "case Won as w:\n\t\treturn evolveWalk(w.W, e)",
+      "rule": "Evolve leaves a won game as it is for every event (law FinishedEvolvesNot).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:FinishedEvolvesNot"
+      ]
+    },
+    {
+      "name": "tidewalk-decide-ignores-blocked",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if Blocked(to) {",
+      "to": "if false {",
+      "rule": "Decide records no event for a move onto a blocked cell (law BlockedRecordsNothing).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:BlockedRecordsNothing"
+      ]
     }
   ]
 }
