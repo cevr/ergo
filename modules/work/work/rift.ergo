@@ -7,6 +7,7 @@
 
 import exec
 import filepath
+import fs
 import json
 import option
 import slices
@@ -81,7 +82,7 @@ func RiftCopies(t Tool, file string) []RiftCopy fails RiftUnread {
 
 func exists(t Tool, file string) bool {
 	let _ = t.files.Stat(file) catch {
-	case _:
+	case fs.Denied, fs.Failed, fs.NotFound:
 		return false
 	}
 	true
@@ -192,7 +193,7 @@ func riftLeft(t Tool, all []Workspace, c RiftCopy, parent string) string {
 		return "its folder is gone"
 	}
 	let marker = t.files.ReadFile(filepath.Join([]string{c.Path, RiftMarker})) catch {
-	case _:
+	case fs.Denied, fs.Failed, fs.NotFound:
 		return "it has no \(RiftMarker) marker"
 	}
 	if strings.TrimSpace(marker) != c.Id {
