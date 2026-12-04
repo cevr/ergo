@@ -301,7 +301,7 @@ func Number(r routeReader) string fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "a number")
 	let _ = strconv.ParseFloat(v) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "a number"}
 	}
 	v
@@ -334,7 +334,7 @@ func Int(r routeReader) int64 fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "an integer")
 	strconv.ParseInt(v, 10, 64) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "an integer"}
 	}
 }
@@ -375,7 +375,7 @@ func Float(r routeReader) float64 fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "a number")
 	strconv.ParseFloat(v) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "a number"}
 	}
 }
@@ -489,7 +489,7 @@ func lawServed(r lawPlace) bool {
 	let req = http.Request{..Request("GET", u.Path), Query: http.ParseQuery(u.Query)}
 	let res = Fetch(lawTableSite(), req)
 	let want = lawPlaceText(r) catch {
-	case _:
+	case lawGone:
 		return false
 	}
 	res.Status == 200 && res.Body == html.Render(html.P([]html.Child{html.Text(want)}))
