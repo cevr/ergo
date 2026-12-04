@@ -1,0 +1,303 @@
+{
+  "about": "Access-log parsing, quoting, statistics, reporting and CLI invariants for examples/logstat across its 4 packages and 11 laws.",
+  "mutants": [
+    {
+      "name": "logstat-word-column-off-by-one",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "word",
+      "from": "return Missing{Column: start + 1, Want: want}",
+      "to": "return Missing{Column: start, Want: want}",
+      "rule": "A missing word reports its 1-based column (start + 1), never column 0 on an empty line.",
+      "killers": [
+        "examples/logstat/access:FailuresNameTheirColumn",
+        "examples/logstat/access:law:ColumnIsInTheLine"
+      ]
+    },
+    {
+      "name": "logstat-skip-spaces-single",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "skipSpaces",
+      "from": "for sc.pos < sc.line.Len() && sc.line[sc.pos] == ' ' {",
+      "to": "if sc.pos < sc.line.Len() && sc.line[sc.pos] == ' ' {",
+      "rule": "Field separators may contain multiple spaces, so skipSpaces skips all consecutive spaces.",
+      "killers": [
+        "examples/logstat/access:ReadsDashesEscapesAndSpaces"
+      ]
+    },
+    {
+      "name": "logstat-closed-ignores-escapes",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "closed",
+      "from": "if sc.line[sc.pos] == '\\\\' && sc.pos+1 < sc.line.Len() {",
+      "to": "if false && sc.line[sc.pos] == '\\\\' && sc.pos+1 < sc.line.Len() {",
+      "rule": "Backslash escapes the closing delimiter inside a closed field such as a quoted request.",
+      "killers": [
+        "examples/logstat/access:ReadsDashesEscapesAndSpaces",
+        "examples/logstat/access:law:FormatParses"
+      ]
+    },
+    {
+      "name": "logstat-closed-unterminated-column-past-end",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "closed",
+      "from": "return Missing{Column: sc.line.Len() + 1, Want: \"the end of \" + want}",
+      "to": "return Missing{Column: sc.line.Len() + 2, Want: \"the end of \" + want}",
+      "rule": "An unterminated bracketed or quoted field fails at line.Len() + 1, never past the end of the line.",
+      "killers": [
+        "examples/logstat/access:FailuresNameTheirColumn",
+        "examples/logstat/access:law:ColumnIsInTheLine"
+      ]
+    },
+    {
+      "name": "logstat-trailing-text-ignored",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "Parse",
+      "from": "if sc.pos < line.Len() {\n\t\treturn Trailing{Column: sc.pos + 1, Text: strings.Slice(line, sc.pos, line.Len())}\n\t}",
+      "to": "if false && sc.pos < line.Len() {\n\t\treturn Trailing{Column: sc.pos + 1, Text: strings.Slice(line, sc.pos, line.Len())}\n\t}",
+      "rule": "Unexpected non-space text after the time-taken field fails with Trailing rather than succeeding.",
+      "killers": [
+        "examples/logstat/access:FailuresNameTheirColumn"
+      ]
+    },
+    {
+      "name": "logstat-seconds-wrong-scale",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "seconds",
+      "from": "whole*1000000 + part",
+      "to": "whole*1000 + part",
+      "rule": "Whole seconds convert to microseconds by multiplying by 1,000,000 rather than 1,000.",
+      "killers": [
+        "examples/logstat/access:ReadsDashesEscapesAndSpaces",
+        "examples/logstat/access:law:FormatParses"
+      ]
+    },
+    {
+      "name": "logstat-escape-skips-backslash",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/format.ergo",
+      "decl": "escape",
+      "from": "strings.ReplaceAll(strings.ReplaceAll(s, \"\\\\\", \"\\\\\\\\\"), \"\\\"\", \"\\\\\\\"\")",
+      "to": "strings.ReplaceAll(s, \"\\\"\", \"\\\\\\\"\")",
+      "rule": "escape doubles backslashes before escaping quotes so a trailing backslash does not escape the closing quote.",
+      "killers": [
+        "examples/logstat/access:law:FormatParses"
+      ]
+    },
+    {
+      "name": "logstat-seconds-drops-micros-suffix",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/format.ergo",
+      "decl": "Seconds",
+      "from": "let digits = if strings.HasSuffix(six, \"000\") { strings.Slice(six, 0, 3) } else { six }",
+      "to": "let digits = strings.Slice(six, 0, 3)",
+      "rule": "Seconds keeps all six fractional digits when the last three digits are not zero.",
+      "killers": [
+        "examples/logstat/access:SecondsAreExact"
+      ]
+    },
+    {
+      "name": "logstat-path-keeps-query",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/request.ergo",
+      "decl": "Path",
+      "from": "if q < 0 { r.Target } else { strings.Slice(r.Target, 0, q) }",
+      "to": "if q < 0 { r.Target } else { r.Target }",
+      "rule": "Path strips the query string starting at '?' from the request target.",
+      "killers": [
+        "examples/logstat/access:ReadsALine"
+      ]
+    },
+    {
+      "name": "logstat-class-5xx-unknown",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/request.ergo",
+      "decl": "ClassOf",
+      "from": "case 5:\n\t\tServerError",
+      "to": "case 5:\n\t\tUnknown",
+      "rule": "Status codes in 500..599 belong to ServerError (5xx), not Unknown.",
+      "killers": [
+        "examples/logstat/access:Classes"
+      ]
+    },
+    {
+      "name": "logstat-column-of-bad-request-shifted",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/problem.ergo",
+      "decl": "ColumnOf",
+      "from": "case BadRequest as q:\n\t\tq.Column",
+      "to": "case BadRequest as q:\n\t\tq.Column + 1",
+      "rule": "ColumnOf returns the exact 1-based column stored on BadRequest.",
+      "killers": [
+        "examples/logstat/access:FailuresNameTheirColumn"
+      ]
+    },
+    {
+      "name": "logstat-rank-tiebreak-reversed",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/stats/count.ergo",
+      "decl": "ByCountThenKey",
+      "from": "cmp.Compare(a.Key, b.Key)",
+      "to": "cmp.Compare(b.Key, a.Key)",
+      "rule": "Equal counts in Rank break ties in ascending lexicographical order by key.",
+      "killers": [
+        "examples/logstat/stats:RankBreaksTiesByKey",
+        "examples/logstat/stats:law:RankIsOrdered"
+      ]
+    },
+    {
+      "name": "logstat-rank-negative-top-empties",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/stats/count.ergo",
+      "decl": "Rank",
+      "from": "if top < 0 || top >= sorted.Len() {",
+      "to": "if top >= sorted.Len() {",
+      "rule": "A negative top limit in Rank returns all ranked counts rather than an empty slice.",
+      "killers": [
+        "examples/logstat/stats:law:RankKeepsEveryKey",
+        "examples/logstat/stats:law:RankIsOrdered"
+      ]
+    },
+    {
+      "name": "logstat-rank-floor-instead-of-ceil",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/stats/percentile.ergo",
+      "decl": "rank",
+      "from": "let r = (p*n + 99) / 100",
+      "to": "let r = (p * n) / 100",
+      "rule": "Nearest-rank indexing uses ceiling division ceil(p*n/100) so at least p percent of samples are at or below the result.",
+      "killers": [
+        "examples/logstat/stats:NearestRank",
+        "examples/logstat/stats:law:PercentileCovers"
+      ]
+    },
+    {
+      "name": "logstat-percentiles-unclamped-low",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/stats/percentile.ergo",
+      "decl": "Percentiles",
+      "from": "let q = if p < 0 { 0 } else if p > 100 { 100 } else { p }",
+      "to": "let q = if p > 100 { 100 } else { p }",
+      "rule": "Percentiles clamps negative percentiles to 0 so indexing stays within the sample.",
+      "killers": [
+        "examples/logstat/stats:law:PercentileIsASampleValue"
+      ]
+    },
+    {
+      "name": "logstat-quote-non-html",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/report/json.ergo",
+      "decl": "Quote",
+      "from": "let t = json.NewHTMLText()\n\tt.String(s)\n\tt.Written()",
+      "to": "let t = json.NewText()\n\tt.String(s)\n\tt.Written()",
+      "rule": "Quote uses HTML-safe JSON escaping so <, > and & are encoded as \\u003c, \\u003e and \\u0026.",
+      "killers": [
+        "examples/logstat/report:QuoteEscapesAsGo",
+        "examples/logstat/report:law:QuoteIsSafe"
+      ]
+    },
+    {
+      "name": "logstat-summarize-counts-bad-in-requests",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/report/summary.ergo",
+      "decl": "Summarize",
+      "from": "Requests: reqs.Len(),",
+      "to": "Requests: reqs.Len() + bad,",
+      "rule": "Summary.Requests counts only valid parsed requests, excluding bad lines.",
+      "killers": [
+        "examples/logstat/report:TextSummary",
+        "examples/logstat/report:EmptyLog"
+      ]
+    },
+    {
+      "name": "logstat-key-named-drops-addr",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/report/summary.ergo",
+      "decl": "KeyNamed",
+      "from": "case \"addr\":\n\t\toption.Some[Key]{Value: ByAddr}",
+      "to": "case \"addr\":\n\t\toption.None",
+      "rule": "KeyNamed resolves \"addr\" to ByAddr so KeyNameReadsBack and -by addr work.",
+      "killers": [
+        "examples/logstat/report:JSONSummary",
+        "examples/logstat/report:law:KeyNameReadsBack"
+      ]
+    },
+    {
+      "name": "logstat-badlines-plural-for-one",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/report/text.ergo",
+      "decl": "BadLines",
+      "from": "if n == 1 { \"1 bad line\" } else { \"\\(n) bad lines\" }",
+      "to": "\"\\(n) bad lines\"",
+      "rule": "BadLines uses the singular \"1 bad line\" when n is 1.",
+      "killers": [
+        "examples/logstat/cmd/logstat:ReadsEachFile"
+      ]
+    },
+    {
+      "name": "logstat-read-counts-blank-lines",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/cmd/logstat/main.ergo",
+      "decl": "read",
+      "from": "if line == \"\" {\n\t\t\tcontinue\n\t\t}",
+      "to": "if false && line == \"\" {\n\t\t\tcontinue\n\t\t}",
+      "rule": "Blank lines in an access log are skipped rather than counted as bad lines.",
+      "killers": [
+        "examples/logstat/cmd/logstat:ReadsStandardInput"
+      ]
+    },
+    {
+      "name": "logstat-strict-exits-without-bad-lines",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/cmd/logstat/main.ergo",
+      "decl": "run",
+      "from": "if strictFlag.Get(v) && bad > 0 {",
+      "to": "if false && strictFlag.Get(v) && bad > 0 {",
+      "rule": "The -strict flag exits with status 1 when at least one bad line was encountered.",
+      "killers": [
+        "examples/logstat/cmd/logstat:ReadsEachFile"
+      ]
+    },
+    {
+      "name": "logstat-mean-rounds-up",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/stats/percentile.ergo",
+      "decl": "Mean",
+      "from": "option.Some{Value: sum / xs.Len()}",
+      "to": "option.Some{Value: (sum + xs.Len() - 1) / xs.Len()}",
+      "rule": "Mean divides sum by xs.Len() using integer division rounded down rather than up.",
+      "killers": [
+        "examples/logstat/stats:MeanRoundsDown"
+      ]
+    },
+    {
+      "name": "logstat-valid-ignores-nanoseconds",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/access/format.ergo",
+      "decl": "Valid",
+      "from": "r.Micros < 1000000000*1000000 && time.Nanosecond(r.At) == 0",
+      "to": "r.Micros < 1000000000*1000000",
+      "rule": "Valid requires At to be a whole second because CommonLogTimestamp writes no sub-second fraction.",
+      "killers": [
+        "examples/logstat/access:law:FormatParses"
+      ]
+    },
+    {
+      "name": "logstat-in-class-order-drops-unknown",
+      "origin": "wf10 T-H-LEDGER-EX-LOGSTAT",
+      "file": "examples/logstat/report/summary.ergo",
+      "decl": "inClassOrder",
+      "from": "for c in access.Classes {",
+      "to": "for c in []access.Class{access.Success, access.ClientError, access.ServerError} {",
+      "rule": "inClassOrder retains all status classes including Informational, Redirection and Unknown.",
+      "killers": [
+        "examples/logstat/report:law:EveryRequestIsCounted"
+      ]
+    }
+  ]
+}
