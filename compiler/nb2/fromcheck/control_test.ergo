@@ -17,3 +17,13 @@ let mapFieldSrc = "type box { m Map[string, int] }\n\nfunc Main(argc int) int {\
 test MapFieldWriteIsSeenThroughItsRecord {
 	assert mainRunsTo(mapFieldSrc, 7)
 }
+
+let stmtCatchSrc = "type E { N int }\n\nfunc f(n int) int fails E {\n\tif n > 0 {\n\t\treturn E{n}\n\t}\n\tn\n}\n\nfunc Main(argc int) int {\n\tlet mut r = 1\n\tf(argc) catch { case E: r = 9 }\n\tr\n}\n"
+
+// StatementCatchIsUnit: 2026-12-04, a catch whose value is discarded
+// (f(x) catch { case E: r = 9 }) took the call's type for its arms and
+// refused the assignment arm ("coerce: unit to int"; Go 9;
+// refusals_s/stmt_catch, std gen and the G corpus 4).
+test StatementCatchIsUnit {
+	assert mainRunsTo(stmtCatchSrc, 9)
+}

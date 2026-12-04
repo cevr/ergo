@@ -171,6 +171,20 @@ func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, wa
 	d
 }
 
+// discardedWant is the type an expression statement x is lowered at: a
+// catch, or a try over one, whose value is discarded is a body with no
+// result for its arms (rows.md, Catch 3), so unit; any other, its own.
+func discardedWant(fb mut Fb, x dense.ID[syntax.Node]) int {
+	match syntax.ViewOf(parsedOf(fb).Tree, unparen(fb, x)) {
+	case syntax.CatchExpr:
+		mir.TUnit
+	case syntax.TryExpr as te:
+		discardedWant(fb, te.X)
+	case _:
+		-1
+	}
+}
+
 // stmt lowers the statement n, for its effect.
 func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	let tr = parsedOf(fb).Tree
@@ -180,7 +194,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
 	case syntax.ExprStmt as es:
-		let _ = try lowerExpr(pb, fb, es.X, -1)
+		let _ = try lowerExpr(pb, fb, es.X, discardedWant(fb, es.X))
 	case syntax.DeclStmt as ds:
 		try letStmt(pb, fb, ds.Decl)
 	case syntax.AssignStmt as a:
