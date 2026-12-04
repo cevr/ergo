@@ -98,7 +98,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				return rejectObs(s)
 			}
 			let l = Acquire(pathTarget(), Durable) catch {
-			case LockHeld, PathInvalid:
+			case LockHeld | PathInvalid:
 				return rejectObs(s)
 			}
 			s.lock.Set(option.Some[LockFile]{Value: l})
@@ -110,7 +110,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				return rejectObs(s)
 			}
 			let l = Acquire(pathTarget(), Atomic) catch {
-			case LockHeld, PathInvalid:
+			case LockHeld | PathInvalid:
 				return rejectObs(s)
 			}
 			s.lock.Set(option.Some[LockFile]{Value: l})
@@ -124,7 +124,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 			case option.Some[LockFile] as cur:
 				let mut l = cur.Value
 				l.Write("new-oid") catch {
-				case NotHeld, AlreadyPublished, PathInvalid:
+				case NotHeld | AlreadyPublished | PathInvalid:
 					return rejectObs(s)
 				}
 				s.lock.Set(option.Some[LockFile]{Value: l})
@@ -138,7 +138,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 			case option.Some[LockFile] as cur:
 				let mut l = cur.Value
 				l.Sync() catch {
-				case NotHeld, AlreadyPublished, SyncFailed:
+				case NotHeld | AlreadyPublished | SyncFailed:
 					return rejectObs(s)
 				}
 				s.lock.Set(option.Some[LockFile]{Value: l})
@@ -151,7 +151,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 			case option.Some[LockFile] as cur:
 				let mut l = cur.Value
 				l.Commit() catch {
-				case NotHeld, AlreadyPublished, SyncFailed, PublishFailed, DirSyncUncertain:
+				case NotHeld | AlreadyPublished | SyncFailed | PublishFailed | DirSyncUncertain:
 					return rejectObs(s)
 				}
 				s.lock.Set(option.Some[LockFile]{Value: l})
@@ -194,17 +194,17 @@ func lockPathModel() explore.PathModel[modelState, pathCmd, modelState, LockPhas
 					Next:   modelState{Phase: PhaseHeld, Mode: Atomic, Committed: s.Committed, Staged: "", LockAlive: true},
 					Output: PhaseHeld,
 				}
-			case (PhaseHeld, CmdWrite), (PhaseWritten, CmdWrite):
+			case (PhaseHeld, CmdWrite) | (PhaseWritten, CmdWrite):
 				machines.Emit[modelState, LockPhase]{
 					Next:   modelState{Phase: PhaseWritten, Mode: s.Mode, Committed: s.Committed, Staged: "new-oid", LockAlive: true},
 					Output: PhaseWritten,
 				}
-			case (PhaseWritten, CmdSync), (PhaseSynced, CmdSync):
+			case (PhaseWritten, CmdSync) | (PhaseSynced, CmdSync):
 				machines.Emit[modelState, LockPhase]{
 					Next:   modelState{Phase: PhaseSynced, Mode: s.Mode, Committed: s.Committed, Staged: s.Staged, LockAlive: true},
 					Output: PhaseSynced,
 				}
-			case (PhaseWritten, CmdCommit), (PhaseSynced, CmdCommit):
+			case (PhaseWritten, CmdCommit) | (PhaseSynced, CmdCommit):
 				let nextPhase = match s.Mode {
 				case Durable:
 					PhaseDurable
@@ -215,7 +215,7 @@ func lockPathModel() explore.PathModel[modelState, pathCmd, modelState, LockPhas
 					Next:   modelState{Phase: nextPhase, Mode: s.Mode, Committed: s.Staged, Staged: "", LockAlive: false},
 					Output: nextPhase,
 				}
-			case (PhaseHeld, CmdAbort), (PhaseWritten, CmdAbort), (PhaseSynced, CmdAbort):
+			case (PhaseHeld, CmdAbort) | (PhaseWritten, CmdAbort) | (PhaseSynced, CmdAbort):
 				machines.Emit[modelState, LockPhase]{
 					Next:   modelState{Phase: PhaseAborted, Mode: s.Mode, Committed: s.Committed, Staged: "", LockAlive: false},
 					Output: PhaseAborted,
@@ -312,7 +312,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		CommitBytes(target, "new-oid\n", Durable) catch {
 		case PathInvalid:
 			sawCreateErr = true
-		case LockHeld, NotHeld, AlreadyPublished, SyncFailed, PublishFailed, DirSyncUncertain:
+		case LockHeld | NotHeld | AlreadyPublished | SyncFailed | PublishFailed | DirSyncUncertain:
 			assert false
 		}
 	}
@@ -326,7 +326,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		CommitBytes(target, "new-oid\n", Durable) catch {
 		case PathInvalid:
 			sawWriteErr = true
-		case LockHeld, NotHeld, AlreadyPublished, SyncFailed, PublishFailed, DirSyncUncertain:
+		case LockHeld | NotHeld | AlreadyPublished | SyncFailed | PublishFailed | DirSyncUncertain:
 			assert false
 		}
 	}
@@ -340,7 +340,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		CommitBytes(target, "new-oid\n", Durable) catch {
 		case SyncFailed:
 			sawSyncErr = true
-		case LockHeld, NotHeld, AlreadyPublished, PublishFailed, DirSyncUncertain, PathInvalid:
+		case LockHeld | NotHeld | AlreadyPublished | PublishFailed | DirSyncUncertain | PathInvalid:
 			assert false
 		}
 	}
@@ -354,7 +354,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		CommitBytes(target, "new-oid\n", Durable) catch {
 		case PublishFailed:
 			sawRenameErr = true
-		case LockHeld, NotHeld, AlreadyPublished, SyncFailed, DirSyncUncertain, PathInvalid:
+		case LockHeld | NotHeld | AlreadyPublished | SyncFailed | DirSyncUncertain | PathInvalid:
 			assert false
 		}
 	}
@@ -368,7 +368,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		CommitBytes(target, "new-oid\n", Durable) catch {
 		case DirSyncUncertain:
 			sawUncertain = true
-		case LockHeld, NotHeld, AlreadyPublished, SyncFailed, PublishFailed, PathInvalid:
+		case LockHeld | NotHeld | AlreadyPublished | SyncFailed | PublishFailed | PathInvalid:
 			assert false
 		}
 	}
@@ -486,7 +486,7 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 
 	let step1Ok = with context { LockOps: host } {
 		let mut held = Acquire(refPath, Durable) catch {
-		case LockHeld, PathInvalid:
+		case LockHeld | PathInvalid:
 			return false
 		}
 		if !host.LockExists(refLockPath) {
@@ -508,11 +508,11 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 			return false
 		}
 		held.Write(oid2 + "\n") catch {
-		case PathInvalid, NotHeld, AlreadyPublished:
+		case PathInvalid | NotHeld | AlreadyPublished:
 			return false
 		}
 		held.Commit() catch {
-		case NotHeld, SyncFailed, PublishFailed, DirSyncUncertain, AlreadyPublished:
+		case NotHeld | SyncFailed | PublishFailed | DirSyncUncertain | AlreadyPublished:
 			return false
 		}
 		!host.LockExists(refLockPath)
@@ -530,11 +530,11 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 
 	let step2Ok = with context { LockOps: host } {
 		let mut doomed = Acquire(refPath, Durable) catch {
-		case LockHeld, PathInvalid:
+		case LockHeld | PathInvalid:
 			return false
 		}
 		doomed.Write("not-a-valid-oid-garbage\n") catch {
-		case PathInvalid, NotHeld, AlreadyPublished:
+		case PathInvalid | NotHeld | AlreadyPublished:
 			return false
 		}
 		doomed.Abort()
