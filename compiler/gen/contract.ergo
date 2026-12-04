@@ -9,6 +9,7 @@ import compiler/syntax
 import dense
 import filepath
 import fs
+import fstest
 import hex
 import option
 import sha256
@@ -141,11 +142,21 @@ func readPkgDirFiles(dir string) ([]bind.File, []string, bool) needs fs.Files {
 	(bFiles, paths, true)
 }
 
+// hasStdFile reports whether the std root dir holds the file name: a root
+// without prelude.ergo keeps builtin.ergo alone in its boot unit.
+func hasStdFile(dir string, name string) bool needs fs.Files {
+	let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	!st.Dir
+}
+
 func buildStdUnit(stdDir string, pkgPath string) option.Option[(load.Unit, string)] needs fs.Files {
 	let dir = if pkgPath == "prelude" { stdDir } else { filepath.Join([]string{stdDir, pkgPath}) }
 	let mut rawNames = []string{}
 	if pkgPath == "prelude" {
-		rawNames = []string{"builtin.ergo", "prelude.ergo"}
+		rawNames = []string{"builtin.ergo"}
+		if hasStdFile(dir, "prelude.ergo") {
+			rawNames = rawNames.Append("prelude.ergo")
+		}
 	} else {
 		let entries = fs.Files.ReadDir(dir) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
@@ -2057,4 +2068,32 @@ test ContractHelpersSmokeCheck {
 		e.Reason
 	}
 	assert strings.Contains(dupMsg, "share the wire key")
+}
+
+// ContractReadsAStdRootWithoutPrelude: generation over a std root that has
+// builtin.ergo and no prelude.ergo, its codec wire kinds declared in
+// std/codec, yields the same contract as over today's root, where the
+// prelude declares them and codec aliases them.
+law ContractReadsAStdRootWithoutPrelude(wide bool) {
+	let mem = fstest.NewMemory()
+	let field = if wide { "\tCount int64,\n" } else { "\tCount int,\n" }
+	let user = "import codec\nimport option\n\ntype Maybe = Gone{} | Here{V int}\n\nfunc WireForm(x Maybe) codec.WireOmittable { codec.WireOmittable{} }\n\ntype Note {\n\tOpt Maybe,\n\tStd option.Option[int],\n" + field + "}\n\ntype Svc {\n\tPing(n Note) int,\n}\n"
+	let opt = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+	let builtin = "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n"
+	let files = []string{"/ws/ergo.mod", "/ws/svc/svc.ergo", "/old/builtin.ergo", "/old/prelude.ergo", "/old/option/option.ergo", "/old/codec/codec.ergo", "/new/builtin.ergo", "/new/option/option.ergo", "/new/codec/codec.ergo"}
+	let texts = []string{"module ex\n", user, builtin, "type WireOmittable {}\n", opt, "// ergo:alias WireOmittable\ntype WireOmittable {}\n", builtin, opt, "type WireOmittable {}\n"}
+	for i, p in files {
+		mem.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem } {
+		let (old, _) = GenDir("api", "/ws/svc", "Svc", "/old") catch { case GenError as e: return e.Reason == "old" }
+		let (new, _) = GenDir("api", "/ws/svc", "Svc", "/new") catch { case GenError as e: return e.Reason == "new" }
+		let lpOld = LoadDirProgram("/ws/svc", "/old") catch { case GenError: return false }
+		let lpNew = LoadDirProgram("/ws/svc", "/new") catch { case GenError: return false }
+		assert strings.Join(lpOld.UnitPaths, " ") == strings.Join(lpNew.UnitPaths, " ")
+		assert old.Len() == 1 && new.Len() == 1
+		assert old[0].Marker.Contract == new[0].Marker.Contract
+		old[0].FileTexts == new[0].FileTexts
+	}
 }
