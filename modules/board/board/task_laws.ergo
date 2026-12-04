@@ -181,7 +181,7 @@ law CyclicPlanRefused(kind int) {
 	case InvalidNeeds:
 		planRefused = true
 		[]Event{}
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		[]Event{}
 	}
 	let (s1, _, ok1) = askApplyDecide(s0, CreatePlan{
@@ -199,7 +199,7 @@ law CyclicPlanRefused(kind int) {
 	case InvalidNeeds:
 		updateRefused = true
 		[]Event{}
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		[]Event{}
 	}
 	planRefused && ok1 && updateRefused
@@ -228,7 +228,7 @@ law OversizedPlanRefused(extra int) {
 	case PlanTooLarge as p:
 		refused = p.Limit == MaxPlanTasks
 		[]Event{}
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		[]Event{}
 	}
 	refused
@@ -291,7 +291,7 @@ law TrustSetEnforcedAtClaim(ownerIdx int, trustedBits int) {
 	case TaskOwnerUntrusted as u:
 		gotUntrusted = u.Owner == ownerActor
 		[]Event{}
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		[]Event{}
 	}
 	if evts.Len() > 0 {
@@ -302,7 +302,7 @@ law TrustSetEnforcedAtClaim(ownerIdx int, trustedBits int) {
 	case Forbidden:
 		profileTrustRefused = true
 		[]Event{}
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		[]Event{}
 	}
 	profileTrustRefused && (if wantTrusted { gotOK && !gotUntrusted } else { gotUntrusted && !gotOK })

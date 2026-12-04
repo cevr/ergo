@@ -51,7 +51,7 @@ func askResponderCaller(r AskResponder) Caller {
 
 func askApplyDecide(s State, cmd Command, now Timestamp) (State, []Event, bool) {
 	let evts = Decide(s, cmd, now) catch {
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return (s, []Event{}, false)
 	}
 	let mut cur = s
@@ -438,7 +438,7 @@ law IdempotencyLandsOnce(tag int) {
 		return false
 	}
 	let evts2 = Decide(s1, cmd, 2000) catch {
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return false
 	}
 	let first = LookupIdempotency(s1, ActorOf(caller), "k1", 2000)
@@ -473,7 +473,7 @@ law IdempotencyConflictOnDifferentPayload(tag int) {
 	Decide(s1, cmd2, 2000) catch {
 	case IdempotencyConflict:
 		return true
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, LabelConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return false
 	}
 	false
@@ -516,7 +516,7 @@ law ConditionalLabelOneWinner(tag int) {
 	Decide(s2, w2, 1002) catch {
 	case LabelConflict:
 		return true
-	case _:
+	case Unauthenticated, Gone, BoardNotFound, Forbidden, Invalid, ChannelExists, ChannelGranted, BoardArchived, NotFound, TooLarge, SecretDetected, IdempotencyConflict, ReservedLabel, NewerMessage, NotAuthor, RevisionConflict, NotAsker, AskClosed, AlreadyTask, InvalidNeeds, TaskOwnerUntrusted, PlanTooLarge, TaskClaimedRefusal, TaskAssignedRefusal, TaskWaitingRefusal, TaskBlockedRefusal, TaskFinished, NothingReady, ClaimLost, TaskNotOwned, NotBlocked, NotFailed, BoardNameTaken:
 		return false
 	}
 	false

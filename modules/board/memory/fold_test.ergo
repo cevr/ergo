@@ -69,15 +69,15 @@ func runFoldAgreement(ops []int) bool {
 		}
 		let cmd = generatedCommand(op, i)
 		let _ = board.Execute(store, cmd, 200+i) catch {
-		case _:
+		case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 			([]board.Event{}, 0)
 		}
 		let snap = store.Snapshot() catch {
-		case _:
+		case board.StoreFailed:
 			return false
 		}
 		let evts = store.ReadEvents(board.DefaultBoard, 0) catch {
-		case _:
+		case board.StoreFailed:
 			return false
 		}
 		let folded = board.Fold(initial, evts)
@@ -134,7 +134,7 @@ test TestBoardAgreesWithFold {
 	case board.SecretDetected:
 		secretRefused = true
 		([]board.Event{}, 0)
-	case _:
+	case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.ClaimLost, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 		([]board.Event{}, 0)
 	}
 	assert secretRefused
@@ -212,7 +212,7 @@ test TestBoardAgreesWithFold {
 	case board.ClaimLost:
 		staleLost = true
 		([]board.Event{}, 0)
-	case _:
+	case board.StoreFailed, board.StalePosition, board.Unauthenticated, board.Forbidden, board.NotFound, board.Invalid, board.Gone, board.TooLarge, board.SecretDetected, board.IdempotencyConflict, board.NewerMessage, board.RevisionConflict, board.LabelConflict, board.NotAuthor, board.NotAsker, board.ReservedLabel, board.AskClosed, board.ChannelExists, board.ChannelGranted, board.BoardNameTaken, board.BoardNotFound, board.BoardArchived, board.TaskClaimedRefusal, board.TaskAssignedRefusal, board.TaskWaitingRefusal, board.TaskBlockedRefusal, board.TaskFinished, board.AlreadyTask, board.NotBlocked, board.NotFailed, board.TaskNotOwned, board.TaskOwnerUntrusted, board.InvalidNeeds, board.PlanTooLarge, board.NothingReady:
 		([]board.Event{}, 0)
 	}
 	assert staleLost
