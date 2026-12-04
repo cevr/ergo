@@ -27,7 +27,7 @@ law FailuresPointIntoTheText(text string, seed int, picks []int) {
 	}
 	for t in []string{text, edited} {
 		let d = toml.Parse(t) catch {
-		case _:
+		case toml.Unexpected, toml.Unterminated, toml.BadEscape, toml.TooBig, toml.Duplicate:
 			continue
 		}
 		let _ = Decode(d, Map[string, string]{}) catch {
