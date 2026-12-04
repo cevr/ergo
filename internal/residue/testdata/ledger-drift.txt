@@ -188,16 +188,6 @@ row	modules/qualify	case-shares-a-folder	killer	-
 row	modules/qualify	drivers-count-a-failed-call	killer	-
 row	modules/qualify	supported-counts-failed	killer	-
 row	modules/qualify	under-lists-the-whole-store	killer	-
-row	modules/work	b24-fake-answers-unmodelled-script	from	ccc48c4fa8
-row	modules/work	b4-guard-origin-only	from	ccc48c4fa8
-row	modules/work	m1-trash-purged-at-once	from	ccc48c4fa8
-row	modules/work	wg1-gc-id-takes-all	from	ccc48c4fa8
-row	modules/work	wg1-memory-lock-shared	from	ccc48c4fa8
-row	modules/work	ws0-gc-keeps-cut-clones	from	ccc48c4fa8
-row	modules/work	ws5e-lines-keep-removed	from	d52eacc939
-row	modules/work	ws5e-measured-not-marked	from	d52eacc939
-row	modules/work	ws5e-measured-takes-theirs	from	d52eacc939
-row	modules/work	ws5e-text-merge-blind	from	d52eacc939
 row	runtime	bs1-missing-import	from	aa8dfb4473
 row	runtime	fusion-embed-drops-fuse	from	aa8dfb4473
 row	runtime/rt	virtual-alarm-now-never-runs	from	f2bdb3b535
