@@ -1,0 +1,173 @@
+{
+  "about": "Mutants of compiler/obs/file: on-disk obs Store implementation (object creation, header/segments read/append, export paths, and store id enumeration).",
+  "mutants": [
+    {
+      "name": "obs-file-create-ignores-kind",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Create",
+      "from": "\tlet id = obs.IdOf(k, header)\n",
+      "to": "\tlet id = obs.IdOf(obs.Recording, header)\n",
+      "rule": "Create computes the object id from the requested kind rather than forcing Recording.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-file-create-flat-dir",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Create",
+      "from": "\tlet at = s.dir + \"/\" + string(id)\n",
+      "to": "\tlet at = s.dir\n",
+      "rule": "Create places each object under its own id directory inside the obs root.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-file-create-skips-mkdir",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "create",
+      "from": "\tfs.MkdirAllMode(s.files, at, fs.PrivateDir()) catch {\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
+      "to": "",
+      "rule": "create makes the object directory before writing segments and header files.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-file-create-omits-segments",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "create",
+      "from": "\ttry write(s, at+\"/segments\", \"\")\n",
+      "to": "",
+      "rule": "create creates an empty segments file so Segments succeeds before any Append.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-create-omits-header",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "create",
+      "from": "\ttry write(s, at+\"/header\", header)\n",
+      "to": "",
+      "rule": "create writes the header file so subsequent Append and Export calls see the object.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-write-noop",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "write",
+      "from": "\tfs.WriteFileMode(s.files, path, text, fs.Private()) catch {\n\tcase fs.NotFound as n:\n\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
+      "to": "\tif false {\n\t\tfs.WriteFileMode(s.files, path, text, fs.Private()) catch {\n\t\tcase fs.NotFound as n:\n\t\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\t\tcase fs.Denied as d:\n\t\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\t\tcase fs.Failed as f:\n\t\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t\t}\n\t}\n",
+      "rule": "write persists the file to disk rather than silently succeeding without writing.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-append-empty-payload",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Append",
+      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "to": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", \"\") catch {\n",
+      "rule": "Append writes the encoded segment rather than empty bytes.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-header-wrong-file",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Header",
+      "from": "\tfs.ReadFile(s.files, s.dir+\"/\"+string(id)+\"/header\") catch {\n",
+      "to": "\tfs.ReadFile(s.files, s.dir+\"/\"+string(id)+\"/missing\") catch {\n",
+      "rule": "Header reads the object's header file so callers confirm the object exists.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-segments-reads-header",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Segments",
+      "from": "\tlet m = fs.MapFile(s.files, s.dir+\"/\"+string(id)+\"/segments\") catch {\n",
+      "to": "\tlet m = fs.MapFile(s.files, s.dir+\"/\"+string(id)+\"/header\") catch {\n",
+      "rule": "Segments maps the segments file rather than the header file.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-segments-zero-size",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Segments",
+      "from": "\tlet r = obs.Decode(m.Text(), m.Size())\n",
+      "to": "\tlet r = obs.Decode(m.Text(), 0)\n",
+      "rule": "Segments passes the mapped file size to obs.Decode rather than zero.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-file-export-drops-id",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Export",
+      "from": "\tlet path = s.dir + \"/\" + string(id) + \"/\" + strings.ReplaceAll(name, \"/\", \"_\")\n",
+      "to": "\tlet path = s.dir + \"/\" + strings.ReplaceAll(name, \"/\", \"_\")\n",
+      "rule": "Export places the exported file under the object's id directory.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.ExportIsUnderItsObject"
+      ]
+    },
+    {
+      "name": "obs-file-export-drops-name",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Export",
+      "from": "\tlet path = s.dir + \"/\" + string(id) + \"/\" + strings.ReplaceAll(name, \"/\", \"_\")\n",
+      "to": "\tlet path = s.dir + \"/\" + string(id) + \"/export\"\n",
+      "rule": "Export ends the exported path with the requested export name.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.ExportIsUnderItsObject"
+      ]
+    },
+    {
+      "name": "obs-file-ids-notfound-fails",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Ids",
+      "from": "\tcase fs.NotFound:\n\t\treturn []obs.Id{}\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn obs.StoreFailed{Path: s.dir, Reason: \"not found\"}\n",
+      "rule": "Ids returns an empty slice when the obs directory does not exist yet.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-file-ids-inverts-kind-filter",
+      "origin": "wf10 S-H-LEDGER-OBS-FILE",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Ids",
+      "from": "\t\tif obs.KindOf(n) != None {\n\t\t\tout = out.Append(obs.Id(n))\n\t\t}\n",
+      "to": "\t\tif obs.KindOf(n) == None {\n\t\t\tout = out.Append(obs.Id(n))\n\t\t}\n",
+      "rule": "Ids includes directory entries whose name parses as a valid obs.Kind.",
+      "killers": [
+        "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    }
+  ]
+}
