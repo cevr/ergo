@@ -22,7 +22,7 @@ func roundTrip(v sample) string {
 	let back = yaml.Decode(c[sample](), text) catch {
 	case yaml.Malformed as m:
 		return "bad:" + why(m)
-	case _:
+	case WireWrongKind | WireMissingField:
 		return "shape"
 	}
 	"rt:\(back == v):" + text
@@ -36,7 +36,7 @@ func stream(vs []sample) string {
 	let back = yaml.DecodeAll(c[sample](), text) catch {
 	case yaml.Malformed as m:
 		return "stream-bad:" + why(m)
-	case _:
+	case WireWrongKind | WireMissingField:
 		return "stream-shape"
 	}
 	let mut ok = back.Len() == vs.Len()
@@ -50,7 +50,9 @@ func untyped(text string) string {
 	let v = yaml.Decode(c[json.Value](), text) catch {
 	case yaml.Malformed as m:
 		return "malformed:" + why(m)
-	case _:
+	case json.Malformed as m:
+		return "json-malformed:" + m.Reason
+	case WireWrongKind | WireMissingField | WireUnknownTag:
 		return "shape"
 	}
 	"ok:" + json.Encode(c[json.Value](), v)
@@ -60,7 +62,7 @@ func decoded(text string) string {
 	let v = yaml.Decode(c[sample](), text) catch {
 	case yaml.Malformed as m:
 		return "malformed:" + why(m)
-	case _:
+	case WireWrongKind | WireMissingField:
 		return "shape"
 	}
 	"decoded:" + roundTrip(v)

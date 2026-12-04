@@ -1,5 +1,5 @@
 // markdown: std/markdown parses CommonMark with the GitHub extensions into
-// one row table and writes it as HTML (HTML, ToHTML, WriteHTML, Safe) and
+// one row table and writes it as HTML (HTML, ToHTML, WriteHTML) and
 // back through Rows, End, Work and View: headings, emphasis, code, links,
 // images, lists, task items, block quotes, tables, strikethrough,
 // autolinks, HTML blocks, hard and soft breaks, under GFM and CommonMark.

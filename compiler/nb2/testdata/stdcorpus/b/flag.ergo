@@ -93,7 +93,7 @@ func extra() string {
 	let v = flag.Parse(set, []string{"a", "b"}) catch {
 	case flag.Extra as e:
 		return e.Text
-	case _:
+	case flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing:
 		return "no-extra"
 	}
 	one.Text(v)
