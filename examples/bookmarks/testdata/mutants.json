@@ -156,6 +156,65 @@
       "killers": [
         "examples:bookmarks"
       ]
+    },
+    {
+      "name": "bookmarks-add-allows-http-dropped",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": " || strings.HasPrefix(b.URL, \"http://\")",
+      "to": "",
+      "rule": "Add keeps an http address as well as an https one (law AddTakesWebAddresses).",
+      "killers": [
+        "examples/bookmarks/shelf:law:AddTakesWebAddresses"
+      ]
+    },
+    {
+      "name": "bookmarks-add-allows-non-http-url",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": " || !(strings.HasPrefix(b.URL, \"https://\") || strings.HasPrefix(b.URL, \"http://\"))",
+      "to": "",
+      "rule": "Add refuses an address of any scheme but http and https with NotAWebAddress (law AddTakesWebAddresses).",
+      "killers": [
+        "examples/bookmarks/shelf:law:AddTakesWebAddresses"
+      ]
+    },
+    {
+      "name": "bookmarks-add-allows-comma-in-tag",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "Add",
+      "from": "if fields.Len() != 1 || strings.Contains(t, \",\") {",
+      "to": "if fields.Len() != 1 {",
+      "rule": "Add refuses a tag holding a comma with BadTag, for the store splits tags at commas (law TagsHoldNoComma).",
+      "killers": [
+        "examples/bookmarks/shelf:law:TagsHoldNoComma"
+      ]
+    },
+    {
+      "name": "bookmarks-list-none-drops-all",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/shelf/shelf.ergo",
+      "decl": "List",
+      "from": "\t\tcase option.None:\n\t\t\tout = out.Append(m)",
+      "to": "\t\tcase option.None:\n\t\t\tout = out",
+      "rule": "List with no tag shows every bookmark the limit allows (law UntaggedListShowsAll).",
+      "killers": [
+        "examples/bookmarks/shelf:law:UntaggedListShowsAll"
+      ]
+    },
+    {
+      "name": "bookmarks-settings-defaults-wrong",
+      "origin": "wf10 U-H-EX-KILLERS-BOOKMARKS",
+      "file": "examples/bookmarks/settings/settings.ergo",
+      "from": "Settings{Limit: 10, Tag: \"\", Remote: \"https://bookmarks.example/api\"}",
+      "to": "Settings{Limit: 99, Tag: \"\", Remote: \"https://wrong.example\"}",
+      "rule": "Defaults gives limit 10 and the bookmarks.example remote when no layer sets them (case defaults).",
+      "killers": [
+        "examples:bookmarks"
+      ]
     }
   ]
 }
