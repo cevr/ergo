@@ -131,6 +131,21 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	out
 }
 
+// reportLaw is the diagnostics of the sites of the law f's body: only its
+// unhandled failures, since its rows are the law runner's.
+func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
+	let p = k.Parsed[f.File]
+	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut out = []diag.Diag{}
+	for st in w.sites {
+		if isUnhandled(st.kind) {
+			let at = syntax.NodePos(p, st.at)
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
+		}
+	}
+	out
+}
+
 // spanLen is the length of a report from at to end (diag.FirstLine), so
 // `try e catch { //want` is underlined at `try e catch {`.
 func spanLen(p syntax.Parsed, at int, end int) int { diag.FirstLine(p, at, end-at) }
